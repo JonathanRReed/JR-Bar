@@ -26,11 +26,11 @@ struct ScreenBarCompactWingsTests {
         bar.earRecoveryReduceMotionOverride = true
         bar.wings = ScreenBarWings(left: ScreenBarWingSlot(text: "Working", provider: "codex"))
         if menuRevealed {
-            let edge = try #require(bar.rightWingRect).minX
+            let edge = bar.bounds.midX + 186 / 2
             bar.rightEarLimit = edge
         }
         let left = try #require(bar.leftWingRect)
-        #expect(left.width == 19)
+        #expect(left.width == 17)
         let scene = ZStack(alignment: .top) {
             ProofDesktop(dark: true)
             HostedBar(view: bar).frame(width: bar.bounds.width, height: bar.bounds.height)
@@ -69,87 +69,16 @@ struct ScreenBarCompactWingsTests {
         #expect(privateSlot.minimumMarkWidth == 17)
     }
 
-    @Test("physical shoulder room recovers symmetrically without overshoot")
-    func clearanceRecoveryIsConservative() throws {
-        let view = view()
-        view.drivesEarRecoveryByHand = true
-        view.earRecoveryReduceMotionOverride = false
-        view.wings = ScreenBarWings(right: ScreenBarWingSlot(text: "Menu", symbol: "ellipsis", accessory: .init(symbol: "cup.and.saucer.fill")))
-        let preferred = ScreenBarGeometry.wingMenuRowExtent
-        func claim(_ width: CGFloat) {
-            view.wingGeometry = ScreenBarWingGeometry(notchWidth: 186, notchDepth: 32,
-                bandSpan: 480, leftExtent: width, rightExtent: width)
-        }
-        claim(14)
-        #expect(view.leftWingRect?.width == 14 && view.rightWingRect?.width == 14)
-        claim(19)
-        #expect(view.rightWingRect?.width == 14)
-        view.advanceEarRecovery(by: 0.07)
-        let halfway = try #require(view.rightWingRect).width
-        #expect(halfway > 14 && halfway < preferred)
-        #expect(view.leftWingRect?.width == halfway)
-        claim(13)
-        #expect(view.leftWingRect?.width == 13 && view.rightWingRect?.width == 13)
-        view.advanceEarRecovery(by: 1)
-        #expect(view.rightWingRect?.width == 13)
-        claim(19)
-        view.advanceEarRecovery(by: 0.14)
-        #expect(view.leftWingRect?.width == preferred && view.rightWingRect?.width == preferred)
-        claim(14)
-        view.earRecoveryReduceMotionOverride = true
-        claim(19)
-        #expect(view.rightWingRect?.width == preferred)
-        view.earRecoveryReduceMotionOverride = false
-        view.wingsLive = true
-        claim(14)
-        claim(19)
-        view.wingsLive = false
-        #expect(view.rightWingRect?.width == preferred)
-        view.advanceEarRecovery(by: 1)
-        #expect(view.rightWingRect?.width == preferred)
-    }
-
-    @Test("menu interaction does not collapse or resize restored wings")
-    func menuInteractionKeepsWingsVisible() throws {
-        let bar = view()
-        bar.wings = ScreenBarWings(left: ScreenBarWingSlot(text: "Working", provider: "codex"))
-        let left = try #require(bar.leftWingRect)
-        let right = try #require(bar.rightWingRect)
-        for clearance: CGFloat in [20, 11, 0, -8, 40] {
-            bar.configureWingLayout(geometry: bar.wingGeometry,
-                                    leftLimit: left.maxX - clearance,
-                                    rightLimit: right.minX + clearance)
-            #expect(bar.leftWingRect == left)
-            #expect(bar.rightWingRect == right)
-        }
-        bar.configureWingLayout(geometry: bar.wingGeometry, leftLimit: nil, rightLimit: nil)
-        #expect(bar.leftWingRect == left && bar.rightWingRect == right)
-    }
-
-    @Test("one small mark does not reserve two oversized blank shoulders")
+    @Test("each mark gets the width it needs")
     func compactSingleMark() throws {
         let view = view()
-        var wings = ScreenBarWings()
-        wings.right = ScreenBarWingSlot(text: "Idle")
-        view.wings = wings
-        let left = try #require(view.leftWingRect)
-        let right = try #require(view.rightWingRect)
-        #expect(left.width == 19 && right.width == left.width)
-        #expect(view.trayRect?.width == CGFloat(224))
-    }
-
-    @Test("content stays symmetric through native menu limits")
-    func contentAndClearance() throws {
-        let view = view()
-        var wings = ScreenBarWings()
-        wings.left = ScreenBarWingSlot(text: "Working", provider: "codex", accessory: .init(symbol: "cup.and.saucer.fill"))
-        view.wings = wings
-        let wanted = ScreenBarGeometry.wingMenuRowExtent
-        #expect(view.leftWingRect?.width == wanted)
-        #expect(view.rightWingRect?.width == wanted)
-        let boundary = try #require(view.rightWingRect).minX
-        view.rightEarLimit = boundary + 20
-        #expect(view.leftWingRect?.width == wanted && view.rightWingRect?.width == wanted)
+        view.wings.right = ScreenBarWingSlot(text: "Idle")
+        #expect(view.leftWingRect == nil)
+        #expect(view.rightWingRect?.width == 9)
+        #expect(view.trayRect?.width == 195)
+        view.wings.right = ScreenBarWingSlot(text: "Usage", provider: "codex", meter: 0.5)
+        #expect(view.rightWingRect?.width == 19)
+        #expect(view.trayRect?.width == 205)
     }
 
     private struct HostedBar: NSViewRepresentable {
@@ -170,31 +99,6 @@ struct ScreenBarCompactWingsTests {
         }
         try ProofRender.write(scene.frame(width: 480, height: 100),
                               size: CGSize(width: 480, height: 100), name: "notch-compact-shoulders")
-    }
-
-    @Test(.enabled(if: renderEnabled, "set JRBAR_RENDER_PROOF=1 to write PNGs"))
-    func clearanceRecoveryRender() throws {
-        let bar = view()
-        bar.drivesEarRecoveryByHand = true
-        bar.earRecoveryReduceMotionOverride = false
-        bar.wings = ScreenBarWings(right: ScreenBarWingSlot(text: "Menu", symbol: "ellipsis", accessory: .init(symbol: "cup.and.saucer.fill")))
-        bar.wingGeometry = ScreenBarWingGeometry(notchWidth: 186, notchDepth: 32,
-            bandSpan: 480, leftExtent: 14, rightExtent: 14)
-        bar.wingGeometry = ScreenBarWingGeometry(notchWidth: 186, notchDepth: 32,
-            bandSpan: 480, leftExtent: 132, rightExtent: 132)
-        var cells: [ProofCell] = []
-        for (dt, label): (TimeInterval, String) in [(0, "Constrained"), (0.07, "Recovering"), (0.07, "Restored")] {
-            bar.advanceEarRecovery(by: dt)
-            let scene = ZStack(alignment: .top) {
-                ProofDesktop(dark: true)
-                HostedBar(view: bar).frame(width: bar.bounds.width, height: bar.bounds.height)
-            }
-            let bitmap = try ProofRender.render(scene.frame(width: 480, height: 100),
-                size: CGSize(width: 480, height: 100), scale: 2, settle: 0)
-            cells.append(ProofCell(label: label, bitmap: bitmap))
-        }
-        try ProofContactSheet.write(cells, columns: 3, title: "Conservative wing recovery",
-                                    name: "notch-clearance-recovery")
     }
 
     @Test(.enabled(if: renderEnabled, "set JRBAR_RENDER_PROOF=1 to write PNGs"))

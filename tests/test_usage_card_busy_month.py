@@ -153,14 +153,32 @@ def _assert_inside_the_bound(cache: Path) -> int:
     return size
 
 
+@pytest.fixture(params=[
+    pytest.param(False, id="compact"),
+    pytest.param(True, id="full-volume", marks=pytest.mark.full_suite),
+])
+def full_volume(request):
+    if request.param:
+        yield True
+    else:
+        # Keep the cache-overflow premise with fewer records. A separate patch
+        # scope keeps this limit in place across each test's monkeypatch.undo().
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(usage_stats, "USAGE_CACHE_MAX_BYTES", 256 * 1024)
+            yield False
+
+
 def test_a_busy_claude_month_is_totalled_whole_and_stays_whole(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    full_volume: bool,
 ) -> None:
     report: list[str] = []
-    truth = month.build_claude_month(tmp_path, now=NOW)
-    assert truth.raw_lines >= 300_000, "the month must be a busy one"
+    options = {} if full_volume else {"messages_per_session": 80, "resumed_copy_lines": 160}
+    truth = month.build_claude_month(tmp_path, now=NOW, **options)
+    if full_volume:
+        assert truth.raw_lines >= 300_000, "the month must be a busy one"
     window = truth.window(_start())
     # The premise: this month's records do not fit the cache's entry budget.
     assert (
@@ -338,11 +356,14 @@ def test_a_busy_codex_month_is_totalled_whole_and_stays_whole(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    full_volume: bool,
 ) -> None:
     report: list[str] = []
-    truth = month.build_codex_month(tmp_path, now=NOW)
+    options = {} if full_volume else {"events_per_rollout": 80}
+    truth = month.build_codex_month(tmp_path, now=NOW, **options)
     window = truth.window(_start())
-    assert truth.raw_events >= 100_000, "the month must be a busy one"
+    if full_volume:
+        assert truth.raw_events >= 100_000, "the month must be a busy one"
     cache = _cache(tmp_path)
     codex_cache = usage_stats.provider_cache_path(
         cache,

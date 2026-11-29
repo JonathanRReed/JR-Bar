@@ -126,7 +126,7 @@ public final class CoreClient: @unchecked Sendable {
     /// Busy connections already have command deadlines and are left alone.
     public let idleProbeInterval: TimeInterval
     private let replyClock: CoreReplyClock
-    private let handler: @Sendable (Event) -> Void
+    private let receive: @Sendable (Event, Data?) -> Void
     /// The app's secret and the pid of the daemon it started. Nil: this client
     /// never authenticates (a client of a daemon the app did not start).
     private let auth: CoreAuthSecret?
@@ -184,12 +184,23 @@ public final class CoreClient: @unchecked Sendable {
     private var deliveredEventIDSet: Set<String> = []
     private let deliveredEventIDCap = 1024
 
-    public init(socketPath: String = CoreSocketPath.resolve(), replyTimeout: TimeInterval = 10,
+    public convenience init(socketPath: String = CoreSocketPath.resolve(), replyTimeout: TimeInterval = 10,
                 helloTimeout: TimeInterval = 10, connectTimeout: TimeInterval = 5,
                 writeTimeout: TimeInterval = 5, idleProbeInterval: TimeInterval = 30,
                 replyClock: CoreReplyClock = .continuous,
                 auth: CoreAuthSecret? = nil,
                 handler: @escaping @Sendable (Event) -> Void) {
+        self.init(socketPath: socketPath, replyTimeout: replyTimeout, helloTimeout: helloTimeout,
+                  connectTimeout: connectTimeout, writeTimeout: writeTimeout, idleProbeInterval: idleProbeInterval,
+                  replyClock: replyClock, auth: auth) { event, _ in handler(event) }
+    }
+
+    init(socketPath: String = CoreSocketPath.resolve(), replyTimeout: TimeInterval = 10,
+                helloTimeout: TimeInterval = 10, connectTimeout: TimeInterval = 5,
+                writeTimeout: TimeInterval = 5, idleProbeInterval: TimeInterval = 30,
+                replyClock: CoreReplyClock = .continuous,
+                auth: CoreAuthSecret? = nil,
+                receive: @escaping @Sendable (Event, Data?) -> Void) {
         self.auth = auth
         self.replyClock = replyClock
         self.socketPath = socketPath
@@ -198,7 +209,11 @@ public final class CoreClient: @unchecked Sendable {
         self.connectTimeout = connectTimeout
         self.writeTimeout = writeTimeout
         self.idleProbeInterval = idleProbeInterval.isFinite && idleProbeInterval > 0 ? idleProbeInterval : 30
-        self.handler = handler
+        self.receive = receive
+    }
+
+    private func handler(_ event: Event, stateFrame: Data? = nil) {
+        receive(event, stateFrame)
     }
 
     deinit { stop() }
@@ -716,7 +731,11 @@ public final class CoreClient: @unchecked Sendable {
                         if markEventDelivered(event.id), !event.isDurableResetReplay { continue }
                         noteEventCursor(event.cursor)
                     }
-                    handler(.message(message))
+                    if case .state = message {
+                        handler(.message(message), stateFrame: frame)
+                    } else {
+                        handler(.message(message))
+                    }
                 } catch {
                     let why = String(describing: error)
                     handler(.decodeFailure(why))

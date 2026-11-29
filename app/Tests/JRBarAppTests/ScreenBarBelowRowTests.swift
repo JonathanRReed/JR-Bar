@@ -31,7 +31,7 @@ struct ScreenBarBelowRowTests {
         let bar = view()
         let left = try #require(bar.leftWingRect)
         let right = try #require(bar.rightWingRect)
-        #expect(left.width == right.width && left.width == 19)
+        #expect(left.width == 17 && right.width == 19)
         #expect(left.height == 20 && left.midY == bar.bounds.height - 16)
         let tray = try #require(bar.trayRect)
         let paint = ScreenBarGeometry.trayPath(tray, stemWidth: 186, notchDepth: 32, radius: 8)
@@ -53,8 +53,9 @@ struct ScreenBarBelowRowTests {
         let before = (left, right, bar.bandRect)
         bar.configureWingLayout(geometry: bar.wingGeometry,
             leftLimit: left.maxX - 1, rightLimit: right.minX + 1)
-        #expect(bar.leftWingRect == before.0 && bar.rightWingRect == before.1)
-        #expect(bar.bandRect == before.2)
+        #expect(bar.leftWingRect == nil && bar.rightWingRect == nil)
+        #expect(bar.bandRect.maxY == before.2.maxY)
+        #expect(bar.bandRect.width < before.2.width)
     }
 
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
@@ -233,7 +234,7 @@ struct ScreenBarBelowRowTests {
                 right: right)
             let leftRect = try #require(bar.leftWingRect)
             let rightRect = try #require(bar.rightWingRect)
-            #expect(leftRect.width == 19 && rightRect.width == 19)
+            #expect(leftRect.width == 17 && rightRect.width == 19)
             let scene = ZStack(alignment: .topLeading) {
                 Color.gray.opacity(0.2).frame(height: 32)
                 HostedBar(bar: bar).frame(width: 480, height: 64)
@@ -286,7 +287,7 @@ struct ScreenBarBelowRowTests {
                 right: ScreenBarWingSlot(text: "Usage", provider: provider, meter: 1))
             let left = try #require(bar.leftWingRect)
             let right = try #require(bar.rightWingRect)
-            #expect(left.width == 19 && right.width == 19)
+            #expect(left.width == (leftRing ? 19 : 17) && right.width == 19)
             let scene = HostedBar(bar: bar).frame(width: 480, height: 64)
                 .frame(width: 480, height: 96, alignment: .topLeading)
                 .background(Color(white: 0.3)).environment(\.renderSnapshot, true)
@@ -304,11 +305,11 @@ struct ScreenBarBelowRowTests {
                 }
                 bounds.append((try #require(columns.min()), try #require(columns.max())))
             }
-            #expect(Double(bounds[0].0) >= floor((left.minX + 3) * scale), "\(provider) left outer margin")
-            let leftInnerPadding: CGFloat = leftRing ? 1 : 3
+            #expect(Double(bounds[0].0) >= floor((left.minX + 1.5) * scale), "\(provider) left outer margin")
+            let leftInnerPadding: CGFloat = 1.5
             #expect(Double(bounds[0].1 + 1) <= ceil((left.maxX - leftInnerPadding) * scale), "\(provider) left inner margin")
             #expect(Double(bounds[1].0) >= floor((right.minX + 1) * scale), "\(provider) quota inner margin")
-            #expect(Double(bounds[1].1 + 1) <= floor((right.maxX - 3) * scale), "\(provider) quota outer margin")
+            #expect(Double(bounds[1].1 + 1) <= floor((right.maxX - 1.5) * scale), "\(provider) quota outer margin")
             let png = try #require(bitmap.representation(using: .png, properties: [:]))
             try FileManager.default.createDirectory(at: ProofRender.directory, withIntermediateDirectories: true)
             try png.write(to: ProofRender.directory.appendingPathComponent("provider-margins-\(provider)-ring-\(leftRing)-\(Int(scale))x.png"))

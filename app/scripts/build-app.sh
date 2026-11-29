@@ -79,6 +79,17 @@ for rpath in $(otool -l "$BUNDLE/Contents/MacOS/JR-Bar" | awk '/cmd LC_RPATH/{ge
         /Library/Developer/*|/Applications/Xcode*) install_name_tool -delete_rpath "$rpath" "$BUNDLE/Contents/MacOS/JR-Bar" ;;
     esac
 done
+# The shipped executable carries no local symbol table: it was 41 MB of a
+# 70 MB file (and about 6 MB of the download) that only a debugger reads.
+# The debug symbols are kept beside the bundle first, with the same UUID, so
+# a crash report still symbolicates (`atos -o build/JR-Bar.dSYM/...`).
+# JRBAR_KEEP_SYMBOLS=1 ships the full table for a profiling build.
+if [[ "${JRBAR_KEEP_SYMBOLS:-0}" != "1" ]]; then
+    DSYM="${BUNDLE%.app}.dSYM"
+    rm -rf "$DSYM"
+    xcrun dsymutil "$BINARY" -o "$DSYM" 2>/dev/null || echo "note: no dSYM was written (dsymutil failed); stripping anyway" >&2
+    xcrun strip -x "$BUNDLE/Contents/MacOS/JR-Bar"
+fi
 cat > "$BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

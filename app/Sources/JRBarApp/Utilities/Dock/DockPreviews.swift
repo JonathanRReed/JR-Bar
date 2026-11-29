@@ -234,7 +234,7 @@ enum DockThumbnailer {
     /// Each entry also carries the tag of the agent state the window
     /// showed when it was taken (`DockAgentMark.stillTag`): an agent
     /// that asked or moved on since makes the still stale early.
-    @MainActor private static var captureCache = DockCaptureStore()
+    private static let captureCache = DockCaptureCache()
     private(set) static var captureEpoch = 0
 
     static func invalidateCaptures() {
@@ -408,7 +408,6 @@ enum DockThumbnailer {
         if let cached = captureCache.entry(cacheKey, now: now),
            cacheServes(age: now.timeIntervalSince(cached.at), maxAge: min(maxAge, captureLifetime),
                        cachedTag: cached.tag, tag: tag) { return cached.image }
-        captureCache.prune(now: now)
         let configuration = SCStreamConfiguration()
         let bounds = scWindow.frame
         let factor = min(1, Self.pointLimit / max(bounds.width, bounds.height, 1)) * scale
@@ -427,7 +426,7 @@ enum DockThumbnailer {
             size: NSSize(width: CGFloat(trimmed.width) / scale,
                          height: CGFloat(trimmed.height) / scale))
         return cacheCapture(image, pid: pid, windowID: scWindow.windowID, tag: tag, epoch: epoch,
-                            cost: trimmed.width * trimmed.height * 4)
+                            cost: cgImage.bytesPerRow * cgImage.height)
     }
 
     /// One window's still re-taken for a hovered card — found by its

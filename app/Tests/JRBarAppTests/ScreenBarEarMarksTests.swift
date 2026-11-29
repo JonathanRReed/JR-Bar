@@ -204,9 +204,8 @@ struct ScreenBarSensorDotsTests {
         view.wings = ScreenBarWings.withSensors(Self.camera, on: .empty)
         view.relayout()
         let ear = try #require(view.rightWingRect)
-        #expect(ear.width == 19)
-        #expect(ear.width >= ScreenBarView.minimumEarWidth)
-        #expect(view.leftWingRect?.width == ear.width)
+        #expect(ear.width == 7)
+        #expect(view.leftWingRect == nil)
         #expect(ear.height == ScreenBarGeometry.wingSeatHeight)
         #expect(ear.midY == view.bounds.height - 16)
     }

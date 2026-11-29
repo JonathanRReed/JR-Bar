@@ -21,7 +21,7 @@ START = datetime(2026, 10, 1, tzinfo=timezone.utc)
 
 
 @pytest.mark.parametrize("mix", colors.BLEND_MODE_CHOICES)
-@pytest.mark.parametrize("surface,count", [("SidePulse", 8), ("Dot", 2), ("Screen Bar mirror", 8)])
+@pytest.mark.parametrize("surface,count", [("SidePulse", 8), ("Dot", 2)])
 @pytest.mark.parametrize("case,elapsed,visible", [
     ("root", 0, True), ("root", 4.999, True), ("root", 5, False),
     ("root", 60, False), ("linked worker", 0, False),

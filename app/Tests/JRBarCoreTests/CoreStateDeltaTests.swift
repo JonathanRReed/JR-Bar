@@ -113,6 +113,48 @@ struct CoreStateDeltaTests {
         #expect(model.stateRejected == nil)
     }
 
+    @Test("wire patches keep opaque fields across generations")
+    func opaqueWireBaseline() async throws {
+        let stub = CoreClientTests.ReplayStubCore(path: CoreClientTests.temporarySocketPath())
+        stub.hellos = [#"{"t":"hello","v":1,"capabilities":["state_slices"]}"#]
+        stub.replyToCommands = true
+        stub.pushes = [[
+            #"{"t":"state","v":1,"generation":1,"aggregate":{"future":{"original":1}},"sessions":[{"id":"a","provider":"claude","mode":"working"}]}"#,
+            #"{"t":"state_delta","v":1,"generation":2,"base_generation":1,"slices":{"aggregate":{"generation":1,"patch":[{"path":["future","new"],"value":{"value":1}}]}}}"#,
+            #"{"t":"state_delta","v":1,"generation":3,"base_generation":2,"slices":{"aggregate":{"generation":2,"patch":[{"path":["future","new","value"],"value":null}]},"hidden_count":{"generation":1,"value":9}}}"#,
+        ]]
+        try stub.start()
+        defer { stub.stop() }
+        let model = CoreModel(socketPath: stub.path)
+        model.start()
+        defer { model.stop() }
+        let connection = model.eventGeneration
+        try #require(await MockCoreIntegrationTests.wait { model.isLive && model.state?.generation == 3 })
+        #expect(model.eventGeneration == connection)
+        #expect(model.aggregate == CoreAggregate())
+        #expect(model.hiddenCount == 9)
+        #expect(model.allSessions.map(\.id) == ["a"])
+        #expect(model.stateRejected == nil)
+    }
+
+    @Test("a malformed edit leaves every slice and the generation at the accepted baseline")
+    func atomicRejection() throws {
+        let model = CoreModel()
+        let row = CoreSession(id: "a", provider: "claude", mode: "working")
+        model.apply(.state(CoreState(generation: 1, sessions: [row], health: .object([:]), hiddenCount: 7)))
+        model.apply(try CoreCodec.decode(line: """
+        {"t":"state_delta","v":1,"generation":2,"base_generation":1,"slices":{
+          "sessions":{"generation":1,"changes":{"a":{"mode":"idle"}},"removed":[],"order":["a"]},
+          "hidden_count":{"generation":1,"value":9},
+          "health":{"generation":1,"patch":[{"path":["missing","value"],"value":false}]}
+        }}
+        """))
+        #expect(model.allSessions == [row])
+        #expect(model.hiddenCount == 7)
+        #expect(model.state?.generation == 1)
+        #expect(model.stateRejected != nil)
+    }
+
     @Test("generations, nullable fields and reconnects preserve the snapshot boundary")
     func boundaries() throws {
         let model = CoreModel()

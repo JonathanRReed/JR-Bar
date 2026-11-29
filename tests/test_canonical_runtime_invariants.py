@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from jrbar.audit import TRIM_THRESHOLD_BYTES
 from jrbar.capacity_types import (
     CapacityUnit,
@@ -918,6 +920,7 @@ def _run_scale_fixture() -> _ScaleReceipt:
         _request(worker_keys[index], f"request:{index:03d}")
         for index in range(200)
     )
+    primary_set = frozenset(primary_keys)
     target = worker_keys[-1]
     first_watermark = _watermark(_CODEX, 1)
     initial = ProviderFactBatch(
@@ -981,7 +984,7 @@ def _run_scale_fixture() -> _ScaleReceipt:
                 scale_watermark,
                 _label(key),
                 None
-                if key in primary_keys
+                if key in primary_set
                 else primary_keys[int(key.work_id.value.removeprefix("worker:")) % 100],
                 NextActor.NONE,
             )
@@ -1278,6 +1281,7 @@ def test_adversarial_privacy_corpus_is_absent_from_every_canonical_surface(
     assert json.loads(normalized_path.read_text()) == surfaces[1]
 
 
+@pytest.mark.full_suite
 def test_deterministic_scale_fixture_retains_one_bounded_latest_truth() -> None:
     """A scale regression must lose a literal count, parent, edge, or watermark."""
     result = _run_scale_fixture()

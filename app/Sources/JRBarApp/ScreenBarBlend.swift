@@ -26,6 +26,12 @@ enum ScreenBarBlend {
     static let coreAlpha: CGFloat = 0.95
     static let litThreshold: CGFloat = 0.0005
 
+    /// Suppress the black backing and the light together near black.
+    /// RGB channels and program timing are left intact.
+    static func restingVisibility(peak: Double) -> CGFloat {
+        min(1, max(0, CGFloat((peak - 0.20) / 0.10)))
+    }
+
     struct Sample: Equatable {
         var r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat
         var maxComponent: CGFloat { max(max(r, g), max(b, a)) }

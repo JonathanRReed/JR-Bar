@@ -1,76 +1,70 @@
 import AppKit
 import IOKit.ps
 import JRBarCore
+import JRBarUI
 
-/// The one IOKit power poll in the app. The island's charging capsule,
-/// the card's battery row and the Screen Bar's ear notice each used to
-/// run their own 5 s `IOPSCopyPowerSourcesInfo` timer over the same
-/// battery; they now subscribe here, and the timer runs only while at
-/// least one of them is listening. Changes fan out as (old, new) — old
-/// nil on the feed's very first reading, the baseline nobody announces.
+/// The island, card and Screen Bar share a battery reading. While any
+/// surface listens, updates arrive from the app's IOKit power notification.
 @MainActor
 final class AlcovePowerFeed {
     static let shared = AlcovePowerFeed()
-    static let interval: TimeInterval = 5
 
-    /// The last reading, nil while nobody listens.
     private(set) var latest: AlcovePowerState?
-    /// The read itself — IOKit in production; tests stage readings.
-    var read: @MainActor () -> AlcovePowerState = { AlcovePowerMonitor.read() }
-    /// Whether the poll timer should arm — tests drive `pollNow` by hand.
-    var schedulesTimer = true
+    typealias Watch = @MainActor (@escaping @MainActor (CFTypeRef?) -> Void) -> (@MainActor () -> Void)
 
+    private let watch: Watch
+    private let read: @MainActor (CFTypeRef?) -> AlcovePowerState
+    private let snapshot: @MainActor () -> CFTypeRef?
     private var subscribers: [UUID: @MainActor (AlcovePowerState?, AlcovePowerState) -> Void] = [:]
-    private var timer: Timer?
+    private var unwatch: (@MainActor () -> Void)?
+
+    init(
+        watch: @escaping Watch = { handler in
+            let power = PowerConditions.shared
+            let token = power.observePowerSource(handler)
+            return { power.removePowerSourceObserver(token) }
+        },
+        read: @escaping @MainActor (CFTypeRef?) -> AlcovePowerState = { AlcovePowerMonitor.read($0) },
+        snapshot: @escaping @MainActor () -> CFTypeRef? = { IOPSCopyPowerSourcesInfo()?.takeRetainedValue() }
+    ) {
+        self.watch = watch
+        self.read = read
+        self.snapshot = snapshot
+    }
 
     var subscriberCount: Int { subscribers.count }
-    var isPolling: Bool { timer != nil }
+    var current: AlcovePowerState { latest ?? read(snapshot()) }
 
-    /// Listen for changes. The first subscriber starts the poll (its
-    /// first reading is the baseline); a later one joins it silently —
-    /// the state the machine is already in is not a transition.
+    /// The first reading is silent. A late subscriber can read that
+    /// baseline without announcing a transition it did not witness.
     func subscribe(_ handler: @escaping @MainActor (AlcovePowerState?, AlcovePowerState) -> Void) -> UUID {
         let token = UUID()
         subscribers[token] = handler
-        if latest == nil { pollNow() }
-        if timer == nil, schedulesTimer {
-            let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.pollNow() }
-            }
-            timer.tolerance = 1
-            RunLoop.main.add(timer, forMode: .common)
-            self.timer = timer
+        if unwatch == nil {
+            unwatch = watch { [weak self] snapshot in self?.update(from: snapshot) }
+            update(from: snapshot())
         }
         return token
     }
 
-    /// Stop listening. The last one out stops the poll and forgets the
-    /// reading, so a later first subscriber takes a fresh baseline.
     func unsubscribe(_ token: UUID) {
         subscribers[token] = nil
         guard subscribers.isEmpty else { return }
-        timer?.invalidate()
-        timer = nil
+        unwatch?()
+        unwatch = nil
         latest = nil
     }
 
-    /// One reading: a change reaches every subscriber, nothing else does.
-    func pollNow() {
-        let state = read()
+    private func update(from snapshot: CFTypeRef?) {
+        let state = read(snapshot)
         guard state != latest else { return }
         let old = latest
         latest = state
-        for handler in subscribers.values { handler(old, state) }
+        for handler in Array(subscribers.values) { handler(old, state) }
     }
 }
 
-/// The battery half of the island's instant notifications — now a
-/// subscription to `AlcovePowerFeed` rather than a poller of its own.
-/// The API is the one every surface already uses: `start`, `stop`, and
-/// `onTransition` with a real change. The first reading is a baseline —
-/// plugging in, switching to battery, hitting full are the only
-/// transitions that ever reach a surface, and `AlcovePower.notice`
-/// decides what each is worth.
+/// Shares battery transitions with a surface for as long as it is visible.
 @MainActor
 final class AlcovePowerMonitor {
     /// (old, new) on a real change — old is never nil (the baseline
@@ -102,10 +96,7 @@ final class AlcovePowerMonitor {
         feed.unsubscribe(token)
     }
 
-    /// The reading right now — the feed's while it polls, a direct read
-    /// otherwise — so a surface that was away (the card folded) never
-    /// comes back showing the charge it left with.
-    var current: AlcovePowerState { feed.latest ?? feed.read() }
+    var current: AlcovePowerState { feed.current }
 
     /// The connected charger's rating in watts
     /// (`IOPSCopyExternalPowerAdapterDetails`); nil with none, or when
@@ -121,10 +112,10 @@ final class AlcovePowerMonitor {
     /// State`, charge state from `Is Charging`, percent from `Current
     /// Capacity` (a 0–100 reading for internal batteries), full from
     /// `Is Charged` or 100% on AC. No battery → `hasBattery` false.
-    static func read() -> AlcovePowerState {
+    static func read(_ snapshot: CFTypeRef? = IOPSCopyPowerSourcesInfo()?.takeRetainedValue()) -> AlcovePowerState {
         let empty = AlcovePowerState(hasBattery: false, onAC: false,
                                      charging: false, percent: nil, fullyCharged: false)
-        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+        guard let info = snapshot,
               let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else {
             return empty
         }

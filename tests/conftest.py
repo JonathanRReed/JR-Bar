@@ -171,7 +171,7 @@ def _stop_test_history_builders():
 
 
 @pytest.fixture(autouse=True)
-def close_test_history_indexes(tmp_path):
+def close_test_history_indexes():
     """Stop builders even when a test replaces and discards the shared registry."""
     from jrbar.token_history_index import TokenHistoryIndex
 
@@ -266,7 +266,7 @@ def led_count_refresh_runs_inline():
 
 
 @pytest.fixture(autouse=True)
-def isolate_integration_settings_file(tmp_path_factory):
+def isolate_integration_settings_file(tmp_path):
     """One per-test integrations.json (and its deck sidecar files).
 
     `default_integration_settings_path()` is read at call time from
@@ -277,7 +277,9 @@ def isolate_integration_settings_file(tmp_path_factory):
     default-off tests failed only in the full run, 2026-09-10).
     """
     # A sibling of tmp_path, not inside it: tests assert on tmp_path's contents.
-    isolated = tmp_path_factory.mktemp("jrbar-config") / "integrations.json"
+    directory = tmp_path.with_name(f"jrbar-config-{tmp_path.name}")
+    directory.mkdir(mode=0o700)
+    isolated = directory / "integrations.json"
 
     def _isolated_path():
         return isolated

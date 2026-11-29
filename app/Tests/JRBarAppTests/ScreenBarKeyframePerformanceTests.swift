@@ -282,7 +282,8 @@ struct ScreenBarKeyframePerformanceTests {
         gate.finish()
         await view.waitForKeyframes()
         #expect(!view.isPlayingKeyframes && !view.keyframesInstalled)
-        #expect((view.layer?.sublayers ?? []).allSatisfy { $0.animationKeys()?.isEmpty != false })
+        let layers = (view.layer?.sublayers ?? []).flatMap { [$0] + ($0.sublayers ?? []) }
+        #expect(layers.allSatisfy { $0.animationKeys()?.isEmpty != false })
     }
 
     @Test("uniform keyframe stops share immutable colours")
@@ -305,7 +306,7 @@ struct ScreenBarKeyframePerformanceTests {
         view.play(plan: plan, anchor: CACurrentMediaTime())
         await view.waitForKeyframes()
         #expect(view.isPlayingKeyframes)
-        let layers = view.layer?.sublayers ?? []
+        let layers = (view.layer?.sublayers ?? []).flatMap { [$0] + ($0.sublayers ?? []) }
         let hasAnimations = layers.contains { $0.animationKeys()?.isEmpty == false }
         #expect(hasAnimations == !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         view.stopKeyframes()

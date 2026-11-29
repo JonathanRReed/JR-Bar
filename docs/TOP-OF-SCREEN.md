@@ -39,13 +39,25 @@ its Larger Text mode and about 220 by 38 in More Space; the 2026 OLED MacBook
 Pro has a much smaller Dynamic Island cutout whose size Apple does not
 publish. Two widths follow from one measurement:
 
-- What sits against the hardware reads `hardwareSlotWidth`, never clamped: the
-  island's housing (`NotchHardware.resolve`), the ears' seats and the tray in
-  the menu row (`ScreenBarWingGeometry.menuRowStemWidth`). A tray drawn wider
-  than the cutout paints over the menu bar beside it.
-- The band reads `slotWidth`: the same measurement, no narrower than
-  `ScreenBarDesign.minBandWidth` and no wider than `maximumSlotWidth`. Under a
-  small cutout the band is wider than the cutout and centred on it.
+- The island housing (`NotchHardware.resolve`) and the ear anchors use the
+  raw cutout width. An ear widens the tray in the menu row only where
+  measured clearance allows it.
+- The window's baseline span reads `slotWidth`, bounded for layout. At rest
+  the band and backing fit inside the measured cutout, even when it is
+  narrower or wider than that span.
+
+At rest, Screen Bar ends at the bottom of the menu row while the band is
+dark. A lit band draws one continuous 2-point line on black, with at most
+3 points of backing below the row. A soft glow can extend past the backing.
+Each occupied ear fits its mark and stops at the clearance available on
+its own flank. A flank without a mark has no ear. On a crowded row the
+nearest measured menu title or status item can close an ear.
+
+The resting band fades to clear as its peak display channel falls from
+30% to 20%. The light and backing use the same opacity and the same Core
+Animation clock as the gradient. A still program change fades over 100 ms
+and cuts under Reduce Motion. The display fade leaves the LED program,
+channel calibration and playback anchor intact.
 
 A gap under `minimumCutoutWidth` (16 pt) is a screen changing shape, not a
 camera. `NotchHardwareTests` and `ScreenBarGeometryTests` run the island, the
