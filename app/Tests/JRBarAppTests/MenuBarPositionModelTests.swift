@@ -406,7 +406,6 @@ struct MenuBarPositionModelTests {
         var onBoundaryClick: (@MainActor () -> Void)?
         var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
         var hiddenCount = 0
-        var hiddenRevealed = false
         var barAppearance: NSAppearance? { nil }
     }
 
@@ -419,7 +418,6 @@ struct MenuBarPositionModelTests {
         utility.host = host
         utility.hider.rowRect = { self.row }
         utility.hider.guessedFitEdge = { 902 }
-        utility.hider.edgeStore = MenuBarMemoryFitEdgeStore()
         utility.hider.edgeKey = { "test" }
         utility.hider.shuttersSuppressed = true
         utility.hider.spacerCeiling = { .infinity }

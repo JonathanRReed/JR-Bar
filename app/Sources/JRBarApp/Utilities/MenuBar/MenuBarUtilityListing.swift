@@ -17,14 +17,17 @@ extension MenuBarUtility {
     func refreshListing() {
         probeAccessibility()
         refreshInventoryState()
-        guard !running else { return }
+        guard !running else {
+            MenuBarItemLister.requestDiscovery()
+            return
+        }
         guard accessibilityGranted else {
             lastPlan = MenuBarItemHider.unzonedPlan(
                 items: MenuBarItemLister.list(), rows: MenuBarItemLister.menuBarRows())
             return
         }
         Task { [weak self] in
-            _ = await MenuBarItemLister.refreshAXItems()
+            _ = await MenuBarItemLister.refreshAXItems(full: true)
             guard let self, !self.running else { return }
             self.refreshInventoryState()
             self.lastPlan = MenuBarItemHider.unzonedPlan(
@@ -153,15 +156,13 @@ extension MenuBarUtility {
     /// Frames arrive in Quartz and flip to AppKit for the hit test.
     func shownItemFrames() -> [NSRect] {
         let height = CGDisplayBounds(CGMainDisplayID()).height
-        // The « is covered while the run is hidden — a click on it is
-        // the reveal, not a click on an item. Our own items are the
-        // boundary and the controls: the host's frame spans the whole
-        // blank stretch, which is exactly the zone a gesture lands on.
-        return lastPlan.shown.filter {
-            !$0.isNativeOverflowControl && Self.isForeignOwner($0.ownerName)
-        }.map {
-            NSRect(x: $0.bounds.minX, y: height - $0.bounds.maxY,
-                   width: $0.bounds.width, height: $0.bounds.height)
+        // The native overflow and live activities own their clicks.
+        // The divider's own frame is handled by its status-bar button.
+        let items = lastPlan.shown.filter {
+            $0.isNativeOverflowControl || Self.isForeignOwner($0.ownerName)
+        }.map(\.bounds)
+        return (items + lastPlan.liveActivityFrames).map {
+            NSRect(x: $0.minX, y: height - $0.maxY, width: $0.width, height: $0.height)
         }
     }
 }

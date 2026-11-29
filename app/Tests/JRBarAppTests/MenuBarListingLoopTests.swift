@@ -53,16 +53,16 @@ struct MenuBarListingLoopTests {
         await loop.run()
     }
 
-    @Test("two calm scans switch recovery polling to thirty seconds")
+    @Test("two calm scans switch recovery polling to five minutes")
     func paceLadder() {
         var pace = MenuBarListingPace()
         #expect(pace.interval == 2)
         pace.scanned(sameAsBefore: true)
         #expect(pace.interval == 2)
         pace.scanned(sameAsBefore: true)
-        #expect(pace.interval == 30)
+        #expect(pace.interval == 300)
         for _ in 0..<100 { pace.scanned(sameAsBefore: true) }
-        #expect(pace.interval == 30)
+        #expect(pace.interval == 300)
         pace.restart()
         #expect(pace.interval == 2)
         pace.scanned(sameAsBefore: false)
@@ -70,13 +70,13 @@ struct MenuBarListingLoopTests {
     }
 
     @MainActor
-    @Test("identical incomplete scans keep the two-second retry pace")
+    @Test("incomplete scans retry for thirty seconds before backing off")
     func incompleteScansDoNotBecomeCalm() async {
         let failed = Room()
         failed.items = [item("fixture", x: 900)]
         failed.complete = false
         await run(failed, beats: 60)
-        #expect(failed.scans == Array(0..<60))
+        #expect(failed.scans == Array(0..<16))
         let recovered = Room()
         recovered.items = failed.items
         await run(recovered, beats: 60)
@@ -99,7 +99,7 @@ struct MenuBarListingLoopTests {
     }
 
     @MainActor
-    @Test("a calm bar needs two scans a minute after recovery")
+    @Test("a calm bar needs one scan every five minutes after recovery")
     func stillBarIsScannedLess() async {
         let room = Room()
         room.items = [item("clock", x: 1200), item("wifi", x: 1150)]
@@ -108,11 +108,11 @@ struct MenuBarListingLoopTests {
 
         // 300 beats of two seconds is ten minutes. Always-quick would
         // scan on every beat.
-        #expect(room.scans.count == 22)
+        #expect(room.scans.count == 4)
         #expect(room.reconciles == room.scans.count, "every scan is reconciled")
         #expect(Array(room.scans.prefix(3)) == [0, 1, 2], "the first scans use the recovery pace")
         let gaps = zip(room.scans.dropFirst(), room.scans).map { $0 - $1 }
-        #expect(gaps.last == 15, "settled at thirty seconds")
+        #expect(gaps.last == 150, "settled at five minutes")
     }
 
     @MainActor
@@ -187,6 +187,27 @@ struct MenuBarListingLoopTests {
     }
 
     @MainActor
+    @Test("no hidden items and no open surface means activity-only inventory")
+    func noIdleFallback() async {
+        let room = VirtualListing()
+        let loop = MenuBarListingLoop(
+            visible: { true }, trusted: { true },
+            scan: { room.scans.append(room.time); return [] }, activity: { 0 }, afterScan: {},
+            sleep: { await room.wait.wait($0) }, needsFallbackScan: { false },
+            keepGoing: { room.running })
+        let task = Task { await loop.run() }
+        await room.settled()
+        await room.advance(to: 600)
+        #expect(room.scans == [0, 2])
+        room.wait.activityChanged()
+        await room.advance(to: 601)
+        #expect(room.scans == [0, 2, 600.75])
+        room.running = false
+        room.wait.signal()
+        await task.value
+    }
+
+    @MainActor
     @Test("one hundred signals in a virtual second produce at most one scan per beat")
     func burstIsBounded() async {
         let room = VirtualListing()
@@ -211,7 +232,6 @@ struct MenuBarListingLoopTests {
 
     @Test("inventory observes lifetime changes and replaces item registrations for an existing owner")
     func inventoryRegistrations() {
-        #expect(MenuBarInventoryObserver.notifications == [kAXCreatedNotification, kAXUIElementDestroyedNotification])
         let bar = AXUIElementCreateApplication(9_001)
         let first = AXUIElementCreateApplication(9_002)
         let replacement = AXUIElementCreateApplication(9_003)

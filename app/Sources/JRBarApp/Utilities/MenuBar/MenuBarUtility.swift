@@ -131,7 +131,6 @@ final class MenuBarUtility: Toy {
     @ObservationIgnored var pendingDisplayKey: (key: String, count: Int)?
     /// The desk the Mac sits at now — the card names it and maps it.
     private(set) var currentDesk: (key: String, name: String)?
-    @ObservationIgnored private var deskObserver: Any?
     @ObservationIgnored private var deskRead: Task<Void, Never>?
     /// The prune's installed-app answers (`pruneUninstalledConcealedApps`).
     @ObservationIgnored var installedApps = InstalledBundleCache()
@@ -277,6 +276,11 @@ final class MenuBarUtility: Toy {
         hider.listingIsComplete = {
             !MenuBarItemLister.axTrusted() || MenuBarItemLister.axInventoryComplete
         }
+        hider.onDisplayChange = { [weak self] in
+            self?.displaysChanged()
+            self?.scheduleDeskRead(after: Self.deskSettle)
+        }
+        hider.inventorySurfaceOpen = { [weak self] in self?.bar.isOpen ?? false }
         hider.onInventoryUpdate = { [weak self] in self?.refreshInventoryState() }
         hider.onWakeVerdictChange = { [weak self] in self?.engineVersion += 1 }
         actions.itemHotkeys.activate = { [weak self] target, lease in
@@ -1224,25 +1228,12 @@ final class MenuBarUtility: Toy {
     /// dock or a lid shutting reconfigures them in a burst.
     nonisolated static let deskSettle: TimeInterval = 1.5
 
-    /// Read the desk now and again whenever the screens change.
     private func startDeskWatch() {
-        guard deskObserver == nil else { return }
-        deskObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification,
-            object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.displaysChanged()
-                self?.scheduleDeskRead(after: Self.deskSettle)
-            }
-        }
         // Off start's stack: an arrival writes settings.
         scheduleDeskRead(after: 0)
     }
 
     private func stopDeskWatch() {
-        if let deskObserver { NotificationCenter.default.removeObserver(deskObserver) }
-        deskObserver = nil
         deskRead?.cancel()
         deskRead = nil
     }
@@ -1418,10 +1409,6 @@ final class MenuBarUtility: Toy {
     func quitRival(_ rival: MenuBarRivals.Rival) {
         MenuBarRivals.quit(rival)
     }
-
-    /// The fit-edge dial for the spacer engine — a nudge, a reset.
-    func nudgeFitEdge(by delta: CGFloat) { hider.nudgeFitEdge(by: delta) }
-    func resetFitEdge() { hider.forgetFitEdge() }
 
     /// Keep the actions object's moving parts in step with the
     /// persisted settings: the hotkey list (the empty file means the

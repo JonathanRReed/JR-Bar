@@ -116,11 +116,9 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > items it cannot push off, in place, and says how far short it is. The
 > per-event table is in [TOP-OF-SCREEN.md](TOP-OF-SCREEN.md).
 >
-> **The boundary affordance.** While the utility is on, the JR-Bar item
-> keeps a 30 pt drop zone with a ‹ mark inside it
-> (`MenuBarUtility.boundaryAffordance` → `StatusItemController`'s
-> folded face) — the separator the person ⌘-drags items across, visible
-> whether or not anything is hidden yet.
+> **The divider.** Drag items across JR-Bar's icon while holding Command.
+> A chevron marks the reveal area when macOS's own overflow cannot show
+> the hidden run, or when the icon style is "No icon."
 >
 > **How hiding works — verified live on macOS 26 (2026-09-15).** macOS
 > packs the status region right-to-left and *parks* whatever no longer
@@ -137,14 +135,11 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > — the screen x where a spacer's left edge may land and still be
 > drawn (macOS draws a status item only when it fits in the visible
 > run; one that reaches too far is overflowed with its glyph and hides
-> nothing visibly). The edge is a property of the screen: it starts
-> `fitInset` (54 pt, measured) right of the notch's edge, moves right by
-> a step only when macOS's own `«` lands on the icon's glyph — the
-> proof of an overflowed boundary — on a listing taken after the
-> reflow, is never moved left on its own, and is remembered per screen
-> size in `UserDefaults`. The `«` itself stays visible beside the run
-> (it draws above any panel of ours; it says "more here", which is
-> true) and the Screen Bar's right ear narrows to stop short of it.
+> nothing visibly). Each listing measures the edge from the notch, app
+> menus and live activity pills. A small correction can shorten the
+> spacer after two fresh listings show native overflow over the icon.
+> The correction follows the current geometry. The old per-screen value
+> is ignored. The Screen Bar's right ear stops short of the native overflow.
 > Revealing collapses the spacer and the run packs back where it was;
 > a click on the blank stretch, a hover on it, or a scroll over the
 > bar can reveal items. Hover has separate entry and exit delays,
