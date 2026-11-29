@@ -35,6 +35,7 @@ from typing import Any, Final
 
 from . import __version__
 from .core_auth import AUTH_COMMAND, CoreAuthority, loggable_name
+from .core_state_slices import StatePublication, StateSlices
 from .ipc import _accept_one, _AcceptWakeup, _same_uid_peer
 from .state_paths import default_state_dir
 
@@ -281,8 +282,6 @@ class _Client:
         self.authenticated = False
         self.state_slices = False
         self.environment_reported = False
-        from .core_state_slices import StateSlices
-
         self._state_slices = StateSlices()
         # The pid on the other end (log lines only) and the one nonce this
         # connection was offered in ``hello``; ``take_nonce`` spends it.
@@ -310,7 +309,7 @@ class _Client:
         pid = f", pid {self.peer_pid}" if self.peer_pid else ""
         return f"client {self.index}{pid}"
 
-    def deliver(self, frame: bytes, *, state: dict[str, Any] | None = None) -> bool:
+    def deliver(self, frame: bytes, *, state: StatePublication | None = None) -> bool:
         """The flusher's send. Never blocks on a client that is still being
         greeted: its frames wait behind the greeting instead."""
         if not self.alive:
@@ -344,24 +343,22 @@ class _Client:
                 if not self.send(frame):
                     return
 
-    def send(self, frame: bytes, *, state: dict[str, Any] | None = None) -> bool:
+    def send(self, frame: bytes, *, state: StatePublication | None = None) -> bool:
         if not self.alive:
             return False
         with self.write_lock:
             if not self.alive:
                 return False
             if frame.startswith(_STATE_PREFIX):
-                document = state if state is not None else json.loads(frame)
+                publication = state if state is not None else StatePublication(json.loads(frame))
                 previous = self._state_slices.previous
-                generation = document.get("generation")
+                generation = publication.state.get("generation")
                 prior = previous.get("generation") if previous is not None else None
                 if type(generation) is int and type(prior) is int and generation > 0 and generation <= prior:
                     return True  # a held pre-greeting frame cannot regress it
-                delta = self._state_slices.delta(document)
-                if self.state_slices and previous is not None:
-                    outgoing = encode_frame(delta)
-                    if len(outgoing) <= MAX_FRAME_BYTES:
-                        frame = outgoing
+                outgoing = publication.advance(self._state_slices, encode=self.state_slices and previous is not None)
+                if outgoing is not None and len(outgoing) <= MAX_FRAME_BYTES:
+                    frame = outgoing
             try:
                 self.connection.sendall(frame)
             except (TimeoutError, BlockingIOError):
@@ -890,7 +887,7 @@ class CoreServer:
         self.stats["frames_out"] += 1
         # All live clients see the same sanitized snapshot. The greeting
         # backlog still holds only bytes, so a stalled greeting stays bounded.
-        state = json.loads(frame) if clients and frame.startswith(_STATE_PREFIX) else None
+        state = StatePublication(json.loads(frame)) if clients and frame.startswith(_STATE_PREFIX) else None
         dead = []
         for client in clients:
             if not client.deliver(frame, state=state):
