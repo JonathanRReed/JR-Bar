@@ -7,23 +7,33 @@ import time
 from pathlib import Path
 
 from .file_tree_watch import FileTreeWatch
+from .settings_watch import SettingsWatcher
 
 HISTORY_RECONCILE_SECONDS = 900.0
 
 
-def _existing_directory(path: Path) -> Path:
-    while not path.is_dir() and path != path.parent:
-        path = path.parent
-    return path
+def _leaf_stamp(path: Path):
+    if path.name != "config.toml":
+        return path.is_dir()
+    try:
+        info = path.stat()
+        return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size
+    except OSError:
+        return None
 
 
 class HistoryWarmSchedule:
     """A stable minute leaves the inventory and database alone."""
 
-    def __init__(self, *, clock=time.monotonic, watch_factory=FileTreeWatch):
+    def __init__(self, *, clock=time.monotonic, watch_factory=FileTreeWatch,
+                 ancestor_factory=SettingsWatcher):
         self._clock = clock
         self._watch_factory = watch_factory
         self._watch = None
+        self._watch_failed = False
+        self._ancestor_factory = ancestor_factory
+        self._ancestor_watch = None
+        self._watched_leaves = {}
         self._next_reconcile = 0.0
         self._configured = {}
         self._resolved = {}
@@ -52,25 +62,46 @@ class HistoryWarmSchedule:
             if self._closed:
                 return
             self._close_watch()
-            resolved = {provider: tuple(path.resolve() for path in paths) for provider, paths in roots.items()}
+            resolved = {provider: tuple(path if path.name == "config.toml" else path.resolve() for path in paths)
+                        for provider, paths in roots.items()}
             with self._lock:
                 self._dirty.update(provider for provider in resolved if resolved[provider] != self._resolved.get(provider))
                 self._dirty.intersection_update(resolved)
                 self._resolved = resolved
                 self._lost = False
-            directories = sorted({_existing_directory(path) for paths in resolved.values() for path in paths})
+            directories = set()
+            leaves = {}
+            for paths in resolved.values():
+                for path in paths:
+                    stamp = _leaf_stamp(path)
+                    if stamp is True:
+                        directories.add(path)
+                    else:
+                        leaves[path] = stamp
+            self._watched_leaves = leaves
+            self._watch_failed = False
             if directories:
                 try:
-                    self._watch = self._watch_factory(directories, self.changed)
+                    self._watch = self._watch_factory(sorted(directories), self.changed)
                 except (OSError, AttributeError, ValueError):
-                    pass  # Use the original periodic scan when a watch cannot start.
+                    self._watch_failed = True
+            if leaves:
+                # The vnode watch only observes a parent directory itself.
+                # Tick filters its hints to the exact leaf and re-arms the
+                # recursive stream when a transcript directory appears.
+                self._ancestor_watch = self._ancestor_factory(tuple(leaves), clock=self._clock)
 
     def tick(self, roots, *, hour, warm) -> None:
         now = self._clock()
         reconcile = now >= self._next_reconcile
         with self._lock:
             lost = self._lost
-        if roots != self._configured or lost or reconcile:
+        leaf_changes = set()
+        ancestor = self._ancestor_watch
+        if ancestor is not None and ancestor.changed(now=now):
+            leaf_changes = {path for path, stamp in self._watched_leaves.items()
+                            if _leaf_stamp(path) != stamp}
+        if roots != self._configured or lost or reconcile or leaf_changes:
             self._rearm(roots)
             self._configured = dict(roots)
         if reconcile:
@@ -78,8 +109,10 @@ class HistoryWarmSchedule:
         with self._lock:
             if self._closed:
                 return
-            if reconcile or self._watch is None or hour != self._hour:
+            if reconcile or self._watch_failed or hour != self._hour:
                 self._dirty.update(roots)
+            self._dirty.update(provider for provider, paths in self._resolved.items()
+                               if leaf_changes.intersection(paths))
             self._hour = hour
             work = tuple(provider for provider in roots if provider in self._dirty)
             self._dirty.difference_update(work)
@@ -99,6 +132,9 @@ class HistoryWarmSchedule:
             self._close_watch()
 
     def _close_watch(self) -> None:
+        ancestor, self._ancestor_watch = self._ancestor_watch, None
+        if ancestor is not None:
+            ancestor.close()
         watch, self._watch = self._watch, None
         if watch is not None:
             watch.close()

@@ -20,6 +20,18 @@ class Watch:
         self.closed = True
 
 
+class AncestorWatch:
+    def __init__(self, paths, *, clock):
+        self.paths = paths
+        self.closed = False
+
+    def changed(self, *, now):
+        return True
+
+    def close(self):
+        self.closed = True
+
+
 def test_unchanged_minute_launches_no_scans_and_only_the_dirty_provider_warms(tmp_path):
     now = [0.0]
     scans = []
@@ -72,7 +84,9 @@ def test_lost_events_new_timezone_and_inflight_scan_each_preserve_the_dirty_work
     calls = []
     watches = []
     rejected = [False]
-    roots = {"codex": (tmp_path / "missing",)}
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    roots = {"codex": (sessions,)}
 
     def watch(paths, callback):
         instance = Watch(paths, callback)
@@ -85,7 +99,7 @@ def test_lost_events_new_timezone_and_inflight_scan_each_preserve_the_dirty_work
 
     schedule = HistoryWarmSchedule(clock=lambda: 60, watch_factory=watch)
     schedule.tick(roots, hour=(12, "UTC"), warm=warm)
-    assert watches[-1].paths == [tmp_path.resolve()]
+    assert watches[-1].paths == [sessions.resolve()]
     assert calls == ["codex"]
     rejected[0] = True
     schedule.tick(roots, hour=(7, "EST"), warm=warm)
@@ -97,6 +111,66 @@ def test_lost_events_new_timezone_and_inflight_scan_each_preserve_the_dirty_work
     assert watches[0].closed
     assert calls == ["codex"] * 4
     schedule.close()
+
+
+def test_missing_transcript_root_does_not_watch_or_scan_other_children(tmp_path):
+    parent = tmp_path / "home"
+    parent.mkdir()
+    sessions = parent / "codex" / "sessions"
+    roots = {"codex": (sessions,)}
+    recursive, ancestors, warmed = [], [], []
+
+    def watch(paths, callback):
+        instance = Watch(paths, callback)
+        recursive.append(instance)
+        return instance
+
+    def ancestor(paths, *, clock):
+        instance = AncestorWatch(paths, clock=clock)
+        ancestors.append(instance)
+        return instance
+
+    def warm(providers, *, force):
+        warmed.append(providers)
+        return providers
+
+    schedule = HistoryWarmSchedule(watch_factory=watch, ancestor_factory=ancestor)
+    try:
+        schedule.tick(roots, hour=1, warm=warm)
+        assert recursive == []
+        assert ancestors[0].paths == (sessions.resolve(),)
+        (parent / "unrelated").mkdir()
+        schedule.tick(roots, hour=1, warm=warm)
+        assert warmed == [("codex",)]
+        sessions.mkdir(parents=True)
+        schedule.tick(roots, hour=1, warm=warm)
+        assert ancestors[0].closed
+        assert recursive[0].paths == [sessions.resolve()]
+        assert warmed == [("codex",), ("codex",)]
+    finally:
+        schedule.close()
+
+
+def test_codex_config_update_warms_its_provider_without_recursive_parent_watch(tmp_path):
+    config = tmp_path / "config.toml"
+    config.write_text('model = "fixture"\n')
+    calls = []
+    schedule = HistoryWarmSchedule(
+        watch_factory=lambda *_: pytest.fail("config widened into the whole parent directory"),
+        ancestor_factory=AncestorWatch,
+    )
+    try:
+        def warm(providers, *, force):
+            calls.extend(providers)
+            return providers
+
+        roots = {"codex": (config,)}
+        schedule.tick(roots, hour=1, warm=warm)
+        config.write_text('model = "longer-fixture"\n')
+        schedule.tick(roots, hour=1, warm=warm)
+        assert calls == ["codex", "codex"]
+    finally:
+        schedule.close()
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="FSEvents is a macOS service")

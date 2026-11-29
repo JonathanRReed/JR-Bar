@@ -2583,6 +2583,7 @@ def _usage_history_warm_later(self) -> None:
         if service.stopping.wait(USAGE_WARM_DELAY_SECONDS):
             return
         from .core_usage_history import HISTORY_PROVIDERS
+        from .provider_homes import primary_codex_home
         from .token_history_index import history_roots
 
         try:
@@ -2597,7 +2598,7 @@ def _usage_history_warm_later(self) -> None:
                     extras=getattr(settings, "provider_extra_homes", None),
                 )
                 if "codex" in roots:
-                    roots["codex"] += (Path.home() / ".codex" / "config.toml",)
+                    roots["codex"] += (primary_codex_home() / "config.toml",)
                 local = time.localtime()
                 hour = (local.tm_year, local.tm_yday, local.tm_hour, local.tm_gmtoff, local.tm_zone)
                 schedule.tick(roots, hour=hour, warm=service.warm)

@@ -80,9 +80,11 @@ def range_days(range_name: object) -> int | None:
 
 def default_codex_model(home: Path | None = None) -> str | None:
     """The ``model`` the Codex CLI is configured to use, or None."""
-    base = Path(home) if home is not None else Path.home()
+    from .provider_homes import primary_codex_home
+
+    config = primary_codex_home() if home is None else Path(home) / ".codex"
     try:
-        with (base / ".codex" / "config.toml").open("rb") as handle:
+        with (config / "config.toml").open("rb") as handle:
             document = tomllib.load(handle)
     except (OSError, ValueError, tomllib.TOMLDecodeError):
         return None
