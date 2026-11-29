@@ -85,8 +85,6 @@ struct AlertRulesOptions: View {
         SettingGroup("Quiet hours") {
             SettingPicker(store, "While quiet", path: "dnd_schedule_mode", options: NotificationsPage.focusModes, default: "dark")
                 .disabled(!(store.values.bool("dnd_schedule_enabled") ?? false))
-            SettingSlider(store, "Dim to", path: "dnd_dim_fraction", in: 0...1, default: 0.15, format: SettingsStore.percent)
-                .disabled(!(store.values.bool("dnd_schedule_enabled") ?? false) || store.values.string("dnd_schedule_mode") != "dim")
         }
 
         SettingGroup("Focus") {

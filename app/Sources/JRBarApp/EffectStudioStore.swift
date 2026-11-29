@@ -700,6 +700,15 @@ final class EffectStudioStore {
     enum Mode: String, CaseIterable, Identifiable {
         case providers, mix, moments, colours, profiles, scenes, devices, effects, assignments, program
         var id: String { rawValue }
+        var destination: Self {
+            switch self {
+            case .colours: .providers
+            case .assignments: .effects
+            case .moments: .scenes
+            case .mix, .profiles: .devices
+            default: self
+            }
+        }
         var label: String {
             switch self {
             case .providers: return "Colours"

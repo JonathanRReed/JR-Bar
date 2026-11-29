@@ -25,9 +25,8 @@ struct SettingsFeatureHeading<Control: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: JRBarTokens.Space.md) {
-            SettingsIconTile(symbol: symbol, tint: tint, size: SettingsMetrics.headerTile)
             VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
-                Text(title).jrbarType(.title3).fontWeight(.semibold)
+                Text(title).jrbarType(.heading)
                     .accessibilityAddTraits(.isHeader)
                 Text(purpose).jrbarType(.callout).foregroundStyle(.secondary)
                 Text(status).jrbarType(.callout).foregroundStyle(.secondary)

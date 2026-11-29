@@ -1,3 +1,4 @@
+import JRBarCore
 import AppKit
 import SwiftUI
 
@@ -47,7 +48,7 @@ enum AppMenuVerb: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .commandPalette: return ("k", true)
         case .history: return ("y", false)
-        case .events: return ("e", false)
+        case .events: return nil
         case .overview: return ("o", false)
         case .usageCenter: return ("u", false)
         case .settings: return (",", false)

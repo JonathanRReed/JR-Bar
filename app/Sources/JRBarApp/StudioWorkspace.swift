@@ -42,15 +42,15 @@ struct StudioWorkspace: View {
                 Button { store.mode = mode } label: {
                     Label {
                         Text(mode.label)
-                            .foregroundStyle(store.mode == mode ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
+                            .foregroundStyle(store.mode.destination == mode ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
                     } icon: {
                         Image(systemName: mode.symbol)
-                            .foregroundStyle(store.mode == mode ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
+                            .foregroundStyle(store.mode.destination == mode ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
                     }
-                    .jrbarSidebarSelection(store.mode == mode)
+                    .jrbarSidebarSelection(store.mode.destination == mode)
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(store.mode == mode ? .isSelected : [])
+                .accessibilityAddTraits(store.mode.destination == mode ? .isSelected : [])
             }
             Spacer()
         }

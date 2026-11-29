@@ -10,13 +10,13 @@ struct StatusMenuLinesTests {
     static let now: Double = 1_790_000_000
 
     @Test func monitorLinesUseTheSharedWords() {
-        #expect(StatusMenuLines.monitor(.connected, hasState: true) == "Monitor · Connected")
-        #expect(StatusMenuLines.monitor(.connected, hasState: false) == "Monitor · \(MonitorWords.waiting)")
-        #expect(StatusMenuLines.monitor(.connecting(attempt: 1), hasState: false) == "Monitor · \(MonitorWords.starting)")
-        #expect(StatusMenuLines.monitor(.connecting(attempt: 3), hasState: false) == "Monitor · \(MonitorWords.reconnecting)")
+        #expect(StatusMenuLines.monitor(.connected, hasState: true) == "Background service · Connected")
+        #expect(StatusMenuLines.monitor(.connected, hasState: false) == "Background service · \(MonitorWords.waiting)")
+        #expect(StatusMenuLines.monitor(.connecting(attempt: 1), hasState: false) == "Background service · \(MonitorWords.starting)")
+        #expect(StatusMenuLines.monitor(.connecting(attempt: 3), hasState: false) == "Background service · \(MonitorWords.reconnecting)")
         #expect(StatusMenuLines.monitor(.disconnected(reason: "connect: Connection refused"), hasState: false)
-                == "Monitor · Not connected. The monitor is not running.")
-        #expect(StatusMenuLines.monitor(.idle, hasState: false) == "Monitor · \(MonitorWords.notStarted)")
+                == "Background service · Not connected. The monitor is not running.")
+        #expect(StatusMenuLines.monitor(.idle, hasState: false) == "Background service · \(MonitorWords.notStarted)")
         #expect(StatusMenuLines.monitor(.disconnected(reason: "x"), hasState: false, supervisor: .crashed(failures: 10))
                 == "The monitor crashed 10 times. Restart it from the panel.")
         #expect(StatusMenuLines.monitor(.disconnected(reason: "x"), hasState: false,

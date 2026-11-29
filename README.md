@@ -14,7 +14,7 @@ Current native panel rendered with synthetic demo sessions.
 
 It is built to feel like the tools it sits beside: a glass panel off the
 status item, keyboard first, a Settings window that looks like System
-Settings, no web views. The app is Swift and SwiftUI; a Python daemon
+Settings, no web views. The app is Swift and SwiftUI; a Python background service
 bundled inside it owns the facts.
 
 ## Build and install
@@ -41,7 +41,7 @@ covers the first useful checks.
 ## What it does
 
 - **Knows which sessions are real.** Every provider hook runs a 3 ms
-  compiled shim. The daemon pairs each event with the agent's process,
+  compiled shim. The background service pairs each event with the agent's process,
   runs a liveness sweep on a 5 s tick that re-reads the process table at
   most every 15 s, reads Claude's per-process session files and tails
   Codex, pi and Gemini transcripts, so a session that died is marked
@@ -150,7 +150,7 @@ atomically (the DSL is [`LEDS_FORMAT.md`](LEDS_FORMAT.md)), so an eject
 mid-write cannot leave the firmware a torn program. A first-batch Dot
 mounts as `PulseDot` and is recognised as such. The
 [Creator Micro 2](docs/CONTROL-CENTER.md) speaks a vendor HID protocol
-over USB or Bluetooth and is driven by the same daemon. Without any of
+over USB or Bluetooth and is driven by the same background service. Without any of
 them, the Screen Bar is the light.
 
 ## Providers
@@ -178,7 +178,7 @@ installed on the system. The download and the build from source are under
 [Build and install](#build-and-install) above.
 
 `sudo installer -pkg dist/JR-Bar-<version>.pkg -target /` puts it in
-`/Applications` instead. On first launch the app starts its daemon, records
+`/Applications` instead. On first launch the app starts its background service, records
 the installed build, and registers itself as a login item. It does not edit
 provider hooks until you choose them in Settings › Agents. Click the icon for
 the panel; right-click for the menu. The command
@@ -190,7 +190,7 @@ and Remove takes it away again.
 ```sh
 jrbar usage           # every provider's windows: "Claude  5h 42% used · resets in 2h 14m" (--json, --brief)
 jrbar hooks doctor    # what each provider's config runs today, and the sockets
-jrbar doctor          # daemon commit, memory, checks
+jrbar doctor          # background service commit, memory, checks
 jrbar status          # sessions and asks right now (--json for scripts)
 jrbar quiet 1h --mode dim   # quiet JR-Bar; `jrbar quiet off` ends it
 jrbar set global_brightness_scale 0.6   # any setting by dot-path (`jrbar get` reads one)
@@ -264,9 +264,9 @@ differently is a different app to macOS and asks again.
 `JR-Bar.app` (Swift, `app/`) owns every pixel; `jrbar-core` (Python,
 `src/jrbar`, frozen into `Contents/Helpers/jrbar-core.app`) owns every fact
 and runs headless as the app's supervised child; `jrbar-hook`
-(C, `hook/`) is the command every provider config runs. App and daemon
+(C, `hook/`) is the command every provider config runs. App and background service
 talk newline-delimited JSON over `~/.local/state/jrbar/core.sock`: the
-daemon pushes `state`, `lights`, `settings` and `event` documents, the app
+background service pushes `state`, `lights`, `settings` and `event` documents, the app
 sends commands (`open_session`, `answer_ask`, `set_setting`,
 `preview_program`, `deck_press`, …) and replaces its model wholesale on
 every frame. The contract is [docs/CORE-PROTOCOL.md](docs/CORE-PROTOCOL.md);
@@ -284,8 +284,8 @@ cd app && swift build && swift test     # the Swift package and its suites
 make package                            # the signed bundle, PKG and Sparkle archive
 ```
 
-`app/README.md` covers running the Swift app against a checkout's daemon
-(`JRBAR_CORE_EXEC=scripts/run-core.sh`) or the mock daemon
+`app/README.md` covers running the Swift app against a checkout's background service
+(`JRBAR_CORE_EXEC=scripts/run-core.sh`) or the mock background service
 (`app/scripts/mock-core.py`, on its own socket; never on the real one).
 Releasing is [docs/PRODUCTION-RELEASE.md](docs/PRODUCTION-RELEASE.md); the
 feature status is [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md); what is

@@ -207,7 +207,7 @@ struct U5RenderProofTests {
             try await U5Proof.render(AskDetailToggle(ask: ask, labelled: true, size: 8.5, tint: .blue).padding(24),
                 name: "notch-ask-detail", width: 300, dark: dark)
             try await U5Proof.render(WhatsNewView(entries: WhatsNewCatalog.entries, tryIt: { _ in nil }, onDone: {})
-                .proofRefusal("Monitor not connected", entry: "mix"), name: "whats-new-refusal", width: WhatsNewView.width, dark: dark)
+                .proofRefusal("Background service stopped", entry: "mix"), name: "whats-new-refusal", width: WhatsNewView.width, dark: dark)
         }
     }
 

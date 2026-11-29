@@ -283,7 +283,7 @@ struct SettingsSealTests {
         #expect(seal.resultLine == "there is no ignored change to keep")
         daemon.throwing = true
         await seal.keepChange()
-        #expect(seal.resultLine == "The monitor did not answer.")
+        #expect(seal.resultLine == "The background service did not answer.")
     }
 
     @MainActor

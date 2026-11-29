@@ -126,7 +126,7 @@ struct FirmwareStoreTests {
         await store.refresh()
         #expect(link.names == ["firmware_status", "firmware_status"])
         #expect(store.status != nil, "the last good reading is kept")
-        #expect(store.statusFailure == "The monitor is not connected.")
+        #expect(store.statusFailure == "The background service is not connected.")
         link.statusError = nil
         await store.refresh()
         #expect(store.statusFailure == nil)
@@ -137,10 +137,10 @@ struct FirmwareStoreTests {
         let (store, link) = make()
         link.statusOverride = .null
         await store.refresh()
-        #expect(store.statusFailure == "The monitor's firmware answer could not be read.")
+        #expect(store.statusFailure == "The background service's firmware answer could not be read.")
         #expect(store.status == nil)
         let card = store.cardState(settingsID: "x", kind: "pro", fallbackName: "SidePulse")
-        #expect(card.display == .unavailable("The monitor's firmware answer could not be read."))
+        #expect(card.display == .unavailable("The background service's firmware answer could not be read."))
     }
 
     @Test("a finished job is read back once, and a running one never")

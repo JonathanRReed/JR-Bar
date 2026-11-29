@@ -55,12 +55,12 @@ struct StatusItemDividerRenderProofTests {
     @Test func markUsesAskFailureQuotaPrecedence() {
         var state = StatusMarkState(working: 2, asks: 2, failed: 1, quota: Self.quota)
         #expect(state.face(for: .mark).label == "2 asks")
-        #expect(state.face(for: .mark).description == "2 asks need you.")
+        #expect(state.face(for: .mark).description == "2 agents working, 2 asks, 1 session failed, Claude 92% used.")
         state.asks = 0
         #expect(state.face(for: .mark).label == "1 failed")
         #expect(state.face(for: .mark).cap == .failure)
         state.failed = 0
-        #expect(state.face(for: .mark).label == "Claude 92%")
+        #expect(state.face(for: .mark).label == "Claude 92% used")
         state.quota = Self.forecast
         #expect(state.face(for: .mark).label == "Codex 4h left")
         #expect(state.face(for: .mark).description == "Codex runs out in 4h.")
@@ -85,7 +85,7 @@ struct StatusItemDividerRenderProofTests {
         #expect(top.remaining == "4h left")
         let highThreshold = StatusMenuLines.tightestQuota([codex], core: panel.core, threshold: 95, now: panel.now)
         #expect(highThreshold?.alerts == false)
-        #expect(highThreshold?.percent == "Codex 94%")
+        #expect(highThreshold?.percent == "Codex 94% used")
     }
 
     @Test func migratedSelectionSurvivesRoundTripAndLetsMetersReturn() throws {

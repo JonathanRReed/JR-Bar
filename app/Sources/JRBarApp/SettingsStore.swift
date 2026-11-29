@@ -691,7 +691,8 @@ final class SettingsStore {
                                     keywords: $0.keywords, card: toy.id)
             }
         }
-        return entries
+        let padSeen = core.state?.deck?.device != nil || core.state?.deck?.settings.enabled == true
+        return padSeen ? entries : entries.filter { $0.group != SurfaceWords.creatorMicro && !$0.title.contains(SurfaceWords.creatorMicro) }
     }
 
     /// `searchEntries` with their words folded, rebuilt only when the

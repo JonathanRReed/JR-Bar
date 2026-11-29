@@ -36,6 +36,14 @@ struct StatusMarkState: Equatable {
         return nil
     }
 
+    private var spokenSummary: String {
+        var parts = ["\(working) \(working == 1 ? "agent" : "agents") working"]
+        if asks > 0 { parts.append(StatusMarkWords.asks(asks)) }
+        if failed > 0 { parts.append("\(failed) \(failed == 1 ? "session" : "sessions") failed") }
+        if let quota, quota.alerts { parts.append(quota.spokenPercent) }
+        return parts.joined(separator: ", ") + "."
+    }
+
     func face(for style: StatusIconStyle) -> (label: String?, description: String, cap: StatusIconSpec.MarkCap) {
         let notice = attention
         if style == .markNumbers {
@@ -45,8 +53,8 @@ struct StatusMarkState: Equatable {
             if let quota { parts.append(quota.percent) }
             return (parts.joined(separator: " · "), description, notice?.cap ?? .neutral)
         }
-        if let notice { return (notice.text, notice.speech + ".", notice.cap) }
-        return (nil, working == 0 ? "No agents are working." : "\(working) \(working == 1 ? "agent is" : "agents are") working.", .neutral)
+        if let notice { return (notice.text, spokenSummary, notice.cap) }
+        return (nil, spokenSummary, .neutral)
     }
 }
 

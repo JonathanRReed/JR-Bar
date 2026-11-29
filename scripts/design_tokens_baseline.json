@@ -10,14 +10,10 @@
     "radius: cornerRadius: 4": 2
   },
   "app/Sources/JRBarApp/AskDetailViews.swift": {
-    "animation: duration: 0.14": 1,
     "font: .system(size: 11": 1,
     "radius: cornerRadius: 5": 3
   },
   "app/Sources/JRBarApp/ControlCenterView.swift": {
-    "animation: duration: 0.12": 2,
-    "animation: duration: 0.15": 3,
-    "animation: duration: 0.2": 3,
     "font: .system(size: 12.5": 1,
     "font: .system(size: 18": 1,
     "font: .system(size: 30": 3,
@@ -27,7 +23,6 @@
     "radius: cornerRadius: 8": 3
   },
   "app/Sources/JRBarApp/DeckRailController.swift": {
-    "animation: duration: 0.15": 1,
     "animation: duration: 1": 1,
     "font: .system(size: 12": 1,
     "radius: cornerRadius: 12": 1,
@@ -72,8 +67,6 @@
     "radius: cornerRadius: 24": 1
   },
   "app/Sources/JRBarApp/Overview/OverviewGraphView.swift": {
-    "animation: duration: 0.14": 1,
-    "animation: duration: 0.18": 1,
     "animation: duration: 0.4": 1,
     "animation: duration: 0.6": 2,
     "radius: cornerRadius: 12": 4,
@@ -133,11 +126,6 @@
     "font: .system(size: 12": 1,
     "font: .system(size: 13": 1,
     "radius: cornerRadius: 7": 1
-  },
-  "app/Sources/JRBarApp/ScreenBarView.swift": {
-    "animation: response: 0.2": 1,
-    "animation: response: 0.25": 1,
-    "animation: response: 0.3": 1
   },
   "app/Sources/JRBarApp/ScreenBarWings.swift": {
     "font: .system(size: 13": 1,
@@ -602,14 +590,12 @@
   },
   "app/Sources/JRBarApp/Toys/Toy.swift": {
     "animation: duration: 0.3": 1,
-    "animation: duration: 0.35": 1,
     "radius: cornerRadius: 10": 1
   },
   "app/Sources/JRBarApp/UsageCenterView.swift": {
     "reason-code-words: reason?.replacingOccurrences(of: \"_\"": 2
   },
   "app/Sources/JRBarApp/Utilities/Dock/DockChrome.swift": {
-    "animation: duration: 0.12": 1,
     "colour: Color(red: 0.16": 1,
     "colour: Color(red: 1.0": 2,
     "icon-label: Image(systemName:) button without accessibilityLabel": 1
@@ -618,8 +604,6 @@
     "animation: duration: 2.4": 1
   },
   "app/Sources/JRBarApp/Utilities/Dock/DockEnhancePanel.swift": {
-    "animation: duration: 0.12": 4,
-    "animation: duration: 0.18": 1,
     "font: .system(size: 11": 9,
     "font: .system(size: 11.5": 1,
     "font: .system(size: 12": 2,
@@ -643,8 +627,6 @@
     "radius: cornerRadius: 20": 1
   },
   "app/Sources/JRBarApp/Utilities/Dock/DockSwitcher.swift": {
-    "animation: duration: 0.08": 1,
-    "animation: duration: 0.12": 1,
     "font: .system(size: 11": 4,
     "font: .system(size: 11.5": 3,
     "font: .system(size: 12.5": 1,

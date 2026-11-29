@@ -2057,7 +2057,7 @@ final class PanelStore {
                 let reply = try await self.sendClearCompleted(sessions)
                 guard self.clearRequestGeneration == generation else { return }
                 guard reply.ok else {
-                    self.show(toast: "Clear failed: \(reply.error?.sentence ?? "The monitor refused that.")")
+                    self.show(toast: "Clear failed: \(reply.error?.sentence ?? "The background service refused that.")")
                     return
                 }
                 let cleared = reply.result?["cleared"]?.arrayValue?.count ?? expected ?? sessions?.count ?? 0
@@ -2103,7 +2103,7 @@ final class PanelStore {
                     if let code = reply.error?.code, code == "expired" || code == "not_found" {
                         retainOfferOnFailure = false
                     }
-                    self.show(toast: "Undo failed: \(reply.error?.sentence ?? "The monitor refused that.")")
+                    self.show(toast: "Undo failed: \(reply.error?.sentence ?? "The background service refused that.")")
                 }
             } catch {
                 guard self.undoOfferGeneration == offerGeneration,

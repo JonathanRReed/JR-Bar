@@ -5,7 +5,7 @@ only.
 
 ## `jrbar serve`: a status endpoint
 
-Turn on **Settings › Remote › Share status with local tools**. The daemon then serves
+Turn on **Settings › Remote › Share status with local tools**. The background service then serves
 `http://127.0.0.1:8737/status.json`:
 
 - agent counts (working, waiting, failed) for your main sessions; sub-agents

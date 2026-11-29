@@ -59,6 +59,7 @@ struct UsageCenterView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .font(JRBarTokens.TypeStyle.body.font)
+        .environment(\.quotaAlertThreshold, store.document?.array("quota_alert_thresholds")?.compactMap(\.doubleValue).min() ?? 90)
         .frame(minWidth: 800, minHeight: 480)
         .toolbar {
             if visibleSelection != "overview" {

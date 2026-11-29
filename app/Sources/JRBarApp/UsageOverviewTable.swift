@@ -81,7 +81,7 @@ struct UsageOverviewTable: View {
         }
         guard let (provider, window) = candidates.max(by: { ($0.1.usedPct ?? 0) < ($1.1.usedPct ?? 0) }) else { return nil }
         let stale = !store.isLive || provider.isStale ? " · last reading" : ""
-        return "Tightest: \(store.providerTitle(provider)) \(window.longName) \(window.percentText) used\(stale)"
+        return "Tightest: \(store.providerTitle(provider)) \(window.longName) \(window.percentText)\(stale)"
     }
 
     var quotaTotalsLine: String? {

@@ -46,7 +46,7 @@ struct DeviceHealthLineTests {
 
     @Test func noWriteYetIsSaidPlainly() throws {
         let line = try #require(DeviceHealthLine.describe(device: Self.pro(lastWrite: nil), surface: nil, now: Self.now))
-        #expect(line == "not written since the monitor started")
+        #expect(line == "not written since the background service started")
     }
 
     @Test func aProgramTheFirmwareWouldRefuseIsFlagged() throws {

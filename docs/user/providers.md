@@ -56,7 +56,7 @@ for Claude Code, `config.toml` for Codex), the same folder its usage scans
 read, and leaves `~/.claude` and `~/.codex` alone. `jrbar hooks doctor --json`
 names the file under `config_path` and says `"config_home": "environment"`.
 
-The app starts its daemon with the environment the app itself has, and a
+The app starts its background service with the environment the app itself has, and a
 variable exported only in your shell profile is not in it when the app opens
 from Finder or at login. Set it with `launchctl setenv CLAUDE_CONFIG_DIR
 <folder>` and open JR-Bar again, or run `jrbar agent-monitor install claude`

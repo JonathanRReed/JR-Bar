@@ -62,7 +62,7 @@ public enum MonitorWords {
     /// Lowercased fragments of the client's reasons and strerror texts,
     /// each with its sentence. Checked in order.
     private static let reasonWords: [(String, String)] = [
-        ("closed the socket", "The monitor closed the connection."),
+        ("closed the socket", "The background service closed the connection."),
         ("connection reset", "The background service closed the connection."),
         ("broken pipe", "The background service closed the connection."),
         ("no hello", "The background service started but did not answer."),

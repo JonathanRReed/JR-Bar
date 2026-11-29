@@ -343,6 +343,10 @@ struct PanelProviderSection: View {
     let composition: PanelComposition
     @ViewState private var draggedProvider: String?
     @ViewState private var editPage = 0
+    @ViewState private var accountToName: CoreProviderUsage?
+    @ViewState private var accountName = ""
+    @ViewState private var accountNameError: String?
+    @ViewState private var savingAccountName = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -386,7 +390,36 @@ struct PanelProviderSection: View {
         }
     }
 
-    func gauge(_ usage: CoreProviderUsage) -> UsageGaugeRow {
+    private var accountEditor: some View {
+        VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
+            TextField("Account name", text: $accountName)
+            if let accountNameError { Text(accountNameError).foregroundStyle(Tone.failure.color) }
+            HStack {
+                Button("Cancel") { accountToName = nil }
+                Spacer()
+                Button("Save") { saveAccountName() }
+                    .disabled(savingAccountName || accountName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || accountName.count > 128)
+            }
+        }
+        .padding(JRBarTokens.Space.lg)
+        .frame(width: 280)
+    }
+
+    private func saveAccountName() {
+        guard let account = accountToName else { return }
+        savingAccountName = true
+        _ = Task { @MainActor in
+            defer { savingAccountName = false }
+            do {
+                _ = try await store.core.setProviderOptions(account.id, options: ["label": accountName], instance: account.instance ?? "default")
+                await store.providerList.refresh()
+                store.refreshAllUsage()
+                accountToName = nil
+            } catch { accountNameError = MonitorWords.reason(error) }
+        }
+    }
+
+    func gauge(_ usage: CoreProviderUsage) -> some View {
         let style = ProviderStyle.style(for: usage.id, document: store.settingsDocument)
         let retry: (() -> Void)? = usage.availability == "failing" && !(["Retry", "Retry later"].contains(usage.action ?? ""))
             ? { store.retryPanelUsage(usage) } : nil
@@ -401,7 +434,13 @@ struct PanelProviderSection: View {
                                  (window.id, UsageCenterStore.forecast(for: usage, window: window, core: store.core, now: store.now))
                              }, uniquingKeysWith: { first, _ in first }),
                              onOpen: { store.openUsageCenter(provider: usage.identity) },
-                             onAction: { store.panelUsageAction(usage) }, onRetry: retry)
+                             onAction: { store.panelUsageAction(usage) }, onRetry: retry,
+                             onEditAccount: peers.count > 1 ? {
+                                 accountName = usage.instanceLabel ?? ""
+                                 accountNameError = nil
+                                 accountToName = usage
+                             } : nil)
+            .popover(isPresented: Binding(get: { accountToName?.identity == usage.identity }, set: { if !$0 { accountToName = nil } })) { accountEditor }
     }
 
     private var editor: some View {

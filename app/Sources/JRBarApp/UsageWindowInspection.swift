@@ -33,7 +33,7 @@ struct UsageWindowInspection {
     var amountText: String {
         guard hasAmount else { return "No quota reading" }
         let approximate = provider.isDerived && !provider.isStale ? "≈ " : ""
-        return "\(approximate)\(window.percentText) used"
+        return "\(approximate)\(window.percentText)"
     }
 
     var readingNotice: String? {

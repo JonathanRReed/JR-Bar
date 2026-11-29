@@ -141,3 +141,19 @@ def test_reserved_claude_cli_setting_is_saved_but_not_published(home):
     assert load_provider_usage_settings().settings.preference("claude").option("cli_fallback") == "true"
     pm.set_provider_options("claude", {"cli_fallback": "false"}, credentials=Credentials(), home=home)
     assert load_provider_usage_settings().settings.preference("claude").option("cli_fallback") == "false"
+
+
+def test_account_label_preserves_options_and_consent(home):
+    loaded = load_provider_usage_settings()
+    before = loaded.settings.preference("claude")
+    pm.set_provider_options("claude", {"label": "Work"}, credentials=Credentials(), home=home)
+    after = load_provider_usage_settings().settings.preference("claude")
+    assert after.label == "Work"
+    assert replace(after, label=before.label) == before
+
+
+@pytest.mark.parametrize("label", ["", "   ", "x" * 129, "work\nprivate"])
+def test_account_label_rejects_empty_long_and_control_characters(home, label):
+    with pytest.raises(pm.ProviderManagementError) as refused:
+        pm.set_provider_options("claude", {"label": label}, credentials=Credentials(), home=home)
+    assert refused.value.code == "invalid_args"

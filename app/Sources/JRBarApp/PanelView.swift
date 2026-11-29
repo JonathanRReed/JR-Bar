@@ -25,24 +25,30 @@ struct PanelView: View {
                 }
                 .padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
             }
-            panelSectionTitle(PanelComposition.sectionOrder[0])
-            if !store.visibleAskRows.isEmpty || store.demoRow != nil {
-                SnapshotScrollView {
-                    VStack(spacing: 0) {
-                        if let demo = store.demoRow { AskRow(row: demo, store: store, detailHeight: composition.askDetailHeight) }
-                        ForEach(store.visibleAskRows) { row in AskRow(row: row, store: store, detailHeight: composition.askDetailHeight) }
+            ForEach(PanelComposition.sectionOrder, id: \.self) { section in
+                switch section {
+                case "Needs you":
+                    panelSectionTitle(section)
+                    if !store.visibleAskRows.isEmpty || store.demoRow != nil {
+                        SnapshotScrollView {
+                            VStack(spacing: 0) {
+                                if let demo = store.demoRow { AskRow(row: demo, store: store, detailHeight: composition.askDetailHeight) }
+                                ForEach(store.visibleAskRows) { row in AskRow(row: row, store: store, detailHeight: composition.askDetailHeight) }
+                            }
+                        }.frame(height: composition.asksHeight)
+                    } else {
+                        Text("Nothing needs you")
+                            .font(JRBarTokens.TypeStyle.caption.font)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
+                            .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight)
                     }
-                }.frame(height: composition.asksHeight)
+                case "Agents":
+                    PanelAgentsSection(store: store, composition: composition)
+                default:
+                    Hairline()
+                    PanelProviderSection(store: store, composition: composition)
+                }
             }
-            else {
-                Text("Nothing needs you")
-                    .font(JRBarTokens.TypeStyle.caption.font)
-                    .foregroundStyle(JRBarTokens.Ink.secondary)
-                    .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight)
-            }
-            PanelAgentsSection(store: store, composition: composition)
-            Hairline()
-            PanelProviderSection(store: store, composition: composition)
             Hairline()
             PanelActionsFooter(store: store)
         }

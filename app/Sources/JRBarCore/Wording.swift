@@ -47,7 +47,7 @@ public enum UsageNumber {
 
     public static func quotaTone(_ value: Double?, threshold: Double = 90) -> QuotaTone {
         guard let value, value.isFinite else { return .normal }
-        if value >= 100 { return .failure }
+        if UsageWindowLabel.wholeUsed(value) >= 100 { return .failure }
         return value >= threshold ? .attention : .normal
     }
 

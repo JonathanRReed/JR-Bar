@@ -1,3 +1,4 @@
+import JRBarCore
 import AppKit
 import SwiftUI
 

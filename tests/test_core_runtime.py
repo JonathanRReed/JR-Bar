@@ -5462,5 +5462,11 @@ def test_quiet_until_turned_off_survives_persistence(headless):
     override = sink.overrides[-1]
     assert override.until_epoch == INDEFINITE_DND_OVERRIDE_EPOCH
     assert override.active_at(override.created_epoch + 30 * 86400)
+    from jrbar.dnd_policy import parse_dnd_settings, serialize_dnd_settings
+
+    raw = {"dnd_override_mode": "mute", "dnd_override_created_epoch": override.created_epoch,
+           "dnd_override_until_epoch": override.until_epoch}
+    restored = parse_dnd_settings(serialize_dnd_settings(parse_dnd_settings(raw)))
+    assert restored.override == override
     core_runtime._cmd_quiet(controller, {"mode": "mute", "seconds": 0})
     assert sink.overrides[-1] is None

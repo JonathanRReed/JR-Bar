@@ -782,6 +782,10 @@ struct PaletteSourcesTests {
             panel: {}, checkForUpdates: {}, settings: { log.calls.append("settings:\($0.rawValue)") },
             whatsNew: { log.calls.append("whatsNew") })
         let with = WindowPaletteRows.items(verbs: verbs)
+        #expect(PaletteRanking.rank(with, query: "overview", usage: PaletteUsage(), now: now).first?.id == "open.overview")
+        #expect(PaletteRanking.rank(with, query: "control center", usage: PaletteUsage(), now: now).first?.id == "open.deck")
+        #expect(PaletteRanking.rank(with, query: "effect studio", usage: PaletteUsage(), now: now).first?.id == "open.effects")
+        #expect(with.first { $0.id == "open.overview" }?.title == "Agents")
         _ = with.first { $0.id == "open.overview" }?.primary?.run()
         let whatsNew = PaletteRanking.rank(with, query: "release notes", usage: PaletteUsage(), now: now).first
         #expect(whatsNew?.id == "open.whatsNew")

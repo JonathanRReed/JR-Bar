@@ -219,7 +219,7 @@ import Testing
 
     @Test func aLeaseThatErroredIsNotAnOlderDaemon() async throws {
         struct Dropped: Error {}
-        #expect(SystemTogglesStore.State.answer(failing: Dropped()) == .failed("the monitor didn't answer."))
+        #expect(SystemTogglesStore.State.answer(failing: Dropped()) == .failed("the background service didn't answer."))
         #expect(SystemTogglesStore.State.answer(failing: Dropped()) != .unavailable)
 
         let (defaults, suite) = try isolatedDefaults()
@@ -228,7 +228,7 @@ import Testing
         let assertions = FakeAssertions()
         state.takeAssertion = { _ in assertions.taken += 1; return 0 }
         state.releaseAssertion = { _ in assertions.released += 1; return kIOReturnSuccess }
-        fake.answer = .failed("the monitor didn't answer.")
+        fake.answer = .failed("the background service didn't answer.")
         store.apply(.keepAwake)
         await settle(state)
         #expect(store.caption == "Awake: the monitor didn't answer.")

@@ -3,7 +3,7 @@
 Start with the visible state. JR-Bar keeps failures honest instead of turning
 an old reading into a fresh one.
 
-## Monitor offline
+## Background service offline
 
 Quit JR-Bar and open the installed app again. If the panel still says the
 monitor is offline, run:
@@ -15,7 +15,7 @@ jrbar doctor
 The report names the background service build and any failed checks. If the command is not
 installed, open **Settings > Shortcuts > Advanced > Command line** and install its link
 first. Reinstall the app only after the same installed copy still fails to
-start its daemon.
+start its background service.
 
 ## Quota is stale
 

@@ -426,9 +426,9 @@ enum QuietPaletteRows {
     static let modeLines: [String: String] = [
         "pause": "hides everything",
         "dim": "stills the lights",
-        "mute": "stills the sounds",
+        "mute": "pauses banners and sounds",
         "asks_only": "lets only asks through",
-        "dark": "turns the hardware off",
+        "dark": "pauses alerts and turns lights off",
     ]
 
     /// The panel's presets — 30 minutes, an hour, four, until 08:00 —

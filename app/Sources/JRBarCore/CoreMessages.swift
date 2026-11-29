@@ -1156,7 +1156,7 @@ public struct CoreUsageWindow: Codable, Hashable, Sendable, Identifiable {
 
     /// The percent column: `42%`, or an em dash when there is no reading.
     /// Every surface uses the same two characters for "unknown".
-    public var percentText: String { UsageWindowLabel.percent(usedPct) }
+    public var percentText: String { UsageNumber.used(usedPct) }
 
     /// What VoiceOver and the tooltips say: "42 percent used", or
     /// "no reading" — never "0 percent used".

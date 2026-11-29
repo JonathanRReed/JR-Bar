@@ -28,7 +28,7 @@ make clean-install           # installs it into ~/Applications and opens it
 
 On first launch the app:
 
-- starts its daemon;
+- starts its background service;
 - records the installed build so later upgrades can identify it;
 - registers itself as a login item.
 
@@ -60,7 +60,7 @@ sudo ./scripts/uninstall-macos.sh --dry-run   # show every step first
 sudo ./scripts/uninstall-macos.sh
 ```
 
-The script first quits the running app and daemon, then removes:
+The script first quits the running app and background service, then removes:
 
 - the hooks JR-Bar wrote;
 - its helpers, after putting the Mac's sleep setting back

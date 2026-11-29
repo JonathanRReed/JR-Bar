@@ -74,7 +74,7 @@ struct OverviewDecidedAskTests {
     func notAnswerableKeepsItsWords() {
         let store = makeStore()
         let sealed = entry(CoreAsk(session: Fixture.session, summary: "Edit a file", answerable: false))
-        let reason = "The monitor reports this ask cannot be answered from here"
+        let reason = "The background service reports this ask cannot be answered from here"
         #expect(store.askAction(for: sealed) == .notAnswerable)
         #expect(store.askDisabledReason(for: sealed) == reason)
         #expect(store.askVerbPlan(for: sealed)

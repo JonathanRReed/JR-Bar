@@ -1,3 +1,4 @@
+import JRBarUI
 import AppKit
 import JRBarCore
 import JRBarLEDS

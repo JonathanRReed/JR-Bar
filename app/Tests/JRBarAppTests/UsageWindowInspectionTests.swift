@@ -73,7 +73,7 @@ struct UsageWindowInspectionTests {
         #expect(result.readingNotice == "The monitor is not connected. This is the last reading.")
         #expect(result.verdictText == "Paused")
         #expect(result.forecastEvidence == nil)
-        #expect(result.explanation == "Forecasts resume when the monitor reconnects.")
+        #expect(result.explanation == "Forecasts resume when the background service reconnects.")
         #expect(result.readingAge == "Read 1m ago")
     }
 
@@ -137,10 +137,10 @@ struct UsageWindowInspectionTests {
                                          forecast: CoreUsageForecast(pace: "guarded", reason: "insufficient_samples", samples: count))
             let result = inspect(window)
             #expect(result.amountText == "0% used")
-            #expect(result.forecastEvidence == "Monitor forecast · \(count) quota reading\(count == 1 ? "" : "s")")
+            #expect(result.forecastEvidence == "Background service forecast · \(count) quota reading\(count == 1 ? "" : "s")")
         }
         let invalid = CoreUsageWindow(name: "5h", usedPct: 20, forecast: CoreUsageForecast(pace: "under", samples: -1))
-        #expect(inspect(invalid).forecastEvidence == "Monitor forecast")
+        #expect(inspect(invalid).forecastEvidence == "Background service forecast")
     }
 
     @Test("invalid resets cannot promise that the reset wins or already happened")
