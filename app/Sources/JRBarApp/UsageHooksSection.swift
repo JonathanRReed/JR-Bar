@@ -19,9 +19,9 @@ struct UsageHooksSection: View {
 
     var body: some View {
         SettingGroup("Hooks", note: Self.note) {
-            SettingToggle(store, "Run usage hooks",
+            SettingToggle(store, SettingsFormRows.runUsageHooks.title,
                           subtitle: "Runs your own program when a quota runs low, runs out, resets or a provider stops answering.",
-                          path: "usage_hooks.enabled")
+                          path: SettingsFormRows.runUsageHooks.path)
             if let problem = model.configProblem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .jrbarType(.caption)

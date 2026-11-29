@@ -32,11 +32,14 @@ import Testing
 
     @Test func thePageNeverDefaultsTheSwitchOnAndTheSwitchWaitsForATopic() throws {
         let page = try source("SettingsAdvancedSheet.swift")
-        #expect(page.contains("path: \"ntfy_enabled\""))
-        #expect(!page.contains("path: \"ntfy_enabled\", default: true"))
-        #expect(page.contains("path: \"ntfy_topic\""))
+        #expect(SettingsFormRows.sendPhoneAlerts.path == "ntfy_enabled")
+        #expect(page.contains("path: SettingsFormRows.sendPhoneAlerts.path"))
+        #expect(!page.contains("path: SettingsFormRows.sendPhoneAlerts.path, default: true"))
+        #expect(SettingsFormRows.ntfyTopic.path == "ntfy_topic")
+        #expect(page.contains("path: SettingsFormRows.ntfyTopic.path"))
         // The only-when-away condition is on unless the person turns it off.
-        #expect(page.contains("path: \"ntfy_only_when_away\", default: true"))
+        #expect(SettingsFormRows.phoneAlertsWhenAway.path == "ntfy_only_when_away")
+        #expect(page.contains("path: SettingsFormRows.phoneAlertsWhenAway.path, default: true"))
         #expect(page.contains("store.testPhoneAlert()"))
     }
 

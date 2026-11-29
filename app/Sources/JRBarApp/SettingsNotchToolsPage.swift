@@ -75,7 +75,7 @@ struct SettingsNotchToolsPage: View {
         if let menuBar = store.utilities?.menuBar,
            let binding = menuBar.resolvedHotkeyBindings().first(where: { $0.action == .commandBar }) {
             SettingsGroup {
-                ShortcutRow(title: "Command palette", id: MenuBarHotkeys.registryID(for: binding.action),
+                ShortcutRow(title: SettingsFormRows.commandPalette.title, id: MenuBarHotkeys.registryID(for: binding.action),
                             chord: HotkeyChord(binding),
                             isOn: Binding(get: { binding.enabled },
                                           set: { menuBar.setHotkeyEnabled($0, for: binding.action) }),
@@ -97,15 +97,15 @@ struct SummonShortcutRow: View {
     var body: some View {
         switch target {
         case .panel:
-            row("Show the panel", id: PanelHotkey.panelID,
+            row(SettingsFormRows.showThePanel.title, id: PanelHotkey.panelID,
                 chord: store.panelHotkeyChord, enabled: $store.panelHotkeyEnabled,
                 registrationFailed: store.panelHotkeyRegistrationFailed)
         case .studio:
-            row("Studio shortcut", id: PanelHotkey.studioID,
+            row(SettingsFormRows.studioShortcut.title, id: PanelHotkey.studioID,
                 chord: store.studioHotkeyChord, enabled: $store.studioHotkeyEnabled,
                 registrationFailed: store.studioHotkeyRegistrationFailed)
         case .shelf:
-            row("Open the shelf", id: PanelHotkey.shelfID,
+            row(SettingsFormRows.openTheShelf.title, id: PanelHotkey.shelfID,
                 chord: store.shelfHotkeyChord, enabled: $store.shelfHotkeyEnabled,
                 registrationFailed: store.shelfHotkeyRegistrationFailed)
         }

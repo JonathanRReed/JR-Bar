@@ -28,6 +28,7 @@ import pytest
 # The headless daemon fixture, shared with test_core_runtime; pytest
 # injects it by this name, which ruff reads as a redefinition (F811).
 from test_core_runtime import headless as headless_daemon  # noqa: F401
+from test_settings_duplicates import form_row_constants
 
 from jrbar import status_bar
 from jrbar.core_runtime import get_path, set_path, settings_from_document
@@ -71,7 +72,10 @@ def devices_page_paths() -> set[str]:
         if path.exists():
             sources.append(path.read_text(encoding="utf-8"))
     paths = set()
+    shared = form_row_constants()
     for source in sources:
+        for reference in re.findall(r'path: (SettingsFormRows\.\w+\.path)', source):
+            paths.add(shared[reference])
         for match in _PATH.finditer(source):
             paths.add(match.group(1).replace("\\(device.prefix)", "devices.N"))
     return paths

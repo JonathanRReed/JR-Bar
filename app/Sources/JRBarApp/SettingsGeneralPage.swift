@@ -23,11 +23,11 @@ struct GeneralPage: View {
         SettingGroup("Updates") {
             SettingRow(softwareUpdateSubtitle, subtitle: store.updaterAvailable ? nil : store.updaterHint) {
                 HStack {
-                    Button("Check Now") { store.checkForUpdates() }
+                    Button(SettingsFormRows.checkNow.title) { store.checkForUpdates() }
                         .disabled(!store.updaterAvailable)
                         .help(store.updaterHint ?? "Look for a newer JR-Bar")
                     Menu {
-                        Picker("Update channel", selection: $store.updateChannel) {
+                        Picker(SettingsFormRows.updateChannel.title, selection: $store.updateChannel) {
                             Text("Stable").tag("stable")
                             Text("Beta").tag("beta")
                         }
@@ -39,13 +39,13 @@ struct GeneralPage: View {
                 }
             }
             .id(SettingsStore.rowAnchor("Check Now"))
-            Toggle("Check automatically", isOn: Binding(
+            Toggle(SettingsFormRows.checkAutomatically.title, isOn: Binding(
                 get: { store.automaticUpdateChecks }, set: { store.setAutomaticUpdateChecks($0) }
             ))
             .disabled(!store.updaterAvailable)
             .settingRowStyle()
             .id(SettingsStore.rowAnchor("Check automatically"))
-            SettingsNavigationRow("What’s New…") {
+            SettingsNavigationRow(SettingsFormRows.whatsNew.title) {
                 _ = Task { await AppCommandRouter.shared.perform(.window(.whatsNew)) }
             }
         }
@@ -123,9 +123,9 @@ struct MenuBarStylePicker: View {
         let meters = style.isMeters ? makeMeters(shown, colors: colors) : []
         let overflow = max(0, shown.count - StatusIconRenderer.maxMeters)
         let sessions = style == .agents ? makeSessions(colors: colors) : []
-        SettingsRow("Menu bar icon") {
+        SettingsRow(SettingsFormRows.menuBarIcon.title) {
             MenuBarPreview(style: style, meters: meters, overflow: overflow, sessions: sessions, mark: markState)
-            Picker("Menu bar icon", selection: $store.menuBarIconStyle) {
+            Picker(SettingsFormRows.menuBarIcon.title, selection: $store.menuBarIconStyle) {
                 ForEach(StatusIconStyle.allCases, id: \.self) { style in Text(style.title).tag(style.rawValue) }
             }
             .labelsHidden()
@@ -194,10 +194,10 @@ struct PowerGroup: View {
     var body: some View {
         SettingGroup("While agents work") {
             SettingToggle(
-                store, "Keep the Mac awake", path: "agent_keep_awake_enabled",
+                store, SettingsFormRows.keepTheMacAwake.title, path: SettingsFormRows.keepTheMacAwake.path,
                 default: true)
             SettingPicker(
-                store, "With the lid closed", subtitle: closedLidNote, path: "closed_lid_awake_policy",
+                store, SettingsFormRows.withTheLidClosed.title, subtitle: closedLidNote, path: SettingsFormRows.withTheLidClosed.path,
                 options: [
                     ("never", "Never"), ("agents", "While agents work"), ("always", "Always"),
                 ], default: "never", segmented: true)

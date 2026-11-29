@@ -183,8 +183,9 @@ import Testing
 
     @Test func thePageBindsThatKeyAndDoesNotDefaultItOn() throws {
         let page = try source("SettingsAgentsPage.swift")
-        #expect(page.contains("path: \"provider_update_checks_enabled\""))
-        #expect(!page.contains("path: \"provider_update_checks_enabled\", default: true"))
+        #expect(SettingsFormRows.checkForAgentUpdates.path == "provider_update_checks_enabled")
+        #expect(page.contains("path: SettingsFormRows.checkForAgentUpdates.path"))
+        #expect(!page.contains("path: SettingsFormRows.checkForAgentUpdates.path, default: true"))
         #expect(page.contains("subtitle: ProviderUpdateChecksCopy.subtitle"))
     }
 

@@ -12,7 +12,7 @@ struct SettingsProvidersPage: View {
             if !list.providers.isEmpty {
                 HStack {
                     Text("Providers").frame(maxWidth: .infinity, alignment: .leading)
-                    column("Watch")
+                    column(SettingsFormRows.watch.title)
                     Text("Hook").frame(width: 90)
                     Color.clear.frame(width: 20)
                 }
@@ -71,7 +71,7 @@ struct SettingsProvidersPage: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            providerSwitch("Watch", row: row, on: row.enabled) { try await list.setTracked(row, $0) }
+            providerSwitch(SettingsFormRows.watch.title, row: row, on: row.enabled) { try await list.setTracked(row, $0) }
             ProviderHookMenu(store: store, provider: row.id)
                 .frame(width: 90)
             Button { store.selectedProvider = row.id } label: {
@@ -155,10 +155,10 @@ struct SettingsProviderDetail: View {
             }
         if let row {
             SettingGroup(ProviderPalette.displayName(for: provider)) {
-                presentationToggle("Show in menu bar", enabled: store.providerList.showsInMenuBar(row.id), row: row) {
+                presentationToggle(SettingsFormRows.showInMenuBar.title, enabled: store.providerList.showsInMenuBar(row.id), row: row) {
                     try await store.providerList.setMenuBarVisible(row.id, $0)
                 }
-                presentationToggle("Show in panel", enabled: store.providerList.showsInPanel(row), row: row) {
+                presentationToggle(SettingsFormRows.showInPanel.title, enabled: store.providerList.showsInPanel(row), row: row) {
                     try await store.providerList.setPanelVisible(row, $0)
                 }
                 SettingsRow("Read usage", subtitle: row.usageConsent?.detail) {
@@ -173,8 +173,8 @@ struct SettingsProviderDetail: View {
                     .disabled(!row.enabled || row.usageConsent == nil || store.providerList.busy.contains(row.identity))
                 }
                 Provided(store, "session_open_preferences") {
-                    SettingsRow("Open sessions in") {
-                        Picker("Open sessions in", selection: store.optionalString("session_open_preferences.\(provider)")) {
+                    SettingsRow(SettingsFormRows.openSessionsIn.title) {
+                        Picker(SettingsFormRows.openSessionsIn.title, selection: store.optionalString("session_open_preferences.\(provider)")) {
                             ForEach(AgentsPage.openChoices, id: \.value) { Text($0.label).tag($0.value) }
                         }.labelsHidden()
                     }
@@ -237,7 +237,7 @@ private struct ProviderHookMenu: View {
                 store.installHooks(provider)
             }
             .disabled(store.hookDetected(provider) == false)
-            Button("Remove Hook", role: .destructive) { store.requestIntegrationRemoval(provider) }
+            Button(SettingsFormRows.removeHook.title, role: .destructive) { store.requestIntegrationRemoval(provider) }
                 .disabled(status == "missing")
         } label: {
             Text(store.isLive ? HookStatus(status).word : "Saved")

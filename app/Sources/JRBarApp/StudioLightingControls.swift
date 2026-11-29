@@ -343,15 +343,15 @@ struct ScreenBarMotionSettings: View {
 
     var body: some View {
         SettingGroup("Screen Bar motion") {
-            SettingToggle(store, "Mirror hardware strip", subtitle: "Play the strip's program on the same clock.", path: "link_screen_bar_to_hardware", default: true)
-            SettingSlider(store, "Phase nudge", subtitle: "Shift the band's timing relative to the hardware strip.", path: "screen_bar_phase_offset_ms", in: -500...500,
+            SettingToggle(store, SettingsFormRows.mirrorHardwareStrip.title, subtitle: "Play the strip's program on the same clock.", path: SettingsFormRows.mirrorHardwareStrip.path, default: true)
+            SettingSlider(store, SettingsFormRows.phaseNudge.title, subtitle: "Shift the band's timing relative to the hardware strip.", path: SettingsFormRows.phaseNudge.path, in: -500...500,
                           step: 10, default: 0) { "\(Int($0)) ms" }
                 .disabled(!(store.values.bool("link_screen_bar_to_hardware") ?? true))
-            SettingSlider(store, "Minimum glow", subtitle: "Set the minimum brightness of lit colors.", path: "screen_bar_min_glow", in: 0...1,
+            SettingSlider(store, SettingsFormRows.minimumGlow.title, subtitle: SettingsFormRows.minimumGlow.search.subtitle, path: SettingsFormRows.minimumGlow.path, in: 0...1,
                           default: 0.25, format: SettingsStore.percent)
-            SettingsRow("Hold still on camera", subtitle: ScreenBarCameraHold.subtitle(
+            SettingsRow(SettingsFormRows.holdStillOnCamera.title, subtitle: ScreenBarCameraHold.subtitle(
                 cameraReadable: ScreenBarLiveStatus.shared.cameraReadable)) {
-                Toggle("Hold still on camera", isOn: $stillOnCamera).labelsHidden().toggleStyle(.switch)
+                Toggle(SettingsFormRows.holdStillOnCamera.title, isOn: $stillOnCamera).labelsHidden().toggleStyle(.switch)
                     .settingControl(ScreenBarController.stillOnCameraDefaultsKey)
                     .disabled(!ScreenBarLiveStatus.shared.cameraReadable)
             }

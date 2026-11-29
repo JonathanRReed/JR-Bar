@@ -11,6 +11,27 @@ import Testing
         SettingsSearch.rows + SettingsSearch.pages + SettingsSearch.shortcutRows
     }
 
+    @Test func sharedFieldsHaveUniqueCatalogueKeysAndSearchEntries() throws {
+        let fields = SettingsFormRows.fields
+        let knownKeys = Set(SettingsKey.all.map(\.path))
+        let rowsByTitle = Dictionary(grouping: SettingsSearch.rows, by: \.title)
+        let paths = Set(fields.map(\.path))
+        #expect(paths.count == fields.count)
+        #expect(paths.isSubset(of: knownKeys))
+        for field in fields {
+            let expected = try #require(SettingsCatalogueHomes.expected[field.path])
+            let matches = try #require(rowsByTitle[field.title], "\(field.path) has no search result")
+            #expect(matches.contains { entry in
+                if expected.hasPrefix("studio.") { return entry.chapter == .lighting }
+                if let group = entry.advancedGroup { return expected == "sheet.\(group)" }
+                if expected == "devices/hardware" {
+                    return entry.chapter == .devices && ["Devices", "Pro & Dot", "Firmware"].contains(entry.group)
+                }
+                return entry.page.rawValue == expected
+            }, "\(field.path) searches outside \(expected)")
+        }
+    }
+
     @Test func aRowsOwnWordsLandOnTheRow() {
         let lid = SettingsSearch.search("lid closed", in: entries).first
         #expect(lid?.title == "With the lid closed")

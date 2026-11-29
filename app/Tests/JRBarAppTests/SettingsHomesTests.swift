@@ -114,7 +114,7 @@ struct SettingsHomesTests {
         #expect(count("$store.shelfHotkeyEnabled", in: recorders) == 1)
         #expect(count("$store.panelHotkeyEnabled", in: shortcuts) == 0)
         #expect(count("$store.shelfHotkeyEnabled", in: shortcuts) == 0)
-        #expect(count("\"global_brightness_scale\"", in: lighting) == 1)
+        #expect(count("path: SettingsFormRows.brightness.path", in: lighting) == 1)
         let providers = try source("SettingsProvidersPage.swift")
         #expect(providers.contains("store.providerList.setMenuBarVisible"))
     }

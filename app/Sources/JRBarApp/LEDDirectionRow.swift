@@ -39,14 +39,14 @@ struct LEDDirectionRow: View {
     var body: some View {
         if Self.applies(to: device.kind) {
             Provided(store, path) {
-                SettingRow("Strip direction", subtitle: subtitle) {
+                SettingRow(SettingsFormRows.stripDirection.title, subtitle: subtitle) {
                     HStack(spacing: 10) {
                         LEDStripPreview(program: Self.sweep(reversed: reversed, ledCount: ledCount),
                                         ledCount: ledCount, style: .dots, dotSize: 6, spacing: 4)
                             .frame(width: ledCount == 2 ? 44 : 96)
                             .opacity(followsPro ? 0.4 : 1)
                             .accessibilityLabel(reversed ? "A sweep starting at the right" : "A sweep starting at the left")
-                        Picker("Strip direction", selection: store.string(path, default: "forward")) {
+                        Picker(SettingsFormRows.stripDirection.title, selection: store.string(path, default: "forward")) {
                             ForEach(Self.choices, id: \.value) { Text($0.label).tag($0.value) }
                         }
                         .labelsHidden()
