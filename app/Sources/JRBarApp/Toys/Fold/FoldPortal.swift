@@ -279,7 +279,8 @@ struct FoldArming: Sendable {
 
     /// Band half-height above the activation angle — matches the
     /// sensor's own polling-band margin.
-    var margin = 12.0
+    static let bandMargin = 12.0
+    var margin = Self.bandMargin
     /// Seconds the streams linger after the lid leaves the band.
     var cooldown = 2.0
     /// Degrees past activation the lid must reach before the gate shuts.
