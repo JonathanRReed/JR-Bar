@@ -454,6 +454,7 @@ def test_list_focuses_names_the_configured_focuses_or_says_why_not(
         lambda: [("com.apple.focus.work", "Work"), ("com.apple.focus.custom.writing", "Writing")],
     )
     monkeypatch.setattr(focus_sync, "active_focus_mode_identifiers", lambda: ["com.apple.focus.work"])
+    daemon.settings = replace(daemon.settings, focus_named_rules_enabled=True)
     reply = core_runtime._cmd_list_focuses(daemon, {})
     assert reply["available"] is True
     assert reply["focuses"][1] == {"id": "com.apple.focus.custom.writing", "name": "Writing"}
@@ -585,7 +586,7 @@ def test_list_focuses_keeps_roster_when_active_reading_is_unavailable(
     configurations.write_text(json.dumps({"modeIdentifier": "synthetic.work", "name": "Work"}))
     monkeypatch.setattr(focus_sync, "ASSERTIONS_PATH", assertions)
     monkeypatch.setattr(focus_sync, "MODE_CONFIGURATIONS_PATH", configurations)
-    reply = core_runtime._cmd_list_focuses(SimpleNamespace(), {})
+    reply = core_runtime._cmd_list_focuses(SimpleNamespace(settings=AgentMonitorSettings(focus_named_rules_enabled=True)), {})
     assert reply["available"] is True
     assert reply["reason"] is None
     assert reply["focuses"] == [{"id": "synthetic.work", "name": "Work"}]
@@ -611,7 +612,7 @@ def test_list_focuses_reports_successful_active_reading(
     configurations.write_text(json.dumps({"modeIdentifier": "synthetic.work", "name": "Work"}))
     monkeypatch.setattr(focus_sync, "ASSERTIONS_PATH", assertions)
     monkeypatch.setattr(focus_sync, "MODE_CONFIGURATIONS_PATH", configurations)
-    reply = core_runtime._cmd_list_focuses(SimpleNamespace(), {})
+    reply = core_runtime._cmd_list_focuses(SimpleNamespace(settings=AgentMonitorSettings(focus_named_rules_enabled=True)), {})
     assert reply["available"] is True
     assert reply["active"] == expected
     assert reply["active_available"] is True
@@ -625,7 +626,7 @@ def test_list_focuses_configuration_failure_marks_both_readings_unavailable(
         raise focus_sync.FocusSyncUnavailableError("Operation not permitted")
 
     monkeypatch.setattr(focus_sync, "configured_focus_modes", unavailable)
-    reply = core_runtime._cmd_list_focuses(SimpleNamespace(), {})
+    reply = core_runtime._cmd_list_focuses(SimpleNamespace(settings=AgentMonitorSettings(focus_named_rules_enabled=True)), {})
     assert reply["available"] is False
     assert reply["reason"] == "Operation not permitted"
     assert reply["focuses"] == [] and reply["active"] == []
@@ -642,7 +643,7 @@ def test_list_focuses_invalid_unicode_configuration_marks_both_readings_unavaila
     configurations.write_bytes(b"\xff\xfe")
     monkeypatch.setattr(focus_sync, "ASSERTIONS_PATH", assertions)
     monkeypatch.setattr(focus_sync, "MODE_CONFIGURATIONS_PATH", configurations)
-    reply = core_runtime._cmd_list_focuses(SimpleNamespace(), {})
+    reply = core_runtime._cmd_list_focuses(SimpleNamespace(settings=AgentMonitorSettings(focus_named_rules_enabled=True)), {})
     assert reply["available"] is False
     assert isinstance(reply["reason"], str) and 0 < len(reply["reason"]) <= 200
     assert "decode" in reply["reason"]
@@ -679,3 +680,14 @@ def test_screen_bar_layer_applies_brightness_once_to_both_programs(daemon, monke
     assert call is not None
     assert call.args[0].splitlines()[0] == "brightness 128"
     assert call.kwargs["static_fallback_program"].splitlines()[0] == "brightness 128"
+
+
+def test_named_focus_roster_does_not_read_without_opt_in(monkeypatch):
+    def fail():
+        pytest.fail("Opened the protected Focus database while named rules were off")
+
+    monkeypatch.setattr(focus_sync, "configured_focus_modes", fail)
+    monkeypatch.setattr(focus_sync, "active_focus_mode_identifiers", fail)
+    reply = core_runtime._cmd_list_focuses(SimpleNamespace(settings=AgentMonitorSettings()), {})
+    assert reply["available"] is False
+    assert reply["focuses"] == []

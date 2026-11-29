@@ -400,6 +400,7 @@ class WhyLightWiringTests(unittest.TestCase):
         self.assertEqual(events, [("legacy", False), ("health", True)])
 
     def test_display_poll_caches_focus_observation_availability(self) -> None:
+        self.controller.settings = replace(self.controller.settings, focus_named_rules_enabled=True)
         command = self.status_bar.RuntimeWorkCommand(
             self.status_bar.RuntimeWorkerDomain.OS_POLL,
             "display-environment",

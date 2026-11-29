@@ -7386,6 +7386,8 @@ class FocusSyncScaleFactorTests(unittest.TestCase):
     def setUp(self) -> None:
         isolate_controller(self)
 
+        self.controller.settings = dataclass_replace(self.controller.settings, focus_named_rules_enabled=True)
+
     def test_focus_sync_scale_factor(self) -> None:
         def _fresh_focus_read():
             # active_focus_ids_cached has a 1s TTL -- reset between
@@ -14045,6 +14047,7 @@ class FocusSignalPolicyTests(unittest.TestCase):
             .with_focus_signal_policy("focus-work", "asks_only")
             .with_focus_signal_policy("focus-sleep", "silent")
         )
+        self.controller.settings = dataclass_replace(self.controller.settings, focus_named_rules_enabled=True)
         named = ["focus-work"]
         self.controller.dnd_controller._focus_client = SimpleNamespace(
             observe=lambda: FocusStatusObservation(
@@ -15740,11 +15743,11 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
                 True,
                 name="Screen Bar",
             ),
-            dataclass_replace(self.controller.settings, focus_sync_enabled=True),
+            dataclass_replace(self.controller.settings, focus_named_rules_enabled=True),
             dataclass_replace(
                 self.controller.settings,
                 focus_profile_rules={"com.apple.focus.work": "Day"},
-                focus_sync_enabled=True,
+                focus_named_rules_enabled=True,
             ),
         )
 
@@ -15772,6 +15775,7 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
         self.controller.settings = dataclass_replace(
             self.controller.settings,
             focus_sync_enabled=True,
+            focus_named_rules_enabled=True,
         )
         self.controller.ask_blocked_since = 1.0
         self.controller.apply_escalation = MagicMock()
@@ -15790,6 +15794,7 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
 
         # --- scenario: display_environment_reads_brightness_and_focus_on_os_poll_worker
         self.setUp()  # fresh isolated controller per scenario
+        self.controller.settings = dataclass_replace(self.controller.settings, focus_named_rules_enabled=True)
         command = self.status_bar.RuntimeWorkCommand(
             self.status_bar.RuntimeWorkerDomain.OS_POLL,
             "display-environment",
@@ -15860,6 +15865,7 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
                 "focus-work",
                 0.5,
             )
+        self.controller.settings = dataclass_replace(self.controller.settings, focus_named_rules_enabled=True)
         self.controller.refresh_ = MagicMock()
 
         self.controller._apply_os_poll_result(stale, result)

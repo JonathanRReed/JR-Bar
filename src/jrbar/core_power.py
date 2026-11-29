@@ -610,7 +610,8 @@ def augment_presence_document(controller: Any, document: dict[str, Any], *, now:
     # the helper still cannot see Focus; Setup's row should say so.
     focus = document.get("focus")
     if isinstance(focus, dict):
-        readable = getattr(controller, "_focus_observation_available", None)
+        named_rules_on = getattr(getattr(controller, "settings", None), "focus_named_rules_enabled", False)
+        readable = getattr(controller, "_focus_observation_available", None) if named_rules_on else None
         focus["named_readable"] = readable if isinstance(readable, bool) else None
         dnd = getattr(controller, "dnd_controller", None)
         observation = getattr(dnd, "focus_observation", None)
