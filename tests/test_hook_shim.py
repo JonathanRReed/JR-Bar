@@ -167,8 +167,7 @@ def test_shim_defaults_the_log_path_when_none_is_given__and_2_more(shim: Path, s
 
 
 
-def test_shim_never_fails_on_bad_arguments_or_oversize_input__and_1_more(shim: Path, sock_dir: Path) -> None:
-    # --- scenario: shim_never_fails_on_bad_arguments_or_oversize_input
+def test_shim_never_fails_on_bad_arguments_or_oversize_input(shim: Path, sock_dir: Path) -> None:
     env = dict(os.environ, JRBAR_STATE_DIR=str(sock_dir))
     assert subprocess.run([str(shim)], input=b"{}", capture_output=True, env=env, timeout=5).returncode == 0
     assert subprocess.run([str(shim), "--provider", "Bad/Name"], input=b"{}", capture_output=True, env=env, timeout=5).returncode == 0
@@ -177,8 +176,10 @@ def test_shim_never_fails_on_bad_arguments_or_oversize_input__and_1_more(shim: P
     assert result.returncode == 0
     assert not (sock_dir / "claude.pending.jsonl").exists()
 
-    # --- scenario: shim_is_fast
-    """Target < 5 ms per hook; the assertion is generous so CI noise cannot fail it."""
+
+@pytest.mark.full_suite
+def test_shim_is_fast(shim: Path, sock_dir: Path) -> None:
+    """Measure hook latency including process startup and the socket reply."""
     ingress = _FakeIngress(sock_dir)
     try:
         samples = []

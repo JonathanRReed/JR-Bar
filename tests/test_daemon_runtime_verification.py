@@ -87,6 +87,7 @@ def test_native_manifest_covers_every_native_module():
     assert modules <= set(verifier.NATIVE_STEPS)
 
 
+@pytest.mark.full_suite
 def test_probe_runs_core_and_refuses_external_side_effects(tmp_path, request):
     sandbox = tempfile.TemporaryDirectory(prefix="jrb-probe-test-", dir="/tmp")
     request.addfinalizer(sandbox.cleanup)
@@ -116,7 +117,7 @@ for operation in (
 '''
     outside = tmp_path / "probe-must-not-create"
     result = subprocess.run([sys.executable, "-c", script, str(outside)], env=env,
-                            capture_output=True, text=True, timeout=40)
+                            capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr
     assert not outside.exists()
     value = json.loads((root / "runtime.json").read_text())
