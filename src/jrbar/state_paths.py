@@ -21,10 +21,27 @@ def default_state_dir(home: Path | None = None) -> Path:
 
 
 CLOUD_INGEST_TOKEN_FILE = "cloud-ingest.token"
+EFFECT_PACK_STORE_DIRECTORY = "effect-packs"
 
 
 def cloud_ingest_token_path(home: Path | None = None) -> Path:
     return default_state_dir(home) / CLOUD_INGEST_TOKEN_FILE
+
+
+def default_effect_pack_store_path(home: Path | None = None) -> Path:
+    return default_state_dir(home) / EFFECT_PACK_STORE_DIRECTORY
+
+
+def effect_pack_store_in_use() -> bool:
+    path = default_effect_pack_store_path()
+    try:
+        # Still invoke the audited store for unsafe roots, unreadable
+        # contents or unexpected entries that it must validate.
+        return path.is_symlink() or any(path.iterdir())
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
 
 
 def legacy_state_dirs(home: Path | None = None) -> tuple[Path, ...]:

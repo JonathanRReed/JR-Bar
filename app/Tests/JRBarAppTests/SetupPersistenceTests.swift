@@ -95,7 +95,8 @@ struct SetupPersistenceTests {
         var durable = prior
         var fail = true
         var model = SetupModel()
-        model.refreshPermissions = { [.camera: .denied] }
+        model.permissionPlan = { SetupPermissionPlan(active: [.camera]) }
+        model.refreshPermissions = { _ in [.camera: .denied] }
         let store = SetupStore(model: model, load: { prior }, persist: { candidate in
             if fail { throw CocoaError(.fileWriteNoPermission) }
             durable = candidate

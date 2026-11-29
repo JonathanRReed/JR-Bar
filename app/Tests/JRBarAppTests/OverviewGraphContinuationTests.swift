@@ -89,14 +89,14 @@ import Testing
         store.fetchGraph = { _, _, _ in
             count += 1
             if count == 1 { return self.document(reading: 2, summary: "retained") }
-            throw CoreReplyError(code: "fixture", message: "No reply")
+            throw CoreReplyError(code: "unavailable", message: "Fixture error")
         }
         await store.loadGraph()
         let deadline = try #require(store.graphNextScanAt)
         let continuation = try #require(store.continueGraphScanIfDue(at: deadline, visible: true))
         await continuation.value
         #expect(store.graph?.summary == "retained")
-        #expect(store.graphError != nil)
+        #expect(store.graphError == "Could not load local usage. Try again.")
         #expect(store.graphNextScanAt == nil)
         #expect(store.continueGraphScanIfDue(at: deadline.addingTimeInterval(100), visible: true) == nil)
     }

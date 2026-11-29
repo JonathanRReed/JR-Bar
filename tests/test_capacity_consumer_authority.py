@@ -24,7 +24,7 @@ from jrbar.capacity_types import (
     SourceHealthKind,
     SourceKey,
 )
-from jrbar.settings import LED_DISPLAY_QUOTA_RUNWAY, AgentMonitorSettings
+from jrbar.settings import LED_DISPLAY_QUOTA_RUNWAY
 from tests.test_jrbar import isolate_controller
 
 NOW = 1_000.0
@@ -121,10 +121,8 @@ _EXPECTED_PRESENTABLE = {
 }
 
 
-def _canonical_case(case_name: str) -> tuple[CapacitySnapshot | None, ExecutionContext]:
+def _canonical_case(case_name: str) -> tuple[CapacitySnapshot, ExecutionContext]:
     context = ExecutionContext(("codex",), ("local",), "gpt-5", None)
-    if case_name == "raw_percent":
-        return None, context
     if case_name == "stale_last_known_good":
         observation = _observation(
             value_state=ObservationState.LAST_KNOWN_GOOD,
@@ -181,9 +179,8 @@ def controller(request):
 
 def test_unauthoritative_capacity_cannot_reach_any_consumer__and_2_more(controller) -> None:
     # --- scenario: unauthoritative_capacity_cannot_reach_any_consumer
-    """Legacy raw capacity cannot escape even when old preferences were enabled."""
+    """Only authoritative observations bind, and the base renderer withholds the runway."""
     for case_name in (
-        "raw_percent",
         "stale_last_known_good",
         "model_inapplicable",
         "unknown_source",
@@ -193,38 +190,13 @@ def test_unauthoritative_capacity_cannot_reach_any_consumer__and_2_more(controll
     ):
         target, status_bar = controller
         snapshot, context = _canonical_case(case_name)
-        if snapshot is not None:
-            projection = select_binding_lanes(
-                snapshot, context, NOW, allow_unbound_legacy=True
-            )
-            (authority,) = projection.detail_lanes
-            expected = _EXPECTED_REFUSAL[case_name]
+        projection = select_binding_lanes(snapshot, context, NOW, allow_unbound_legacy=True)
+        (authority,) = projection.detail_lanes
+        expected = _EXPECTED_REFUSAL[case_name]
+        assert authority.refusal_code == expected
+        assert authority.presentable is _EXPECTED_PRESENTABLE[case_name]
+        assert projection.binding_lanes == (() if expected else (authority,))
 
-            assert authority.refusal_code == expected
-            assert authority.presentable is _EXPECTED_PRESENTABLE[case_name]
-            assert projection.binding_lanes == (() if expected else (authority,))
-
-        target.settings = replace(
-            AgentMonitorSettings(),
-            quota_alerts_enabled=True,
-            quota_alert_thresholds=(50.0, 90.0),
-            escalation_webhook_url="https://example.invalid/capacity",
-            webhook_events=("quota_threshold", "quota_sunrise"),
-        )
-        target.post_webhook = MagicMock()
-        target.post_completion_notification = MagicMock()
-        before_queue = target._capacity_refresh_coordinator.snapshot_state(NOW)
-
-        with patch.object(target, "refresh_") as refresh:
-            target.track_quota_thresholds({f"{case_name} window": 40.0})
-            target.track_quota_thresholds({f"{case_name} window": 95.0})
-
-        assert target.post_completion_notification.call_count == 0
-        assert target.post_webhook.call_count == 0
-        assert target._capacity_refresh_coordinator.snapshot_state(NOW) == before_queue
-        assert target.quota_blink_until == 0.0
-        assert target.completion_sweep_until == 0.0
-        refresh.assert_not_called()
         # The LEGACY capacity plane still cannot feed the runway LED: this
         # base controller's producer stays None. Since 2026-08-26 the
         # provider-usage facade overrides it with the JR plane's gated
@@ -244,21 +216,13 @@ def test_unauthoritative_capacity_cannot_reach_any_consumer__and_2_more(controll
         )
         assert target.active_led_display_kind_for_device(device, None) != LED_DISPLAY_QUOTA_RUNWAY
 
-    # --- scenario: raw_percentage_cannot_become_a_presentation_capacity_glance
-    """The shared presentation resolver cannot receive a legacy used percent."""
-    target, _status_bar = controller
-    target.quota_last_percents = {"Codex weekly": 99.0}
-
-    assert target.presentation_capacity_glance() is None
-
-    # --- scenario: raw_percentage_cannot_populate_screen_bar_capacity_gauge
-    """The completion gauge remains usable while the capacity side stays empty."""
+    # --- scenario: the base screen bar has no capacity projection
     target, status_bar = controller
+    assert target.presentation_capacity_glance() is None
     virtual = SimpleNamespace(
         set_wraps_menu_bar=MagicMock(),
         set_geometry_overrides=MagicMock(),
         set_bracket_style=MagicMock(),
-        set_min_glow=MagicMock(),
         set_follow_alcove=MagicMock(),
         set_standing_gauges=MagicMock(),
         set_click_handler=MagicMock(),
@@ -271,7 +235,6 @@ def test_unauthoritative_capacity_cannot_reach_any_consumer__and_2_more(controll
         replace(target.settings, virtual_status_device_enabled=True),
         screen_bar_gauges_enabled=True,
     )
-    target.quota_last_percents = {"Codex weekly": 95.0}
     device = status_bar.StatusBarDevice(
         device_id=status_bar.VIRTUAL_DEVICE_ID,
         name=status_bar.VIRTUAL_DEVICE_NAME,
@@ -289,12 +252,3 @@ def test_unauthoritative_capacity_cannot_reach_any_consumer__and_2_more(controll
         target.sync_virtual_status_device(status_bar.AgentMode.IDLE_READY, None)
 
     virtual.set_standing_gauges.assert_called_once_with(0.0, False)
-
-
-
-def test_raw_percentage_cannot_populate_peek_hardware_program(controller) -> None:
-    """Peek never shows a legacy capacity horizon."""
-    target, _status_bar = controller
-    target.quota_last_percents = {"Claude weekly": 20.0, "Codex weekly": 95.0}
-
-    assert target.peek_program(255, led_count=8) == "off"

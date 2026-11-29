@@ -1017,6 +1017,7 @@ extension SettingsRenderProofTests {
         let customShape = SettingsDocument(base)
             .replacing("screen_bar_notch_profile", with: .string("custom"))
             .replacing("auto_dim.mode", with: .string("ambient"))
+            .replacing(SettingsPath(SettingsFormRows.namedFocusRules.path), with: .bool(true))
         fixture.core.apply(.settings(CoreSettings(generation: 2, schema: CoreProtocol.knownSettingsSchema, document: customShape.root)))
 
         var homes: [String: Set<String>] = [:]
@@ -1104,8 +1105,8 @@ extension SettingsRenderProofTests {
         }
         #expect(fixture.core.settings?.document == beforeSearch, "Search must not write settings to reveal a control")
         let settingsCount = expected.values.filter { !$0.hasPrefix("studio.") }.count
-        #expect(expected.count == 152)
-        #expect(settingsCount == 108)
+        #expect(expected.count == 153)
+        #expect(settingsCount == 109)
         print("Catalogue homes: \(expected.count) keys rendered exactly once by destination, \(settingsCount) Settings and \(expected.count - settingsCount) Studio")
     }
 
@@ -1193,6 +1194,10 @@ extension SettingsRenderProofTests {
         let fixture = try Self.fixture(firmware: firmware)
         defer { fixture.toys.shutdown() }
         fixture.settings.launchAtLoginStatus = { false }
+        fixture.settings.notificationPermission = .denied
+        let document = SettingsDocument(try Self.document())
+            .replacing(SettingsPath(SettingsFormRows.namedFocusRules.path), with: .bool(true))
+        fixture.core.apply(.settings(CoreSettings(generation: 2, schema: CoreProtocol.knownSettingsSchema, document: document.root)))
         Self.goLive(fixture.core)
         let pro = try #require(fixture.settings.deviceEntries.first { $0.kind == "pro" })
         let dot = try #require(fixture.settings.deviceEntries.first { $0.kind == "dot" })
@@ -1214,8 +1219,9 @@ extension SettingsRenderProofTests {
         for dark in [false, true] {
             for page in SettingsStore.Page.sidebarPages {
                 fixture.settings.open(named: page.rawValue)
+                let height: CGFloat = page == .alerts ? 820 : 680
                 try await renderU2(SettingsRootView(store: fixture.settings),
-                                   size: CGSize(width: 820, height: 680),
+                                   size: CGSize(width: 820, height: height),
                                    named: page.rawValue, dark: dark)
             }
 

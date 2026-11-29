@@ -123,9 +123,6 @@ class HeadlessScreenBar:
     def set_bracket_style(self, style: str) -> None:
         return None
 
-    def set_min_glow(self, fraction: float) -> None:
-        return None
-
     def set_show_in_full_screen(self, enabled: bool) -> None:
         return None
 

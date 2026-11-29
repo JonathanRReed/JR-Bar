@@ -2,9 +2,8 @@ import AppKit
 import JRBarCore
 import UserNotifications
 
-/// macOS notifications for daemon events. Permission is requested the
-/// first time a notification is actually due, never at launch. Clicking
-/// a banner opens the session; the ask category adds Approve and Deny,
+/// macOS notifications for daemon events.
+/// Clicking a banner opens the session; the ask category adds Approve and Deny,
 /// pinned to the ask the banner was posted for — a banner left in
 /// Notification Center never answers the ask that replaced it.
 ///
@@ -82,10 +81,10 @@ final class NotificationBridge: NSObject, UNUserNotificationCenterDelegate {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         self.center = center
-        center.getNotificationSettings { [weak self] settings in
-            let status = settings.authorizationStatus
-            Task { @MainActor [weak self] in self?.authorization = status }
-        }
+    }
+
+    func invalidateAuthorization() {
+        authorization = .notDetermined
     }
 
     /// How hard a banner may break through Focus. An ask banner is
@@ -99,20 +98,12 @@ final class NotificationBridge: NSObject, UNUserNotificationCenterDelegate {
         (timeSensitive ?? (category == .ask)) ? .timeSensitive : .active
     }
 
-    /// What to do with the permission the bridge remembers. A grant posts
-    /// at once, in the same turn, so a banner cannot land after the
-    /// withdraw for the ask it was posted for. A remembered denial is
-    /// read from the system once before it is believed, because the person
-    /// may have switched JR-Bar on in System Settings since. A denial the
-    /// system confirms is skipped and never prompts again. Anything
-    /// undecided goes to the lazy system prompt.
-    enum AuthorizationGate: Equatable { case send, askSystem, recheck, skip }
+    enum AuthorizationGate: Equatable { case send, recheck, skip }
 
     nonisolated static func gate(for status: UNAuthorizationStatus, rechecked: Bool) -> AuthorizationGate {
         switch status {
         case .authorized, .provisional: return .send
-        case .denied: return rechecked ? .skip : .recheck
-        default: return .askSystem
+        default: return rechecked ? .skip : .recheck
         }
     }
 
@@ -196,10 +187,7 @@ final class NotificationBridge: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories([ask, plain, awake])
     }
 
-    /// Lazy: the system prompt appears the first time a notification is due.
-    /// A remembered denial is read again from the system first, so banners
-    /// return after the person turns them on in System Settings without a
-    /// relaunch. That read never prompts.
+    /// Read on delivery so Setup or System Settings can grant access without a relaunch.
     private func ensureAuthorized(rechecked: Bool = false, _ completion: @escaping @MainActor (Bool) -> Void) {
         guard let center else { completion(false); return }
         switch Self.gate(for: authorization, rechecked: rechecked) {
@@ -215,14 +203,6 @@ final class NotificationBridge: NSObject, UNUserNotificationCenterDelegate {
                     if live != .denied { self.onLog?("notification permission changed since it was refused") }
                     self.authorization = live
                     self.ensureAuthorized(rechecked: true, completion)
-                }
-            }
-        case .askSystem:
-            center.requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, error in
-                Task { @MainActor [weak self] in
-                    self?.authorization = granted ? .authorized : .denied
-                    if let error { self?.onLog?("notification permission: \(error.localizedDescription)") }
-                    completion(granted)
                 }
             }
         }

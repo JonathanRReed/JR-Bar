@@ -207,15 +207,11 @@ struct MenuBarWakeRecovery: Equatable, Sendable {
         }.map(\.displayName)
     }
 
-    /// Whether the icon is the width that was written: its own width now
-    /// (a strip of session dots grows and shrinks) plus the spacer that was
-    /// written with it. A wide icon can spend the entire spacer, so a
-    /// known write has no additional affordance floor.
-    nonisolated static func widthStands(frame: CGRect, written: CGFloat?, writtenGlyph: CGFloat,
-                                        glyph: CGFloat) -> Bool {
+    /// The status item's native seat stays at its last assigned width
+    /// through a repaint. Only a length write changes that seat.
+    nonisolated static func widthStands(frame: CGRect, written: CGFloat?) -> Bool {
         guard let written else { return true }
-        let expected = glyph + max(0, written - writtenGlyph)
-        return abs(frame.width - expected) <= widthSlack
+        return abs(frame.width - written) <= widthSlack
     }
 
     /// The line "What JR-Bar sees" shows for the episode; nil when there is

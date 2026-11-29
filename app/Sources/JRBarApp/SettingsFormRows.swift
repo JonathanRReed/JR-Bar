@@ -58,7 +58,32 @@ enum SettingsFormRows {
     nonisolated static let menuBarAfter = SettingsFormField(search: SettingsSearchEntry(.notifications, "Escalation", "Menu bar after"), path: "escalation_menu_bar_seconds")
     nonisolated static let finalStageAfter = SettingsFormField(search: SettingsSearchEntry(.notifications, "Escalation", "Final stage after"), path: "escalation_final_seconds")
     nonisolated static let alertBurst = SettingsFormField(search: SettingsSearchEntry(.notifications, "Escalation", "Alert burst", subtitle: "Repetitions a courtesy signal gets before it settles; critical signals ignore this."), path: "alert_burst")
-    nonisolated static let followFocus = SettingsFormField(search: SettingsSearchEntry(.notifications, "Focus", "Follow Focus", subtitle: "Focus Status reads whether Focus is on. Full Disk Access adds named-mode rules.", keywords: ["React to Focus modes"]), path: "focus_sync_enabled")
+    nonisolated static let followFocus = SettingsFormField(search: SettingsSearchEntry(.notifications, "Focus", "Follow Focus", subtitle: "Focus Status lets JR-Bar quiet lights and alerts during a Focus, and manual Quiet still works without it.", keywords: ["React to Focus modes", "Focus Status", "permission"]), path: "focus_sync_enabled")
+    nonisolated static let namedFocusRules = SettingsFormField(
+        search: SettingsSearchEntry(.notifications, "Focus", "Named Focus rules",
+                                    subtitle: "Full Disk Access for the JR-Bar background helper enables per-Focus rules, and Follow Focus still works without it.",
+                                    keywords: ["Full Disk Access", "per-mode"]),
+        path: "focus_named_rules_enabled")
+    nonisolated static let namedFocusAccess = SettingsSearchEntry(
+        .notifications, "Focus", "Full Disk Access", keywords: ["Focus", "permission"],
+        hint: "Shown when Named Focus rules is on.")
+    nonisolated static let notificationAccess = SettingsSearchEntry(
+        .notifications, "Completion", "Notifications", subtitle: SetupPermission.notifications.enables,
+        keywords: ["permission", "grant"], hint: "Shown when JR-Bar needs notification access.")
+    nonisolated static let bluetoothDeviceNotices = SettingsSearchEntry(
+        .notch, "Notch", "Bluetooth device notices",
+        subtitle: "Bluetooth access shows device connections, and other system alerts still work without it.",
+        keywords: ["permission", "Bluetooth access"], card: "notch",
+        hint: "Shown when Notch and System alerts are on.")
+    nonisolated static let dockAccessibility = SettingsSearchEntry(
+        .utilities, "Dock", "Manage Dock access", subtitle: SetupPermission.accessibility.enables,
+        keywords: ["Dock previews", "Accessibility", "permission"], card: "dock",
+        hint: "Shown when Dock previews are on.")
+    nonisolated static let dockScreenRecording = SettingsSearchEntry(
+        .utilities, "Dock", "Allow Screen Recording",
+        subtitle: "Screen Recording adds window images to Dock previews, and titles and icons still work without it.",
+        keywords: ["Dock thumbnails", "Screen Recording", "permission"], card: "dock",
+        hint: "Shown when Dock thumbnails are on and screen recording access is needed.")
     nonisolated static let inDoNotDisturb = SettingsFormField(search: SettingsSearchEntry(.notifications, "Focus", "In Do Not Disturb"), path: "dnd_focus_mode")
     nonisolated static let lowBatteryAlert = SettingsFormField(search: SettingsSearchEntry(.notifications, "Battery", "Low battery alert", subtitle: "Every surface switches to the slow red breathe until power returns."), path: "battery_monitoring.low_battery_alert_enabled")
     nonisolated static let below = SettingsFormField(search: SettingsSearchEntry(.notifications, "Battery", "Below"), path: "battery_monitoring.low_battery_threshold_percent")
@@ -214,6 +239,7 @@ enum SettingsFormRows {
         finalStageAfter,
         alertBurst,
         followFocus,
+        namedFocusRules,
         inDoNotDisturb,
         lowBatteryAlert,
         below,

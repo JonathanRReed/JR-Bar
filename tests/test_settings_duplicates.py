@@ -60,8 +60,8 @@ def form_row_constants() -> dict[str, str]:
     definitions = re.split(r"^    nonisolated static let ", source, flags=re.M)
     for definition in definitions[1:]:
         name = definition.split(" ", 1)[0]
-        title = re.search(r'SettingsSearchEntry\(\.\w+, "[^"]*", ("(?:[^"\\]|\\.)*")', definition)
-        path = re.search(r', path: ("(?:[^"\\]|\\.)*")\)', definition)
+        title = re.search(r'SettingsSearchEntry\(\s*\.\w+,\s*"[^"]*",\s*("(?:[^"\\]|\\.)*")', definition)
+        path = re.search(r',\s*path:\s*("(?:[^"\\]|\\.)*")\s*\)', definition)
         for property_name, match in (("title", title), ("path", path)):
             if match and (value := literal(match[1])) is not None:
                 constants[f"SettingsFormRows.{name}.{property_name}"] = value

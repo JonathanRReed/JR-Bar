@@ -108,8 +108,7 @@ final class NotchHUD {
     /// the Focus, Bluetooth, Caps Lock and display watchers — starts
     /// here, never in init: the delegate calls it once the real notch
     /// gates are wired, and a HUD built anywhere else touches nothing.
-    /// IOBluetooth's connect registration is a TCC ask, so it is held
-    /// back until the announcements are allowed (`syncBluetooth`); it
+    /// Bluetooth registration waits for a grant from the device notices row. It
     /// kills a process with no Bluetooth usage string — `swift test`'s helper
     /// is one, and a coordinator built in a test took the suite down.
     func startSystemWatchers() {
@@ -126,8 +125,7 @@ final class NotchHUD {
     /// reconcile so a flip takes without waiting for the next press.
     func syncMediaTap() {
         if mediaHUDAllowed() { mediaKeys.start() } else { mediaKeys.stop() }
-        // Bluetooth's registration is a permission ask: it waits for the
-        // announcements to be on, and is made when they first are.
+        // Permission and the system alerts switch both gate Bluetooth registration.
         announcements.sync()
     }
 

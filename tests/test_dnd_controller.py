@@ -353,7 +353,7 @@ def test_failed_timer_construction_keeps_the_existing_committed_state__and_2_mor
 def test_named_focus_detail_tightens_but_cannot_replace_public_active_truth__and_2_more() -> None:
     # --- scenario: named_focus_detail_tightens_but_cannot_replace_public_active_truth
     settings = (
-        AgentMonitorSettings()
+        AgentMonitorSettings(focus_named_rules_enabled=True)
         .with_focus_sync_enabled(True)
         .with_dnd_focus_mode(DndMode.DIM)
         .with_focus_dim_rule("work", 0.4)
@@ -383,7 +383,7 @@ def test_named_focus_detail_tightens_but_cannot_replace_public_active_truth__and
     # --- scenario: missing_named_detail_preserves_public_active_focus
     for named_reader in [lambda: (), lambda: (_ for _ in ()).throw(PermissionError("no detail"))]:
         settings = (
-            AgentMonitorSettings()
+            AgentMonitorSettings(focus_named_rules_enabled=True)
             .with_focus_sync_enabled(True)
             .with_dnd_focus_mode(DndMode.PAUSE)
         )
@@ -400,7 +400,7 @@ def test_named_focus_detail_tightens_but_cannot_replace_public_active_truth__and
         assert harness.controller.named_focus_identifiers == ()
 
     # --- scenario: named_detail_never_activates_dnd_when_public_focus_is_inactive
-    settings = AgentMonitorSettings().with_focus_sync_enabled(True)
+    settings = AgentMonitorSettings(focus_named_rules_enabled=True).with_focus_sync_enabled(True)
     inactive = FocusStatusObservation(
         FocusAuthorization.AUTHORIZED,
         FocusActivity.INACTIVE,

@@ -235,6 +235,19 @@ def test_load_rejects_forbidden_and_undeclared_fields(
     assert not target.exists()
 
 
+@pytest.mark.parametrize("raw", [
+    '{"version":2,"version":1,"days":[]}',
+    '{"version":1,"days":[Infinity]}',
+])
+def test_strict_json_rejects_invalid_documents(tmp_path: Path, raw: str) -> None:
+    target = tmp_path / "state" / "operator-history.json"
+    target.parent.mkdir(mode=0o700)
+    target.write_text(raw)
+    target.chmod(0o600)
+    assert load_operator_history(target).health is OperatorHistoryRestoreHealth.CORRUPT
+    assert not target.exists()
+
+
 def test_serialized_output_contains_no_runtime_identity_or_sentinel_corpus(
     tmp_path: Path,
 ) -> None:

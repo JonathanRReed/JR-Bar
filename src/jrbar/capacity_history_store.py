@@ -34,6 +34,7 @@ from .capacity_types import (
 )
 from .private_io import (
     atomic_private_write,
+    decode_strict_json,
     read_private_text,
     unlink_private_file_if_unchanged,
 )
@@ -110,11 +111,7 @@ def load_capacity_history(path: Path) -> CapacityHistoryRestore:
     target = Path(path).expanduser()
     try:
         raw = read_private_text(target, max_bytes=MAX_HISTORY_STORE_BYTES)
-        document = json.loads(
-            raw,
-            object_pairs_hook=_strict_object,
-            parse_constant=_reject_constant,
-        )
+        document = decode_strict_json(raw, _CorruptHistoryStore)
         state = _state_from_document(document)
     except FileNotFoundError:
         return CapacityHistoryRestore(CapacityHistoryState(), CapacityHistoryRestoreHealth.MISSING)
@@ -177,19 +174,6 @@ def save_capacity_history(
         raise ValueError("capacity history store exceeds maximum size")
     atomic_private_write(Path(path), encoded)
     return candidate
-
-
-def _strict_object(pairs: list[tuple[object, object]]) -> dict[object, object]:
-    result: dict[object, object] = {}
-    for key, value in pairs:
-        if type(key) is not str or key in result:
-            raise _CorruptHistoryStore
-        result[key] = value
-    return result
-
-
-def _reject_constant(_value: str) -> None:
-    raise _CorruptHistoryStore
 
 
 def _exact_fields(value: object, fields: frozenset[str]) -> bool:

@@ -1599,6 +1599,35 @@ def device_document(device: DeviceFacts) -> dict[str, Any]:
     return document
 
 
+class StateProjectionMemo:
+    """Reuse stable slices while their typed input facts are unchanged."""
+
+    def __init__(self) -> None:
+        self._devices_key = None
+        self._device_rows = ()
+        self._focus_key = None
+        self._focus = {}
+
+    def devices(self, devices) -> list[dict[str, Any]]:
+        facts = tuple(devices)
+        if facts != self._devices_key:
+            self._device_rows = tuple(device_document(device) for device in facts)
+            self._devices_key = facts
+        # The caller adds live write-health counters to each frame.
+        return [dict(row) for row in self._device_rows]
+
+    def focus(self, projection, *, override_until, override_revision) -> dict[str, Any]:
+        from .dnd_policy import DndProjection
+
+        if projection is not None and type(projection) is not DndProjection:
+            return focus_document(projection, override_until=override_until, override_revision=override_revision)
+        facts = projection, override_until, override_revision
+        if facts != self._focus_key:
+            self._focus = focus_document(projection, override_until=override_until, override_revision=override_revision)
+            self._focus_key = facts
+        return dict(self._focus)
+
+
 def _agent_group_resolution(snapshot, *, now):
     from .agent_groups import resolve_agent_groups
 
@@ -1797,6 +1826,7 @@ def build_state_document(
     provider_updates: Mapping[str, Mapping[str, Any]] | None = None,
     quiet_worker_ids: frozenset[str] | None = None,
     ask_stale_after_seconds: float = ASK_MAY_BE_STALE_SECONDS,
+    projection_memo: StateProjectionMemo | None = None,
 ) -> dict[str, Any]:
     """The full ``state`` frame. ``snapshot`` is a MonitorSnapshot-shaped
     object; ``deck`` is ``core_deck.build_deck_document``'s ``state.deck``;
@@ -1888,7 +1918,8 @@ def build_state_document(
                          if listed_ids.intersection(group.members)],
         "hidden_count": int(hidden_count),
         "asks": asks,
-        "devices": [device_document(device) for device in devices],
+        "devices": (projection_memo.devices(devices) if projection_memo is not None
+                    else [device_document(device) for device in devices]),
         "usage": usage_document(usage_state, usage_samples=usage_samples, now=now,
                                 privacy_mode=usage_privacy_mode, detected_agents=detected_agents,
                                 hidden_usage_instances=hidden_usage_instances),
@@ -1900,7 +1931,10 @@ def build_state_document(
                 "helper_installed": bool(power.helper_installed),
             },
         },
-        "focus": focus_document(dnd_projection, override_until=dnd_override_until, override_revision=dnd_override_revision),
+        "focus": (projection_memo.focus(dnd_projection, override_until=dnd_override_until,
+                                       override_revision=dnd_override_revision) if projection_memo is not None
+                  else focus_document(dnd_projection, override_until=dnd_override_until,
+                                      override_revision=dnd_override_revision)),
         "escalation": {
             "stage": escalation_stage_name(escalation.stage),
             "since": epoch(escalation.since),

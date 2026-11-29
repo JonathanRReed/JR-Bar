@@ -41,13 +41,9 @@ import SwiftUI
             recorder.installed.append(provider)
             return recorder.installResult
         }
-        model.refreshPermissions = { recorder.statuses }
+        model.refreshPermissions = { _ in recorder.statuses }
         model.permissionPlan = { SetupPermissionPlan(active: recorder.requiredPermissions) }
         model.act = { recorder.acted.append($0) }
-        model.screenBarShown = { recorder.screenBar }
-        model.setScreenBar = { recorder.screenBar = $0; recorder.screenBarSets.append($0) }
-        model.iconStyle = { recorder.iconStyle }
-        model.setIconStyle = { recorder.iconStyle = $0; recorder.iconStyleSets.append($0) }
         let store = SetupStore(model: model,
                                load: { initialState },
                                persist: { recorder.persisted.append($0) },
@@ -72,7 +68,7 @@ import SwiftUI
     @Test func aSlowProbeIsNotStackedBehindByTheNextTick() async {
         let gate = Gate()
         var model = SetupModel()
-        model.refreshPermissions = { await gate.probe(); return [:] }
+        model.refreshPermissions = { _ in await gate.probe(); return [:] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         let first = store.pollPermissions()
         #expect(first != nil)
@@ -91,67 +87,32 @@ import SwiftUI
 
     // MARK: Navigation
 
-    @Test func stepsAdvanceInOrder() {
+    @Test func firstRunHasThreeSteps() {
         let (store, _) = make()
-        #expect(store.step == .welcome)
-        #expect(!store.canGoBack)
-        #expect(store.nextTitle == "Get started")
-        store.goNext()
         #expect(store.step == .agents)
-        store.goNext()
-        #expect(store.step == .asks)
+        #expect(!store.canGoBack)
         #expect(!store.canSkip)
         store.goNext()
         #expect(store.step == .permissions)
+        #expect(store.canSkip)
+        store.goBack()
+        #expect(store.step == .agents)
         store.goNext()
-        #expect(store.step == .appearance)
-        store.goNext()
+        store.skip()
         #expect(store.step == .done)
         #expect(store.nextTitle == "Finish")
     }
 
-    @Test func backStopsAtWelcome() {
-        let (store, _) = make()
-        store.goBack()
-        #expect(store.step == .welcome, "Back on the first step is a no-op")
-        store.goNext()
-        store.goNext()
-        store.goBack()
-        #expect(store.step == .agents)
-        store.goBack()
-        #expect(store.step == .welcome)
-    }
-
-    @Test func skipOnlyOnTheMiddleSteps() {
-        let (store, _) = make()
-        #expect(!store.canSkip, "Welcome's primary button is Get Started — nothing to skip")
-        store.goNext()
-        #expect(store.canSkip)
-        store.skip()
-        #expect(store.step == .asks)
-        store.goNext()
-        #expect(store.step == .permissions)
-        #expect(store.skippedSteps == [.agents])
-        store.goNext()
-        #expect(store.step == .appearance)
-        store.goNext()
-        #expect(store.step == .done)
-        #expect(!store.canSkip, "Done's primary button is Finish")
-        store.skip()
-        #expect(store.step == .done, "Skip on a non-skippable step is a no-op")
-    }
-
     @Test func nextMarksCompletedSkipMarksSkippedAndLastOutcomeWins() {
         let (store, recorder) = make()
-        store.goNext()                                   // welcome completed
-        store.goNext()                                   // agents completed
+        store.goNext()
+        store.goNext()
         store.goBack()
-        store.skip()                                     // agents re-left by Skip
-        #expect(store.completedSteps == [.welcome])
-        #expect(store.skippedSteps == [.agents])
-        // Persisted on every transition, in step order.
-        #expect(recorder.persisted.last?.completedSteps == ["welcome"])
-        #expect(recorder.persisted.last?.skippedSteps == ["agents"])
+        store.skip()
+        #expect(store.completedSteps == [.agents])
+        #expect(store.skippedSteps == [.permissions])
+        #expect(recorder.persisted.last?.completedSteps == ["agents"])
+        #expect(recorder.persisted.last?.skippedSteps == ["permissions"])
     }
 
     @Test func finishStampsFinishedAtAndRunsOnFinished() {
@@ -161,11 +122,7 @@ import SwiftUI
         store.goNext()
         store.goNext()
         store.goNext()
-        store.goNext()                                   // appearance
-        store.goNext()                                   // lands on done
-        store.goNext()                                   // done's primary = Finish
         #expect(finished)
-        #expect(store.state.finishedAt != nil)
         #expect(store.completedSteps.contains(.done))
         #expect(recorder.persisted.last?.finishedAt != nil)
         #expect(!store.shouldPresentOnLaunch)
@@ -198,7 +155,7 @@ import SwiftUI
         #expect(!store.shouldPresentOnLaunch)
         // A re-run of a finished setup starts over but keeps the stamp.
         store.present()
-        #expect(store.step == .welcome)
+        #expect(store.step == .agents)
         #expect(store.completedSteps.isEmpty)
         #expect(!store.shouldPresentOnLaunch)
     }
@@ -223,7 +180,7 @@ import SwiftUI
         #expect(store.step == step)
         #expect(store.completedSteps == completed)
         store.present(launch: false, restart: true)
-        #expect(store.step == .welcome, "a fresh opening of a finished setup starts over")
+        #expect(store.step == .agents, "a fresh opening of a finished setup starts over")
     }
 
     // MARK: Permissions
@@ -377,45 +334,15 @@ import SwiftUI
         #expect(store.hookNotes["codex"] == nil)
     }
 
-    // MARK: Appearance
-
-    @Test func appearanceFactsMirrorThroughTheModel() {
-        let (store, recorder) = make()
-        recorder.screenBar = false
-        recorder.iconStyle = "orbit"
-        store.present()
-        #expect(store.screenBarShown == false)
-        #expect(store.menuBarIconStyle == "orbit")
-        #expect(store.currentIconStyle == .mark)
-        store.screenBarShown = true
-        store.menuBarIconStyle = StatusIconStyle.meters.rawValue
-        #expect(recorder.screenBarSets == [true])
-        #expect(recorder.iconStyleSets == ["meters"])
-    }
-
     // MARK: Done summary
 
-    @Test func summaryNamesWhatIsStillNeeded() async {
+    @Test func summaryExplainsWhatWorksWithoutBanners() async {
         let (store, recorder) = make()
-        recorder.requiredPermissions = [.notifications, .screenRecording, .fullDiskAccess]
-        recorder.agents = [SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "ok")]
-        recorder.statuses = [
-            .notifications: .granted, .calendar: .granted, .screenRecording: .denied,
-            .accessibility: .granted, .fullDiskAccess: .needed,
-        ]
+        recorder.statuses = [.notifications: .denied]
         await store.refreshPermissions()
-        let rows = store.summaryRows
-        #expect(rows.count == 3)
-        let agents = rows.first { $0.text == "Agents" }
-        #expect(agents?.ok == true)
-        #expect(agents?.detail.contains("1 provider") == true)
-        let permissions = rows.first { $0.text == "Permissions" }
+        let permissions = store.summaryRows.first { $0.text == "Permissions" }
         #expect(permissions?.ok == false)
-        #expect(permissions?.detail.contains("Screen Recording") == true)
-        #expect(permissions?.detail.contains("Full Disk Access") == true)
-        #expect(permissions?.detail.contains("Notifications") == false)
-        let appearance = rows.first { $0.text == "Menu bar & Screen Bar" }
-        #expect(appearance?.detail.contains("Screen Bar on") == true)
+        #expect(permissions?.detail.contains("The panel still shows asks") == true)
     }
 
     @Test func optionalDeniedPermissionsDoNotMakeSetupIncomplete() async {
@@ -424,8 +351,6 @@ import SwiftUI
         recorder.statuses = [.notifications: .granted, .camera: .denied, .fullDiskAccess: .needed]
         await store.refreshPermissions()
         #expect(store.summaryRows.first { $0.text == "Permissions" }?.ok == true)
-        #expect(store.activePermissions == [.notifications])
-        #expect(store.optionalPermissions.contains(.camera))
     }
 
     @Test func unknownActivePermissionNeverClaimsReady() async {
@@ -501,17 +426,4 @@ import SwiftUI
         #expect(ran.count == 1, "with no walkthrough on screen, the first-launch panel opens as before")
     }
 
-    @Test func theWelcomeStepTellsTheScreenBarsStoryInItsSpace() {
-        // The band demo goes through the presentation-safety compiler,
-        // like the band itself; a refused program would draw red.
-        #expect(LEDPreviewSamplers.sampler(for: SetupScreenBarPrimer.demoProgram, ledCount: 8) != nil)
-        let host = NSHostingView(rootView: SetupWelcomeStep()
-            .frame(width: SetupWindowController.contentSize.width)
-            .fixedSize(horizontal: false, vertical: true))
-        host.layoutSubtreeIfNeeded()
-        // The step sits between the header and the footer of a 520 pt
-        // window: about 390 pt of room.
-        #expect(host.fittingSize.height > 200)
-        #expect(host.fittingSize.height <= 380, "\(host.fittingSize.height)")
-    }
 }

@@ -71,8 +71,6 @@ from .effect_history_store import (
     load_effect_history,
     save_effect_history,
 )
-from .effect_pack_store import EffectPackStore, EffectPackStoreError
-from .effect_packs import EffectPackError, registry_with_pack
 from .effect_registry import EFFECT_REGISTRY, EffectRegistry
 from .effect_studio import PolicyDecision, project_why_effect
 from .finite_effect_policy import plan_finite_effect
@@ -1980,11 +1978,17 @@ def install_ambient_effect_runtime(controller: type) -> AmbientEffectRuntimeRece
     ):
         restored = load_effect_assignments()
         registry = EFFECT_REGISTRY
-        try:
-            for pack in EffectPackStore().list():
-                registry = registry_with_pack(registry, pack)
-        except (EffectPackError, EffectPackStoreError, OSError, ValueError):
-            registry = EFFECT_REGISTRY
+        from .state_paths import effect_pack_store_in_use
+
+        if effect_pack_store_in_use():
+            from .effect_pack_store import EffectPackStore, EffectPackStoreError
+            from .effect_packs import EffectPackError, registry_with_pack
+
+            try:
+                for pack in EffectPackStore().list():
+                    registry = registry_with_pack(registry, pack)
+            except (EffectPackError, EffectPackStoreError, OSError, ValueError):
+                registry = EFFECT_REGISTRY
         setattr(
             controller,
             "_effect_assignment_cache",

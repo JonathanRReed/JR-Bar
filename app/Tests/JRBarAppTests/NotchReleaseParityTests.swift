@@ -104,18 +104,7 @@ struct NotchReleaseParityTests {
             let (toy, owner) = fixture()
             defer { withExtendedLifetime(owner) {} }
             let look = dark ? "dark" : "light"
-            let bar = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 520, height: 100))
-            bar.earRecoveryReduceMotionOverride = true
-            bar.wingGeometry = ScreenBarWingGeometry(notchWidth: slot, notchDepth: depth,
-                bandSpan: 520, leftExtent: 132, rightExtent: 132)
-            bar.wings = ScreenBarWings(left: ScreenBarWingSlot(text: "Working", provider: "codex"),
-                right: ScreenBarWingSlot(text: "Idle"))
-            bar.relayout()
-            #expect(bar.leftWingRect?.width == 19)
-            #expect(bar.rightWingRect?.width == 19)
-            let background = (dark ? Color(white: 0.18) : Color(white: 0.87))
-            try ProofRender.write(background.frame(width: 520, height: 100), size: CGSize(width: 520, height: 100),
-                name: "parity-closed-wings-\(look)", dark: dark, scale: 2, overlay: bar)
+            // Resting Screen Bar widths are covered by ScreenBarHousingRenderProofTests.
             let closed = NotchIslandLayout.idleSize(slotWidth: slot, notchDepth: depth,
                 leftShoulder: toy.idleLayout.windowShoulder, rightShoulder: toy.idleLayout.windowShoulder)
             try capture(NotchIslandView(toy: toy), size: closed, name: "closed-\(look)", dark: dark)

@@ -1,4 +1,5 @@
 import Foundation
+import JRBarCore
 import Testing
 @testable import JRBarApp
 
@@ -51,9 +52,9 @@ import Testing
     @Test func theNoticeNamesWhatStopped() {
         #expect(PermissionHealth.notice(for: []) == nil)
         #expect(PermissionHealth.notice(for: [.screenRecording])
-                == "Screen Recording was turned off since JR-Bar last ran — Fold cannot see the desktop.")
+                == "Screen Recording was turned off and Fold cannot see the desktop.")
         #expect(PermissionHealth.notice(for: [.screenRecording, .accessibility, .camera])
-                == "Screen Recording, Accessibility and Camera were turned off since JR-Bar last ran.")
+                == "Screen Recording, Accessibility and Camera were turned off.")
     }
 
     @Test func lostFocusGrantsNameTheirSeparateEffects() throws {
@@ -67,7 +68,7 @@ import Testing
                                                   statuses: [.fullDiskAccess: .granted, .focusStatus: .denied])
         #expect(generalRules.lost == [.focusStatus])
         let generalNotice = try #require(PermissionHealth.notice(for: generalRules.lost))
-        #expect(generalNotice.contains("React to Focus modes and Focus-based Menu Bar rules stop"))
+        #expect(generalNotice.contains("Follow Focus and Focus-based Menu Bar rules stop"))
     }
 }
 
@@ -79,7 +80,8 @@ import Testing
         var persisted: [SetupState] = []
         var statuses: [SetupPermission: SetupPermissionStatus] = [.screenRecording: .granted]
         var model = SetupModel()
-        model.refreshPermissions = { statuses }
+        model.permissionPlan = { SetupPermissionPlan(active: [.screenRecording]) }
+        model.refreshPermissions = { _ in statuses }
         let store = SetupStore(model: model,
                                load: { SetupState(completedSteps: ["welcome"], finishedAt: 10, presentedCount: 1) },
                                persist: { persisted.append($0) })
@@ -101,6 +103,26 @@ import Testing
         #expect(store.step == .permissions)
         #expect(store.completedSteps.isEmpty)
         #expect(store.skippedSteps.isEmpty)
+    }
+
+    @Test func setupLaunchWithAllOptionalFeaturesOffDoesNotProbe() async {
+        var reads: [Set<SetupPermission>] = []
+        var model = SetupModel()
+        model.permissionPlan = {
+            SetupPermissionPlan.features(toys: ToysState(),
+                                         utilities: UtilitiesState(enabled: false),
+                                         document: SettingsDocument(.object([:])), followsAlcove: false)
+        }
+        model.refreshPermissions = { permissions in reads.append(permissions); return [:] }
+        let store = SetupStore(model: model, load: { SetupState(grantedPermissions: ["camera"]) },
+                               persist: { _ in })
+        store.present()
+        #expect(store.step == .agents)
+        #expect(await store.reviewPermissionHealth().isEmpty)
+        #expect(reads.isEmpty)
+        #expect(store.state.grantedPermissions == ["camera"])
+        await store.refreshPermissions()
+        #expect(reads == [[.notifications]])
     }
 
     @Test func rememberedGrantsSurviveTheFile() throws {

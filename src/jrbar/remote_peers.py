@@ -59,34 +59,182 @@ import math
 import os
 import re
 import shutil
-import socket
+import socket as socket
 import stat
 import subprocess
 import tempfile
 import time
-import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final, Protocol
 
-from .freshness import bounded_age_seconds
-from .models import MODE_PRIORITY, AgentMode, AgentStatus
+from .models import AgentMode, AgentStatus
 from .private_io import atomic_private_write, ensure_private_directory, read_private_text
-from .providers import default_state_dir
+from .remote_peer_model import (
+    _MACHINE_RE as _MACHINE_RE,
+)
+from .remote_peer_model import (
+    _REMOTE_PATH_FORBIDDEN as _REMOTE_PATH_FORBIDDEN,
+)
+from .remote_peer_model import (
+    DEFAULT_FETCH_TIMEOUT_SECONDS as DEFAULT_FETCH_TIMEOUT_SECONDS,
+)
+from .remote_peer_model import (
+    DEFAULT_MACHINE_NAME as DEFAULT_MACHINE_NAME,
+)
+from .remote_peer_model import (
+    DEFAULT_REFRESH_DEADLINE_SECONDS as DEFAULT_REFRESH_DEADLINE_SECONDS,
+)
+from .remote_peer_model import (
+    DEFAULT_REMOTE_LEDGER_PATH as DEFAULT_REMOTE_LEDGER_PATH,
+)
+from .remote_peer_model import (
+    FAILURE_BREAKER_OPEN as FAILURE_BREAKER_OPEN,
+)
+from .remote_peer_model import (
+    FAILURE_DEADLINE_EXCEEDED as FAILURE_DEADLINE_EXCEEDED,
+)
+from .remote_peer_model import (
+    FAILURE_MALFORMED as FAILURE_MALFORMED,
+)
+from .remote_peer_model import (
+    FAILURE_NO_TRANSPORT as FAILURE_NO_TRANSPORT,
+)
+from .remote_peer_model import (
+    FAILURE_TIMED_OUT as FAILURE_TIMED_OUT,
+)
+from .remote_peer_model import (
+    FAILURE_TOO_LARGE as FAILURE_TOO_LARGE,
+)
+from .remote_peer_model import (
+    FAILURE_UNREACHABLE as FAILURE_UNREACHABLE,
+)
+from .remote_peer_model import (
+    FAILURE_UNSAFE_HOST as FAILURE_UNSAFE_HOST,
+)
+from .remote_peer_model import (
+    FAILURE_UNSUPPORTED_VERSION as FAILURE_UNSUPPORTED_VERSION,
+)
+from .remote_peer_model import (
+    LEGACY_REMOTE_LEDGER_PATH as LEGACY_REMOTE_LEDGER_PATH,
+)
+from .remote_peer_model import (
+    LONG_QUIET_TICKS_TO_SKIP as LONG_QUIET_TICKS_TO_SKIP,
+)
+from .remote_peer_model import (
+    MAX_MACHINE_CHARS as MAX_MACHINE_CHARS,
+)
+from .remote_peer_model import (
+    MAX_MERGED_REMOTE_ROWS as MAX_MERGED_REMOTE_ROWS,
+)
+from .remote_peer_model import (
+    MAX_PEERS as MAX_PEERS,
+)
+from .remote_peer_model import (
+    MAX_REMOTE_PATH_CHARS as MAX_REMOTE_PATH_CHARS,
+)
+from .remote_peer_model import (
+    MAX_ROWS_PER_PEER as MAX_ROWS_PER_PEER,
+)
+from .remote_peer_model import (
+    PEER_FAILURES as PEER_FAILURES,
+)
+from .remote_peer_model import (
+    QUIET_ROUNDS_BEFORE_BACKOFF as QUIET_ROUNDS_BEFORE_BACKOFF,
+)
+from .remote_peer_model import (
+    QUIET_ROUNDS_BEFORE_LONG_BACKOFF as QUIET_ROUNDS_BEFORE_LONG_BACKOFF,
+)
+from .remote_peer_model import (
+    QUIET_TICKS_TO_SKIP as QUIET_TICKS_TO_SKIP,
+)
+from .remote_peer_model import (
+    REMOTE_LEDGER_FILE_NAME as REMOTE_LEDGER_FILE_NAME,
+)
+from .remote_peer_model import (
+    REMOTE_STALE_AFTER_SECONDS as REMOTE_STALE_AFTER_SECONDS,
+)
+from .remote_peer_model import (
+    LedgerRow as LedgerRow,
+)
+from .remote_peer_model import (
+    MergedLedger as MergedLedger,
+)
+from .remote_peer_model import (
+    PeerBreaker as PeerBreaker,
+)
+from .remote_peer_model import (
+    PeerHealth as PeerHealth,
+)
+from .remote_peer_model import (
+    PeerRefreshResult as PeerRefreshResult,
+)
+from .remote_peer_model import (
+    RemoteInterruptPolicy as RemoteInterruptPolicy,
+)
+from .remote_peer_model import (
+    RemoteLedger as RemoteLedger,
+)
+from .remote_peer_model import (
+    RemotePeerSettings as RemotePeerSettings,
+)
+from .remote_peer_model import (
+    _clamp as _clamp,
+)
+from .remote_peer_model import (
+    _is_control as _is_control,
+)
+from .remote_peer_model import (
+    _machine_tuple as _machine_tuple,
+)
+from .remote_peer_model import (
+    _peer_limit as _peer_limit,
+)
+from .remote_peer_model import (
+    _row_sort_key as _row_sort_key,
+)
+from .remote_peer_model import (
+    _sanitize_text as _sanitize_text,
+)
+from .remote_peer_model import (
+    default_remote_ledger_path as default_remote_ledger_path,
+)
+from .remote_peer_model import (
+    interrupt_eligible_rows as interrupt_eligible_rows,
+)
+from .remote_peer_model import (
+    interrupt_eligible_statuses as interrupt_eligible_statuses,
+)
+from .remote_peer_model import (
+    local_machine_name as local_machine_name,
+)
+from .remote_peer_model import (
+    machine_name_is_safe as machine_name_is_safe,
+)
+from .remote_peer_model import (
+    merge_ledger as merge_ledger,
+)
+from .remote_peer_model import (
+    publication_settings as publication_settings,
+)
+from .remote_peer_model import (
+    quiet_ticks_to_skip as quiet_ticks_to_skip,
+)
+from .remote_peer_model import (
+    remote_path_is_safe as remote_path_is_safe,
+)
+from .state_paths import default_state_dir
 
 # --- Bounds -----------------------------------------------------------
 # Every number here is a ceiling, not a target. This app has been bitten
 # by unbounded state twice; assume it will be again.
 
 #: How many peers a single refresh will ever touch.
-MAX_PEERS: Final = 8
 #: Rows one peer may publish. 1-5 main agents per machine is the real
 #: scale; 64 is slack for a bad day, not an invitation.
-MAX_ROWS_PER_PEER: Final = 64
 #: Remote rows the merged ledger will ever carry, across all peers.
-MAX_MERGED_REMOTE_ROWS: Final = 64
 #: Ceiling on one peer's ledger document.
 MAX_PAYLOAD_BYTES: Final = 64 * 1024
 #: Ceiling on `tailscale status --json` output we will parse.
@@ -95,10 +243,8 @@ MAX_DISCOVERY_BYTES: Final = 512 * 1024
 MAX_DISCOVERY_ENTRIES: Final = 512
 
 DEFAULT_DISCOVERY_TIMEOUT_SECONDS: Final = 3.0
-DEFAULT_FETCH_TIMEOUT_SECONDS: Final = 4.0
 #: Whole-refresh deadline. Eight peers at four seconds each would be
 #: thirty-two seconds of stall; this is the number that forbids it.
-DEFAULT_REFRESH_DEADLINE_SECONDS: Final = 8.0
 #: Below this much remaining budget a fetch is not worth starting.
 MIN_FETCH_BUDGET_SECONDS: Final = 0.5
 
@@ -107,7 +253,6 @@ PEER_BREAKER_COOLDOWN_SECONDS: Final = 120.0
 
 #: A peer's document older than this makes its rows stale. Remote rows are
 #: never proof of a live ask once they are stale.
-REMOTE_STALE_AFTER_SECONDS: Final = 120.0
 
 #: Multiplier on the derived sftp bandwidth limit so a legitimate payload
 #: always completes well inside the timeout.
@@ -121,16 +266,9 @@ MAX_TRANSFER_BYTES: Final = 8 * MAX_PAYLOAD_BYTES
 REMOTE_LEDGER_DOCUMENT: Final = "jrbar-remote-ledger"
 LEGACY_REMOTE_LEDGER_DOCUMENT: Final = "sidepulse-remote-ledger"
 REMOTE_LEDGER_VERSION: Final = 1
-REMOTE_LEDGER_FILE_NAME: Final = "remote-ledger.json"
-DEFAULT_REMOTE_LEDGER_PATH: Final = (
-    "~/.local/state/jrbar/remote-ledger.json"
-)
 #: The pre-rename default, still persisted in settings files written before
 #: the move to ``~/.local/state/jrbar`` -- treated as unset so the ledger
 #: lands where this build actually reads and writes.
-LEGACY_REMOTE_LEDGER_PATH: Final = (
-    "~/.local/state/sidepulse/agent-monitor/remote-ledger.json"
-)
 
 _DOCUMENT_FIELDS: Final = frozenset(
     {"document", "version", "machine", "generated_at", "rows", "truncated_rows"}
@@ -148,7 +286,6 @@ _ROW_FIELDS: Final = frozenset(
     }
 )
 
-MAX_MACHINE_CHARS: Final = 64
 MAX_AGENT_ID_CHARS: Final = 200
 MAX_DISPLAY_NAME_CHARS: Final = 120
 MAX_PROVIDER_CHARS: Final = 32
@@ -160,30 +297,6 @@ MAX_MESSAGE_CHARS: Final = 200
 # Failures are named from this set and nothing else. No subprocess stderr,
 # no exception text, no hostname-bearing error strings ever reach a caller
 # from here: `tailscale`'s stderr can carry `tskey-` auth keys.
-
-FAILURE_UNSAFE_HOST: Final = "unsafe_host"
-FAILURE_NO_TRANSPORT: Final = "no_transport"
-FAILURE_BREAKER_OPEN: Final = "breaker_open"
-FAILURE_DEADLINE_EXCEEDED: Final = "deadline_exceeded"
-FAILURE_UNREACHABLE: Final = "unreachable"
-FAILURE_TIMED_OUT: Final = "timed_out"
-FAILURE_TOO_LARGE: Final = "too_large"
-FAILURE_MALFORMED: Final = "malformed"
-FAILURE_UNSUPPORTED_VERSION: Final = "unsupported_version"
-
-PEER_FAILURES: Final = frozenset(
-    {
-        FAILURE_UNSAFE_HOST,
-        FAILURE_NO_TRANSPORT,
-        FAILURE_BREAKER_OPEN,
-        FAILURE_DEADLINE_EXCEEDED,
-        FAILURE_UNREACHABLE,
-        FAILURE_TIMED_OUT,
-        FAILURE_TOO_LARGE,
-        FAILURE_MALFORMED,
-        FAILURE_UNSUPPORTED_VERSION,
-    }
-)
 
 
 class RemotePeerError(Exception):
@@ -204,13 +317,10 @@ class RemotePeerError(Exception):
 
 _LABEL: Final = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 _HOSTNAME_RE: Final = re.compile(rf"{_LABEL}(?:\.{_LABEL})*\Z")
-_MACHINE_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}\Z")
 MAX_HOSTNAME_CHARS: Final = 253
-MAX_REMOTE_PATH_CHARS: Final = 512
 
 # Reserved by sftp's own `host:path` argument parsing, or by remote glob
 # expansion, which would turn one read into many.
-_REMOTE_PATH_FORBIDDEN: Final = frozenset(':*?[]"\'\\ \t')
 
 
 def peer_host_is_safe(host: object) -> bool:
@@ -220,39 +330,6 @@ def peer_host_is_safe(host: object) -> bool:
     if host.startswith("-") or host.endswith("."):
         return False
     return _HOSTNAME_RE.fullmatch(host) is not None
-
-
-def machine_name_is_safe(machine: object) -> bool:
-    """Whether a display machine name is safe to store and render."""
-    if type(machine) is not str or not machine:
-        return False
-    if len(machine) > MAX_MACHINE_CHARS:
-        return False
-    return _MACHINE_RE.fullmatch(machine) is not None
-
-
-def remote_path_is_safe(remote_path: object) -> bool:
-    """Whether a remote path may be requested from a peer.
-
-    Absolute or `~`-anchored only, no whitespace, no glob metacharacters
-    (one read must stay one read), no `:` (sftp splits `host:path` on it),
-    and no `..` traversal segment.
-    """
-    if type(remote_path) is not str or not remote_path:
-        return False
-    if len(remote_path) > MAX_REMOTE_PATH_CHARS:
-        return False
-    if not (remote_path.startswith("/") or remote_path.startswith("~/")):
-        return False
-    if any(character in _REMOTE_PATH_FORBIDDEN for character in remote_path):
-        return False
-    if any(_is_control(character) for character in remote_path):
-        return False
-    return ".." not in remote_path.split("/")
-
-
-def _is_control(character: str) -> bool:
-    return unicodedata.category(character) in {"Cc", "Cf", "Cs", "Co", "Cn"}
 
 
 def _strict_timestamp(value: object) -> datetime:
@@ -275,14 +352,6 @@ def _strict_timestamp(value: object) -> datetime:
         return parsed.astimezone(timezone.utc)
     except (OverflowError, ValueError) as error:
         raise ValueError("invalid timestamp") from error
-
-
-def _sanitize_text(value: object, *, limit: int) -> str:
-    """Collapse a peer-supplied string to printable, bounded text."""
-    if type(value) is not str:
-        return ""
-    cleaned = "".join(" " if _is_control(character) else character for character in value)
-    return " ".join(cleaned.split())[:limit]
 
 
 # --- Tailscale discovery ---------------------------------------------
@@ -459,81 +528,12 @@ def discover_peers(
 # --- Ledger rows ------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class LedgerRow:
-    """One row of the merged ledger, local or remote.
-
-    Remote rows carry their machine, are marked remote, and are not
-    locally actionable -- clicking through to a session on another Mac is
-    not something this viewer can do, and pretending otherwise would put
-    the same fact on two rungs.
-    """
-
-    status: AgentStatus
-    machine: str
-    is_remote: bool = False
-    source_agent_id: str = ""
-
-    def __post_init__(self) -> None:
-        if type(self.status) is not AgentStatus or not machine_name_is_safe(self.machine):
-            raise ValueError("invalid ledger row")
-        if not self.source_agent_id:
-            object.__setattr__(self, "source_agent_id", self.status.agent_id)
-
-    @property
-    def key(self) -> str:
-        return self.status.agent_id
-
-    @property
-    def ledger_label(self) -> str:
-        """What the ledger shows. Remote rows always name their machine."""
-        if not self.is_remote:
-            return self.status.display_name
-        return f"{self.status.display_name} ({self.machine})"
-
-    @property
-    def priority(self) -> int:
-        return self.status.priority
-
-
 def remote_agent_id(machine: str, source_agent_id: str, *, source_namespace: str | None = None) -> str:
     """Keep friendly labels while separating rows from distinct connected hosts."""
     identity = f"remote:{machine}:{source_agent_id}"
     if source_namespace is not None:
         identity += "~" + hashlib.sha256(source_namespace.encode("utf-8")).hexdigest()[:32]
     return identity
-
-
-@dataclass(frozen=True, slots=True)
-class RemoteLedger:
-    """One peer's published ledger, already validated."""
-
-    machine: str
-    generated_at: datetime
-    rows: tuple[LedgerRow, ...] = ()
-    truncated_rows: int = 0
-    dropped_rows: int = 0
-    #: What the document called itself. Advisory only -- `machine` is the
-    #: peer we actually connected to, and that is what labels the rows.
-    claimed_machine: str = ""
-
-    def __post_init__(self) -> None:
-        if not machine_name_is_safe(self.machine):
-            raise ValueError("invalid remote ledger")
-        if not self.claimed_machine:
-            object.__setattr__(self, "claimed_machine", self.machine)
-        if type(self.generated_at) is not datetime or self.generated_at.tzinfo is None:
-            raise ValueError("invalid remote ledger")
-        if len(self.rows) > MAX_ROWS_PER_PEER:
-            raise ValueError("invalid remote ledger")
-
-    def is_stale(
-        self,
-        now: datetime,
-        *,
-        stale_after_seconds: float = REMOTE_STALE_AFTER_SECONDS,
-    ) -> bool:
-        return bounded_age_seconds(now, self.generated_at) > stale_after_seconds
 
 
 # --- Publishing -------------------------------------------------------
@@ -610,54 +610,6 @@ def build_remote_ledger_document(
             return payload
         kept.pop()
         truncated += 1
-
-
-def default_remote_ledger_path(home: Path | None = None) -> Path:
-    """Where this machine publishes its ledger for peers to read."""
-    return default_state_dir(home) / REMOTE_LEDGER_FILE_NAME
-
-
-DEFAULT_MACHINE_NAME: Final = "this-mac"
-
-
-def local_machine_name(fallback: str = DEFAULT_MACHINE_NAME) -> str:
-    """This machine's short name, sanitized for the wire and for argv.
-
-    A Mac's ComputerName is free text ("Jonathan's MacBook Pro"), so the
-    short hostname label is used and then held to the same rules a peer's
-    name is held to. A name we would refuse from a peer is a name we do
-    not publish about ourselves.
-    """
-    try:
-        raw = socket.gethostname()
-    except OSError:
-        raw = ""
-    label = _sanitize_text(raw, limit=MAX_MACHINE_CHARS).rstrip(".").split(".")[0]
-    return label if machine_name_is_safe(label) else fallback
-
-
-def publication_settings(
-    settings: RemotePeerSettings,
-    settings_supplier: Callable[[], RemotePeerSettings] | None = None,
-) -> RemotePeerSettings | None:
-    """Keep a publication within both its original and current privacy settings."""
-    if type(settings) is not RemotePeerSettings:
-        return None
-    active = settings.normalized()
-    if not active.publish_enabled:
-        return None
-    if settings_supplier is None:
-        return active
-    try:
-        current = settings_supplier()
-        if type(current) is not RemotePeerSettings:
-            return None
-        current = current.normalized()
-    except Exception:
-        return None
-    if not current.publish_enabled:
-        return None
-    return replace(active, include_messages=active.include_messages and current.include_messages)
 
 
 def publish_local_ledger(
@@ -1081,21 +1033,6 @@ class SecureShellPeerReader:
 # --- Per-peer breaker -------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class PeerBreaker:
-    """Pure breaker state for one host. Open means "do not even try"."""
-
-    host: str
-    consecutive_failures: int = 0
-    open_until_monotonic: float = 0.0
-
-    def allows(self, now: float) -> bool:
-        return float(now) >= self.open_until_monotonic
-
-    def is_open(self, now: float) -> bool:
-        return not self.allows(now)
-
-
 def record_peer_failure(
     breaker: PeerBreaker,
     *,
@@ -1125,48 +1062,9 @@ def breakers_by_host(breakers: Iterable[PeerBreaker]) -> dict[str, PeerBreaker]:
 # --- Bounded refresh --------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class PeerHealth:
-    """What the ledger may honestly say about one peer."""
-
-    machine: str
-    host: str
-    reachable: bool
-    failure: str | None = None
-    breaker_open: bool = False
-    row_count: int = 0
-
-    def __post_init__(self) -> None:
-        if self.failure is not None and self.failure not in PEER_FAILURES:
-            raise ValueError("invalid peer failure")
-
-
-@dataclass(frozen=True, slots=True)
-class PeerRefreshResult:
-    ledgers: tuple[RemoteLedger, ...] = ()
-    health: tuple[PeerHealth, ...] = ()
-    breakers: tuple[PeerBreaker, ...] = ()
-    attempted: int = 0
-    request_settings: RemotePeerSettings | None = None
-
-
 #: A desk with no other agent machine on it does not need `tailscale status`
 #: forked every minute to learn so again. After this many empty rounds the
 #: minute-timer skips ticks; any round that finds a machine starts over.
-QUIET_ROUNDS_BEFORE_BACKOFF = 5
-QUIET_ROUNDS_BEFORE_LONG_BACKOFF = 15
-QUIET_TICKS_TO_SKIP = 2
-LONG_QUIET_TICKS_TO_SKIP = 4
-
-
-def quiet_ticks_to_skip(quiet_rounds: int) -> int:
-    """Minute-timer ticks to let pass before the next peer round, given how
-    many rounds in a row found no machine to talk to (0 = ask every minute)."""
-    if quiet_rounds >= QUIET_ROUNDS_BEFORE_LONG_BACKOFF:
-        return LONG_QUIET_TICKS_TO_SKIP
-    if quiet_rounds >= QUIET_ROUNDS_BEFORE_BACKOFF:
-        return QUIET_TICKS_TO_SKIP
-    return 0
 
 
 def refresh_peers(
@@ -1291,290 +1189,10 @@ def _unreachable(
 # --- Merged view ------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class MergedLedger:
-    """The one ledger: this desk's agents and every peer's, marked."""
-
-    local_machine: str
-    rows: tuple[LedgerRow, ...] = ()
-    health: tuple[PeerHealth, ...] = ()
-    dropped_remote_rows: int = 0
-
-    @property
-    def local_rows(self) -> tuple[LedgerRow, ...]:
-        return tuple(row for row in self.rows if not row.is_remote)
-
-    @property
-    def remote_rows(self) -> tuple[LedgerRow, ...]:
-        return tuple(row for row in self.rows if row.is_remote)
-
-    @property
-    def machines(self) -> tuple[str, ...]:
-        seen: list[str] = []
-        for row in self.rows:
-            if row.machine not in seen:
-                seen.append(row.machine)
-        return tuple(seen)
-
-
-def merge_ledger(
-    *,
-    local_statuses: Iterable[AgentStatus],
-    local_machine: str,
-    peer_ledgers: Iterable[RemoteLedger] = (),
-    health: Iterable[PeerHealth] = (),
-    now: datetime | None = None,
-    stale_after_seconds: float = REMOTE_STALE_AFTER_SECONDS,
-    max_remote_rows: int = MAX_MERGED_REMOTE_ROWS,
-) -> MergedLedger:
-    """Merge local statuses with every peer's rows into one ordered ledger.
-
-    Ordering is urgency first, then LOCAL BEFORE REMOTE at equal urgency:
-    at the same priority, the thing on this desk is the thing the owner
-    can act on. Rows from a stale peer document are marked stale, which is
-    also what keeps them out of the interrupt path.
-    """
-    if not machine_name_is_safe(local_machine):
-        raise ValueError("invalid local machine name")
-    moment = now or datetime.now(timezone.utc)
-    remote_cap = max(0, min(int(max_remote_rows), MAX_MERGED_REMOTE_ROWS))
-
-    rows: list[LedgerRow] = [
-        LedgerRow(status=status, machine=local_machine, is_remote=False)
-        for status in local_statuses
-        if type(status) is AgentStatus
-    ]
-
-    remote: list[LedgerRow] = []
-    for ledger in peer_ledgers:
-        if type(ledger) is not RemoteLedger:
-            continue
-        document_stale = ledger.is_stale(moment, stale_after_seconds=stale_after_seconds)
-        for row in ledger.rows:
-            marked = (
-                row
-                if not document_stale
-                else replace(row, status=replace(row.status, stale=True))
-            )
-            remote.append(marked)
-
-    remote.sort(key=_row_sort_key)
-    dropped = max(0, len(remote) - remote_cap)
-    rows.extend(remote[:remote_cap])
-    rows.sort(key=_row_sort_key)
-
-    return MergedLedger(
-        local_machine=local_machine,
-        rows=tuple(rows),
-        health=tuple(item for item in health if type(item) is PeerHealth),
-        dropped_remote_rows=dropped,
-    )
-
-
-def _row_sort_key(row: LedgerRow) -> tuple[int, int, int, str, str]:
-    return (
-        MODE_PRIORITY.get(row.status.mode, MODE_PRIORITY[AgentMode.UNKNOWN]),
-        1 if row.status.stale else 0,
-        1 if row.is_remote else 0,
-        row.machine,
-        row.status.display_name,
-    )
-
-
 # --- Interrupt mute policy -------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class RemoteInterruptPolicy:
-    """Which machines may take a light on THIS desk.
-
-    Muted by default, per machine settable in both directions. This is the
-    only place remote rows are allowed to reach the interrupt budget, and
-    it is deliberately not the ledger: the ledger shows everything, the
-    LEDs are peripheral attention for the machine you are sitting at.
-    """
-
-    default_muted: bool = True
-    unmuted_machines: frozenset[str] = field(default_factory=frozenset)
-    muted_machines: frozenset[str] = field(default_factory=frozenset)
-
-    def allows_machine(self, machine: object) -> bool:
-        if type(machine) is not str:
-            return False
-        if machine in self.muted_machines:
-            return False
-        if machine in self.unmuted_machines:
-            return True
-        return not self.default_muted
-
-    def with_machine_muted(self, machine: str, muted: bool) -> RemoteInterruptPolicy:
-        return replace(
-            self,
-            unmuted_machines=(
-                frozenset(self.unmuted_machines - {machine})
-                if muted
-                else frozenset(self.unmuted_machines | {machine})
-            ),
-            muted_machines=(
-                frozenset(self.muted_machines | {machine})
-                if muted
-                else frozenset(self.muted_machines - {machine})
-            ),
-        )
-
-
-def interrupt_eligible_rows(
-    merged: MergedLedger,
-    policy: RemoteInterruptPolicy | None = None,
-) -> tuple[LedgerRow, ...]:
-    """The rows permitted to reach the interrupt budget.
-
-    Local rows always. Remote rows only when the owner has unmuted that
-    machine, and never while stale -- a stale remote row is not proof that
-    anything is still waiting.
-    """
-    active = policy if type(policy) is RemoteInterruptPolicy else RemoteInterruptPolicy()
-    eligible: list[LedgerRow] = []
-    for row in merged.rows:
-        if not row.is_remote:
-            eligible.append(row)
-            continue
-        if row.status.stale:
-            continue
-        if active.allows_machine(row.machine):
-            eligible.append(row)
-    return tuple(eligible)
-
-
-def interrupt_eligible_statuses(
-    merged: MergedLedger,
-    policy: RemoteInterruptPolicy | None = None,
-) -> tuple[AgentStatus, ...]:
-    """The same selection, shaped for consumers that take statuses."""
-    return tuple(row.status for row in interrupt_eligible_rows(merged, policy))
-
-
 # --- Settings ---------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class RemotePeerSettings:
-    """Everything the owner can turn on, off, or dial. Off by default."""
-
-    enabled: bool = False
-    publish_enabled: bool = False
-    include_messages: bool = False
-    remote_interrupts_muted: bool = True
-    unmuted_machines: tuple[str, ...] = ()
-    muted_machines: tuple[str, ...] = ()
-    max_peers: int = MAX_PEERS
-    per_peer_timeout_seconds: float = DEFAULT_FETCH_TIMEOUT_SECONDS
-    refresh_deadline_seconds: float = DEFAULT_REFRESH_DEADLINE_SECONDS
-    remote_ledger_path: str = DEFAULT_REMOTE_LEDGER_PATH
-
-    def normalized(self) -> RemotePeerSettings:
-        return RemotePeerSettings(
-            enabled=self.enabled is True,
-            publish_enabled=self.publish_enabled is True,
-            include_messages=self.include_messages is True,
-            remote_interrupts_muted=self.remote_interrupts_muted is not False,
-            unmuted_machines=_machine_tuple(self.unmuted_machines),
-            muted_machines=_machine_tuple(self.muted_machines),
-            max_peers=_peer_limit(self.max_peers),
-            per_peer_timeout_seconds=_clamp(
-                self.per_peer_timeout_seconds, 0.5, DEFAULT_FETCH_TIMEOUT_SECONDS * 4
-            ),
-            refresh_deadline_seconds=_clamp(
-                self.refresh_deadline_seconds, 1.0, DEFAULT_REFRESH_DEADLINE_SECONDS * 4
-            ),
-            remote_ledger_path=(
-                self.remote_ledger_path
-                if remote_path_is_safe(self.remote_ledger_path)
-                and self.remote_ledger_path != LEGACY_REMOTE_LEDGER_PATH
-                else DEFAULT_REMOTE_LEDGER_PATH
-            ),
-        )
-
-    def interrupt_policy(self) -> RemoteInterruptPolicy:
-        normalized = self.normalized()
-        return RemoteInterruptPolicy(
-            default_muted=normalized.remote_interrupts_muted,
-            unmuted_machines=frozenset(normalized.unmuted_machines),
-            muted_machines=frozenset(normalized.muted_machines),
-        )
-
-    def to_dict(self) -> dict[str, object]:
-        normalized = self.normalized()
-        return {
-            "enabled": normalized.enabled,
-            "publish_enabled": normalized.publish_enabled,
-            "include_messages": normalized.include_messages,
-            "remote_interrupts_muted": normalized.remote_interrupts_muted,
-            "unmuted_machines": list(normalized.unmuted_machines),
-            "muted_machines": list(normalized.muted_machines),
-            "max_peers": normalized.max_peers,
-            "per_peer_timeout_seconds": normalized.per_peer_timeout_seconds,
-            "refresh_deadline_seconds": normalized.refresh_deadline_seconds,
-            "remote_ledger_path": normalized.remote_ledger_path,
-        }
-
-    @classmethod
-    def from_dict(cls, raw: object) -> RemotePeerSettings:
-        if not isinstance(raw, Mapping):
-            return cls()
-        defaults = cls()
-        try:
-            return cls(
-                enabled=raw.get("enabled", defaults.enabled) is True,
-                publish_enabled=raw.get("publish_enabled", defaults.publish_enabled) is True,
-                include_messages=raw.get("include_messages", defaults.include_messages) is True,
-                remote_interrupts_muted=(
-                    raw.get("remote_interrupts_muted", defaults.remote_interrupts_muted) is not False
-                ),
-                unmuted_machines=_machine_tuple(raw.get("unmuted_machines", ())),
-                muted_machines=_machine_tuple(raw.get("muted_machines", ())),
-                max_peers=int(raw.get("max_peers", defaults.max_peers)),
-                per_peer_timeout_seconds=float(
-                    raw.get("per_peer_timeout_seconds", defaults.per_peer_timeout_seconds)
-                ),
-                refresh_deadline_seconds=float(
-                    raw.get("refresh_deadline_seconds", defaults.refresh_deadline_seconds)
-                ),
-                remote_ledger_path=str(
-                    raw.get("remote_ledger_path", defaults.remote_ledger_path)
-                ),
-            ).normalized()
-        except (OverflowError, TypeError, ValueError):
-            return defaults
-
-
-def _peer_limit(value: object) -> int:
-    try:
-        return max(0, min(int(value), MAX_PEERS))
-    except (OverflowError, TypeError, ValueError):
-        return MAX_PEERS
-
-
-def _machine_tuple(values: object) -> tuple[str, ...]:
-    if isinstance(values, str) or not isinstance(values, Iterable):
-        return ()
-    ordered: list[str] = []
-    for value in values:
-        if machine_name_is_safe(value) and value not in ordered:
-            ordered.append(value)
-        if len(ordered) >= MAX_PEERS:
-            break
-    return tuple(ordered)
-
-
-def _clamp(value: object, low: float, high: float) -> float:
-    try:
-        number = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return low
-    if not math.isfinite(number):
-        return low
-    return max(low, min(high, number))
 
 
 # --- One-call facade --------------------------------------------------

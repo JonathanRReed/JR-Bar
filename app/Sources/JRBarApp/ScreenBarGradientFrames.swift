@@ -53,18 +53,26 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
             for (codes, time) in zip(source.frames, source.keyTimes) {
                 let colors = codes.map(\.rgb)
                 let peak = ScreenBarBlend.framePeak(colors)
-                // Add the knee where a black-to-lit segment crosses it.
-                // The gradient and backing then finish fading near black.
-                if let previous, (previous.peak == 0) != (peak == 0) {
-                    let rising = previous.peak == 0
-                    let lit = rising ? colors : previous.colors
-                    let litPeak = rising ? peak : previous.peak
-                    if litPeak > knee {
-                        let gain = knee / litPeak
-                        let phase = rising ? gain : 1 - gain
-                        let intermediate = lit.map { RGB(r: $0.r * gain, g: $0.g * gain, b: $0.b * gain) }
-                        append(intermediate, at: previous.time + (time - previous.time) * phase, peak: knee)
+                // Keep full opacity until the interpolated light crosses
+                // the knee, even when the next sample is dim and still lit.
+                if let previous, (previous.peak < knee) != (peak < knee),
+                   previous.peak != knee, peak != knee {
+                    let rising = previous.peak < knee
+                    let low = rising ? previous.colors : colors
+                    let high = rising ? colors : previous.colors
+                    var crossing = 1.0
+                    for (a, b) in zip(low, high) {
+                        for (start, end) in [(a.r, b.r), (a.g, b.g), (a.b, b.b)] where end > knee {
+                            crossing = min(crossing, (knee - start) / (end - start))
+                        }
                     }
+                    let phase = rising ? crossing : 1 - crossing
+                    let intermediate = zip(low, high).map { a, b in
+                        RGB(r: a.r + (b.r - a.r) * crossing,
+                            g: a.g + (b.g - a.g) * crossing,
+                            b: a.b + (b.b - a.b) * crossing)
+                    }
+                    append(intermediate, at: previous.time + (time - previous.time) * phase, peak: knee)
                 }
                 append(colors, at: time, peak: peak)
                 previous = (colors, time, peak)

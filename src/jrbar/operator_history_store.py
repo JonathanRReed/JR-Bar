@@ -26,6 +26,7 @@ from .operator_history import (
 from .private_io import (
     _private_parent,
     atomic_private_write,
+    decode_strict_json,
     read_private_text,
     unlink_private_file_if_unchanged,
 )
@@ -108,19 +109,6 @@ def _validate_retention(value: object) -> int:
 def default_operator_history_path(home: Path | None = None) -> Path:
     base = Path.home() if home is None else Path(home).expanduser()
     return base / "Library" / "Application Support" / "JR-Bar" / "operator-history.json"
-
-
-def _strict_object(pairs: list[tuple[object, object]]) -> dict[object, object]:
-    result: dict[object, object] = {}
-    for key, value in pairs:
-        if type(key) is not str or key in result:
-            raise _CorruptOperatorHistory
-        result[key] = value
-    return result
-
-
-def _reject_constant(_value: str) -> None:
-    raise _CorruptOperatorHistory
 
 
 def _exact_fields(value: object, fields: frozenset[str]) -> bool:
@@ -232,11 +220,7 @@ def load_operator_history(path: Path) -> OperatorHistoryRestore:
     target = Path(path).expanduser()
     try:
         raw = read_private_text(target, max_bytes=MAX_OPERATOR_HISTORY_STORE_BYTES)
-        document = json.loads(
-            raw,
-            object_pairs_hook=_strict_object,
-            parse_constant=_reject_constant,
-        )
+        document = decode_strict_json(raw, _CorruptOperatorHistory)
         state = _state_from_document(document)
     except FileNotFoundError:
         return OperatorHistoryRestore(

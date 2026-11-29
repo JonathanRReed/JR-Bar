@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The first-run Setup window: a small centred window whose whole
-/// content is a Liquid Glass plate hosting the five-step walkthrough.
+/// content is a Liquid Glass plate hosting the first-run walkthrough.
 /// One per app (`shared`); the delegate wires `store`'s model to the
 /// live core and presents it when `store.shouldPresentOnLaunch` says so —
 /// and again any time Settings asks to run setup again.
@@ -61,20 +61,15 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
         store.jump(to: step)
     }
 
-    /// The launch-time look for lost grants: named once on the panel and
-    /// in Notification Center, with Open Setup landing on Permissions.
     func reviewPermissionHealth(notices: LaunchNotices = .shared, log: @escaping (String) -> Void) {
         Task { @MainActor [weak self] in
             guard let self else { return }
             let lost = await self.store.reviewPermissionHealth()
-            guard let text = PermissionHealth.notice(for: lost) else { return }
+            guard let text = PermissionHealth.notice(for: lost), let first = lost.first else { return }
             log("permissions lost: " + lost.map(\.rawValue).joined(separator: ", "))
-            notices.say(.init(key: "permission-health", text: text, actionTitle: "Open Setup") { [weak self] in
-                self?.show(step: .permissions)
+            notices.say(.init(key: "permission-health", text: text, actionTitle: "Open Settings") {
+                if let url = first.recoverySettingsURL { SetupModel.openSettingsPane(url) }
             })
-            notices.deliverBanner("permission-health",
-                                  lost.count == 1 ? "JR-Bar lost a permission" : "JR-Bar lost \(lost.count) permissions",
-                                  text + " Setup (Settings › Advanced) grants \(lost.count == 1 ? "it" : "them") back.")
         }
     }
 

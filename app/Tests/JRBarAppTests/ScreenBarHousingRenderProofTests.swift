@@ -63,6 +63,67 @@ struct ScreenBarHousingRenderProofTests {
         try renderRows()
     }
 
+    @Test func minimumGlowChangesTheRenderedFloor() throws {
+        let bar = ScreenBarView(frame: CGRect(origin: .zero, size: Self.size))
+        bar.wingGeometry = ScreenBarWingGeometry(notchWidth: Self.notchWidth,
+            notchDepth: Self.depth, backingScale: Self.scale)
+        bar.minGlow = 0.25
+        bar.display(colors: Array(repeating: RGB(r: 0.20, g: 0.10, b: 0.05), count: 8))
+        func redAtBand() throws -> CGFloat {
+            let bitmap = try ProofRender.render(desktop(dark: true, bar: bar), size: Self.size,
+                scale: Self.scale, settle: 0.03)
+            let x = Int(Self.size.width * Self.scale / 2)
+            let y = Int((Self.depth + 1) * Self.scale)
+            return try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)).redComponent
+        }
+        let lower = try redAtBand()
+        bar.minGlow = 0.8
+        let higher = try redAtBand()
+        #expect(lower > 0.46 && lower < 0.56)
+        #expect(higher > lower + 0.25)
+        bar.minGlow = 0
+        let unlifted = try redAtBand()
+        #expect(unlifted > 0.14 && unlifted < 0.23)
+    }
+
+    @Test func sparseSlowFadesKeepCalibratedLuminanceUntilTheFinalRamp() throws {
+        let start = RGB8(r: 230, g: 115, b: 57)
+        for end in [RGB8.black, RGB8(r: 1, g: 0, b: 0)] {
+            let source = LEDSKeyframeTrack(offsetsMs: [0, 8_000], frames: [[start], [end]])
+            let plan = LEDSKeyframePlan(lead: source, loop: nil, loopStartMs: 8_000, finalCodes: [end])
+            for floor in [0.0, LEDSTransfer.linearToSRGB(0.25)] {
+                let frames = ScreenBarGradientFrames.build(plan: plan, width: 185, reduced: false, displayFloor: floor)
+                let fade = try #require(frames.lead)
+                let stops = try fade.colors.map { try #require($0.first?.components) }
+                let times = fade.times.map(\.doubleValue)
+                for ms in stride(from: 0, to: 8_000, by: 8) {
+                    let time = Double(ms) / 8_000
+                    let ref = [ (Double(start.r) + (Double(end.r) - Double(start.r)) * time) / 255,
+                                Double(start.g) * (1 - time) / 255,
+                                Double(start.b) * (1 - time) / 255 ]
+                    guard ref[0] >= ScreenBarBlend.fullVisibilityPeak else { continue }
+                    let hi = times.firstIndex { $0 >= time } ?? times.count - 1
+                    let lo = max(0, hi - 1)
+                    let span = times[hi] - times[lo]
+                    let t = span > 0 ? (time - times[lo]) / span : 0
+                    let alpha = Double(stops[lo][3] + (stops[hi][3] - stops[lo][3]) * t)
+                    let backing = opacity(in: fade, at: time)
+                    let display = (0..<3).map { channel in
+                        let color = stops[lo][channel] + (stops[hi][channel] - stops[lo][channel]) * t
+                        return Double(color) * alpha * backing
+                    }
+                    func luminance(_ colors: [Double]) -> Double {
+                        zip(colors, [0.2126, 0.7152, 0.0722]).reduce(0) {
+                            $0 + LEDSTransfer.srgbToLinear($1.0) * $1.1
+                        }
+                    }
+                    #expect(backing == 1)
+                    #expect(luminance(display) >= 0.88 * luminance(ref) - 0.001)
+                }
+            }
+        }
+    }
+
     @Test func dimFramesKeepHueAndReachTheDisplayFloor() throws {
         let dim = RGB8(r: 51, g: 26, b: 19)
         let floor = 0.50

@@ -278,13 +278,6 @@ enum MenuBarItemLister {
         infosCache = nil
         trustCache = nil
         lastFullScanAt = .distantPast
-        invalidateMenuEdge()
-    }
-
-    @MainActor
-    static func invalidateMenuEdge(keepLast: Bool = false) {
-        menuEdgeGeneration += 1
-        if !keepLast { appMenuEdge = nil }
         noteBarActivity()
     }
 
@@ -349,18 +342,8 @@ enum MenuBarItemLister {
         return true
     }
 
-    /// The right edge of the menus on the bar — the menu-bar owner's
-    /// (`menuBarOwnerApp`), refilled by each AX scan. Items left of it
-    /// draw under menu text and are unreachable; the obscured frames
-    /// start right of it. nil when the
-    /// owner did not answer its AXMenuBar.
     @MainActor
-    private(set) static var appMenuEdge: CGFloat?
-    /// Bumped by every read of the menu edge — a scan's or
-    /// `refreshMenuEdge`'s — so a slow read that lands after a newer
-    /// one, which saw a newer owner, is dropped.
-    @MainActor
-    private static var menuEdgeGeneration = 0
+    static var appMenuEdge: CGFloat? { AppMenuExtent.shared.rightEdge }
 
     /// The app whose menus are on the bar. Not always the frontmost
     /// app: an accessory app that activates — JR-Bar's own Settings or
@@ -551,13 +534,9 @@ enum MenuBarItemLister {
         let launched = launchProbes.pids(dueAt: now)
         let targets = scanTargets(apps: RunningApps.shared.apps, walkAll: walkAll, owners: axOwnerPIDs,
                                   launched: launched, slow: slowPIDs)
-        menuEdgeGeneration += 1
-        let edgeToken = menuEdgeGeneration
-        let ownerPID = menuBarOwnerApp()?.processIdentifier
-        MenuBarItemHider.log.debug("AX inventory: \(targets.count, privacy: .public) extras owners, menu read \(ownerPID != nil, privacy: .public)")
+        MenuBarItemHider.log.debug("AX inventory: \(targets.count, privacy: .public) extras owners")
         let scanned = await Task.detached {
-            (MenuBarAX.scan(targets: targets, rows: rows),
-             ownerPID.flatMap { MenuBarAX.frontMenuRightEdge(pid: $0) })
+            MenuBarAX.scan(targets: targets, rows: rows)
         }.value
         guard !Task.isCancelled, environment == environmentGeneration,
               rows == menuBarRows() else { return axItems }
@@ -569,27 +548,24 @@ enum MenuBarItemLister {
             axOwnerPIDs.contains($0.pid) || launched.contains($0.pid) || isSystemOwner(ownerName: $0.name)
         }.map(\.pid))
         let publication = mergeAXInventory(previous: axItems, owners: axOwnerPIDs,
-            scanned: scanned.0.items, targeted: targeted, incomplete: scanned.0.incomplete,
+            scanned: scanned.items, targeted: targeted, incomplete: scanned.incomplete,
             critical: critical, running: running)
         publishAXInventory(publication)
         let watched = axOwnerPIDs.union(launchProbes.due.keys)
         inventoryWatches = inventoryWatches.filter { watched.contains($0.key) && running.contains($0.key) }
-        for (pid, source) in scanned.0.watches where watched.contains(pid) && running.contains(pid) {
+        for (pid, source) in scanned.watches where watched.contains(pid) && running.contains(pid) {
             inventoryWatches[pid] = source
         }
-        // An edge re-read that started after this scan (the menu bar
-        // changed hands mid-scan) saw the newer owner and stands.
-        if edgeToken == menuEdgeGeneration { appMenuEdge = scanned.1 }
         axGeneration += 1
         // Owners that quit mid-scan leave both the inventory and retry set.
-        let found = Set(scanned.0.items.map(\.ownerPID))
+        let found = Set(scanned.items.map(\.ownerPID))
         if walkAll {
             lastFullScanAt = now
         }
         // Incomplete discovery probes get the longer wait next time;
         // known owners remain targets even when their longer read fails.
         let quick = Set(targets.lazy.filter { $0.timeout < MenuBarAX.messagingTimeout }.map(\.pid))
-        slowPIDs = scanned.0.incomplete.intersection(quick).subtracting(found).intersection(running)
+        slowPIDs = scanned.incomplete.intersection(quick).subtracting(found).intersection(running)
         launchProbes.spend(dueAt: now)
         return axItems
     }

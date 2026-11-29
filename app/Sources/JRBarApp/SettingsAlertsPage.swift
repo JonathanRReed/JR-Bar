@@ -7,6 +7,7 @@ import SwiftUI
 
 struct NotificationsPage: View {
     @Bindable var store: SettingsStore
+    @Environment(\.renderSnapshot) private var renderSnapshot
 
     static let focusModes: [(value: String, label: String)] = [
         ("mute", "Mute"), ("dim", "Dim"), ("pause", "Pause"), ("asks_only", "Asks only"), ("dark", "Dark"),
@@ -28,21 +29,24 @@ struct NotificationsPage: View {
         SettingGroup("Completion") {
             SettingToggle(store, SettingsFormRows.bannerWhenARunFinishes.title,
                           path: SettingsFormRows.bannerWhenARunFinishes.path, default: true)
-            if store.notificationPermissionDenied {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tone.neutral.color)
-                    Text("macOS has notifications turned off for JR-Bar — banners cannot appear until it is allowed.")
-                        .jrbarType(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("Open Settings") {
-                        DesktopServices.automatic.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+            if let action = SetupPermission.notifications.action(for: store.notificationPermission),
+               store.notificationPermission != .unknown {
+                SettingsRow(SettingsFormRows.notificationAccess.title, subtitle: SettingsFormRows.notificationAccess.subtitle) {
+                    Button(action.title) {
+                        Task {
+                            await SetupModel.requestNotifications()
+                            await store.refreshNotificationPermission()
+                        }
                     }
+                    .accessibilityLabel("\(action.title) notifications")
                 }
             }
             SettingToggle(store, SettingsFormRows.lightSweepWhenARunFinishes.title,
                           path: SettingsFormRows.lightSweepWhenARunFinishes.path, default: true)
         }
-        .task { store.refreshNotificationPermission() }
+        .task {
+            if !renderSnapshot { await store.refreshNotificationPermission() }
+        }
 
         SettingsGroup {
             SettingToggle(store, SettingsFormRows.quietHours.title, path: SettingsFormRows.quietHours.path)
@@ -61,7 +65,8 @@ struct NotificationsPage: View {
         }
 
         SettingGroup("Focus") {
-            SettingToggle(store, SettingsFormRows.followFocus.title, path: SettingsFormRows.followFocus.path)
+            FollowFocusRow(store: store)
+            NamedFocusAccessRow(store: store)
         }
         QuotaAlertsGroup(store: store)
         SettingsGroup {
@@ -73,6 +78,54 @@ struct NotificationsPage: View {
                 SettingsFoldRow(store, id: SettingsFold.agentAlerts, title: "Per provider") {
                     AgentAlertRulesTable(utility: agents)
                 }
+            }
+        }
+    }
+}
+
+private struct FollowFocusRow: View {
+    let store: SettingsStore
+    @ViewState private var requesting = false
+
+    var body: some View {
+        let row = SettingsFormRows.followFocus
+        Provided(store, row.path) {
+            SettingsRow(row.title, subtitle: row.search.subtitle) {
+                Toggle(row.title, isOn: Binding(
+                    get: { store.values.bool(SettingsPath(row.path)) ?? false },
+                    set: setEnabled
+                ))
+                .labelsHidden()
+                .disabled(requesting || !store.isLive)
+            }
+        }
+    }
+
+    private func setEnabled(_ enabled: Bool) {
+        if !enabled {
+            store.set(SettingsFormRows.followFocus.path, .bool(false))
+            return
+        }
+        requesting = true
+        Task {
+            defer { requesting = false }
+            let access = await SetupModel.requestFocusStatus()
+            if access == .granted { store.set(SettingsFormRows.followFocus.path, .bool(true)) }
+        }
+    }
+}
+
+private struct NamedFocusAccessRow: View {
+    let store: SettingsStore
+
+    var body: some View {
+        SettingToggle(store, SettingsFormRows.namedFocusRules.title,
+                      subtitle: SettingsFormRows.namedFocusRules.search.subtitle,
+                      path: SettingsFormRows.namedFocusRules.path)
+        if store.values.bool(SettingsPath(SettingsFormRows.namedFocusRules.path)) == true {
+            SettingsRow(SettingsFormRows.namedFocusAccess.title) {
+                Button("Open Settings") { SetupModel.openSettingsPane(SetupModel.fullDiskAccessSettingsURL) }
+                    .accessibilityLabel("Open Full Disk Access settings")
             }
         }
     }
@@ -92,10 +145,12 @@ struct AlertRulesOptions: View {
         SettingGroup("Focus") {
             SettingPicker(store, SettingsFormRows.inDoNotDisturb.title, path: SettingsFormRows.inDoNotDisturb.path, options: NotificationsPage.focusModes, default: "pause")
                 .disabled(!(store.values.bool("focus_sync_enabled") ?? false))
-            FocusRoster(store: store) { focuses in
-                ForEach(focuses, id: \.id) { focus in
-                    FocusRuleRow(store: store, focusID: focus.id, name: focus.name)
-                        .disabled(!(store.values.bool("focus_sync_enabled") ?? false))
+            if store.values.bool(SettingsPath(SettingsFormRows.namedFocusRules.path)) == true {
+                FocusRoster(store: store) { focuses in
+                    ForEach(focuses, id: \.id) { focus in
+                        FocusRuleRow(store: store, focusID: focus.id, name: focus.name)
+                            .disabled(!(store.values.bool("focus_sync_enabled") ?? false))
+                    }
                 }
             }
         }
@@ -211,6 +266,10 @@ struct FocusRoster<Content: View>: View {
     @ViewBuilder let content: ([(id: String, name: String)]) -> Content
     @ViewState private var reported: [(id: String, name: String)] = []
 
+    private var canReadNames: Bool {
+        store.isLive && store.values.bool("focus_named_rules_enabled") == true
+    }
+
     struct Reply: Decodable {
         struct Focus: Decodable { let id: String; let name: String? }
         let available: Bool?
@@ -219,10 +278,10 @@ struct FocusRoster<Content: View>: View {
 
     var body: some View {
         content(Self.merge(known: NotificationsPage.knownFocuses, reported: reported))
-            .task(id: store.isLive) {
-                guard store.isLive,
+            .task(id: canReadNames) {
+                guard canReadNames,
                       let reply = try? await store.core.request("list_focuses", as: Reply.self),
-                      reply.available != false else { reported = []; return }
+                      reply.available != false, !Task.isCancelled else { reported = []; return }
                 reported = (reply.focuses ?? []).map { ($0.id, $0.name ?? $0.id) }
             }
     }

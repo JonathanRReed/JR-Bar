@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 NATIVE_STEPS = ("native_process_info", "native_applications", "native_displays", "native_events",
                 "native_eventkit", "native_sound", "native_run_loop", "native_blocks",
-                "native_apple_http", "native_workspace", "native_battery", "file_tree_watch",
+                "native_apple_http", "native_workspace", "native_battery", "native_libproc", "file_tree_watch",
                 "keychain_read", "hid")
 
 
@@ -214,6 +214,15 @@ def native_battery():
     # Desktops may have no battery. The read still binds the IOKit symbols.
     properties = smart_battery_properties()
     assert properties is None or isinstance(properties, dict)
+
+
+def native_libproc():
+    from .native_libproc import read_bsd_info
+
+    library = c.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    pid = os.getpid()
+    info = read_bsd_info(library, pid)
+    assert info is not None and info.pbi_pid == pid and info.pbi_uid == os.getuid()
 
 
 def file_tree_watch():

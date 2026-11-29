@@ -68,12 +68,12 @@ roster. Fresh results are reused; other providers start when requested.
 
 Session truth is the daemon's, built from four sources that agree or
 disagree in the open: hook events (with the hook's `ppid` and process
-start time), the process registry and a liveness sweep (a 5 s tick that
-re-reads the process table at most every 15 s, so a dead pid ends its
-session within about 20 s), Claude's `~/.claude/sessions/<pid>.json`
+start time), the process registry and liveness (one shared macOS process-exit
+watch for proven PIDs, with a 15 s discovery deadline for missed or refused
+watches), Claude's `~/.claude/sessions/<pid>.json`
 status files, and transcript tails for providers whose hooks say too
 little (Codex rollouts, pi and Gemini session logs). A session the daemon
-cannot confirm is `stale`, shown as such, never silently dropped.
+cannot confirm is `stale`, shown as such, never silently dropped. Pending asks and Claude turns that can end on an idle file keep the 5 s check.
 
 ## Data on disk
 
@@ -141,7 +141,7 @@ listed is a helper of the row it sits next to alphabetically.
 | Usage and quota | `provider_usage_*.py` (platform, runtime, store, sync, parsers, collectors, menu), `provider_capacity.py`, `capacity_*.py`, `claude_quota.py`, `usage_stats.py`, `usage_file_index.py`, `usage_pace.py`, `usage_percent_history.py`, `quota_runway.py`, `quota_power_hold.py`, `provider_reset_*.py`, `provider_credential_store.py`, `credentials.py`, `provider_browser_*.py` |
 | Power | `keep_awake.py` (`caffeinate -ims`), `power_policy.py`, `lid_sleep.py` (the `pmset` helper behind `/etc/sudoers.d/jrbar-disablesleep`), `lid_presets.py`, `battery.py`, `battery_runtime.py` |
 | Quiet and Focus | `dnd_policy.py`, `dnd_controller.py`, `focus_status.py`, `focus_sync.py`, `local_time_boundary.py`, `temporal_safety.py` |
-| Mac signals | `calendar_watch.py`, `reminders_watch.py`, `macos_notifications.py` (legacy path), `webhook_delivery.py` |
+| Mac signals | `calendar_watch.py`, `reminders_watch.py`, `webhook_delivery.py` |
 | History | `activity_ledger*.py`, `operator_history*.py`, `session_history.py`, `capacity_history*.py`, `effect_history*.py` |
 | Remote | `remote_peers.py` (Tailscale + SFTP viewer), `ledger_runtime.py` (publishes the optional peer ledger), `provider_usage_sync_*.py` (HMAC-signed usage sync over SSH), `cloud_ingest.py` (loopback bearer-token listener), `serve.py` (`GET /status.json` on loopback) |
 | Creator Micro 2 | `creator_micro_*.py` (HID, discovery, keymap, setup, lighting), `deck_*.py` (board, controls, dispatch, actions, session board) |

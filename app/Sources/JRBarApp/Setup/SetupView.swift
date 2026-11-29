@@ -3,13 +3,11 @@ import JRBarUI
 import JRBarCore
 import SwiftUI
 
-/// The walkthrough's content: a five-step pager — Welcome, Agents,
-/// Permissions, Menu bar & Screen Bar, Done — with the step's own header,
-/// a progress read-out, and Back / Skip / the primary button.
+/// The first-run walkthrough.
 struct SetupView: View {
     @Bindable var store: SetupStore
 
-    private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
         HStack(spacing: 0) {
@@ -27,11 +25,12 @@ struct SetupView: View {
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(step.navigationTitle).font(JRBarTokens.TypeStyle.headline.font)
-                            if step.optional { Text("Optional").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary) }
                         }
                         Spacer(minLength: 0)
                     }
-                    .accessibilityLabel("\(step.navigationTitle), \(store.completedSteps.contains(step) ? "done" : step == store.step ? "current" : step.optional ? "optional" : "upcoming")")
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(step.navigationTitle)
+                    .accessibilityValue(store.completedSteps.contains(step) ? "Done" : step == store.step ? "Current" : "Upcoming")
                 }
                 Spacer()
             }
@@ -56,11 +55,8 @@ struct SetupView: View {
 
             Group {
                 switch store.step {
-                case .welcome: SetupWelcomeStep()
                 case .agents: SetupAgentsStep(store: store)
-                case .asks: SetupAsksStep(store: store)
                 case .permissions: SetupPermissionsStep(store: store)
-                case .appearance: SetupAppearanceStep(store: store)
                 case .done: SetupDoneStep(store: store)
                 }
             }
@@ -91,8 +87,7 @@ struct SetupView: View {
                height: SetupWindowController.contentSize.height)
     }
 
-    /// Progress pips, Back, Skip and the primary button — Get Started,
-    /// Next, or Finish on the last step (beside Open Toys).
+    /// The available navigation for this step.
     private var footer: some View {
         HStack(spacing: 12) {
             Spacer()
@@ -112,149 +107,6 @@ struct SetupView: View {
         .controlSize(.regular)
         .padding(.horizontal, 24)
         .padding(.bottom, 20)
-    }
-}
-
-/// The progress read-out: one pip per step, the current one stretched.
-struct SetupProgress: View {
-    let step: Int
-    let count: Int
-
-    /// The walkthrough's marks — the current pip, the mark's tile — in
-    /// the calm blue What's New and the unseen dot wear, not the accent:
-    /// on a Mac whose accent is red, a red first step read as an error.
-    static let tint = JRBarTokens.Ink.accent
-
-    var body: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<count, id: \.self) { index in
-                Capsule(style: .continuous)
-                    .fill(index == step ? Self.tint
-                          : Color.primary.opacity(index < step ? 0.35 : 0.14))
-                    .frame(width: index == step ? 16 : 6, height: 6)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(step + 1) of \(count)")
-    }
-}
-
-// MARK: - Welcome
-
-/// The mark and the one line it stands for, then the Screen Bar in
-/// miniature: what the band at the top of the screen is saying, so the
-/// first thing that lights up after setup already reads.
-struct SetupWelcomeStep: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 14) {
-                Image(nsImage: StatusItemController.glyph())
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 30, height: 30)
-                    .foregroundStyle(SetupProgress.tint)
-                    .padding(12)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(LinearGradient(colors: [SetupProgress.tint.opacity(0.22), SetupProgress.tint.opacity(0.08)],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(SetupProgress.tint.opacity(0.18), lineWidth: 0.5)
-                    )
-                    .accessibilityHidden(true)
-                Text("See which agents are working and which need you.")
-                    .font(JRBarTokens.TypeStyle.title3.font)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            SetupScreenBarPrimer()
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 24)
-    }
-}
-
-/// The Screen Bar's vocabulary: the band itself, playing a breathe in a
-/// provider's colour and then the ask's amber beat, and one row per
-/// thing its colour and motion mean. The words and the marks are the
-/// retired first-run card's; the menu-bar icon's line is on the Done step.
-struct SetupScreenBarPrimer: View {
-    /// A slow breathe in Codex's accent (`#2B8FFF`) handing off to the
-    /// ask's hard amber beat (`#FF3A00`, `ASK_AMBER`), then quiet —
-    /// through the same safety-compiled renderer the band itself uses.
-    /// Finite: `LEDStripPreview` loops it with a rest, which is the
-    /// beat's "then quiet" for free.
-    static let demoProgram = """
-        #020204
-        #2B8FFF 2200ms pulse
-        #FF3A00 540ms pulse
-        #020204 1400ms none
-        """
-
-    private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("The Screen Bar")
-                    .font(.system(size: JRBarTokens.TypeStyle.body.size, weight: .semibold))
-                Spacer()
-                LEDStripPreview(program: Self.demoProgram, style: .band, dotSize: 5, showsBackground: false)
-                    .frame(width: 120)
-                    .accessibilityLabel("Screen Bar preview: a breathe, then an amber beat")
-            }
-            Text("The thin band at the top edge of the screen is your agents' status — the colour is who, the motion is what they're doing.")
-                .jrbarType(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            fact {
-                HStack(spacing: 5) {
-                    ProviderTile(style: ProviderStyle.style(for: "claude"), size: 16)
-                    ProviderTile(style: ProviderStyle.style(for: "codex"), size: 16)
-                    ProviderTile(style: ProviderStyle.style(for: "gemini"), size: 16)
-                }
-            } text: {
-                Text("Colour names the provider — every agent keeps its own.")
-            }
-            fact {
-                ActivityMark(activity: .waiting, accent: Tone.ask.color, reduced: reduced)
-            } text: {
-                Text("A hard amber beat — one swell, then quiet — means it's waiting on you.")
-            }
-            fact {
-                HStack(spacing: 8) {
-                    ActivityMark(activity: .failed, accent: Tone.failure.color, reduced: reduced)
-                    ActivityMark(activity: .working, accent: ProviderStyle.style(for: "codex").accent, reduced: reduced)
-                    ActivityMark(activity: .done, accent: Tone.done.color, reduced: reduced)
-                }
-            } text: {
-                Text("Red means it broke — everything else is working or done.")
-            }
-            fact {
-                Image(systemName: "cursorarrow.rays")
-                    .font(JRBarTokens.TypeStyle.title3.font)
-                    .foregroundStyle(.secondary)
-            } text: {
-                Text("Hover the band to see who's asking — click it to jump to that session.")
-            }
-        }
-        .windowWell(padding: 14)
-    }
-
-    /// One row: the marks in a fixed-width column, the sentence beside them.
-    private func fact<Marks: View>(@ViewBuilder marks: () -> Marks, @ViewBuilder text: () -> Text) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            marks()
-                .frame(width: 60, alignment: .leading)
-                .accessibilityHidden(true)
-            text()
-                .jrbarType(.callout)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 }
 
@@ -376,6 +228,7 @@ struct SetupAgentRow: View {
             }
             .controlSize(.small)
             .disabled(!store.canInstall(agent))
+            .accessibilityLabel("\(agent.hookStatus == "ok" ? "Reinstall" : "Install") \(agent.name) hooks")
             .help(agent.detected == false ? "No \(agent.name) CLI found on this Mac" : "Install \(agent.name)'s hooks")
         }
     }
@@ -440,40 +293,14 @@ struct SetupUsageOfferView: View {
 
 // MARK: - Permissions
 
-/// One row per permission — icon, what it enables, a live status dot,
-/// and the Grant/Open Settings button. The dots keep polling while the
-/// step is on screen, so a grant made in System Settings lands on its
-/// own. Scrolls: the row count outgrew the window's fixed height.
 struct SetupPermissionsStep: View {
     @Bindable var store: SetupStore
 
     var body: some View {
-        SnapshotScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Used by features that are on")
-                        .font(.system(size: JRBarTokens.TypeStyle.body.size, weight: .semibold))
-                        .padding(.vertical, 12)
-                    if store.activePermissions.isEmpty {
-                        Text("The panel works without these grants. Enable optional features when you need them.")
-                            .jrbarType(.callout).foregroundStyle(.secondary)
-                    }
-                    ForEach(Array(store.activePermissions.enumerated()), id: \.element) { index, permission in
-                        if index > 0 { Divider().opacity(0.5) }
-                        SetupPermissionRow(store: store, permission: permission)
-                    }
-                }
-                DisclosureGroup("Other permissions") {
-                    VStack(spacing: 0) {
-                        ForEach(Array(store.optionalPermissions.enumerated()), id: \.element) { index, permission in
-                            if index > 0 { Divider().opacity(0.5) }
-                            SetupPermissionRow(store: store, permission: permission)
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, 24)
+        VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
+            SetupPermissionRow(store: store, permission: .notifications)
         }
+        .padding(.horizontal, JRBarTokens.Space.xxl)
         .onAppear { _ = store.startPermissionUpdates() }
         .onDisappear { store.stopPermissionUpdates() }
     }
@@ -523,33 +350,6 @@ struct SetupPermissionRow: View {
             }
         }
         .padding(.vertical, 7)
-    }
-}
-
-// MARK: - Menu bar & Screen Bar
-
-/// Optional light setup, with the Screen Bar switch and a route to Studio.
-struct SetupAppearanceStep: View {
-    @Bindable var store: SetupStore
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
-            SettingsGroup {
-                SettingsRow("Screen Bar") {
-                    Toggle("Screen Bar", isOn: $store.screenBarShown).labelsHidden().toggleStyle(.switch)
-                }
-                SettingsNavigationRow("Studio") {
-                    _ = Task { await AppCommandRouter.shared.perform(.window(.effects)) }
-                }
-            }
-            if store.monitorLive {
-                let devices = store.model.connectedLights()
-                Text(devices.isEmpty ? "No light devices connected" : devices.joined(separator: ", "))
-                    .font(JRBarTokens.TypeStyle.body.font).foregroundStyle(JRBarTokens.Ink.secondary)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, JRBarTokens.Space.xxl)
     }
 }
 
@@ -614,36 +414,5 @@ struct SetupTryItRow: View {
     var body: some View {
         DemoAskTryRow { store.tryDemoAsk() }
             .windowWell(padding: 12)
-    }
-}
-
-struct SetupAsksStep: View {
-    @Bindable var store: SetupStore
-    @ViewState private var preview = Self.makePreview()
-
-    static func makePreview() -> NotchCardModel {
-        let previewID = "jrbar-setup-preview-" + UUID().uuidString
-        let defaults = UserDefaults(suiteName: previewID)!
-        let power = AlcovePowerState(hasBattery: true, onAC: true, charging: false, percent: 100, fullyCharged: true)
-        let utility = ShelfUtilityModel(power: power)
-        let model = NotchCardModel(timers: ShelfTimerModel.scratch(),
-            tray: ShelfTrayModel(defaults: defaults), utility: utility, runtimeEnabled: false)
-        model.focus = ScreenBarFocus(style: ProviderStyle.style(for: "claude"), label: "Sample project",
-            word: "Needs you", clickSession: nil, explanation: nil)
-        model.rows = [NotchIslandRow(id: DemoAsk.sessionID, label: "Sample project", provider: "claude", activity: .waiting,
-            ask: CoreAsk(session: DemoAsk.sessionID, summary: "Run the tests?", answerable: false))]
-        return model
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
-            NotchCardView(model: preview, style: .island, width: 420, pinnedLayout: true, stillTurn: 1, stillReduced: true)
-                .background(.black, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))
-                .allowsHitTesting(false)
-            Text("No hook, link or rule answers for you.")
-                .jrbarType(.body)
-            Button("Try an ask") { store.onTryDemoAsk() }
-            Spacer()
-        }.padding(.horizontal, JRBarTokens.Space.xxl)
     }
 }

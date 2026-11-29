@@ -37,14 +37,4 @@ def install_deck_status_bar(base):
 
             reconfigure_deck_runtime(self)
 
-        def beginCreatorMicroSetupApply_(self, preview) -> None:
-            from .creator_micro_setup_runtime import begin_creator_micro_apply
-
-            begin_creator_micro_apply(self, preview)
-
-        def applyCreatorMicroSetupResult_(self, result) -> None:
-            from .creator_micro_setup_controller import apply_creator_micro_setup_result
-
-            apply_creator_micro_setup_result(self, result)
-
     return JRDeckStatusBarController

@@ -250,14 +250,8 @@ final class MenuBarUtility: Toy {
             host?.onBoundaryWidthChange = { [weak self] in
                 guard let self, self.settings().enabled, self.settings().provider == .jrbar,
                       let host = self.host else { return }
-                self.hider.glyphWidthChanged(to: host.boundaryGlyphLength)
-                self.installBoundary()
+                self.hider.glyphWidthChanged(to: host.desiredBoundaryGlyphLength)
                 self.hider.reconcile()
-            }
-            host?.onBoundaryStyleChange = { [weak self] in
-                guard let self, self.hider.isRunning, self.settings().enabled,
-                      self.settings().provider == .jrbar else { return }
-                self.hider.noteBarReformed("the icon style changed")
             }
             host?.canShowHiddenItems = { [weak self] in self?.canShowHiddenItems == true }
             host?.showHiddenItemsAction = { [weak self] in self?.showHiddenItems() }

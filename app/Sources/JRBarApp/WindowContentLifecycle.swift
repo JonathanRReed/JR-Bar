@@ -1,4 +1,6 @@
 import AppKit
+import JRBarCore
+import JRBarUI
 import SwiftUI
 
 /// How a titled JR-Bar window holds its SwiftUI content: attached while
@@ -92,6 +94,18 @@ enum WindowContentLifecycle {
         return hosting
     }
 
+    static func hosting<Content: View>(_ rootView: Content, core: CoreModel,
+                                       restart: (@MainActor () -> Void)?) -> NSViewController {
+        hosting(VStack(spacing: 0) {
+            if !core.isLive, let restart {
+                ServiceStoppedBanner(restart: restart)
+                    .padding(.horizontal, JRBarTokens.Space.lg)
+                    .padding(.vertical, JRBarTokens.Space.sm)
+            }
+            rootView
+        })
+    }
+
     /// The floating glass card Setup and What's New are: the window's
     /// content IS the plate, with the hosting view inside. The window
     /// supplies its own rounding, so the plate's corner radius stays
@@ -100,7 +114,9 @@ enum WindowContentLifecycle {
     /// own so a closing window drops the whole card, hosting view and all.
     static func glassPlate(around hosting: NSViewController, size: NSSize) -> NSViewController {
         let plate = NSViewController()
-        if ProcessInfo.processInfo.environment["JRBAR_PLAIN_MATERIAL"] == nil {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            plate.view = GlassBackdrop.opaque(around: hosting.view, frame: NSRect(origin: .zero, size: size))
+        } else if ProcessInfo.processInfo.environment["JRBAR_PLAIN_MATERIAL"] == nil {
             let glass = NSGlassEffectView(frame: NSRect(origin: .zero, size: size))
             glass.style = .regular
             glass.cornerRadius = 0

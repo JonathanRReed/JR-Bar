@@ -552,24 +552,6 @@ final class DockEnhanceController {
         guard !running else { return }
         running = true
         refreshPermissions(force: true)
-        if !accessibilityTrusted {
-            // Register + prompt once: nothing else ever calls the
-            // prompting API, so a stale or missing TCC entry (a
-            // re-signed reinstall loses the grant silently) used to
-            // leave the preview dead with no path back but manual
-            // pane surgery. With an entry already decided this is a
-            // cheap no-op — the system prompts only on an undecided one.
-            _ = AXIsProcessTrustedWithOptions(
-                ["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        }
-        if !screenCaptureGranted && preferences.showThumbnails {
-            // The same registration gap: CGPreflightScreenCaptureAccess
-            // never creates the pane entry, so a missing grant left the
-            // thumbnails on "No preview" with nothing for the user to
-            // toggle. Requesting once registers JR-Bar and prompts only
-            // while the answer is still undecided.
-            screenCaptureGranted = FoldCapturePermission.request()
-        }
         Self.log.notice("enhance start: accessibility \(self.accessibilityTrusted, privacy: .public), screen recording \(self.screenCaptureGranted, privacy: .public)")
         quickQuitMonitor = NSEvent.addGlobalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
             guard event.modifierFlags.contains(.command) else { return }
@@ -752,7 +734,7 @@ final class DockEnhanceController {
             cachedItems = nil
             mirrorQuickQuitTargets()
         }
-        screenCaptureGranted = captureProbe(force)
+        screenCaptureGranted = preferences.showThumbnails && captureProbe(force)
         if wasCaptureGranted, !screenCaptureGranted {
             liveStill.stop()
             DockThumbnailer.invalidateCaptures()

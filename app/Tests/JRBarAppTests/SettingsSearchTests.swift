@@ -32,6 +32,28 @@ import Testing
         }
     }
 
+    @Test @MainActor func permissionSearchOpensTheFeatureThatAsks() throws {
+        let store = SettingsStore(core: CoreModel(socketPath: "/nonexistent-settings-permission.sock"))
+        let cases: [(String, SettingsSearchEntry, SettingsStore.Page, SettingsSheet?)] = [
+            ("Focus Status", SettingsFormRows.followFocus.search, .alerts, nil),
+            ("Named Focus rules", SettingsFormRows.namedFocusRules.search, .alerts, nil),
+            ("Full Disk Access", SettingsFormRows.namedFocusAccess, .alerts, nil),
+            ("Notifications", SettingsFormRows.notificationAccess, .alerts, nil),
+            ("Bluetooth device notices", SettingsFormRows.bluetoothDeviceNotices, .notch, .feature("notch")),
+            ("Manage Dock access", SettingsFormRows.dockAccessibility, .notch, .feature("dock")),
+            ("Allow Screen Recording", SettingsFormRows.dockScreenRecording, .notch, .feature("dock")),
+        ]
+        for (query, row, page, sheet) in cases {
+            let matches = SettingsSearch.search(query, in: store.searchEntries)
+            let hit = try #require(matches.first { $0.id == row.id }, "\(query) must find its permission row")
+            store.reveal(hit)
+            #expect(store.page == page)
+            #expect(store.sheet == sheet)
+        }
+        #expect(store.pendingWrites == 0)
+        #expect(store.values.bool(SettingsPath(SettingsFormRows.namedFocusRules.path)) != true)
+    }
+
     @Test func aRowsOwnWordsLandOnTheRow() {
         let lid = SettingsSearch.search("lid closed", in: entries).first
         #expect(lid?.title == "With the lid closed")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes as c
 import os
 import sys
+import threading
 from collections.abc import Callable, Iterable
 from functools import lru_cache
 from pathlib import Path
@@ -57,9 +58,13 @@ class FileTreeWatch:
         self._stream = None
         self._queue = None
         self._started = False
+        self._close_lock = threading.Lock()
+        self._closing = False
 
         @_CALLBACK
         def receive(_stream, _context, count, paths, flags, _ids):
+            if self._closing:
+                return
             if any(flags[i] & _RESCAN for i in range(count)):
                 changed(None)
             else:
@@ -98,15 +103,19 @@ class FileTreeWatch:
                 cf.CFRelease(value)
 
     def close(self) -> None:
-        stream, self._stream = self._stream, None
-        queue, self._queue = self._queue, None
-        if stream:
-            if self._started:
-                self._fs.FSEventStreamStop(stream)
-            self._fs.FSEventStreamInvalidate(stream)
-            # The stream may already have queued a callback. Keep the Python
-            # callback alive until the serial queue has finished with it.
-            self._dispatch.dispatch_sync_f(queue, None, _DRAIN)
-            self._fs.FSEventStreamRelease(stream)
-        if queue:
-            self._dispatch.dispatch_release(queue)
+        """Synchronously drain callbacks. Call from outside the callback queue."""
+        with self._close_lock:
+            self._closing = True
+            stream, self._stream = self._stream, None
+            queue, self._queue = self._queue, None
+            if stream:
+                if self._started:
+                    self._fs.FSEventStreamStop(stream)
+                self._fs.FSEventStreamInvalidate(stream)
+                # Keep the ctypes callback alive until the serial queue has
+                # finished with it, even if another caller is closing too.
+                self._dispatch.dispatch_sync_f(queue, None, _DRAIN)
+                self._fs.FSEventStreamRelease(stream)
+            if queue:
+                self._dispatch.dispatch_release(queue)
+            self._receive = None

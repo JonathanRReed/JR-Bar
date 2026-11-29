@@ -13,51 +13,39 @@ import Observation
 @MainActor
 @Observable
 final class SetupStore {
-    /// The five steps, in order.
+    /// The three first-run steps.
     enum Step: String, CaseIterable, Identifiable, Sendable {
-        case welcome, agents, asks, permissions, appearance, done
+        case agents, permissions, done
 
         var id: String { rawValue }
         var index: Int { Self.allCases.firstIndex(of: self)! }
 
         var title: String {
             switch self {
-            case .welcome: return "Welcome to JR-Bar"
             case .agents: return "Providers"
-            case .asks: return "Only you answer an ask"
             case .permissions: return "Permissions"
-            case .appearance: return "Lights"
             case .done: return "You're set"
             }
         }
 
         var subtitle: String {
             switch self {
-            case .welcome: return "Connect the providers on this Mac."
             case .agents: return "Usage requests stay off until you turn them on."
-            case .asks: return ""
-            case .permissions: return "Each one unlocks a feature; grant what's useful, skip the rest."
-            case .appearance: return ""
+            case .permissions: return ""
             case .done: return "What's set, and what's still waiting on you."
             }
         }
 
-        var optional: Bool { self == .permissions || self == .appearance }
         var navigationTitle: String {
             switch self {
-            case .welcome: "Welcome"
             case .agents: "Providers"
-            case .asks: "Asks"
             case .permissions: "Permissions"
-            case .appearance: "Lights"
             case .done: "Ready"
             }
         }
 
-        /// Skip is offered on the three middle steps; Welcome's button is
-        /// "Get Started" and Done's is "Finish" — neither can be skipped.
         var skippable: Bool {
-            self == .agents || self == .permissions || self == .appearance
+            self == .permissions
         }
     }
 
@@ -83,7 +71,7 @@ final class SetupStore {
     /// do (`DemoAsk`). Never reaches an agent; tests hand in their own.
     var onTryDemoAsk: @MainActor () -> Void = { DemoAskStore.shared.tryIt() }
 
-    private(set) var step: Step = .welcome
+    private(set) var step: Step = .agents
     /// Steps left by the primary button this run.
     private(set) var completedSteps: Set<Step> = []
     /// Steps left by Skip this run.
@@ -139,27 +127,6 @@ final class SetupStore {
     /// Stopping retires poll ownership without canceling an admitted read.
     @ObservationIgnored private var permissionPollID: UUID?
 
-    /// The Screen Bar's visibility, mirrored locally so the toggle
-    /// animates the moment it flips; writes through `model.setScreenBar`.
-    /// `present()`'s re-seed must not write the model's own value back to
-    /// it, so it runs under `seedingMirrors`.
-    var screenBarShown: Bool {
-        didSet {
-            guard !seedingMirrors, screenBarShown != oldValue else { return }
-            model.setScreenBar(screenBarShown)
-        }
-    }
-    /// `menu_bar_icon_style`, mirrored the same way; writes through
-    /// `model.setIconStyle` (the Settings store's own path).
-    var menuBarIconStyle: String {
-        didSet {
-            guard !seedingMirrors, menuBarIconStyle != oldValue else { return }
-            model.setIconStyle(menuBarIconStyle)
-        }
-    }
-
-    @ObservationIgnored private var seedingMirrors = false
-
     init(model: SetupModel = SetupModel(),
          load: () -> SetupState = { SetupStateFile().load() },
          persist: @escaping (SetupState) throws -> Void = { state in
@@ -186,8 +153,6 @@ final class SetupStore {
         self.schedulePermissionPoll = schedulePermissionPoll
         self.scheduleHookNoteClear = scheduleHookNoteClear
         self.state = load()
-        self.screenBarShown = model.screenBarShown()
-        self.menuBarIconStyle = model.iconStyle()
     }
 
     var onNewProvider: (SetupAgent) -> Void = { _ in }
@@ -247,7 +212,7 @@ final class SetupStore {
     /// notice that opens Setup again never wipes a walkthrough in progress.
     func present(launch: Bool = true, restart: Bool = true) {
         if restart, state.finishedAt != nil {
-            step = .welcome
+            step = .agents
             completedSteps = []
             skippedSteps = []
         }
@@ -256,29 +221,21 @@ final class SetupStore {
         candidate.completedSteps = completedSteps.sorted { $0.index < $1.index }.map(\.rawValue)
         candidate.skippedSteps = skippedSteps.sorted { $0.index < $1.index }.map(\.rawValue)
         commit(candidate)
-        seedingMirrors = true
-        screenBarShown = model.screenBarShown()
-        menuBarIconStyle = model.iconStyle()
-        seedingMirrors = false
-        Task { await refreshPermissions() }
         Task { await refreshUsageOffers() }
     }
 
     // MARK: Navigation
 
-    var canGoBack: Bool { step != .welcome }
+    var canGoBack: Bool { step != .agents }
     var canSkip: Bool { step.skippable }
 
-    /// The primary button's word: Get Started → Next → Finish.
     var nextTitle: String {
         switch step {
-        case .welcome: return "Get started"
         case .done: return "Finish"
         default: return "Continue"
         }
     }
 
-    var stepNumber: Int { step.index + 1 }
     var stepCount: Int { Step.allCases.count }
 
     func goNext() {
@@ -287,8 +244,6 @@ final class SetupStore {
         skippedSteps.remove(step)
         step = Step.allCases[step.index + 1]
         save()
-        if step == .agents { Task { await refreshUsageOffers() } }
-        if step == .permissions { Task { await refreshPermissions() } }
     }
 
     func goBack() {
@@ -305,7 +260,6 @@ final class SetupStore {
         completedSteps.remove(step)
         step = Step.allCases[step.index + 1]
         save()
-        if step == .permissions { Task { await refreshPermissions() } }
     }
 
     /// Finish/Open Toys: stamps `finishedAt` (the gate's "never again"),
@@ -480,11 +434,12 @@ final class SetupStore {
         statuses[permission] ?? .unknown
     }
 
-    func refreshPermissions() async {
+    func refreshPermissions(_ permissions: Set<SetupPermission> = [.notifications]) async {
+        guard !permissions.isEmpty else { return }
         permissionReadRevision += 1
         let revision = permissionReadRevision
         let read = model.refreshPermissions
-        let task = Task { await read() }
+        let task = Task { await read(permissions) }
         permissionReadTask = task
         let probed = await task.value
         acceptPermissions(probed, revision: revision)
@@ -492,7 +447,7 @@ final class SetupStore {
 
     private func acceptPermissions(_ probed: [SetupPermission: SetupPermissionStatus], revision: Int) {
         guard revision == permissionReadRevision else { return }
-        statuses = probed
+        statuses.merge(probed) { _, latest in latest }
         permissionReadTask = nil
     }
 
@@ -518,8 +473,18 @@ final class SetupStore {
             guard let self else { return }
             defer { self.permissionBusy.remove(permission) }
             await self.model.act(permission)
-            await self.refreshPermissions()
+            await self.refreshPermissions([permission])
+            self.rememberGranted(permission)
         }
+    }
+
+    private func rememberGranted(_ permission: SetupPermission) {
+        guard status(of: permission) == .granted else { return }
+        var candidate = state
+        var grants = Set(candidate.grantedPermissions ?? [])
+        guard grants.insert(permission.rawValue).inserted else { return }
+        candidate.grantedPermissions = grants.sorted()
+        commit(candidate)
     }
 
     /// A live dot while System Settings is open elsewhere: a slow
@@ -560,24 +525,27 @@ final class SetupStore {
     /// Permissions. Nothing is marked completed or skipped on the way.
     func jump(to target: Step) {
         step = target
-        if target == .permissions { Task { await refreshPermissions() } }
     }
 
     // MARK: Permission health
 
-    /// One launch-time look: every row probed without prompting, compared
-    /// with the grants remembered from the last look, and the new set
-    /// remembered. Returns the rows that were granted then and are not
-    /// now — empty on the very first look, which only records. Writes
-    /// only the remembered grants, never this run's step outcomes.
+    /// Recheck access only for features that are on. An unopened Setup
+    /// and a notification grant we've never seen need no health probe.
     func reviewPermissionHealth() async -> [SetupPermission] {
+        let active = Set(model.permissionPlan().active)
+        var permissions = active.intersection(PermissionHealth.watched)
+        if state.grantedPermissions?.contains(SetupPermission.notifications.rawValue) != true {
+            permissions.remove(.notifications)
+        }
+        guard !permissions.isEmpty else { return [] }
         permissionHealthRevision += 1
         let revision = permissionHealthRevision
-        await refreshPermissions()
+        await refreshPermissions(permissions)
         guard revision == permissionHealthRevision else { return [] }
         await awaitLatestPermissions(forHealthReview: revision)
         guard revision == permissionHealthRevision else { return [] }
-        let review = PermissionHealth.review(remembered: state.grantedPermissions, statuses: statuses)
+        let review = PermissionHealth.review(remembered: state.grantedPermissions,
+                                             statuses: statuses.filter { permissions.contains($0.key) })
         if review.remember != state.grantedPermissions {
             var candidate = state
             candidate.grantedPermissions = review.remember
@@ -586,25 +554,14 @@ final class SetupStore {
         return review.lost
     }
 
-    // MARK: Appearance step
-
-    var iconPreview: SetupIconPreview { model.iconPreview() }
-    var currentIconStyle: StatusIconStyle { StatusIconStyle(setting: menuBarIconStyle) }
-
     // MARK: Done step
-
-    var activePermissions: [SetupPermission] { model.permissionPlan().active }
-    var optionalPermissions: [SetupPermission] { model.permissionPlan().optional }
 
     /// What's set and what still needs the user, in the order the steps ran.
     var summaryRows: [SummaryRow] {
         var rows: [SummaryRow] = []
         let agents = agentRows
         let hooked = agents.filter { $0.hookStatus == "ok" }
-        if skippedSteps.contains(.agents) {
-            rows.append(SummaryRow(symbol: "person.2.fill", text: "Agents",
-                                   detail: "Skipped. Settings › \(SettingsStore.Page.agents.title) installs hooks any time.", ok: false))
-        } else if !monitorLive {
+        if !monitorLive {
             rows.append(SummaryRow(symbol: "person.2.fill", text: "Agents",
                                    detail: "\(MonitorWords.sentence) Reconnect to check the installed hooks.", ok: false))
         } else if !hooked.isEmpty {
@@ -630,18 +587,14 @@ final class SetupStore {
             }
         }
 
-        let missing = activePermissions.filter { status(of: $0) != .granted }
-        if missing.isEmpty {
+        if status(of: .notifications) == .granted {
             rows.append(SummaryRow(symbol: "checkmark.shield.fill", text: "Permissions",
-                                   detail: "Permissions for enabled features are ready; other grants are optional.", ok: true))
+                                   detail: "Notifications are on.", ok: true))
         } else {
             rows.append(SummaryRow(symbol: "exclamationmark.shield.fill", text: "Permissions",
-                                   detail: "Check permissions for: " + missing.map(\.title).joined(separator: ", ") + ".", ok: false))
+                                   detail: "The panel still shows asks and finished runs when banners are off.", ok: false))
         }
 
-        rows.append(SummaryRow(symbol: "menubar.rectangle", text: "Menu bar & Screen Bar",
-                               detail: "\(currentIconStyle.title) icon · Screen Bar \(screenBarShown ? "on" : "off").",
-                               ok: true))
         return rows
     }
 

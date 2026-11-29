@@ -496,13 +496,9 @@ struct WindowsRenderProofTests {
              SetupAgent(id: "gemini", name: "Gemini CLI", detected: true, hookStatus: "missing"),
              SetupAgent(id: "opencode", name: "OpenCode", detected: false, hookStatus: nil)]
         }
-        model.refreshPermissions = { [.notifications: .granted, .calendar: .granted, .accessibility: .needed,
+        model.refreshPermissions = { _ in [.notifications: .granted, .calendar: .granted, .accessibility: .needed,
                                       .screenRecording: .denied] }
         model.act = { _ in }
-        model.screenBarShown = { true }
-        model.setScreenBar = { _ in }
-        model.iconStyle = { StatusIconStyle.agents.rawValue }
-        model.setIconStyle = { _ in }
         model.installHooks = { _ in SetupNote("Hooks installed", isError: false) }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         let size = CGSize(width: SetupWindowController.contentSize.width, height: SetupWindowController.contentSize.height)

@@ -77,7 +77,6 @@ def project_current_why_light_context(
     controller: object,
     *,
     screen_bar_feature_enabled: bool,
-    focus_observation_ttl_seconds: float,
     source_age: float | None = None,
     renderer_sample_count: int = 0,
     renderer_latest_ms: float = 0.0,

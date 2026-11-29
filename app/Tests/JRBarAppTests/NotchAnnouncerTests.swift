@@ -76,6 +76,24 @@ struct NotchAnnouncerTests {
         #expect(registrations == 1)
     }
 
+    @Test func enablingSavedSystemAlertsNeverRegistersWithoutBluetoothPermission() {
+        let announcements = NotchAnnouncements()
+        var authorized = false
+        var registrations = 0
+        announcements.startBluetooth = { registrations += 1 }
+        announcements.stopBluetooth = {}
+        announcements.bluetoothAuthorized = { authorized }
+        announcements.syncBluetooth()
+        #expect(registrations == 0)
+        authorized = true
+        announcements.syncBluetooth()
+        announcements.syncBluetooth()
+        #expect(registrations == 1)
+        authorized = false
+        announcements.syncBluetooth()
+        #expect(!announcements.bluetoothStarted)
+    }
+
     @Test("a headphone the ear names is its news; a goodbye always speaks")
     func deviceDedup() {
         let airpods = BluetoothWatcher.Change(name: "AirPods Pro", battery: 80,

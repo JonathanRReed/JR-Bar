@@ -86,6 +86,35 @@ def test_a_live_low_lane_lights_the_ember() -> None:
     assert 0.7 < level < 0.8
 
 
+@pytest.mark.parametrize(("state", "bindable", "lapsed", "quiet", "pulses", "ember"), [
+    (ProviderSourceState.READY, True, False, False, True, 0.75),
+    (ProviderSourceState.READY, True, False, True, False, 0.75),
+    (ProviderSourceState.READY, False, False, False, False, 0.0),
+    (ProviderSourceState.STALE, True, False, False, False, 0.75),
+    (ProviderSourceState.STALE, True, True, False, False, 0.0),
+])
+def test_capacity_authority_at_the_wire_and_light_outputs(state, bindable, lapsed, quiet, pulses, ember):
+    from jrbar.provider_usage_feedback import alert_new_critical_pace
+
+    reset = NOW - 60 if lapsed else NOW + 2.5 * 3600
+    before = _snapshot(70.0, reset_at=reset)
+    before = replace(before, lanes=(replace(before.lanes[0], lane_id="five-hour"),))
+    after = _snapshot(5.0, reset_at=reset, state=state)
+    after = replace(after, lanes=(replace(after.lanes[0], lane_id="five-hour", bindable=bindable),))
+    controller = _controller(after)
+    published = []
+    controller.settings = SimpleNamespace(quota_alerts_enabled=True)
+    controller.quiet_active = lambda: quiet
+    controller._core_publish_event = lambda kind, **fields: published.append(kind)
+    controller._notification_client_for_use = lambda: SimpleNamespace(deliver=lambda *_: False)
+    alert_new_critical_pace(controller, SimpleNamespace(snapshots=(before,)),
+                            controller.provider_usage_state, log=pytest.fail, signal_kind=None, now=NOW)
+    assert published == (["quota_pace"] if pulses else [])
+    active = getattr(controller, "quota_blink_until", 0) > 0
+    assert beacon_program(DotBeaconFacts(capacity_active=active))[1] == ("capacity" if pulses else "idle")
+    assert screen_bar_quota_ember_level(controller, wall_clock=lambda: NOW) == pytest.approx(ember)
+
+
 def test_a_lapsed_low_lane_leaves_the_ember_dark() -> None:
     controller = _controller(_snapshot(5.0, reset_at=NOW - 3_600.0))
 

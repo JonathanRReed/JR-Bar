@@ -1,4 +1,4 @@
-"""Pure notification-arbitration decisions for the retained AppKit runtime."""
+"""Daemon notification policy. The Swift app delivers the banners."""
 
 from __future__ import annotations
 
@@ -14,6 +14,21 @@ from .operator_state import InterruptionClass, SemanticEventKey
 from .provider_facts import RequestKey, WorkKey
 
 NotificationActionBindings = dict[str, tuple[ActionTokenBinding, SemanticEventKey]]
+
+
+class HeadlessNotificationClient:
+    """Report an unavailable local delivery channel to the usage policy."""
+
+    available = False
+
+    def set_delegate(self, _delegate) -> bool:
+        return False
+
+    def deliver(self, _identifier, _title, _body, _user_info) -> bool:
+        return False
+
+    def close(self, *, timeout_seconds: float) -> bool:
+        return True
 
 
 def _validated_bindings(bindings: object) -> NotificationActionBindings | None:
