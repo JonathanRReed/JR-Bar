@@ -102,6 +102,8 @@ class _CancelableBudget:
 
     def expired(self):
         self.checks += 1
+        if self.index.checkpoint is not None and self.checks % 128 == 0:
+            self.index.checkpoint()
         return (
             self.index._stopped()
             or self.checks >= PARSE_CHECK_LIMIT
@@ -110,9 +112,9 @@ class _CancelableBudget:
         )
 
 
-def _inventory(provider, root):
+def _inventory(provider, root, *, checkpoint=None):
     if provider not in local.LOCAL_HISTORY_PROVIDERS:
-        return usage._provider_inventory(provider, root)
+        return usage._provider_inventory(provider, root, checkpoint=checkpoint)
     suffixes = (".json",) if provider == "gemini" else (".jsonl", ".sqlite") if provider == "openclaw" else (".jsonl",)
     sources = [
         usage._provider_inventory(
@@ -121,6 +123,7 @@ def _inventory(provider, root):
             suffix=suffix,
             max_files=local.MAX_FILES,
             max_file_bytes=local.MAX_FILE_BYTES if suffix == ".json" else local.MAX_STREAMED_FILE_BYTES,
+            checkpoint=checkpoint,
         ).sources[0]
         for suffix in suffixes
     ]
@@ -167,7 +170,8 @@ def _sidecar_stamp(path):
 
 
 class TokenHistoryIndex:
-    def __init__(self, path: Path, *, background_build=True, progress=None, builder=False, parent_pid=None):
+    def __init__(self, path: Path, *, background_build=True, progress=None, builder=False,
+                 parent_pid=None, checkpoint=None):
         self.parent_pid = parent_pid
         self.path = path
         self.enabled = True
@@ -190,6 +194,7 @@ class TokenHistoryIndex:
         self.resolved_last_pass = 0
         self.background_build = background_build
         self.progress = progress
+        self.checkpoint = checkpoint
         self.builder = builder
         self.child = None
         self.child_result = None
@@ -722,8 +727,9 @@ class TokenHistoryIndex:
                     result = self._background_pass(roots, since_epoch, source_bindings)
                 if result is not None:
                     return result
-            if isinstance(budget, usage.ScanBudget) and self.parent_pid is None:
-                budget = usage.ScanBudget(min(budget._seconds, INCREMENTAL_CPU_SECONDS), time.thread_time)
+            if isinstance(budget, usage.ScanBudget):
+                seconds = budget._seconds if self.parent_pid is not None else min(budget._seconds, INCREMENTAL_CPU_SECONDS)
+                budget = usage.ScanBudget(seconds, time.thread_time)
             return self._incremental_pass(roots, since_epoch=since_epoch, budget=budget, source_bindings=source_bindings)
         except _RebuildRequired:
             with self.scan_lock:
@@ -747,7 +753,7 @@ class TokenHistoryIndex:
 
     def _scan_inventory(self, provider, root):
         if self.background_build is not True:
-            return _inventory(provider, root)
+            return _inventory(provider, root, checkpoint=self.checkpoint)
         cache_key = (provider, str(root))
         now = time.monotonic()
         cached = self.inventories.get(cache_key)
@@ -844,7 +850,10 @@ class TokenHistoryIndex:
                         state = usage._CoverageState.from_coverage(source.coverage)
                         root_key = f"{provider}:{os.path.realpath(root)}"
                         present = set()
-                        for candidate in sorted(source.candidates, key=lambda c: -c.info.st_mtime_ns):
+                        candidates = sorted(source.candidates, key=lambda c: -c.info.st_mtime_ns)
+                        for ordinal, candidate in enumerate(candidates):
+                            if self.checkpoint is not None and ordinal % 128 == 0:
+                                self.checkpoint()
                             if candidate.info.st_mtime < cutoff:
                                 continue
                             key = root_key + ":" + usage._cache_file_key(provider, candidate.info)
@@ -987,6 +996,8 @@ class TokenHistoryIndex:
                         self._reconcile(db, budget)
                         db.execute("INSERT INTO meta VALUES ('generation','1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1")
                         db.commit()
+                        if self.checkpoint is not None:
+                            self.checkpoint()
                     except sqlite3.OperationalError as error:
                         db.rollback()
                         if getattr(error, "sqlite_errorcode", None) != sqlite3.SQLITE_INTERRUPT:
@@ -1159,6 +1170,7 @@ class TokenHistoryIndex:
 _INDEXES = OrderedDict()
 _INDEX_LOCK = threading.Lock()
 worker_parent_pid = None
+worker_progress = None
 
 
 def shared_index(path):
@@ -1169,6 +1181,7 @@ def shared_index(path):
         if index is None or index.stopping.is_set():
             index = TokenHistoryIndex(
                 Path(path), background_build=worker_parent_pid is None, parent_pid=worker_parent_pid,
+                progress=worker_progress, checkpoint=worker_progress,
             )
             _INDEXES[key] = index
         while len(_INDEXES) > 4:

@@ -2503,15 +2503,19 @@ def _usage_history_service(self):
         from .usage_index_worker import history_document, in_process
 
         def scan(provider, days):
-            if in_process():
-                return core_usage_history.scan_provider_pass(provider, days=days)
-            return core_usage_history.ProjectedScan(history_document(self.settings, provider, days))
+            return core_usage_history.scan_provider_pass(provider, days=days)
+
+        def scan_in_child(provider, days, interactive):
+            return core_usage_history.ProjectedScan(
+                history_document(self.settings, provider, days, interactive=interactive),
+            )
 
         service = core_usage_history.UsageHistoryService(
             scan,
             self._core_publish_event,
             log=self._core_log,
             enabled=lambda: self.settings.token_history_enabled,
+            prioritized_scan=None if in_process() else scan_in_child,
         )
         self._core_usage_history_service = service
     return service
@@ -2659,8 +2663,8 @@ def _cmd_usage_history(self, args):
 def _cmd_usage_graph(self, args):
     """The shared-axis usage chart -- the Overview's Usage pane.
 
-    Days, metric and providers are per-request overrides. Cold transcript
-    work runs in a Utility child; this worker reads the shared index.
+    Days, metric and providers are per-request overrides. The requested
+    graph runs in a disposable user-initiated worker.
     """
     from .t3_compat import T3ReadOnlyPolicy
     from .usage_index_worker import UsageIndexUnavailable, graph_document, in_process

@@ -2702,6 +2702,7 @@ def _discover_usage_files(
     max_files: int,
     max_file_bytes: int,
     suffix: str = ".jsonl",
+    checkpoint: Callable[[], None] | None = None,
 ) -> tuple[_CoverageState, list[_DiscoveredUsageFile], Path | None]:
     coverage = _CoverageState(provider_id=provider_id)
     try:
@@ -2730,6 +2731,8 @@ def _discover_usage_files(
         walker = os.walk(root, followlinks=False, onerror=on_error)
         saw_root = False
         for directory, directory_names, file_names in walker:
+            if checkpoint is not None:
+                checkpoint()
             base = Path(directory)
             if base == root:
                 saw_root = True
@@ -2747,7 +2750,9 @@ def _discover_usage_files(
                     safe_directories.append(name)
             directory_names[:] = safe_directories
 
-            for name in file_names:
+            for ordinal, name in enumerate(file_names):
+                if checkpoint is not None and ordinal % 128 == 0:
+                    checkpoint()
                 if not name.endswith(suffix):
                     continue
                 path = base / name
@@ -3818,6 +3823,7 @@ def _provider_inventory(
     max_files: int = USAGE_INVENTORY_MAX_FILES,
     max_file_bytes: int = USAGE_FILE_SANITY_BYTES,
     suffix: str = ".jsonl",
+    checkpoint: Callable[[], None] | None = None,
 ) -> LocalUsageInventory:
     coverage, candidates, scanned_root = _discover_usage_files(
         root,
@@ -3825,6 +3831,7 @@ def _provider_inventory(
         max_files=max_files,
         max_file_bytes=max_file_bytes,
         suffix=suffix,
+        checkpoint=checkpoint,
     )
     return LocalUsageInventory(
         (
