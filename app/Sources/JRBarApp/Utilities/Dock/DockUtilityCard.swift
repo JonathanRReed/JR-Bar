@@ -292,13 +292,11 @@ struct DockUtilityControls: View {
     @ViewBuilder
     private var notices: some View {
         if utility.settings().previewsWanted {
-            permissionNote(SetupPermission.accessibility.enables,
-                           actionTitle: "Manage Dock access") {
+            permissionNote(SettingsFormRows.dockAccessibility) {
                 utility.openAccessibilitySettings()
             }
             if utility.enhance.preferences.showThumbnails && !utility.enhance.screenCaptureGranted {
-                permissionNote("Screen Recording adds window images to Dock previews, and titles and icons still work without it.",
-                               actionTitle: "Allow Screen Recording") {
+                permissionNote(SettingsFormRows.dockScreenRecording) {
                     utility.openScreenCaptureSettings()
                 }
             }
@@ -487,14 +485,15 @@ struct DockUtilityControls: View {
         }
     }
 
-    private func permissionNote(_ text: String, actionTitle: String, open: @escaping () -> Void) -> some View {
+    private func permissionNote(_ row: SettingsSearchEntry, open: @escaping () -> Void) -> some View {
         HStack(spacing: SettingsMetrics.s) {
-            CardNote(text, symbol: "exclamationmark.triangle.fill", tint: Tone.neutral.color)
+            CardNote(row.subtitle ?? "", symbol: "exclamationmark.triangle.fill", tint: Tone.neutral.color)
             Spacer(minLength: SettingsMetrics.s)
-            Button(actionTitle, action: open)
+            Button(row.title, action: open)
                 .controlSize(.small)
         }
         .padding(.bottom, SettingsMetrics.xs)
+        .id(SettingsStore.rowAnchor(row.title))
     }
 
     /// Whether JR-Bar answers ⌥⇥ and ⌘⇥ — the switcher rows only act then.

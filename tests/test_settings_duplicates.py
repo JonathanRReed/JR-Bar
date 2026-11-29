@@ -53,8 +53,23 @@ def literal(expression: str) -> str | None:
     return ast.literal_eval(expression)
 
 
-def inventory() -> list[dict[str, str]]:
+def form_row_constants() -> dict[str, str]:
+    """Resolve titles and paths that the form and search index share."""
+    source = (APP / "SettingsFormRows.swift").read_text()
     constants: dict[str, str] = {}
+    definitions = re.split(r"^    nonisolated static let ", source, flags=re.M)
+    for definition in definitions[1:]:
+        name = definition.split(" ", 1)[0]
+        title = re.search(r'SettingsSearchEntry\(\s*\.\w+,\s*"[^"]*",\s*("(?:[^"\\]|\\.)*")', definition)
+        path = re.search(r',\s*path:\s*("(?:[^"\\]|\\.)*")\s*\)', definition)
+        for property_name, match in (("title", title), ("path", path)):
+            if match and (value := literal(match[1])) is not None:
+                constants[f"SettingsFormRows.{name}.{property_name}"] = value
+    return constants
+
+
+def inventory() -> list[dict[str, str]]:
+    constants = form_row_constants()
     for file in ROOT.rglob("*.swift"):
         text = file.read_text()
         pattern = r'static let (\w+)(?:\s*:\s*[\w.]+)?\s*=\s*("(?:[^"\\]|\\.)*")'
@@ -72,14 +87,18 @@ def inventory() -> list[dict[str, str]]:
             named = dict(arg.split(":", 1) for arg in args if re.match(r"^\w+:\s", arg))
             named = {key: value.strip() for key, value in named.items()}
             title = named.get("title") if match[1] == "SettingLabel" else args[1] if len(args) > 1 else None
-            if title is None or literal(title) is None:
+            if title and title.startswith("SettingsFormRows."):
+                assert title in constants, title
+            if title is None or (resolved_title := literal(title) or constants.get(title)) is None:
                 continue
             location = f"{file.relative_to(APP)}:{text[:match.start()].count(chr(10)) + 1}"
             path = named.get("path", "")
+            if path.startswith("SettingsFormRows."):
+                assert path in constants, path
             # A parameter is a reusable atom, not another settings control.
             key = literal(path) or constants.get(path.removesuffix(".description"), location)
             subtitle = named.get("subtitle", "")
-            rows.append({"key": key, "title": literal(title) or "",
+            rows.append({"key": key, "title": resolved_title,
                          "subtitle": literal(subtitle) or constants.get(subtitle, ""),
                          "location": location})
     return rows
@@ -97,6 +116,16 @@ CONTEXTUAL_TITLES = {
 
 # Fold's one slider helper chooses stepped or continuous, never both.
 ALTERNATIVE_BINDINGS = {"Toys/Fold/FoldToy.swift:FoldControlsView:value": 2}
+
+
+def test_shared_field_list_covers_every_declared_form_binding():
+    source = (APP / "SettingsFormRows.swift").read_text()
+    listing = source.split("static let fields: [SettingsFormField] = [", 1)[1].split("]", 1)[0]
+    names = re.findall(r"^\s*(\w+),$", listing, re.M)
+    listed = {f"SettingsFormRows.{name}.path" for name in names}
+    declared = {key for key in form_row_constants() if key.endswith(".path")}
+    assert len(names) == len(listed)
+    assert listed == declared
 
 
 def test_settings_have_one_binding_and_distinct_words():

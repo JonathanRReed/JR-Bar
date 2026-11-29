@@ -258,8 +258,8 @@ struct NotchControlsView: View {
                          subtitle: "Focus changes, Bluetooth devices, Caps Lock and displays, spoken in the island one at a time. Headphones the Screen Bar's ear already names stay quiet here.")
         }
         if toy.settings.enabled && toy.settings.alerts {
-            SettingsRow("Bluetooth device notices",
-                        subtitle: "Bluetooth access shows device connections, and other system alerts still work without it.") {
+            let row = SettingsFormRows.bluetoothDeviceNotices
+            SettingsRow(row.title, subtitle: row.subtitle) {
                 if let action = SetupPermission.bluetooth.action(for: bluetoothStatus) {
                     Button(action.title) {
                         requestingBluetooth = true

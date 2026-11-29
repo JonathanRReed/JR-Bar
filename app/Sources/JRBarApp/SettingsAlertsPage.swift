@@ -7,6 +7,7 @@ import SwiftUI
 
 struct NotificationsPage: View {
     @Bindable var store: SettingsStore
+    @Environment(\.renderSnapshot) private var renderSnapshot
 
     static let focusModes: [(value: String, label: String)] = [
         ("mute", "Mute"), ("dim", "Dim"), ("pause", "Pause"), ("asks_only", "Asks only"), ("dark", "Dark"),
@@ -26,11 +27,11 @@ struct NotificationsPage: View {
         }
 
         SettingGroup("Completion") {
-            SettingToggle(store, "Banner when a run finishes",
-                          path: "completion_notification_enabled", default: true)
+            SettingToggle(store, SettingsFormRows.bannerWhenARunFinishes.title,
+                          path: SettingsFormRows.bannerWhenARunFinishes.path, default: true)
             if let action = SetupPermission.notifications.action(for: store.notificationPermission),
                store.notificationPermission != .unknown {
-                SettingsRow("Notifications", subtitle: SetupPermission.notifications.enables) {
+                SettingsRow(SettingsFormRows.notificationAccess.title, subtitle: SettingsFormRows.notificationAccess.subtitle) {
                     Button(action.title) {
                         Task {
                             await SetupModel.requestNotifications()
@@ -40,15 +41,17 @@ struct NotificationsPage: View {
                     .accessibilityLabel("\(action.title) notifications")
                 }
             }
-            SettingToggle(store, "Light sweep when a run finishes",
-                          path: "completion_sweep_enabled", default: true)
+            SettingToggle(store, SettingsFormRows.lightSweepWhenARunFinishes.title,
+                          path: SettingsFormRows.lightSweepWhenARunFinishes.path, default: true)
         }
-        .task { await store.refreshNotificationPermission() }
+        .task {
+            if !renderSnapshot { await store.refreshNotificationPermission() }
+        }
 
         SettingsGroup {
-            SettingToggle(store, "Quiet hours", path: "dnd_schedule_enabled")
+            SettingToggle(store, SettingsFormRows.quietHours.title, path: SettingsFormRows.quietHours.path)
             Provided(store, "dnd_schedule_start_minutes", "dnd_schedule_end_minutes") {
-                SettingRow("From") {
+                SettingRow(SettingsFormRows.from.title) {
                     HStack(spacing: 8) {
                         DatePicker("", selection: store.minutesOfDay("dnd_schedule_start_minutes", default: 1320), displayedComponents: .hourAndMinute).labelsHidden()
                             .accessibilityLabel("Quiet hours from")
@@ -85,10 +88,11 @@ private struct FollowFocusRow: View {
     @ViewState private var requesting = false
 
     var body: some View {
-        Provided(store, "focus_sync_enabled") {
-            SettingsRow("Follow Focus", subtitle: "Focus Status lets JR-Bar quiet lights and alerts during a Focus, and manual Quiet still works without it.") {
-                Toggle("Follow Focus", isOn: Binding(
-                    get: { store.values.bool("focus_sync_enabled") ?? false },
+        let row = SettingsFormRows.followFocus
+        Provided(store, row.path) {
+            SettingsRow(row.title, subtitle: row.search.subtitle) {
+                Toggle(row.title, isOn: Binding(
+                    get: { store.values.bool(SettingsPath(row.path)) ?? false },
                     set: setEnabled
                 ))
                 .labelsHidden()
@@ -99,14 +103,14 @@ private struct FollowFocusRow: View {
 
     private func setEnabled(_ enabled: Bool) {
         if !enabled {
-            store.set("focus_sync_enabled", .bool(false))
+            store.set(SettingsFormRows.followFocus.path, .bool(false))
             return
         }
         requesting = true
         Task {
             defer { requesting = false }
             let access = await SetupModel.requestFocusStatus()
-            if access == .granted { store.set("focus_sync_enabled", .bool(true)) }
+            if access == .granted { store.set(SettingsFormRows.followFocus.path, .bool(true)) }
         }
     }
 }
@@ -115,11 +119,11 @@ private struct NamedFocusAccessRow: View {
     let store: SettingsStore
 
     var body: some View {
-        SettingToggle(store, "Named Focus rules",
-                      subtitle: "Full Disk Access for the JR-Bar background helper enables per-Focus rules, and Follow Focus still works without it.",
-                      path: "focus_named_rules_enabled")
-        if store.values.bool("focus_named_rules_enabled") == true {
-            SettingsRow("Full Disk Access") {
+        SettingToggle(store, SettingsFormRows.namedFocusRules.title,
+                      subtitle: SettingsFormRows.namedFocusRules.search.subtitle,
+                      path: SettingsFormRows.namedFocusRules.path)
+        if store.values.bool(SettingsPath(SettingsFormRows.namedFocusRules.path)) == true {
+            SettingsRow(SettingsFormRows.namedFocusAccess.title) {
                 Button("Open Settings") { SetupModel.openSettingsPane(SetupModel.fullDiskAccessSettingsURL) }
                     .accessibilityLabel("Open Full Disk Access settings")
             }
@@ -132,16 +136,16 @@ struct AlertRulesOptions: View {
 
     var body: some View {
         SettingGroup("Quiet hours") {
-            SettingPicker(store, "While quiet", path: "dnd_schedule_mode", options: NotificationsPage.focusModes, default: "dark")
+            SettingPicker(store, SettingsFormRows.whileQuiet.title, path: SettingsFormRows.whileQuiet.path, options: NotificationsPage.focusModes, default: "dark")
                 .disabled(!(store.values.bool("dnd_schedule_enabled") ?? false))
-            SettingSlider(store, "Dim to", path: "dnd_dim_fraction", in: 0...1, default: 0.15, format: SettingsStore.percent)
+            SettingSlider(store, SettingsFormRows.dimTo.title, path: SettingsFormRows.dimTo.path, in: 0...1, default: 0.15, format: SettingsStore.percent)
                 .disabled(!(store.values.bool("dnd_schedule_enabled") ?? false) || store.values.string("dnd_schedule_mode") != "dim")
         }
 
         SettingGroup("Focus") {
-            SettingPicker(store, "In Do Not Disturb", path: "dnd_focus_mode", options: NotificationsPage.focusModes, default: "pause")
+            SettingPicker(store, SettingsFormRows.inDoNotDisturb.title, path: SettingsFormRows.inDoNotDisturb.path, options: NotificationsPage.focusModes, default: "pause")
                 .disabled(!(store.values.bool("focus_sync_enabled") ?? false))
-            if store.values.bool("focus_named_rules_enabled") == true {
+            if store.values.bool(SettingsPath(SettingsFormRows.namedFocusRules.path)) == true {
                 FocusRoster(store: store) { focuses in
                     ForEach(focuses, id: \.id) { focus in
                         FocusRuleRow(store: store, focusID: focus.id, name: focus.name)
@@ -161,21 +165,21 @@ struct NotificationsAdvanced: View {
 
     var body: some View {
         SettingGroup("Silent sessions", note: "A session is quiet after ten minutes with nothing sent and no tool running. A long build never counts.") {
-            SettingToggle(store, "Banner when a session goes quiet", subtitle: "One banner for each quiet stretch, a local notification only. Off unless you turn it on; the Loud profile does.",
-                          path: "silent_session_banner_enabled")
+            SettingToggle(store, SettingsFormRows.bannerWhenASessionGoesQuiet.title, subtitle: "One banner for each quiet stretch, a local notification only. Off unless you turn it on; the Loud profile does.",
+                          path: SettingsFormRows.bannerWhenASessionGoesQuiet.path)
         }
 
         CalendarGlowSection(store: store)
 
         SettingGroup("Escalation") {
-            SettingPicker(store, "Loudest stage", subtitle: "How far an ignored ask may escalate.", path: "escalation_tier", options: [
+            SettingPicker(store, SettingsFormRows.loudestStage.title, subtitle: "How far an ignored ask may escalate.", path: SettingsFormRows.loudestStage.path, options: [
                 ("light", "Light only"), ("menu_bar", "Menu bar"), ("chime", "Chime"), ("takeover", "Take over"),
             ], default: "menu_bar")
-            SettingNumberField(store, "Ramp after", path: "escalation_ramp_seconds", in: 5...3600, default: 30, unit: "s")
-            SettingNumberField(store, "Menu bar after", path: "escalation_menu_bar_seconds", in: 5...7200, default: 120, unit: "s")
-            SettingNumberField(store, "Final stage after", path: "escalation_final_seconds", in: 5...14400, default: 300, unit: "s")
-            SettingStepper(store, "Alert burst", subtitle: "Repetitions a courtesy signal gets before it settles; critical signals ignore this.",
-                           path: "alert_burst", in: 1...10, default: 3, unit: "×")
+            SettingNumberField(store, SettingsFormRows.rampAfter.title, path: SettingsFormRows.rampAfter.path, in: 5...3600, default: 30, unit: "s")
+            SettingNumberField(store, SettingsFormRows.menuBarAfter.title, path: SettingsFormRows.menuBarAfter.path, in: 5...7200, default: 120, unit: "s")
+            SettingNumberField(store, SettingsFormRows.finalStageAfter.title, path: SettingsFormRows.finalStageAfter.path, in: 5...14400, default: 300, unit: "s")
+            SettingStepper(store, SettingsFormRows.alertBurst.title, subtitle: "Repetitions a courtesy signal gets before it settles; critical signals ignore this.",
+                           path: SettingsFormRows.alertBurst.path, in: 1...10, default: 3, unit: "×")
             Provided(store, "escalation_tier_by_provider") {
                 SettingLabel(title: "Per provider", subtitle: "Hold one agent's asks lower than the stage above, so Claude's may chime while another's never pass the light.")
                     .settingRowStyle()
@@ -186,20 +190,20 @@ struct NotificationsAdvanced: View {
         }
 
         SettingGroup("Battery") {
-            SettingToggle(store, "Low battery alert", subtitle: "Every surface switches to the slow red breathe until power returns.",
-                          path: "battery_monitoring.low_battery_alert_enabled", default: true)
-            SettingSlider(store, "Below", path: "battery_monitoring.low_battery_threshold_percent", in: 1...50, step: 1, default: 5) { "\(Int($0)) %" }
+            SettingToggle(store, SettingsFormRows.lowBatteryAlert.title, subtitle: "Every surface switches to the slow red breathe until power returns.",
+                          path: SettingsFormRows.lowBatteryAlert.path, default: true)
+            SettingSlider(store, SettingsFormRows.below.title, path: SettingsFormRows.below.path, in: 1...50, step: 1, default: 5) { "\(Int($0)) %" }
                 .disabled(!(store.values.bool("battery_monitoring.low_battery_alert_enabled") ?? true))
-            SettingSlider(store, "Or with less left than",
+            SettingSlider(store, SettingsFormRows.orWithLessLeftThan.title,
                           subtitle: "Time left, not charge: a fast drain at 20 % can be nearer empty than a slow one at 8 %. Twice as early while agents run under a keep-awake hold; never on macOS's first guess, never plugged in.",
-                          path: "battery_monitoring.low_battery_threshold_minutes", in: 0...120, step: 5, default: 0) { minutes in
+                          path: SettingsFormRows.orWithLessLeftThan.path, in: 0...120, step: 5, default: 0) { minutes in
                 minutes < 1 ? "Off" : UsageTime.settingMinutes(minutes)
             }
             .disabled(!(store.values.bool("battery_monitoring.low_battery_alert_enabled") ?? true))
-            SettingToggle(store, "Charging fill when idle", subtitle: "While plugged in and nothing is running, the strip fills to the charge level instead of the idle whisper. Agents always break through.",
-                          path: "battery_monitoring.charging_idle_enabled", default: true)
-            SettingToggle(store, "Show power changes", subtitle: "Plugging in or unplugging shows the charge on the lights for a few seconds.",
-                          path: "battery_monitoring.show_on_power_change", default: true)
+            SettingToggle(store, SettingsFormRows.chargingFillWhenIdle.title, subtitle: "While plugged in and nothing is running, the strip fills to the charge level instead of the idle whisper. Agents always break through.",
+                          path: SettingsFormRows.chargingFillWhenIdle.path, default: true)
+            SettingToggle(store, SettingsFormRows.showPowerChanges.title, subtitle: "Plugging in or unplugging shows the charge on the lights for a few seconds.",
+                          path: SettingsFormRows.showPowerChanges.path, default: true)
         }
     }
 
@@ -236,8 +240,8 @@ struct AlertsProfileRow: View {
 
     var body: some View {
         Provided(store, AlertsProfile.keys[0], AlertsProfile.keys[1], AlertsProfile.keys[2], AlertsProfile.keys[3], recordsControl: false) {
-            SettingRow("Alert style", subtitle: current?.summary ?? "Your own mix of the switches below.") {
-                Picker("Alert style", selection: selection) {
+            SettingRow(SettingsFormRows.alertStyle.title, subtitle: current?.summary ?? "Your own mix of the switches below.") {
+                Picker(SettingsFormRows.alertStyle.title, selection: selection) {
                     ForEach(AlertsProfile.allCases, id: \.rawValue) { profile in
                         Text(profile.title).tag(profile.rawValue)
                     }
@@ -347,16 +351,16 @@ struct CalendarGlowSection: View {
 
     var body: some View {
         SettingGroup("Calendar & reminders", note: "Read on this Mac only; the glow carries no title, just the moment. Why this light names the event while it plays.") {
-            SettingToggle(store, "Glow before events", subtitle: "A calm purple breathe before a timed event starts.",
-                          path: "calendar_alerts_enabled")
-            SettingSlider(store, "Lead time", subtitle: "How long before the start the glow begins.",
-                          path: "calendar_lead_minutes", in: 1...60, step: 1, default: 5, format: SettingsStore.minutes)
+            SettingToggle(store, SettingsFormRows.glowBeforeEvents.title, subtitle: "A calm purple breathe before a timed event starts.",
+                          path: SettingsFormRows.glowBeforeEvents.path)
+            SettingSlider(store, SettingsFormRows.leadTime.title, subtitle: "How long before the start the glow begins.",
+                          path: SettingsFormRows.leadTime.path, in: 1...60, step: 1, default: 5, format: SettingsStore.minutes)
                 .disabled(!(store.values.bool("calendar_alerts_enabled") ?? false))
             if store.values.bool("calendar_alerts_enabled") ?? false {
                 EventKitAccessNote(entity: .event)
             }
-            SettingToggle(store, "Glow for due reminders", subtitle: "An amber glow when a Reminder with a time comes due.",
-                          path: "reminder_alerts_enabled")
+            SettingToggle(store, SettingsFormRows.glowForDueReminders.title, subtitle: "An amber glow when a Reminder with a time comes due.",
+                          path: SettingsFormRows.glowForDueReminders.path)
             if store.values.bool("reminder_alerts_enabled") ?? false {
                 EventKitAccessNote(entity: .reminder)
             }
@@ -473,7 +477,7 @@ struct ThresholdRow: View {
     }
 
     var body: some View {
-        SettingsRow("Thresholds") {
+        SettingsRow(SettingsFormRows.thresholds.title) {
             HStack(spacing: 14) {
                 HStack(spacing: 4) {
                     ValueText(text: "Nudge at \(binding(0).wrappedValue)%", width: 100)
@@ -536,7 +540,7 @@ struct SoundsPage: View {
         .task { available = await SoundPlayer.soundChoices() }
 
         SettingGroup("Volume") {
-            SettingRow("JR-Bar sounds", subtitle: "Every sound above, apart from the Mac's own volume.") {
+            SettingRow(SettingsFormRows.jrBarSounds.title, subtitle: "Every sound above, apart from the Mac's own volume.") {
                 HStack(spacing: 10) {
                     Slider(value: $store.soundPreferences.volume, in: 0...1) { editing in
                         if !editing { store.previewSound(SoundRole.completion.defaultSound) }
@@ -560,14 +564,14 @@ struct SoundsAdvanced: View {
     var body: some View {
         SettingGroup("Output", note: "The alert device is System Settings › Sound › Play sound effects through.") {
             Toggle(isOn: $store.soundPreferences.useAlertDevice) {
-                SettingLabel(title: "Play through the alert device",
+                SettingLabel(title: SettingsFormRows.playThroughTheAlertDevice.title,
                              subtitle: "Sounds go where macOS plays its own alerts, not to the current output — a chime stays off your AirPods on a call.")
             }
             .settingRowStyle()
         }
 
         SettingGroup("Your own sounds", note: "Drop .aiff, .caf, .wav or .m4a files here and they join the menus above.") {
-            SettingRow("Sounds folder", subtitle: "~/Library/Sounds, where macOS keeps custom alerts.") {
+            SettingRow(SettingsFormRows.soundsFolder.title, subtitle: "~/Library/Sounds, where macOS keeps custom alerts.") {
                 Button("Show in Finder") {
                     let folder = URL(fileURLWithPath: SoundPlayer.userSoundsFolder)
                     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -583,7 +587,7 @@ struct QuotaAlertsGroup: View {
     let store: SettingsStore
     var body: some View {
         SettingGroup("Quota alerts") {
-            SettingToggle(store, "Alert at thresholds", path: "quota_alerts_enabled", default: true)
+            SettingToggle(store, SettingsFormRows.alertAtThresholds.title, path: SettingsFormRows.alertAtThresholds.path, default: true)
             Provided(store, "quota_alert_thresholds") { ThresholdRow(store: store) }
         }
     }
@@ -593,7 +597,7 @@ struct SilenceDuringCallsRow: View {
     @Bindable var store: SettingsStore
     var body: some View {
         SettingsGroup {
-            Toggle("Silence sounds during calls", isOn: $store.soundPreferences.quietOnCalls)
+            Toggle(SettingsFormRows.silenceSoundsDuringCalls.title, isOn: $store.soundPreferences.quietOnCalls)
                 .settingRowStyle()
         }
     }

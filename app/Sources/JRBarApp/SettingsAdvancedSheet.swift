@@ -9,7 +9,7 @@ struct GeneralAdvanced: View {
 
     var body: some View {
         SettingGroup("Setup") {
-            SettingRow("Setup", subtitle: "The first-run walkthrough: agents, permissions, menu bar.") {
+            SettingRow(SettingsFormRows.setup.title, subtitle: "The first-run walkthrough: agents, permissions, menu bar.") {
                 Button("Run setup again…") { SetupWindowController.show() }
             }
         }
@@ -25,15 +25,15 @@ struct RemotePage: View {
 
     var body: some View {
         SettingGroup("Peers") {
-            SettingToggle(store, "Remote peers", subtitle: "Discover other Macs running JR-Bar and show their agents here.", path: "remote_peers.enabled")
-            SettingToggle(store, "Publish this Mac", subtitle: "Lets peers read this desk's sessions.", path: "remote_peers.publish_enabled")
+            SettingToggle(store, SettingsFormRows.remotePeers.title, subtitle: "Discover other Macs running JR-Bar and show their agents here.", path: SettingsFormRows.remotePeers.path)
+            SettingToggle(store, SettingsFormRows.publishThisMac.title, subtitle: "Lets peers read this desk's sessions.", path: SettingsFormRows.publishThisMac.path)
                 .disabled(!(store.values.bool("remote_peers.enabled") ?? false))
-            SettingToggle(store, "Mute remote asks", subtitle: "A peer's asks take no light here until you unmute that machine.",
-                          path: "remote_peers.remote_interrupts_muted", default: true)
+            SettingToggle(store, SettingsFormRows.muteRemoteAsks.title, subtitle: "A peer's asks take no light here until you unmute that machine.",
+                          path: SettingsFormRows.muteRemoteAsks.path, default: true)
                 .disabled(!(store.values.bool("remote_peers.enabled") ?? false))
-            MachineList(store: store, path: "remote_peers.muted_machines", title: "Muted machines")
+            MachineList(store: store, path: "remote_peers.muted_machines", title: SettingsFormRows.mutedMachines.title)
                 .disabled(!(store.values.bool("remote_peers.enabled") ?? false))
-            MachineList(store: store, path: "remote_peers.unmuted_machines", title: "Unmuted machines")
+            MachineList(store: store, path: "remote_peers.unmuted_machines", title: SettingsFormRows.unmutedMachines.title)
                 .disabled(!(store.values.bool("remote_peers.enabled") ?? false))
             if store.values.bool("remote_peers.enabled") ?? false, let peers = store.peers {
                 SettingsRow("Fleet") {
@@ -50,9 +50,9 @@ struct RemotePage: View {
         }
 
         SettingGroup("Local tools", note: "The endpoint listens on loopback only; the token is fetched on demand and never stored by the app.") {
-            SettingToggle(store, "Share status with local tools", subtitle: "Lets local tools read this Mac's status.", path: "serve_enabled")
+            SettingToggle(store, SettingsFormRows.shareStatusWithLocalTools.title, subtitle: "Lets local tools read this Mac's status.", path: SettingsFormRows.shareStatusWithLocalTools.path)
             Provided(store, "serve_enabled", recordsControl: false) {
-                SettingRow("Access key", subtitle: "Bearer token for local tools.") {
+                SettingRow(SettingsFormRows.accessKey.title, subtitle: "Bearer token for local tools.") {
                     ActionButton("Copy key") { store.copyServeToken() }
                         .disabled(!(store.values.bool("serve_enabled") ?? false) || !store.isLive)
                         .help("Fetches the endpoint's bearer token from the monitor and copies it")
@@ -61,9 +61,9 @@ struct RemotePage: View {
         }
 
         SettingGroup("Other machines") {
-            SettingToggle(store, "Accept events from other machines", subtitle: "Receives agent events from other machines.", path: "cloud_ingest_enabled")
+            SettingToggle(store, SettingsFormRows.acceptEventsFromOtherMachines.title, subtitle: "Receives agent events from other machines.", path: SettingsFormRows.acceptEventsFromOtherMachines.path)
             Provided(store, "cloud_ingest_token_path") {
-                SettingRow("Access key file") {
+                SettingRow(SettingsFormRows.accessKeyFile.title) {
                     HStack(spacing: 8) {
                         Text(store.values.string("cloud_ingest_token_path") ?? "")
                             .jrbarType(.callout).fontDesign(.monospaced)
@@ -89,13 +89,13 @@ struct PhoneAlertGroup: View {
 
     var body: some View {
         SettingGroup("Phone alert", note: "Sends one short line through ntfy: which agent needs you, or finished. Never prompt text, paths or tokens, and nothing on your phone can answer an agent. Nothing is sent until you enter a topic and turn it on.") {
-            SettingTextField(store, "ntfy topic", subtitle: "A topic name for ntfy.sh, or the https address of your own ntfy server.", path: "ntfy_topic", prompt: "my-agents", monospaced: true)
-            SettingToggle(store, "Send phone alerts", subtitle: "Off until you turn it on.", path: "ntfy_enabled")
+            SettingTextField(store, SettingsFormRows.ntfyTopic.title, subtitle: "A topic name for ntfy.sh, or the https address of your own ntfy server.", path: SettingsFormRows.ntfyTopic.path, prompt: "my-agents", monospaced: true)
+            SettingToggle(store, SettingsFormRows.sendPhoneAlerts.title, subtitle: "Off until you turn it on.", path: SettingsFormRows.sendPhoneAlerts.path)
                 .disabled((store.values.string("ntfy_topic") ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
-            SettingToggle(store, "Only when I'm away", subtitle: "Idle for five minutes, or the screen is locked. If JR-Bar cannot tell, nothing is sent.",
-                          path: "ntfy_only_when_away", default: true)
+            SettingToggle(store, SettingsFormRows.phoneAlertsWhenAway.title, subtitle: "Idle for five minutes, or the screen is locked. If JR-Bar cannot tell, nothing is sent.",
+                          path: SettingsFormRows.phoneAlertsWhenAway.path, default: true)
                 .disabled(!(store.values.bool("ntfy_enabled") ?? false))
-            SettingRow("Test", subtitle: "Sends one message now, whatever the switches say.") {
+            SettingRow(SettingsFormRows.test.title, subtitle: "Sends one message now, whatever the switches say.") {
                 Button("Send test message") { store.testPhoneAlert() }
                     .disabled((store.values.string("ntfy_topic") ?? "").trimmingCharacters(in: .whitespaces).isEmpty
                               || !store.isLive || store.phoneAlertTesting)
@@ -114,9 +114,9 @@ struct WebhookGroup: View {
 
     var body: some View {
         SettingGroup("Webhook") {
-            SettingTextField(store, "Webhook URL", subtitle: "POSTs stage-3 escalations whenever set.", path: "escalation_webhook_url", prompt: "https://", monospaced: true)
+            SettingTextField(store, SettingsFormRows.webhookURL.title, subtitle: "POSTs stage-3 escalations whenever set.", path: SettingsFormRows.webhookURL.path, prompt: "https://", monospaced: true)
             Provided(store, "webhook_events") {
-                MultiSelectMenu(store, "Also send",
+                MultiSelectMenu(store, SettingsFormRows.alsoSend.title,
                                 subtitle: "Extra events to post alongside escalations.",
                                 path: "webhook_events",
                                 options: Self.events)
@@ -279,10 +279,10 @@ struct AdvancedPage: View {
                     .frame(maxWidth: 380, alignment: .trailing)
             }
             GenerationsRow(store: store)
-            SettingRow("State folder", subtitle: "The monitor's data on this Mac.") {
+            SettingRow(SettingsFormRows.stateFolder.title, subtitle: "The monitor's data on this Mac.") {
                 Button("Reveal in Finder") { store.revealStateFolder() }
             }
-            SettingRow("Doctor", subtitle: "Checks the monitor's health.") {
+            SettingRow(SettingsFormRows.doctor.title, subtitle: "Checks the monitor's health.") {
                 Button(store.doctorRunning ? "Running…" : "Run Doctor") { store.runDoctor() }
                     .disabled(!store.isLive || store.doctorRunning)
             }
@@ -479,7 +479,7 @@ struct DiagnosticsCopyGroup: View {
 
     var body: some View {
         SettingGroup("Report") {
-            SettingRow("Copy diagnostics",
+            SettingRow(SettingsFormRows.copyDiagnostics.title,
                        subtitle: "Version, build and commit beside the monitor's, the Doctor's checks, every permission and the last \(DiagnosticsReport.logLines) log lines — home folder, tokens, addresses and webhook paths taken out.") {
                 Button(store.diagnosticsCopying ? "Copying…" : "Copy") { store.copyDiagnostics() }
                     .disabled(store.diagnosticsCopying)
@@ -497,10 +497,10 @@ struct SettingsTransferGroup: View {
 
     var body: some View {
         SettingGroup("Transfer", note: "Import writes only what you tick; the monitor checks every setting as it lands. A file never turns on a request that leaves this Mac, a hook program, a phone link or a permission prompt; those stay off until you turn them on here.") {
-            SettingRow("Export settings", subtitle: "The monitor's settings, devices, Utilities, Toys, shortcuts and sounds, as one JSON file.") {
+            SettingRow(SettingsFormRows.exportSettings.title, subtitle: "The monitor's settings, devices, Utilities, Toys, shortcuts and sounds, as one JSON file.") {
                 Button("Export…") { store.exportSettings() }
             }
-            SettingRow("Import settings", subtitle: "Open an export and choose which parts to take.") {
+            SettingRow(SettingsFormRows.importSettings.title, subtitle: "Open an export and choose which parts to take.") {
                 Button(store.importing ? "Importing…" : "Import…") { store.chooseImport() }
                     .disabled(store.importing)
             }
@@ -699,7 +699,7 @@ private struct CommandLineGroup: View {
 
     var body: some View {
         SettingGroup("Command line", note: failure) {
-            SettingRow("jrbar in Terminal", subtitle: subtitle) {
+            SettingRow(SettingsFormRows.jrbarInTerminal.title, subtitle: subtitle) {
                 switch state {
                 case .notInstalled, .stale:
                     Button("Install") {
@@ -756,7 +756,7 @@ private struct QuickTogglesGroup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
             SettingsFeatureHeading(
-                title: "Shelf switches", symbol: "switch.2",
+                title: SettingsFormRows.shelfSwitches.title, symbol: "switch.2",
                 purpose: "Choose the shelf's controls and their keyboard shortcuts.",
                 status: "\(toggles.strip.count) of \(SystemToggle.allCases.count) controls shown")
             SettingGroup("Quick toggles") {
@@ -887,23 +887,23 @@ struct SettingsPrivacyPage: View {
         SettingGroup("Transcripts") {
             Provided(store, "transcript_monitoring.claude", "transcript_monitoring.codex",
                      "transcript_monitoring.gemini", "transcript_monitoring.pi") {
-                MultiSelectMenu(store, "Watch transcripts", keyPrefix: "transcript_monitoring",
+                MultiSelectMenu(store, SettingsFormRows.watchTranscripts.title, keyPrefix: "transcript_monitoring",
                                 options: SettingsKey.transcriptProviders.map { ($0, ProviderStyle.style(for: $0).name) },
                                 providerTiles: true)
             }
         }
         SettingGroup("Presence") {
-            SettingToggle(store, "Mic and camera presence", path: "presence_enabled", default: true)
+            SettingToggle(store, SettingsFormRows.micAndCameraPresence.title, path: SettingsFormRows.micAndCameraPresence.path, default: true)
         }
         SettingGroup("History") {
-            SettingToggle(store, "Keep history", path: "capacity_history_enabled")
-            SettingIntPicker(store, "Keep for", path: "capacity_history_retention_days", options: [
+            SettingToggle(store, SettingsFormRows.keepHistory.title, path: SettingsFormRows.keepHistory.path)
+            SettingIntPicker(store, SettingsFormRows.keepFor.title, path: SettingsFormRows.keepFor.path, options: [
                 (1, "1 day"), (7, "7 days"), (30, "30 days"), (90, "90 days"),
             ], default: 7).disabled(!(store.values.bool("capacity_history_enabled") ?? false))
         }
         SettingGroup("Network requests") {
-            SettingToggle(store, "Provider status pages", subtitle: ProviderStatusPagesCopy.subtitle,
-                          path: "provider_status_feeds_enabled")
+            SettingToggle(store, SettingsFormRows.providerStatusPages.title, subtitle: ProviderStatusPagesCopy.subtitle,
+                          path: SettingsFormRows.providerStatusPages.path)
         }
         SettingsGroup {
             SettingsNavigationRow("Provider usage") { store.open(named: "agents") }
@@ -960,12 +960,12 @@ struct SettingsAdvancedGroups: View {
             SavedLightDevices(store: store)
         case .power:
             SettingGroup("Lid and battery") {
-                SettingStepper(store, "Closed-lid grace",
+                SettingStepper(store, SettingsFormRows.closedLidGrace.title,
                                subtitle: "Keep the Mac awake with the lid closed after agents finish.",
-                               path: "closed_lid_grace_minutes", in: 0...60, default: 5, unit: "min")
-                SettingToggle(store, "Keep awake on battery",
+                               path: SettingsFormRows.closedLidGrace.path, in: 0...60, default: 5, unit: "min")
+                SettingToggle(store, SettingsFormRows.keepAwakeOnBattery.title,
                               subtitle: "Allow the Mac to stay awake when unplugged.",
-                              path: "keep_awake_on_battery", default: true)
+                              path: SettingsFormRows.keepAwakeOnBattery.path, default: true)
             }
             KeepAwakeUtilityControls(utility: .shared, holders: renderSnapshot ? [] : nil, section: .options)
         case .remote:

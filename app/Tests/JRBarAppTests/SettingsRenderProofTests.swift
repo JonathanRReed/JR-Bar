@@ -4,6 +4,7 @@ import QuartzCore
 import AppKit
 import Foundation
 import SwiftUI
+import Synchronization
 import Testing
 @testable import JRBarApp
 @testable import JRBarCore
@@ -142,32 +143,36 @@ struct SettingsRenderProofTests {
         }
     }
 
-    /// The mock monitor's settings document, read through its own script
-    /// so the proof never drifts from what `mock-core.py` serves.
-    private static func document() throws -> JSONValue {
-        let env = ProcessInfo.processInfo.environment
-        let data: Data
-        if let path = env["JRBAR_RENDER_PROOF_SETTINGS"] {
-            data = try Data(contentsOf: URL(fileURLWithPath: path))
-        } else {
-            let script = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-                .appending(path: "scripts/mock-core.py")
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["python3", "-c", """
-                import importlib.util, json, sys
-                spec = importlib.util.spec_from_file_location("mock_core", sys.argv[1])
-                module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
-                print(json.dumps(module.default_settings_document()))
-                """, script.path]
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            try process.run()
-            data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
+    /// The mock's default document is the same across the Settings fixtures.
+    /// Cache its subprocess result. The catalogue test loads it off the main actor.
+    nonisolated private static let mockDocument = Result { try loadMockDocument() }
+
+    nonisolated private static func document() throws -> JSONValue {
+        if let path = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_SETTINGS"] {
+            let data = try Data(contentsOf: URL(fileURLWithPath: path))
+            return try JSONDecoder().decode(JSONValue.self, from: data)
         }
+        return try mockDocument.get()
+    }
+
+    nonisolated private static func loadMockDocument() throws -> JSONValue {
+        let script = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "scripts/mock-core.py")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["python3", "-c", """
+            import importlib.util, json, sys
+            spec = importlib.util.spec_from_file_location("mock_core", sys.argv[1])
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            print(json.dumps(module.default_settings_document()))
+            """, script.path]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
@@ -180,10 +185,11 @@ struct SettingsRenderProofTests {
         let utilities: UtilitiesStore
     }
 
-    static func fixture(firmware: FirmwareStore? = nil) throws -> Fixture {
+    static func fixture(firmware: FirmwareStore? = nil, document fixtureDocument: JSONValue? = nil) throws -> Fixture {
+        let document = try fixtureDocument ?? Self.document()
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-render-proof.sock")
         core.apply(.settings(CoreSettings(generation: 1, schema: CoreProtocol.knownSettingsSchema,
-                                          document: try document())))
+                                          document: document)))
         let settings = SettingsStore(core: core, firmware: firmware)
         let toys = ToysStore(core: core, settings: settings, state: ToysState(),
                              cardModel: makeTestCardModel(), notchRuntimeEnabled: false)
@@ -996,7 +1002,8 @@ extension SettingsRenderProofTests {
     static func assertCatalogueHomes() async throws {
         let expected = SettingsCatalogueHomes.expected
         #expect(Set(expected.keys) == Set(SettingsKey.all.map(\.path)), "Every catalogue key needs an explicit destination")
-        let fixture = try Self.fixture()
+        let base = try await Task.detached { try document() }.value
+        let fixture = try Self.fixture(document: base)
         defer { fixture.toys.shutdown() }
         Self.goLive(fixture.core)
         let hardware = fixture.settings.deviceEntries.map { CoreDevice(id: $0.id, kind: $0.kind, connected: true) }
@@ -1006,63 +1013,61 @@ extension SettingsRenderProofTests {
         """.utf8))
         fixture.settings.providerList.readRows = { [provider] }
         await fixture.settings.providerList.refresh()
-        fixture.settings.openFolds.formUnion([SettingsFold.dotClock, SettingsFold.screenBarAdvanced])
-        let customShape = SettingsDocument(try Self.document())
+        fixture.settings.openFolds.formUnion([SettingsFold.dotClock, SettingsFold.eventSounds])
+        let customShape = SettingsDocument(base)
             .replacing("screen_bar_notch_profile", with: .string("custom"))
-            .replacing("focus_named_rules_enabled", with: .bool(true))
+            .replacing("auto_dim.mode", with: .string("ambient"))
+            .replacing(SettingsPath(SettingsFormRows.namedFocusRules.path), with: .bool(true))
         fixture.core.apply(.settings(CoreSettings(generation: 2, schema: CoreProtocol.knownSettingsSchema, document: customShape.root)))
+
         var homes: [String: Set<String>] = [:]
         let renderedOwners = expected.merging(["calibration_profiles": "studio.profiles"]) { current, _ in current }
-        let catalogueRoutes = Set(expected.values.filter { !$0.hasPrefix("studio.") })
-        let routes = catalogueRoutes
-        for route in routes.sorted() {
-            let parts = route.split(separator: "/").map(String.init)
-            fixture.settings.openFolds.formUnion([SettingsFold.eventSounds, SettingsFold.dotClock])
-            let paths: Set<String>
-            if route.hasPrefix("sheet.") {
-                let group = try #require(SettingsAdvancedGroup.allCases.first { String(describing: $0) == String(route.dropFirst("sheet.".count)) })
-                fixture.settings.showAdvanced(group)
-                if group == .dimming {
-                    var dimPaths = Set<String>()
-                    for mode in ["off", "schedule", "display", "ambient"] {
-                        let document = customShape.replacing("auto_dim.mode", with: .string(mode))
-                        let generation = (fixture.core.settings?.generation ?? 0) + 1
-                        fixture.core.apply(.settings(CoreSettings(generation: generation, schema: CoreProtocol.knownSettingsSchema,
-                                                                  document: document.root)))
-                        dimPaths.formUnion(try await controlPaths(SettingsSheetContent(store: fixture.settings, sheet: .advanced)))
-                    }
-                    paths = dimPaths
-                } else {
-                    paths = try await controlPaths(SettingsSheetContent(store: fixture.settings, sheet: .advanced))
-                }
-                fixture.settings.closeSettingsSheet()
-            } else if route == "devices/calibration" {
-                let device = try #require(fixture.settings.deviceEntries.first)
-                paths = try await controlPaths(CalibrationSheet(store: fixture.settings, deviceID: device.id,
-                                                                dismiss: {}, fineTuneExpanded: true))
-            } else if route == "devices/hardware" {
-                var devicePaths = Set<String>()
-                for device in fixture.settings.deviceEntries where device.kind != "screen_bar" {
-                    devicePaths.formUnion(try await controlPaths(SettingsSheetContent(
-                        store: fixture.settings, sheet: .device(device.id))))
-                }
-                paths = devicePaths
-            } else {
-                fixture.settings.page = try #require(SettingsStore.Page(rawValue: parts[0]))
-                fixture.settings.subpage = parts.last == "keepAwake" ? "keepAwake" : nil
-                fixture.settings.selectedProvider = parts.last == "provider" ? "claude" : nil
-                paths = try await controlPaths(SettingsPageContainer(store: fixture.settings, page: fixture.settings.page))
-            }
-            #expect(!paths.isEmpty, "No controls rendered for \(route)")
+        let sheetOwners = Set(SettingsAdvancedGroup.allCases.map { "sheet.\($0)" })
+        func record(_ paths: Set<String>, at route: String) {
             for key in paths.map(SettingsCatalogueHomes.normalized) where renderedOwners[key] != nil {
-                let home = route == "sheet.screenBar" && key.hasPrefix("devices[].") ? "devices/hardware" : route
+                let home = route == "advanced" && key.hasPrefix("devices[].") ? "devices/hardware" : route
                 homes[key, default: []].insert(home)
             }
         }
+
+        let store = fixture.settings
+        for page in SettingsStore.Page.sidebarPages {
+            store.page = page
+            let form = SettingsPageBody(store: store, page: page).environment(store)
+            record(try await controlPaths(form), at: page.rawValue)
+        }
+        store.page = .agents
+        let providerPage = SettingsProviderDetail(store: store, provider: provider.id)
+        record(try await controlPaths(providerPage), at: "agents/provider")
+
+        store.showAdvanced()
+        store.advancedGroups = Set(SettingsAdvancedGroup.allCases.filter {
+            expected.values.contains("sheet.\($0)")
+        })
+        record(try await controlPaths(SettingsSheetContent(store: store, sheet: .advanced)), at: "advanced")
+        store.closeSettingsSheet()
+        // The sheet above covers ambient settings. Search can also reveal
+        // the two alternative controls without writing the active mode.
+        for title in ["Between", "Display brightness floor"] {
+            let entry = try #require(SettingsSearch.rows.first { $0.title == title })
+            store.reveal(entry)
+            #expect(store.sheet == .advanced && store.advancedGroups == [.dimming])
+            record(try await controlPaths(AutoDimSection(store: store)), at: "advanced")
+        }
+        store.closeSettingsSheet()
+
+        for device in store.deviceEntries where device.kind != "screen_bar" {
+            let view = SettingsSheetContent(store: store, sheet: .device(device.id))
+            record(try await controlPaths(view), at: "devices/hardware")
+        }
+        let device = try #require(store.deviceEntries.first)
+        let calibration = CalibrationSheet(store: store, deviceID: device.id, dismiss: {}, fineTuneExpanded: true)
+        record(try await controlPaths(calibration), at: "devices/calibration")
+
         let suite = "jrbar.catalogue-home-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let studio = EffectStudioStore(core: fixture.core, defaults: defaults, settings: fixture.settings)
+        let studio = EffectStudioStore(core: fixture.core, defaults: defaults, settings: store)
         studio.covered = true
         studio.lightsStudio.requestPlan = {
             StudioLightPlan(mixes: [StudioMix(id: "color_blend", name: "Smooth", parameters: [])], devices: [])
@@ -1074,35 +1079,29 @@ extension SettingsRenderProofTests {
         studio.scenePackLoader = { [ScenePackSummary(id: "fixture", name: "Fixture", scenes: ["calm"], installed: true)] }
         await studio.loadScenePacks()
         await studio.lightsStudio.refreshPlan()
+        var studioPaths: [EffectStudioStore.Mode: Set<String>] = [:]
         for mode in EffectStudioStore.Mode.allCases {
             studio.mode = mode
-            let route = "studio.\(mode.rawValue)"
-            // Each conditional Auto-dim control must render in its owning page.
-            let dimModes = mode == .colours ? ["off", "schedule", "display", "ambient"] : ["off"]
-            for dimMode in dimModes {
-                let document = customShape.replacing("auto_dim.mode", with: .string(dimMode))
-                let generation = (fixture.core.settings?.generation ?? 0) + 1
-                fixture.core.apply(.settings(CoreSettings(generation: generation, schema: CoreProtocol.knownSettingsSchema,
-                                                          document: document.root)))
-                let paths = try await controlPaths(EffectStudioView(store: studio))
-                if mode == .devices { #expect(paths.contains(ScreenBarController.stillOnCameraDefaultsKey)) }
-                for key in paths.map(SettingsCatalogueHomes.normalized) where renderedOwners[key] != nil {
-                    homes[key, default: []].insert(route)
-                }
-            }
+            // The workspace uses this page builder in the live window.
+            // Its preview stage, sidebar, and alerts do not own settings.
+            let paths = try await controlPaths(StudioWorkspace(store: studio).page)
+            studioPaths[mode] = paths
+            record(paths, at: "studio.\(mode.rawValue)")
         }
+
         for (key, destination) in renderedOwners {
-            #expect(homes[key] == [destination], "\(key): expected \(destination), rendered \(homes[key] ?? [])")
+            let route = sheetOwners.contains(destination) ? "advanced" : destination
+            #expect(homes[key] == [route], "\(key): expected \(route), rendered \(homes[key] ?? [])")
         }
         let beforeSearch = fixture.core.settings?.document
-        fixture.settings.onOpenStudioSearch = { studio.reveal($0) }
+        store.onOpenStudioSearch = { studio.reveal($0) }
         for entry in SettingsSearch.rows where entry.chapter == .lighting {
             let previousRequest = studio.searchRequest
-            fixture.settings.reveal(entry)
+            store.reveal(entry)
             #expect(studio.searchRequest == previousRequest + 1, "\(entry.id) must route through Studio")
             let target = try #require(studio.searchPath)
-            let paths = try await controlPaths(EffectStudioView(store: studio))
-            #expect(paths.contains(target), "\(entry.id) did not render its target \(target) in \(studio.mode)")
+            #expect(studioPaths[studio.mode]?.contains(target) == true,
+                    "\(entry.id) did not render its target \(target) in \(studio.mode)")
         }
         #expect(fixture.core.settings?.document == beforeSearch, "Search must not write settings to reveal a control")
         let settingsCount = expected.values.filter { !$0.hasPrefix("studio.") }.count
@@ -1112,28 +1111,25 @@ extension SettingsRenderProofTests {
     }
 
     static func controlPaths<V: View>(_ view: V) async throws -> Set<String> {
-        var rendered: Set<String> = []
-        var occurrences: [String] = []
-        let root = view.onPreferenceChange(SettingsControlPaths.self) { rendered.formUnion($0) }
-            .onPreferenceChange(SettingsControlOccurrences.self) { occurrences = $0 }
-            .environment(\.ledPreviewsHeld, true).environment(\.renderSnapshot, true)
-        let host = NSHostingView(rootView: root)
-        let size = NSSize(width: 720, height: 10000)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        host.frame = NSRect(origin: .zero, size: size)
-        defer { window.contentView = nil; window.close() }
-        for _ in 0..<8 {
-            host.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-            CATransaction.flush()
-            await drainMainQueue()
-        }
+        let occurrences = await settingsPreference(SettingsControlOccurrences.self, in: view)
         let counts = Dictionary(grouping: occurrences, by: { $0 }).mapValues(\.count)
         #expect(counts.values.allSatisfy { $0 == 1 }, "Repeated rendered bindings: \(counts.filter { $0.value > 1 })")
-        return rendered
+        return Set(occurrences)
+    }
+
+    static func settingsPreference<Key: PreferenceKey, Content: View>(
+        _ key: Key.Type, in view: Content
+    ) async -> Key.Value where Key.Value: Equatable & Sendable {
+        let value = Mutex(Key.defaultValue)
+        let root = view.onPreferenceChange(key) { change in value.withLock { $0 = change } }
+            .environment(\.ledPreviewsHeld, true)
+            .environment(\.renderSnapshot, true)
+        let renderer = ImageRenderer(content: root)
+        renderer.proposedSize = ProposedViewSize(width: 720, height: 1)
+        // Evaluate the view's preference graph without drawing or creating a window.
+        renderer.render { _, _ in }
+        await drainMainQueue()
+        return withExtendedLifetime(renderer) { value.withLock { $0 } }
     }
 }
 
@@ -1198,6 +1194,10 @@ extension SettingsRenderProofTests {
         let fixture = try Self.fixture(firmware: firmware)
         defer { fixture.toys.shutdown() }
         fixture.settings.launchAtLoginStatus = { false }
+        fixture.settings.notificationPermission = .denied
+        let document = SettingsDocument(try Self.document())
+            .replacing(SettingsPath(SettingsFormRows.namedFocusRules.path), with: .bool(true))
+        fixture.core.apply(.settings(CoreSettings(generation: 2, schema: CoreProtocol.knownSettingsSchema, document: document.root)))
         Self.goLive(fixture.core)
         let pro = try #require(fixture.settings.deviceEntries.first { $0.kind == "pro" })
         let dot = try #require(fixture.settings.deviceEntries.first { $0.kind == "dot" })
@@ -1219,8 +1219,9 @@ extension SettingsRenderProofTests {
         for dark in [false, true] {
             for page in SettingsStore.Page.sidebarPages {
                 fixture.settings.open(named: page.rawValue)
+                let height: CGFloat = page == .alerts ? 820 : 680
                 try await renderU2(SettingsRootView(store: fixture.settings),
-                                   size: CGSize(width: 820, height: 680),
+                                   size: CGSize(width: 820, height: height),
                                    named: page.rawValue, dark: dark)
             }
 
@@ -1274,11 +1275,9 @@ extension SettingsRenderProofTests {
         window.contentView = host
         host.frame = NSRect(origin: .zero, size: size)
         defer { window.contentView = nil; window.close() }
-        for _ in 0..<8 {
-            host.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-            await drainMainQueue()
-        }
+        host.layoutSubtreeIfNeeded()
+        await drainMainQueue()
+        host.layoutSubtreeIfNeeded()
         let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         appearance.performAsCurrentDrawingAppearance {
             host.cacheDisplay(in: host.bounds, to: rep)

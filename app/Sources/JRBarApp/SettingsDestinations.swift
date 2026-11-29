@@ -47,7 +47,7 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
         case .integrations: return .integrations
         case .remote: return .remote
         case .shortcuts:
-            return ["Show the panel", "Open the shelf", "Command palette"].contains(entry.title) ? nil : .shortcuts
+            return [SettingsFormRows.showThePanel.title, SettingsFormRows.openTheShelf.title, SettingsFormRows.commandPalette.title].contains(entry.title) ? nil : .shortcuts
         case .notifications:
             if entry.card == "agents", !["Alert rules", entry.group].contains(entry.title) { return .agents }
             if entry.group == "Phone alert" { return .phone }
@@ -58,7 +58,7 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
         case .sounds:
             return ["Play through the alert device", "Sounds folder"].contains(entry.title) ? .sound : nil
         case .agents, .usage:
-            if ["Show the panel", "Read Claude's plan limits", "Keep token history", "Check for agent updates"].contains(entry.title) { return nil }
+            if [SettingsFormRows.showThePanel.title, SettingsFormRows.claudePlanLimits.title, SettingsFormRows.keepTokenHistory.title, SettingsFormRows.checkForAgentUpdates.title].contains(entry.title) { return nil }
             if SettingsFold.isAdvanced(chapter: entry.chapter, group: entry.group)
                 || ["Lead with", "Run-out time", "Graph providers", "Graph range", "Usage Center", "Provider usage", "Coming soon"].contains(entry.title) {
                 return .agents
@@ -67,7 +67,7 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
         case .devices:
             if entry.group == "Dimming" || entry.group == "Auto-dim details" { return .dimming }
             if entry.group == "Stream Deck" { return .remote }
-            if entry.group == "Screen Bar", !["Screen Bar", "In full screen", "Hide over these apps"].contains(entry.title) {
+            if entry.group == SettingsFormRows.screenBar.group, ![SettingsFormRows.screenBar.title, SettingsFormRows.inFullScreen.title, SettingsFormRows.hideOverTheseApps.title].contains(entry.title) {
                 return .screenBar
             }
             return nil

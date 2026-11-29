@@ -46,13 +46,13 @@ struct LinkedSyncControls: View {
             CardNote(Self.notExtendingNote)
         }
         if style == "continue" || store.searchHit?.title == "The Dot sits" {
-            SettingPicker(store, "The Dot sits", subtitle: Self.sideSubtitle,
-                          path: "dot_extend_side", options: Self.sides, default: "after_last")
+            SettingPicker(store, SettingsFormRows.theDotSits.title, subtitle: Self.sideSubtitle,
+                          path: SettingsFormRows.theDotSits.path, options: Self.sides, default: "after_last")
                 .disabled(!extending || style != "continue")
         }
-        SettingSlider(store, "Timing trim",
+        SettingSlider(store, SettingsFormRows.timingTrim.title,
                       subtitle: "Nudges the Dot if the two still read apart; plus runs it ahead.",
-                      path: "linked_dot_phase_trim_ms", in: -250...250, step: 5, default: 0) { Self.trimText($0) }
+                      path: SettingsFormRows.timingTrim.path, in: -250...250, step: 5, default: 0) { Self.trimText($0) }
             .disabled(!extending)
         DisclosureRow("Clock", subtitle: "How the Dot stays in time with the strip.", fold: SettingsFold.dotClock) {
             LinkedClockRows(store: store)
@@ -78,7 +78,7 @@ struct LinkedSyncControls: View {
     }
 
     private func checkRow(running: Bool) -> some View {
-        SettingRow("Check sync", subtitle: checkSubtitle(running: running)) {
+        SettingRow(SettingsFormRows.checkSync.title, subtitle: checkSubtitle(running: running)) {
             ActionButton(running ? "Checking…" : "Check sync") { startCheck() }
                 .disabled(!extending || !store.core.isLive || sending || running)
         }
@@ -123,13 +123,13 @@ struct LinkedClockRows: View {
     private var correcting: Bool { store.values.bool("linked_dot_clock_correction") ?? true }
 
     var body: some View {
-        SettingToggle(store, "Keep in step",
+        SettingToggle(store, SettingsFormRows.keepInStep.title,
                       subtitle: "Times the Dot for its own clock and re-syncs it before it drifts. Off, it only starts on the beat.",
-                      path: "linked_dot_clock_correction", default: true)
+                      path: SettingsFormRows.keepInStep.path, default: true)
             .disabled(!extending)
-        SettingSlider(store, "Sync tolerance",
+        SettingSlider(store, SettingsFormRows.syncTolerance.title,
                       subtitle: "How far the Dot may drift before it is re-synced. Wider means fewer Dot rewrites.",
-                      path: "linked_sync_tolerance_ms", in: 20...200, step: 5, default: 40) { "\(Int($0.rounded())) ms" }
+                      path: SettingsFormRows.syncTolerance.path, in: 20...200, step: 5, default: 40) { "\(Int($0.rounded())) ms" }
             .disabled(!extending || !correcting)
     }
 }
@@ -141,9 +141,9 @@ struct LinkedBrightnessToggle: View {
     @Bindable var store: SettingsStore
 
     var body: some View {
-        SettingToggle(store, "Match the strip's brightness",
+        SettingToggle(store, SettingsFormRows.matchStripBrightness.title,
                       subtitle: "The Dot follows the strip's brightness, dimmed by Dot brightness above, and ignores its own auto-brightness.",
-                      path: "linked_follow_brightness", default: true)
+                      path: SettingsFormRows.matchStripBrightness.path, default: true)
             .disabled(!(store.values.bool("devices_linked") ?? true))
     }
 }

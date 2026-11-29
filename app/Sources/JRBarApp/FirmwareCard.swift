@@ -28,14 +28,14 @@ struct FirmwareRows: View {
 
     @ViewBuilder
     private func rows(_ card: FirmwareCardState) -> some View {
-        SettingRow("Firmware", subtitle: summary(card)) {
+        SettingRow(SettingsFormRows.firmware.title, subtitle: summary(card)) {
             HStack(spacing: SettingsMetrics.s) {
                 primaryButton(card)
                 if firmware.isRefreshing {
                     ProgressView().controlSize(.small)
                         .accessibilityLabel("Checking the firmware")
                 }
-                Button("Check firmware") {
+                Button(SettingsFormRows.checkFirmware.title) {
                     _ = Task { await firmware.refresh() }
                 }
                 .disabled(firmware.isRefreshing || card.isRunning || !isLive)
@@ -83,7 +83,7 @@ struct FirmwareRows: View {
             }
             .accessibilityLabel("Show how the \(card.name) update ended")
         } else if card.canStart && isLive {
-            Button("Review update…") {
+            Button(SettingsFormRows.reviewUpdate.title) {
                 if let row { firmware.openSheet(deviceID: row.id, settingsID: device.id) }
             }
             .disabled(!card.canStart || !isLive || firmware.anyJobRunning || row == nil)

@@ -29,9 +29,10 @@ import Testing
 
     @Test func thePageBindsThatKeyAndDoesNotDefaultItOn() throws {
         let source = try pageSource()
-        #expect(source.contains("path: \"provider_status_feeds_enabled\""))
+        #expect(SettingsFormRows.providerStatusPages.path == "provider_status_feeds_enabled")
+        #expect(source.contains("path: SettingsFormRows.providerStatusPages.path"))
         // `SettingToggle` falls back to off when the document lacks the key.
-        #expect(!source.contains("path: \"provider_status_feeds_enabled\", default: true"))
+        #expect(!source.contains("path: SettingsFormRows.providerStatusPages.path, default: true"))
     }
 
     @Test func theWordsNameEveryHostAndSayItIsOffUntilTurnedOn() {

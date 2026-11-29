@@ -23,11 +23,11 @@ struct GeneralPage: View {
         SettingGroup("Updates") {
             SettingRow(softwareUpdateSubtitle, subtitle: store.updaterAvailable ? nil : store.updaterHint) {
                 HStack {
-                    Button("Check Now") { store.checkForUpdates() }
+                    Button(SettingsFormRows.checkNow.title) { store.checkForUpdates() }
                         .disabled(!store.updaterAvailable)
                         .help(store.updaterHint ?? "Look for a newer JR-Bar")
                     Menu {
-                        Picker("Update channel", selection: $store.updateChannel) {
+                        Picker(SettingsFormRows.updateChannel.title, selection: $store.updateChannel) {
                             Text("Stable").tag("stable")
                             Text("Beta").tag("beta")
                         }
@@ -39,13 +39,13 @@ struct GeneralPage: View {
                 }
             }
             .id(SettingsStore.rowAnchor("Check Now"))
-            Toggle("Check automatically", isOn: Binding(
+            Toggle(SettingsFormRows.checkAutomatically.title, isOn: Binding(
                 get: { store.automaticUpdateChecks }, set: { store.setAutomaticUpdateChecks($0) }
             ))
             .disabled(!store.updaterAvailable)
             .settingRowStyle()
             .id(SettingsStore.rowAnchor("Check automatically"))
-            SettingsNavigationRow("What’s New…") {
+            SettingsNavigationRow(SettingsFormRows.whatsNew.title) {
                 _ = Task { await AppCommandRouter.shared.perform(.window(.whatsNew)) }
             }
         }
@@ -60,10 +60,7 @@ struct GeneralPage: View {
     }
 }
 
-/// `menu_bar_icon_style` as five rows, each drawing the style it names on
-/// a strip of menu bar, from the live providers when the daemon has any
-/// (so the preview is the reader's own menu bar) and from a sample
-/// otherwise.
+/// Choose a status icon and preview it with live data or a sample.
 struct MenuBarStylePicker: View {
     @Bindable var store: SettingsStore
 
@@ -121,14 +118,14 @@ struct MenuBarStylePicker: View {
     }
 
     var body: some View {
-        let tileColors = colors
-        let shown = shownProviders
-        let meters = makeMeters(shown, colors: tileColors)
+        let style = current
+        let shown = style.isMeters ? shownProviders : []
+        let meters = style.isMeters ? makeMeters(shown, colors: colors) : []
         let overflow = max(0, shown.count - StatusIconRenderer.maxMeters)
-        let sessions = makeSessions(colors: tileColors)
-        SettingsRow("Menu bar icon") {
-            MenuBarPreview(style: current, meters: meters, overflow: overflow, sessions: sessions, label: labelText)
-            Picker("Menu bar icon", selection: $store.menuBarIconStyle) {
+        let sessions = style == .agents ? makeSessions(colors: colors) : []
+        SettingsRow(SettingsFormRows.menuBarIcon.title) {
+            MenuBarPreview(style: style, meters: meters, overflow: overflow, sessions: sessions, mark: markState)
+            Picker(SettingsFormRows.menuBarIcon.title, selection: $store.menuBarIconStyle) {
                 ForEach(StatusIconStyle.allCases, id: \.self) { style in Text(style.title).tag(style.rawValue) }
             }
             .labelsHidden()
@@ -137,12 +134,16 @@ struct MenuBarStylePicker: View {
         .settingControl("menu_bar_icon_style")
     }
 
-    private var labelText: String? {
+    private var markState: StatusMarkState {
+        guard current == .mark || current == .markNumbers else { return StatusMarkState() }
         guard store.isLive, let aggregate = store.core.state?.aggregate else {
-            return StatusMarkState(working: 2, asks: 1).face(for: .markNumbers).label
+            return StatusMarkState(working: 2, asks: 1)
         }
-        return StatusMarkState(working: aggregate.active, asks: aggregate.needsYou,
-                               failed: aggregate.failed).face(for: .markNumbers).label
+        let now = Date()
+        let threshold = store.values.array("quota_alert_thresholds")?.compactMap(\.doubleValue).min() ?? 90
+        let failed = store.core.sessions.filter { $0.signalsFailure(at: now.timeIntervalSince1970) }.count
+        let quota = StatusMenuLines.tightestQuota(store.core.usage, core: store.core, threshold: threshold, now: now)
+        return StatusMarkState(working: aggregate.active, asks: aggregate.needsYou, failed: failed, quota: quota)
     }
 }
 
@@ -153,27 +154,18 @@ struct MenuBarPreview: View {
     let meters: [StatusMeter]
     let overflow: Int
     let sessions: [SessionDot]
-    let label: String?
+    let mark: StatusMarkState
     /// The strip's width; nil fills the space it is given (the gallery).
     var width: CGFloat? = MenuBarPreview.width
     @Environment(\.colorScheme) private var scheme
 
-    /// Wide enough for the roomiest preview (the label style's "1 ask · 2
-    /// working", which is as long as `StatusIconRenderer.label` gets), so
-    /// every row's text starts at the same x and none of them truncates.
     static let width: CGFloat = 152
 
-    private var spec: StatusIconSpec {
-        StatusIconSpec(style: style,
-                       tintHex: style.isMeters ? "#00E5FF" : nil,
-                       meters: style.isMeters ? meters : [],
-                       overflow: style.isMeters ? overflow : 0,
-                       dot: style.isMeters ? .working : .idle,
-                       sessions: style == .agents ? sessions : [],
-                       phase: 0.5)
-    }
-
     var body: some View {
+        let face = mark.face(for: style)
+        let spec = StatusItemController.faceSpec(
+            style: style, tint: NSColor(hex: "#00E5FF"), markCap: face.cap,
+            meters: meters, overflow: overflow, dot: .working, sessions: sessions, phase: 0.5)
         let image = StatusIconRenderer.shared.image(for: spec)
         let size = StatusIconRenderer.size(for: spec)
         HStack(spacing: 5) {
@@ -181,8 +173,10 @@ struct MenuBarPreview: View {
                 .renderingMode(image.isTemplate ? .template : .original)
                 .foregroundStyle(.primary)
                 .frame(width: size.width, height: size.height)
-            if style == .markNumbers, let label {
+            if (style == .mark || style == .markNumbers), let label = face.label {
                 Text(label).font(JRBarTokens.TypeStyle.caption.font.weight(.medium)).monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
         }
         .padding(.horizontal, 7)
@@ -200,10 +194,10 @@ struct PowerGroup: View {
     var body: some View {
         SettingGroup("While agents work") {
             SettingToggle(
-                store, "Keep the Mac awake", path: "agent_keep_awake_enabled",
+                store, SettingsFormRows.keepTheMacAwake.title, path: SettingsFormRows.keepTheMacAwake.path,
                 default: true)
             SettingPicker(
-                store, "With the lid closed", subtitle: closedLidNote, path: "closed_lid_awake_policy",
+                store, SettingsFormRows.withTheLidClosed.title, subtitle: closedLidNote, path: SettingsFormRows.withTheLidClosed.path,
                 options: [
                     ("never", "Never"), ("agents", "While agents work"), ("always", "Always"),
                 ], default: "never", segmented: true)

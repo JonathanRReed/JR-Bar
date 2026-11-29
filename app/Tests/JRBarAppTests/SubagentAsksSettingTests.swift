@@ -22,7 +22,8 @@ import Testing
         #expect(key?.page == .agents)
         #expect(key?.kind == .bool)
         let source = try pageSource()
-        #expect(source.contains("path: \"subagent_asks_alert\""))
+        #expect(SettingsFormRows.alertMeForSubAgentAsks.path == "subagent_asks_alert")
+        #expect(source.contains("path: SettingsFormRows.alertMeForSubAgentAsks.path"))
     }
 
     @Test func thePageAndTheSearchIndexShareThoseWords() throws {

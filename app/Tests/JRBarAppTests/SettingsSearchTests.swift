@@ -11,6 +11,49 @@ import Testing
         SettingsSearch.rows + SettingsSearch.pages + SettingsSearch.shortcutRows
     }
 
+    @Test func sharedFieldsHaveUniqueCatalogueKeysAndSearchEntries() throws {
+        let fields = SettingsFormRows.fields
+        let knownKeys = Set(SettingsKey.all.map(\.path))
+        let rowsByTitle = Dictionary(grouping: SettingsSearch.rows, by: \.title)
+        let paths = Set(fields.map(\.path))
+        #expect(paths.count == fields.count)
+        #expect(paths.isSubset(of: knownKeys))
+        for field in fields {
+            let expected = try #require(SettingsCatalogueHomes.expected[field.path])
+            let matches = try #require(rowsByTitle[field.title], "\(field.path) has no search result")
+            #expect(matches.contains { entry in
+                if expected.hasPrefix("studio.") { return entry.chapter == .lighting }
+                if let group = entry.advancedGroup { return expected == "sheet.\(group)" }
+                if expected == "devices/hardware" {
+                    return entry.chapter == .devices && ["Devices", "Pro & Dot", "Firmware"].contains(entry.group)
+                }
+                return entry.page.rawValue == expected
+            }, "\(field.path) searches outside \(expected)")
+        }
+    }
+
+    @Test @MainActor func permissionSearchOpensTheFeatureThatAsks() throws {
+        let store = SettingsStore(core: CoreModel(socketPath: "/nonexistent-settings-permission.sock"))
+        let cases: [(String, SettingsSearchEntry, SettingsStore.Page, SettingsSheet?)] = [
+            ("Focus Status", SettingsFormRows.followFocus.search, .alerts, nil),
+            ("Named Focus rules", SettingsFormRows.namedFocusRules.search, .alerts, nil),
+            ("Full Disk Access", SettingsFormRows.namedFocusAccess, .alerts, nil),
+            ("Notifications", SettingsFormRows.notificationAccess, .alerts, nil),
+            ("Bluetooth device notices", SettingsFormRows.bluetoothDeviceNotices, .notch, .feature("notch")),
+            ("Manage Dock access", SettingsFormRows.dockAccessibility, .notch, .feature("dock")),
+            ("Allow Screen Recording", SettingsFormRows.dockScreenRecording, .notch, .feature("dock")),
+        ]
+        for (query, row, page, sheet) in cases {
+            let matches = SettingsSearch.search(query, in: store.searchEntries)
+            let hit = try #require(matches.first { $0.id == row.id }, "\(query) must find its permission row")
+            store.reveal(hit)
+            #expect(store.page == page)
+            #expect(store.sheet == sheet)
+        }
+        #expect(store.pendingWrites == 0)
+        #expect(store.values.bool(SettingsPath(SettingsFormRows.namedFocusRules.path)) != true)
+    }
+
     @Test func aRowsOwnWordsLandOnTheRow() {
         let lid = SettingsSearch.search("lid closed", in: entries).first
         #expect(lid?.title == "With the lid closed")

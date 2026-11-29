@@ -12,7 +12,12 @@ struct DockSettingsGrammarTests {
         defer { fixture.toys.shutdown() }
         let before = fixture.utilities.state.dock
         let entries = fixture.settings.searchEntries.filter { $0.card == "dock" }
-        #expect(entries.count == ToySearchCatalog.rows["dock"]!.count + 1)
+        let expected = Set(ToySearchCatalog.rows["dock"]!.map(\.title)).union([
+            fixture.utilities.dock.name, SettingsFormRows.dockAccessibility.title,
+            SettingsFormRows.dockScreenRecording.title,
+        ])
+        #expect(Set(entries.map(\.title)) == expected)
+        #expect(entries.count == expected.count)
         for entry in entries {
             fixture.settings.openFolds.removeAll()
             fixture.settings.reveal(entry)
