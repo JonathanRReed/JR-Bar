@@ -21,6 +21,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Final
 
+from . import state_paths
 from .effect_history import EffectBrowserRow, project_effect_history
 from .effect_history_store import (
     EffectHistoryRestoreHealth,
@@ -53,9 +54,8 @@ from .private_io import (
     read_private_bytes_with_identity,
     unlink_private_file_if_unchanged,
 )
-from .state_paths import default_state_dir
+from .state_paths import EFFECT_PACK_STORE_DIRECTORY, default_effect_pack_store_path
 
-EFFECT_PACK_STORE_DIRECTORY: Final = "effect-packs"
 MAX_STORED_EFFECT_PACKS: Final = 128
 MAX_EFFECT_PACK_STORE_BYTES: Final = 8 * 1024 * 1024
 MAX_EFFECT_PACK_FILENAME_BYTES: Final = 96
@@ -130,12 +130,6 @@ class _StoredLeaf:
 _ABSENT_FINGERPRINT: Final = ("absent",)
 
 
-def default_effect_pack_store_path(home: Path | None = None) -> Path:
-    """Return the pack directory inside JR-Bar's existing private state root."""
-
-    return default_state_dir(home) / EFFECT_PACK_STORE_DIRECTORY
-
-
 def _digest(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
@@ -196,7 +190,7 @@ class EffectPackStore:
         log: Callable[[str], None] | None = None,
     ) -> None:
         self.root = (
-            default_effect_pack_store_path()
+            state_paths.default_effect_pack_store_path()
             if root is None
             else Path(root).expanduser()
         )

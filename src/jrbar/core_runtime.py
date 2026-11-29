@@ -1894,6 +1894,11 @@ def _effect_packs(self) -> tuple:
     never cached. A file that is not a pack (``.DS_Store``, a scratch file an
     interrupted write left) is skipped by the store and does not count.
     """
+    from .state_paths import effect_pack_store_in_use
+
+    if not effect_pack_store_in_use():
+        self._core_effect_packs_cache = None
+        return ()
     from .effect_pack_store import EffectPackStore, EffectPackStoreError
 
     store = EffectPackStore()
