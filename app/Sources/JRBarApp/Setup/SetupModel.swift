@@ -410,9 +410,7 @@ extension SetupModel {
             case .automation:
                 statuses[permission] = automationStatus(
                     await Task.detached { AutomationPermission.systemEvents(ask: false) }.value)
-            case .location:
-                statuses[permission] = locationStatus(locationManager.authorizationStatus,
-                    servicesEnabled: CLLocationManager.locationServicesEnabled())
+            case .location: statuses[permission] = currentLocationStatus()
             case .focusStatus: statuses[permission] = focusStatus()
             case .audioCapture, .fullDiskAccess, .lidHelper: statuses[permission] = .unknown
             }
@@ -635,11 +633,14 @@ extension SetupModel {
     /// answered; nothing ever starts updates on it.
     private static let locationManager = CLLocationManager()
 
-    static func requestLocation() async {
-        await PermissionRequest.live(permission: .location, status: {
-            locationStatus(locationManager.authorizationStatus,
-                           servicesEnabled: CLLocationManager.locationServicesEnabled())
-        }, prompt: {
+    static func currentLocationStatus() -> SetupPermissionStatus {
+        locationStatus(locationManager.authorizationStatus,
+                       servicesEnabled: CLLocationManager.locationServicesEnabled())
+    }
+
+    @discardableResult
+    static func requestLocation() async -> SetupPermissionStatus {
+        await PermissionRequest.live(permission: .location, status: currentLocationStatus, prompt: {
             await locationRequest.request(manager: locationManager)
         }, settingsURL: locationSettingsURL).perform()
     }

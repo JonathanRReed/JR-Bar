@@ -42,21 +42,9 @@ struct SetupPermissionPlan: Equatable {
             let menu = utilities.menuBar
             if menu.enabled && menu.provider == .jrbar {
                 active.insert(.accessibility)
-                for rule in menu.triggerRules where rule.enabled {
-                    switch rule.trigger {
-                    case .wifiJoined(let ssid) where !ssid.isEmpty: active.insert(.location)
-                    case .wifiLeft: active.insert(.location)
-                    case .focusEnabled, .focusDisabled: active.insert(.focusStatus)
-                    default: break
-                    }
-                }
-                for rule in menu.curation.stateRules where rule.enabled {
-                    switch rule.condition {
-                    case .wifiIs: active.insert(.location)
-                    case .focusOn: active.insert(.focusStatus)
-                    default: break
-                    }
-                }
+                let demand = MenuBarRuleDemand(settings: menu)
+                if demand.readsWiFiName { active.insert(.location) }
+                if demand.readsFocus { active.insert(.focusStatus) }
             }
         }
         return Self(active: active)

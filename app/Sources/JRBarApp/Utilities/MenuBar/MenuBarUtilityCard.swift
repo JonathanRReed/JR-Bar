@@ -834,10 +834,10 @@ private struct MenuBarWhileRulesControls: View {
                     TextField("network name", text: $ssid)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 110)
-                    if let current = MenuBarSystemTriggerSource.currentSSID() {
-                        Button("Use “\(current)”") { ssid = current }
-                            .controlSize(.small)
-                    }
+
+                    Button("Use current network") { utility.useCurrentWiFiName { ssid = $0 } }
+                        .controlSize(.small)
+                        .disabled(utility.requestingWiFiRuleAccess)
                 }
                 if conditionKind == "battLow" || conditionKind == "quota" {
                     Stepper("\(percent)%", value: $percent, in: 1...100)
@@ -883,7 +883,10 @@ private struct MenuBarWhileRulesControls: View {
                     .help("The daemon's quiet hours while the rule holds, ended after")
                 Button("Add") { addRule() }
                     .controlSize(.small)
-                    .disabled(!draftValid)
+                    .disabled(!draftValid || (conditionKind == "wifi" && utility.requestingWiFiRuleAccess))
+            }
+            if conditionKind == "wifi" || (utility.wifiRuleAccessMessage != nil && rules.contains(where: { $0.condition.readsWiFiName })) {
+                MenuBarWiFiRuleAccessNote(message: utility.wifiRuleAccessMessage)
             }
         }
         .padding(SettingsMetrics.s + 2)
@@ -1144,14 +1147,17 @@ private struct MenuBarAutomationControls: View {
                 }
                 Button("Add rule") { addRule() }
                     .controlSize(.small)
-                    .disabled(!ruleDraftValid)
+                    .disabled(!ruleDraftValid || (needsWiFiName && utility.requestingWiFiRuleAccess))
             }
+            if needsWiFiName { MenuBarWiFiRuleAccessNote(message: utility.wifiRuleAccessMessage) }
         }
         .padding(SettingsMetrics.s + 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(InsetPanel())
         .padding(.top, SettingsMetrics.xs)
     }
+
+    private var needsWiFiName: Bool { triggerKind == "wifiJoin" || triggerKind == "wifiLeft" }
 
     /// The trigger kinds that name an app by bundle id.
     private static let appTriggerKinds: Set<String> = ["app", "appLaunch", "appQuit"]
@@ -1242,6 +1248,17 @@ private struct MenuBarAutomationControls: View {
     @ViewBuilder
     private var orderNote: some View {
         SettingLabel(title: "Order", subtitle: "⌘-drag items to order them.")
+    }
+}
+
+struct MenuBarWiFiRuleAccessNote: View {
+    let message: String?
+
+    var body: some View {
+        Text(message ??
+             "Location lets this rule read Wi-Fi names, and rules for any Wi-Fi change work without it.")
+            .jrbarType(.caption)
+            .foregroundStyle(.secondary)
     }
 }
 
