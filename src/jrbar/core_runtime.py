@@ -5676,6 +5676,34 @@ def build_headless_controller_class() -> type:
             if os.getppid() != self._core_supervisor_pid:
                 self.coreSupervisorExited_(None)
 
+        def pollLiveness_(self, _timer):
+            if getattr(self, "_runtime_termination_started", False):
+                return
+            from .runtime_scheduler import LatestWinsWorker, RuntimeWorkCommand, RuntimeWorkerDomain
+
+            worker = getattr(self, "_core_liveness_worker", None)
+            clock = self._runtime_worker_monotonic
+            if worker is None:
+                worker = LatestWinsWorker(
+                    RuntimeWorkerDomain.LIVENESS, executor=self._core_run_liveness,
+                    result_handler=lambda *_: None, dispatch_main=lambda drain: drain(), monotonic=clock,
+                )
+                self._runtime_worker_registry.register(RuntimeWorkerDomain.LIVENESS, worker)
+                self._core_liveness_worker = worker
+            now = clock()
+            self._liveness_worker_sweep_at = now
+            worker.submit(RuntimeWorkCommand(
+                RuntimeWorkerDomain.LIVENESS, "liveness", 1, now + legacy.LIVENESS_POLL_SECONDS,
+                None,
+            ))
+
+        def _core_run_liveness(self, _command) -> None:
+            try:
+                if self.reap_dead_agent_processes():
+                    self.schedule_event_refresh(urgent=True)
+            finally:
+                self._liveness_worker_sweep_at = self._runtime_worker_monotonic()
+
         def coreWorkspaceFallback_(self, _timer):
             previous = self._core_workspace_retry_timer
             self._core_workspace_retry_timer = None
