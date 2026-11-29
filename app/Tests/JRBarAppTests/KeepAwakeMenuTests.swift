@@ -287,13 +287,13 @@ import Testing
         let holding = try decoder.decode(CoreClosedLid.self,
                                          from: Data(#"{"helper_installed":true,"holding":true}"#.utf8))
         let unknown = ClosedLidNote.text(nil)
-        #expect(unknown == "Needs the privileged sleep helper; the monitor reports whether it is installed.")
+        #expect(unknown == "Needs the sleep helper.")
         #expect(!unknown.contains("charger") && !unknown.contains("display"),
                 "JR-Bar's hold is the sleep helper, not macOS's closed-lid mode")
         let notInstalled = ClosedLidNote.text(missing)
-        #expect(notInstalled.contains("not installed"))
+        #expect(notInstalled.contains("install the helper"))
         let honoured = ClosedLidNote.text(holding)
-        #expect(honoured == "The sleep helper is installed; closed-lid holds are honoured. Holding now.")
+        #expect(honoured == "The sleep helper is installed. Closed-lid holds are honoured. Holding now.")
     }
 
     @Test(arguments: [false, true])

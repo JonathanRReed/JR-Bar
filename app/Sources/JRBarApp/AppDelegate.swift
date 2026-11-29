@@ -1213,6 +1213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
         store.onRestartCore = { [weak supervisor] in supervisor?.restart() }
+        settingsStore?.onRestartService = store.onRestartCore
         watchAuthentication(of: core, supervisor: supervisor)
         store.supervisorState = .idle
         core.appendLocalLog(level: "supervisor", "supervising \(description)")

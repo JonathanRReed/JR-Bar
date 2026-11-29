@@ -12,9 +12,8 @@ struct SettingsProvidersPage: View {
             if !list.providers.isEmpty {
                 HStack {
                     Text("Providers").frame(maxWidth: .infinity, alignment: .leading)
-                    column("Track")
-                    column("Menu bar")
-                    column("Panel")
+                    column("Watch")
+                    Text("Hook").frame(width: 90)
                     Color.clear.frame(width: 20)
                 }
                 .jrbarType(.caption)
@@ -36,14 +35,12 @@ struct SettingsProvidersPage: View {
                         }
                 }
             }
-            ProviderComingSoonView(availableProviderIDs: Set(list.providers.map(\.id)),
-                reveal: store.searchHit?.title == "Coming soon", revealRequest: store.revealRequest)
             if list.loading && list.providers.isEmpty { ProgressView().controlSize(.small) }
             if store.isLive && !list.loading && list.providers.isEmpty && list.failure == nil {
                 StatusBanner("No providers reported")
             }
             if store.isLive, list.failure != nil { SettingsProviderFailureBanner(list: list) }
-            SectionNote("Track off stops JR-Bar's reads and jobs. The hook stays installed until you remove the integration.")
+            SectionNote("Turning Watch off stops JR-Bar reading this agent. Its hook stays until you remove it.")
         }
         .id(SettingsStore.groupAnchor("Providers"))
         .task(id: store.isLive) { if store.isLive { await list.refresh() } }
@@ -59,21 +56,24 @@ struct SettingsProvidersPage: View {
             Button { store.selectedProvider = row.id } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(ProviderPalette.displayName(for: row.id)).jrbarType(.body)
-                    HStack(spacing: JRBarTokens.Space.xs) {
-                        StateDot(state(row))
-                        Text(row.enabled ? status(row) : "Not tracked")
-                            .jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if store.isLive {
+                        HStack(spacing: JRBarTokens.Space.xs) {
+                            StateDot(state(row))
+                            Text(row.enabled ? status(row) : "Not watched")
+                                .jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    if let account = row.accountLabel, !account.isEmpty {
+                        Text(account).jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            providerSwitch("Track", row: row, on: row.enabled) { try await list.setTracked(row, $0) }
-            providerSwitch("Menu bar", row: row, on: list.showsInMenuBar(row.id)) { try await list.setMenuBarVisible(row.id, $0) }
-                .disabled(!row.enabled)
-            providerSwitch("Panel", row: row, on: list.showsInPanel(row)) { try await list.setPanelVisible(row, $0) }
-                .disabled(!row.enabled)
+            providerSwitch("Watch", row: row, on: row.enabled) { try await list.setTracked(row, $0) }
+            ProviderHookMenu(store: store, provider: row.id)
+                .frame(width: 90)
             Button { store.selectedProvider = row.id } label: {
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
             }
@@ -99,10 +99,9 @@ struct SettingsProvidersPage: View {
     }
 
     private func status(_ row: ProviderRow) -> String {
-        guard store.isLive else { return "Last saved settings" }
         if store.hookDetected(row.id) == false { return "Not found on this Mac" }
         if let reason = row.reason { return reason.replacingOccurrences(of: "_", with: " ") }
-        return row.supportsQuota ? "Tracking" : "Sessions only"
+        return row.supportsQuota ? "Watching" : "Sessions only"
     }
 
     private func providerSwitch(_ title: String, row: ProviderRow, on: Bool,
@@ -156,6 +155,12 @@ struct SettingsProviderDetail: View {
             }
         if let row {
             SettingGroup(ProviderPalette.displayName(for: provider)) {
+                presentationToggle("Show in menu bar", enabled: store.providerList.showsInMenuBar(row.id), row: row) {
+                    try await store.providerList.setMenuBarVisible(row.id, $0)
+                }
+                presentationToggle("Show in panel", enabled: store.providerList.showsInPanel(row), row: row) {
+                    try await store.providerList.setPanelVisible(row, $0)
+                }
                 SettingsRow("Read usage", subtitle: row.usageConsent?.detail) {
                     Toggle("Read usage", isOn: Binding(
                         get: { row.usageConsent?.granted ?? false },
@@ -168,13 +173,12 @@ struct SettingsProviderDetail: View {
                     .disabled(!row.enabled || row.usageConsent == nil || store.providerList.busy.contains(row.identity))
                 }
                 Provided(store, "session_open_preferences") {
-                    SettingsRow("Clicks Open") {
-                        Picker("Clicks Open", selection: store.optionalString("session_open_preferences.\(provider)")) {
+                    SettingsRow("Open sessions in") {
+                        Picker("Open sessions in", selection: store.optionalString("session_open_preferences.\(provider)")) {
                             ForEach(AgentsPage.openChoices, id: \.value) { Text($0.label).tag($0.value) }
                         }.labelsHidden()
                     }
                 }
-                if provider == "claude" { ClaudePlanLimitsRow(store: store) }
                 if ["factory", "kimi", "kilo"].contains(provider) {
                     ProviderCredentialControls(row: row, core: store.core,
                         onOptionsSaved: { _ in _ = Task { await store.providerList.refresh() } }) {
@@ -182,12 +186,8 @@ struct SettingsProviderDetail: View {
                     }
                     .padding(JRBarTokens.Space.md)
                 }
-                AgentRow(store: store, provider: provider, doctor: doctor.entry(for: provider, live: store.isLive))
+                AgentRow(store: store, provider: provider, doctor: doctor.entry(for: provider, live: store.isLive), showsActions: false)
                     .padding(JRBarTokens.Space.md)
-                SettingsRow("Remove integration", subtitle: "Removes JR-Bar's hook from this provider's configuration.") {
-                    Button("Remove integration", role: .destructive) { store.requestIntegrationRemoval(provider) }
-                        .disabled(store.hookBusy.contains(provider) || store.hookStatus(provider) == "missing")
-                }
             }
             .disabled(!store.isLive)
             .confirmationDialog("Read \(ProviderPalette.displayName(for: provider)) usage?", isPresented: WindowPresenter.presentation($asksForConsent),
@@ -197,6 +197,17 @@ struct SettingsProviderDetail: View {
             } message: { Text(row.usageConsent?.summary ?? "") }
         }
         SettingsProviderFailureBanner(list: store.providerList)
+    }
+
+    private func presentationToggle(_ title: String, enabled: Bool, row: ProviderRow,
+                                    write: @escaping @MainActor (Bool) async throws -> Void) -> some View {
+        SettingsRow(title) {
+            Toggle(title, isOn: Binding(get: { enabled }, set: { value in
+                _ = Task { try? await write(value) }
+            }))
+            .labelsHidden().toggleStyle(.switch)
+        }
+        .disabled(!row.enabled || store.providerList.writingPresentation)
     }
 }
 
@@ -211,5 +222,29 @@ struct SettingsProviderFailureBanner: View {
                 Button("Retry") { _ = Task { await retry() } }
             }
         }
+    }
+}
+
+private struct ProviderHookMenu: View {
+    let store: SettingsStore
+    let provider: String
+
+    private var status: String? { store.hookStatus(provider) }
+
+    var body: some View {
+        Menu {
+            Button(status == "missing" ? "Install Hook" : "Repair Hook") {
+                store.installHooks(provider)
+            }
+            .disabled(store.hookDetected(provider) == false)
+            Button("Remove Hook", role: .destructive) { store.requestIntegrationRemoval(provider) }
+                .disabled(status == "missing")
+        } label: {
+            Text(store.isLive ? HookStatus(status).word : "Saved")
+                .jrbarType(.caption)
+        }
+        .menuStyle(.borderlessButton)
+        .disabled(store.hookBusy.contains(provider) || !store.isLive)
+        .accessibilityLabel("\(ProviderPalette.displayName(for: provider)) hook")
     }
 }

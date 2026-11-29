@@ -205,6 +205,7 @@ struct SeasonalHeaderAccent: View {
 /// come from, every holiday's own switch, and the birthdays.
 struct SeasonalSettingsSection: View {
     let toys: ToysStore
+    var showsHeading = true
 
     private var settings: SeasonalSettings { toys.state.seasonal }
 
@@ -219,7 +220,7 @@ struct SeasonalSettingsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
-            SettingsFeatureHeading(
+            if showsHeading { SettingsFeatureHeading(
                 title: "Seasonal touches", symbol: "sparkles",
                 purpose: "Dress the notch, tank and buddy for holidays.", status: status
             ) {
@@ -229,6 +230,7 @@ struct SeasonalSettingsSection: View {
                         get: { settings.enabled },
                         set: { toys.state.seasonal.enabled = $0 })
                 ).labelsHidden().toggleStyle(.switch)
+            }
             }
             SettingGroup("Preview") {
                 LabeledContent {

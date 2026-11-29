@@ -1,0 +1,121 @@
+import JRBarUI
+import JRBarCore
+import JRBarLEDS
+import SwiftUI
+
+struct SettingsFeatureDetail: View {
+    let toy: any Toy
+    var expandDisclosures = false
+    var showsHeading = true
+
+    private var enabledControl: some View {
+        Toggle(toy.switchLabel, isOn: Binding(get: { toy.isOn }, set: { toy.isOn = $0 }))
+            .labelsHidden().toggleStyle(.switch)
+    }
+
+    private var featureSwitch: some View {
+        VStack(alignment: .trailing, spacing: JRBarTokens.Space.xs) {
+            if toy.switchLabel != toy.name {
+                Text(toy.switchLabel).jrbarType(.caption).foregroundStyle(.secondary)
+            }
+            enabledControl
+                .help(toy.id == "keepAwake" ? KeepAwakeReading.manualSessionHelp : toy.blurb)
+        }
+    }
+
+    @ViewBuilder
+    var body: some View {
+        VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
+            if showsHeading { SettingsFeatureHeading(
+                title: toy.id == "notch" ? "Notch & Shelf" : toy.name,
+                symbol: toy.symbol, purpose: toy.blurb, status: statusText,
+                tint: ToyCard.tint(for: toy.id, page: JRBarTokens.Ink.accent)
+            ) {
+                featureSwitch
+            }
+            }
+            toy.controls.cardBodyStyle(flattenDisclosures: expandDisclosures)
+        }
+        .environment(\.adaptiveSettingsRows, true)
+        .id(SettingsStore.cardAnchor(toy.id))
+    }
+
+    private var statusText: String {
+        if let dock = toy as? DockUtility { return dock.settingsStatus }
+        let status = toy.status
+        guard let awake = toy as? KeepAwakeUtility else { return status.text }
+        switch status {
+        case .failed, .paused: return status.text
+        default:
+            guard awake.toggles.state.awakeReading.holding else { return status.text }
+            return status == .on ? "Holding the Mac awake" : "Holding the Mac awake · " + status.text
+        }
+    }
+}
+
+
+struct SettingsNotchToolsPage: View {
+    let store: SettingsStore
+
+    var body: some View {
+        SettingGroup("Notch") {
+            if let notch = store.toys?.notch {
+                SettingsFeatureRow(store: store, toy: notch, title: "Notch")
+            }
+            SummonShortcutRow(store: store, target: .shelf)
+        }
+
+        SettingGroup("Tools") {
+            if let utilities = store.utilities {
+                SettingsFeatureRow(store: store, toy: utilities.menuBar, title: "Hide menu bar items")
+                SettingsFeatureRow(store: store, toy: utilities.dock, title: "Dock previews")
+            }
+        }
+        KeepAwakeUtilityControls(utility: .shared, section: .session)
+        if let menuBar = store.utilities?.menuBar,
+           let binding = menuBar.resolvedHotkeyBindings().first(where: { $0.action == .commandBar }) {
+            SettingsGroup {
+                ShortcutRow(title: "Command palette", id: MenuBarHotkeys.registryID(for: binding.action),
+                            chord: HotkeyChord(binding),
+                            isOn: Binding(get: { binding.enabled },
+                                          set: { menuBar.setHotkeyEnabled($0, for: binding.action) }),
+                            center: .shared,
+                            onChange: { menuBar.setHotkeyChord($0, for: binding.action) },
+                            onTakeOver: { store.setShortcut(nil, for: $0) })
+            }
+        }
+    }
+}
+
+struct SummonShortcutRow: View {
+    enum Target { case panel, studio, shelf }
+
+    @Bindable var store: SettingsStore
+    let target: Target
+    var center: HotkeyCenter = .shared
+
+    var body: some View {
+        switch target {
+        case .panel:
+            row("Show the panel", id: PanelHotkey.panelID,
+                chord: store.panelHotkeyChord, enabled: $store.panelHotkeyEnabled,
+                registrationFailed: store.panelHotkeyRegistrationFailed)
+        case .studio:
+            row("Studio shortcut", id: PanelHotkey.studioID,
+                chord: store.studioHotkeyChord, enabled: $store.studioHotkeyEnabled,
+                registrationFailed: store.studioHotkeyRegistrationFailed)
+        case .shelf:
+            row("Open the shelf", id: PanelHotkey.shelfID,
+                chord: store.shelfHotkeyChord, enabled: $store.shelfHotkeyEnabled,
+                registrationFailed: store.shelfHotkeyRegistrationFailed)
+        }
+    }
+
+    private func row(_ title: String, id: String, chord: HotkeyChord?, enabled: Binding<Bool>,
+                     registrationFailed: Bool = false) -> some View {
+        ShortcutRow(title: title, id: id, chord: chord, isOn: enabled,
+                    registrationFailed: registrationFailed, center: center,
+                    onChange: { store.setShortcut($0, for: id) },
+                    onTakeOver: { store.setShortcut(nil, for: $0) })
+    }
+}

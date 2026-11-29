@@ -7,9 +7,9 @@ import Testing
 struct DisabledSettingReasonTests {
     @Test func everyDisabledAvailabilityStateHasAReason() {
         #expect(Provided<Text>.reason(live: false, hasDocument: true, provided: true)
-                == "Reconnect to change this setting.")
+                == nil)
         #expect(Provided<Text>.reason(live: true, hasDocument: false, provided: false)
-                == "Waiting for settings.")
+                == nil)
         #expect(Provided<Text>.reason(live: true, hasDocument: true, provided: false)
                 == "Not in this version")
         #expect(Provided<Text>.reason(live: true, hasDocument: true, provided: true) == nil)

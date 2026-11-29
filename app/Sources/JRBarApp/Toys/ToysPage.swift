@@ -13,7 +13,15 @@ struct ToysPage: View {
         }
         .id(SettingsStore.groupAnchor("Toys"))
         if let toys = store.toys {
-            SeasonalSettingsSection(toys: toys)
+            SettingsGroup {
+                SettingsRow("Holidays") {
+                    Button("Options…") { store.sheet = .holidayOptions }
+                    Toggle("Holidays", isOn: Binding(get: { toys.state.seasonal.enabled },
+                                                    set: { toys.state.seasonal.enabled = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+            }
+            .id(SettingsStore.groupAnchor("Seasonal touches"))
         }
     }
 }

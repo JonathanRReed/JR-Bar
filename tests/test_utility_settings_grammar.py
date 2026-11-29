@@ -26,12 +26,11 @@ CARDS = [
     "Toys/Seasonal/SeasonalViews.swift",
 ]
 SCOPES = [
-    ("SettingsOrganizedPages.swift", "DeviceHardwareSettings"),
-    ("SettingsOrganizedPages.swift", "ScreenBarMotionSettings"),
-    ("SettingsPagesA.swift", "ScreenBarCard"),
-    ("SettingsPagesA.swift", "NullableSlider"),
-    ("SettingsPagesB.swift", "PowerGroup"),
-    ("SettingsPagesShell.swift", "QuickTogglesGroup"),
+    ("SettingsLightsPage.swift", "DeviceHardwareSettings"),
+    ("StudioLightingControls.swift", "ScreenBarMotionSettings"),
+    ("SettingsLightsPage.swift", "ScreenBarOptions"),
+    ("SettingsLightsPage.swift", "NullableSlider"),
+    ("SettingsAdvancedSheet.swift", "QuickTogglesGroup"),
     ("ScreenBarSettingsPreview.swift", "ScreenBarSettingsPreview"),
 ]
 

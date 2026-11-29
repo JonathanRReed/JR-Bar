@@ -25,7 +25,8 @@ struct UtilitySettingsGrammarTests {
         let screenBar = ScreenBarSettingsCard(
             store: fixture.settings,
             device: fixture.settings.deviceEntries.first { $0.kind == "screen_bar" })
-        try requireHeading(await headings(screenBar), name: "screen-bar")
+        let screenBarPaths = try await SettingsRenderProofTests.controlPaths(screenBar)
+        #expect(screenBarPaths.contains("virtual_status_device_enabled"))
         try requireHeading(await headings(ShortcutsPage(store: fixture.settings)), name: "control-center")
     }
 

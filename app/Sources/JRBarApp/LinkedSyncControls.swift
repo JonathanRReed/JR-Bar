@@ -45,16 +45,16 @@ struct LinkedSyncControls: View {
         if !extending {
             CardNote(Self.notExtendingNote)
         }
-        if style == "continue" {
+        if style == "continue" || store.searchHit?.title == "The Dot sits" {
             SettingPicker(store, "The Dot sits", subtitle: Self.sideSubtitle,
                           path: "dot_extend_side", options: Self.sides, default: "after_last")
-                .disabled(!extending)
+                .disabled(!extending || style != "continue")
         }
         SettingSlider(store, "Timing trim",
                       subtitle: "Nudges the Dot if the two still read apart; plus runs it ahead.",
                       path: "linked_dot_phase_trim_ms", in: -250...250, step: 5, default: 0) { Self.trimText($0) }
             .disabled(!extending)
-        DisclosureRow("Clock", subtitle: "How the monitor keeps the Dot's slower clock on the strip's beat.", fold: SettingsFold.dotClock) {
+        DisclosureRow("Clock", subtitle: "How the Dot stays in time with the strip.", fold: SettingsFold.dotClock) {
             LinkedClockRows(store: store)
         }
         if let until = checkUntil, until > Date() {
@@ -108,7 +108,7 @@ struct LinkedSyncControls: View {
             if reply?.ok == true {
                 requestedUntil = reply?.result?["until"]?.doubleValue.map { Date(timeIntervalSince1970: $0) }
             } else {
-                checkFailure = reply?.error?.message ?? "The monitor did not start the check."
+                checkFailure = reply?.error?.message ?? "JR-Bar could not start the check."
             }
         }
     }

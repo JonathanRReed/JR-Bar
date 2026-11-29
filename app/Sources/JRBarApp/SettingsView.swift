@@ -20,12 +20,11 @@ struct SettingsRootView: View {
                     .accessibilityLabel("Search settings")
                     .padding(JRBarTokens.Space.md)
                 SettingsSidebarList(store: store)
-                Button { store.onOpenEffects?() } label: {
+                Button { store.showAdvanced() } label: {
                     HStack(spacing: JRBarTokens.Space.sm) {
-                        SidebarIcon(symbol: "paintpalette.fill", tint: JRBarTokens.Ink.accent)
-                        Text("Studio")
+                        SidebarIcon(symbol: "slider.horizontal.3", tint: SettingsStore.Page.advanced.tint)
+                        Text("Advanced…")
                         Spacer()
-                        Image(systemName: "arrow.up.right").foregroundStyle(.secondary)
                     }
                     .padding(JRBarTokens.Space.md)
                     .contentShape(Rectangle())
@@ -43,7 +42,7 @@ struct SettingsRootView: View {
         } detail: {
             // No NavigationStack: no page pushes a destination, and the
             // stack measured the whole form once more on every pass.
-            SettingsPageContainer(store: store, page: store.page)
+            SettingsPageContainer(store: store, page: store.page.visiblePage)
         }
         .navigationSplitViewStyle(.balanced)
         .task { store.t3Integration.refresh(core: store.core) }
@@ -53,40 +52,25 @@ struct SettingsRootView: View {
         .frame(minWidth: 640, minHeight: 420)
         // A covered, minimised or far-Space window holds every preview.
         .environment(\.ledPreviewsHeld, heldAbove || store.windowCovered)
-        .sheet(isPresented: WindowPresenter.presentation(Binding(get: { store.calibrating != nil }, set: { if !$0 { store.calibrating = nil } }))) {
-            CalibrationSheet(store: store, deviceID: store.calibrating ?? "", dismiss: { store.calibrating = nil })
+        .sheet(item: Binding(get: { store.sheet }, set: {
+            if let sheet = $0 { store.sheet = sheet } else { store.closeSettingsSheet() }
+        })) { destination in
+            SettingsSheetContent(store: store, sheet: destination)
         }
-        .sheet(isPresented: WindowPresenter.presentation(Binding(get: { store.firmware.sheetDeviceID != nil }, set: { if !$0 { store.firmware.closeSheet() } }))) {
-            FirmwareSheet(store: store)
-        }
-        .sheet(isPresented: WindowPresenter.presentation(Binding(get: { store.doctorReport != nil }, set: { if !$0 { store.doctorReport = nil } }))) {
-            DoctorSheet(report: store.doctorReport ?? .object([:]), dismiss: { store.doctorReport = nil })
-        }
+        .settingsChildSheets(store: store, active: store.sheet == nil)
         .confirmationDialog(
-            "Remove \(store.pendingIntegrationRemoval.map(ProviderPalette.displayName(for:)) ?? "") integration?",
+            "Remove the hook for \(store.pendingIntegrationRemoval.map(ProviderPalette.displayName(for:)) ?? "")?",
             isPresented: WindowPresenter.presentation(Binding(
                 get: { store.pendingIntegrationRemoval != nil },
                 set: { if !$0 { store.cancelIntegrationRemoval() } })),
             titleVisibility: .visible
         ) {
-            Button("Remove integration", role: .destructive) { store.confirmIntegrationRemoval() }
+            Button("Remove Hook", role: .destructive) { store.confirmIntegrationRemoval() }
             Button("Cancel", role: .cancel) { store.cancelIntegrationRemoval() }
         } message: {
-            Text("Removes JR-Bar's hooks from this provider's configuration. You can install them again from Providers.")
+            Text("Removes JR-Bar's hooks from this provider's configuration. You can install them again in Agents.")
         }
-        .confirmationDialog(
-            "Reset \(store.resetTarget?.title ?? "") to defaults?",
-            isPresented: WindowPresenter.presentation(Binding(get: { store.resetTarget != nil }, set: { if !$0 { store.resetTarget = nil } })),
-            titleVisibility: .visible
-        ) {
-            Button("Reset", role: .destructive) {
-                if let page = store.resetTarget { store.resetPage(page) }
-                store.resetTarget = nil
-            }
-            Button("Cancel", role: .cancel) { store.resetTarget = nil }
-        } message: {
-            Text(store.resetTarget.map(SettingsStore.resetMessage(for:)) ?? "")
-        }
+
     }
 }
 
@@ -94,18 +78,12 @@ struct SettingsSidebarList: View {
     @Bindable var store: SettingsStore
 
     var body: some View {
-        List(selection: $store.page) {
+        List(selection: Binding(get: { store.page.visiblePage }, set: { page in
+            store.open(named: page.rawValue)
+        })) {
             if store.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
-                ForEach(SettingsStore.Page.sidebarGroups.indices, id: \.self) { index in
-                    if index > 0 {
-                        Text(index == 1 ? "Hardware" : "More")
-                            .jrbarType(.section)
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.top, JRBarTokens.Space.sm)
-                    }
-                    ForEach(SettingsStore.Page.sidebarGroups[index]) { page in
-                        sidebarRow(page)
-                    }
+                ForEach(SettingsStore.Page.sidebarPages) { page in
+                    sidebarRow(page)
                 }
             } else { SettingsSearchResults(store: store) }
         }
@@ -115,11 +93,11 @@ struct SettingsSidebarList: View {
     private func sidebarRow(_ page: SettingsStore.Page) -> some View {
         Label {
             Text(page.title)
-                .foregroundStyle(store.page == page ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
+                .foregroundStyle(store.page.visiblePage == page ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
         } icon: {
             SidebarIcon(symbol: page.symbol, tint: page.tint)
         }
-        .jrbarSidebarSelection(store.page == page)
+        .jrbarSidebarSelection(store.page.visiblePage == page)
         .listRowInsets(EdgeInsets())
         .tag(page)
     }
@@ -149,8 +127,7 @@ struct SettingsSearchResults: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(entry.title)
                                 .lineLimit(1)
-                            Text(entry.chapter == .lighting ? "Studio" : (entry.group.isEmpty || entry.group == entry.title
-                                 ? entry.page.title : "\(entry.page.title) › \(entry.group)"))
+                            Text(entry.deviceID.flatMap { id in store.deviceEntries.first { $0.id == id }?.name } ?? entry.destination)
                                 .jrbarType(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -159,7 +136,7 @@ struct SettingsSearchResults: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(entry.chapter == .lighting ? "Opens Studio" : "Opens \(entry.page.title)")
+                .accessibilityHint("Opens \(entry.destination)")
             }
         }
     }
@@ -193,14 +170,12 @@ extension SettingsStore {
 }
 
 extension SettingsStore.Page {
-    /// The sidebar's runs, System Settings-style: the app itself, then
-    /// what it watches and does, then how you and other machines reach
-    /// it. Every page sits in exactly one run.
-    static let sidebarGroups: [[SettingsStore.Page]] = [
-        [.general, .agents, .alerts, .shortcuts],
-        [.devices, .notch],
-        [.utilities, .remote, .privacy, .integrations, .advanced],
-    ]
+    static let sidebarPages: [Self] = [.general, .agents, .alerts, .devices, .notch, .toys]
+
+    var visiblePage: Self {
+        if self == .utilities { return .notch }
+        return Self.sidebarPages.contains(self) ? self : .general
+    }
 }
 
 /// One page: the form, an offline banner when the daemon has not sent its
@@ -211,7 +186,6 @@ struct SettingsPageContainer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var featureHasHeading: Bool {
-        if page == .notch { return store.toys?.notch != nil }
         guard let id = store.subpage else { return false }
         return store.cardToy(id) != nil
     }
@@ -246,13 +220,14 @@ struct SettingsPageContainer: View {
         }
         guard let hit = store.searchHit, hit.page == page else { return }
         let card = store.highlightedCard
+        guard store.sheet == nil else { return }
         let target = card.map(SettingsStore.cardAnchor)
             ?? (hit.group.isEmpty ? hit.chapter.anchor : SettingsStore.groupAnchor(hit.group))
-        guard let target else { return }
         try? await Task.sleep(for: .milliseconds(120))
         guard !Task.isCancelled else { return }
         withAnimation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation(reduceMotion: reduceMotion)) {
-            proxy.scrollTo(target, anchor: .top)
+            if let target { proxy.scrollTo(target, anchor: .top) }
+            proxy.scrollTo(SettingsStore.rowAnchor(hit.title), anchor: .top)
         }
         guard let card else { return }
         try? await Task.sleep(for: .seconds(2.4))
@@ -263,11 +238,11 @@ struct SettingsPageContainer: View {
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
+            if store.sheet == nil && (!store.isLive || !store.hasDocument) {
+                SettingsConnectionBanner(store: store)
+            }
             if !featureHasHeading {
                 SettingsPageHeader(page: page)
-                    .overlay(alignment: .topLeading) {
-                        if page == .utilities { SeasonalHeaderAccent(store: store) }
-                    }
             }
             if let seal = store.seal, seal.notice != nil || seal.resultLine != nil {
                 Section {
@@ -280,9 +255,6 @@ struct SettingsPageContainer: View {
             } else if let subpage = store.subpage, subpage != "advanced", let toy = store.cardToy(subpage) {
                 SettingsBackRow(store: store)
                 SettingsFeatureDetail(toy: toy)
-            } else if store.subpage == "advanced" {
-                SettingsBackRow(store: store)
-                SettingsAdvancedBody(store: store, page: page)
             } else {
                 SettingsPageBody(store: store, page: page)
             }
@@ -300,384 +272,6 @@ struct SettingsPageContainer: View {
 }
 
 // MARK: - Atoms
-
-/// Disables its content and shows a subtle hint when the daemon's document
-/// lacks every path listed (the control then shows its default).
-struct Provided<Content: View>: View {
-    let store: SettingsStore
-    let paths: [String]
-    let recordsControl: Bool
-    @ViewBuilder var content: () -> Content
-
-    init(_ store: SettingsStore, _ paths: String..., recordsControl: Bool = true, @ViewBuilder content: @escaping () -> Content) {
-        self.store = store
-        self.paths = paths
-        self.recordsControl = recordsControl
-        self.content = content
-    }
-
-    private var provided: Bool { store.hasDocument && paths.contains { store.isProvided($0) } }
-
-    static func reason(live: Bool, hasDocument: Bool, provided: Bool) -> String? {
-        if !live { return "Reconnect to change this setting." }
-        if !hasDocument { return "Waiting for settings." }
-        return provided ? nil : "Not in this version"
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            content()
-                .settingControl(recordsControl ? paths : [])
-                .disabled(!provided || !store.isLive)
-            if let reason = Self.reason(live: store.isLive, hasDocument: store.hasDocument, provided: provided) {
-                Text(reason).jrbarType(.caption).foregroundStyle(.secondary) // jrbar-token-exception: SettingAvailability.reason returns a sentence
-            }
-        }
-    }
-}
-
-struct SettingLabel: View {
-    let title: String
-    var subtitle: String? = nil
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .jrbarType(.body)
-                .foregroundStyle(.primary)
-                .environment(\.isEnabled, true)
-            if let subtitle {
-                Text(subtitle)
-                    .jrbarType(.caption)
-                    // A disabled row's line is often the reason it is disabled,
-                    // so it stays readable, only dimmer.
-                    .foregroundStyle(.secondary)
-                    .environment(\.isEnabled, true)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
-/// A value readout beside a control, dimmed with it.
-struct ValueText: View {
-    let text: String
-    var width: CGFloat = 58
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        Text(text)
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
-            .environment(\.isEnabled, true)
-            .frame(width: width, alignment: .trailing)
-    }
-}
-
-struct SettingToggle: View {
-    let store: SettingsStore
-    let title: String
-    var subtitle: String? = nil
-    let path: String
-    var fallback = false
-
-    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, default fallback: Bool = false) {
-        self.store = store
-        self.title = title
-        self.subtitle = subtitle
-        self.path = path
-        store.noteControlTitle(title, for: path)
-        self.fallback = fallback
-    }
-
-    var body: some View {
-        Provided(store, path) {
-            SettingsRow(title, subtitle: subtitle) {
-                Toggle(title, isOn: store.bool(path, default: fallback))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-        }
-    }
-}
-
-struct SettingSlider: View {
-    let store: SettingsStore
-    let title: String
-    var subtitle: String? = nil
-    let path: String
-    let range: ClosedRange<Double>
-    var step: Double? = nil
-    var fallback: Double
-    var format: (Double) -> String
-
-    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, in range: ClosedRange<Double>,
-         step: Double? = nil, default fallback: Double, format: @escaping (Double) -> String) {
-        self.store = store
-        self.title = title
-        self.subtitle = subtitle
-        self.path = path
-        store.noteControlTitle(title, for: path)
-        self.range = range
-        self.step = step
-        self.fallback = fallback
-        self.format = format
-    }
-
-    /// AppKit draws a tick per step; past a handful they smear into a
-    /// line, so fine steps are applied by rounding rather than by the slider.
-    private var binding: Binding<Double> {
-        let raw = store.double(path, default: fallback)
-        guard let step, step > 0 else { return raw }
-        return Binding(get: { raw.wrappedValue }, set: { raw.wrappedValue = ($0 / step).rounded() * step })
-    }
-
-    var body: some View {
-        Provided(store, path) {
-            SettingsRow(title, subtitle: subtitle) {
-                HStack(spacing: JRBarTokens.Space.sm) {
-                    Slider(value: binding, in: range)
-                        .labelsHidden()
-                        .frame(width: 180)
-                        .accessibilityLabel(title)
-                        .accessibilityValue(format(store.values.double(SettingsPath(path)) ?? fallback))
-                        .accessibilityIdentifier(path)
-                    ValueText(text: format(store.values.double(SettingsPath(path)) ?? fallback))
-                        .accessibilityHidden(true)
-                }
-            }
-        }
-    }
-}
-
-struct SettingPicker: View {
-    let store: SettingsStore
-    let title: String
-    var subtitle: String? = nil
-    let path: String
-    let options: [(value: String, label: String)]
-    var fallback: String
-    var segmented = false
-
-    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String,
-         options: [(value: String, label: String)], default fallback: String, segmented: Bool = false) {
-        self.store = store
-        self.title = title
-        self.subtitle = subtitle
-        self.path = path
-        store.noteControlTitle(title, for: path)
-        self.options = options
-        self.fallback = fallback
-        self.segmented = segmented
-    }
-
-    var body: some View {
-        Provided(store, path) {
-            SettingsRow(title, subtitle: subtitle) {
-            let picker = Picker(title, selection: store.string(path, default: fallback)) {
-                ForEach(options, id: \.value) { option in
-                    Text(option.label).tag(option.value)
-                }
-            }.labelsHidden().accessibilityLabel(title)
-            if segmented {
-                picker.pickerStyle(.segmented)
-            } else {
-                picker.pickerStyle(.menu)
-            }
-            }
-        }
-    }
-}
-
-/// A picker over a numeric key (`usage_graph_days`), so the write stays a number.
-struct SettingIntPicker: View {
-    let store: SettingsStore
-    let title: String
-    var subtitle: String? = nil
-    let path: String
-    let options: [(value: Int, label: String)]
-    var fallback: Int
-
-    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, options: [(value: Int, label: String)], default fallback: Int) {
-        self.store = store
-        self.title = title
-        self.subtitle = subtitle
-        self.path = path
-        store.noteControlTitle(title, for: path)
-        self.options = options
-        self.fallback = fallback
-    }
-
-    var body: some View {
-        Provided(store, path) {
-            SettingsRow(title, subtitle: subtitle) {
-            Picker(title, selection: store.int(path, default: fallback)) {
-                ForEach(options, id: \.value) { option in
-                    Text(option.label).tag(option.value)
-                }
-            }.labelsHidden().accessibilityLabel(title)
-            .pickerStyle(.menu)
-            }
-        }
-    }
-}
-
-struct SettingStepper: View {
-    let store: SettingsStore
-    let title: String
-    var subtitle: String? = nil
-    let path: String
-    let range: ClosedRange<Int>
-    var step = 1
-    var fallback: Int
-    var unit: String
-
-    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, in range: ClosedRange<Int>,
-         step: Int = 1, default fallback: Int, unit: String) {
-        self.store = store
-        self.title = title
-        self.subtitle = subtitle
-        self.path = path
-        store.noteControlTitle(title, for: path)
-        self.range = range
-        self.step = step
-        self.fallback = fallback
-        self.unit = unit
-    }
-
-    var body: some View {
-        Provided(store, path) {
-            SettingsRow(title, subtitle: subtitle) {
-                HStack(spacing: 6) {
-                    ValueText(text: "\(store.values.int(SettingsPath(path)) ?? fallback) \(unit)", width: 44)
-                    Stepper("", value: store.int(path, default: fallback), in: range, step: step)
-                        .labelsHidden()
-                        .accessibilityLabel(title)
-                }
-            }
-        }
-    }
-}
-
-/// A text field that writes on commit (Return or focus loss), not per keystroke.
-struct SettingTextField: View {
-    let store: SettingsStore
-    let title: String
-    var subtitle: String? = nil
-    let path: String
-    var prompt = ""
-    var monospaced = false
-    @ViewState private var draft = ""
-    @FocusState private var focused: Bool
-
-    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, prompt: String = "", monospaced: Bool = false) {
-        self.store = store
-        self.title = title
-        self.subtitle = subtitle
-        self.path = path
-        store.noteControlTitle(title, for: path)
-        self.prompt = prompt
-        self.monospaced = monospaced
-    }
-
-    private var current: String { store.values.string(SettingsPath(path)) ?? "" }
-
-    var body: some View {
-        Provided(store, path) {
-            SettingsRow(title, subtitle: subtitle) {
-                TextField("", text: Binding(get: { focused ? draft : current }, set: { draft = $0 }), prompt: Text(prompt))
-                    .labelsHidden()
-                    .accessibilityLabel(title)
-                    .focused($focused)
-                    .onChange(of: focused) { _, now in
-                        if now { draft = current } else { commit() }
-                    }
-                    .onSubmit { commit() }
-                    .textFieldStyle(.roundedBorder)
-                    .font(monospaced ? .system(.body, design: .monospaced) : .body)
-                    .frame(minWidth: 220, maxWidth: 320)
-                    .multilineTextAlignment(.leading)
-            }
-        }
-    }
-
-    private func commit() {
-        if draft != current { store.set(path, .string(draft)) }
-    }
-}
-
-/// A seconds value as a small numeric field with its unit.
-struct SettingNumberField: View {
-    let store: SettingsStore
-    let title: String
-    var subtitle: String? = nil
-    let path: String
-    let range: ClosedRange<Double>
-    var fallback: Double
-    var unit: String
-    @ViewState private var draft = ""
-    @ViewState private var editing = false
-
-    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, in range: ClosedRange<Double>, default fallback: Double, unit: String) {
-        self.store = store
-        self.title = title
-        self.subtitle = subtitle
-        self.path = path
-        store.noteControlTitle(title, for: path)
-        self.range = range
-        self.fallback = fallback
-        self.unit = unit
-    }
-
-    private var current: Double { store.values.double(SettingsPath(path)) ?? fallback }
-    private var currentText: String { current == current.rounded() ? String(Int(current)) : String(format: "%.1f", current) }
-
-    var body: some View {
-        Provided(store, path) {
-            SettingsRow(title, subtitle: subtitle) {
-                HStack(spacing: 6) {
-                    TextField("", text: Binding(get: { editing ? draft : currentText }, set: { draft = $0 }), onEditingChanged: { began in
-                        if began { draft = currentText; editing = true } else { commit() }
-                    })
-                    .labelsHidden()
-                    .accessibilityLabel(title)
-                    .onSubmit { commit() }
-                    .textFieldStyle(.roundedBorder)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .frame(width: 64)
-                    ValueText(text: unit, width: max(16, CGFloat(unit.count) * 9))
-                }
-            }
-        }
-    }
-
-    private func commit() {
-        editing = false
-        guard let value = Double(draft.trimmingCharacters(in: .whitespaces)) else { return }
-        let clamped = min(range.upperBound, max(range.lowerBound, value))
-        if clamped != current { store.set(path, .number(clamped)) }
-    }
-}
-
-/// A one-line explanatory footer under a section.
-struct SectionNote: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        StatusBanner(detail: text)
-    }
-}
-
-extension SettingsStore {
-    static let percent: (Double) -> String = { "\(Int(($0 * 100).rounded()))%" }
-    static let seconds: (Double) -> String = { $0 == $0.rounded() ? "\(Int($0)) s" : String(format: "%.1f s", $0) }
-    static let minutes: (Double) -> String = UsageTime.settingMinutes
-    static let points: (Double) -> String = { String(format: "%g pt", $0) }
-}
 
 extension SettingsStore.Chapter {
     /// Where the chapter starts on its page: the anchor of its first
@@ -703,62 +297,40 @@ struct SettingsPageBody: View {
     var body: some View {
         switch page {
         case .general: GeneralPage(store: store)
-        case .agents:
-            SettingsProvidersPage(store: store)
-            SettingsUsageOptions(store: store)
-            advancedLink
-        case .alerts:
-            NotificationsPage(store: store)
-            SoundsPage(store: store)
-            PhoneAlertGroup(store: store)
-            advancedLink
-        case .devices:
-            DevicesPage(store: store)
-            SettingsGroup {
-                SettingsNavigationRow("Calibration profiles") {
-                    store.reveal(SettingsSearchEntry(.lighting, "Calibration profiles", "Calibration profiles"))
-                }
-            }
-            SettingsStudioLink(store: store)
-        case .notch:
-            if let notch = store.toys?.notch {
-                SettingsFeatureDetail(toy: notch)
-            }
-        case .utilities:
-            UtilitiesPage(store: store)
-            ToysPage(store: store)
-        case .shortcuts:
-            ShortcutsPage(store: store)
-            advancedLink
-        case .remote: RemotePage(store: store)
-        case .privacy: SettingsPrivacyPage(store: store)
-        case .integrations:
-            IntegrationsPage(store: store)
-        case .advanced: GeneralAdvanced(store: store)
-        }
-    }
-
-    private var advancedLink: some View {
-        SettingsGroup {
-            SettingsNavigationRow("Advanced") { store.subpage = "advanced" }
+        case .agents: SettingsAgentsPage(store: store)
+        case .alerts: NotificationsPage(store: store)
+        case .devices: DevicesPage(store: store)
+        case .notch, .utilities: SettingsNotchToolsPage(store: store)
+        case .toys: ToysPage(store: store)
+        case .shortcuts, .remote, .privacy, .integrations, .advanced: GeneralPage(store: store)
         }
     }
 }
 
-struct SettingsAdvancedBody: View {
-    let store: SettingsStore
-    let page: SettingsStore.Page
-
-    var body: some View {
-        switch page {
-        case .agents:
-            AgentsAdvanced(store: store)
-            UsageAdvanced(store: store)
-        case .alerts:
-            NotificationsAdvanced(store: store)
-            SoundsAdvanced(store: store)
-        case .shortcuts: ShortcutsAdvanced()
-        default: EmptyView()
+extension View {
+    func settingsChildSheets(store: SettingsStore, active: Bool = true) -> some View {
+        self
+        .sheet(isPresented: WindowPresenter.presentation(Binding(get: { active && store.calibrating != nil }, set: { if !$0 { store.calibrating = nil } }))) {
+            CalibrationSheet(store: store, deviceID: store.calibrating ?? "", dismiss: { store.calibrating = nil })
+        }
+        .sheet(isPresented: WindowPresenter.presentation(Binding(get: { active && store.firmware.sheetDeviceID != nil }, set: { if !$0 { store.firmware.closeSheet() } }))) {
+            FirmwareSheet(store: store)
+        }
+        .sheet(isPresented: WindowPresenter.presentation(Binding(get: { active && store.doctorReport != nil }, set: { if !$0 { store.doctorReport = nil } }))) {
+            DoctorSheet(report: store.doctorReport ?? .object([:]), dismiss: { store.doctorReport = nil })
+        }
+        .confirmationDialog(
+            "Reset \(store.resetTarget?.title ?? "") to defaults?",
+            isPresented: WindowPresenter.presentation(Binding(get: { active && store.resetTarget != nil }, set: { if !$0 { store.resetTarget = nil } })),
+            titleVisibility: .visible
+        ) {
+            Button("Reset", role: .destructive) {
+                if let page = store.resetTarget { store.resetPage(page) }
+                store.resetTarget = nil
+            }
+            Button("Cancel", role: .cancel) { store.resetTarget = nil }
+        } message: {
+            Text(store.resetTarget.map(SettingsStore.resetMessage(for:)) ?? "")
         }
     }
 }

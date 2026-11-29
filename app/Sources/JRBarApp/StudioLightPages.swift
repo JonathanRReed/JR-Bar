@@ -44,20 +44,7 @@ struct StudioStateColours: View {
                 SettingGroup("Pulse range") {
                     ForEach(SettingsKey.fadeModes, id: \.self) { FadeRow(store: settings, mode: $0) }
                 }
-                SettingGroup("Dimming") {
-                    SettingToggle(settings, "Dim when idle", path: "idle_dim_enabled", default: true)
-                    SettingSlider(settings, "After", path: "idle_dim_after_minutes", in: 1...180, step: 1,
-                                  default: 10, format: SettingsStore.minutes)
-                    SettingSlider(settings, "Idle brightness", path: "idle_dim_fraction", in: 0.05...1,
-                                  default: 0.3, format: SettingsStore.percent)
-                    SettingToggle(settings, "Dim on display sleep", path: "sleep_dim_enabled", default: true)
-                    SettingSlider(settings, "Sleep brightness", path: "sleep_dim_fraction", in: 0.05...1,
-                                  default: 0.2, format: SettingsStore.percent)
-                    SettingToggle(settings, "Turn off when idle", path: "idle_auto_off_enabled")
-                    SettingSlider(settings, "Off after", path: "idle_auto_off_after_minutes", in: 5...1440, step: 5,
-                                  default: 60, format: SettingsStore.minutes)
-                }
-                AutoDimSection(store: settings)
+
             }.padding(JRBarTokens.Space.lg)
         }
     }

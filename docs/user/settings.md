@@ -1,25 +1,25 @@
 # Finding a setting
 
-Settings groups controls by what they change. Less-used controls sit behind
-Advanced on the relevant page. Search (⌘F) includes those controls and opens
-their page when you choose a result.
+Settings has six pages. Open Advanced… from the sidebar for less-used
+controls. Search (⌘F) opens the page, sheet or Studio section that has
+the setting. If the background service is down, Settings shows saved
+values and offers Restart.
 
 | Page | Controls |
 | --- | --- |
-| General | Launch at login, menu bar icon, updates |
-| Providers | Tracking, usage consent, panel and menu bar visibility, provider details |
-| Alerts & Sounds | Notifications, quiet hours, Focus, sounds, phone alerts |
-| Shortcuts | Global keys, app actions, quick toggles |
-| Devices | SidePulse, PulseDot, Creator Micro 2, Screen Bar, lighting and firmware |
-| Notch & Shelf | Island, media, shelf, Calendar and Reminders |
-| Utilities & Toys | Menu Bar, Dock, Keep Awake, Agent Overview, Fold, Aquarium, Notch Buddy and Confetti |
-| Remote | Other Macs, the local status endpoint, Stream Deck access and cloud ingest |
-| Privacy | Transcripts, presence, history and optional network requests |
-| Integrations | Connection status, compatible apps and system access, with links to their controls |
-| Advanced | Setup, release channel, diagnostics, export, import and reset |
+| General | Open at login, menu bar icon, panel shortcut, automatic Keep Awake and updates |
+| Agents | Watch, hook actions, provider details, demo asks and usage consent |
+| Alerts | Alert style, finish alerts, quotas, quiet hours, Focus, sounds and per-provider rules |
+| Lights | Screen Bar, brightness and dimming, connected devices and Studio |
+| Notch & Tools | Notch, menu bar hiding, Dock previews, Keep Awake and the command palette key |
+| Toys | Aquarium, Notch Buddy, Confetti, Fold and holidays |
+
+Open a connected device from Lights to find calibration, direction, sync
+and firmware controls. Advanced holds saved devices and extra Screen Bar
+and dimming controls. Colors, effects and scenes are in Studio.
 
 The meter styles show one column for each provider with a usage window that
-is tracked and selected under Providers > Menu bar. They show at most six
+is tracked and selected under the provider’s settings in Agents. They show at most six
 providers in the saved provider order, then an overflow count. The shared
 `StatusIconRenderer.maxMeters` constant sets this limit for the menu bar,
 Settings preview and Setup preview. A provider without a quota window has no
@@ -38,7 +38,7 @@ status confirms the loopback endpoint, not a connected physical deck.
 
 ## Utility and toy controls
 
-In Settings > Utilities & Toys:
+Open Options… from Notch & Tools or Toys to change how a feature works:
 
 - **Menu Bar:** read the banner at the top of the card before changing
   hiding. "Enabled, hiding has not been checked" means the divider has not been
@@ -52,7 +52,7 @@ In Settings > Utilities & Toys:
   searchable. Names stay in JR-Bar's local settings and are included when
   you export those settings. Items without a unique Accessibility identifier
   cannot keep a search name safely. Clear the field to remove a name.
-- **Keep Awake:** enter 1 to 1,440 minutes under Custom duration and click
+- **Keep Awake:** open Advanced › Power and enter 1 to 1,440 minutes under Custom duration and click
   Start for a one-time session. This replaces the current manual session
   without saving a preset. Add preset keeps the duration in the Awake menus.
   A hold keeps the Mac running and lets the display sleep. With the lid
@@ -76,7 +76,7 @@ In Settings > Utilities & Toys:
   Rest on battery (on by default) holds the plants, light, bubbles and the
   wallpaper or screensaver still while the Mac runs on its battery; the
   fish keep swimming and the chip says Resting on battery.
-- **Seasonal touches:** one switch, off by default. On a holiday the notch,
+- **Holidays:** one switch, off by default. On a holiday the notch,
   the tank and the buddy dress for it, and each holiday has its own switch.
   Dates come from your holiday and Birthdays calendars when Calendar is on
   for the notch, and from JR-Bar's own rules otherwise. Birthdays come from
@@ -103,13 +103,13 @@ read the request; opening them sends no answer.
 ## Older links
 
 Earlier page names still work in links such as `jrbar://settings/usage`,
-scripts and the command palette. Agents and Usage open Providers; Lighting
-opens Devices; Toys opens Utilities & Toys; Notifications opens Alerts &
-Sounds. Notch has its own Notch & Shelf page.
+scripts and the command palette. Providers and Usage open Agents, Devices
+opens Lights, and Utilities opens Notch & Tools. Lighting opens Studio.
+Shortcuts, Remote, Privacy and Integrations open their groups in Advanced.
 
 ## Menu bar item shortcuts
 
-In Settings > Shortcuts > Menu bar, choose Add item, select an item, then
+In Settings › Advanced › Shortcuts and links › Menu bar, choose Add item, select an item, then
 record a shortcut. Choosing an item alone saves nothing. No item has a default
 key. Accessibility permission and a running Menu Bar utility are needed.
 
@@ -138,7 +138,7 @@ the other items alone.
 
 ## Sweep background
 
-Open Studio from **Settings › Devices › Open Studio**. Knight Rider, Scanner and
+Open Studio from **Settings › Lights › Open Studio…**. Knight Rider, Scanner and
 Pendulum have a **Background glow** slider. At 0%, the space behind the
 moving head is dark. Raise it to keep a dim background. Assign the effect
 to save the change. Pendulum's **Swing width** controls the head's width.

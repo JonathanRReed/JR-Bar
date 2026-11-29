@@ -13,9 +13,9 @@ import Testing
 
     @Test func aRowsOwnWordsLandOnTheRow() {
         let lid = SettingsSearch.search("lid closed", in: entries).first
-        #expect(lid?.title == "Lid closed")
-        #expect(lid?.page == .utilities)
-        #expect(lid?.chapter == .utilities)
+        #expect(lid?.title == "With the lid closed")
+        #expect(lid?.page == .general)
+        #expect(lid?.chapter == .general)
         #expect(SettingsSearch.search("alert burst", in: entries).first?.title == "Alert burst")
         #expect(SettingsSearch.search("launch at login", in: entries).first?.chapter == .general)
     }
@@ -32,7 +32,7 @@ import Testing
     }
 
     @Test func everySidebarPageHasItsOwnGlyph() {
-        let symbols = SettingsStore.Page.allCases.map(\.symbol)
+        let symbols = SettingsStore.Page.sidebarPages.map(\.symbol)
         #expect(Set(symbols).count == symbols.count, "no two pages share a sidebar icon")
         #expect(SettingsStore.Chapter.advanced.symbol == "slider.horizontal.3")
         let chapterSymbols = SettingsStore.Chapter.allCases.map(\.symbol)
@@ -80,7 +80,7 @@ import Testing
         let banner = corner.map(SettingsSearch.banner(for:))
         #expect(banner == "“Corner radius” is under Screen Bar. Shown when Notch shape is Custom.")
         let always = SettingsSearch.rows.first { $0.title == "Show the panel" }
-        #expect(always.map(SettingsSearch.banner(for:)) == "“Show the panel” is under JR-Bar.")
+        #expect(always.map(SettingsSearch.banner(for:)) == "“Show the panel” is on this page.")
         let page = SettingsSearchEntry(.general, "", "General")
         #expect(SettingsSearch.banner(for: page) == "“General” is on this page.")
     }
@@ -190,7 +190,7 @@ import Testing
         let screensaver = SettingsSearch.search("screensaver", in: searchable).first
         #expect(screensaver?.card == "aquarium")
         #expect(screensaver?.chapter == .toys)
-        #expect(screensaver?.page == .utilities, "Toys sit on the Utilities & Toys page")
+        #expect(screensaver?.page == .toys)
         // The notch card itself is searchable, on the Utilities page.
         #expect(searchable.contains { $0.title == "Notch" && $0.chapter == .notch && $0.card == "notch" })
         withExtendedLifetime(toys) {}
@@ -226,7 +226,7 @@ import Testing
 
     @Test func everyPageAndChapterIsSearchable() {
         #expect(Set(SettingsSearch.pages.map(\.chapter)) == Set(SettingsStore.Chapter.allCases))
-        #expect(Set(SettingsSearch.pages.map(\.page)) == Set(SettingsStore.Page.allCases))
+        #expect(Set(SettingsSearch.pages.map(\.page)) == Set(SettingsStore.Page.sidebarPages))
         for chapter in SettingsStore.Chapter.allCases {
             #expect(SettingsSearch.pageKeywords[chapter] != nil, "\(chapter) has no search words")
         }
