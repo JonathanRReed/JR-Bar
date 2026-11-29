@@ -389,7 +389,10 @@ struct PanelProviderSection: View {
         let style = ProviderStyle.style(for: usage.id, document: store.settingsDocument)
         let retry: (() -> Void)? = usage.availability == "failing" && !(["Retry", "Retry later"].contains(usage.action ?? ""))
             ? { store.retryPanelUsage(usage) } : nil
-        let name = usage.instanceLabel ?? ProviderPalette.displayName(for: usage.id)
+        let peers = store.panelUsage.filter { $0.id == usage.id }
+        let account = usage.instanceLabel ?? "Account \((peers.firstIndex(where: { $0.identity == usage.identity }) ?? 0) + 1)"
+        let providerName = ProviderPalette.displayName(for: usage.id)
+        let name = peers.count > 1 ? providerName + " · " + account : providerName
         return UsageGaugeRow(provider: usage, name: name, now: store.now.timeIntervalSince1970,
                              connected: store.isLive, accent: style.accent, style: .panel,
                              windowNames: store.panelWindowNames, snapshotReceivedAt: store.usageSnapshotReceivedAt, suppressDisconnectedStatus: true,
