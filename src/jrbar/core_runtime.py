@@ -5821,7 +5821,7 @@ def build_headless_controller_class() -> type:
                 self._core_publish_lights()
             self._core_arm_visual_expiry()
 
-        def _core_arm_linked_sync(self, link) -> None:
+        def _core_arm_linked_sync(self, link) -> bool:
             from . import core_power
 
             active = (
@@ -5835,9 +5835,16 @@ def build_headless_controller_class() -> type:
                 self._core_linked_sync_timer = _schedule_timer(
                     LINKED_SYNC_TICK_SECONDS, self, "coreLinkedSyncTick:", True,
                 )
-            elif not active and self._core_linked_sync_timer is not None:
+            if active:
+                return False
+            if self._core_linked_sync_timer is not None:
                 self._core_linked_sync_timer.invalidate()
                 self._core_linked_sync_timer = None
+            had_reading = self._core_linked.phase_error_ms is not None
+            self._core_linked.phase_error_ms = None
+            if "phase_error_ms" in link:
+                link["phase_error_ms"] = None
+            return had_reading
 
         def coreLinkedSyncTick_(self, _timer):
             try:
@@ -8041,7 +8048,7 @@ def build_headless_controller_class() -> type:
                 legacy.log_status_bar(f"core: lights projection failed: {traceback.format_exc(limit=6)}")
                 return
             link = document.get("dot_link") or {}
-            self._core_arm_linked_sync(link)
+            force = self._core_arm_linked_sync(link) or force
             with self._core_lock:
                 previous = self._core_documents.get("lights")
                 if not force and previous is not None and doc_significant_equal("lights", previous, document):

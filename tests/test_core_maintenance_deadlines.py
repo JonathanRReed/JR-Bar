@@ -68,7 +68,7 @@ def test_workspace_deadline_is_cancelled_for_an_app_reporter(monkeypatch):
 
 def test_linked_timer_runs_only_while_a_pair_needs_correction(monkeypatch):
     controller, _, timers = rig(monkeypatch)
-    controller._core_linked = SimpleNamespace(epoch=object())
+    controller._core_linked = SimpleNamespace(epoch=object(), phase_error_ms=None)
     controller._core_linked_sync_timer = None
     controller._core_settings_value = SimpleNamespace(linked_dot_clock_correction=True)
     controller._core_arm_linked_sync({"state": "no_dot", "role": None})

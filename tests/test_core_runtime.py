@@ -2163,6 +2163,33 @@ def test_extra_lookups_serve_new_sessions_before_refreshing_expired_ones() -> No
     assert plan_extra_lookups([], cached, now=60.0, ttl=30.0, budget=3) == []
 
 
+def test_linked_dot_stops_extrapolating_phase_when_the_lid_closes(headless, monkeypatch) -> None:
+    from jrbar import core_power
+
+    controller = headless
+    controller._core = _FakeServer()
+    lid = [False]
+    link = controller._core_linked
+    link.epoch = object()
+    link.phase_error_ms = 12.0
+    monkeypatch.setattr(core_power, "lid_closed", lambda _: lid[0])
+    monkeypatch.setattr(controller, "_core_build_lights", lambda: {
+        "t": "lights", "dot_link": {"role": "extend", "state": "linked", "tolerance_ms": 40,
+                                   "phase_error_ms": link.phase_error_ms},
+    })
+
+    controller._core_publish_lights()
+    assert controller._core_linked_sync_timer is not None
+    assert controller._core.published[-1][1]["dot_link"]["phase_error_ms"] == 12.0
+    lid[0] = True
+    controller._core_publish_lights()
+    assert controller._core_linked_sync_timer is None
+    assert link.current_error(1000) is None
+    assert controller._core.published[-1][1]["dot_link"]["phase_error_ms"] is None
+    controller._core_publish_lights()
+    assert len(controller._core.published) == 2
+
+
 def test_linked_dot_replays_the_strip_for_ambient_and_plain_writes(headless) -> None:
     """Once the strip has written, every ordinary or ambient request for
     the Dot replays the strip's program through the Dot's controller. The
