@@ -214,7 +214,7 @@ struct OverviewView: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationTitle("Overview")
+        .navigationTitle(SurfaceWords.agents)
         .frame(minWidth: 180)
     }
 

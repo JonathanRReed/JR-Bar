@@ -60,7 +60,7 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
         case .agents, .usage:
             if ["Show the panel", "Read Claude's plan limits", "Keep token history", "Check for agent updates"].contains(entry.title) { return nil }
             if SettingsFold.isAdvanced(chapter: entry.chapter, group: entry.group)
-                || ["Lead with", "Run-out time", "Graph providers", "Graph range", "Usage Center", "Provider usage", "Coming soon"].contains(entry.title) {
+                || ["Lead with", "Run-out time", "Graph providers", "Graph range", SurfaceWords.usageCenter, "Provider usage", "Coming soon"].contains(entry.title) {
                 return .agents
             }
             return nil

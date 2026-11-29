@@ -998,7 +998,7 @@ struct NotchCardView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "square.grid.2x2")
                             .font(.system(size: 10, weight: .semibold)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
-                        Text("Agent Overview")
+                        Text("Agent alerts")
                             .font(.system(size: 11, weight: .medium)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                     }
                     .foregroundStyle(style.subColor)
@@ -2861,7 +2861,7 @@ private struct ShelfMirrorRow: View {
         case .denied:
             placeholder(title: "Camera access is off",
                         detail: "Allow JR-Bar in Privacy & Security, then retry.") {
-                Button("Settings…") {
+                Button(SurfaceWords.settings + "…") {
                     _ = Task { @MainActor in
                         await SetupModel.requestCamera()
                         mirror.retry()

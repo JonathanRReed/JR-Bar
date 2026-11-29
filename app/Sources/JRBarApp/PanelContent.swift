@@ -199,7 +199,7 @@ struct PanelAgentsSection: View {
             .buttonStyle(.plain)
             Spacer()
             if store.earlierExpanded && store.hiddenCount > 0 {
-                Button("History…") { store.openHistory() }.buttonStyle(.plain)
+                Button(SurfaceWords.history + "…") { store.openHistory() }.buttonStyle(.plain)
             }
         }
         .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
@@ -500,9 +500,9 @@ struct PanelActionsFooter: View {
         HStack(spacing: JRBarTokens.Space.xs) {
             Button { store.openUsageCenter() } label: {
                 if compactUsage { Image(systemName: "chart.bar") }
-                else { Text("Usage Center") }
+                else { Text(SurfaceWords.usageCenter) }
             }
-            .fixedSize().help("Usage Center (⌘U)").accessibilityLabel("Usage Center")
+            .fixedSize().help("Usage Center (⌘U)").accessibilityLabel(SurfaceWords.usageCenter)
             Spacer(minLength: JRBarTokens.Space.xs)
             HStack(spacing: JRBarTokens.Space.xs) {
                 Menu {
@@ -539,7 +539,7 @@ struct PanelActionsFooter: View {
                         .disabled(store.completedCount == 0)
                 }
                 Button { store.openSettings() } label: { Image(systemName: "gearshape") }
-                    .help("Settings… (⌘,)").accessibilityLabel("Settings")
+                    .help("Settings… (⌘,)").accessibilityLabel(SurfaceWords.settings)
                 Menu { PanelMoreMenuItems(store: store) } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.button).menuOrder(.fixed).menuIndicator(.hidden).help("More…").accessibilityLabel("More")
             }
@@ -550,7 +550,7 @@ struct PanelActionsFooter: View {
     private var studioHelp: String {
         guard UserDefaults.standard.object(forKey: SettingsStore.studioHotkeyDefaultsKey) as? Bool ?? true,
               let chord = HotkeyChordDefaults.chord(for: PanelHotkey.studioID, fallback: PanelHotkey.studioDefault)
-        else { return "Studio" }
+        else { return SurfaceWords.studio }
         return "Studio (\(chord.displayString))"
     }
 }

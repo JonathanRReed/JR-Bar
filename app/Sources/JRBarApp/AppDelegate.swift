@@ -1421,12 +1421,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let appMenu = NSMenu()
         appMenu.addItem(AppMenuVerb.commandPalette.menuItem(action: #selector(openCommandPalette(_:)), target: nil))
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings(_:)), keyEquivalent: ","))
-        appMenu.addItem(NSMenuItem(title: "History", action: #selector(openHistory(_:)), keyEquivalent: "y"))
-        appMenu.addItem(NSMenuItem(title: "Overview", action: #selector(openOverview(_:)), keyEquivalent: "o"))
-        appMenu.addItem(NSMenuItem(title: "Usage Center", action: #selector(openUsageCenter(_:)), keyEquivalent: "u"))
-        appMenu.addItem(NSMenuItem(title: "Studio…", action: #selector(openEffects(_:)), keyEquivalent: ""))
-        appMenu.addItem(NSMenuItem(title: "Creator Micro…", action: #selector(openControlCenter(_:)), keyEquivalent: ""))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.settings + "…", action: #selector(openSettings(_:)), keyEquivalent: ","))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.history, action: #selector(openHistory(_:)), keyEquivalent: "y"))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.agents, action: #selector(openOverview(_:)), keyEquivalent: "o"))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.usageCenter, action: #selector(openUsageCenter(_:)), keyEquivalent: "u"))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.studio + "…", action: #selector(openEffects(_:)), keyEquivalent: ""))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.creatorMicro + "…", action: #selector(openControlCenter(_:)), keyEquivalent: ""))
         appMenu.addItem(.separator())
         let checkForUpdates = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates(_:)), keyEquivalent: "")
         checkForUpdates.target = self
@@ -2222,6 +2222,7 @@ extension AppDelegate {
             case .controlCenter: self?.controlCenterWindow?.show()
             case .setup: SetupWindowController.show()
             case .whatsNew: self?.whatsNewWindow?.show()
+            case .events: self?.historyWindow?.showEvents()
             }
         }
         router.openOverviewGraph = { [weak self] in self?.overviewWindow?.showGraph() }

@@ -20,6 +20,7 @@ import Testing
         #expect(parse("jrbar://settings/Shortcuts") == .settings(page: "shortcuts"))
         #expect(parse("jrbar://settings/nowhere") == nil)
         #expect(parse("jrbar://overview") == .window(.overview))
+        #expect(parse("jrbar://window/events") == .window(.events))
         #expect(parse("jrbar://open/control-center") == .window(.controlCenter))
     }
 

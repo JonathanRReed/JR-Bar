@@ -74,7 +74,7 @@ final class AgentUtility: Toy {
     // MARK: Toy
 
     let id = "agents"
-    let name = "Agent Overview"
+    let name = "Agent alerts"
     let blurb = "Choose how each provider alerts you."
     let symbol = "person.2"
 

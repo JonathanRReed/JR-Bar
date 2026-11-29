@@ -222,7 +222,7 @@ struct SettingsUsageOptions: View {
     let store: SettingsStore
     var body: some View {
         SettingGroup("Usage") {
-            SettingsNavigationRow("Usage Center") { store.onOpenUsageCenter?() }
+            SettingsNavigationRow(SurfaceWords.usageCenter) { store.onOpenUsageCenter?() }
             SettingPicker(store, "Lead with", path: "usage_display_mode", options: [
                 ("tokens", "Tokens"), ("cost", "Cost"),
             ], default: "tokens", segmented: true)

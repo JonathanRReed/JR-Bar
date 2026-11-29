@@ -720,7 +720,7 @@ enum ControlCenterPaletteRows {
                 id: "system.\(toggle.rawValue)", title: title(of: toggle), subtitle: subtitle(of: toggle),
                 keywords: keywords(of: toggle),
                 icon: .symbol(toggle.symbol, tint(of: toggle)), tags: tags,
-                kind: "Creator Micro", section: .controlCenter,
+                kind: SurfaceWords.creatorMicro, section: .controlCenter,
                 actions: [PaletteAction(id: "apply", title: verb, symbol: toggle.symbol) {
                     apply(toggle)
                     return confirmation(for: toggle, wasOn: on)
@@ -1042,23 +1042,23 @@ enum WindowPaletteRows {
         var items = [
             window("panel", "JR-Bar Panel", "Sessions, asks and the lights at a glance",
                    "menubar.dock.rectangle", .blue, keywords: ["dropdown", "menu"], run: verbs.panel),
-            window("overview", "Overview", "Every session, scoped and searchable",
-                   "square.grid.2x2.fill", .indigo, keywords: ["roster", "sessions"], chord: .command("o"),
+            window("overview", SurfaceWords.agents, "Every session, scoped and searchable",
+                   "square.grid.2x2.fill", .indigo, keywords: ["roster", "sessions", "overview", "agent overview"], chord: .command("o"),
                    run: verbs.overview),
-            window("usage", "Usage Center", "Quotas, pace and history for every provider",
+            window("usage", SurfaceWords.usageCenter, "Quotas, pace and history for every provider",
                    "chart.bar.fill", .semantic(.done), keywords: ["quota", "limits", "cost"], chord: .command("u"),
                    run: verbs.usageCenter),
-            window("history", "History", "What your agents did, newest first",
+            window("history", SurfaceWords.history, "What your agents did, newest first",
                    "clock.arrow.circlepath", .semantic(.neutral), keywords: ["log", "events"], chord: .command("y"),
                    run: verbs.history),
-            window("effects", "Studio", "Light effects, scenes and assignments",
-                   "wand.and.stars", .pink, keywords: ["leds", "animations", "lights"], run: verbs.effects),
-            window("deck", "Creator Micro", "Keys and rail",
-                   "keyboard.fill", .purple, keywords: ["deck", "creator micro", "rail", "keys"], run: verbs.deck),
+            window("effects", SurfaceWords.studio, "Light effects, scenes and assignments",
+                   "wand.and.stars", .pink, keywords: ["leds", "animations", "lights", "effect studio", "lights studio"], run: verbs.effects),
+            window("deck", SurfaceWords.creatorMicro, "Keys and rail",
+                   "keyboard.fill", .purple, keywords: ["deck", "creator micro", "control center", "rail", "keys"], run: verbs.deck),
             window("replay", "Event Replay", "The journaled events, read-only",
                    "play.rectangle.fill", .teal, keywords: ["events", "journal"], run: verbs.replay),
         ]
-        items.append(window("whatsNew", "What's New", "What changed in this release of JR-Bar",
+        items.append(window("whatsNew", SurfaceWords.whatsNew, "What changed in this release of JR-Bar",
                             "sparkles", .yellow,
                             keywords: ["whats new", "release notes", "changelog", "new features", "tour"],
                             run: verbs.whatsNew))
@@ -1081,7 +1081,7 @@ enum WindowPaletteRows {
                 keywords: settingsKeywords(page) + ["preferences"],
                 icon: .symbol(page.symbol, settingsTint(page)),
                 tags: page == .general ? [PaletteTag(text: PaletteShortcut.command(",").display)] : [],
-                kind: "Settings", section: .settings,
+                kind: SurfaceWords.settings, section: .settings,
                 actions: [PaletteAction(id: "open", title: "Open settings", symbol: "gearshape") {
                     open(page)
                     return nil

@@ -784,7 +784,7 @@ final class SettingsStore {
     }
 
     private func revealDeviceControl(_ entry: SettingsSearchEntry) {
-        if entry.group == "Creator Micro" {
+        if entry.group == SurfaceWords.creatorMicro {
             if creatorMicroConnection.isConnected { sheet = .creatorMicro }
             else { showAdvanced(.hardware) }
             return

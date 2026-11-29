@@ -71,7 +71,7 @@ final class HistoryWindowController: NSObject, NSWindowDelegate {
     /// the store. Internal for the lifecycle test.
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
-        WindowContentLifecycle.attach(to: window, title: "History", subtitle: "JR-Bar") {
+        WindowContentLifecycle.attach(to: window, title: SurfaceWords.history, subtitle: "JR-Bar") {
             WindowContentLifecycle.hosting(HistoryView(store: store))
         }
     }

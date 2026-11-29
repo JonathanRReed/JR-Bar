@@ -121,7 +121,7 @@ final class OverviewWindowController: NSObject, NSWindowDelegate {
     /// in the store. Internal for the lifecycle test.
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
-        WindowContentLifecycle.attach(to: window, title: "Overview", subtitle: "JR-Bar") {
+        WindowContentLifecycle.attach(to: window, title: SurfaceWords.agents, subtitle: "JR-Bar") {
             WindowContentLifecycle.hosting(OverviewView(store: store))
         }
     }

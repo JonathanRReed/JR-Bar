@@ -46,7 +46,7 @@ struct AgentUtilityControls: View {
             if utility.onOpenOverview != nil {
                 SettingGroup("Sessions") {
                     LabeledContent {
-                        Button("Open the Overview") { utility.openFullOverview() }
+                        Button("Open the Agents window") { utility.openFullOverview() }
                             .controlSize(.small)
                     } label: {
                         SettingLabel(title: "Sessions",

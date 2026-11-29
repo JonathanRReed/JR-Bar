@@ -205,7 +205,7 @@ struct StreamDeckCard: View {
 
     var body: some View {
         SettingGroup(note: "Copy the status link and key, then paste them into a Stream Deck web-request action.", anchor: "Stream Deck") {
-            SettingsFoldRow(store, id: SettingsFold.streamDeck, title: "Settings",
+            SettingsFoldRow(store, id: SettingsFold.streamDeck, title: SurfaceWords.settings,
                             subtitle: "Share status with local tools and copy its access key.") {
                 SettingsNavigationRow(SettingsHome.localTools.linkTitle) { store.revealHome(.localTools) }
                 Toggle("Answer from a key", isOn: Binding(
@@ -835,7 +835,7 @@ private struct LinksGroup: View {
         ("jrbar://quiet?mode=dim&for=1h", "Quiet JR-Bar (until=08:00 works too; jrbar://quiet/end ends it)"),
         ("jrbar://deepwork?for=50m", "Deep work: asks-only quiet, then what the agents did meanwhile"),
         ("jrbar://ask", "Open the panel on the waiting ask"),
-        ("jrbar://overview/graph", "Open the Overview on its Graph"),
+        ("jrbar://overview/graph", "Open the Agents window on its Graph"),
         ("jrbar://aquarium", "Open the Aquarium, or bring it forward"),
         ("jrbar://menubar/reveal", "Reveal the hidden menu bar items"),
         ("jrbar://settings/shortcuts", "Open Settings on a page"),
@@ -895,7 +895,7 @@ struct SettingsPrivacyPage: View {
         SettingGroup("Presence") {
             SettingToggle(store, "Mic and camera presence", path: "presence_enabled", default: true)
         }
-        SettingGroup("History") {
+        SettingGroup(SurfaceWords.history) {
             SettingToggle(store, "Keep history", path: "capacity_history_enabled")
             SettingIntPicker(store, "Keep for", path: "capacity_history_retention_days", options: [
                 (1, "1 day"), (7, "7 days"), (30, "30 days"), (90, "90 days"),

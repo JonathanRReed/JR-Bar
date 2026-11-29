@@ -14,7 +14,7 @@ struct UsageCenterView: View {
         HStack(spacing: 0) {
             List(selection: Binding(get: { visibleSelection }, set: { selection = $0 })) {
                 Label {
-                    Text("Overview")
+                    Text(SurfaceWords.summary)
                         .foregroundStyle(visibleSelection == "overview" ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
                 } icon: { Image(systemName: "tablecells") }
                     .jrbarSidebarSelection(visibleSelection == "overview")

@@ -32,7 +32,7 @@ struct SettingsBundle: Equatable, Sendable {
             switch self {
             case .monitor: return "Every page's settings — lights, notifications, quiet, usage, remote."
             case .devices: return "Names, brightness and calibration per strip. A strip another Mac knew only matches here if it is the same hardware."
-            case .utilities: return "The Menu Bar, Dock and Agent Overview setups, the menu bar's curated items included."
+            case .utilities: return "The Menu Bar, Dock and Agent alerts setups, the menu bar's curated items included."
             case .toys: return "Fold, Aquarium, Notch Buddy, Confetti and the notch card."
             case .preferences: return "Global shortcuts, event sounds, the toggle strip and the update channel."
             }

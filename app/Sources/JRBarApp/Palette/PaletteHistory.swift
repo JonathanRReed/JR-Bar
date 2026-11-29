@@ -60,12 +60,12 @@ enum HistoryPaletteRows {
                 icon: row.provider.map { PaletteIcon.provider($0) } ?? .symbol("clock.arrow.circlepath", .semantic(.neutral)),
                 tags: [PaletteTag(text: row.kindWord, tone: tone(for: row.kind))]
                     + (PanelStore.elapsed(since: row.date, now: now).map { [PaletteTag(text: "\($0) ago")] } ?? []),
-                kind: "History", section: .history, actions: actions)
+                kind: SurfaceWords.history, section: .history, actions: actions)
         }
         items.append(PaletteItem(
             id: "history.search", title: "Search History for “\(trimmed)”",
             subtitle: "Every run, ask and failure, newest first",
-            icon: .symbol("clock.arrow.circlepath", .semantic(.neutral)), kind: "History", section: .history,
+            icon: .symbol("clock.arrow.circlepath", .semantic(.neutral)), kind: SurfaceWords.history, section: .history,
             actions: [PaletteAction(id: "search", title: "Search History", symbol: "magnifyingglass") {
                 verbs.search(trimmed)
                 return nil

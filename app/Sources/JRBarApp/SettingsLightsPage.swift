@@ -36,7 +36,7 @@ struct DevicesPage: View {
                     SettingsNavigationRow(device.name) { store.sheet = .device(device.id) }
                 }
                 if store.creatorMicroConnection.isConnected {
-                    SettingsNavigationRow("Creator Micro") { store.sheet = .creatorMicro }
+                    SettingsNavigationRow(SurfaceWords.creatorMicro) { store.sheet = .creatorMicro }
                 }
             }
         }
@@ -325,7 +325,7 @@ struct CreatorMicroCard: View {
     }
 
     var body: some View {
-        SettingGroup(anchor: "Creator Micro") {
+        SettingGroup(anchor: SurfaceWords.creatorMicro) {
             if let note = store.deckNote {
                 StatusBanner(note.text, kind: note.isError ? .failure : .information)
             }
@@ -340,12 +340,12 @@ struct CreatorMicroCard: View {
                 }
             }
             SettingsNavigationRow("Open Creator Micro") { store.onOpenControlCenter?() }
-            SettingsFoldRow(store, id: SettingsFold.creatorMicro, title: "Settings",
+            SettingsFoldRow(store, id: SettingsFold.creatorMicro, title: SurfaceWords.settings,
                             subtitle: "The pad's switch, session keys, analog sectors, details and layers.") {
                 switchRows
             }
         } header: {
-            SettingsGroupHeader(title: "Creator Micro", symbol: "keyboard.fill",
+            SettingsGroupHeader(title: SurfaceWords.creatorMicro, symbol: "keyboard.fill",
                                 tint: Color(nsColor: .systemIndigo),
                                 pill: connection.badgeWord(live: store.isLive),
                                 pillTint: connection.tone.color)

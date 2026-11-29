@@ -38,7 +38,7 @@ struct SettingsSearchEntry: Hashable, Identifiable, Sendable {
 
     var destination: String {
         if let advancedGroup { return "Advanced › " + advancedGroup.rawValue }
-        if chapter == .lighting { return "Studio" }
+        if chapter == .lighting { return SurfaceWords.studio }
         return page.title
     }
 
@@ -130,7 +130,7 @@ enum SettingsSearch {
         if entry.group == "Power" { chapter = .general; group = "While agents work" }
         if entry.title == "T3 Code" { chapter = .integrations; group = "Connections" }
         if entry.title == "Provider status pages" { group = "Network requests" }
-        if ["Usage Center", "Lead with", "Graph range", "Read plan limits"].contains(entry.title) { group = "Usage" }
+        if [SurfaceWords.usageCenter, "Lead with", "Graph range", "Read plan limits"].contains(entry.title) { group = "Usage" }
         if entry.title == "Show the panel" { chapter = .general; group = "" }
         if entry.title == "Open the shelf" { chapter = .notch; group = "Notch" }
         if entry.title == "Schedule" && entry.group == "Quiet hours" {
@@ -242,7 +242,7 @@ enum SettingsSearch {
         .init(.usage, "Display", "Graph range"),
         .init(.usage, "Usage", "Run-out time", keywords: ["forecast", "time left", "clock"]),
         .init(.usage, "Usage", "Graph providers"),
-        .init(.usage, "Usage Center", "Usage Center", subtitle: "See provider history, token counts, cost and pace.",
+        .init(.usage, SurfaceWords.usageCenter, SurfaceWords.usageCenter, subtitle: "See provider history, token counts, cost and pace.",
               keywords: ["graphs", "dashboard", "history", "tokens", "cost", "pace"]),
         .init(.usage, "Claude", "Read plan limits", subtitle: "Reads your subscription's official 5-hour and 7-day windows from Anthropic. Off until you opt in."),
         .init(.usage, "Quota alerts", "Alert at thresholds", subtitle: "A nudge, then a warning, as a usage window fills."),
@@ -259,8 +259,8 @@ enum SettingsSearch {
               keywords: ["statusline", "status line", "claude code", "rate limits", "ccusage"]),
         .init(.usage, "Hooks", "Run usage hooks", subtitle: "Runs your own program when a quota runs low, runs out, resets or a provider stops answering.",
               keywords: ["hook", "script", "webhook", "automation", "codexbar", "notify"]),
-        .init(.usage, "History", "Keep history", subtitle: "Stores usage samples locally so graphs can look back."),
-        .init(.usage, "History", "Keep for"),
+        .init(.usage, SurfaceWords.history, "Keep history", subtitle: "Stores usage samples locally so graphs can look back."),
+        .init(.usage, SurfaceWords.history, "Keep for"),
         .init(.devices, "Pro & Dot", "Role", subtitle: "What the linked Dot is for: extend the strip, or be a beacon.",
               keywords: ["dot role", "beacon", "extend", "mirror"]),
         .init(.devices, "Pro & Dot", "Also glow for finished runs", subtitle: "The beacon adds a slow green breath for a completion nobody has looked at yet.",
@@ -292,12 +292,12 @@ enum SettingsSearch {
               keywords: ["update firmware", "upgrade", "install", "flash", "download", "ota"]),
         .init(.devices, "Firmware", "Check firmware", subtitle: "Reads the device's firmware version again. Makes no network request.",
               keywords: ["firmware", "refresh", "recheck"]),
-        .init(.devices, "Creator Micro", "Enable Creator Micro", subtitle: "The monitor drives the approved pad's per-key colours and listens to its inputs."),
-        .init(.devices, "Creator Micro", "Session keys", subtitle: "The thirteen keys follow the session board; only the dial, joystick and analog sectors take explicit mappings."),
-        .init(.devices, "Creator Micro", "Analog joystick sectors", subtitle: "Sectors 1–4 (AG20–AG23) count as inputs and can carry mappings in Creator Micro."),
-        .init(.devices, "Creator Micro", "Details"),
-        .init(.devices, "Creator Micro", "Layers", subtitle: "Who each hardware layer belongs to. Layer 1 is always JR-Bar's; a layer handed to Codex, Claude or other apps is left to that writer instead of fought over."),
-        .init(.devices, "Creator Micro", "Creator Micro", subtitle: "Pins, banks, the rail, input check and the keymap.",
+        .init(.devices, SurfaceWords.creatorMicro, "Enable Creator Micro", subtitle: "The monitor drives the approved pad's per-key colours and listens to its inputs."),
+        .init(.devices, SurfaceWords.creatorMicro, "Session keys", subtitle: "The thirteen keys follow the session board; only the dial, joystick and analog sectors take explicit mappings."),
+        .init(.devices, SurfaceWords.creatorMicro, "Analog joystick sectors", subtitle: "Sectors 1–4 (AG20–AG23) count as inputs and can carry mappings in Creator Micro."),
+        .init(.devices, SurfaceWords.creatorMicro, "Details"),
+        .init(.devices, SurfaceWords.creatorMicro, "Layers", subtitle: "Who each hardware layer belongs to. Layer 1 is always JR-Bar's; a layer handed to Codex, Claude or other apps is left to that writer instead of fought over."),
+        .init(.devices, SurfaceWords.creatorMicro, SurfaceWords.creatorMicro, subtitle: "Pins, banks, the rail, input check and the keymap.",
               keywords: ["creator micro", "keymap", "pad", "window"]),
         .init(.devices, "Screen Bar", "Display", keywords: ["screen bar"],
               hint: "Shown when the monitor has reported Screen Bar device settings."),
@@ -354,7 +354,7 @@ enum SettingsSearch {
         .init(.lighting, "Dimming", "Turn off when idle", subtitle: "After a long idle the lights switch off entirely."),
         .init(.lighting, "Dimming", "Off after"),
         .init(.lighting, "Scene", "Active scene", subtitle: "Which scene's effect assignments are in force."),
-        .init(.lighting, "Provider colours and animations", "Studio"),
+        .init(.lighting, "Provider colours and animations", SurfaceWords.studio),
         .init(.lighting, "Ambient cues", "Scene pack", subtitle: "An installed Scene pack whose policy rows override the built-in scene's.",
               keywords: ["pack", "scene", "policy"]),
         .init(.lighting, "Ambient cues", "Also at night", subtitle: "Keeps the Rainstick drifting at night too.",

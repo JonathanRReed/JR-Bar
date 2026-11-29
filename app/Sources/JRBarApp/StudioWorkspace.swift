@@ -37,7 +37,7 @@ struct StudioWorkspace: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
-            Text("Studio").jrbarType(.heading).padding(JRBarTokens.Space.md)
+            Text(SurfaceWords.studio).jrbarType(.heading).padding(JRBarTokens.Space.md)
             ForEach(EffectStudioStore.Mode.allCases) { mode in
                 Button { store.mode = mode } label: {
                     Label {

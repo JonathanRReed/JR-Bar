@@ -21,7 +21,7 @@ struct UsageOverviewTable: View {
         let columnWidth = UsageOverviewHeader.columnWidth(for: windows)
         let quotaWidth = max(360, 200 + CGFloat(windows.count) * (columnWidth + 10))
         return VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
-            Text("Overview").font(JRBarTokens.TypeStyle.title1.font)
+            Text(SurfaceWords.summary).font(JRBarTokens.TypeStyle.title1.font)
             if let tightest = tightestLine { Text(tightest).font(JRBarTokens.TypeStyle.callout.font) }
             if let totals = quotaTotalsLine { Text(totals).font(JRBarTokens.TypeStyle.callout.font).foregroundStyle(JRBarTokens.Ink.secondary) }
             ScrollView(.horizontal) {

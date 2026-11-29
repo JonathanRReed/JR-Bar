@@ -21,7 +21,7 @@ struct WhatsNewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
             HStack(alignment: .firstTextBaseline) {
-                Text("What's New").font(JRBarTokens.TypeStyle.title1.font)
+                Text(SurfaceWords.whatsNew).font(JRBarTokens.TypeStyle.title1.font)
                 Spacer()
                 Text(WhatsNewCatalog.releaseID).font(JRBarTokens.TypeStyle.callout.font)
                     .foregroundStyle(JRBarTokens.Ink.secondary)

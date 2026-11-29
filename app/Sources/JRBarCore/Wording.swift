@@ -1,5 +1,19 @@
 import Foundation
 
+/// Names shown in windows, menus, search, accessibility and documentation.
+public enum SurfaceWords {
+    public static let agents = "Agents"
+    public static let summary = "Summary"
+    public static let usageCenter = "Usage Center"
+    public static let studio = "Studio"
+    public static let creatorMicro = "Creator Micro"
+    public static let history = "History"
+    public static let palette = "Command Palette"
+    public static let settings = "Settings"
+    public static let whatsNew = "What's New"
+    public static let backgroundService = "the background service"
+}
+
 /// Foundation-only wording shared by daemon facts and every app view.
 public enum StatusMarkWords {
     public static let showHiddenItems = "Show Hidden Items"

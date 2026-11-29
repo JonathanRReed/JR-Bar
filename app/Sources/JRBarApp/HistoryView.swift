@@ -559,7 +559,7 @@ struct HistoryRowView: View {
                                           landOnFailure: row.kind == "failed")
                     .frame(height: 280)
                 if let session = row.session, store.onRevealSession != nil {
-                    Button("Open in Overview") { store.onRevealSession?(session) }
+                    Button("Open in Agents") { store.onRevealSession?(session) }
                         .buttonStyle(.link)
                         .jrbarType(.caption)
                         .help("The session's inspector: model, tokens, cost, the full timeline with older pages")
@@ -670,7 +670,7 @@ struct HistoryRowView: View {
                 Button(expanded ? "Hide Timeline" : "Show Timeline") { store.toggleExpanded(row) }
             }
             if let session = row.session, store.onRevealSession != nil {
-                Button("Open in Overview") { store.onRevealSession?(session) }
+                Button("Open in Agents") { store.onRevealSession?(session) }
             }
         }
         .help(openable
@@ -836,8 +836,8 @@ struct EventLogRow: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
-                .help("Show this session in the Overview")
-                .accessibilityLabel("Show in Overview")
+                .help("Show this session in the Agents window")
+                .accessibilityLabel("Show in Agents")
             }
         }
         .accessibilityElement(children: .combine)

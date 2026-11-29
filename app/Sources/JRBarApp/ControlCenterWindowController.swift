@@ -1,3 +1,4 @@
+import JRBarCore
 import AppKit
 import SwiftUI
 
@@ -36,7 +37,7 @@ final class ControlCenterWindowController: NSObject, NSWindowDelegate {
 
     /// The window's name: the pad's, not a second "Control Center" beside
     /// macOS's own.
-    static let title = "Creator Micro"
+    static let title = SurfaceWords.creatorMicro
 
     private func makeWindow() -> NSWindow {
         let window = NSWindow(
