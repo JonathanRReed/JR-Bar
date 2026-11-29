@@ -254,6 +254,7 @@ final class MenuBarUtility: Toy {
                 self.hider.reconcile()
             }
             host?.canShowHiddenItems = { [weak self] in self?.canShowHiddenItems == true }
+            host?.boundaryRoomNotice = { [weak self] in self?.dividerRoomHelp }
             host?.showHiddenItemsAction = { [weak self] in self?.showHiddenItems() }
             if running { hider.controlsReinstalled(); installBoundary() }
         }
@@ -292,7 +293,10 @@ final class MenuBarUtility: Toy {
                 guard let self else { return }
                 self.notePositions(in: plan)
                 self.noticeUpdates(in: self.lastPlan)
-                self.pruneUninstalledConcealedApps()
+                if plan.dividerDrawn, self.hider.dividerSeatNow() == .drawn,
+                   !self.hider.wake.isOpen, self.hider.listingIsScanned() {
+                    self.pruneUninstalledConcealedApps()
+                }
                 self.noticeNewcomers()
                 self.refreshEarFeed()
             }
@@ -341,7 +345,9 @@ final class MenuBarUtility: Toy {
         }
         hider.onParkedLesson = { [weak self] in
             guard let self else { return }
+            let before = self.dividerRoom.room
             self.dividerRoom.noteParkedLesson(now: self.engineClock())
+            self.publishDividerRoomChange(from: before)
         }
         reveal.settings = { [weak self] in self?.settings() ?? MenuBarSettings() }
         // The reveal zone is the row minus the *visible* items — the

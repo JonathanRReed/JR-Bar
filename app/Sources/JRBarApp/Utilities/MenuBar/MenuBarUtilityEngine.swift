@@ -218,23 +218,26 @@ extension MenuBarUtility {
     /// Called with each raw plan: the divider's room, a drop's result,
     /// and the positional record.
     func notePositions(in raw: MenuBarHidePlan) {
-        feedDividerRoom()
+        let seat = hider.dividerSeatNow()
+        feedDividerRoom(seat)
         noteDividerDrop(raw)
-        syncPositionalList(raw)
+        syncPositionalList(raw, seat: seat)
     }
 
-    /// One look at whether the divider's icon holds its place.
-    private func feedDividerRoom() {
-        guard Date() >= startSettleUntil,
-              let frame = host?.boundaryFrame else { return }
-        let row = hider.rowRect()
-        let glyph = MenuBarControlFrames.glyphLength
-        let spacer = hider.assignedLengths[.hidden] ?? glyph
-        let minimal = spacer <= glyph + 1 || !hider.revealed.isEmpty
+    private func feedDividerRoom(_ seat: MenuBarDividerSeat) {
+        guard seat != .unknown, Date() >= startSettleUntil else { return }
         let before = dividerRoom.room
-        dividerRoom.note(iconOnRow: frame.intersects(row), spacerIsMinimal: minimal,
+        dividerRoom.note(iconOnRow: seat == .drawn, spacerIsMinimal: seat == .parkAtMinimum,
                          now: engineClock())
-        if dividerRoom.room != before { engineVersion += 1 }
+        publishDividerRoomChange(from: before)
+    }
+
+    func publishDividerRoomChange(from before: MenuBarDividerRoom) {
+        guard dividerRoom.room != before else { return }
+        engineVersion += 1
+        if dividerRoom.room == .noRoom {
+            Self.log.notice("divider: macOS has no room for the JR-Bar icon")
+        }
     }
 
     // MARK: A ⌘-drag under the divider
@@ -315,8 +318,10 @@ extension MenuBarUtility {
     /// anything. Written only after the same answer holds for
     /// `recordPasses` passes over `recordSeconds`, and never while a
     /// reveal, an overlay or a drag moves things.
-    private func syncPositionalList(_ raw: MenuBarHidePlan) {
-        guard hider.revealed.isEmpty, activeOverlay == nil,
+    private func syncPositionalList(_ raw: MenuBarHidePlan, seat: MenuBarDividerSeat) {
+        guard raw.dividerDrawn, seat == .drawn, !hider.wake.isOpen,
+              !hider.isRunning || hider.listingIsScanned(),
+              hider.effectiveRevealedSections.isEmpty, activeOverlay == nil,
               !pointerGate.pressing, !dividerDropPending,
               Date() >= startSettleUntil else {
             pendingPositionalList = nil

@@ -132,10 +132,12 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > Its fit edge accounts for the notch or app menus, native overflow and
 > the widths of live activity pills. Moving a pill across the bar does
 > not resize the spacer. If macOS parks the icon, JR-Bar shortens the
-> spacer after two fresh readings and keeps the length that fits.
-> The reservation catches new items added left of the icon even when
+> spacer after two fresh readings. A recording-induced shift gets a
+> temporary length. The divider returns to its resting length when the
+> bar returns. The reservation catches new items added left of the icon even when
 > no hidden items have been listed yet. An alert can change the face
-> inside this space without moving its left edge.
+> inside this space without moving its left edge. A crowded alert drops
+> its label, keeping the mark and the alert in the menu and VoiceOver.
 > Revealing collapses the spacer and the run packs back where it was;
 > a click on the blank stretch, a hover on it, or a scroll over the
 > bar can reveal items. Hover has separate entry and exit delays,

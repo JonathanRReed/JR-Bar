@@ -257,6 +257,15 @@ struct MenuBarDividerCalmTests {
     func recordWaitsForTheDrop() async {
         let rig = makeRig([item("Left", x: 1000), item("Right", x: 1130)])
         let utility = rig.utility
+        utility.hider.barShowing = { true }
+        utility.hider.barIsVisible = { true }
+        utility.hider.listingIsScanned = { false }
+        utility.hider.now = { Date(timeIntervalSinceReferenceDate: rig.clock) }
+        defer { utility.hider.stop() }
+        // The host applies the length the divider writes, as macOS would.
+        utility.hider.setControlLength = { _, length in
+            rig.host.frame = CGRect(x: 1123 - length, y: 0, width: length, height: 24)
+        }
         utility.hider.reconcile()
         utility.hider.reconcile()
         rig.buttonDown = true
@@ -269,6 +278,15 @@ struct MenuBarDividerCalmTests {
         rig.buttonDown = false
         utility.dividerDragReleased()
         await utility.hider.pointerTask?.value
+        for _ in 0..<4 {
+            rig.clock += 2
+            utility.notePositions(in: utility.hider.lastPlan)
+        }
+        #expect(rig.settings.concealedApps.isEmpty, "a cached plan cannot finish the drop's wake check")
+        utility.hider.reconcile()
+        rig.clock += 1
+        utility.hider.reconcile()
+        #expect(utility.hider.wake.verdict == .clear)
         for _ in 0..<4 {
             rig.clock += 2
             utility.notePositions(in: utility.hider.lastPlan)

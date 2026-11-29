@@ -89,6 +89,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     var onBoundaryWidthChange: (@MainActor () -> Void)?
     var showHiddenItemsAction: (@MainActor () -> Void)?
     var canShowHiddenItems: (@MainActor () -> Bool)?
+    var boundaryRoomNotice: (@MainActor () -> String?)?
     var hiddenCount = 0 { didSet { if hiddenCount != oldValue { syncTooltip() } } }
     private let showHiddenItem = NSMenuItem(title: StatusMarkWords.showHiddenItems,
                                             action: #selector(showHiddenItems(_:)), keyEquivalent: "")
@@ -880,7 +881,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private func refreshMenuDetail() {
         let alert = showsMark && visibleLabelWidth == 0 ? markState.face(for: .mark).label : nil
         let extra = alert.flatMap { menuDetail.contains($0) ? nil : $0 }
-        let text = [menuDetail.isEmpty ? nil : menuDetail, extra].compactMap { $0 }.joined(separator: " · ")
+        let parts = [menuDetail.isEmpty ? nil : menuDetail, extra, boundaryRoomNotice?()]
+        let text = parts.compactMap { $0 }.joined(separator: " · ")
         detailItem.attributedTitle = NSAttributedString(string: text, attributes: [
             .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
             .foregroundColor: NSColor.secondaryLabelColor,

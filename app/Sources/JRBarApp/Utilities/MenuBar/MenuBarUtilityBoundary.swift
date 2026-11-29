@@ -335,7 +335,7 @@ extension MenuBarUtility {
     func controlFrames() -> MenuBarControlFrames {
         MenuBarControlFrames(hidden: host?.boundaryFrame,
             hiddenGlyph: host?.boundaryGlyphLength ?? MenuBarControlFrames.glyphLength,
-            minimumGlyph: host?.minimumBoundaryGlyphLength)
+            minimumGlyph: host?.minimumBoundaryGlyphLength, hasHost: host != nil)
     }
 
     /// The nearest on-row item edge on each notch flank — the x each ear
@@ -556,12 +556,17 @@ protocol MenuBarBoundaryHost: AnyObject {
     var onBoundaryClick: (@MainActor () -> Void)? { get set }
     var onBoundaryWidthChange: (@MainActor () -> Void)? { get set }
     var canShowHiddenItems: (@MainActor () -> Bool)? { get set }
+    var boundaryRoomNotice: (@MainActor () -> String?)? { get set }
     var showHiddenItemsAction: (@MainActor () -> Void)? { get set }
     var hiddenCount: Int { get set }
 }
 
 extension MenuBarBoundaryHost {
     var canShowHiddenItems: (@MainActor () -> Bool)? {
+        get { nil }
+        set {}
+    }
+    var boundaryRoomNotice: (@MainActor () -> String?)? {
         get { nil }
         set {}
     }

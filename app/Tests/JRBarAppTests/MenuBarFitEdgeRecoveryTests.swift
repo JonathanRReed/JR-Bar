@@ -189,7 +189,7 @@ struct MenuBarFitEdgeRecoveryTests {
             ticks(5)
             #expect(hider.fitEdge == learnedEdge)
             shift = 0
-            ticks(15)
+            ticks(3)
             #expect(length == restingLength)
             #expect(hider.fitEdge == learnedEdge)
             #expect(packed().visibleApps == 0)
@@ -230,10 +230,11 @@ struct MenuBarFitEdgeRecoveryTests {
         let hider = MenuBarItemHider()
         var clock = Date(timeIntervalSinceReferenceDate: 1000)
         var length: CGFloat = 17
+        var room: CGFloat = 18
         hider.rowRect = { row }
         hider.guessedFitEdge = { 902 }
         hider.controlFrames = {
-            .init(hidden: CGRect(x: 1121 - length, y: length > 18 ? 970 : 4.5,
+            .init(hidden: CGRect(x: 1121 - length, y: length > room ? 970 : 4.5,
                                 width: length, height: 24),
                   hiddenGlyph: length < 100 ? 17 : 100, minimumGlyph: 17)
         }
@@ -249,7 +250,12 @@ struct MenuBarFitEdgeRecoveryTests {
         if revealed { hider.reveal([.hidden]) }
         for _ in 0..<60 { clock += 1; hider.reconcile() }
         #expect(length == 17)
-        if revealed { #expect(!hider.fitEdgeLearned) }
+        if revealed {
+            #expect(!hider.fitEdgeLearned)
+            room = 219
+            hider.hide()
+            #expect(length == 219, "a reveal-only safety limit cannot shorten the rehide")
+        }
     }
 
     @Test("pills resize, appear and disappear once per stable layout", arguments: [false, true])
@@ -342,8 +348,8 @@ struct MenuBarFitEdgeRecoveryTests {
         #expect(writes.count == beforeSwap)
         passes(20)
         #expect(writes.count == beforeSwap + 1)
-        #expect(hider.fitEdge == 756)
-        #expect(writes.last == 425)
+        #expect(hider.fitEdge == 614)
+        #expect(writes.last == 567)
     }
 
     @Test("a reservation with only system chrome still parks a later extra")
@@ -361,19 +367,22 @@ struct MenuBarFitEdgeRecoveryTests {
         #expect(pack(length: length, widths: [49], overflowFirst: false).visibleApps == 0)
     }
 
-    @Test("external display holds the spacer through switches until the menus need its seat")
+    @Test("an external spacer hides at the menu edge and holds through switches that clear its seat")
     func externalMenuRoom() {
         let hider = MenuBarItemHider()
         var clock = Date(timeIntervalSinceReferenceDate: 1000)
-        var menuRight: CGFloat = 520
+        var menuRight: CGFloat = 640
         var length: CGFloat = 17
         var writes: [CGFloat] = []
+        func packed() -> (items: [MenuBarItem], visibleApps: Int) {
+            pack(length: length, widths: [], overflowFirst: false, leftLimit: menuRight + 14)
+        }
         hider.holdsMenuRoom = { true }
         hider.guessedFitEdge = {
             MenuBarItemHider.baseFitEdge(screen: row, notchRight: nil, menuRight: menuRight)
         }
         hider.rowRect = { row }
-        hider.listItems = { [] }
+        hider.listItems = { packed().items + [item("Clock", 1136, 31)] }
         hider.controlFrames = {
             .init(hidden: CGRect(x: 1121 - length, y: 4.5, width: length, height: 24), hiddenGlyph: 17)
         }
@@ -389,22 +398,83 @@ struct MenuBarFitEdgeRecoveryTests {
         }
 
         passes(12)
-        menuRight = 680
+        #expect(writes == [427])
+        #expect(packed().visibleApps == 0, "the short menus do not leave a midpoint gap")
+        menuRight = 520
         passes(12)
-        menuRight = 800
-        passes(2)
-        menuRight = 530
+        #expect(writes == [427])
+        #expect(!hider.lastPlan.hiddenCovers.isEmpty, "the held seat covers the gap the short menu left")
+        menuRight = 640
         passes(12)
-        #expect(writes == [365])
+        #expect(hider.lastPlan.hiddenCovers.isEmpty)
+    }
 
-        menuRight = 800
-        passes(12)
-        #expect(writes == [365, 267])
-        for width: CGFloat in [480, 795, 800, 630] {
-            menuRight = width
-            passes(12)
+    @Test("adding and removing a pill keeps a correction for the same bar")
+    func pillChangesKeepCorrection() {
+        let hider = MenuBarItemHider()
+        var clock = Date(timeIntervalSinceReferenceDate: 1000)
+        var widths: [CGFloat] = [49]
+        var length: CGFloat = 84
+        var writes: [CGFloat] = []
+        func packed() -> (items: [MenuBarItem], visibleApps: Int) {
+            pack(length: length, widths: widths, overflowFirst: false, leftLimit: 902.5)
         }
-        #expect(writes == [365, 267])
+        hider.guessedFitEdge = { 902.5 }
+        hider.rowRect = { row }
+        hider.listItems = { packed().items + [item("Clock", 1136, 31)] }
+        hider.controlFrames = {
+            let y: CGFloat = packed().visibleApps == -1 ? 970 : 4.5
+            return .init(hidden: CGRect(x: 1121 - length, y: y, width: length, height: 24), hiddenGlyph: 17)
+        }
+        hider.setControlLength = { _, size in writes.append(size); length = size }
+        hider.now = { clock }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.listingIsScanned = { false }
+        hider.shuttersSuppressed = true
+        hider.spacerCeiling = { .infinity }
+        func passes(_ count: Int) {
+            for _ in 0..<count { clock += 1; hider.reconcile() }
+        }
+
+        passes(25)
+        #expect(length == 115)
+        let before = writes.count
+        widths = [49, 40]
+        passes(12)
+        #expect(length == 61)
+        #expect(hider.fitEdgeLearned)
+        widths = [49]
+        passes(12)
+        #expect(Array(writes.dropFirst(before)) == [61, 115])
+        #expect(packed().visibleApps == 0)
+    }
+
+    @Test("a parked host receives a startup mark even before it has a frame", arguments: [false, true])
+    func startupPark(markFits: Bool) {
+        let hider = MenuBarItemHider()
+        var clock = Date(timeIntervalSinceReferenceDate: 1000)
+        var length: CGFloat = 47
+        var writes: [CGFloat] = []
+        hider.guessedFitEdge = { 1104 }
+        hider.rowRect = { row }
+        hider.listItems = { [] }
+        hider.controlFrames = {
+            let shown = markFits && length <= 17
+            let frame = shown ? CGRect(x: 1121 - length, y: 4, width: length, height: 24) : nil
+            return .init(hidden: frame, hiddenGlyph: 17, minimumGlyph: 17, hasHost: true)
+        }
+        hider.setControlLength = { _, size in writes.append(size); length = size }
+        hider.now = { clock }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.listingIsScanned = { false }
+        hider.shuttersSuppressed = true
+        hider.reconcile()
+        #expect(writes.isEmpty)
+        for _ in 0..<10 { clock += 1; hider.reconcile() }
+        #expect(writes == [17])
+        #expect(hider.dividerSeatNow() == (markFits ? .drawn : .parkAtMinimum))
     }
 
     @Test("pill geometry cannot become overflow proof")

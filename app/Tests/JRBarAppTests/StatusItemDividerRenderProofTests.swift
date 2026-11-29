@@ -182,6 +182,17 @@ struct StatusItemDividerRenderProofTests {
         }
     }
 
+    @Test func aSuppressedAlertAndAFullBarStillHaveMenuText() {
+        let controller = StatusItemController(desktop: DesktopServices())
+        defer { controller.tearDown() }
+        controller.setBoundaryLength(17, revealed: false)
+        controller.setIconStyle(.mark, mark: .init(asks: 1))
+        controller.boundaryRoomNotice = { "Make room for the JR-Bar icon." }
+        let text = controller.preparedMenu().items.map { $0.attributedTitle?.string ?? $0.title }
+        #expect(text.contains { $0.contains("1 ask") })
+        #expect(text.contains { $0.contains("Make room for the JR-Bar icon.") })
+    }
+
     @Test func aSeatedMarkDropsTheWholeLabelAndWaitsForSpareRoom() {
         let mark = StatusIconRenderer.markSize.width
         let desiredWidths = Self.samples.compactMap { sample in
