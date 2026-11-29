@@ -1,434 +1,8 @@
+import AppKit
 import JRBarUI
 import JRBarCore
 import JRBarLEDS
 import SwiftUI
-
-// MARK: - General
-
-struct GeneralPage: View {
-    @Bindable var store: SettingsStore
-
-    var body: some View {
-        SettingGroup("Startup") {
-            LoginItemRow(store: store)
-        }
-        // The one page that shows it, read off the main thread.
-        .onAppear { store.refreshLaunchAtLogin() }
-
-        SettingGroup("Menu bar") {
-            MenuBarStylePicker(store: store)
-            // The summon keys have one home, with a recorder: Shortcuts.
-            SettingsPointerRow(store: store, home: .hotkeys, line: store.summonHotkeyLine)
-            SettingsNavigationRow("Providers") { store.page = .agents }
-            SettingsNavigationRow("Open Studio") { store.onOpenEffects?() }
-        }
-
-        SettingsGroup {
-            SettingsNavigationRow("Keep Awake") { store.page = .utilities; store.subpage = "keepAwake" }
-        }
-
-        SettingGroup("Software Update") {
-            SettingRow("Version", subtitle: softwareUpdateSubtitle) {
-                Button("Check for Updates…") { store.checkForUpdates() }
-                    .disabled(!store.updaterAvailable)
-                    .help(store.updaterHint ?? "Look for a newer JR-Bar now")
-            }
-            Toggle(isOn: Binding(get: { store.automaticUpdateChecks }, set: { store.setAutomaticUpdateChecks($0) })) {
-                SettingLabel(title: "Automatically check for updates",
-                             subtitle: store.updaterHint ?? "Checks in the background and asks before installing.")
-            }
-            .disabled(!store.updaterAvailable)
-            .settingRowStyle()
-        }
-        .onAppear { store.refreshUpdater() }
-    }
-
-    private var softwareUpdateSubtitle: String {
-        let version = AppVersion.describe()
-        guard store.updaterAvailable else { return "JR-Bar \(version)" }
-        guard let checked = store.lastUpdateCheck else { return "JR-Bar \(version) · never checked" }
-        return "JR-Bar \(version) · last checked \(checked.formatted(.relative(presentation: .named)))"
-    }
-}
-
-/// What General keeps behind its Advanced disclosure: the walkthrough,
-/// the beta channel, and the tools for when something is wrong, a backup
-/// or a fresh start.
-struct GeneralAdvanced: View {
-    @Bindable var store: SettingsStore
-
-    var body: some View {
-        SettingGroup("Setup") {
-            SettingRow("Setup", subtitle: "The first-run walkthrough: agents, permissions, menu bar.") {
-                Button("Run setup again…") { SetupWindowController.show() }
-            }
-        }
-        SettingGroup("Release channel") {
-            SettingRow("Update channel", subtitle: "Stable or beta builds. Kept on this Mac.") {
-                Picker("Update channel", selection: $store.updateChannel) {
-                    Text("Stable").tag("stable")
-                    Text("Beta").tag("beta")
-                }
-                .labelsHidden().pickerStyle(.menu).fixedSize()
-            }
-        }
-        AdvancedPage(store: store)
-        DiagnosticsCopyGroup(store: store)
-        SettingsTransferGroup(store: store)
-        ResetGroup(store: store)
-    }
-}
-
-/// `menu_bar_icon_style` as five rows, each drawing the style it names on
-/// a strip of menu bar, from the live providers when the daemon has any
-/// (so the preview is the reader's own menu bar) and from a sample
-/// otherwise.
-struct MenuBarStylePicker: View {
-    @Bindable var store: SettingsStore
-
-    private var current: StatusIconStyle { StatusIconStyle(setting: store.menuBarIconStyle) }
-
-    /// The configured provider colours, read as one path.
-    private var colors: SettingsDocument { store.values.document(["colors.agent_colors"]) }
-
-    /// The tracked providers selected for the menu bar, in its saved order.
-    private var shownProviders: [CoreProviderUsage] {
-        let preferred = store.values.strings("usage_graph_providers") ?? []
-        let providers = AppDelegate.meteredProviders(preferred: preferred, usage: store.isLive ? store.core.usage : [])
-        return store.providerList.arranged(providers, provider: { $0.id }, surface: .menuBar)
-    }
-
-    /// The meters as the menu bar would draw them now; a sample while the
-    /// core is away.
-    private func makeMeters(_ shown: [CoreProviderUsage], colors: SettingsDocument) -> [StatusMeter] {
-        guard store.isLive else { return StatusItemController.sampleMeters }
-        let now = Date().timeIntervalSince1970
-        return shown.prefix(StatusIconRenderer.maxMeters).map { provider in
-            StatusItemController.previewMeter(for: provider, document: colors, now: now)
-        }
-    }
-
-    /// The session dots as the menu bar would draw them now: the live
-    /// sessions in the panel's order, or a sample while the core is away.
-    private func makeSessions(colors: SettingsDocument) -> [SessionDot] {
-        let live = store.isLive ? store.core.sessions : []
-        guard store.isLive else { return StatusItemController.sampleSessionDots }
-        let ordered = store.providerList.arranged(live.sorted { Self.rank($0) < Self.rank($1) },
-                                                  provider: { $0.provider }, surface: .menuBar)
-        return ordered.map { session in
-            let activity = SessionActivity.reduce(session)
-            let state: StatusDotState = session.ask != nil || activity == .waiting ? .ask
-                : activity == .failed ? .error
-                : activity == .working ? .working
-                : activity == .done ? .done : .idle
-            let accent = activity == .working ? ProviderStyle.style(for: session.provider, document: colors).accentHex : nil
-            return SessionDot(id: session.id, state: state, accentHex: accent)
-        }
-    }
-
-    /// Asks lead, then failures, work and done — the panel's order.
-    private static func rank(_ session: CoreSession) -> Int {
-        if session.ask != nil { return 0 }
-        switch SessionActivity.reduce(session) {
-        case .waiting: return 1
-        case .failed: return 2
-        case .working: return 3
-        case .done: return 4
-        case .ended: return 5
-        case .idle: return 6
-        }
-    }
-
-    var body: some View {
-        let tileColors = colors
-        let shown = shownProviders
-        let meters = makeMeters(shown, colors: tileColors)
-        let overflow = max(0, shown.count - StatusIconRenderer.maxMeters)
-        let sessions = makeSessions(colors: tileColors)
-        SettingsRow("Menu bar icon") {
-            MenuBarPreview(style: current, meters: meters, overflow: overflow, sessions: sessions, label: labelText)
-            Picker("Menu bar icon", selection: $store.menuBarIconStyle) {
-                ForEach(StatusIconStyle.allCases, id: \.self) { style in Text(style.title).tag(style.rawValue) }
-            }
-            .labelsHidden()
-            .frame(width: 128)
-        }
-        .settingControl("menu_bar_icon_style")
-    }
-
-    private var labelText: String? {
-        guard store.isLive, let aggregate = store.core.state?.aggregate else {
-            return StatusMarkState(working: 2, asks: 1).face(for: .markNumbers).label
-        }
-        return StatusMarkState(working: aggregate.active, asks: aggregate.needsYou,
-                               failed: aggregate.failed).face(for: .markNumbers).label
-    }
-}
-
-/// The status item as it would look, drawn by the same renderer the menu
-/// bar uses, on a strip that reads as a menu bar in either appearance.
-struct MenuBarPreview: View {
-    let style: StatusIconStyle
-    let meters: [StatusMeter]
-    let overflow: Int
-    let sessions: [SessionDot]
-    let label: String?
-    /// The strip's width; nil fills the space it is given (the gallery).
-    var width: CGFloat? = MenuBarPreview.width
-    @Environment(\.colorScheme) private var scheme
-
-    /// Wide enough for the roomiest preview (the label style's "1 ask · 2
-    /// working", which is as long as `StatusIconRenderer.label` gets), so
-    /// every row's text starts at the same x and none of them truncates.
-    static let width: CGFloat = 152
-
-    private var spec: StatusIconSpec {
-        StatusIconSpec(style: style,
-                       tintHex: style.isMeters ? "#00E5FF" : nil,
-                       meters: style.isMeters ? meters : [],
-                       overflow: style.isMeters ? overflow : 0,
-                       dot: style.isMeters ? .working : .idle,
-                       sessions: style == .agents ? sessions : [],
-                       phase: 0.5)
-    }
-
-    var body: some View {
-        let image = StatusIconRenderer.shared.image(for: spec)
-        let size = StatusIconRenderer.size(for: spec)
-        HStack(spacing: 5) {
-            Image(nsImage: image)
-                .renderingMode(image.isTemplate ? .template : .original)
-                .foregroundStyle(.primary)
-                .frame(width: size.width, height: size.height)
-            if style == .markNumbers, let label {
-                Text(label).font(JRBarTokens.TypeStyle.caption.font.weight(.medium)).monospacedDigit()
-            }
-        }
-        .padding(.horizontal, 7)
-        // One width for every chip, so the names beside them line up.
-        .frame(width: width, height: 26)
-        .frame(maxWidth: width == nil ? .infinity : nil)
-        .background(RoundedRectangle(cornerRadius: JRBarTokens.Radius.tile, style: .continuous).fill(Color.primary.opacity(0.07)))
-    }
-}
-
-// MARK: - Agents
-
-enum AgentsPage {
-    static let openChoices: [(value: String, label: String)] = [
-        ("", "Automatic"), ("app", "Its app"), ("terminal", "Terminal"), ("vscode", "VS Code"),
-    ]
-
-    /// The providers split by whether the daemon found the agent's CLI on
-    /// this Mac: the rows that can take an install, then the ones that
-    /// cannot. A daemon that does not say keeps the row in the first list.
-    nonisolated static func partition(_ providers: [String],
-                                      detected: (String) -> Bool?) -> (found: [String], missing: [String]) {
-        (providers.filter { detected($0) != false }, providers.filter { detected($0) == false })
-    }
-
-}
-
-/// Provider settings for how long an unanswered ask stays open.
-struct AgentsAdvanced: View {
-    @Bindable var store: SettingsStore
-
-    var body: some View {
-        SettingGroup("Ask lifetime") {
-            SettingNumberField(store, "May be stale after", subtitle: AskLifetimeCopy.staleSubtitle,
-                               path: "ask_stale_after_hours", in: 0.25...168, default: 6, unit: "h")
-            SettingNumberField(store, "Expire unanswered after", subtitle: AskLifetimeCopy.expireSubtitle,
-                               path: "ask_expire_after_days", in: 1...90, default: 7, unit: "days")
-        }
-    }
-}
-
-struct AgentRow: View {
-    @Bindable var store: SettingsStore
-    let provider: String
-    /// What `hooks_doctor` found for this provider, when it has said.
-    var doctor: HooksDoctorEntry? = nil
-
-    private var style: ProviderStyle { store.providerStyle(provider) }
-    private var status: String? { store.hookStatus(provider) }
-
-    var statusWord: String {
-        store.isLive ? HookStatus(status).word : MonitorWords.label
-    }
-
-    var statusColor: Color {
-        store.isLive ? HookStatus(status).tone.color : Tone.neutral.color
-    }
-
-    private var busy: Bool { store.hookBusy.contains(provider) }
-    private var cliMissing: Bool { store.hookDetected(provider) == false }
-    private var canInstall: Bool { store.isLive && !cliMissing && !busy }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ProviderTile(style: style, size: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(style.name)
-                    Circle().fill(statusColor).frame(width: 6, height: 6)
-                    Text(statusWord)
-                        .jrbarType(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                statusLine
-                if !cliMissing, ProviderUpdateWords.isRelevant(provider) {
-                    ProviderUpdateLine(store: store, provider: provider, version: doctor?.version,
-                                       versionShownAbove: versionShownByStatusLine)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if busy {
-                DelayedWait(size: 12)
-            } else if status == "missing", !cliMissing {
-                // Not hooked yet: the one thing to do, in reach.
-                Button("Install") { store.installHooks(provider) }
-                    .controlSize(.small)
-                    .disabled(!canInstall)
-            }
-            actions
-        }
-        .padding(.vertical, 1)
-    }
-
-    /// The doctor's line is what `statusLine` shows when no click note and no
-    /// repair is in the way, and it already carries the CLI's version.
-    private var versionShownByStatusLine: Bool {
-        guard store.hookNotes[provider] == nil, let doctor, HooksDoctor.repairReason(doctor) == nil else { return false }
-        return HooksDoctor.lineShowsVersion(doctor)
-    }
-
-    /// The full-width line under the name — the last click's answer, the
-    /// hook doctor's repair with its button, or its plain report — wrapping
-    /// to two lines rather than cutting the doctor off mid-word.
-    @ViewBuilder
-    private var statusLine: some View {
-        if let note = store.hookNotes[provider] {
-            // The reply's own words, where the click happened.
-            Text(note.text)
-                .jrbarType(.caption)
-                .foregroundStyle(note.isError ? Tone.failure.color : Color.secondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .transition(.opacity)
-        } else if let doctor, let reason = HooksDoctor.repairReason(doctor) {
-            // Something to fix, and the fix beside it.
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(reason) // jrbar-token-exception: HooksDoctor.repairReason returns a sentence
-                    .jrbarType(.caption)
-                    .foregroundStyle(Tone.neutral.color)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Repair") { store.installHooks(provider) }
-                    .buttonStyle(.link)
-                    .jrbarType(.caption)
-                    .disabled(!canInstall)
-                    .help("Reinstall \(style.name)'s hooks the way JR-Bar writes them today")
-            }
-        } else if let doctor, let line = HooksDoctor.line(doctor) {
-            Text(line)
-                .jrbarType(.caption)
-                .foregroundStyle(.tertiary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .help("From the monitor's hook doctor")
-        }
-    }
-
-    /// Hook actions share one menu. Click behavior has its own row in provider details.
-    private var actions: some View {
-        Menu {
-            Button(status == "ok" ? "Reinstall Hooks" : "Install Hooks") { store.installHooks(provider) }
-                .disabled(!canInstall)
-            Button("Remove Hooks") { store.requestIntegrationRemoval(provider) }
-                .disabled(!store.isLive || status == "missing" || busy)
-        } label: {
-            Image(systemName: "ellipsis.circle")
-                .accessibilityLabel("\(style.name) hooks")
-        }
-        .help("Install or remove \(style.name)'s hooks")
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(cliMissing
-              ? "No \(style.name) CLI found in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin"
-              : "Hooks, and what a click on one of \(style.name)'s sessions opens")
-        .accessibilityLabel("\(style.name) options")
-    }
-}
-
-// MARK: - Usage
-
-/// What Usage keeps behind its Advanced disclosure: other sources for the
-/// numbers, outage checks and how long samples are kept.
-struct UsageAdvanced: View {
-    @Bindable var store: SettingsStore
-
-    var body: some View {
-        UsageExtrasSections(store: store)
-
-    }
-}
-
-/// The words under the Usage page's "Provider status pages" switch, shared
-/// with the Settings search index so the two can never disagree. The hosts
-/// are named because turning this on is what lets JR-Bar contact them.
-enum ProviderStatusPagesCopy {
-    nonisolated static let subtitle = "Checks status.anthropic.com, status.openai.com and status.cursor.com every 10 minutes for incidents. Off by default; nothing is contacted until you turn it on."
-}
-
-/// The words under Agents' "Check for agent updates" switch, shared with the
-/// Settings search index. The host is named because turning this on is what
-/// lets JR-Bar contact it.
-enum ProviderUpdateChecksCopy {
-    nonisolated static let subtitle = "Asks registry.npmjs.org for the newest version of each installed agent every 6 hours, so a row can say an update is available. Off by default; nothing is contacted until you turn it on."
-}
-
-/// `quota_alert_thresholds`: a nudge and a warning, as two steppers.
-struct ThresholdRow: View {
-    @Bindable var store: SettingsStore
-
-    private var thresholds: [Double] {
-        let values = store.values.array("quota_alert_thresholds")?.compactMap(\.doubleValue) ?? []
-        return values.count >= 2 ? Array(values.prefix(2)) : [90, 95]
-    }
-
-    private func binding(_ index: Int) -> Binding<Int> {
-        Binding(
-            get: { Int(thresholds[index].rounded()) },
-            set: { value in
-                var values = thresholds
-                values[index] = Double(value)
-                store.set("quota_alert_thresholds", .array(values.sorted().map(JSONValue.number)))
-            }
-        )
-    }
-
-    var body: some View {
-        SettingsRow("Thresholds") {
-            HStack(spacing: 14) {
-                HStack(spacing: 4) {
-                    ValueText(text: "Nudge at \(binding(0).wrappedValue)%", width: 100)
-                    Stepper("", value: binding(0), in: 50...99).labelsHidden()
-                        .accessibilityLabel("Nudge threshold")
-                }
-                HStack(spacing: 4) {
-                    ValueText(text: "Warn at \(binding(1).wrappedValue)%", width: 92)
-                    Stepper("", value: binding(1), in: 50...100).labelsHidden()
-                        .accessibilityLabel("Warning threshold")
-                }
-            }
-        }
-        .disabled(!(store.values.bool("quota_alerts_enabled") ?? true))
-    }
-}
-
-// MARK: - Devices & Screen Bar
 
 struct DevicesPage: View {
     @Bindable var store: SettingsStore
@@ -448,42 +22,25 @@ struct DevicesPage: View {
     }
 
     var body: some View {
-        SettingGroup("Brightness") {
-            SettingSlider(store, "Maximum brightness", path: "global_brightness_scale", in: 0.05...1,
+        ScreenBarSettingsCard(store: store, device: Layout(entries: store.deviceEntries).screenBar)
+        SettingGroup("All lights") {
+            SettingSlider(store, "Brightness", path: "global_brightness_scale", in: 0.05...1,
                           default: 1, format: SettingsStore.percent)
+            AutoDimModeRow(store: store)
+            SettingToggle(store, "Dim when nothing is running", path: "idle_dim_enabled", default: true)
         }
-        let layout = Layout(entries: store.deviceEntries)
-        let devices = layout.devices
-        if devices.isEmpty {
+        let connected = Layout(entries: store.deviceEntries).devices.filter { store.deviceConnection($0.id).isConnected }
+        if !connected.isEmpty || store.creatorMicroConnection.isConnected {
             SettingGroup("Devices") {
-                if store.hasDocument {
-                    Text("No SidePulse hardware yet — plug in a Pro or Dot and it shows up here.").foregroundStyle(.secondary)
-                } else {
-                    Text("Devices appear once the monitor is connected.").foregroundStyle(.secondary)
+                ForEach(connected) { device in
+                    SettingsNavigationRow(device.name) { store.sheet = .device(device.id) }
+                }
+                if store.creatorMicroConnection.isConnected {
+                    SettingsNavigationRow("Creator Micro") { store.sheet = .creatorMicro }
                 }
             }
         }
-        let firstFirmwareID = devices.first {
-            ($0.kind == "pro" || $0.kind == "dot") && store.deviceConnection($0.id).isConnected
-        }?.id
-        ForEach(devices) { device in
-            DeviceCard(store: store, device: device, firmware: store.firmware,
-                       isFirstFirmware: device.id == firstFirmwareID)
-                .id(device.id == devices.first?.id ? SettingsStore.groupAnchor("Devices") : "device:\(device.id)")
-        }
-
-        if store.isLive {
-            CreatorMicroCard(store: store)
-            StreamDeckCard(store: store)
-        } else {
-            DisclosureRow("Other hardware", fold: "devices.offline.other") {
-                CreatorMicroCard(store: store)
-                StreamDeckCard(store: store)
-            }
-        }
-        DeviceLinkSettings(store: store)
-
-        ScreenBarSettingsCard(store: store, device: layout.screenBar)
+        SettingsStudioLink(store: store)
     }
 }
 
@@ -492,21 +49,14 @@ struct ScreenBarSettingsCard: View {
     let device: SettingsStore.DeviceEntry?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
+        SettingGroup("Screen Bar") {
             Provided(store, "virtual_status_device_enabled") {
-                SettingsFeatureHeading(
-                    title: "Screen Bar", symbol: "rectangle.topthird.inset.filled",
-                    purpose: "See agent status in a light band below the notch.",
-                    status: store.screenBarStatus, tint: Color(nsColor: .systemTeal)
-                ) {
-                    Toggle("Show Screen Bar", isOn: enabled).labelsHidden().toggleStyle(.switch)
+                SettingsRow("Screen Bar") {
+                    Toggle("Screen Bar", isOn: enabled).labelsHidden().toggleStyle(.switch)
                 }
             }
-            ScreenBarSettingsPreview(store: store)
             ScreenBarCard(store: store, device: device)
         }
-        .environment(\.adaptiveSettingsRows, true)
-        .id(SettingsStore.groupAnchor("Screen Bar"))
     }
 
     private var enabled: Binding<Bool> {
@@ -560,6 +110,7 @@ struct DeviceCard: View {
         DeviceHardwareSettings(store: store, device: device)
         LEDDirectionRow(store: store, device: device)
         if device.kind == "dot" {
+            DeviceLinkSettings(store: store)
             DotTravelStyleRow(store: store, device: device)
             SettingsNavigationRow("Dot role in Studio") { store.onOpenStudioDevices?() }
         }
@@ -882,28 +433,6 @@ struct ScreenBarCard: View {
     @AppStorage(ScreenBarController.hideOverVideoDefaultsKey) private var hideOverVideo = true
 
     var body: some View {
-        if store.isLive {
-            SettingGroup("Current output") { ScreenBarRightNowRow(store: store) }
-        }
-        settingsRows
-    }
-
-    @ViewBuilder
-    private var settingsRows: some View {
-        SettingGroup("Light") {
-            if let device {
-                DeviceReceiptRow(store: store, deviceID: device.id, deviceName: "Screen Bar")
-                DeviceHardwareSettings(store: store, device: device)
-            } else {
-                SettingRow("Device settings", subtitle: "Screen Bar display, brightness and calibration settings have not been reported.") {
-                    EmptyView()
-                }
-            }
-        }
-        SettingGroup("Visibility") {
-            SettingToggle(
-                store, "Follow Alcove", subtitle: "Match Alcove's capsule width so a live activity never outgrows the band.",
-                path: "screen_bar_follow_alcove", default: true)
             Provided(store, "screen_bar_show_in_full_screen") {
                 SettingsRow(
                     "In full screen",
@@ -934,9 +463,30 @@ struct ScreenBarCard: View {
                 }
             }
             ScreenBarHiddenAppsRow(store: store)
+    }
+}
+
+struct ScreenBarOptions: View {
+    let store: SettingsStore
+
+    var body: some View {
+        let device = DevicesPage.Layout(entries: store.deviceEntries).screenBar
+        ScreenBarSettingsPreview(store: store)
+        if store.isLive {
+            SettingGroup("Current output") { ScreenBarRightNowRow(store: store) }
         }
-        SettingsGroup {
-            DisclosureRow("More options", subtitle: "Notch wings, shape and exact dimensions.", fold: SettingsFold.screenBarAdvanced) {
+        if let device {
+            SettingGroup("Light") {
+                DeviceReceiptRow(store: store, deviceID: device.id, deviceName: "Screen Bar")
+                DeviceHardwareSettings(store: store, device: device)
+            }
+        }
+        SettingGroup("Visibility") {
+            SettingToggle(
+                store, "Follow Alcove", subtitle: "Match Alcove's capsule width.",
+                path: "screen_bar_follow_alcove", default: true)
+        }
+        SettingGroup("Shape and size") {
                 SettingToggle(
                     store, "Notch wings", subtitle: "Status slots beside the notch: sessions on the left, the headline meter on the right.",
                     path: "screen_bar_notch_wings", default: true)
@@ -945,12 +495,14 @@ struct ScreenBarCard: View {
                     path: "screen_bar_notch_profile",
                     options: NotchProfile.allCases.map { ($0.rawValue, $0.title) },
                     default: NotchProfile.auto.rawValue)
-                if NotchProfile(setting: store.values.string("screen_bar_notch_profile")) == .custom {
+                if NotchProfile(setting: store.values.string("screen_bar_notch_profile")) == .custom
+                    || store.searchHit?.title == "Corner radius" {
                     SettingSlider(
                         store, "Corner radius", subtitle: "The tray's bottom corners, in points. Every notched MacBook measures about 8.",
                         path: "screen_bar_notch_corner", in: 4...16, step: 0.5,
                         default: Double(NotchProfile.standardCornerRadius)
                     ) { SettingsStore.points($0) }
+                    .disabled(NotchProfile(setting: store.values.string("screen_bar_notch_profile")) != .custom)
                 }
                 NullableSlider(
                     store: store, title: "Gap width", subtitle: "The opening reserved for the notch, in points.",
@@ -958,7 +510,6 @@ struct ScreenBarCard: View {
                 NullableSlider(
                     store: store, title: "Wing length", subtitle: "How far the light extends beside the notch, in points.",
                     path: "screen_bar_wing_length", range: 0...80, fallback: 14)
-            }
         }
     }
 
@@ -1088,13 +639,358 @@ struct NullableSlider: View {
 /// the settings search. An unanswered ask is never hidden for its age: it
 /// stays an ask until it is answered, settled by the agent, or its session
 /// ends. These two clocks only mark it and, much later, archive it.
-enum AskLifetimeCopy {
-    nonisolated static let staleSubtitle = "An ask this old, from a session silent for as long, is marked \u{201C}may be stale\u{201D} with its age and offers Dismiss. It stays an ask."
-    nonisolated static let expireSubtitle = "A stale ask this old, with no running agent behind it, is closed and recorded in History as expired unanswered. A running agent keeps it."
+
+struct SettingsStudioLink: View {
+    let store: SettingsStore
+    var body: some View {
+        SettingsGroup {
+            SettingsNavigationRow("Open Studio…") { store.onOpenEffects?() }
+        }
+    }
 }
 
-/// The words under the Agents page's "Sub-agent asks" switch, shared with
-/// the Settings search index so the two can never disagree.
-enum SubagentAsksCopy {
-    nonisolated static let subtitle = "Alert me when a sub-agent asks. The agent still shows its own prompt either way."
+struct DeviceHardwareSettings: View {
+    let store: SettingsStore
+    let device: SettingsStore.DeviceEntry
+    private var linkedBrightness: Bool {
+        device.kind == "dot" && (store.values.bool("devices_linked") ?? true)
+            && DotRole.parse(store.values.string("dot_role")) != .status
+            && (store.values.bool("linked_follow_brightness") ?? true)
+    }
+    var body: some View {
+        if device.kind != "screen_bar" {
+            SettingToggle(store, "Use this device", subtitle: "Allow this device to show JR-Bar's lights.",
+                          path: "\(device.prefix).enabled", default: true)
+        }
+        SettingSlider(store, "Adjust brightness", subtitle: linkedBrightness ? "Follows the strip's brightness." : "Set how bright this device glows.",
+                      path: "\(device.prefix).brightness", in: 0...255,
+                      step: 1, default: 255) { "\(Int(($0 / 255 * 100).rounded()))%" }
+            .disabled(linkedBrightness || (store.values.bool(SettingsPath("\(device.prefix).auto_brightness_enabled")) ?? false))
+        SettingToggle(store, "Auto-brightness", subtitle: "Adjust brightness to match the room.", path: "\(device.prefix).auto_brightness_enabled")
+            .disabled(linkedBrightness)
+        DeviceCalibrationRow(store: store, deviceID: device.id, prefix: device.prefix)
+    }
+}
+
+/// Hardware links stay in Devices. Colours and the Dot role stay in Studio.
+struct DeviceLinkSettings: View {
+    let store: SettingsStore
+
+    var body: some View {
+        SettingGroup("Pro & Dot") {
+            SettingToggle(store, "Dot follows strip", path: "devices_linked", default: true)
+            SettingSlider(store, "Dot brightness", path: "linked_dot_scale", in: 0.05...1,
+                          step: 0.05, default: 0.3, format: SettingsStore.percent)
+                .disabled(!(store.values.bool("devices_linked") ?? true))
+            LinkedBrightnessToggle(store: store)
+            LinkedSyncControls(store: store)
+        }
+    }
+}
+
+struct AutoDimSection: View {
+    @Bindable var store: SettingsStore
+
+    /// The `auto_dim` object, read as one path.
+    private var autoDim: SettingsDocument { store.values.document([AutoDimSettings.root]) }
+    private var settings: AutoDimSettings { AutoDimSettings(document: autoDim) }
+    private var mode: AutoDimSettings.Mode { settings.mode }
+    private var shownMode: AutoDimSettings.Mode {
+        if let title = store.searchHit?.title {
+            switch title {
+            case "Between", "Scheduled brightness": return .schedule
+            case "Display brightness floor": return .display
+            case "Room brightness floor", "Dark below", "Bright above", "Marks from room", "Learned from you": return .ambient
+            default: break
+            }
+        }
+        return mode
+    }
+    private var provided: Bool { store.hasDocument && AutoDimSettings.isProvided(in: autoDim) }
+
+    var body: some View {
+        SettingGroup("Auto-dim", note: "Multiplies every light's brightness on top of idle and sleep dimming; the why popover names it when it is in effect.") {
+            if shownMode != mode { Text("\(shownMode.label) settings").jrbarType(.section) }
+            switch shownMode {
+            case .off:
+                EmptyView()
+            case .schedule:
+                Provided(store, AutoDimSettings.scheduleStartPath.description, AutoDimSettings.scheduleEndPath.description) {
+                    SettingRow("Between", subtitle: "A start after the end wraps midnight.") {
+                        HStack(spacing: 8) {
+                            DatePicker("", selection: store.minutesOfDay(AutoDimSettings.scheduleStartPath.description, default: AutoDimSettings.defaults.scheduleStartMinutes),
+                                       displayedComponents: .hourAndMinute).labelsHidden()
+                                .accessibilityLabel("Auto-dim from")
+                            Text("to").foregroundStyle(.secondary)
+                            DatePicker("", selection: store.minutesOfDay(AutoDimSettings.scheduleEndPath.description, default: AutoDimSettings.defaults.scheduleEndMinutes),
+                                       displayedComponents: .hourAndMinute).labelsHidden()
+                                .accessibilityLabel("Auto-dim until")
+                        }
+                    }
+                }
+                SettingSlider(store, "Scheduled brightness", path: AutoDimSettings.scheduleFractionPath.description, in: AutoDimSettings.minFraction...1,
+                              default: AutoDimSettings.defaults.scheduleFraction, format: SettingsStore.percent)
+            case .display:
+                SettingSlider(store, "Display brightness floor", subtitle: "The floor under the display's brightness.", path: AutoDimSettings.displayMinFractionPath.description,
+                              in: AutoDimSettings.minFraction...1, default: AutoDimSettings.defaults.displayMinFraction, format: SettingsStore.percent)
+            case .ambient:
+                SettingSlider(store, "Room brightness floor", subtitle: "The brightness at the low lux mark.", path: AutoDimSettings.ambientMinFractionPath.description,
+                              in: AutoDimSettings.minFraction...1, default: AutoDimSettings.defaults.ambientMinFraction, format: SettingsStore.percent)
+                SettingNumberField(store, "Dark below", subtitle: "Full floor at this reading.", path: AutoDimSettings.ambientLuxFloorPath.description,
+                                   in: 0...AutoDimSettings.maxLux, default: AutoDimSettings.defaults.ambientLuxFloor, unit: "lux")
+                SettingNumberField(store, "Bright above", subtitle: "Full brightness at this reading; must be above the dark mark.", path: AutoDimSettings.ambientLuxCeilingPath.description,
+                                   in: 0...AutoDimSettings.maxLux, default: AutoDimSettings.defaults.ambientLuxCeiling, unit: "lux")
+                AutoDimLearningRow(store: store)
+                Provided(store, AutoDimSettings.ambientLuxFloorPath.description, AutoDimSettings.ambientLuxCeilingPath.description, recordsControl: false) {
+                    SettingRow("Marks from room", subtitle: "Dark below a quarter of the live lux, bright above 1.6 times it.") {
+                        Button("Use current light") { useRoomLight() }
+                            .disabled(roomMarks == nil)
+                            .help(roomMarks.map { "Writes “Dark below” \(Int($0.floor)) lux and “Bright above” \(Int($0.ceiling)) lux" }
+                                  ?? "Needs a live ambient reading; the monitor is not reporting one")
+                    }
+                }
+                .settingControl("studio.roomMarks")
+            }
+            if provided, mode != .off {
+                AutoDimReadoutRow(result: store.core.lights?.autoDim, settings: settings)
+            }
+        }
+    }
+
+    /// `lights.auto_dim`'s live lux — only while the daemon is really
+    /// reading the ambient sensor; on the display fallback `reading` is a
+    /// brightness fraction, not lux.
+    private var roomLux: Double? {
+        guard let result = store.core.lights?.autoDim,
+              result.mode == "ambient", result.source == "ambient",
+              let lux = result.reading, lux.isFinite, lux > 0 else { return nil }
+        return lux
+    }
+
+    /// The marks "Use current light" would write: dark a quarter of the
+    /// room's lux, bright 1.6 times it, whole lux and a gap the daemon's
+    /// ceiling-above-floor check accepts.
+    private var roomMarks: (floor: Double, ceiling: Double)? {
+        guard let lux = roomLux else { return nil }
+        let floor = max(1, (lux * 0.25).rounded())
+        let ceiling = min(AutoDimSettings.maxLux, max(floor + 1, (lux * 1.6).rounded()))
+        return (floor, ceiling)
+    }
+
+    private func useRoomLight() {
+        guard let marks = roomMarks else { return }
+        // Both marks in one write: a new floor above the old ceiling,
+        // written alone, is a pair the loader drops back to defaults.
+        store.set("auto_dim.ambient", .object([
+            "min_fraction": .number(settings.ambientMinFraction),
+            "lux_floor": .number(marks.floor),
+            "lux_ceiling": .number(marks.ceiling),
+        ]))
+    }
+}
+
+/// `auto_dim_learning`: what the panel's brightness slider has taught the
+/// ambient curve. Every slider move in Ambient mode is a vote — at this
+/// light, this level — and once the votes span enough light the monitor
+/// offers a curve that fits them better than the one set now. It is only
+/// ever offered: "Use it" writes the three marks and the level, "Forget"
+/// clears the votes. A monitor without the command shows nothing.
+struct AutoDimLearning: Decodable, Equatable {
+    struct Suggestion: Decodable, Equatable {
+        let brightness: Double
+        let minFraction: Double
+        let luxFloor: Double
+        let luxCeiling: Double
+
+        enum CodingKeys: String, CodingKey {
+            case brightness
+            case minFraction = "min_fraction"
+            case luxFloor = "lux_floor"
+            case luxCeiling = "lux_ceiling"
+        }
+    }
+
+    let votes: Int
+    let ready: Bool
+    let reason: String?
+    let suggested: Suggestion?
+
+    /// The row's sentence for where the learning stands.
+    var sentence: String {
+        let moves = votes == 1 ? "1 slider move" : "\(votes) slider moves"
+        if ready, let suggested {
+            return "From \(moves), a curve that fits you better: never below \(Int((suggested.minFraction * 100).rounded())) %, "
+                + "dark below \(Self.lux(suggested.luxFloor)), bright above \(Self.lux(suggested.luxCeiling)), "
+                + "at \(Int((suggested.brightness * 100).rounded())) % overall."
+        }
+        switch reason {
+        case "needs_votes":
+            return votes == 0
+                ? "Move the panel's brightness slider in the light you have; after three moves the curve can learn from you."
+                : "\(moves) so far; three are needed before the curve can learn from you."
+        case "needs_range":
+            return "\(moves), all in similar light. A move in a room at least three times brighter or darker lets it learn."
+        case "already_fits":
+            return "\(moves), and the curve set now already fits them."
+        default:
+            return "\(moves) that no single curve fits yet."
+        }
+    }
+
+    static func lux(_ value: Double) -> String {
+        value < 10 ? String(format: "%.1f lux", value) : "\(Int(value.rounded())) lux"
+    }
+}
+
+struct AutoDimLearningRow: View {
+    @Bindable var store: SettingsStore
+    @ViewState private var learning: AutoDimLearning?
+
+    var body: some View {
+        Group {
+            if let learning {
+                SettingRow("Learned from you", subtitle: learning.sentence) {
+                    HStack(spacing: 6) {
+                        if learning.ready, learning.suggested != nil {
+                            Button("Use it") { apply() }
+                        }
+                        if learning.votes > 0 {
+                            Button("Forget") { Task { await load(clear: true) } }
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
+        // A vote lands with every slider move, which moves the lights.
+        .task(id: "\(store.isLive)-\(store.settingsRevision)-\(store.core.lights?.autoDim?.factor ?? -1)") {
+            await load(clear: false)
+        }
+    }
+
+    private func load(clear: Bool) async {
+        guard store.isLive else { learning = nil; return }
+        learning = try? await store.core.request("auto_dim_learning", args: clear ? ["clear": .bool(true)] : [:],
+                                                 as: AutoDimLearning.self)
+    }
+
+    private func apply() {
+        guard let suggested = learning?.suggested else { return }
+        // One write for the three marks: the loader drops a ceiling that
+        // is not above the floor, which two separate writes could pass
+        // through on the way.
+        store.set("auto_dim.ambient", .object([
+            "min_fraction": .number(suggested.minFraction),
+            "lux_floor": .number(suggested.luxFloor),
+            "lux_ceiling": .number(suggested.luxCeiling),
+        ]))
+        store.core.setBrightness(value: suggested.brightness)
+    }
+}
+
+/// "Ambient: 12 lux → 45 %", "Sensor unavailable, following display: 62 % → 62 %".
+struct AutoDimReadoutRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let result: CoreAutoDim?
+    let settings: AutoDimSettings
+
+    private var line: String { AutoDimReadout.line(result, settings: settings) ?? "Waiting for the monitor's reading" }
+    private var unavailable: Bool { result.map { !$0.available } ?? false }
+
+    var body: some View {
+        SettingsRow("Right now", subtitle: AutoDimReadoutRow.smoothingNote(result)) {
+            HStack(spacing: 6) {
+                Image(systemName: unavailable ? "exclamationmark.triangle.fill" : symbol)
+                    .foregroundStyle(unavailable ? AnyShapeStyle(Tone.neutral.color) : AnyShapeStyle(.secondary))
+                    .jrbarType(.callout)
+                Text(line)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .contentTransition(.numericText())
+            .animation(JRBarTokens.Motion.rowChange.animation(reduceMotion: reduceMotion), value: line)
+        }
+        .accessibilityLabel("Auto-dim right now: \(line)")
+    }
+
+    /// The raw sensor beside the smoothed reading, when a passing shadow
+    /// or a lamp just switched on has them apart: the lights follow the
+    /// smoothed one, brightening quickly and dimming slowly.
+    static func smoothingNote(_ result: CoreAutoDim?) -> String? {
+        guard let result, result.source == "ambient", let raw = result.raw, let reading = result.reading,
+              raw.isFinite, reading.isFinite else { return nil }
+        let apart = abs(raw - reading) >= max(1, 0.1 * max(raw, reading))
+        guard apart else { return nil }
+        let direction = raw < reading ? "dimming slowly, in case it is a passing shadow" : "brightening quickly"
+        return "The sensor reads \(AutoDimLearning.lux(raw)) this second; the lights follow the smoothed \(AutoDimLearning.lux(reading)), \(direction)."
+    }
+
+    private var symbol: String {
+        switch result?.source {
+        case "ambient": return "sun.max"
+        case "display": return "display"
+        case "schedule": return "clock"
+        default: return "moon"
+        }
+    }
+}
+
+/// A provider's colour well beside a tiny live preview of its working
+/// animation under the current blend mode and cycle speed.
+
+
+struct AutoDimModeRow: View {
+    let store: SettingsStore
+
+    var body: some View {
+        Provided(store, AutoDimSettings.modePath.description) {
+            SettingsRow("Auto-dim") {
+                Picker("Auto-dim", selection: store.string(AutoDimSettings.modePath.description, default: "off")) {
+                    ForEach(AutoDimSettings.Mode.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+        }
+    }
+}
+
+struct LightingOptions: View {
+    let store: SettingsStore
+
+    var body: some View {
+        SettingGroup("Dimming") {
+            SettingSlider(store, "After", path: "idle_dim_after_minutes", in: 1...180, step: 1,
+                          default: 10, format: SettingsStore.minutes)
+            SettingSlider(store, "Idle brightness", path: "idle_dim_fraction", in: 0.05...1,
+                          default: 0.3, format: SettingsStore.percent)
+            SettingToggle(store, "Dim on display sleep", path: "sleep_dim_enabled", default: true)
+            SettingSlider(store, "Sleep brightness", path: "sleep_dim_fraction", in: 0.05...1,
+                          default: 0.2, format: SettingsStore.percent)
+            SettingToggle(store, "Turn off when idle", path: "idle_auto_off_enabled")
+            SettingSlider(store, "Off after", path: "idle_auto_off_after_minutes", in: 5...1440, step: 5,
+                          default: 60, format: SettingsStore.minutes)
+        }
+        AutoDimSection(store: store)
+    }
+}
+
+struct SavedLightDevices: View {
+    let store: SettingsStore
+
+    var body: some View {
+        let saved = DevicesPage.Layout(entries: store.deviceEntries).devices.filter {
+            !store.deviceConnection($0.id).isConnected
+        }
+        ForEach(saved) { device in
+            DeviceCard(store: store, device: device, firmware: store.firmware)
+        }
+        if !saved.contains(where: { $0.kind == "dot" }),
+           !store.deviceEntries.contains(where: { $0.kind == "dot" && store.deviceConnection($0.id).isConnected }) {
+            DeviceLinkSettings(store: store)
+        }
+        if !store.creatorMicroConnection.isConnected { CreatorMicroCard(store: store) }
+    }
 }

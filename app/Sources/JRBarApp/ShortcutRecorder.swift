@@ -296,6 +296,7 @@ struct ShortcutRow: View {
             }
         }
         .settingRowStyle()
+        .id(SettingsStore.rowAnchor(title))
     }
 }
 

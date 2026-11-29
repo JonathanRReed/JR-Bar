@@ -30,7 +30,7 @@ struct SettingsSealNoticeCard: View {
                     Button("Discard the change", action: onDiscard)
                     if canKeep { Button("Keep the change", action: onKeep) }
                 case .keychainUnavailable: Button("Try again", action: onRetry)
-                case .notSealed: Button("Seal now", action: onDiscard)
+                case .notSealed: Button("Protect Now", action: onDiscard)
                 }
             }.disabled(working)
         }
@@ -71,7 +71,7 @@ struct SettingsSealGroup: View {
             note: "The settings that switch on answering from the status server, a webhook, cloud ingest, remote peers or a program JR-Bar runs are sealed with a key only JR-Bar can read from your Keychain. Editing them in the settings file by hand changes nothing, and JR-Bar tells you it was ignored."
         ) {
             SettingRow("Seal", subtitle: seal.stateWord) {
-                Button("Reset protection…") { seal.confirmingReset = true }
+                Button("Reset Protection…") { seal.confirmingReset = true }
                     .disabled(!isLive || seal.working)
             }
         } header: {

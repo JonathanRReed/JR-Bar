@@ -23,7 +23,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func show(page: SettingsStore.Page? = nil) {
-        if let page { store.page = page }
+        if let page { store.open(named: page.rawValue) }
         present()
     }
 

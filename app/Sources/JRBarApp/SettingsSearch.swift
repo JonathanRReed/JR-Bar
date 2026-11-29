@@ -22,15 +22,33 @@ struct SettingsSearchEntry: Hashable, Identifiable, Sendable {
     /// said under the hit, so a search never lands on a page where the row
     /// is simply not there.
     let hint: String?
+    let deviceID: String?
 
     /// The page that holds the chapter.
-    var page: SettingsStore.Page { chapter.page }
+    var advancedGroup: SettingsAdvancedGroup? { SettingsAdvancedGroup.holding(self) }
 
-    var id: String { "\(chapter.rawValue)/\(group)/\(title)" }
+    var page: SettingsStore.Page {
+        switch title {
+        case "Show the panel": return .general
+        case "Open the shelf", "Command palette": return .notch
+        case "Quota alerts", "Alert at thresholds", "Thresholds": return .alerts
+        default: return chapter.page.visiblePage
+        }
+    }
+
+    var destination: String {
+        if let advancedGroup { return "Advanced › " + advancedGroup.rawValue }
+        if chapter == .lighting { return "Studio" }
+        return page.title
+    }
+
+
+    var id: String { "\(chapter.rawValue)/\(group)/\(title)/\(deviceID ?? card ?? "")" }
 
     init(_ chapter: SettingsStore.Chapter, _ group: String, _ title: String,
-         subtitle: String? = nil, keywords: [String] = [], card: String? = nil, hint: String? = nil) {
+         subtitle: String? = nil, keywords: [String] = [], card: String? = nil, hint: String? = nil, deviceID: String? = nil) {
         self.hint = hint
+        self.deviceID = deviceID
         self.chapter = chapter
         self.group = group
         self.title = title
@@ -85,28 +103,69 @@ enum SettingsSearch {
     }()
 
     private nonisolated static func currentEntry(_ entry: SettingsSearchEntry) -> SettingsSearchEntry? {
-        // Lighting and animation controls moved into Studio.
-        let studioDeviceRows: Set<String> = ["Display", "Pin to", "Asks only", "Mix", "Role", "Also glow for finished runs", "Look", "Mirror hardware strip", "Phase nudge", "Minimum glow", "Hold still on camera"]
+        if entry.chapter == .lighting, ["Auto-dim", "Dimming"].contains(entry.group), entry.title != "Maximum brightness" {
+            let title = entry.title == "Dim when idle" ? "Dim when nothing is running" : entry.title
+            let group = title == "Dim when nothing is running" ? "All lights"
+                : entry.group == "Auto-dim" ? "Auto-dim details" : entry.group
+            return SettingsSearchEntry(.devices, group, title, keywords: entry.keywords + [entry.title], hint: entry.hint)
+        }
+        let studioDeviceRows: Set<String> = [
+            "Display", "Pin to", "Asks only", "Mix", "Role", "Also glow for finished runs",
+            "Look", "Mirror hardware strip", "Phase nudge", "Minimum glow", "Hold still on camera",
+        ]
         if entry.group == "Calibration profiles" || (entry.chapter == .lighting && entry.title != "Maximum brightness") || (entry.chapter == .devices && studioDeviceRows.contains(entry.title)) {
             return SettingsSearchEntry(.lighting, entry.group, entry.title, subtitle: entry.subtitle,
                                        keywords: entry.keywords, card: entry.card, hint: entry.hint)
         }
         if entry.title == "Maximum brightness" {
-            return SettingsSearchEntry(.devices, "Brightness", entry.title, keywords: entry.keywords)
+            return SettingsSearchEntry(.devices, "All lights", "Brightness", keywords: entry.keywords + [entry.title])
         }
         if ["Providers in the icon", "Show meters for", "Remove Hooks"].contains(entry.title) { return nil }
         var chapter = entry.chapter
         var group = entry.group
-        if ["Watch transcripts", "Mic and camera presence", "Keep history", "Keep for", "Provider status pages", "Check for agent updates"].contains(entry.title) { chapter = .privacy }
-        if entry.chapter == .general && ["Setup", "Release channel"].contains(entry.group) { chapter = .advanced }
-        if entry.group == "Power" { chapter = .utilities; group = "Keep Awake" }
+        let title = entry.chapter == .devices && entry.title == "Brightness"
+            ? "Adjust brightness" : newTitles[entry.title] ?? entry.title
+        if ["Watch transcripts", "Mic and camera presence", "Keep history", "Keep for", "Provider status pages"].contains(entry.title) { chapter = .privacy }
+        if entry.chapter == .general && entry.group == "Setup" { chapter = .advanced }
+        if entry.group == "Power" { chapter = .general; group = "While agents work" }
         if entry.title == "T3 Code" { chapter = .integrations; group = "Connections" }
-        if ["Provider status pages", "Check for agent updates"].contains(entry.title) { group = "Network requests" }
-        if entry.title == "Usage Center" { group = "Usage" }
-        if entry.title == "Lead with" || entry.title == "Graph range" { group = "Usage" }
-        return SettingsSearchEntry(chapter, group, entry.title, subtitle: entry.subtitle,
-                                   keywords: entry.keywords, card: entry.card ?? (group == "Keep Awake" ? "keepAwake" : nil), hint: entry.hint)
+        if entry.title == "Provider status pages" { group = "Network requests" }
+        if ["Usage Center", "Lead with", "Graph range", "Read plan limits"].contains(entry.title) { group = "Usage" }
+        if entry.title == "Show the panel" { chapter = .general; group = "" }
+        if entry.title == "Open the shelf" { chapter = .notch; group = "Notch" }
+        if entry.title == "Schedule" && entry.group == "Quiet hours" {
+            return SettingsSearchEntry(chapter, group, "Quiet hours", keywords: ["schedule"])
+        }
+        let card = ["Closed-lid grace", "Keep awake on battery"].contains(entry.title) ? nil : entry.card
+        let keywords = title == entry.title ? entry.keywords : entry.keywords + [entry.title]
+        return SettingsSearchEntry(chapter, group, title, subtitle: entry.subtitle,
+                                   keywords: keywords, card: card, hint: entry.hint)
     }
+
+    private nonisolated static let newTitles = [
+        "Launch at login": "Open at login",
+        "Track": "Watch",
+        "Menu bar": "Show in menu bar",
+        "Panel": "Show in panel",
+        "Automatically check for updates": "Check automatically",
+        "Sub-agent asks": "Alert me for sub-agent asks",
+        "Try an ask": "Demo ask",
+        "Clicks Open": "Open sessions in",
+        "Remove integration": "Remove Hook",
+        "Token history": "Keep token history",
+        "Read plan limits": "Read Claude's plan limits",
+        "Notification banner": "Banner when a run finishes",
+        "Completion sweep": "Light sweep when a run finishes",
+        "Alerts profile": "Alert style",
+        "React to Focus modes": "Follow Focus",
+        "Keep the Mac awake for agents": "Keep the Mac awake",
+        "Lid closed": "With the lid closed",
+        "Quiet while the microphone is live": "Silence sounds during calls",
+        "Show Screen Bar": "Screen Bar",
+        "Open Studio": "Open Studio…",
+        "Seasonal touches": "Holidays",
+        "Control Center": "Shelf switches",
+    ]
 
     private nonisolated static func withHint(_ entry: SettingsSearchEntry) -> SettingsSearchEntry {
         guard entry.hint == nil, let hint = hints["\(entry.chapter.rawValue)/\(entry.group)/\(entry.title)"] else { return entry }
@@ -124,6 +183,12 @@ enum SettingsSearch {
     }
 
     private nonisolated static let listed: [SettingsSearchEntry] = [
+        .init(.devices, "All lights", "Auto-dim"),
+        .init(.general, "Updates", "What’s New…"),
+        .init(.agents, "Providers", "Repair Hook", keywords: ["install", "hooks"]),
+        .init(.notifications, "Focus", "Focus rules"),
+        .init(.notch, "", "Command palette", keywords: ["command bar", "hotkey", "keyboard shortcut"]),
+        .init(.shortcuts, "JR-Bar", "Studio shortcut", keywords: ["open studio", "hotkey"]),
         .init(.integrations, "Connections", "SidePulse Pro", keywords: ["connected", "firmware"]),
         .init(.integrations, "Connections", "PulseDot", keywords: ["connected", "firmware"]),
         .init(.integrations, "Connections", "Stream Deck", keywords: ["serving", "endpoint"]),
@@ -145,7 +210,7 @@ enum SettingsSearch {
         .init(.usage, "Usage", "Token history"),
         .init(.devices, "", "Open Studio", keywords: ["lighting", "colors", "animations", "blend", "colour calibration", "color calibration", "calibration", "dot role", "maximum brightness"]),
         .init(.general, "Setup", "Setup", subtitle: "The first-run walkthrough: agents, permissions, menu bar."),
-        .init(.general, "Software Update", "Version"),
+        .init(.general, "Software Update", "Check Now", keywords: ["version", "check for updates"]),
         .init(.general, "Software Update", "Automatically check for updates"),
         .init(.general, "Release channel", "Update channel", subtitle: "Stable or beta builds. Kept on this Mac."),
         .init(.general, "Menu bar", "Menu bar icon", subtitle: "What the status item shows."),
@@ -412,6 +477,7 @@ enum SettingsSearch {
               keywords: ["screen saver", "lock", "keep display awake", "manual", "agents", "holds the display too", "Display sleep in Keep Awake"], card: "keepAwake"),
         .init(.utilities, "Keep Awake", "Durations", subtitle: "One-time sessions and saved duration presets.",
               keywords: ["presets", "minutes", "hours", "custom", "one-time"], card: "keepAwake"),
+        .init(.utilities, "Keep Awake", "Heads-up before it ends"),
         .init(.utilities, "Keep Awake", "Other apps holding this Mac awake",
               keywords: ["assertions", "amphetamine", "who keeps awake"], card: "keepAwake"),
     ]
@@ -509,7 +575,12 @@ enum SettingsSearch {
             }
         }
         // A title that is the whole query outranks one that merely holds it.
-        if entry.joinedTitle == query.joined(separator: " ") { total += 40 }
+        let phrase = query.joined(separator: " ")
+        if entry.joinedTitle == phrase {
+            total += 40
+        } else if query.count > 1, (" " + entry.joinedTitle).contains(" " + phrase) {
+            total += 15
+        }
         return total
     }
 

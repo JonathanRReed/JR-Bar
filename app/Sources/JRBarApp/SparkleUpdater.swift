@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import JRBarUI
 #if canImport(Sparkle)
 import Sparkle
 #endif
@@ -30,7 +31,7 @@ final class SparkleUpdater: NSObject {
         var description: String {
             switch self {
             case .ready: return "ready"
-            case .missingFramework: return "Sparkle.framework is not in this build"
+            case .missingFramework: return SettingsWords.updatesUnavailable
             case .misconfigured(let why): return why
             }
         }

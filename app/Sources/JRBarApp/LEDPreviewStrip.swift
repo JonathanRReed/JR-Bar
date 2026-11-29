@@ -755,72 +755,6 @@ struct LEDStage: View {
     }
 }
 
-/// The daemon's solo working program. Unavailable until it answers.
-struct ProviderMotionPreview: View {
-    let core: CoreModel
-    let provider: String
-    var phase: TimeInterval = 0
-    @ViewState private var rendered: (key: String, program: String)?
-
-    struct Reply: Decodable {
-        let program: String
-    }
-
-    /// What the render depends on: the provider and every setting.
-    private var key: String { "\(core.isLive)|\(core.settings?.generation ?? 0)|\(provider)" }
-
-    var body: some View {
-        let live = rendered.flatMap { $0.key == key ? $0.program : nil }
-        Group {
-            if let live {
-                LEDStripPreview(program: live, style: .band, dotSize: 6, showsBackground: true,
-                                cornerRadius: JRBarTokens.Radius.tile, phase: phase)
-            } else {
-                Text("Preview unavailable")
-                    .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-            .task(id: key) {
-                let key = self.key
-                guard core.isLive,
-                      let reply = try? await core.request("preview_provider_motion",
-                                                          args: ["provider": .string(provider), "led_count": .number(8)],
-                                                          as: Reply.self),
-                      !reply.program.isEmpty else { rendered = nil; return }
-                rendered = (key, reply.program)
-            }
-    }
-}
-
-/// The daemon's selected finish. Unavailable until it answers.
-struct FinishLookPreview: View {
-    let core: CoreModel
-    @ViewState private var rendered: (key: String, program: String)?
-
-    private var key: String { "\(core.isLive)|\(core.settings?.generation ?? 0)" }
-
-    var body: some View {
-        let live = rendered.flatMap { $0.key == key ? $0.program : nil }
-        Group {
-            if let live {
-                LEDStripPreview(program: live, style: .dots, dotSize: 9, spacing: 6)
-            } else {
-                Text("Preview unavailable")
-                    .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-            .task(id: key) {
-                let key = self.key
-                guard core.isLive,
-                      let list = try? await core.request("list_finish_looks", as: FinishLookList.self),
-                      let look = list.looks.first(where: { $0.style == list.current }) else { rendered = nil; return }
-                rendered = (key, look.program)
-            }
-    }
-}
-
 /// Local state and demonstration programs. Provider and fleet previews
 /// always come from the daemon.
 enum LightingPreviewPrograms {
@@ -856,15 +790,6 @@ enum LightingPreviewPrograms {
         }
     }
 
-    /// The celebration: a fast ripple, a bloom, a hold, then off (the
-    /// reference program in Tests/JRBarLEDSTests/Fixtures/programs).
-    static func celebration(colorHex: String = "#00FF66", ledCount: Int = 8) -> String {
-        let hex = normalized(colorHex)
-        let n = max(2, ledCount)
-        let ripple = (0..<n).map { "\($0):\(hex) 70ms none \($0 * 45)ms" }.joined(separator: "; ")
-        return "off 90ms cosine\n\(ripple)\noff 70ms none\n\(hex) 280ms cosine\n\(mixed(hex, "#FFFFFF", 0.18)) 240ms cosine\n\(hex) 200ms cosine\n\(hex) 1400ms none\noff 900ms cosine"
-    }
-
     /// Rainstick idle, sped up so it can be seen: the daemon's drip is
     /// one pixel of the idle grey at 4 % luminance stepping every thirty
     /// seconds (`rainstick_idle.py`); the preview steps every 1.2 s at a
@@ -888,11 +813,5 @@ enum LightingPreviewPrograms {
     static func scaled(_ hex: String, _ factor: Double) -> String {
         guard let rgb = RGB8(hex: hex) else { return hex }
         return RGB8(r: UInt8(Double(rgb.r) * factor), g: UInt8(Double(rgb.g) * factor), b: UInt8(Double(rgb.b) * factor)).hex
-    }
-
-    static func mixed(_ a: String, _ b: String, _ t: Double) -> String {
-        guard let x = RGB8(hex: a), let y = RGB8(hex: b) else { return a }
-        func lerp(_ p: UInt8, _ q: UInt8) -> UInt8 { UInt8(max(0, min(255, Double(p) + (Double(q) - Double(p)) * t))) }
-        return RGB8(r: lerp(x.r, y.r), g: lerp(x.g, y.g), b: lerp(x.b, y.b)).hex
     }
 }

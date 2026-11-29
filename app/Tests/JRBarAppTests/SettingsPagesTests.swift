@@ -3,14 +3,13 @@ import JRBarCore
 import Testing
 @testable import JRBarApp
 
-/// Settings has seven pages; the twelve older names stay valid as chapters
-/// of them, in links, search, the palette and anything saved.
+/// Old Settings links open their current page or Advanced group.
 @MainActor
 @Suite struct SettingsPagesTests {
     @Test func approvedPages() {
-        #expect(SettingsStore.Page.allCases.count == 11)
-        #expect(SettingsStore.Page.agents.title == "Providers")
-        #expect(SettingsStore.Page.devices.title == "Devices")
+        #expect(SettingsStore.Page.sidebarPages.count == 6)
+        #expect(SettingsStore.Page.agents.title == "Agents")
+        #expect(SettingsStore.Page.devices.title == "Lights")
     }
 
     @Test func everyChapterSitsOnExactlyOnePage() {
@@ -18,7 +17,7 @@ import Testing
         #expect(listed.count == SettingsStore.Chapter.allCases.count, "no chapter on two pages")
         #expect(Set(listed) == Set(SettingsStore.Chapter.allCases), "no chapter left off")
         for page in SettingsStore.Page.allCases {
-            for chapter in page.chapters { #expect(chapter.page == page) }
+            for chapter in page.chapters { #expect(chapter.page.visiblePage == page.visiblePage) }
         }
     }
 
@@ -26,7 +25,7 @@ import Testing
         let old: [String: (SettingsStore.Page, SettingsStore.Chapter?)] = [
             "general": (.general, .general), "agents": (.agents, .agents), "usage": (.agents, .usage),
             "devices": (.devices, .devices), "lighting": (.devices, .lighting),
-            "utilities": (.utilities, .utilities), "toys": (.utilities, .toys),
+            "utilities": (.notch, .utilities), "toys": (.toys, .toys),
             "notifications": (.alerts, .notifications), "sounds": (.alerts, .sounds),
             "shortcuts": (.shortcuts, .shortcuts), "remote": (.remote, .remote),
             "advanced": (.advanced, .advanced),
@@ -64,10 +63,23 @@ import Testing
         #expect(store.page == .alerts && store.pendingChapter == .sounds)
     }
 
-    @Test func aChapterBelowTheTopOfItsPageKnowsWhereItStarts() {
-        for chapter in SettingsStore.Chapter.allCases where chapter.page.chapters.first != chapter {
-            #expect(chapter.anchor != nil, "\(chapter) is not the first on its page, so it needs an anchor")
+    @Test func oldAdvancedLinksOpenTheRightGroup() {
+        let store = SettingsStore(core: CoreModel())
+        let aliases: [(String, SettingsAdvancedGroup)] = [
+            ("remote", .remote), ("privacy", .privacy), ("integrations", .integrations), ("shortcuts", .shortcuts),
+        ]
+        for (name, group) in aliases {
+            store.open(named: name)
+            #expect(store.sheet == .advanced)
+            #expect(store.advancedGroups == [group])
         }
+        store.open(named: "advanced")
+        #expect(store.sheet == .advanced)
+        #expect(store.advancedGroups.isEmpty)
+        store.open(named: "lights")
+        #expect(store.page == .devices && store.sheet == nil)
+        store.open(named: "toys")
+        #expect(store.page == .toys && store.sheet == nil)
     }
 
     @Test func everyGroupNamedAsAdvancedIsAGroupSearchLists() {
@@ -84,18 +96,21 @@ import Testing
         for (chapter, groups) in SettingsFold.advancedGroups {
             for group in groups {
                 guard let row = SettingsSearch.rows.first(where: { $0.chapter == chapter && $0.group == group }) else { continue }
-                #expect(store.folds(holding: row).contains(SettingsFold.advanced(chapter.page)),
-                        "\(row.title) hides behind Advanced without a fold to open")
+                store.reveal(row)
+                let destination = row.advancedGroup
+                #expect(destination != nil)
+                #expect(store.sheet == .advanced)
+                #expect(destination.map { store.advancedGroups == [$0] } == true)
             }
         }
         let doctor = SettingsSearch.rows.first { $0.title == "Doctor" }
-        #expect(doctor?.page == .advanced)
+        #expect(doctor?.advancedGroup == .diagnostics)
         #expect(doctor.map { store.folds(holding: $0).isEmpty } == true)
     }
 
     @Test func aRowOnTheFaceOfAPageOpensNoAdvancedFold() {
         let store = SettingsStore(core: CoreModel())
-        let row = SettingsSearch.rows.first { $0.title == "Alerts profile" }
+        let row = SettingsSearch.rows.first { $0.title == "Alert style" }
         #expect(row.map { store.folds(holding: $0).isEmpty } == true)
     }
 
@@ -119,25 +134,25 @@ extension SettingsPagesTests {
 
     @Test func privacyAndPowerSearchOpenTheirActualControls() throws {
         let store = SettingsStore(core: CoreModel())
-        for title in ["Watch transcripts", "Mic and camera presence", "Keep history", "Check for agent updates"] {
+        for title in ["Watch transcripts", "Mic and camera presence", "Keep history"] {
             let entry = try #require(SettingsSearch.rows.first { $0.title == title })
             store.reveal(entry)
-            #expect(store.page == .privacy)
+            #expect(store.sheet == .advanced && store.advancedGroups == [.privacy])
             #expect(store.subpage == nil)
         }
-        let power = try #require(SettingsSearch.rows.first { $0.title == "Lid closed" })
+        let power = try #require(SettingsSearch.rows.first { $0.title == "With the lid closed" })
         store.reveal(power)
-        #expect(store.page == .utilities)
-        #expect(store.subpage == "keepAwake")
+        #expect(store.page == .general)
+        #expect(store.sheet == nil)
     }
 
     @Test func integrationsRemainAvailableWithoutT3Code() {
         let store = SettingsStore(core: CoreModel())
-        #expect(store.searchEntries.contains { $0.page == .integrations && $0.title == "SidePulse Pro" })
-        #expect(store.searchEntries.contains { $0.page == .integrations && $0.title == "T3 Code" && $0.group == "Connections" })
+        #expect(store.searchEntries.contains { $0.advancedGroup == .integrations && $0.title == "SidePulse Pro" })
+        #expect(store.searchEntries.contains { $0.advancedGroup == .integrations && $0.title == "T3 Code" && $0.group == "Connections" })
         store.t3Integration.receive(T3CodeStatus(present: false, enabled: true, readOnly: true,
                                                 observation: nil, running: false, installed: true))
-        #expect(store.searchEntries.contains { $0.page == .integrations })
+        #expect(store.searchEntries.contains { $0.advancedGroup == .integrations })
         #expect(store.providerList.providers.allSatisfy { $0.id != "t3code" })
     }
 }

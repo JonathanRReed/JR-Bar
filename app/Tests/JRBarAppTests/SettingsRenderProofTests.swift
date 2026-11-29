@@ -308,7 +308,7 @@ struct SettingsRenderProofTests {
     func pages() throws {
         try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
         let fixture = try Self.fixture()
-        for page in SettingsStore.Page.allCases {
+        for page in SettingsStore.Page.sidebarPages {
             for dark in [false, true] where Self.wanted("settings-\(page.rawValue)") {
                 fixture.settings.page = page
                 let view = SettingsPageContainer(store: fixture.settings, page: page)
@@ -1012,27 +1012,49 @@ extension SettingsRenderProofTests {
         var homes: [String: Set<String>] = [:]
         let renderedOwners = expected.merging(["calibration_profiles": "studio.profiles"]) { current, _ in current }
         let catalogueRoutes = Set(expected.values.filter { !$0.hasPrefix("studio.") })
-        var routes = catalogueRoutes.union(SettingsStore.Page.allCases.map(\.rawValue))
-        routes.formUnion(cardIDs(fixture).filter { $0 != "notch" }.map { "utilities/" + $0 })
+        let routes = catalogueRoutes
         for route in routes.sorted() {
             let parts = route.split(separator: "/").map(String.init)
-            fixture.settings.page = try #require(SettingsStore.Page(rawValue: parts[0]))
-            fixture.settings.subpage = parts.count > 1 && parts[1] != "provider" && parts[1] != "calibration" ? parts[1] : nil
-            fixture.settings.selectedProvider = parts.last == "provider" ? "claude" : nil
+            fixture.settings.openFolds.formUnion([SettingsFold.eventSounds, SettingsFold.dotClock])
             let paths: Set<String>
-            if route == "devices/calibration" {
+            if route.hasPrefix("sheet.") {
+                let group = try #require(SettingsAdvancedGroup.allCases.first { String(describing: $0) == String(route.dropFirst("sheet.".count)) })
+                fixture.settings.showAdvanced(group)
+                if group == .dimming {
+                    var dimPaths = Set<String>()
+                    for mode in ["off", "schedule", "display", "ambient"] {
+                        let document = customShape.replacing("auto_dim.mode", with: .string(mode))
+                        let generation = (fixture.core.settings?.generation ?? 0) + 1
+                        fixture.core.apply(.settings(CoreSettings(generation: generation, schema: CoreProtocol.knownSettingsSchema,
+                                                                  document: document.root)))
+                        dimPaths.formUnion(try await controlPaths(SettingsSheetContent(store: fixture.settings, sheet: .advanced)))
+                    }
+                    paths = dimPaths
+                } else {
+                    paths = try await controlPaths(SettingsSheetContent(store: fixture.settings, sheet: .advanced))
+                }
+                fixture.settings.closeSettingsSheet()
+            } else if route == "devices/calibration" {
                 let device = try #require(fixture.settings.deviceEntries.first)
                 paths = try await controlPaths(CalibrationSheet(store: fixture.settings, deviceID: device.id,
                                                                 dismiss: {}, fineTuneExpanded: true))
+            } else if route == "devices/hardware" {
+                var devicePaths = Set<String>()
+                for device in fixture.settings.deviceEntries where device.kind != "screen_bar" {
+                    devicePaths.formUnion(try await controlPaths(SettingsSheetContent(
+                        store: fixture.settings, sheet: .device(device.id))))
+                }
+                paths = devicePaths
             } else {
+                fixture.settings.page = try #require(SettingsStore.Page(rawValue: parts[0]))
+                fixture.settings.subpage = parts.last == "keepAwake" ? "keepAwake" : nil
+                fixture.settings.selectedProvider = parts.last == "provider" ? "claude" : nil
                 paths = try await controlPaths(SettingsPageContainer(store: fixture.settings, page: fixture.settings.page))
             }
-            if catalogueRoutes.contains(route) { #expect(!paths.isEmpty, "No controls rendered for \(route)") }
-            if route == "devices" {
-                #expect(!paths.contains(ScreenBarController.stillOnCameraDefaultsKey))
-            }
+            #expect(!paths.isEmpty, "No controls rendered for \(route)")
             for key in paths.map(SettingsCatalogueHomes.normalized) where renderedOwners[key] != nil {
-                homes[key, default: []].insert(route)
+                let home = route == "sheet.screenBar" && key.hasPrefix("devices[].") ? "devices/hardware" : route
+                homes[key, default: []].insert(home)
             }
         }
         let suite = "jrbar.catalogue-home-\(UUID().uuidString)"
@@ -1083,11 +1105,11 @@ extension SettingsRenderProofTests {
         #expect(fixture.core.settings?.document == beforeSearch, "Search must not write settings to reveal a control")
         let settingsCount = expected.values.filter { !$0.hasPrefix("studio.") }.count
         #expect(expected.count == 152)
-        #expect(settingsCount == 93)
+        #expect(settingsCount == 108)
         print("Catalogue homes: \(expected.count) keys rendered exactly once by destination, \(settingsCount) Settings and \(expected.count - settingsCount) Studio")
     }
 
-    private static func controlPaths<V: View>(_ view: V) async throws -> Set<String> {
+    static func controlPaths<V: View>(_ view: V) async throws -> Set<String> {
         var rendered: Set<String> = []
         var occurrences: [String] = []
         let root = view.onPreferenceChange(SettingsControlPaths.self) { rendered.formUnion($0) }
@@ -1162,5 +1184,104 @@ extension SettingsRenderProofTests {
             fixture.settings.page = page
             try await Self.keySnapshot(SettingsRootView(store: fixture.settings), name: "fix-\(page.rawValue)", height: 620, dark: true)
         }
+    }
+}
+
+extension SettingsRenderProofTests {
+    @Test("Six Settings pages and sheets", .enabled(if: Self.enabled))
+    func simpleSettingsPagesAndSheets() async throws {
+        try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+        let firmwareLink = FakeFirmwareLink()
+        let firmware = FirmwareStore(send: firmwareLink.send)
+        let fixture = try Self.fixture(firmware: firmware)
+        defer { fixture.toys.shutdown() }
+        fixture.settings.launchAtLoginStatus = { false }
+        Self.goLive(fixture.core)
+        let pro = try #require(fixture.settings.deviceEntries.first { $0.kind == "pro" })
+        let dot = try #require(fixture.settings.deviceEntries.first { $0.kind == "dot" })
+        firmwareLink.statusOverride = SettingsDocument(FakeFirmwareLink.json(FakeFirmwareLink.proReply))
+            .replacing("devices.0.id", with: .string(dot.id))
+            .replacing("devices.0.model", with: .string("dot"))
+            .replacing("devices.0.name", with: .string("PulseDot")).root
+        await firmware.refresh()
+        fixture.core.apply(.state(CoreState(devices: [
+            CoreDevice(id: pro.id, kind: "pro", name: "SidePulse Pro", connected: true, enabled: true),
+            CoreDevice(id: dot.id, kind: "dot", name: "PulseDot", connected: true, enabled: true),
+        ])))
+        let provider = try JSONDecoder().decode(ProviderRow.self, from: Data("""
+        {"id":"claude","enabled":true,"usage_consent":{"granted":false,"version":1}}
+        """.utf8))
+        fixture.settings.providerList.readRows = { [provider] }
+        await fixture.settings.providerList.refresh()
+
+        for dark in [false, true] {
+            for page in SettingsStore.Page.sidebarPages {
+                fixture.settings.open(named: page.rawValue)
+                try await renderU2(SettingsRootView(store: fixture.settings),
+                                   size: CGSize(width: 820, height: 680),
+                                   named: page.rawValue, dark: dark)
+            }
+
+            fixture.settings.showAdvanced()
+            try await sheetProof(.advanced, store: fixture.settings, named: "advanced-closed", dark: dark)
+
+            fixture.settings.showAdvanced(.power)
+            try await sheetProof(.advanced, store: fixture.settings, named: "advanced-power", dark: dark)
+
+            let hit = try #require(SettingsSearch.search("alert burst", in: fixture.settings.searchEntries).first)
+            fixture.settings.reveal(hit)
+            #expect(fixture.settings.sheet == .advanced)
+            #expect(fixture.settings.advancedGroups == [.alerts])
+            try await sheetProof(.advanced, store: fixture.settings, named: "search-advanced", dark: dark)
+
+            fixture.settings.closeSettingsSheet()
+            fixture.settings.open(named: "lights")
+            fixture.settings.sheet = .device(dot.id)
+            try await sheetProof(.device(dot.id), store: fixture.settings, named: "device", dark: dark)
+            fixture.settings.closeSettingsSheet()
+        }
+
+        let offline = try Self.fixture()
+        defer { offline.toys.shutdown() }
+        offline.settings.launchAtLoginStatus = { false }
+        #expect(!offline.settings.isLive)
+        for dark in [false, true] {
+            try await renderU2(SettingsRootView(store: offline.settings),
+                               size: CGSize(width: 820, height: 680), named: "offline", dark: dark)
+        }
+    }
+
+    private func sheetProof(_ sheet: SettingsSheet, store: SettingsStore, named name: String, dark: Bool) async throws {
+        let view = SettingsSheetContent(store: store, sheet: sheet)
+        try await renderU2(view, size: CGSize(width: 650, height: 650), named: name, dark: dark)
+    }
+
+    private func renderU2<V: View>(_ view: V, size: CGSize, named name: String, dark: Bool) async throws {
+        let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
+        let root = view.environment(\.colorScheme, dark ? .dark : .light)
+            .environment(\.controlActiveState, .key)
+            .environment(\.renderSnapshot, true)
+            .jrbarAccessibility(reduceMotion: true)
+            .tint(.blue)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+        let host = NSHostingView(rootView: root)
+        let rect = NSRect(origin: NSPoint(x: -20000, y: -20000), size: size)
+        let window = SettingsKeyProofWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = appearance
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
+        defer { window.contentView = nil; window.close() }
+        for _ in 0..<8 {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            await drainMainQueue()
+        }
+        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        appearance.performAsCurrentDrawingAppearance {
+            host.cacheDisplay(in: host.bounds, to: rep)
+        }
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        try png.write(to: Self.directory.appendingPathComponent("u2-\(name)-\(dark ? "dark" : "light").png"))
     }
 }

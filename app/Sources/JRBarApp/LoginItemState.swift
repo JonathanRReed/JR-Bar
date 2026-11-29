@@ -32,10 +32,16 @@ struct LoginItemRow: View {
     @Bindable var store: SettingsStore
 
     var body: some View {
-        Toggle(isOn: Binding(get: { store.loginItemState.isRequested }, set: { store.setLaunchAtLogin($0) })) {
-            SettingLabel(title: "Launch at login", subtitle: store.launchAtLoginSubtitle)
+        if store.launchAtLoginBusy {
+            SettingRow("Open at login") {
+                ProgressView().controlSize(.small)
+            }
+        } else {
+            Toggle(isOn: Binding(get: { store.loginItemState.isRequested }, set: { store.setLaunchAtLogin($0) })) {
+                SettingLabel(title: "Open at login",
+                             subtitle: store.loginItemState == .requiresApproval ? store.launchAtLoginSubtitle : nil)
+            }
+            .settingRowStyle()
         }
-        .disabled(store.launchAtLoginBusy)
-        .settingRowStyle()
     }
 }

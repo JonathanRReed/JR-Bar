@@ -8,7 +8,7 @@ import JRBarCore
 struct SettingsWindowLifecycleTests {
     @Test func closeReleasesHostingGraphAndReopenPreservesStorePage() async {
         let store = SettingsStore(core: CoreModel())
-        store.page = .utilities
+        store.page = .notch
         let controller = SettingsWindowController(store: store)
         let window = NSWindow(
             contentRect: NSRect(x: 80, y: 120, width: 680, height: 460),
@@ -22,7 +22,7 @@ struct SettingsWindowLifecycleTests {
             firstHostingView = host.view
             #expect(window.contentViewController === host)
             #expect(window.title == "JR-Bar Settings")
-            #expect(window.subtitle == "Utilities & Toys")
+            #expect(window.subtitle == "Notch & Tools")
         }
         // Record the live window's effective constraints after SwiftUI has
         // supplied its own minimum content size, as production does.
@@ -46,14 +46,14 @@ struct SettingsWindowLifecycleTests {
         #expect(window.frame == originalFrame)
         #expect(window.minSize == originalMinSize)
         #expect(window.maxSize == originalMaxSize)
-        #expect(store.page == .utilities)
+        #expect(store.page == .notch)
 
         let reopenedHost = controller.attachSettingsContent(to: window)
         #expect(window.contentViewController === reopenedHost)
-        #expect(store.page == .utilities)
+        #expect(store.page == .notch)
         #expect(controller.store === store)
         #expect(window.title == "JR-Bar Settings")
-        #expect(window.subtitle == "Utilities & Toys")
+        #expect(window.subtitle == "Notch & Tools")
         #expect(window.frame == originalFrame)
         #expect(window.minSize == originalMinSize)
         #expect(window.maxSize == originalMaxSize)
@@ -62,7 +62,7 @@ struct SettingsWindowLifecycleTests {
         let secondReopenedHost = controller.attachSettingsContent(to: window)
         #expect(window.contentViewController === secondReopenedHost)
         #expect(window.title == "JR-Bar Settings")
-        #expect(window.subtitle == "Utilities & Toys")
+        #expect(window.subtitle == "Notch & Tools")
         #expect(window.frame == originalFrame)
         #expect(window.minSize == originalMinSize)
         #expect(window.maxSize == originalMaxSize,

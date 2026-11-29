@@ -3,7 +3,7 @@ import JRBarCore
 import Testing
 @testable import JRBarApp
 
-/// The Agents page's "Sub-agent asks" switch: its words match what the
+/// The Agents page's "Alert me for sub-agent asks" switch: its words match what the
 /// daemon does with a worker's ask, and it still writes the one key the
 /// daemon reads.
 @Suite struct SubagentAsksSettingTests {
@@ -14,7 +14,7 @@ import Testing
     }
 
     private func pageSource() throws -> String {
-        try String(contentsOf: appSources.appending(path: "SettingsOrganizedPages.swift"), encoding: .utf8)
+        try String(contentsOf: appSources.appending(path: "SettingsAgentsPage.swift"), encoding: .utf8)
     }
 
     @Test func thePageStillBindsTheDaemonsKey() throws {
@@ -29,7 +29,7 @@ import Testing
         let source = try pageSource()
         #expect(source.contains("subtitle: SubagentAsksCopy.subtitle"))
         #expect(!source.contains("Sub-agents cannot be answered"))
-        let row = SettingsSearch.rows.first { $0.title == "Sub-agent asks" }
+        let row = SettingsSearch.rows.first { $0.title == "Alert me for sub-agent asks" }
         #expect(row?.subtitle == SubagentAsksCopy.subtitle)
         #expect(row?.chapter == .agents)
     }

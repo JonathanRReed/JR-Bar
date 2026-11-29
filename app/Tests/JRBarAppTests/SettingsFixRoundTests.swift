@@ -74,8 +74,8 @@ struct SettingsFixRoundTests {
         settings.page = .alerts
         panel.openKeepAwakeSettings()
         #expect(closed)
-        #expect(settings.page == .utilities)
-        #expect(settings.subpage == "keepAwake")
+        #expect(settings.page == .notch)
+        #expect(settings.searchHit?.title == "Keep Awake")
     }
 
     @Test func providerFailureRetryRefreshesTheSharedList() async throws {
@@ -109,7 +109,7 @@ struct SettingsFixRoundTests {
         let provider = try ProviderListStoreTests().row("codex")
         store.providerList.readRows = { [provider] }
         await store.providerList.refresh()
-        let entry = try #require(SettingsSearch.rows.first { $0.title == "Clicks Open" })
+        let entry = try #require(SettingsSearch.rows.first { $0.title == "Open sessions in" })
         store.reveal(entry)
         #expect(store.page == .agents)
         #expect(store.selectedProvider == "codex")

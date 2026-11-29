@@ -63,8 +63,8 @@ def studio_device_controls() -> str:
 def devices_page_paths() -> set[str]:
     """Every settings path the Devices page can write, from the Swift source:
     Devices, Studio's device overrides, and their Pro and Dot controls."""
-    pages_a = (APP / "SettingsPagesA.swift").read_text(encoding="utf-8")
-    region = pages_a[pages_a.index("// MARK: - Devices & Screen Bar") :]
+    pages_a = (APP / "SettingsLightsPage.swift").read_text(encoding="utf-8")
+    region = pages_a.split("struct AutoDimSection", 1)[0]
     sources = [region, studio_device_controls()]
     for name in ("DotRoleControls.swift", "LinkedSyncControls.swift"):
         path = APP / name
@@ -464,7 +464,9 @@ def test_every_devices_page_setting_is_in_the_matrix() -> None:
     it changes what a device is written, or it says why not."""
     paths = devices_page_paths()
     assert {"devices.N.led_display", "dot_role", "linked_dot_phase_trim_ms"} <= paths
-    missing = sorted(paths - set(MATRIX) - set(APP_DRAWN))
+    # Idle dimming applies to all lights and has its own scenarios in test_jrbar.
+    global_dimming = {"idle_dim_enabled"}
+    missing = sorted(paths - set(MATRIX) - set(APP_DRAWN) - global_dimming)
     assert missing == []
 
 

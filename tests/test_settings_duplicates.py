@@ -123,11 +123,11 @@ def test_settings_have_one_binding_and_distinct_words():
     assert not collisions, f"Different Settings keys share words: {collisions}"
 
 
-def test_feature_index_only_navigates_and_details_own_the_switch():
+def test_feature_options_do_not_repeat_the_index_switch():
     index = (APP / "Utilities/UtilitiesPage.swift").read_text()
-    detail = (APP / "SettingsOrganizedPages.swift").read_text()
-    assert "toy.isOn =" not in index
-    assert detail.count("toy.isOn = $0") == 1
+    sheet = (APP / "SettingsDestinations.swift").read_text()
+    assert index.count("toy.isOn = $0") == 1
+    assert "SettingsFeatureDetail(toy: toy, showsHeading: false)" in sheet
 
 
 def test_display_choice_has_one_settings_binding():

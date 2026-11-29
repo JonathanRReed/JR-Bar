@@ -20,6 +20,7 @@ struct AgentUtilityCard: View {
 /// session and its verbs live.
 struct AgentUtilityControls: View {
     let utility: AgentUtility
+    var showsRules = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
@@ -31,7 +32,9 @@ struct AgentUtilityControls: View {
                 }
             }
 
-            SettingGroup("Provider alerts") { AgentAlertRulesTable(utility: utility) }
+            if showsRules {
+                SettingGroup("Provider alerts") { AgentAlertRulesTable(utility: utility) }
+            }
 
             SettingGroup("While you watch") {
                 Toggle(isOn: utility.bind(\.quietWhenPaneFrontmost)) {
