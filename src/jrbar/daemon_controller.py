@@ -10587,10 +10587,14 @@ class StatusBarController(NSObject):
         if getattr(self, "_keepalive_poke_in_flight", False):
             return
         targets = self.status_keepalive_targets()
+        controllers = tuple(
+            controller for device_id, controller in self.agent_led_controllers_by_device.items()
+            if device_id != VIRTUAL_DEVICE_ID
+        )
         # The reboot watch covers every device, the Dot included, even
         # with no SD-card reader to keep awake: a Dot on its own used to
         # lose it when the keepalive stopped touching the Dot.
-        if not targets and not self.agent_led_controllers_by_device:
+        if not targets and not controllers:
             return
         self._keepalive_poke_in_flight = True
 
@@ -10603,9 +10607,7 @@ class StatusBarController(NSObject):
                 # 2026-08-21). A regression arms the controller's
                 # pending repaint flag; the write path only reads memory.
                 poke_now = time.monotonic()
-                for controller in list(
-                    self.agent_led_controllers_by_device.values()
-                ):
+                for controller in controllers:
                     check = getattr(
                         controller, "_device_rebooted_since_last_write", None
                     )

@@ -5193,6 +5193,22 @@ def test_the_dot_plan_reads_both_devices_directions(headless, tmp_path: Path, mo
     assert seen[-1]["strip_direction"] == "forward"
 
 
+def test_a_screen_bar_alone_never_starts_an_sd_keepalive_worker(headless, monkeypatch) -> None:
+    from jrbar import daemon_controller
+
+    headless.agent_led_controllers_by_device = {daemon_controller.VIRTUAL_DEVICE_ID: object()}
+    monkeypatch.setattr(headless, "status_keepalive_targets", lambda: [])
+    starts = []
+    monkeypatch.setattr(daemon_controller.threading, "Thread", lambda **_: SimpleNamespace(
+        start=lambda: starts.append("SD worker"),
+    ))
+
+    for _ in range(4):
+        headless._keepalive_poke_in_flight = False
+        headless.poke_led_devices()
+    assert starts == []
+
+
 def test_the_reboot_watch_runs_for_a_dot_on_its_own(headless, tmp_path: Path, monkeypatch) -> None:
     """The reboot watch rides the keepalive's worker. Once the keepalive
     left the Dot alone, a Mac with only a Dot plugged in had nothing to keep
