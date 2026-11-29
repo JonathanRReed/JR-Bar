@@ -5209,6 +5209,15 @@ def test_a_screen_bar_alone_never_starts_an_sd_keepalive_worker(headless, monkey
     assert starts == []
 
 
+def test_sd_keepalive_targets_exclude_the_screen_bars_virtual_path(headless, tmp_path, monkeypatch):
+    from jrbar import daemon_controller
+
+    monkeypatch.setattr(daemon_controller, "MOUNT_ROOT", tmp_path)
+    monkeypatch.setattr(headless, "current_led_targets", lambda: [Path(daemon_controller.VIRTUAL_DEVICE_ID)])
+    monkeypatch.setattr(headless, "status_bar_devices", lambda **_: [])
+    assert headless.status_keepalive_targets() == []
+
+
 def test_the_reboot_watch_runs_for_a_dot_on_its_own(headless, tmp_path: Path, monkeypatch) -> None:
     """The reboot watch rides the keepalive's worker. Once the keepalive
     left the Dot alone, a Mac with only a Dot plugged in had nothing to keep

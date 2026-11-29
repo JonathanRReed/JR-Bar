@@ -10722,7 +10722,7 @@ class StatusBarController(NSObject):
         three minutes idle; a Dot on USB-C has no such reader, and touching
         it anyway once stalled its USB I/O for more than two seconds
         (2026-09-24 log: ``touch /Volumes/PulseDot/keepalive timed out``)."""
-        targets = self.current_led_targets()
+        targets = [target for target in self.current_led_targets() if target != Path(VIRTUAL_DEVICE_ID)]
         if not targets:
             targets = [
                 device.target
