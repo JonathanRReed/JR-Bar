@@ -10,61 +10,84 @@ import Testing
 struct FoldSensorTests {
     /// The band defaults to 82°: a 70° activation plus the toy's 12°
     /// margin.
-    private func rate(_ angle: Double?, band: Double = 82, clamshell: Bool? = false) -> Int {
-        SensorPump.rateClassFor(rawAngle: angle, armingAngle: band, clamshell: clamshell, stillReads: SensorMotionCadence.stillReadLimit)
+    private func rate(_ angle: Double?, band: Double = 82, clamshell: Bool? = false,
+                      wasArmed: Bool = false) -> SensorPump.Rate {
+        SensorPump.rateClassFor(rawAngle: angle, armingAngle: band, clamshell: clamshell,
+                                isStill: true, wasArmed: wasArmed)
     }
 
-    @Test("inside the band an open lid polls armed, above it parked")
+    @Test("an open lid arms at the band and stays armed through one degree of jitter")
     func armedBand() {
-        #expect(rate(82) == 1, "the band's edge is inside")
-        #expect(rate(60) == 1)
-        #expect(rate(6) == 1, "just above the closed-lid floor still arms")
-        #expect(rate(82.5) == 2)
-        #expect(rate(120) == 2)
+        #expect(rate(82) == .armed)
+        #expect(rate(60) == .armed)
+        #expect(rate(6) == .armed)
+        #expect(rate(82.5) == .moving)
+        #expect(rate(83, wasArmed: true) == .armed)
+        #expect(rate(83.5, wasArmed: true) == .moving)
     }
 
     @Test("distant reads slow down without changing nearby or armed timing")
     func distantCadence() {
-        #expect(SensorPump.intervals[rate(180)] == 0.5)
-        #expect(SensorPump.intervals[rate(115)] == 0.1)
-        #expect(SensorPump.intervals[rate(102)] == 0.1)
-        #expect(SensorPump.intervals[rate(102.5)] == 0.1)
-        #expect(SensorPump.intervals[rate(82)] == 1.0 / 120)
-        #expect(SensorPump.intervals[rate(nil)] == 0.1)
+        #expect(rate(180).interval == 0.5)
+        #expect(rate(115).interval == 0.1)
+        #expect(rate(102).interval == 0.1)
+        #expect(rate(120).interval == 0.14)
+        #expect(rate(82).interval == 1.0 / 120)
+        #expect(rate(nil).interval == 0.1)
     }
 
-    @Test("motion resets the still-read run before idle polling resumes")
+    @Test("whole-degree flicker keeps the quiet interval but accumulated motion cancels it")
     func motionCadence() {
         var cadence = SensorMotionCadence()
-        cadence.note(170)
-        for _ in 0..<SensorMotionCadence.stillReadLimit { cadence.note(170) }
-        #expect(cadence.stillReads == SensorMotionCadence.stillReadLimit)
-        cadence.note(168)
-        #expect(cadence.stillReads == 0)
-        let movingRate = SensorPump.rateClassFor(rawAngle: 168, armingAngle: 82, clamshell: false,
-                                                stillReads: cadence.stillReads)
-        #expect(movingRate == 2)
-        cadence.note(nil)
-        #expect(cadence.stillReads == 0)
+        cadence.note(115, at: 10)
+        cadence.note(114, at: 10.5)
+        #expect(!cadence.isStill(at: 10.5))
+        cadence.note(115, at: 11)
+        #expect(cadence.isStill(at: 11))
+        cadence.note(114, at: 11.1)
+        cadence.note(113, at: 11.2)
+        #expect(!cadence.isStill(at: 11.2))
+        cadence.note(nil, at: 12)
+        #expect(!cadence.isStill(at: 13))
+    }
+
+    @Test("a minute of parked movement-mode polls costs about 429 reads")
+    func pollCounts() {
+        func countPolls(angle: Double, band: Double) -> Int {
+            var cadence = SensorMotionCadence()
+            cadence.note(angle, at: -2)
+            var now = 0.0
+            var count = 0
+            while now < 60 - 0.000_001 {
+                count += 1
+                cadence.note(angle, at: now)
+                let rate = SensorPump.rateClassFor(rawAngle: angle, armingAngle: band, clamshell: false,
+                                                   isStill: cadence.isStill(at: now))
+                now += rate.interval
+            }
+            return count
+        }
+        #expect(countPolls(angle: 115, band: -.infinity) == 429)
+        #expect(countPolls(angle: 115, band: .infinity) == 7_200)
     }
 
     @Test("fast closes arm before the closed angle from every idle sampling phase")
     func fastCloses() {
         for speed in [150.0, 300.0] {
-            for start in [115.0, 180.0] {
+            for start in [115.0, 120.0, 180.0] {
                 for phase in stride(from: 0.0, through: 0.549, by: 0.003) {
                     var cadence = SensorMotionCadence()
-                    for _ in 0...SensorMotionCadence.stillReadLimit { cadence.note(start) }
+                    cadence.note(start, at: -2)
                     var time = 0.0
                     var angle = start
                     var armed = false
                     while angle > FoldPause.closedAngle {
                         let rate = SensorPump.rateClassFor(rawAngle: angle, armingAngle: 82,
-                                                           clamshell: false, stillReads: cadence.stillReads)
-                        if rate == 1 { armed = true; break }
-                        time += SensorPump.intervals[rate] + Double(SensorPump.leewayMilliseconds[rate]) / 1_000
+                                                           clamshell: false, isStill: cadence.isStill(at: time))
+                        if rate == .armed { armed = true; break }
+                        time += rate.latestInterval
                         angle = max(0, start - speed * max(0, time - phase))
-                        cadence.note(angle)
+                        cadence.note(angle, at: time)
                     }
                     #expect(armed, "speed=\(speed), start=\(start), phase=\(phase)")
                 }
@@ -74,30 +97,28 @@ struct FoldSensorTests {
 
     @Test("a shut lid stays parked however low it reads")
     func shutLid() {
-        // At or under FoldPause.closedAngle the fold is paused and cannot
-        // draw; a lid shut on an awake Mac must not hold 120 Hz for hours.
-        #expect(rate(FoldPause.closedAngle) == 0)
-        #expect(rate(3) == 0)
-        #expect(rate(0) == 0)
-        // The clamshell flag parks it wherever the (possibly stale)
-        // reading sits — and only a set flag does: unknown is not shut.
-        #expect(rate(60, clamshell: true) == 0)
-        #expect(rate(60, clamshell: nil) == 1, "a desktop Mac has no clamshell to read")
+        #expect(rate(FoldPause.closedAngle) == .distant)
+        #expect(rate(3) == .distant)
+        #expect(rate(0) == .distant)
+        #expect(rate(60, clamshell: true) == .distant)
+        #expect(rate(60, clamshell: nil) == .armed)
     }
 
-    @Test("unknown readings and movement mode retain the normal cadence")
+    @Test("unknown readings poll normally and movement mode slows only at rest")
     func noBand() {
-        #expect(rate(nil) == 2, "before the first good report there is nothing to arm on")
-        #expect(rate(60, band: -.infinity) == 2,
-                "movement mode and a pause clear the band")
+        #expect(rate(nil) == .moving)
+        #expect(rate(60, band: -.infinity) == .openRest)
+        let moving = SensorPump.rateClassFor(rawAngle: 115, armingAngle: -.infinity,
+                                              clamshell: false, isStill: false)
+        #expect(moving == .moving)
     }
 
     @Test("movement mode polls at 120 Hz while armed and parks a shut lid")
     func armedMovementBand() {
-        #expect(rate(60, band: .infinity) == 1)
-        #expect(rate(180, band: .infinity) == 1)
-        #expect(rate(FoldPause.closedAngle, band: .infinity) == 0)
-        #expect(rate(60, band: .infinity, clamshell: true) == 0)
+        #expect(rate(60, band: .infinity) == .armed)
+        #expect(rate(180, band: .infinity) == .armed)
+        #expect(rate(FoldPause.closedAngle, band: .infinity) == .distant)
+        #expect(rate(60, band: .infinity, clamshell: true) == .distant)
     }
 }
 
