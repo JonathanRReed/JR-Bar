@@ -356,6 +356,8 @@ final class DockEnhanceController {
     /// preview that has since retargeted.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var frontAppRequest: (id: UUID, pid: pid_t)?
+    @ObservationIgnored private let hoverRead = DockHoverRead()
+    @ObservationIgnored private var quickQuitReadPending = false
     /// The dock list element and its AX frame, with the time read.
     @ObservationIgnored private var cachedList: (element: AXUIElement, frame: CGRect, at: TimeInterval)?
     @ObservationIgnored private var axReadCadence = DockAXReadCadence()
@@ -568,7 +570,7 @@ final class DockEnhanceController {
             // while the answer is still undecided.
             screenCaptureGranted = FoldCapturePermission.request()
         }
-        Self.log.notice("enhance start: accessibility \(self.accessibilityTrusted, privacy: .public), screen recording \(self.screenCaptureGranted, privacy: .public), dock list \(AppleDockReader.dockPID().flatMap { AppleDockReader.dockList(pid: $0) } != nil, privacy: .public)")
+        Self.log.notice("enhance start: accessibility \(self.accessibilityTrusted, privacy: .public), screen recording \(self.screenCaptureGranted, privacy: .public)")
         quickQuitMonitor = NSEvent.addGlobalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
             guard event.modifierFlags.contains(.command) else { return }
             let force = event.modifierFlags.contains(.option)
@@ -623,6 +625,8 @@ final class DockEnhanceController {
     func notePresence(_ event: DockTickPark.Event) {
         switch presence.note(event) {
         case .park?:
+            hoverRead.invalidate()
+            lastQuickQuit = nil
             disarmPointerWatch()
             if tracker.shown != nil {
                 tracker.reset()
@@ -711,6 +715,8 @@ final class DockEnhanceController {
         panelWarmupTimer?.invalidate()
         panelWarmupTimer = nil
         tracker.reset()
+        hoverRead.invalidate()
+        lastQuickQuit = nil
         cachedList = nil
         cachedItems = nil
         axReadCadence = DockAXReadCadence()
@@ -739,6 +745,13 @@ final class DockEnhanceController {
         let wasTrusted = accessibilityTrusted
         let wasCaptureGranted = screenCaptureGranted
         accessibilityTrusted = trustProbe()
+        if wasTrusted, !accessibilityTrusted {
+            hoverRead.invalidate()
+            lastQuickQuit = nil
+            cachedList = nil
+            cachedItems = nil
+            mirrorQuickQuitTargets()
+        }
         screenCaptureGranted = captureProbe(force)
         if wasCaptureGranted, !screenCaptureGranted {
             liveStill.stop()
@@ -935,7 +948,7 @@ final class DockEnhanceController {
         self.timer = timer
     }
 
-    private func tick() {
+    private func tick(usingFreshReading: Bool = false) {
         refreshPermissions()
         let inPanel = pointerInPanel()
         guard accessibilityTrusted else {
@@ -946,12 +959,19 @@ final class DockEnhanceController {
             NSEvent.mouseLocation, mainScreenHeight: DockDisplays.primaryHeight())
         let now = CACurrentMediaTime()
         axReadCadence.observe(pointer: axPoint, at: now)
-        var hovered: DockAXItem?
-        if let list = dockList(near: axPoint, at: now) {
-            if Self.listReach(of: list.frame).contains(axPoint) {
-                hovered = tiles(of: list, at: now).first { $0.frame.contains(axPoint) }
+        if !usingFreshReading, needsHoverRead(at: axPoint, now: now), let pid = dockPID() {
+            let read = ax.dockTiles
+            hoverRead.request(on: ax.hoverLane, read: { read(pid) }) { [weak self] reading in
+                guard let self, self.running, self.accessibilityTrusted, !self.presence.parked,
+                      self.dockPID() == pid else { return }
+                self.landTileReading(reading, at: CACurrentMediaTime())
+                // Hit-test the current pointer against the fresh inventory.
+                self.tick(usingFreshReading: true)
+                self.wakeTick()
             }
+            return
         }
+        let hovered = cachedTile(at: axPoint)
         // The tap decides synchronously whether a ⌘-right-click is a
         // quick quit — it reads this mirror, not the main-actor cache.
         mirrorQuickQuitTargets()
@@ -1038,22 +1058,36 @@ final class DockEnhanceController {
         ExternalFileMetadata.shared.bundleID(url)
     }
 
-    /// The list's app tiles — the cached read while it is fresh and the
-    /// list has not moved, else one walk.
-    private func tiles(of list: (element: AXUIElement, frame: CGRect),
-                       force: Bool = false, at now: TimeInterval) -> [DockAXItem] {
-        // Movement keeps magnified icons live. A resting pointer can
-        // reuse the last tile walk without making the panel drift.
-        let live = tracker.shown != nil
-        let previewUp = panel?.isVisible == true || pendingShow != nil || keyboardPinned
-        if let cached = cachedItems, cached.listFrame == list.frame,
-           axReadCadence.reuseItems(cachedAt: cached.at, live: live, force: force, at: now,
-                                    previewUp: previewUp) {
-            return cached.items
+    private func cachedTile(at point: CGPoint) -> DockAXItem? {
+        guard let list = cachedList, Self.listReach(of: list.frame).contains(point),
+              let items = cachedItems, items.listFrame == list.frame else { return nil }
+        return items.items.first { $0.frame.contains(point) }
+    }
+
+    private func needsHoverRead(at point: CGPoint, now: TimeInterval) -> Bool {
+        guard let list = cachedList else { return Self.nearScreenEdge(point) }
+        let inside = Self.listReach(of: list.frame).contains(point)
+        let near = Self.nearScreenEdge(point)
+        guard inside || near else { return false }
+        if !axReadCadence.reuseList(cachedAt: list.at, inside: inside, nearEdge: near, force: false, at: now) {
+            return true
         }
-        let items = AppleDockReader.items(list: list.element)
-        cachedItems = (list.frame, items, now)
-        return items
+        guard inside else { return false }
+        guard let items = cachedItems, items.listFrame == list.frame else { return true }
+        let previewUp = panel?.isVisible == true || pendingShow != nil || keyboardPinned
+        return !axReadCadence.reuseItems(cachedAt: items.at, live: tracker.shown != nil,
+                                         force: false, at: now, previewUp: previewUp)
+    }
+
+    private func landTileReading(_ reading: DockTileReading?, at now: TimeInterval) {
+        if let reading {
+            cachedList = (reading.list.element, reading.frame, now)
+            cachedItems = (reading.frame, reading.items, now)
+        } else {
+            AppleDockReader.forgetDockPID()
+            cachedList = nil
+            cachedItems = nil
+        }
     }
 
     /// The Dock's unread badges from the tile read the tick keeps, while
@@ -1065,31 +1099,6 @@ final class DockEnhanceController {
     }
 
     static let log = Logger(subsystem: "devin.jrbar", category: "dock")
-
-    /// The Dock list stays live under a moving pointer. At rest it has
-    /// a bounded cache, including when the pointer is over the Dock.
-    private func dockList(near point: CGPoint, force: Bool = false,
-                          at now: TimeInterval) -> (element: AXUIElement, frame: CGRect)? {
-        if let cached = cachedList {
-            let inside = Self.listReach(of: cached.frame).contains(point)
-            if axReadCadence.reuseList(cachedAt: cached.at, inside: inside,
-                                      nearEdge: Self.nearScreenEdge(point), force: force, at: now) {
-                return (cached.element, cached.frame)
-            }
-        }
-        guard let pid = AppleDockReader.dockPID(),
-              let list = AppleDockReader.dockList(pid: pid),
-              let frame = AppleDockReader.frame(of: list) else {
-            // A Dock that relaunched unannounced answers nothing at the
-            // pid kept for it — the next read asks the workspace again.
-            AppleDockReader.forgetDockPID()
-            cachedList = nil
-            cachedItems = nil
-            return nil
-        }
-        cachedList = (list, frame, now)
-        return (list, frame)
-    }
 
     /// How close to a screen edge a resting pointer keeps the tick's
     /// beat: an auto-hidden Dock slides in under a pointer parked on the
@@ -2673,10 +2682,23 @@ final class DockEnhanceController {
         if let last = lastQuickQuit, now - last.at < 0.3,
            hypot(last.point.x - axPoint.x, last.point.y - axPoint.y) < 3 { return }
         lastQuickQuit = (axPoint, now)
-        guard let list = dockList(near: axPoint, force: true, at: now),
-              Self.listReach(of: list.frame).contains(axPoint),
-              let item = tiles(of: list, force: true, at: now).first(where: { $0.frame.contains(axPoint) }),
-              item.kind == .app, let appURL = item.url,
+        guard running, accessibilityTrusted, !presence.parked, !quickQuitReadPending,
+              let pid = dockPID() else { return }
+        quickQuitReadPending = true
+        let read = ax.dockTiles
+        ax.lane.run({ read(pid) }, then: { [weak self] reading in
+            guard let self else { return }
+            self.quickQuitReadPending = false
+            guard self.running, self.accessibilityTrusted, !self.presence.parked,
+                  self.dockPID() == pid, self.lastQuickQuit?.at == now else { return }
+            self.landTileReading(reading, at: CACurrentMediaTime())
+            guard let item = self.cachedTile(at: axPoint) else { return }
+            self.quickQuit(item: item, force: force)
+        })
+    }
+
+    private func quickQuit(item: DockAXItem, force: Bool) {
+        guard item.kind == .app, let appURL = item.url,
               let bundleID = ExternalFileMetadata.shared.bundleID(appURL),
               let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
         else { return }
