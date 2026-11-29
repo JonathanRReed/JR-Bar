@@ -614,7 +614,11 @@ class ClosedLidAwakeController:
         self.system_disable_attempted = False
         self.orphan_reclaim_attempted = False
         if not enabled:
-            self.release_system_disable()
+            errors: list[str] = []
+            self.release_system_disable(errors=errors)
+            if not self.changed_system_disable:
+                self._retire_failsafe(errors)
+            self.last_error = "; ".join(errors) if errors else None
 
     def set_keep_display_awake(self, enabled: bool) -> None:
         enabled = bool(enabled)
@@ -788,10 +792,9 @@ class ClosedLidAwakeController:
         # system can always fall back asleep on its own. Without it,
         # `disablesleep` stays off: a daemon that dies afterwards would
         # leave a shut laptop awake with nothing to turn it back.
-        failsafe_ready = self._renew_heartbeat(errors)
+        failsafe_ready = self.use_system_disable and self._renew_heartbeat(errors)
         if (
             failsafe_ready
-            and self.use_system_disable
             and not self.changed_system_disable
             and not self.system_disable_attempted
         ):
@@ -825,6 +828,10 @@ class ClosedLidAwakeController:
             # goes stale, and the next release retries.
             self.last_error = "; ".join(errors) if errors else None
             return
+        self._retire_failsafe(errors)
+        self.last_error = "; ".join(errors) if errors else None
+
+    def _retire_failsafe(self, errors: list[str]) -> None:
         # Clean release retires the heartbeat and the watchdog pidfile;
         # any watchdog still looping exits on its next poll (marker gone
         # or pidfile no longer naming it) without touching anything.
@@ -833,8 +840,6 @@ class ClosedLidAwakeController:
         except OSError:
             pass
         self._retire_watchdog(errors)
-
-        self.last_error = "; ".join(errors) if errors else None
 
     def _retire_watchdog(self, errors: list[str]) -> None:
         """A normal release leaves no watchdog behind: unlink the pidfile
