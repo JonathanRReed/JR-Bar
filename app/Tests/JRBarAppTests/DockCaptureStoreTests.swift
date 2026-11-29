@@ -96,13 +96,15 @@ struct DockCaptureStoreTests {
         #expect(released != nil)
 
         now = Self.t0.addingTimeInterval(600)
-        try #require(fire)()
+        let expireFirst = try #require(fire)
+        expireFirst()
         #expect(released == nil)
         #expect(cache.bytes == 10_000)
         #expect(deadlines.last == Self.t0.addingTimeInterval(630))
 
         now = Self.t0.addingTimeInterval(630)
-        try #require(fire)()
+        let expireSecond = try #require(fire)
+        expireSecond()
         #expect(cache.bytes == 0)
         #expect(deadlines.count == 2, "an empty cache has no timer")
     }
