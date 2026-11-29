@@ -361,6 +361,7 @@ final class MenuBarItemHider {
             MenuBarItemLister.invalidateGeometry()
             self.lastConcealedLength = nil
             self.measuredFitEdge = nil
+            self.fitCorrection = 0
             self.resetCaps()
             self.noteBarReformed("the displays changed")
             self.onDisplayChange?()
@@ -656,7 +657,6 @@ final class MenuBarItemHider {
     /// is gone.
     func resetCaps() {
         caps = MenuBarSpacerCaps()
-        fitCorrection = 0
         overflowStreak = 0
         overflowSeenAtGeneration = -1
         pendingLength = nil
@@ -682,6 +682,7 @@ final class MenuBarItemHider {
         if let edge, let previous = measuredFitEdge, abs(edge - previous) < 2 { return }
         guard edge != measuredFitEdge else { return }
         measuredFitEdge = edge
+        fitCorrection = 0
         resetCaps()
     }
 
