@@ -599,6 +599,7 @@ struct AskRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(accessibilityHint)
+        .keyboardActivation(!isDemo) { store.open(row) }
     }
 
     /// What VoiceOver reads for the row: who asks, what, the command it
@@ -1004,6 +1005,10 @@ struct PanelDevicesRow: View {
                                 // Pro and Dot chips open their page.
                                 store.openSettings(page: .devices)
                             }
+                        }
+                        .keyboardActivation {
+                            if chip.id == "screen_bar" { store.toggleScreenBar() }
+                            else { store.openSettings(page: .devices) }
                         }
                 }
                 Spacer()

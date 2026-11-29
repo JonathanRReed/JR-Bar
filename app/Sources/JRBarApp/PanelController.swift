@@ -27,6 +27,7 @@ final class PanelController {
     private var whyPopover: WhyDetailPanel?
     private var whyHide: DispatchWorkItem?
     private var openedAt = Date.distantPast
+    private var navigatingControls = false
     var onOpenStateChange: (@MainActor (Bool) -> Void)?
     private(set) var isOpen = false {
         didSet {
@@ -132,6 +133,7 @@ final class PanelController {
         defer { AppLatency.end("Panel open", interval) }
         guard !isOpen else { return }
         isOpen = true
+        navigatingControls = false
         store.panelDidOpen()
         // Size once, from the content, before anything is on screen.
         let screen = screenForAnchor()
@@ -291,6 +293,14 @@ final class PanelController {
         }
     }
 
+    nonisolated static func controlsKeepKey(keyCode: UInt16, flags: NSEvent.ModifierFlags,
+                                            navigatingControls: Bool) -> Bool {
+        guard flags.isDisjoint(with: [.command, .control, .option]) else { return false }
+        if keyCode == 48 { return true }
+        guard navigatingControls else { return false }
+        return [36, 76, 49, 123, 124, 125, 126].contains(keyCode)
+    }
+
     static func handleUndoKey(characters: String?, flags: NSEvent.ModifierFlags,
                               typingInField: Bool, store: PanelStore) -> Bool {
         let modifiers = flags.intersection([.command, .shift, .control, .option])
@@ -355,6 +365,11 @@ final class PanelController {
                store.chooseSelectedAsk(option: digit - 1, typingInField: typingInField, armed: armed) {
                 return nil
             }
+            if Self.controlsKeepKey(keyCode: event.keyCode, flags: flags,
+                                    navigatingControls: navigatingControls) {
+                navigatingControls = true
+                return event
+            }
             // A reply field keeps the keys that edit or submit its text:
             // Return sends it, the arrows move its caret, Tab leaves it by
             // the field's own rules. None of them may move the card
@@ -388,8 +403,6 @@ final class PanelController {
                     store.activateSelection(); return nil
                 }
                 return event
-            case 48:                                                // Tab: keep focus inside
-                store.moveSelection(by: flags.contains(.shift) ? -1 : 1); return nil
             default:
                 // Type to find: a printable key with no ⌘/⌃/⌥ narrows the
                 // list, Raycast-style — the first match is selected, so

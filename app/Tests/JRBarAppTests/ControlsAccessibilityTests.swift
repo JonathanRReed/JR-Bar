@@ -1,3 +1,4 @@
+import JRBarTestSupport
 import AppKit
 import JRBarCore
 import JRBarUI
@@ -46,6 +47,37 @@ struct ControlsAccessibilityTests {
                                   onToggleActions: {})
         try Self.audit(palette, size: CGSize(width: PalettePanel.width, height: PalettePanel.height))
         try Self.audit(ServiceStoppedBanner(restart: {}), size: CGSize(width: 480, height: 80))
+    }
+
+    @Test func renderedPanelDevicesAndNotchControlsHaveNames() throws {
+        let application = NSApplication.shared
+        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previous = application.accessibilityAttributeValue(attribute)
+        application.accessibilitySetValue(true, forAttribute: attribute)
+        defer { application.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
+        let panel = PanelCompositionTests.store()
+        try Self.audit(PanelDevicesRow(store: panel), size: CGSize(width: 372, height: 100))
+        let suite = ScratchDefaults.suiteName("jrbar.notch-a11y")
+        defer { ScratchDefaults.remove(suite) }
+        let model = NotchCardModel(timers: ShelfTimerModel.scratch(),
+                                   tray: ShelfTrayModel(defaults: ScratchDefaults.open(suite)), runtimeEnabled: false)
+        let card = NotchCardView(model: model, style: .island, width: 420, pinnedLayout: true, stillTurn: 1, stillReduced: true)
+        try Self.audit(card, size: CGSize(width: 420, height: 240))
+    }
+
+    @Test(.enabled(if: WindowsRenderProofTests.enabled), .renderProofAppearance)
+    func permissionAndDeviceControlsProof() throws {
+        try WindowsRenderProofTests.write("wifi-rule-access", size: CGSize(width: 500, height: 120)) {
+            VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
+                MenuBarWiFiRuleAccessNote(message: nil)
+                MenuBarWiFiRuleAccessNote(message: "Allow Location in System Settings to use this Wi-Fi rule.")
+            }
+            .padding()
+        }
+        let panel = PanelCompositionTests.store()
+        try WindowsRenderProofTests.write("panel-device-keyboard-controls", size: CGSize(width: 372, height: 112)) {
+            PanelDevicesRow(store: panel)
+        }
     }
 
     private static func audit<Content: View>(_ view: Content, size: CGSize) throws {
