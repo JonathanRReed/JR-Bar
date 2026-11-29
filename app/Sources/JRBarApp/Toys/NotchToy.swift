@@ -480,7 +480,7 @@ final class NotchToy: Toy {
         }
     }
 
-    /// The picker's write path: choosing an external renderer parks our
+    /// The picker's write path: choosing an external renderer closes our
     /// island and opens that app; JR-Bar just hands the notch back to
     /// `reconcile`.
     func setProvider(_ provider: NotchProvider) {
@@ -493,6 +493,7 @@ final class NotchToy: Toy {
         }
         if runtimeEnabled { publishRenderer() }
         parkIsland()
+        discardIsland()
         if let url = externalURLFor(provider) {
             DesktopServices.automatic.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
         }
@@ -1666,8 +1667,12 @@ final class NotchToy: Toy {
         // again — for the grown card, a second layout of the height
         // probe. Reused whenever the window already existed to measure it.
         let measuredWithWindow = island != nil
-        guard s.enabled, s.provider == .jrbar, s.islandEnabled,
-              let frame = islandFrame(face: currentFace) else {
+        guard s.enabled, s.provider == .jrbar, s.islandEnabled else {
+            parkIsland()
+            discardIsland()
+            return
+        }
+        guard let frame = islandFrame(face: currentFace) else {
             parkIsland()
             return
         }
@@ -1784,6 +1789,10 @@ final class NotchToy: Toy {
             NotificationCenter.default.removeObserver(observer)
         }
         observers.removeAll()
+        discardIsland()
+    }
+
+    private func discardIsland() {
         island?.close()
         island = nil
     }
