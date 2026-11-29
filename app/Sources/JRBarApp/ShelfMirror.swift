@@ -28,18 +28,18 @@ final class ShelfMirrorModel {
     }
 
     private(set) var state: State = .off
-    /// The preview's backing view — one instance, the layer keeps the
-    /// session across card opens.
-    let preview = MirrorPreviewView()
+    @ObservationIgnored private(set) var preview: MirrorPreviewView?
 
-    nonisolated let queue: DispatchQueue
+    @ObservationIgnored lazy var queue = suppliedQueue
+        ?? DispatchQueue(label: "devin.jrbar.mirror", qos: .userInitiated)
+    private let suppliedQueue: DispatchQueue?
     private let driver: any ShelfMirrorSessionDriver
     private let runGate = ShelfMirrorRunGate()
     @ObservationIgnored var authorization: () -> AVAuthorizationStatus
     private let requestAccess: (@escaping @Sendable (Bool) -> Void) -> Void
 
     init(driver: (any ShelfMirrorSessionDriver)? = nil,
-         queue: DispatchQueue = DispatchQueue(label: "devin.jrbar.mirror", qos: .userInitiated),
+         queue: DispatchQueue? = nil,
          authorization: @escaping () -> AVAuthorizationStatus = {
              AVCaptureDevice.authorizationStatus(for: .video)
          },
@@ -50,7 +50,7 @@ final class ShelfMirrorModel {
              }
          }) {
         self.driver = driver ?? ShelfMirrorCameraDriver()
-        self.queue = queue
+        self.suppliedQueue = queue
         self.authorization = authorization
         self.requestAccess = requestAccess
     }
@@ -139,16 +139,27 @@ final class ShelfMirrorModel {
             driver.start()
             Task { @MainActor in
                 guard let self, self.enabled, self.generation == gen else { return }
-                driver.attach(to: self.preview)
+                let preview = MirrorPreviewView()
+                driver.attach(to: preview)
+                self.preview = preview
                 self.state = .live
             }
         }
     }
 
     private func stop() {
-        let driver = driver
-        queue.async { driver.stop() }
+        preview?.attach(nil)
+        preview = nil
+        if state == .starting || state == .live {
+            let driver = driver
+            queue.async { driver.stop() }
+        }
         state = .off
+    }
+
+    isolated deinit {
+        runGate.update(enabled: false, generation: generation + 1)
+        stop()
     }
 }
 
@@ -161,7 +172,7 @@ protocol ShelfMirrorSessionDriver: AnyObject, Sendable {
 }
 
 private final class ShelfMirrorCameraDriver: ShelfMirrorSessionDriver, @unchecked Sendable {
-    // Assigned on the serial queue, retained across opens, and handed to the preview on main.
+    // Created and retired on the serial queue, attached on main while live.
     private var session: AVCaptureSession?
 
     func prepare() -> Bool {
@@ -177,7 +188,10 @@ private final class ShelfMirrorCameraDriver: ShelfMirrorSessionDriver, @unchecke
     }
 
     func start() { session?.startRunning() }
-    func stop() { session?.stopRunning() }
+    func stop() {
+        session?.stopRunning()
+        session = nil
+    }
     @MainActor func attach(to preview: MirrorPreviewView) {
         if let session { preview.attach(session) }
     }
@@ -219,7 +233,7 @@ final class MirrorPreviewView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func attach(_ session: AVCaptureSession) {
+    func attach(_ session: AVCaptureSession?) {
         videoLayer.session = session
     }
 
