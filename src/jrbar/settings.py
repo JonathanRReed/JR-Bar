@@ -61,7 +61,7 @@ from .private_io import (
 from .product_identity import PRODUCT_DISPLAY_NAME
 from .provider_display import load_provider_display
 from .providers import PROVIDER_REGISTRY
-from .remote_peers import RemotePeerSettings
+from .remote_peer_model import RemotePeerSettings
 from .scenes import (
     DEFAULT_SCENE,
     ScenePolicy,

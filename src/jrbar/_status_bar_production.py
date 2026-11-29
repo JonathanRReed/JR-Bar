@@ -430,8 +430,10 @@ else:
         def _ledger_publisher(self) -> RemoteLedgerPublisher:
             publisher = getattr(self, "_production_ledger_publisher", None)
             if publisher is None:
+                from .remote_peers import publish_local_ledger
+
                 publisher = RemoteLedgerPublisher(
-                    _legacy.publish_local_ledger,
+                    publish_local_ledger,
                     settings_supplier=lambda: self.settings.remote_peers,
                 )
                 self._production_ledger_publisher = publisher

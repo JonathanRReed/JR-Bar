@@ -413,16 +413,14 @@ from .refresh_policy import (
     plan_menu_open_refresh,
     retain_attempted_boundary_keys,
 )
-from .remote_peers import (
+from .remote_peer_model import (
     LedgerRow,
     MergedLedger,
     PeerRefreshResult,
-    collect_remote_ledgers,
     default_remote_ledger_path,
     interrupt_eligible_statuses,
     local_machine_name,
     merge_ledger,
-    publish_local_ledger,
     quiet_ticks_to_skip,
 )
 from .render_policy import runtime_render_environment
@@ -2824,6 +2822,8 @@ class StatusBarController(NSObject):
         """
         if not self.settings.remote_peers.enabled:
             return PeerRefreshResult()
+        from .remote_peers import collect_remote_ledgers
+
         breakers = self._remote_refresh.breakers
         try:
             return collect_remote_ledgers(
@@ -2975,6 +2975,8 @@ class StatusBarController(NSObject):
         ):
             return None
         try:
+            from .remote_peers import publish_local_ledger
+
             written = publish_local_ledger(
                 statuses,
                 generated_at=generated_at,
