@@ -29,6 +29,7 @@ from .doctor import (
     render_performance_section,
     write_diagnostic_export,
 )
+from .env import SERVE_ACCESS_TOKEN_ENV
 from .hook import hook_log_main
 from .hook_client import hook_client_main
 from .install import (
@@ -62,8 +63,6 @@ from .settings import (
 from .state_paths import default_state_dir
 from .trusted_tools import trusted_system_tool
 from .watch_run import WatchRunPlanError, execute_watch_run, plan_watch_run
-
-SERVE_ACCESS_TOKEN_ENV = "JRBAR_SERVE_ACCESS_TOKEN"
 
 
 class _StoreAndRequestSdEjectGuard(argparse.Action):

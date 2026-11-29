@@ -303,7 +303,9 @@ def test_the_opener_hands_links_to_launch_services_in_the_background() -> None:
 def test_the_public_router_sends_the_verbs_here(monkeypatch) -> None:
     calls = []
     monkeypatch.setattr(cli_control, "main", lambda argv: calls.append(argv) or 41)
-    monkeypatch.setattr(cli_entry, "_legacy_jrbar_main", lambda argv: calls.append(("legacy", argv)) or 7)
+    from jrbar import cli
+
+    monkeypatch.setattr(cli, "jrbar_main", lambda argv: calls.append(("legacy", argv)) or 7)
     assert cli_entry.jrbar_main(["quiet", "1h"]) == 41
     assert cli_entry.jrbar_main(["status", "--json"]) == 41
     assert cli_entry.jrbar_main(["doctor"]) == 7

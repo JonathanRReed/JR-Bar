@@ -4,7 +4,7 @@ import ast
 import os
 from pathlib import Path
 
-from jrbar import cli_entry
+from jrbar import cli, cli_entry, integration_cli, provider_usage_cli_router
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,18 +18,18 @@ def test_public_cli_routes_provider_integration_and_legacy_commands(
 ) -> None:
     calls = []
     monkeypatch.setattr(
-        cli_entry,
-        "integration_main",
+        integration_cli,
+        "main",
         lambda args: calls.append(("integrations", args)) or 17,
     )
     monkeypatch.setattr(
-        cli_entry,
-        "provider_main",
+        provider_usage_cli_router,
+        "main",
         lambda args: calls.append(("providers", args)) or 19,
     )
     monkeypatch.setattr(
-        cli_entry,
-        "_legacy_jrbar_main",
+        cli,
+        "jrbar_main",
         lambda args: calls.append(("legacy", args)) or 23,
     )
 
@@ -45,6 +45,26 @@ def test_public_cli_routes_provider_integration_and_legacy_commands(
         ("legacy", ["status-bar", "sleep-helper-status"]),
         ("legacy", ["doctor", "--json"]),
     ]
+
+
+def test_core_entry_routes_without_importing_the_tool_commands() -> None:
+    import subprocess
+    import sys
+
+    script = """
+import sys
+from jrbar import cli_entry, core_runtime
+calls = []
+core_runtime.run_core = lambda argv: calls.append(argv) or 31
+assert cli_entry.jrbar_main(["core", "--socket", "/tmp/probe.sock"]) == 31
+assert calls == [["--socket", "/tmp/probe.sock"]]
+unused = {"jrbar.cli", "jrbar.cli_control", "jrbar.integration_cli", "jrbar.provider_usage_cli_router"}
+assert not (unused & sys.modules.keys()), sorted(unused & sys.modules.keys())
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_cli_entrypoint_never_starts_the_retired_menu_bar__and_1_more() -> None:
