@@ -397,7 +397,8 @@ struct MenuBarSpacerTests {
     @Test("two off-row samples shorten the spacer and keep it short when the icon returns")
     func parkedBoundaryLearnsCap() {
         @Captured var frames = controls
-        let (hider, writes) = makeHider(controls: { frames })
+        let witness = item("Clock", x: 1040)
+        let (hider, writes) = makeHider(controls: { frames }, items: [witness])
         hider.listingIsScanned = { false }
         settle(hider)
         #expect(writes().map(\.1) == [122])
@@ -459,10 +460,14 @@ struct MenuBarSpacerTests {
     func overflowLearnsFitEdge() {
         @Captured var items: [MenuBarItem] = []
         @Captured var generation = 0
+        @Captured var frame = controls
         let hider = MenuBarItemHider()
         hider.listItems = { items }
         hider.rowRect = { self.row }
-        hider.controlFrames = { self.controls }
+        hider.controlFrames = { frame }
+        hider.setControlLength = { _, length in
+            frame.hidden = CGRect(x: 1024 - length, y: 0, width: length, height: 24)
+        }
         hider.guessedFitEdge = { self.fitEdge }
         hider.edgeKey = { "1512x982" }
         hider.listingGeneration = { generation }
@@ -511,7 +516,12 @@ struct MenuBarSpacerTests {
         items = [pill]
         generation += 1
         hider.reconcile()
-        #expect(hider.fitEdge == 961)
+        #expect(hider.fitEdge == 977, "a pill change keeps the same geometry's correction")
+        #expect(hider.fitEdgeLearned)
+        hider.guessedFitEdge = { 912 }
+        generation += 1
+        hider.reconcile()
+        #expect(hider.fitEdge == 971, "a new base edge clears the correction")
         #expect(!hider.fitEdgeLearned)
     }
 

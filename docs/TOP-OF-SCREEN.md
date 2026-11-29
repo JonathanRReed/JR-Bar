@@ -395,8 +395,8 @@ it (`MenuBarItemHider`, `MenuBarWakeRecovery`, `MenuBarUtility`):
 
 **After the bar re-forms** (`MenuBarWakeRecovery`, the wake, display, session,
 unlock and Space rows). The hider leaves the spacer alone while the bar forms
-(2.5 s after the last event, never more than 10 s after the first), forgets
-what it learned, and then looks at the icon on two fresh listings in a row:
+(2.5 s after the last event, never more than 10 s after the first). It
+then looks at the icon on two fresh listings in a row:
 on the row, the width JR-Bar wrote, and clear of other apps' items (only the
 icon's own face counts, not the spacer's stretch, where pushed items pass).
 All three hold: nothing is written. If not, the spacer is folded and written
@@ -410,14 +410,15 @@ the 1 Hz pass and at most three timed passes per episode.
 **When macOS parks the icon.** The fit edge includes the notch or app
 menus, the native overflow allowance and the widths and gaps of live
 activity pills. Two fresh readings of a parked or covered icon shorten
-its spacer. If the icon stays parked, the divider continues shortening in
-eight-point steps until the icon fits or only the glyph remains. The fit
-correction lasts while the same geometry holds.
+its spacer until the mark fits or only the mark remains. A recording
+shift uses a temporary length. JR-Bar keeps a correction only when
+fresh readings confirm the bar is at its resting edge.
 
 On an external or notchless display, switching to menus that clear the
-spacer keeps its length. While the divider stands, the mark and its alert
-label repaint in the same native seat. The collapsed divider uses the
-same length writer when its face needs a different width.
+spacer keeps its length. The divider covers any hidden items exposed
+by the held reservation. Alert text drops out on a tight seat and
+returns when it fits with a small margin. The saved positions update
+only while the divider is drawn.
 
 ## Persistence
 

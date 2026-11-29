@@ -182,6 +182,44 @@ struct StatusItemDividerRenderProofTests {
         }
     }
 
+    @Test func aSuppressedAlertAndAFullBarStillHaveMenuText() {
+        let controller = StatusItemController(desktop: DesktopServices())
+        defer { controller.tearDown() }
+        controller.setBoundaryLength(17, revealed: false)
+        controller.setIconStyle(.mark, mark: .init(asks: 1))
+        controller.boundaryRoomNotice = { "Make room for the JR-Bar icon." }
+        let text = controller.preparedMenu().items.map { $0.attributedTitle?.string ?? $0.title }
+        #expect(text.contains { $0.contains("1 ask") })
+        #expect(text.contains { $0.contains("Make room for the JR-Bar icon.") })
+    }
+
+    @Test func aSeatedMarkDropsTheWholeLabelAndWaitsForSpareRoom() {
+        let mark = StatusIconRenderer.markSize.width
+        let desiredWidths = Self.samples.compactMap { sample in
+            sample.label.map { StatusItemController.paintedLength(imageWidth: mark, label: $0) }
+        }
+        for fullWidth in desiredWidths {
+            let label = fullWidth - mark
+            var visible = false
+            for room in 0...140 {
+                let seat = CGFloat(room)
+                let fitted = StatusItemController.fittedBoundaryLabel(
+                    wanted: label, mark: mark, seat: seat, wasVisible: visible)
+                visible = fitted > 0
+                #expect(visible == (seat >= fullWidth + StatusItemController.labelReturnRoom))
+                if seat >= mark { #expect(mark + fitted <= seat) }
+            }
+            for room in (0...140).reversed() {
+                let seat = CGFloat(room)
+                let fitted = StatusItemController.fittedBoundaryLabel(
+                    wanted: label, mark: mark, seat: seat, wasVisible: visible)
+                if fitted > 0 { #expect(mark + fitted <= seat) }
+                if visible && seat >= fullWidth { #expect(fitted == label) }
+                visible = fitted > 0
+            }
+        }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
     func managedSeatProof() throws {
         let path = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"] ?? "/tmp/jrbar-seats"
@@ -193,7 +231,7 @@ struct StatusItemDividerRenderProofTests {
             rect.fill()
             let rows: [(String, CGFloat, String?)] = [
                 ("Resting mark", 155, nil), ("Alert in the same seat", 155, "1 needs you"),
-                ("Alert in a narrow seat", 62, "1 session failed"),
+                ("Mark in a narrow seat", 62, "1 session failed"),
             ]
             for (i, row) in rows.enumerated() {
                 let (text, width, label) = row
@@ -202,7 +240,8 @@ struct StatusItemDividerRenderProofTests {
                 let glyph = StatusIconRenderer.shared.image(for: .init(style: .mark,
                     markCap: label == nil ? .neutral : .attention))
                 let wanted = StatusItemController.paintedLength(imageWidth: glyph.size.width, label: label)
-                let fitted = min(max(0, width - glyph.size.width), wanted - glyph.size.width)
+                let fitted = StatusItemController.fittedBoundaryLabel(
+                    wanted: wanted - glyph.size.width, mark: glyph.size.width, seat: width, wasVisible: false)
                 let spacer = max(0, width - glyph.size.width - fitted)
                 let body = StatusItemController.folded(glyph, spacer: spacer, trailing: fitted)
                 let left = CGFloat(345) - width
