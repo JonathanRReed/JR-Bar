@@ -32,6 +32,10 @@ public struct ScreenBarWingGeometry: Equatable, Sendable {
     /// `screen_bar_gap_width` override.
     public var notchWidth: CGFloat = 0
     public var notchDepth: CGFloat = 0
+    /// The physical cutout's midpoint in view coordinates.
+    public var notchCenterX: CGFloat?
+    public var backingScale: CGFloat = 2
+    public var followsCapsule: Bool = false
     /// Physical notch width anchoring the compact menu-row caps.
     public var menuRowStemWidth: CGFloat = 0
     /// The band's own span — the width the window would have with no
@@ -45,9 +49,13 @@ public struct ScreenBarWingGeometry: Equatable, Sendable {
 
     public init(notchWidth: CGFloat = 0, notchDepth: CGFloat = 0, bandSpan: CGFloat = 0,
                 leftExtent: CGFloat = 0, rightExtent: CGFloat = 0,
-                menuRowStemWidth: CGFloat? = nil) {
+                menuRowStemWidth: CGFloat? = nil, notchCenterX: CGFloat? = nil, backingScale: CGFloat = 2,
+                followsCapsule: Bool = false) {
         self.notchWidth = notchWidth
         self.notchDepth = notchDepth
+        self.notchCenterX = notchCenterX
+        self.backingScale = backingScale
+        self.followsCapsule = followsCapsule
         self.menuRowStemWidth = menuRowStemWidth ?? notchWidth
         self.bandSpan = bandSpan
         self.leftExtent = leftExtent
@@ -182,9 +190,8 @@ public enum ScreenBarGeometry {
     /// …but only draws a capsule this wide, hugging the band's end.
     public static let notchlessSlotMaxWidth: CGFloat = 84
     public static let notchlessSlotHeight: CGFloat = 18
-    /// Marks sit in the native menu row; the tray keeps a two-point chin.
-    public static let wingMenuGap: CGFloat = 0
     public static let wingSeatHeight: CGFloat = 20
+    /// Clearance reserved by the Notch toy's card and notice layouts.
     public static let wingEarDrop: CGFloat = 2
     public static let wingMenuRowExtent: CGFloat = 19
 
@@ -396,6 +403,17 @@ public enum ScreenBarGeometry {
         hardwareSlotWidth(auxLeft: screen.auxiliaryTopLeftArea, auxRight: screen.auxiliaryTopRightArea)
     }
 
+    /// The measured camera rectangle before the island adds seam bleed.
+    public static func physicalCutout(of screen: NSScreen) -> CGRect? {
+        let frame = screen.frame
+        let depth = notchDepth(of: screen)
+        guard depth > 0,
+              let left = screen.auxiliaryTopLeftArea.map({ NotchHardware.globalAux($0, in: frame) }),
+              let right = screen.auxiliaryTopRightArea.map({ NotchHardware.globalAux($0, in: frame) }),
+              let width = hardwareSlotWidth(auxLeft: left, auxRight: right) else { return nil }
+        return CGRect(x: left.maxX, y: frame.maxY - depth, width: width, height: depth)
+    }
+
     /// The width the band is centred on: the cutout's own width, but never
     /// narrower than a readable band nor wider than `maximumSlotWidth`. A
     /// small cutout gets a band wider than itself, centred under it; the
@@ -491,6 +509,79 @@ public enum ScreenBarGeometry {
             added = true
         }
         return added ? path : nil
+    }
+
+    public static let restingLipDepth: CGFloat = 3
+    public static let restingBandHeight: CGFloat = 2
+    public static let restingEarRadius: CGFloat = 3
+
+    /// The raw cutout in view coordinates, before the island adds seam bleed.
+    public static func restingNotchRect(in size: CGSize, geometry: ScreenBarWingGeometry) -> CGRect {
+        let center = geometry.notchCenterX ?? size.width / 2
+        let width = geometry.menuRowStemWidth
+        return CGRect(x: center - width / 2, y: size.height - geometry.notchDepth,
+                      width: width, height: geometry.notchDepth)
+    }
+
+    /// Resolve each ear against its own menu clearance, rounding the outer
+    /// edge toward the notch so it can never encroach on a native item.
+    public static func restingEarRect(_ side: ScreenBarWingSide, in size: CGSize,
+                                    geometry: ScreenBarWingGeometry, limit: CGFloat?,
+                                    preferredWidth: CGFloat, minimumWidth: CGFloat) -> CGRect? {
+        let slot = restingNotchRect(in: size, geometry: geometry)
+        let scale = NotchPixelGrid.sanitized(geometry.backingScale)
+        let extent = side == .left ? geometry.leftExtent : geometry.rightExtent
+        let width = min(preferredWidth, extent, wingMenuRowExtent)
+        guard slot.height >= wingSeatHeight, slot.minY >= 0, slot.width > 0, width > 0,
+              slot.minX >= 0, slot.maxX <= size.width else { return nil }
+        let inner = NotchPixelGrid.nearest(side == .left ? slot.minX : slot.maxX, scale: scale)
+        let outer: CGFloat
+        if side == .left {
+            let bound = max(0, inner - width, limit ?? 0)
+            outer = (bound * scale - 1e-4).rounded(.up) / scale
+        } else {
+            let bound = min(size.width, inner + width, limit ?? size.width)
+            outer = (bound * scale + 1e-4).rounded(.down) / scale
+        }
+        let available = (outer - inner) * (side == .left ? -1 : 1)
+        guard available >= minimumWidth - 1e-4, available > 0 else { return nil }
+        let y = NotchPixelGrid.nearest(slot.midY - wingSeatHeight / 2, scale: scale)
+        return CGRect(x: min(inner, outer), y: y, width: available, height: wingSeatHeight)
+    }
+
+    /// The tray ends in the native row. Each edge follows its own ear.
+    public static func restingTrayRect(in size: CGSize, geometry: ScreenBarWingGeometry,
+                                       left: CGRect?, right: CGRect?) -> CGRect {
+        let notch = restingNotchRect(in: size, geometry: geometry)
+        let scale = NotchPixelGrid.sanitized(geometry.backingScale)
+        let leftEdge = left?.minX ?? NotchPixelGrid.nearest(notch.minX, scale: scale)
+        let rightEdge = right?.maxX ?? NotchPixelGrid.nearest(notch.maxX, scale: scale)
+        let floor = (notch.minY * scale - 1e-4).rounded(.up) / scale
+        return CGRect(x: leftEdge, y: floor, width: rightEdge - leftEdge, height: size.height - floor)
+    }
+
+    /// Snap the panel and make room for the full hardware span even if
+    /// the settings have clamped it to a narrower band width.
+    public static func pixelAlignedFrame(_ proposed: CGRect, over notch: CGRect?,
+                                         scale: CGFloat) -> CGRect {
+        let frame = notch.map { proposed.union($0) } ?? proposed
+        return NotchPixelGrid.snapOut(frame, scale: scale)
+    }
+
+    public static func restingBand(under notch: CGRect, scale: CGFloat,
+                                   leftInset: CGFloat, rightInset: CGFloat) -> ScreenBarCoupling {
+        let scale = NotchPixelGrid.sanitized(scale)
+        let left = ((notch.minX + leftInset) * scale - 1e-4).rounded(.up) / scale
+        let right = ((notch.maxX - rightInset) * scale + 1e-4).rounded(.down) / scale
+        let floor = (notch.minY * scale - 1e-4).rounded(.up) / scale
+        let bottom = floor - restingLipDepth
+        let inset: CGFloat = 2
+        return ScreenBarCoupling(
+            band: CGRect(x: left + inset, y: floor - restingBandHeight,
+                         width: max(0, right - left - 2 * inset), height: restingBandHeight),
+            housing: CGRect(x: left, y: bottom, width: max(0, right - left),
+                            height: restingLipDepth + 1 / scale),
+            cornerRadius: restingEarRadius)
     }
 
     /// Both notch ears keep one width, capped by the tighter measured flank.

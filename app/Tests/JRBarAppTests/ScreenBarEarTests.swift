@@ -4,7 +4,7 @@ import Testing
 import JRBarCore
 @testable import JRBarApp
 
-/// Notched wings keep a symmetric silhouette while either side has content.
+/// A notched ear fits its own mark and clearance.
 @Suite("Screen Bar ear claim")
 @MainActor
 struct ScreenBarEarTests {
@@ -40,35 +40,23 @@ struct ScreenBarEarTests {
         return view
     }
 
-    /// The strip's end-cap tuck under the resting 8 pt corner.
-    private static let restingInset = ScreenBarGeometry.stripEndInset(cornerRadius: 8)
-    /// …and under a grown card's full corner.
+    /// The strip's end-cap tuck under a grown card's full corner.
     private static let grownInset = ScreenBarGeometry.stripEndInset(
         cornerRadius: NotchSilhouetteGeometry.maximumExpandedRadius)
 
-    @Test func lightSitsBelowTheWholeNotchAndWings() throws {
+    @Test(arguments: [true, false])
+    func restingLightStaysUnderTheCutout(islandVisible: Bool) throws {
         let view = makeView()
-        view.wings = ScreenBarWings(
-            left: nil, right: ScreenBarWingSlot(text: "Working", provider: "codex"))
-        view.islandFrame = CGRect(x: 157.5, y: 32, width: 185, height: 32)
+        view.wings.right = ScreenBarWingSlot(text: "Working", provider: "codex")
+        if islandVisible { view.islandFrame = CGRect(x: 157.5, y: 32, width: 185, height: 32) }
         view.relayout()
         let tray = try #require(view.trayRect)
-        #expect(view.bandRect.maxY <= tray.minY,
-                "the wings must not cut through the light")
-        // Ear to ear, its caps tucked inside the silhouette's corners.
-        #expect(view.bandRect.minX == tray.minX + Self.restingInset)
-        #expect(abs(view.bandRect.maxX - (tray.maxX - Self.restingInset)) < 1e-9)
-    }
-
-    @Test func standaloneWingsDoNotCoverTheLight() throws {
-        let view = makeView()
-        view.wings = ScreenBarWings(
-            left: nil, right: ScreenBarWingSlot(text: "Working", provider: "codex"))
-        view.relayout()
-        let tray = try #require(view.trayRect)
-        #expect(view.bandRect.maxY <= tray.minY)
-        #expect(view.bandRect.minX == tray.minX + Self.restingInset)
-        #expect(abs(view.bandRect.maxX - (tray.maxX - Self.restingInset)) < 1e-9)
+        let backing = try #require(view.housingRect)
+        #expect(view.bandRect.maxY == tray.minY)
+        #expect(view.bandRect.height == ScreenBarGeometry.restingBandHeight)
+        #expect(backing.minX >= 157.5 && backing.maxX <= 342.5)
+        #expect(backing.minY == tray.minY - ScreenBarGeometry.restingLipDepth)
+        #expect(view.bandRect.maxX < tray.maxX)
     }
 
     @Test func aGrownCardKeepsTheLightAtItsFoot() {
@@ -121,95 +109,39 @@ struct ScreenBarEarTests {
         #expect(ear.height == ScreenBarGeometry.wingSeatHeight)
         #expect(ear.midY == view.bounds.height - 16)
         #expect(view.bounds.height - ear.midY == 16)
-        #expect(tray.minY == view.bounds.height - 32 - ScreenBarGeometry.wingEarDrop)
+        #expect(tray.minY == view.bounds.height - 32)
     }
 
-    @Test func aMenuTitleAtTheBezelKeepsTheRightEarVisible() throws {
+    @Test func eachEarUsesItsOwnClearance() throws {
         let view = makeView()
-        view.wings = ScreenBarWings(
-            left: nil, right: ScreenBarWingSlot(text: "Working", provider: "codex"))
+        let work = ScreenBarWingSlot(text: "Working", provider: "claude")
+        view.wings = ScreenBarWings(left: work, right: work)
         let left = try #require(view.leftWingRect)
         let right = try #require(view.rightWingRect)
-        let tray = try #require(view.trayRect)
-        view.rightEarLimit = 342.5 + 4
-        #expect(view.leftWingRect == left && view.rightWingRect == right)
-        #expect(view.trayRect == tray)
-        view.rightEarLimit = nil
+        #expect(left.width == 17 && right.width == 17)
+        view.leftEarLimit = left.maxX - 14.2
+        #expect(view.leftWingRect?.width == 14)
+        #expect(view.rightWingRect == right)
+        view.rightEarLimit = right.minX + 11
+        #expect(view.rightWingRect == nil)
+        #expect(view.leftWingRect?.width == 14)
+        view.leftEarLimit = left.maxX
+        #expect(view.leftWingRect == nil && view.trayRect == nil)
+        view.configureWingLayout(geometry: view.wingGeometry, leftLimit: nil, rightLimit: nil)
         #expect(view.leftWingRect == left && view.rightWingRect == right)
     }
 
-    @Test func theLeftEarPersistsBesideTheLastMenuTitle() throws {
-        let view = ScreenBarView(frame: NSRect(x: 0, y: 0, width: 500, height: 64))
-        view.wingGeometry = ScreenBarWingGeometry(
-            notchWidth: 185, notchDepth: 32, bandSpan: 500,
-            leftExtent: 60, rightExtent: 60)
-        view.wings = ScreenBarWings(
-            left: ScreenBarWingSlot(text: "Working", provider: "claude"), right: nil)
-        let left = try #require(view.leftWingRect)
-        let right = try #require(view.rightWingRect)
-        let tray = try #require(view.trayRect)
-        view.leftEarLimit = 157.5 - 20
-        #expect(view.leftWingRect == left && view.rightWingRect == right)
-        view.leftEarLimit = 157.5 - 8
-        #expect(view.leftWingRect == left && view.rightWingRect == right)
-        #expect(view.trayRect == tray)
-    }
-
-    @Test func aContentSlotKeepsBothEarsCompactAndBalanced() {
+    @Test func anUnoccupiedFlankClaimsNothing() throws {
         let view = makeView()
-        var wings = ScreenBarWings()
-        wings.right = ScreenBarWingSlot(text: "track", visualizer: true)
-        view.wings = wings
+        view.wings = ScreenBarWings(right: ScreenBarWingSlot(text: "Track", visualizer: true))
         #expect(view.rightWingRect?.width == 19)
-        #expect(view.leftWingRect?.width == 19, "the empty peer keeps the silhouette balanced")
-    }
-
-    @Test func secondaryMarksKeepTheCompactWingsBalanced() throws {
-        let view = makeView()
-        let mark = ScreenBarWingSlot(text: "Working", provider: "codex")
-        view.wings = ScreenBarWings(left: nil, right: mark)
-        let left = try #require(view.leftWingRect)
-        let right = try #require(view.rightWingRect)
-        let tray = try #require(view.trayRect)
-        var dressed = mark
-        dressed.accessory = ScreenBarWingAccessory(symbol: ScreenBarEarMarks.leaseSymbol)
-        dressed.sensors = NotchSensorState(microphoneInUse: true, cameraInUse: true)
-        view.wings = ScreenBarWings(left: mark, right: dressed)
-        #expect(view.leftWingRect?.width == 19)
+        #expect(view.leftWingRect == nil)
+        #expect(view.trayRect?.width == CGFloat(185 + 19))
+        view.wingGeometry.leftExtent = 0
         #expect(view.rightWingRect?.width == 19)
-        #expect(view.trayRect?.width == tray.width)
-        view.wings = ScreenBarWings.withSensors(NotchSensorState(cameraInUse: true), on: .empty)
-        #expect(view.leftWingRect?.width == left.width)
-        #expect(view.rightWingRect?.width == right.width)
-        #expect(view.trayRect?.width == tray.width)
         view.wings = .empty
         #expect(view.leftWingRect == nil && view.rightWingRect == nil)
         #expect(view.trayRect == nil)
-    }
-
-    @Test func changingMenuClearanceKeepsBothEarsBalancedAndVisible() throws {
-        let view = makeView()
-        view.wings = ScreenBarWings(left: ScreenBarWingSlot(text: "Working", provider: "claude"),
-                                    right: ScreenBarWingSlot(text: "Working", provider: "codex"))
-        let left = try #require(view.leftWingRect)
-        let right = try #require(view.rightWingRect)
-        let tray = try #require(view.trayRect)
-        #expect(left.width == right.width)
-        view.configureWingLayout(geometry: view.wingGeometry, leftLimit: 157.5 - 20, rightLimit: 342.5 + 50)
-        #expect(view.leftWingRect == left && view.rightWingRect == right)
-        view.rightEarLimit = 342.5 + 11
-        #expect(view.leftWingRect == left && view.rightWingRect == right)
-        #expect(view.trayRect == tray)
-        view.rightEarLimit = nil
-        #expect(view.leftWingRect == left && view.rightWingRect == right)
-        #expect(view.trayRect == tray)
-    }
-
-    @Test func missingPeerClaimSuppressesBothEars() {
-        let view = makeView()
-        view.wings = ScreenBarWings(left: nil, right: ScreenBarWingSlot(text: "Working", provider: "codex"))
-        view.wingGeometry.leftExtent = 0
-        #expect(view.leftWingRect == nil && view.rightWingRect == nil)
     }
 
     @Test func notchlessSlotsDoNotReserveAnEmptyPeer() {

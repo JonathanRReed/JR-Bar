@@ -623,11 +623,6 @@ final class ScreenBarController {
             self?.accept(plan: plan, generation: generation, sampler: sampler)
         }
 
-        view.onEarGeometryChange = { [weak self] in
-            self?.syncPeek()
-            self?.updateAccessibility()
-            self?.onGeometryChange?()
-        }
         // A device transition takes the ambient wing for a beat, then the
         // slot it replaced comes back — the queue's life constant is the
         // same beat the island's capsules hold.
@@ -1247,11 +1242,10 @@ final class ScreenBarController {
         }
     }
 
-    /// Menu titles no longer resize wings. Read them only for an explicit
-    /// diagnostic capture rather than scanning AX on every app switch.
+    /// Read title geometry on activation while the bar can draw ears.
     private func updateAppMenuWatch() {
         let notched = ScreenBarGeometry.preferredScreen().map(ScreenBarGeometry.hasNotch) ?? false
-        if ScreenBarInteraction.diagnosticsEnabled && isShown && notchWingsEnabled && capsule == nil && notched {
+        if isShown && notchWingsEnabled && capsule == nil && notched {
             appMenus.start()
         } else {
             appMenus.stop()
@@ -1290,21 +1284,24 @@ final class ScreenBarController {
         let notchWidth = ScreenBarGeometry.resolvedNotchWidth(slotWidth: ScreenBarGeometry.slotWidth(of: screen),
                                                             gapWidth: gapWidth)
         let extents = wingExtents(on: screen, notchWidth: notchWidth, notchDepth: depth)
-        // A claimed wing hangs the tray `wingEarDrop` below the bezel
-        // (flush today); `windowFrame` grows the window by that much
-        // plus the strip's housing under it.
-        let chin = extents.left > 0 || extents.right > 0 ? ScreenBarGeometry.wingEarDrop : 0
-        let frame = ScreenBarGeometry.windowFrame(for: screen, wrapMenuBar: wrapMenuBar,
-                                                  gapWidth: gapWidth, wingLength: wingLength, capsule: capsule,
-                                                  contentExtent: max(extents.left, extents.right),
-                                                  chin: chin, coupledIsland: canvasIsland)
+        let rawSlot = ScreenBarGeometry.physicalCutout(of: screen)
+        let proposed = ScreenBarGeometry.windowFrame(for: screen, wrapMenuBar: wrapMenuBar,
+            gapWidth: gapWidth, wingLength: wingLength, capsule: capsule,
+            contentExtent: max(extents.left, extents.right), coupledIsland: canvasIsland)
+        let seated = rawSlot.map { slot in
+            capsule == nil && canvasIsland == nil ? proposed.offsetBy(dx: slot.midX - proposed.midX, dy: 0) : proposed
+        } ?? proposed
+        let frame = ScreenBarGeometry.pixelAlignedFrame(seated, over: capsule == nil ? rawSlot : nil,
+                                                        scale: screen.backingScaleFactor)
         let bandSpan = ScreenBarGeometry.windowFrame(for: screen, wrapMenuBar: wrapMenuBar,
                                                       gapWidth: gapWidth, wingLength: wingLength,
                                                       capsule: capsule).width
         let wingGeometry = ScreenBarWingGeometry(notchWidth: notchWidth, notchDepth: depth,
                                                   bandSpan: bandSpan,
                                                   leftExtent: extents.left, rightExtent: extents.right,
-                                                  menuRowStemWidth: Self.menuRowStemWidth(of: screen))
+                                                  menuRowStemWidth: rawSlot?.width ?? 0,
+                                                  notchCenterX: rawSlot.map { $0.midX - frame.minX },
+                                                  backingScale: screen.backingScaleFactor, followsCapsule: capsule != nil)
         // Each ear stops short of the nearest status item or app menu
         // title on its flank — the « a hidden run keeps beside the notch,
         // our own chevron, whatever macOS parks there, a long menu bar's
@@ -1315,13 +1312,9 @@ final class ScreenBarController {
         // listing, and a 2 pt seam reads as overlap when one lands.
         let limits = ScreenBarGeometry.earLimits(itemLeft: lastEarAvoidLeft, itemRight: lastEarAvoidRight,
                                                  menuTitles: appMenus.titles, screen: screen.frame,
-                                                 notchMidX: frame.midX)
-        let rightEarLimit = limits.right.flatMap { limit in
-            limit > frame.midX ? limit - frame.minX - 8 : nil
-        }
-        let leftEarLimit = limits.left.flatMap { limit in
-            limit < frame.midX ? limit - frame.minX + 8 : nil
-        }
+                                                 notchMidX: rawSlot?.midX ?? frame.midX)
+        let rightEarLimit = limits.right.map { $0 - frame.minX - 8 }
+        let leftEarLimit = limits.left.map { $0 - frame.minX + 8 }
         let frameChanged = panel.frame != frame
         view.updateLayout {
             if frameChanged {
@@ -1713,15 +1706,6 @@ final class ScreenBarController {
             })
         }
         view.setAccessibilityCustomActions(actions)
-    }
-
-    /// The stem the ears and the tray stand on in the menu row: the camera
-    /// cutout's own measured width, so they sit against the hardware's edges
-    /// on every Mac. The band's slot is clamped to a readable width and was
-    /// used here before: a cutout narrower than that had a tray drawn wider
-    /// than itself, over the menu bar beside it.
-    static func menuRowStemWidth(of screen: NSScreen) -> CGFloat {
-        ScreenBarGeometry.hardwareSlotWidth(of: screen) ?? ScreenBarGeometry.slotWidth(of: screen)
     }
 
     // MARK: Frame clock (fallback)
