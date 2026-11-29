@@ -48,6 +48,9 @@ final class FoldToy: Toy {
             (FoldOverlayWindow.builtinDisplayID() != nil, FoldOverlayWindow.builtinIsMirrored())
         }
         var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        var initialSessionState: @MainActor () -> (locked: Bool, onConsole: Bool) = FoldSessionState.current
+        var receivesSystemNotifications = true
+        var hasCapturePermission: @MainActor () -> Bool = { FoldCapturePermission.granted }
         var makeShaderCache: @MainActor () -> FoldShaderCache = { FoldShaderCache() }
         var makeCapture: @MainActor (_ kind: FoldCaptureRetry.Source, _ dual: Bool) -> any FoldFrameSource = { kind, dual in
             kind == .capture ? FoldCapture(dual: dual, still: FoldCaptureMode.stillWanted(dual: dual))
@@ -119,9 +122,9 @@ final class FoldToy: Toy {
     /// pass sees every change.
     private(set) var screenAsleep = false
     /// The login window is up over this session (`com.apple.screenIsLocked`).
-    private(set) var screenLocked = FoldSessionState.current().locked
+    private(set) var screenLocked: Bool
     /// Another user switched in over this session (fast user switching).
-    private(set) var sessionInactive = !FoldSessionState.current().onConsole
+    private(set) var sessionInactive: Bool
     private(set) var displayVersion = 0
     private(set) var motionVersion = 0
     private(set) var workspaceVersion = 0
@@ -243,6 +246,9 @@ final class FoldToy: Toy {
         self.sensor = sensor ?? LidAngleSensor()
         self.hotkeyCenter = hotkeyCenter
         self.store = store
+        let session = runtime.initialSessionState()
+        self.screenLocked = session.locked
+        self.sessionInactive = !session.onConsole
         ticker = FoldTickDriver(makeLink: makeTickLink)
         motion.tolerance = store.state.fold.jitterTolerance
 
@@ -253,7 +259,7 @@ final class FoldToy: Toy {
     }
 
     private func installObservers() {
-        guard observers.isEmpty, distributedObservers.isEmpty else { return }
+        guard runtime.receivesSystemNotifications, observers.isEmpty, distributedObservers.isEmpty else { return }
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(
             forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main
@@ -462,13 +468,13 @@ final class FoldToy: Toy {
         if !sensor.available && !simulating {
             return .unavailable("No lid-angle sensor on this Mac")
         }
-        if !FoldCapturePermission.granted && !settings.wallpaperFallback {
+        if !runtime.hasCapturePermission() && !settings.wallpaperFallback {
             return .needsPermission("Needs Screen Recording")
         }
         // The pause as the card last heard it: reading the live one here
         // would redraw the chip on every sensor reading.
         if let reason = cardPause { return .paused(reason) }
-        if !FoldCapturePermission.granted { return .limited("Wallpaper only") }
+        if !runtime.hasCapturePermission() { return .limited("Wallpaper only") }
         return .on
     }
 
@@ -510,7 +516,7 @@ final class FoldToy: Toy {
     /// Frames can come from somewhere: the capture with Screen Recording,
     /// or the wallpaper without it when the card allows.
     private var canFold: Bool {
-        FoldCapturePermission.granted || settings.wallpaperFallback
+        runtime.hasCapturePermission() || settings.wallpaperFallback
     }
 
     /// Why the fold is parked right now, per the safety contract: closed
@@ -1309,7 +1315,7 @@ final class FoldToy: Toy {
         if capture != nil && captureDisplayVersion != displayVersion { stopCapture() }
         // A wallpaper stand-in yields to the real capture the moment the
         // permission lands — the next arm films the windows too.
-        if let current = capture, current is FoldWallpaperSource, FoldCapturePermission.granted {
+        if let current = capture, current is FoldWallpaperSource, runtime.hasCapturePermission() {
             stopCapture()
         }
         // The Duo runs one stream and the Room two: a look change swaps
@@ -1323,7 +1329,7 @@ final class FoldToy: Toy {
         // A start that keeps failing waits out its backoff instead of
         // being retried on every sensor sample. The failure text stays up
         // meanwhile (`captureFailure` clears only on a real attempt).
-        let kind: FoldCaptureRetry.Source = FoldCapturePermission.granted ? .capture : .wallpaper
+        let kind: FoldCaptureRetry.Source = runtime.hasCapturePermission() ? .capture : .wallpaper
         guard captureRetry.mayStart(kind, at: CACurrentMediaTime()) else { return }
         let capture = runtime.makeCapture(kind, dual)
         self.capture = capture
