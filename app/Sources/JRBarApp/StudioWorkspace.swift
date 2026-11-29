@@ -81,11 +81,7 @@ struct StudioWorkspace: View {
                 StudioScenesPage(store: store).tabItem { Text("Scenes") }
                 StudioCuesPage(store: store).tabItem { Text("Cues") }
             }
-        case .devices:
-            TabView {
-                StudioDevicesPage(store: store).tabItem { Text("Devices") }
-                StudioMixPage(store: store).tabItem { Text("Mix") }
-            }
+        case .devices: StudioDevicesPage(store: store)
         case .effects:
             TabView {
                 storeView.effectsRoom.tabItem { Text("Library") }

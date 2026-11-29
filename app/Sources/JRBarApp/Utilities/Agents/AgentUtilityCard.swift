@@ -46,11 +46,11 @@ struct AgentUtilityControls: View {
             if utility.onOpenOverview != nil {
                 SettingGroup("Sessions") {
                     LabeledContent {
-                        Button("Open the Agents window") { utility.openFullOverview() }
+                        Button("Open the \(SurfaceWords.agents) window") { utility.openFullOverview() }
                             .controlSize(.small)
                     } label: {
                         SettingLabel(title: "Sessions",
-                            subtitle: "Session status and controls in the panel and Overview.")
+                            subtitle: "Session status and controls in the panel and \(SurfaceWords.agents).")
                     }
                 }
             }

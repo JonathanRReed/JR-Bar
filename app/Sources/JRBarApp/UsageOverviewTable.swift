@@ -31,7 +31,10 @@ struct UsageOverviewTable: View {
                             Text("Provider")
                             UsageOverviewHeader(windowNames: windows)
                         }.frame(width: quotaWidth)
-                        Text("Tokens today").help("Includes tokens read from cache.")
+                        HStack(spacing: JRBarTokens.Space.xs) {
+                            Text("Tokens today")
+                            TokenCacheInfo()
+                        }
                         if showCost { Text("Estimated cost") }
                     }.font(JRBarTokens.TypeStyle.section.font).foregroundStyle(JRBarTokens.Ink.secondary)
                     Divider().gridCellUnsizedAxes(.horizontal)
@@ -55,7 +58,10 @@ struct UsageOverviewTable: View {
             }.fixedSize(horizontal: false, vertical: true)
             if store.providers.isEmpty { Text("No provider readings yet").foregroundStyle(JRBarTokens.Ink.secondary) }
             Divider()
-            SectionHeader("Tokens, last 30 days").help("Includes tokens read from cache.")
+            HStack(spacing: JRBarTokens.Space.xs) {
+                SectionHeader("Tokens, last 30 days")
+                TokenCacheInfo()
+            }
             if store.tokenHistoryOff {
                 StatusBanner("Token history is off") { Button("Turn on") { store.enableTokenHistory() } }
             } else if let graph = store.overviewGraph {
@@ -199,7 +205,7 @@ struct UsageOverviewChart: View {
     static func dayLabel(_ raw: String) -> String {
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.timeZone = TimeZone(secondsFromGMT: 0)
+        parser.timeZone = .current
         parser.dateFormat = "yyyy-MM-dd"
         guard let date = parser.date(from: raw) else { return raw }
         return date.formatted(Date.FormatStyle().month(.abbreviated).day())
@@ -284,5 +290,19 @@ struct UsageOverviewChart: View {
             .accessibilityLabel("Tokens including cache reads over 30 days")
             .chartPlotStyle { $0.clipped() }
         }
+    }
+}
+
+private struct TokenCacheInfo: View {
+    @ViewState private var showing = false
+
+    var body: some View {
+        Button { showing.toggle() } label: { Image(systemName: "info.circle") }
+            .buttonStyle(.plain)
+            .help("Includes tokens read from cache.")
+            .accessibilityLabel("About token counts")
+            .popover(isPresented: WindowPresenter.presentation($showing)) {
+                Text("Includes tokens read from cache.").padding(JRBarTokens.Space.md)
+            }
     }
 }

@@ -22,7 +22,7 @@ struct HistoryView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("View", selection: $store.mode) {
-                    ForEach(HistoryStore.Mode.allCases) { Text($0 == .activity ? "Sessions" : "Events").tag($0) } // jrbar-token-exception: Mode raw values are the Activity and Events display titles
+                    ForEach(HistoryStore.Mode.allCases) { Text($0 == .activity ? "Sessions" : "Events").tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .help("Sessions: what happened · Events: the background service's event journal for this run")
@@ -836,8 +836,8 @@ struct EventLogRow: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
-                .help("Show this session in the Agents window")
-                .accessibilityLabel("Show in Agents")
+                .help("Show this session in the \(SurfaceWords.agents) window")
+                .accessibilityLabel("Show in \(SurfaceWords.agents)")
             }
         }
         .accessibilityElement(children: .combine)

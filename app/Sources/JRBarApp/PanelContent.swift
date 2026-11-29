@@ -21,7 +21,7 @@ struct PanelComposition {
     init(store: PanelStore) {
         let agents = store.currentPanelAgents + (store.earlierExpanded ? store.earlierPanelAgents : [])
         let memberCount = agents.filter { store.expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.displayMembers.count }
-        let naturalAgents = max(Self.rowHeight, CGFloat(agents.count) * Self.rowHeight + CGFloat(memberCount) * Self.memberHeight)
+        let naturalAgents = agents.isEmpty ? Self.sectionHeight : CGFloat(agents.count) * Self.rowHeight + CGFloat(memberCount) * Self.memberHeight
         var agentHeight = min(naturalAgents, Self.rowHeight * 5)
         let asks = [store.demoRow].compactMap { $0 } + store.visibleAskRows
         var detailHeight = CGFloat(PanelLayout.askDetailHeight)
@@ -57,7 +57,7 @@ struct PanelComposition {
         }
         askDetailHeight = detailHeight
         var excess = max(0, chrome + header + minimumUsage + moreRoom + askHeight + agentHeight - cap)
-        let agentReduction = min(excess, agentHeight - Self.rowHeight)
+        let agentReduction = min(excess, max(0, agentHeight - Self.rowHeight))
         agentHeight -= agentReduction
         excess -= agentReduction
         askHeight -= min(excess, askHeight - minimumAsks)
@@ -95,7 +95,7 @@ struct PanelComposition {
             ? CGFloat(min(rows, capacity)) * Self.rowHeight
             : usageHeights.prefix(capacity).reduce(CGFloat.zero, +)
         let overflow = rows > capacity ? Self.sectionHeight : 0
-        totalHeight = fixed + header + max(Self.rowHeight, heights) + overflow
+        totalHeight = fixed + header + (rows == 0 ? Self.sectionHeight : max(Self.rowHeight, heights)) + overflow
     }
 
     /// The agents list's rows top to bottom as the scroll view stacks
@@ -170,7 +170,7 @@ struct PanelAgentsSection: View {
                                         .foregroundStyle(JRBarTokens.Ink.accent)
                                 }
                             }
-                            .frame(maxWidth: .infinity, minHeight: PanelComposition.rowHeight)
+                            .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight)
                         }
                         ForEach(store.currentPanelAgents) { agent in PanelAgentView(agent: agent, store: store).id(agent.id) }
                         if hasEarlier { earlierDisclosure.id(PanelStore.earlierSelectionID) }
@@ -372,9 +372,10 @@ struct PanelProviderSection: View {
             if store.editingProviders { editor }
             else {
                 if store.panelUsage.isEmpty {
-                    Button("Add providers…") { store.openSettings(page: .agents) }
-                        .buttonStyle(.plain).font(JRBarTokens.TypeStyle.body.font)
-                        .frame(height: PanelComposition.rowHeight)
+                    Text("No usage readings")
+                        .font(JRBarTokens.TypeStyle.caption.font)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight)
                 }
                 ForEach(Array(store.panelUsage.prefix(composition.usageLimit)), id: \.identity) { usage in
                     ClockedReadout(clock: store.readoutClock) { _ in gauge(usage) }
@@ -388,7 +389,9 @@ struct PanelProviderSection: View {
                 }
             }
         }
+        .popover(isPresented: Binding(get: { accountToName != nil }, set: { if !$0 { accountToName = nil } })) { accountEditor }
     }
+
 
     private var accountEditor: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
@@ -407,19 +410,24 @@ struct PanelProviderSection: View {
 
     private func saveAccountName() {
         guard let account = accountToName else { return }
+        let requestedName = accountName
         savingAccountName = true
         _ = Task { @MainActor in
             defer { savingAccountName = false }
             do {
-                _ = try await store.core.setProviderOptions(account.id, options: ["label": accountName], instance: account.instance ?? "default")
+                _ = try await store.core.setProviderOptions(account.id, options: ["label": requestedName], instance: account.instance ?? "default")
                 await store.providerList.refresh()
                 store.refreshAllUsage()
-                accountToName = nil
-            } catch { accountNameError = MonitorWords.reason(error) }
+                if accountToName?.identity == account.identity { accountToName = nil }
+            } catch {
+                let message = MonitorWords.reason(error)
+                if accountToName?.identity == account.identity { accountNameError = message }
+                else { store.show(toast: message) }
+            }
         }
     }
 
-    func gauge(_ usage: CoreProviderUsage) -> some View {
+    func gauge(_ usage: CoreProviderUsage) -> UsageGaugeRow {
         let style = ProviderStyle.style(for: usage.id, document: store.settingsDocument)
         let retry: (() -> Void)? = usage.availability == "failing" && !(["Retry", "Retry later"].contains(usage.action ?? ""))
             ? { store.retryPanelUsage(usage) } : nil
@@ -440,7 +448,6 @@ struct PanelProviderSection: View {
                                  accountNameError = nil
                                  accountToName = usage
                              } : nil)
-            .popover(isPresented: Binding(get: { accountToName?.identity == usage.identity }, set: { if !$0 { accountToName = nil } })) { accountEditor }
     }
 
     private var editor: some View {
@@ -464,7 +471,7 @@ struct PanelProviderSection: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name).font(JRBarTokens.TypeStyle.headline.font).lineLimit(1)
                         if !row.enabled {
-                            Text("Track is off in Settings › Providers").font(JRBarTokens.TypeStyle.caption.font)
+                            Text("Watching is off in \(SurfaceWords.settings) › Agents").font(JRBarTokens.TypeStyle.caption.font)
                                 .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -496,7 +503,7 @@ struct PanelProviderSection: View {
                 Button("Add providers…") { store.openSettings(page: .agents) }
                     .frame(height: PanelComposition.rowHeight)
             }
-            Text("Drag to change the order everywhere. To stop collecting, turn off Track in Settings › Providers.")
+            Text("Drag to reorder. Turn off Watch in \(SurfaceWords.settings) › Agents to stop collecting.")
                 .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, JRBarTokens.Space.md).frame(height: 56)
@@ -521,12 +528,10 @@ struct PanelProviderSection: View {
 
 struct PanelActionsFooter: View {
     @Bindable var store: PanelStore
+    @ViewState private var devicesShown = false
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            controls(compactUsage: false)
-            controls(compactUsage: true)
-        }
+        controls
         .font(JRBarTokens.TypeStyle.callout.font)
         .foregroundStyle(JRBarTokens.Ink.label)
         .buttonStyle(PanelFooterButtonStyle())
@@ -535,19 +540,18 @@ struct PanelActionsFooter: View {
         .padding(.horizontal, JRBarTokens.Space.md)
     }
 
-    private func controls(compactUsage: Bool) -> some View {
+    private var controls: some View {
         HStack(spacing: JRBarTokens.Space.xs) {
             Button { store.openUsageCenter() } label: {
-                if compactUsage { Image(systemName: "chart.bar") }
-                else { Text(SurfaceWords.usageCenter) }
+                Text(SurfaceWords.usageCenter)
             }
-            .fixedSize().help("Usage Center (⌘U)").accessibilityLabel(SurfaceWords.usageCenter)
+            .fixedSize().help("\(SurfaceWords.usageCenter) (⌘U)").accessibilityLabel(SurfaceWords.usageCenter)
             Spacer(minLength: JRBarTokens.Space.xs)
             HStack(spacing: JRBarTokens.Space.xs) {
                 Menu {
                     Button("1 hour") { store.quietFor(seconds: 60 * 60) }
-                    Button(PanelStore.morningLabel(verb: "Until", target: store.morningTarget)) {
-                        store.quietFor(seconds: PanelStore.secondsUntilMorning(from: store.now))
+                    Button("Until tomorrow") {
+                        store.quietFor(seconds: PanelStore.secondsUntilTomorrowMorning(from: store.now))
                     }
                     Button("Until I turn it off") { store.quietFor(seconds: -1) }
                     Menu("Mode") {
@@ -577,20 +581,19 @@ struct PanelActionsFooter: View {
                         .disabled(store.completedCount == 0)
                 }
                 Button { store.openSettings() } label: { Image(systemName: "gearshape") }
-                    .help("Settings… (⌘,)").accessibilityLabel(SurfaceWords.settings)
-                Menu { PanelMoreMenuItems(store: store) } label: { Image(systemName: "ellipsis") }
+                    .help("\(SurfaceWords.settings)… (⌘,)").accessibilityLabel(SurfaceWords.settings)
+                Menu { PanelMoreMenuItems(store: store, onBrightness: { devicesShown = true }) } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.button).menuOrder(.fixed).menuIndicator(.hidden).help("More…").accessibilityLabel("More")
+                    .popover(isPresented: WindowPresenter.presentation($devicesShown)) {
+                        PanelDevicesRow(store: store)
+                            .frame(width: PanelComposition.width - JRBarTokens.Space.xl)
+                            .padding(.vertical, JRBarTokens.Space.sm)
+                    }
             }
             .fixedSize()
         }
     }
 
-    private var studioHelp: String {
-        guard UserDefaults.standard.object(forKey: SettingsStore.studioHotkeyDefaultsKey) as? Bool ?? true,
-              let chord = HotkeyChordDefaults.chord(for: PanelHotkey.studioID, fallback: PanelHotkey.studioDefault)
-        else { return SurfaceWords.studio }
-        return "Studio (\(chord.displayString))"
-    }
 }
 
 struct PanelTitleBar: View {

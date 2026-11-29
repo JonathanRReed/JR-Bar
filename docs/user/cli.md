@@ -1,6 +1,6 @@
 # The command line
 
-Install the `jrbar` link from Settings › Shortcuts › Advanced › Command line
+Install the `jrbar` link from Settings › Advanced › Shortcuts and links › Command line
 ([install](install.md#the-command-line)). Every command with `--json`
 prints a stable document for scripts.
 
@@ -139,7 +139,7 @@ whether a newer release is published. It never writes to the device and
 never goes to the network: the newest releases it knows are a table in the
 app, refreshed when the SidePulse project is reviewed.
 
-`jrbar firmware upgrade` updates a device the way **Settings > Devices** does
+`jrbar firmware upgrade` updates a device the way **Settings > Lights** does
 ([what it does, step by step](firmware.md)). It prints what it will download
 and write and waits for `yes` (or `--yes`), then shows each step. This is the
 only command that fetches anything, once, from `raw.githubusercontent.com`; a

@@ -81,7 +81,7 @@ struct DockMusicCard: View {
             }
             status
             if player.state != .notRunning, player.permission != .granted || !player.fullControls {
-                Button(player.permission == .denied ? "Open Settings" : "Allow full controls") { actions.onMusicAllow?() }
+                Button(player.permission == .denied ? "Open \(SurfaceWords.settings)" : "Allow full controls") { actions.onMusicAllow?() }
                     .buttonStyle(DockCapsuleButtonStyle()).disabled(player.requestingPermission)
             }
         }

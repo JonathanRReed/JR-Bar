@@ -216,7 +216,7 @@ final class AppCommandRouter {
     var isInDeepWork: Bool { deepWork != nil }
 
     func manualQuietApplied(seconds: Int) {
-        if seconds <= 0 { finishDeepWork(early: true) }
+        if seconds == 0 { finishDeepWork(early: true) }
         else { abandonDeepWork() }
     }
 

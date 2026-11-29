@@ -1253,7 +1253,7 @@ struct AssignSheet: View {
             Picker("State", selection: $store.draftTarget) {
                 ForEach(EffectSemantic.assignable) { Text($0.label).tag($0.rawValue) }
             }
-            Text("Ask and Error keep their reserved alerts. Change their colours in Settings > Devices.")
+            Text("Ask and Error keep their reserved alerts. Change their colours in \(SurfaceWords.settings) > Devices.")
                 .jrbarType(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

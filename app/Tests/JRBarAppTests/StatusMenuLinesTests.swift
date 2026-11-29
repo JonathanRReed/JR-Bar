@@ -12,16 +12,21 @@ struct StatusMenuLinesTests {
     @Test func monitorLinesUseTheSharedWords() {
         #expect(StatusMenuLines.monitor(.connected, hasState: true) == "Background service · Connected")
         #expect(StatusMenuLines.monitor(.connected, hasState: false) == "Background service · \(MonitorWords.waiting)")
-        #expect(StatusMenuLines.monitor(.connecting(attempt: 1), hasState: false) == "Background service · \(MonitorWords.starting)")
-        #expect(StatusMenuLines.monitor(.connecting(attempt: 3), hasState: false) == "Background service · \(MonitorWords.reconnecting)")
+        #expect(StatusMenuLines.monitor(.connecting(attempt: 1), hasState: false) == MonitorWords.starting)
+        #expect(StatusMenuLines.monitor(.connecting(attempt: 3), hasState: false) == MonitorWords.reconnecting)
         #expect(StatusMenuLines.monitor(.disconnected(reason: "connect: Connection refused"), hasState: false)
-                == "Background service · Not connected. The monitor is not running.")
+                == "JR-Bar's background service stopped")
         #expect(StatusMenuLines.monitor(.idle, hasState: false) == "Background service · \(MonitorWords.notStarted)")
         #expect(StatusMenuLines.monitor(.disconnected(reason: "x"), hasState: false, supervisor: .crashed(failures: 10))
-                == "The monitor crashed 10 times. Restart it from the panel.")
+                == "The background service crashed 10 times. Restart it from the panel.")
         #expect(StatusMenuLines.monitor(.disconnected(reason: "x"), hasState: false,
                                         supervisor: .backingOff(failures: 2, delay: 1.5))
-                == "The monitor stopped. Restarting in 2 s.")
+                == "The background service stopped. Restarting in 2 s.")
+    }
+
+    @Test func aConnectionProblemDoesNotClaimTheServiceStopped() {
+        #expect(StatusMenuLines.monitor(.disconnected(reason: "permission denied"), hasState: false)
+                == "Background service unavailable")
     }
 
     @Test func noLineShowsRawText() {

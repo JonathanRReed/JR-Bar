@@ -1091,6 +1091,7 @@ struct DeviceChip: View {
 /// The panel and status item share these commands.
 struct PanelMoreMenuItems: View {
     @Bindable var store: PanelStore
+    var onBrightness: (() -> Void)? = nil
 
     var body: some View {
         let sections = AppMenuCatalog.sections(creatorMicro: store.hasCreatorMicro)
@@ -1098,8 +1099,8 @@ struct PanelMoreMenuItems: View {
             Button(StatusMarkWords.showHiddenItems, action: store.showHiddenMenuBarItems)
             Divider()
         }
-        if store.hasHardware {
-            Menu("Brightness") { PanelDevicesRow(store: store) }
+        if store.hasHardware, let onBrightness {
+            Button("Brightness…", action: onBrightness)
             Divider()
         }
         ForEach(Array(sections.enumerated()), id: \.offset) { index, verbs in

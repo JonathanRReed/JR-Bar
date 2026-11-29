@@ -11,7 +11,7 @@ hardware is required.
 4. Click the status item to open the panel. A real permission or input request
    stays pinned at the top with **Approve** and **Deny**. JR-Bar never answers
    one on its own. To see one before an agent asks, press **Try it** on the
-   last Setup step, or **Settings > Agents > Asks > Show a demo ask**. It is
+   last Setup step, or **Settings > Agents > Try a Demo Ask**. It is
    a violet card marked **DEMO** that is made inside the app: nothing is sent
    to an agent, nothing is recorded, and **Approve**, **Deny** and **Put
    Away** only take it down.
@@ -31,7 +31,7 @@ nothing. A plan is approved in the agent's own session, so its card offers
 **Answer in the session**.
 
 To jump to the ask that has waited longest from any app, record a key for
-**Show the waiting ask** in **Settings > Shortcuts > App actions**. It has no
+**Show the waiting ask** in **Settings > Advanced > Shortcuts and links > App actions**. It has no
 key until you record one (the app keeps it in its defaults as
 `hotkeyChord.action.revealAsk`; clearing the recorder removes it). It opens the notch card when the notch is JR-Bar's,
 else the panel, and never answers.
@@ -91,7 +91,7 @@ popup without folding the card. Moving into the popup keeps the card open.
 Escape closes the menu first. On a short display, the menu moves up or
 scrolls to keep its controls reachable.
 
-Menu Bar is optional too. **Settings > Utilities & Toys > Menu Bar** hides the apps
+Menu Bar is optional too. **Settings > Notch & Tools > Menu Bar** hides the apps
 you pick behind JR-Bar's icon: hold ⌘ and drag an app left of the icon to hide
 it, right of it to show it, and nothing is hidden until you do. The card's first line says whether hiding works and
 why not, and **Show everything** puts every item back at any time. If the bar
@@ -112,5 +112,5 @@ jrbar hooks doctor
 jrbar doctor
 ```
 
-The command is optional. Install its link from **Settings > Shortcuts >
+The command is optional. Install its link from **Settings > Advanced > Shortcuts and links >
 Command line**. If something remains offline, use [recovery](recovery.md).

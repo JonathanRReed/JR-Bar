@@ -41,7 +41,7 @@ struct PythonProjectionFixtureTests {
         let weekly = try #require(codex.windows.first { $0.name == "7d" })
         #expect(weekly.usedPct == nil, "used_pct: null must never decode as a number")
         #expect(weekly.isUnknown)
-        #expect(weekly.percentText == "—")
+        #expect(weekly.percentText == "No reading")
         #expect(weekly.spokenPercent == "no reading")
         // Unread is not absent: the reset the provider did state survives.
         #expect(weekly.resetsAt != nil)

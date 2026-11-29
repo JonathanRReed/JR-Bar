@@ -112,7 +112,7 @@ struct DeviceCard: View {
         if device.kind == "dot" {
             DeviceLinkSettings(store: store)
             DotTravelStyleRow(store: store, device: device)
-            SettingsNavigationRow("Dot role in Studio") { store.onOpenStudioDevices?() }
+            SettingsNavigationRow("Dot role in \(SurfaceWords.studio)") { store.onOpenStudioDevices?() }
         }
         if device.kind == "pro" {
             EjectGuardRow(store: store)
@@ -339,7 +339,7 @@ struct CreatorMicroCard: View {
                     EmptyView()
                 }
             }
-            SettingsNavigationRow("Open Creator Micro") { store.onOpenControlCenter?() }
+            SettingsNavigationRow("Open \(SurfaceWords.creatorMicro)") { store.onOpenControlCenter?() }
             SettingsFoldRow(store, id: SettingsFold.creatorMicro, title: SurfaceWords.settings,
                             subtitle: "The pad's switch, session keys, analog sectors, details and layers.") {
                 switchRows
@@ -356,7 +356,7 @@ struct CreatorMicroCard: View {
     @ViewBuilder
     private var switchRows: some View {
         Toggle(isOn: Binding(get: { settings.enabled }, set: { set(enabled: $0) })) {
-            SettingLabel(title: "Enable Creator Micro",
+            SettingLabel(title: "Enable \(SurfaceWords.creatorMicro)",
                          subtitle: "The background service drives the approved pad's per-key colours and listens to its inputs.")
         }
         .disabled(!live)
@@ -369,7 +369,7 @@ struct CreatorMicroCard: View {
         .settingRowStyle()
         Toggle(isOn: Binding(get: { settings.analogEnabled }, set: { set(analogEnabled: $0) })) {
             SettingLabel(title: "Analog joystick sectors",
-                         subtitle: "Sectors 1–4 (AG20–AG23) count as inputs and can carry mappings in Creator Micro.")
+                         subtitle: "Sectors 1–4 (AG20–AG23) count as inputs and can carry mappings in \(SurfaceWords.creatorMicro).")
         }
         .disabled(!live || !settings.enabled)
         .settingRowStyle()
@@ -644,7 +644,7 @@ struct SettingsStudioLink: View {
     let store: SettingsStore
     var body: some View {
         SettingsGroup {
-            SettingsNavigationRow("Open Studio…") { store.onOpenEffects?() }
+            SettingsNavigationRow("Open \(SurfaceWords.studio)…") { store.onOpenEffects?() }
         }
     }
 }

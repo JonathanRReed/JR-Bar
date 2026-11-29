@@ -37,7 +37,7 @@ import Testing
         ])
         let text = DiagnosticsReport.text(facts(doctor: doctor))
         #expect(text.contains("App: 0.9.9 (build 1801, 1800c0a)"))
-        #expect(text.contains("Core commit: 1800c0a"))
+        #expect(text.contains("Background service commit: 1800c0a"))
         #expect(!text.contains("WARNING"))
         #expect(text.contains("healthy: no"))
         #expect(text.contains("uptime_seconds: 12.5"))
@@ -70,7 +70,7 @@ import Testing
             return try JSONDecoder().decode(CoreLog.self, from: Data(json.utf8))
         }
         let text = DiagnosticsReport.text(facts(log: log))
-        #expect(text.contains("Core log (last 150 lines):"))
+        #expect(text.contains("Background service log (last 150 lines):"))
         #expect(!text.contains("line 49\n"))
         #expect(text.contains("line 50"))
         #expect(text.contains("WARN line 199"))

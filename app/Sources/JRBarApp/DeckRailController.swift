@@ -511,8 +511,8 @@ struct RailOverflowCell: View {
         .contentShape(Rectangle())
         .onHover { store.railHoveredCell = $0 ? cell : (store.railHoveredCell == cell ? nil : store.railHoveredCell) }
         .onTapGesture { store.onOpenControlCenter?() }
-        .help("Open the Creator Micro window, \(store.banks.title.lowercased())")
-        .accessibilityLabel("Open the Creator Micro window, \(store.banks.title.lowercased())")
+        .help("Open the \(SurfaceWords.creatorMicro) window, \(store.banks.title.lowercased())")
+        .accessibilityLabel("Open the \(SurfaceWords.creatorMicro) window, \(store.banks.title.lowercased())")
         .accessibilityAddTraits(.isButton)
     }
 }

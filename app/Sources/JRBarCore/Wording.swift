@@ -11,7 +11,7 @@ public enum SurfaceWords {
     public static let palette = "Command Palette"
     public static let settings = "Settings"
     public static let whatsNew = "What's New"
-    public static let backgroundService = "the background service"
+    public static let backgroundService = "background service"
 }
 
 /// Foundation-only wording shared by daemon facts and every app view.

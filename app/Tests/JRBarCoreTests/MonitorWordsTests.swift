@@ -43,8 +43,8 @@ struct MonitorWordsTests {
     }
 
     @Test func supervisorStatesAreSentences() {
-        #expect(MonitorWords.restarting(failures: 2, delay: 1.6) == "The monitor stopped. Restarting in 2 s.")
-        #expect(MonitorWords.crashed(failures: 10) == "The monitor crashed 10 times. Restart it from the panel.")
-        #expect(MonitorWords.crashed(failures: 1) == "The monitor crashed once. Restart it from the panel.")
+        #expect(MonitorWords.restarting(failures: 2, delay: 1.6) == "The background service stopped. Restarting in 2 s.")
+        #expect(MonitorWords.crashed(failures: 10) == "The background service crashed 10 times. Restart it from the panel.")
+        #expect(MonitorWords.crashed(failures: 1) == "The background service crashed once. Restart it from the panel.")
     }
 }

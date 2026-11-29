@@ -928,7 +928,7 @@ struct DockPreviewView: View {
             DockFolderNotice(symbol: "lock.fill", tint: DockChrome.caution,
                              title: "No access to \(folderName ?? "this folder")",
                              detail: "Allow Files & Folders for JR-Bar to list it here.") {
-                Button("Open Settings") {
+                Button("Open \(SurfaceWords.settings)") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
                         actions.onOpen?(url)
                     }

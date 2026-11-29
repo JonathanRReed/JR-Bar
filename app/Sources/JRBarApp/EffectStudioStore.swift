@@ -164,7 +164,7 @@ final class EffectStudioStore {
         spotlightExplained = defaults.bool(forKey: "studioSpotlightExplained")
         selectedID = defaults.string(forKey: "effectStudioSelection")
         hardwareConsent = defaults.bool(forKey: Self.consentKey)
-        mode = Mode(rawValue: defaults.string(forKey: "effectStudioMode") ?? "") ?? .mix
+        mode = Mode(rawValue: defaults.string(forKey: "effectStudioMode") ?? "") ?? .providers
     }
 
     // MARK: Lifecycle
@@ -742,7 +742,7 @@ final class EffectStudioStore {
     /// The room on screen — remembered per Mac, a viewer convenience.
     var searchPath: String?
     var searchRequest = 0
-    var mode: Mode = .mix {
+    var mode: Mode = .providers {
         didSet {
             if mode != oldValue { searchPath = nil }
             defaults.set(mode.rawValue, forKey: "effectStudioMode")

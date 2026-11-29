@@ -13,7 +13,7 @@ jrbar doctor
 ```
 
 The report names the background service build and any failed checks. If the command is not
-installed, open **Settings > Shortcuts > Advanced > Command line** and install its link
+installed, open **Settings > Advanced > Shortcuts and links > Command line** and install its link
 first. Reinstall the app only after the same installed copy still fails to
 start its background service.
 
@@ -71,7 +71,7 @@ it, work down this list.
 2. **Check the macOS overflow menu.** On a crowded bar, click « to find
    items macOS has tucked away.
 3. **Go to the Menu Bar card.** The link `jrbar://settings/utilities` opens
-   Settings on the Utilities page (`open jrbar://settings/utilities` from a
+   Settings on the Notch & Tools page (`open jrbar://settings/utilities` from a
    shell, or `jrbar open settings/utilities`). The card's first line says
    whether hiding works and, when it does not, why, with the one-click fix.
    The icon having no room on a crowded bar is one of the cases it names.
@@ -136,8 +136,8 @@ check, in this order:
 
 - A quiet period changes the light on purpose. `jrbar status` shows it, and
   `jrbar quiet off` ends it.
-- **Settings > Devices > Brightness > Maximum brightness** caps every light.
-- **Settings > Devices** has a **Colour calibration** row per
+- **Settings > Lights > Brightness** caps every light.
+- **Settings > Lights** has a **Colour calibration** row per
   device and for the Screen Bar. A device that is not "Uncalibrated" is
   being tinted by its gains; open **Calibrate...** and choose **Reset to
   default**.
@@ -146,7 +146,7 @@ check, in this order:
 
 ## Confetti did not fire
 
-Confetti plays only while the Confetti toy is on (**Settings > Utilities & Toys**). The
+Confetti plays only while the Confetti toy is on (**Settings > Toys**). The
 card's **Test burst** fires one on demand; if that works, a trigger or a
 hush kept the real one back.
 
@@ -269,6 +269,6 @@ update leaves it on its old firmware. Read the result in the sheet, or run
   JR-Bar's to remove (it names them). Delete the ones you do not need in
   Finder, eject and reconnect the device, and try again.
 - **The lights look off after an update:** a Pro on firmware 1.1.0 balances
-  colour itself; re-run colour calibration in **Settings > Devices**.
+  colour itself; re-run colour calibration in **Settings > Lights**.
 
 [The whole procedure](firmware.md).

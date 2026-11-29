@@ -1341,7 +1341,13 @@ final class PanelStore {
     ]
 
     nonisolated static func quietWord(_ mode: String) -> String {
-        mode == "dark" ? "Lights off" : "Alerts paused"
+        switch mode {
+        case "dark": "Lights off"
+        case "mute": "Alerts paused"
+        case "dim": "Lights dimmed"
+        case "asks_only": "Asks only"
+        default: "Quiet"
+        }
     }
 
     nonisolated static func quietChoice(_ mode: String) -> String {
@@ -1365,6 +1371,13 @@ final class PanelStore {
             target = calendar.nextDate(after: target, matching: components, matchingPolicy: .nextTime)
                 ?? target.addingTimeInterval(86400)
         }
+        return max(60, Int(target.timeIntervalSince(now)))
+    }
+
+    nonisolated static func secondsUntilTomorrowMorning(from now: Date, calendar: Calendar = .current) -> Int {
+        let today = calendar.startOfDay(for: now)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86400)
+        let target = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? tomorrow
         return max(60, Int(target.timeIntervalSince(now)))
     }
 

@@ -433,7 +433,7 @@ struct LEDSStudioView: View {
                 .fixedSize()
                 Menu {
                     if !model.savedProgram.isEmpty {
-                        Button("Open the Studio program") { model.loadSaved() }
+                        Button("Open the \(SurfaceWords.studio) program") { model.loadSaved() }
                         Divider()
                     }
                     if model.shelf.isEmpty {
@@ -604,7 +604,7 @@ struct LEDSStudioView: View {
 
     private var studioProgram: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
-            Text("Studio program").font(.system(size: 13, weight: .semibold))
+            Text("\(SurfaceWords.studio) program").font(.system(size: 13, weight: .semibold))
             Text(model.isSavedProgram
                  ? "This is the Studio program. A device set to Display › Studio program plays it."
                  : model.savedProgram.isEmpty
@@ -614,7 +614,7 @@ struct LEDSStudioView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Use as Studio program") { model.useAsStudioProgram() }
+                Button("Use as \(SurfaceWords.studio) program") { model.useAsStudioProgram() }
                     .disabled(!model.analysis.playable || model.isSavedProgram || !store.isLive)
                 if !model.savedProgram.isEmpty, !model.isSavedProgram {
                     Button("Revert to saved") { model.loadSaved() }

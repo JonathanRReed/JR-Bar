@@ -12,12 +12,13 @@ import Foundation
 ///   supervisor's two bad states.
 public enum MonitorWords {
     public static let label = "Background service stopped"
-    public static let sentence = "The background service is not connected."
+    public static let sentence = "The \(SurfaceWords.backgroundService) is not connected."
     public static let reconnecting = "Reconnecting…"
-    public static let starting = "Starting the background service…"
+    public static let starting = "Starting the \(SurfaceWords.backgroundService)…"
     public static let connected = "Connected"
     public static let waiting = "Connected, waiting for the first update"
     public static let notConnected = "Not connected"
+    public static let notRunning = "The \(SurfaceWords.backgroundService) is not running."
     public static let notStarted = "Not started"
 
     /// The connection as a short status. `hasState` is whether the first
@@ -66,8 +67,8 @@ public enum MonitorWords {
         ("connection reset", "The background service closed the connection."),
         ("broken pipe", "The background service closed the connection."),
         ("no hello", "The background service started but did not answer."),
-        ("connection refused", "The background service is not running."),
-        ("no such file", "The background service is not running."),
+        ("connection refused", notRunning),
+        ("no such file", notRunning),
         ("timed out", "The background service did not answer in time."),
         ("did not reply", "The background service did not answer in time."),
         ("owned by uid", "The background service's connection belongs to another user."),

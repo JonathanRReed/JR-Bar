@@ -219,7 +219,7 @@ PRODUCT_WORDS = re.compile(
     re.IGNORECASE,
 )
 UI_COPY = re.compile(
-    r'(?:\b(?:Text|Button|Label|SectionHeader|StatusBanner|SettingRow|SettingToggle|SettingsNavigationRow)\(|\.(?:help|accessibilityLabel|accessibilityHint)\()\s*"((?:[^"\\]|\\.)*)"'
+    r'(?:\b(?:Text|Button|Label|SectionHeader|StatusBanner|SettingRow|SettingsRow|SettingsFoldRow|SettingToggle|SettingsNavigationRow)\(|\.(?:help|accessibilityLabel|accessibilityHint)\(|\b(?:title|subtitle|detail|purpose|note|hint|message):|\bpublic\s+static\s+let\s+(?:agents|summary|usageCenter|studio|creatorMicro|history|palette|settings|backgroundService)\s*=)\s*"((?:[^"\\]|\\.)*)"'
 )
 
 

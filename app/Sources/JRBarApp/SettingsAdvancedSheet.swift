@@ -268,8 +268,8 @@ struct AdvancedPage: View {
     var body: some View {
         SettingGroup("Diagnostics") {
             ConnectionWordRow(store: store)
-            SettingsRow("Core version") { Text(store.core.hello?.coreVersion ?? "—").foregroundStyle(.secondary) }
-            SettingsRow("Socket") {
+            SettingsRow("Background service version") { Text(store.core.hello?.coreVersion ?? "—").foregroundStyle(.secondary) }
+            SettingsRow("Connection") {
                 Text(store.core.socketPath).jrbarType(.callout).fontDesign(.monospaced).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             SettingsRow("Capabilities") {
@@ -296,7 +296,7 @@ struct AdvancedPage: View {
             LogTail(entries: store.core.logTail)
         } header: {
             HStack {
-                Text("Core log")
+                Text("Background service log")
                 Spacer()
                 Text("\(store.core.logTail.count) lines").jrbarType(.callout).foregroundStyle(.tertiary)
             }

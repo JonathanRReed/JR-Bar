@@ -1202,13 +1202,6 @@ final class ScreenBarController {
         view.setWingPull(side, to: 0, springBack: true)
     }
 
-    /// The pointer's ear — the hover tell the view swells. No `isShown`
-    /// gate: a settle under a hidden panel must still land, or the next
-    /// show would draw a stale swell.
-    func hoverWing(_ side: ScreenBarWingSide?) {
-        view.setWingHover(side)
-    }
-
     /// A device transition holds the ambient wing for `life`, then the
     /// slot it replaced returns.
     private func presentWingNotice(_ side: ScreenBarWingSide, slot: ScreenBarWingSlot) {

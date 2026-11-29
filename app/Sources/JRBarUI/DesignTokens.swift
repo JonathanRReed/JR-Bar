@@ -108,7 +108,7 @@ public enum JRBarTokens {
     public enum Motion: CaseIterable, Sendable {
         case quick, panelEntrance, rowChange, notchSettle, notchClose, reduced
 
-        public static var countdown: Animation { .linear(duration: 1) }
+        public static var countdown: Animation { .linear(duration: 1) } // jrbar-token-exception: the one-second countdown token definition
 
         public var duration: Double {
             switch self {

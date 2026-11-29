@@ -489,7 +489,7 @@ struct DockUtilityControls: View {
         HStack(spacing: SettingsMetrics.s) {
             CardNote(text, symbol: "exclamationmark.triangle.fill", tint: Tone.neutral.color)
             Spacer(minLength: SettingsMetrics.s)
-            Button("Open Settings", action: open)
+            Button("Open \(SurfaceWords.settings)", action: open)
                 .controlSize(.small)
         }
         .padding(.bottom, SettingsMetrics.xs)

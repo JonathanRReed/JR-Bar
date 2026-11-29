@@ -1,5 +1,5 @@
 import AppKit
-import JRBarCore
+@testable import JRBarCore
 import JRBarUI
 import SwiftUI
 import Testing
@@ -12,7 +12,7 @@ struct U3PanelNamesRenderProofTests {
     func allRequestedPanelStates() throws {
         typealias Fixture = PanelCompositionTests
         let states = ["idle", "working", "one-ask", "several-asks", "failure", "near-limit", "at-limit",
-                      "offline", "no-providers", "ten-sessions", "long-names", "accounts", "stale"]
+                      "offline", "no-providers", "ten-sessions", "long-names", "accounts", "unnamed-accounts", "stale"]
         for state in states {
             let count = state == "ten-sessions" ? 10 : state == "idle" || state == "no-providers" ? 0 : 1
             var sessions = (0..<count).map { Fixture.session("claude:sample-\($0)", mode: state == "failure" ? "failed" : "working") }
@@ -28,11 +28,11 @@ struct U3PanelNamesRenderProofTests {
             if state == "at-limit" { reading.windows[0].usedPct = 100 }
             if state == "stale" { reading.readAt = Fixture.time - 7 * 3600; reading.availability = "missing_recent" }
             var readings = state == "no-providers" ? [] : [reading, Fixture.usage("codex")]
-            if state == "accounts" {
+            if state == "accounts" || state == "unnamed-accounts" {
                 readings[0].instanceLabel = "Work"
                 var personal = Fixture.usage()
                 personal.instance = "sample-personal"
-                personal.instanceLabel = "Personal"
+                personal.instanceLabel = state == "accounts" ? "Personal" : nil
                 readings.insert(personal, at: 1)
             }
             let store = Fixture.store(sessions, asks: asks, usage: readings)
@@ -40,6 +40,11 @@ struct U3PanelNamesRenderProofTests {
                 store.core.apply(.state(CoreState(generation: 2, health: .object(["hooks": .object(["claude": .string("missing")])]))))
             }
             if state == "offline" { store.core.handle(.disconnected(reason: "fixture")) }
+            if state == "failure", var facts = store.core.state {
+                facts.generation = 2
+                facts.aggregate.failed = 1
+                store.core.apply(.state(facts))
+            }
             let composition = PanelComposition(store: store)
             try WindowsRenderProofTests.write("u3-panel-\(state)",
                 size: CGSize(width: PanelView.width, height: composition.totalHeight), plate: .glass) {

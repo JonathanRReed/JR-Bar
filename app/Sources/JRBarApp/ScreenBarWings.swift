@@ -612,10 +612,6 @@ final class ScreenBarWingsModel {
     /// already eased, so a flick visibly drags it off the notch.
     var leftPull: CGFloat = 0
     var rightPull: CGFloat = 0
-    /// The hover tell: the ear under the pointer swells — proof the
-    /// notch is alive while the intent debounce decides on the card.
-    var leftSwell = false
-    var rightSwell = false
     /// Somebody can see the band — shown, the display awake, not stepped
     /// aside for a video. The media ear's bars stand still while false.
     var live = false
@@ -693,11 +689,6 @@ struct ScreenBarWingsView: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// The hover tell's reach — outward only, never over the bezel.
-    static let swellReach: CGFloat = 3
-    /// …and its grow — a whisper of scale on the mark itself.
-    static let swellScale: CGFloat = 1.18
-
     /// The slot's mark — a symbol, never words. The ear is a complication
     /// on the bezel: the provider's bare glyph for state, a meter ring
     /// for quota, an SF mark for notices. The words stay in the peek and
@@ -707,10 +698,6 @@ struct ScreenBarWingsView: View {
         let tint = slot.tone == .neutral ? nil : slot.textColor
         // A dismiss-pull drags the ear off the bezel, fading as it goes.
         let pull = side == .left ? model.leftPull : model.rightPull
-        // The tell reaches only outward — inward travel would paint the
-        // mark over the bezel.
-        let swell = side == .left ? model.leftSwell : model.rightSwell
-        let reach = swell ? Self.swellReach * (side == .left ? -1 : 1) : 0
         let compactMenu = model.tray != nil && model.notchDepth > 0
             && rect.width <= ScreenBarGeometry.wingMenuRowExtent + 1e-4
         let showCompactAccessory = compactMenu && !slot.showsSensors
@@ -786,7 +773,6 @@ struct ScreenBarWingsView: View {
                 Circle().fill(slot.textColor).frame(width: 5, height: 5)
             }
         }
-        .scaleEffect(swell && !compactMenu ? Self.swellScale : 1)
         .opacity(1 - min(1, abs(pull) / 40))
         // The privacy dots sit at the ear's inner edge, beside the bezel
         // — the camera LED's own neighbourhood — the accessory at its
@@ -800,18 +786,7 @@ struct ScreenBarWingsView: View {
             // rect so it centres left of the handle.
             let wash = side == .right ? (model.rightEar ?? rect) : rect
             ZStack {
-                if swell {
-                    // The hover tell's body: a light wash over the ear's
-                    // own silhouette — square top, the outer bottom
-                    // corner rounded like the tray's cap — so the wing
-                    // itself answers the pointer, not just the mark.
-                    UnevenRoundedRectangle(
-                        topLeadingRadius: 0,
-                        bottomLeadingRadius: side == .left ? model.corners.left : 0,
-                        bottomTrailingRadius: side == .right ? model.corners.right : 0,
-                        topTrailingRadius: 0, style: .continuous)
-                        .fill(.white.opacity(0.10))
-                }
+
                 // An ear the flank shrank below a mark's room draws the
                 // cap alone — a glyph that size clips against the edge.
                 if showsPrimary {
@@ -827,14 +802,12 @@ struct ScreenBarWingsView: View {
                             mark
                         }
                     }
-                    .offset(x: markZone.midX - wash.midX + pull
-                            + (compactMenu ? 0 : reach), y: -markRise)
+                    .offset(x: markZone.midX - wash.midX + pull, y: -markRise)
                 }
                 if let accessory = slot.accessory, accessoryW > 0 {
                     accessoryMark(accessory)
-                        .scaleEffect(swell ? Self.swellScale : 1)
                         .opacity(1 - min(1, abs(pull) / 40))
-                        .offset(x: accessoryZone.midX - wash.midX + pull + reach)
+                        .offset(x: accessoryZone.midX - wash.midX + pull)
                 }
                 // The dots outrank the mark for room: a privacy light
                 // is never the thing a crowded flank squeezes out.
@@ -857,7 +830,7 @@ struct ScreenBarWingsView: View {
             .frame(width: wash.width, height: compactMenu ? model.notchDepth : wash.height)
             .modifier(CompactMenuWingClip(active: compactMenu, height: model.notchDepth))
             // The wash stays welded to the tray; the mark rides the
-            // pull and the outward reach inside it.
+            // pull inside it.
             .position(x: wash.midX, y: model.viewHeight - wash.midY)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(slot.text))
@@ -875,7 +848,7 @@ struct ScreenBarWingsView: View {
             }
             .frame(width: rect.width, height: rect.height)
             .background(Capsule(style: .continuous).fill(.black))
-            .position(x: rect.midX + pull + reach, y: model.viewHeight - rect.midY)
+            .position(x: rect.midX + pull, y: model.viewHeight - rect.midY)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(slot.text))
         } else {
@@ -890,7 +863,7 @@ struct ScreenBarWingsView: View {
                 .background(Capsule(style: .continuous).fill(.black))
                 .frame(width: rect.width, height: rect.height,
                        alignment: side == .left ? .trailing : .leading)
-                .position(x: rect.midX + pull + reach, y: model.viewHeight - rect.midY)
+                .position(x: rect.midX + pull, y: model.viewHeight - rect.midY)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(slot.text))
         }

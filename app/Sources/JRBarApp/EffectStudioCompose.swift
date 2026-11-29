@@ -194,7 +194,7 @@ struct ComposeSheet: View {
             }
 
             HStack {
-                Text(model.analysis.isBlank ? "" : "Replaces the text in the editor; the Studio program stays as it is.")
+                Text(model.analysis.isBlank ? "" : "Replaces the text in the editor; the \(SurfaceWords.studio) program stays as it is.")
                     .jrbarType(.caption).foregroundStyle(.tertiary)
                 Spacer()
                 Button("Cancel", role: .cancel) { model.composing = false }

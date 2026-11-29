@@ -152,7 +152,7 @@ def test_account_label_preserves_options_and_consent(home):
     assert replace(after, label=before.label) == before
 
 
-@pytest.mark.parametrize("label", ["", "   ", "x" * 129, "work\nprivate"])
+@pytest.mark.parametrize("label", ["", "   ", "x" * 129, "work\nprivate", "work\x7f", "work\x85"])
 def test_account_label_rejects_empty_long_and_control_characters(home, label):
     with pytest.raises(pm.ProviderManagementError) as refused:
         pm.set_provider_options("claude", {"label": label}, credentials=Credentials(), home=home)

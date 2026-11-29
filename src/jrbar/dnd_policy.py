@@ -596,7 +596,7 @@ def evaluate_dnd_policy(
         value for value in (_finite_epoch(item) for item in extra_transitions) if value is not None
     ]
     if override is not None:
-        if override_active:
+        if override_active and override.until_epoch != INDEFINITE_DND_OVERRIDE_EPOCH:
             transitions.append(override.until_epoch)
         elif epoch < override.created_epoch:
             transitions.append(override.created_epoch)

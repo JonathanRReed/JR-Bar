@@ -74,8 +74,10 @@ enum StatusMenuLines {
         }
         let status = MonitorWords.connection(connection, hasState: hasState)
         if case .disconnected(let reason) = connection {
-            return "JR-Bar’s background service stopped. \(MonitorWords.reason(reason))"
+            return MonitorWords.reason(reason) == MonitorWords.notRunning
+                ? "JR-Bar's background service stopped" : "Background service unavailable"
         }
+        if case .connecting = connection { return status }
         return "Background service · \(status)"
     }
 

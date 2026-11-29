@@ -435,9 +435,9 @@ import Testing
     @MainActor
     @Test func aRefusedQuietStartsNoStretch() async {
         let router = AppCommandRouter()
-        router.quiet = { _, _, _ in "The monitor is not connected — quiet needs it." }
+        router.quiet = { _, _, _ in "The background service is not connected — quiet needs it." }
         router.onRefused = { _ in }
-        #expect(await router.perform(.deepWork(seconds: 1500)) == .refused("The monitor is not connected — quiet needs it."))
+        #expect(await router.perform(.deepWork(seconds: 1500)) == .refused("The background service is not connected — quiet needs it."))
         #expect(!router.isInDeepWork)
     }
 

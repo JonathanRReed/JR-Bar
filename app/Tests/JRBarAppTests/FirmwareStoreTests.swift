@@ -239,7 +239,7 @@ struct FirmwareStoreTests {
         link.updateError = CoreClientError.notConnected
         store.openSheet(deviceID: "SPP-000067", settingsID: "devices.0")
         await store.startUpdate(deviceID: "SPP-000067")
-        #expect(store.startFailure == "The monitor is not connected. Nothing was started.")
+        #expect(store.startFailure == "The background service is not connected. Nothing was started.")
         #expect(store.sheetStage == .confirm)
     }
 

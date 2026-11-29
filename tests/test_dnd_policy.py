@@ -582,3 +582,21 @@ def test_models_reject_wrong_types_and_nonfinite_values__and_1_more() -> None:
     assert "threading" not in source
     assert "Timer" not in source
 
+
+
+def test_indefinite_quiet_does_not_arm_a_far_future_timer():
+    from jrbar.dnd_policy import INDEFINITE_DND_OVERRIDE_EPOCH
+
+    now = 1_800_000_000.0
+    parsed = parse_dnd_settings({
+        "dnd_override_mode": "mute",
+        "dnd_override_created_epoch": now,
+        "dnd_override_until_epoch": INDEFINITE_DND_OVERRIDE_EPOCH,
+    })
+    projection = evaluate_dnd_policy(
+        schedule=parsed.schedule, override=parsed.override, dim_fraction=parsed.dim_fraction,
+        focus_mode=parsed.focus_mode, now=now, local_timezone=ZoneInfo("UTC"),
+    )
+    assert projection.display_admission is DisplayAdmission.ALL
+    assert projection.outbound_admission is OutboundAdmission.NONE
+    assert projection.next_transition_epoch is None

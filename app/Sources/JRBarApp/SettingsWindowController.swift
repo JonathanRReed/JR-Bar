@@ -1,3 +1,4 @@
+import JRBarCore
 import AppKit
 import SwiftUI
 
@@ -128,7 +129,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.window = window
         // The subtitle is the current page; `observePage` continues to own
         // later page changes while the window stays open.
-        return WindowContentLifecycle.attach(to: window, title: "JR-Bar Settings", subtitle: store.page.title) {
+        return WindowContentLifecycle.attach(to: window, title: "JR-Bar \(SurfaceWords.settings)", subtitle: store.page.title) {
             SettingsHostingController(rootView: AnyView(CheckedContent(content: SettingsRootView(store: store))))
         }
     }

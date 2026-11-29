@@ -445,9 +445,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         interaction.onIslandHover = { [weak self] hovering, fromBar in
             self?.toysStore?.notch.bandHover(hovering, fromBar: fromBar)
         }
-        // The ear under the pointer swells — the tell that the notch is
-        // alive while the island's debounce decides on the card.
-        interaction.onWingHover = { [weak screenBar] side in screenBar?.hoverWing(side) }
         toysStore.notch.pointerOnBand = { [weak interaction] in interaction?.hovering ?? false }
         // With no island drawn, ⌃⌥D and `jrbar://shelf` open the glass
         // card on its Shelf page instead — the same two pages.

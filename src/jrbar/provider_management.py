@@ -7,12 +7,12 @@ as ``jrbar providers`` -- never a second, divergent control path.
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import hashlib
 import json
 import re
 import time
+import unicodedata
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -484,7 +484,7 @@ def set_provider_options(
         if not isinstance(value, str):
             raise ProviderManagementError("invalid_args", "option values must be strings")
         if key == "label":
-            valid = bool(value.strip()) and len(value) <= 128 and not any(ord(char) < 32 for char in value)
+            valid = bool(value.strip()) and len(value) <= 128 and not any(unicodedata.category(char) == "Cc" for char in value)
         elif key in {"cli_fallback", "panel_hidden"}:
             valid = value in {"true", "false"}
         elif provider_id == "kimi":

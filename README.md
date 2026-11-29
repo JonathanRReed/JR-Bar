@@ -109,7 +109,7 @@ covers the first useful checks.
   fails, an ask opens or a quota is crossed; a read-only view of another Mac's
   sessions over Tailscale and SFTP; HMAC-signed usage sync between Macs; a
   loopback ingest listener so cloud-hosted agents can report in.
-- **Creator Micro 2 Creator Micro.** Thirteen session keys with pins and
+- **Creator Micro 2.** Thirteen session keys with pins and
   banks, the dial and joystick, a compact rail on any screen edge, keymap
   apply and restore with a private backup of the pad's original. It works
   without the pad; the pad has so far been verified only powered off.
@@ -130,7 +130,7 @@ covers the first useful checks.
   notch (the Notch utility, off until you turn it on) shows live counts, a
   hover card, event capsules, media and the shelf. The toys (Fold, Aquarium,
   Notch Buddy and Confetti) are all off until you turn them on in
-  **Settings > Utilities & Toys**. The Agents window (⌘O from the panel or the status
+  **Settings > Toys**. The Agents window (⌘O from the panel or the status
   item's menu) lists every session by state, and ⇧⌘K opens the command
   palette.
 
@@ -182,7 +182,7 @@ installed on the system. The download and the build from source are under
 the installed build, and registers itself as a login item. It does not edit
 provider hooks until you choose them in Settings › Agents. Click the icon for
 the panel; right-click for the menu. The command
-line lives inside the bundle; **Settings › Shortcuts › Advanced › Command line ›
+line lives inside the bundle; **Settings › Advanced › Shortcuts and links › Command line ›
 Install** links it as `~/.local/bin/jrbar` (put `~/.local/bin` on your
 `PATH` if it is not already). The link follows the app when you update it,
 and Remove takes it away again.
@@ -205,8 +205,7 @@ Graph; `jrbar://overview` opens it where it was), `jrbar://aquarium`
 (opens the tank, or brings it forward; it never closes it). Shortcuts
 reaches every verb the same way: an Open URLs action with the link.
 JR-Bar ships no Shortcuts actions of its own; the Command Line Tools
-build can't write the metadata Shortcuts lists them from. Settings ›
-Shortcuts lists the links and binds a global key to any action or
+build can't write the metadata Shortcuts lists them from. Settings › Advanced › Shortcuts and links lists the links and binds a global key to any action or
 toggle. No link answers an ask.
 
 The user guides, from usage hooks and Claude Code's status line to the
@@ -250,7 +249,7 @@ differently is a different app to macOS and asks again.
 ## Screenshots
 
 <p align="center">
-  <img src="media/settings-devices.png" alt="Settings › Devices &amp; Lighting: the SidePulse strip with display mode, brightness, auto-brightness, provider pin, asks-only and colour calibration; the PulseDot below it" width="720">
+  <img src="media/settings-devices.png" alt="Settings › Lights: the SidePulse strip with display mode, brightness, auto-brightness, provider pin, asks-only and colour calibration; the PulseDot below it" width="720">
 </p>
 <p align="center">
   <img src="media/effect-studio.png" alt="Studio: the effect library, the Beacon pack effect with its 8-LED preview, safety chips, cadence and colour parameters, and the assignment list by scope" width="720">

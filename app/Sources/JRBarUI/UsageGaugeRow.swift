@@ -49,8 +49,8 @@ public struct UsageGaugeReading: Equatable, Sendable {
 
     public init(window: CoreUsageWindow, provider: CoreProviderUsage, now: Double, connected: Bool = true,
                 locale: Locale = .current, timeZone: TimeZone = .current, forecast: UsageForecast? = nil,
-                abbreviatesMinutes: Bool = false) {
-        readingAge = Self.age(provider: provider, now: now, snapshotReceivedAt: now).replacingOccurrences(of: "Read ", with: "")
+                abbreviatesMinutes: Bool = false, snapshotReceivedAt: Double? = nil) {
+        readingAge = Self.age(provider: provider, now: now, snapshotReceivedAt: snapshotReceivedAt ?? now).replacingOccurrences(of: "Read ", with: "")
         resetAt = window.resetsAt
         timestamp = now
         self.locale = locale
@@ -151,7 +151,7 @@ public struct UsageGaugeRow: View {
     public enum Style: Sendable { case compact, panel, detail }
     public static let columnWidth: CGFloat = 76
     public static let compactRowHeight: CGFloat = 36
-    fileprivate static let compactIdentityWidth: CGFloat = 100
+    fileprivate static let compactIdentityWidth: CGFloat = 116
     fileprivate static let compactPercentWidth: CGFloat = 66
     private static let panelCellHeight: CGFloat = 32
     private static let panelPoolLabelHeight: CGFloat = 14
@@ -322,7 +322,7 @@ public struct UsageGaugeRow: View {
                 } else {
                     compactContent
                 }
-                if (status != nil && status != UsageStatus.noReading.word && status != UsageStatus.stale.word) && !(style == .panel && isStale && showsWindows) {
+                if status != nil && status != UsageStatus.noReading.word && status != UsageStatus.stale.word {
                     compactReadingStatus.padding(.leading, 30)
                 }
                 actions.padding(.leading, 30)
@@ -415,13 +415,15 @@ public struct UsageGaugeRow: View {
                 }
             }
             if parts.count > 1 {
-                Text(parts.dropFirst().joined(separator: " · "))
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(neutralInk.secondary)
-                    .lineLimit(1).truncationMode(.middle)
-                if provider.instanceLabel == nil, let onEditAccount {
-                    Button("Edit…", action: onEditAccount).buttonStyle(.plain)
-                        .font(JRBarTokens.TypeStyle.caption.font)
-                        .help("Name this account")
+                HStack(spacing: JRBarTokens.Space.xs) {
+                    Text(parts.dropFirst().joined(separator: " · "))
+                        .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(neutralInk.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                    if provider.instanceLabel == nil, let onEditAccount {
+                        Button("Edit", action: onEditAccount).buttonStyle(.plain)
+                            .font(JRBarTokens.TypeStyle.caption.font)
+                            .fixedSize().help("Name this account")
+                    }
                 }
             }
         }
@@ -458,7 +460,7 @@ public struct UsageGaugeRow: View {
                 }
                 .fixedSize(horizontal: false, vertical: true).help(status)
             }
-            if isStale && showsWindows {
+            if style != .panel && isStale && showsWindows {
                 Label(age, systemImage: "clock").foregroundStyle(neutralInk.stale)
                     .fixedSize().help(age).accessibilityLabel(spokenReadingAge)
             }
@@ -498,7 +500,8 @@ public struct UsageGaugeRow: View {
 
     public func reading(for window: CoreUsageWindow) -> UsageGaugeReading {
         UsageGaugeReading(window: window, provider: provider, now: now, connected: connected,
-                          locale: locale, timeZone: timeZone, forecast: forecasts[window.id])
+                          locale: locale, timeZone: timeZone, forecast: forecasts[window.id],
+                          snapshotReceivedAt: snapshotReceivedAt ?? fallbackSnapshotAt)
     }
 
     private func cellState(_ window: CoreUsageWindow) -> UsageGaugeCellState {

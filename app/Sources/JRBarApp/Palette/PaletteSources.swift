@@ -439,14 +439,11 @@ enum QuietPaletteRows {
     @MainActor
     static func items(mode: String, quietLabel: String?, quietIsOurs: Bool, now: Date,
                       verbs: QuietPaletteVerbs) -> [PaletteItem] {
-        let toMorning = PanelStore.secondsUntilMorning(from: now)
-        // Whole seconds toward 08:00 land a fraction short of it; the
-        // label names the minute the quiet actually ends on.
-        let morning = Date(timeIntervalSince1970:
-            ((now.timeIntervalSince1970 + Double(toMorning)) / 60).rounded() * 60)
+        let toMorning = PanelStore.secondsUntilTomorrowMorning(from: now)
         let presets: [(id: String, label: String, seconds: Int)] =
             fixedPresets.map { ($0.id, PaletteArguments.durationLabel($0.seconds), $0.seconds) }
-            + [("morning", PanelStore.morningLabel(verb: "Until", target: morning), toMorning)]
+            + [("morning", "Until tomorrow", toMorning),
+               ("forever", "Until I turn it off", -1)]
         let current = PanelStore.quietModes.first { $0.id == mode } ?? PanelStore.quietModes[0]
         var items: [PaletteItem] = []
         if let quietLabel, quietIsOurs {
@@ -462,8 +459,8 @@ enum QuietPaletteRows {
                 }]))
         }
         for preset in presets {
-            let phrase = preset.id == "morning" ? preset.label : "for \(preset.label)"
-            let title = preset.id == "morning" ? "Quiet \(preset.label)" : "Quiet for \(preset.label)"
+            let phrase = preset.id == "1h" ? "for \(preset.label)" : preset.label
+            let title = preset.id == "1h" ? "Quiet for \(preset.label)" : "Quiet \(preset.label)"
             items.append(PaletteItem(
                 id: "quiet.\(preset.id)", title: title,
                 subtitle: "\(current.label) — \(modeLines[current.id] ?? "quiet")",
@@ -477,7 +474,7 @@ enum QuietPaletteRows {
     /// The presets with a fixed length — their ids are what a typed
     /// length of the same size answers to.
     static let fixedPresets: [(id: String, seconds: Int)] = [
-        ("30m", 30 * 60), ("1h", 60 * 60), ("4h", 4 * 60 * 60),
+        ("1h", 60 * 60),
     ]
 
     /// Every mode for one length: `leading` first (Return), the rest one

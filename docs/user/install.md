@@ -47,7 +47,7 @@ does not come online, use [recovery](recovery.md).
 
 ## The command line
 
-The `jrbar` command lives inside the bundle. **Settings › Shortcuts ›
+The `jrbar` command lives inside the bundle. **Settings › Advanced › Shortcuts and links ›
 Command line › Install** links it as `~/.local/bin/jrbar`. Put
 `~/.local/bin` on your `PATH` if it is not there already. The link follows
 the app when it updates, and Remove takes it away again. What the command

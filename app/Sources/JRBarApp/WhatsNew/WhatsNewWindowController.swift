@@ -57,7 +57,7 @@ final class WhatsNewWindowController: NSObject, NSWindowDelegate {
     /// (`WindowContentLifecycle`). Internal for the lifecycle test.
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
-        WindowContentLifecycle.attach(to: window, title: "What's New in JR-Bar") {
+        WindowContentLifecycle.attach(to: window, title: "\(SurfaceWords.whatsNew) in JR-Bar") {
             let hosting = NSHostingController(rootView: WhatsNewView(
                 entries: WhatsNewCatalog.entries,
                 tryIt: { [weak self] command in await self?.tryIt(command) },

@@ -152,7 +152,7 @@ struct DeckAbsentPad: View {
     var body: some View {
         VStack(spacing: 18) {
             DeckNotice(symbol: "power",
-                       title: "Turn on your Creator Micro 2 or plug it in",
+                       title: "Turn on your \(SurfaceWords.creatorMicro) 2 or plug it in",
                        text: "It connects over USB or Bluetooth (USB wins when both are up). The first pad seen with a stable serial is offered for approval here. The slots work without it.",
                        footnote: "JR-Bar's hardware pad is the Creator Micro 2. For Stream Deck, see Settings > Devices.")
             PadIllustration(store: store)
@@ -234,7 +234,7 @@ struct DeckDeviceChip: View {
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
-                        Text(device?.displayName ?? "Creator Micro 2").jrbarType(.headline)
+                        Text(device?.displayName ?? "\(SurfaceWords.creatorMicro) 2").jrbarType(.headline)
                         if let transport = device?.transport {
                             Label(transport.label, systemImage: transport == .usb ? "cable.connector" : "wave.3.right")
                                 .jrbarType(.caption).fontWeight(.medium)
@@ -363,7 +363,7 @@ struct PadIllustration: View {
         .fixedSize()
         .opacity(store.needsApproval ? 0.6 : 1)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Creator Micro 2 keys")
+        .accessibilityLabel("\(SurfaceWords.creatorMicro) 2 keys")
     }
 }
 
@@ -1006,7 +1006,7 @@ struct ApplyKeymapSheet: View {
                 set: { store.applyAuxiliary = $0; store.loadPlan() }))
             .disabled(store.sheetBusy)
             Divider()
-            Text("Review Creator Micro 2 key changes").jrbarType(.headline)
+            Text("Review \(SurfaceWords.creatorMicro) 2 key changes").jrbarType(.headline)
             Group {
                 if let plan = store.plan {
                     ScrollView {
@@ -1077,7 +1077,7 @@ struct RestoreKeymapSheet: View {
                     .font(.system(size: 30))
                     .foregroundStyle(store.keymap.needsRecovery ? Tone.failure.color : Color.secondary)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Restore the Creator Micro 2 keymap?").jrbarType(.title3).fontWeight(.semibold)
+                    Text("Restore the \(SurfaceWords.creatorMicro) 2 keymap?").jrbarType(.title3).fontWeight(.semibold)
                     Text("Close Input and other device controllers first. JR-Bar restores the first private backup only from a recognized applied keymap or a verifiable interrupted JR-Bar transfer. Later unrelated edits are not overwritten.")
                         .jrbarType(.callout)
                         .foregroundStyle(.secondary)

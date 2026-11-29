@@ -341,6 +341,7 @@ def test_ui_copy_rejects_internal_terms_and_retired_names(word):
     assert product_wording(f'Text("{word}")')
     assert product_wording(f'Button("Open {word}")')
     assert product_wording(f'view.help("{word}")')
+    assert product_wording(f'public static let agents = "{word}"')
 
 
 def test_owned_ui_copy_uses_plain_words():
@@ -354,3 +355,12 @@ def test_owned_ui_copy_uses_plain_words():
             continue
         failures += [f"{path.relative_to(root)}: {words}" for words in product_wording(path.read_text())]
     assert not failures, "\n".join(failures)
+
+
+def test_diagnostics_shows_the_connection_path_once_with_a_plain_label():
+    # Support needs the actual core.sock path in Diagnostics. That value may
+    # appear once as data. Its label remains Connection.
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "app/Sources/JRBarApp/SettingsAdvancedSheet.swift").read_text()
+    assert source.count("Text(store.core.socketPath)") == 1
+    assert 'SettingsRow("Connection")' in source

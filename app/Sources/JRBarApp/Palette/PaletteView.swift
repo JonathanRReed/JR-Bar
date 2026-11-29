@@ -215,7 +215,7 @@ struct PaletteView: View {
                 .background(Circle().fill(RadialGradient(colors: [Color.primary.opacity(0.10), Color.primary.opacity(0.03)],
                                                          center: .center, startRadius: 3, endRadius: 28)))
                 .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-            Text(model.searching ? "Searching menus and History…" : "No results")
+            Text(model.searching ? "Searching menus and \(SurfaceWords.history)…" : "No results")
                 .jrbarType(.body).fontWeight(.semibold)
             if !model.searching {
                 Text("Try an app, a session, or a verb — “hide”, “quiet 45m”, “scene”.")

@@ -91,9 +91,9 @@ struct PanelCompositionTests {
         #expect(store.connectionDescription == "The background service is not running.")
         store.supervisorState = .backingOff(failures: 2, delay: 2.4)
         #expect(store.connectionTitle == MonitorWords.reconnecting)
-        #expect(store.connectionDescription == "The monitor stopped. Restarting in 3 s.")
+        #expect(store.connectionDescription == "The background service stopped. Restarting in 3 s.")
         store.supervisorState = .crashed(failures: 10)
-        #expect(store.coreCrashDetail == "The monitor crashed 10 times. Restart it from the panel.")
+        #expect(store.coreCrashDetail == "The background service crashed 10 times. Restart it from the panel.")
         #expect(ConnectionDot.spokenLabel(.fileFeeds) == MonitorWords.label)
     }
 
@@ -485,6 +485,13 @@ struct PanelCompositionTests {
                 }
             }
         }
+    }
+
+    @Test func quietUntilTomorrowDoesNotEndThisMorning() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 6))!
+        #expect(PanelStore.secondsUntilTomorrowMorning(from: now, calendar: calendar) == 26 * 3600)
     }
 
     @Test func motionUsesApprovedDurations() {

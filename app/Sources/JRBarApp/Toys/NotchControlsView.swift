@@ -275,7 +275,7 @@ struct NotchControlsView: View {
                 }
                 Toggle(isOn: toy.bind(\.replaceSystemHUD)) {
                     SettingLabel(title: "Replace the system volume & brightness overlay",
-                                 subtitle: "Use JR-Bar's overlay for volume and brightness keys. Requires Accessibility. Control Center changes still use Apple's overlay.")
+                                 subtitle: "Use JR-Bar's overlay for volume and brightness keys. Requires Accessibility. Changes made in macOS still use Apple's overlay.")
                 }
             }
         }

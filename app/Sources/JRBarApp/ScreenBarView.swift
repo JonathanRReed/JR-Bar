@@ -701,15 +701,6 @@ final class ScreenBarView: NSView {
         }
     }
 
-    /// The hover tell: the ear under the pointer swells a few points
-    /// outward — proof the notch is alive while the island's intent
-    /// debounce decides whether the hover meant the card. A nil side
-    /// settles both.
-    func setWingHover(_ side: ScreenBarWingSide?) {
-        wingsModel.leftSwell = false
-        wingsModel.rightSwell = false
-    }
-
     // MARK: Keyframes (Core Animation owns the motion)
 
     /// Hands `plan` to Core Animation: the lead pass from `anchor` (a

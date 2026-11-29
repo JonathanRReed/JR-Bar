@@ -34,7 +34,7 @@ struct NotificationsPage: View {
                     Text("macOS has notifications turned off for JR-Bar — banners cannot appear until it is allowed.")
                         .jrbarType(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Open Settings") {
+                    Button("Open \(SurfaceWords.settings)") {
                         DesktopServices.automatic.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
                     }
                 }
@@ -322,7 +322,7 @@ struct EventKitAccessNote: View {
                 StatusBanner(entity == .event ? "Calendar access is off" : "Reminders access is off",
                              detail: status == .writeOnly ? "Full access is needed to read these events."
                                 : "Allow access in System Settings to show these events.") {
-                    Button("Open Settings") {
+                    Button("Open \(SurfaceWords.settings)") {
                         _ = Task { @MainActor in
                             await SetupModel.act(on: entity == .event ? .calendar : .reminders)
                         }

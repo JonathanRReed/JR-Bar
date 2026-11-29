@@ -23,7 +23,7 @@ struct OverviewLink: Identifiable, Hashable, Sendable {
 
         var title: String {
             switch self {
-            case .core: "Core"
+            case .core: "Background service"
             case .nodes: "Nodes"
             case .devices: "Devices"
             case .providers: "Providers"
@@ -143,7 +143,7 @@ enum OverviewLinkage {
         return OverviewLink(
             id: "core", group: .core,
             symbol: "bolt.horizontal.circle.fill",
-            title: s.coreVersion.map { "Core \($0)" } ?? "Core",
+            title: s.coreVersion.map { "Background service \($0)" } ?? "Background service",
             subtitle: subtitle,
             tone: tone, facts: facts)
     }

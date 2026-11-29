@@ -105,7 +105,7 @@ struct MockEffectsRoundTripTests {
         #expect(weekly.usedPct == nil)
         #expect(weekly.isUnknown)
         #expect(weekly.resetsAt != nil, "unread is not absent: the reset is still known")
-        #expect(weekly.percentText == "—")
+        #expect(weekly.percentText == "No reading")
         #expect(try #require(devinUsage.windows.first { $0.name == "5h" }).usedPct == 4.0)
         await #expect(throws: CoreReplyError.self) {
             _ = try await model.usageHistory(provider: "nobody", range: .month)

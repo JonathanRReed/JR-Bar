@@ -47,7 +47,7 @@ struct ScreenBarUsageUIRenderProofTests {
         let store = HistoryStore(core: core)
         store.now = WindowsRenderProofTests.now
         store.error = HistoryStore.loadFailurePrefix
-            + UsageCenterStore.describe(CoreReplyError(code: "busy", message: "The monitor is busy reading transcripts"))
+            + UsageCenterStore.describe(CoreReplyError(code: "busy", message: "The background service is busy reading transcripts"))
         try WindowsRenderProofTests.write("history-load-error", size: CGSize(width: 720, height: 420)) { HistoryView(store: store) }
     }
 }
