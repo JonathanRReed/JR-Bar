@@ -17,7 +17,6 @@ struct MenuBarStyleResizeTests {
         var onBoundaryWidthChange: (@MainActor () -> Void)?
         var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
         var hiddenCount = 0
-        var hiddenRevealed = false
         var barAppearance: NSAppearance? { nil }
     }
 
@@ -36,7 +35,6 @@ struct MenuBarStyleResizeTests {
         hider.pointerHolds = { false }
         hider.guessedFitEdge = { 902 }
         hider.edgeKey = { "style-resize" }
-        hider.edgeStore = MenuBarMemoryFitEdgeStore()
         hider.spacerCeiling = { .infinity }
         hider.shuttersSuppressed = true
         var time = Date(timeIntervalSince1970: 1_000)

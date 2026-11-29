@@ -436,7 +436,6 @@ struct MenuBarTests {
         var onBoundaryClick: (@MainActor () -> Void)?
         var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
         var hiddenCount = 0
-        var hiddenRevealed = false
         var barAppearance: NSAppearance? { nil }
         init(frame: NSRect, spacer: CGFloat) {
             appKitFrame = frame

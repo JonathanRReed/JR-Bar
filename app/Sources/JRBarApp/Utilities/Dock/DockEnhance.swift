@@ -947,7 +947,8 @@ final class DockEnhanceController {
         let now = CACurrentMediaTime()
         axReadCadence.observe(pointer: axPoint, at: now)
         var hovered: DockAXItem?
-        if let list = dockList(near: axPoint, at: now) {
+        if Self.nearScreenEdge(axPoint) || tickEngaged(at: axPoint),
+           let list = dockList(near: axPoint, at: now) {
             if Self.listReach(of: list.frame).contains(axPoint) {
                 hovered = tiles(of: list, at: now).first { $0.frame.contains(axPoint) }
             }

@@ -66,7 +66,6 @@ struct MenuBarRecordedBarTests {
         var onBoundaryClick: (@MainActor () -> Void)?
         var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
         var hiddenCount = 0
-        var hiddenRevealed = false
         var barAppearance: NSAppearance? { nil }
     }
 
@@ -82,7 +81,6 @@ struct MenuBarRecordedBarTests {
         hider.listItems = { Self.items() }
         hider.controlFrames = { MenuBarControlFrames(hidden: host.frame, hiddenGlyph: 30) }
         hider.guessedFitEdge = { Self.notch.maxX + MenuBarItemHider.fitInset }
-        hider.edgeStore = MenuBarMemoryFitEdgeStore()
         hider.edgeKey = { "recorded" }
         hider.shuttersSuppressed = true
         hider.spacerCeiling = { MenuBarItemHider.spacerCeiling(screenWidth: 1512) }

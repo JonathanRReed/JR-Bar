@@ -197,10 +197,10 @@ struct MenuBarWakeRecovery: Equatable, Sendable {
     nonisolated static func overlapping(icon: CGRect, row: CGRect, items: [MenuBarItem],
                                         ourPID: pid_t) -> [String] {
         guard icon.intersects(row) else { return [] }
-        let overflowFrames = items.filter { $0.isNativeOverflowControl && $0.bounds.intersects(row) }
+        let overflowFrames = items.filter { $0.isNativeOverflowControl && !$0.isLiveActivity && $0.bounds.intersects(row) }
             .map(\.bounds)
         return items.filter { item in
-            item.ownerPID != ourPID && !item.isNativeOverflowControl
+            item.ownerPID != ourPID && !item.isNativeOverflowControl && !item.isLiveActivity
                 && item.bounds.intersects(row)
                 && !overflowFrames.contains { $0.intersection(item.bounds).width >= 4 }
                 && item.bounds.intersection(icon).width >= overlapSlack

@@ -713,17 +713,6 @@ final class MenuBarReveal {
         }
     }
 
-    /// Whether the pointer is still on a surface the reveal serves —
-    /// the row or the open bar — or the bar holds the reveal open.
-    /// The rehide clock's rule, shared with the update reveal's
-    /// landing and the click-outside dismiss.
-    func pointerOnRevealSurface() -> Bool {
-        let point = mouseLocation()
-        return (row()?.contains(point) ?? false)
-            || (barFrame()?.insetBy(dx: -2, dy: -2).contains(point) ?? false)
-            || holdOpen
-    }
-
     /// The timer's landing: if the pointer is still on a surface the
     /// reveal serves — the row or the open bar — or a listed item's
     /// menu is open, it re-arms briefly instead of folding the items

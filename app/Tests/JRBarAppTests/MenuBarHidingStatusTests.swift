@@ -236,7 +236,6 @@ struct MenuBarHidingStatusTests {
         hider.shuttersSuppressed = true
         hider.pointerHolds = { true }
         hider.rowRect = { CGRect(x: 0, y: 0, width: 1512, height: 33) }
-        hider.edgeStore = MenuBarMemoryFitEdgeStore()
         hider.setControlLength = { _, _ in }
         // Seed the folded length so stop cancels every task without writing a new length.
         hider.restoreAll()
