@@ -509,33 +509,6 @@ def settings_from_document(document: dict[str, Any], *, scratch_dir: Path | None
     return settings_from_mapping(json.loads(json.dumps(document)))
 
 
-class HeadlessNotificationClient:
-    """Stands in for ``MacOSNotificationClient``: the app delivers banners."""
-
-    available = False
-    last_diagnostic = "headless"
-
-    def authorization_state(self):
-        from .macos_notifications import NotificationAuthorizationState
-
-        return NotificationAuthorizationState.UNAVAILABLE
-
-    def set_delegate(self, _delegate) -> bool:
-        return False
-
-    def request_authorization(self, _completed) -> bool:
-        return False
-
-    def deliver(self, _identifier, _title, _body, _user_info) -> bool:
-        return False
-
-    def wait_idle(self, *, timeout_seconds: float) -> bool:
-        return True
-
-    def close(self, *, timeout_seconds: float) -> bool:
-        return True
-
-
 class CoreCommandBox:
     """One command crossing from the socket thread to the main thread."""
 
@@ -5223,7 +5196,6 @@ def build_headless_controller_class() -> type:
             self = super().init()
             if self is None:
                 return None
-            self.notification_client = HeadlessNotificationClient()
             self._core = None
             self._core_socket_path = None
             # Closed to privileged commands until ``run_core`` sets the one the
@@ -9889,7 +9861,6 @@ def run_core(argv: list[str] | None = None) -> int:
 __all__ = [
     "CORE_VERSION",
     "CoreCommandBox",
-    "HeadlessNotificationClient",
     "anchored_since",
     "build_headless_controller_class",
     "command_names",

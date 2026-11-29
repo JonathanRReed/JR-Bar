@@ -20,7 +20,6 @@ import pytest
 
 from jrbar import core_runtime, status_bar
 from jrbar.core_runtime import (
-    HeadlessNotificationClient,
     command_names,
     device_transitions,
     get_path,
@@ -30,6 +29,7 @@ from jrbar.core_runtime import (
     settings_from_document,
 )
 from jrbar.core_server import CommandError
+from jrbar.notification_arbitration import HeadlessNotificationClient
 
 REQUIRED_COMMANDS = {
     "open_session", "answer_ask", "snooze", "clear_completed", "undo_clear", "set_setting",
@@ -286,8 +286,6 @@ def test_headless_notification_client_never_delivers() -> None:
     client = HeadlessNotificationClient()
     assert client.deliver("id", "title", "body", {}) is False
     assert client.set_delegate(object()) is False
-    assert client.request_authorization(lambda *_: None) is False
-    assert client.authorization_state().value == "unavailable"
 
 
 class _TimerAPI:

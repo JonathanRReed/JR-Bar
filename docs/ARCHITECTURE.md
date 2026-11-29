@@ -141,7 +141,7 @@ listed is a helper of the row it sits next to alphabetically.
 | Usage and quota | `provider_usage_*.py` (platform, runtime, store, sync, parsers, collectors, menu), `provider_capacity.py`, `capacity_*.py`, `claude_quota.py`, `usage_stats.py`, `usage_file_index.py`, `usage_pace.py`, `usage_percent_history.py`, `quota_runway.py`, `quota_power_hold.py`, `provider_reset_*.py`, `provider_credential_store.py`, `credentials.py`, `provider_browser_*.py` |
 | Power | `keep_awake.py` (`caffeinate -ims`), `power_policy.py`, `lid_sleep.py` (the `pmset` helper behind `/etc/sudoers.d/jrbar-disablesleep`), `lid_presets.py`, `battery.py`, `battery_runtime.py` |
 | Quiet and Focus | `dnd_policy.py`, `dnd_controller.py`, `focus_status.py`, `focus_sync.py`, `local_time_boundary.py`, `temporal_safety.py` |
-| Mac signals | `calendar_watch.py`, `reminders_watch.py`, `macos_notifications.py` (legacy path), `webhook_delivery.py` |
+| Mac signals | `calendar_watch.py`, `reminders_watch.py`, `webhook_delivery.py` |
 | History | `activity_ledger*.py`, `operator_history*.py`, `session_history.py`, `capacity_history*.py`, `effect_history*.py` |
 | Remote | `remote_peers.py` (Tailscale + SFTP viewer), `ledger_runtime.py` (publishes the optional peer ledger), `provider_usage_sync_*.py` (HMAC-signed usage sync over SSH), `cloud_ingest.py` (loopback bearer-token listener), `serve.py` (`GET /status.json` on loopback) |
 | Creator Micro 2 | `creator_micro_*.py` (HID, discovery, keymap, setup, lighting), `deck_*.py` (board, controls, dispatch, actions, session board) |

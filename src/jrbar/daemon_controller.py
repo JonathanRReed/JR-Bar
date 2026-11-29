@@ -300,7 +300,6 @@ from .local_triage import (
     apply_local_triage_mutation,
     reconcile_local_triage,
 )
-from .macos_notifications import MacOSNotificationClient
 from .mailbox import (
     AgentMailboxProjection,
     MailboxSectionKind,
@@ -333,6 +332,7 @@ from .navigation_policy import (
     build_operator_actions,
 )
 from .notification_arbitration import (
+    HeadlessNotificationClient,
     plan_semantic_notification,
     prune_notification_action_bindings,
     resolve_notification_work_key,
@@ -1610,7 +1610,7 @@ class StatusBarController(NSObject):
             on_projection=self._dnd_projection_changed,
             named_focus_reader=focus_sync.active_focus_mode_identifiers,
         )
-        self.notification_client = None
+        self.notification_client = HeadlessNotificationClient()
         self._notification_action_bindings: dict[
             str,
             tuple[ActionTokenBinding, SemanticEventKey],
@@ -2227,11 +2227,7 @@ class StatusBarController(NSObject):
         return True
 
     def _notification_client_for_use(self):
-        client = self.notification_client
-        if client is None:
-            client = MacOSNotificationClient()
-            self.notification_client = client
-        return client
+        return self.notification_client
 
     def failureSignalExpired_(self, _timer):
         self.failure_signal_timer = None
