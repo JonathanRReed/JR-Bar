@@ -31,22 +31,22 @@ final class NotchAnnouncements {
     private let capsLock = CapsLockWatcher()
     private let displays = DisplayWatcher()
     private(set) var started = false
-    /// Whether the Bluetooth registration has been made. Registering is
-    /// what makes macOS ask for Bluetooth access, so it waits until the
-    /// person has the notch's announcements on, and it is made once.
+    /// Whether the system alerts watcher has registered for device changes.
     private(set) var bluetoothStarted = false
     /// What registers for connect notifications; a test swaps it so no
     /// hardware is touched.
     var startBluetooth: (() -> Void)?
+    var bluetoothAuthorized: (() -> Bool)?
+    private var bluetoothPermissionObserver: (any NSObjectProtocol)?
     var stopBluetooth: (() -> Void)?
     var startLocalSources: (() -> Void)?
     var stopLocalSources: (() -> Void)?
 
-    /// Registers for Bluetooth connects the first time announcements are
-    /// allowed. Nothing is registered, and nothing asked, while the notch
-    /// or its announcements are off.
+    /// IOBluetooth registration can prompt. Start only after an explicit
+    /// grant and recheck when the Bluetooth permission row changes.
     func syncBluetooth() {
-        guard isAllowed() else {
+        guard isAllowed(), bluetoothAuthorized?() ?? (startBluetooth != nil || SetupModel.bluetoothStatus() == .granted)
+        else {
             if bluetoothStarted {
                 if let stopBluetooth { stopBluetooth() } else { bluetooth.stop() }
                 bluetoothStarted = false
@@ -65,6 +65,10 @@ final class NotchAnnouncements {
     }
 
     func stop() {
+        if let bluetoothPermissionObserver {
+            NotificationCenter.default.removeObserver(bluetoothPermissionObserver)
+            self.bluetoothPermissionObserver = nil
+        }
         if started { onFocusStopped() }
         if let stopLocalSources { stopLocalSources() }
         else { focus.stop(); capsLock.stop(); displays.stop() }
@@ -100,6 +104,12 @@ final class NotchAnnouncements {
         }
         if let startLocalSources { startLocalSources() }
         else { focus.start(); capsLock.start(); displays.start() }
+        bluetoothPermissionObserver = NotificationCenter.default.addObserver(
+            forName: PermissionRequest.didChange, object: nil, queue: .main
+        ) { [weak self] notice in
+            guard notice.object as? SetupPermission == .bluetooth else { return }
+            MainActor.assumeIsolated { self?.syncBluetooth() }
+        }
         syncBluetooth()
     }
 
