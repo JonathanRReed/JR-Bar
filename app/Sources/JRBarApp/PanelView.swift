@@ -1092,6 +1092,10 @@ struct PanelMoreMenuItems: View {
             Button(StatusMarkWords.showHiddenItems, action: store.showHiddenMenuBarItems)
             Divider()
         }
+        if store.hasHardware {
+            Menu("Brightness") { PanelDevicesRow(store: store) }
+            Divider()
+        }
         ForEach(Array(sections.enumerated()), id: \.offset) { index, verbs in
             if index > 0 { Divider() }
             ForEach(verbs) { verb in

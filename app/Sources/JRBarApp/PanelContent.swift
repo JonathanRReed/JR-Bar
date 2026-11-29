@@ -481,7 +481,6 @@ struct PanelProviderSection: View {
 
 struct PanelActionsFooter: View {
     @Bindable var store: PanelStore
-    @ViewState private var devicesShown = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -498,8 +497,6 @@ struct PanelActionsFooter: View {
 
     private func controls(compactUsage: Bool) -> some View {
         HStack(spacing: JRBarTokens.Space.xs) {
-            Button("Studio") { store.openEffects() }
-                .fixedSize().help(studioHelp)
             Button { store.openUsageCenter() } label: {
                 if compactUsage { Image(systemName: "chart.bar") }
                 else { Text("Usage Center") }
@@ -540,13 +537,6 @@ struct PanelActionsFooter: View {
                         .help("Clear finished").accessibilityLabel("Clear finished")
                         .disabled(store.completedCount == 0)
                 }
-                Button { devicesShown.toggle() } label: { Image(systemName: "slider.horizontal.3") }
-                    .help("Devices").accessibilityLabel("Devices")
-                    .popover(isPresented: WindowPresenter.presentation($devicesShown)) {
-                        PanelDevicesRow(store: store)
-                            .frame(width: PanelComposition.width - JRBarTokens.Space.xl)
-                            .padding(.vertical, JRBarTokens.Space.sm)
-                    }
                 Button { store.openSettings() } label: { Image(systemName: "gearshape") }
                     .help("Settings… (⌘,)").accessibilityLabel("Settings")
                 Menu { PanelMoreMenuItems(store: store) } label: { Image(systemName: "ellipsis") }
