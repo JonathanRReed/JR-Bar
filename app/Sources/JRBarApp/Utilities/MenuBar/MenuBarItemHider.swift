@@ -1180,25 +1180,30 @@ final class MenuBarItemHider {
             }
         }
         guard overflowStreak == 2, time.timeIntervalSince(lastWriteAt) >= Self.writeCooldown else { return }
+        // The old coordinate can bound a fold for newly measured chrome.
+        // It still cannot prove that the bar is at rest.
+        let available = (right ?? restMaxX).flatMap { anchor in
+            measuredFitEdge.map { max(minimum, (anchor - $0 - fitCorrection).rounded(.down)) }
+        }
+        let measuredShrink = available.map { $0 < asked } ?? false
         // Without a current seat or neighbor, a short-lived park provides no
         // way to distinguish a shifted bar from one that needs less spacer.
-        if right == nil, retrySeat == nil, time.timeIntervalSince(since) < Self.shrinkHold { return }
+        if right == nil, !measuredShrink, retrySeat == nil, time.timeIntervalSince(since) < Self.shrinkHold { return }
         overflowStreak = 0
         var shorter = max(minimum, asked - Self.overflowStep)
         let trialLength = retrySeat
         retrySeat = nil
         if let trialLength { shorter = max(minimum, trialLength) }
-        if let right, let measuredFitEdge {
-            let available = max(minimum, (right - measuredFitEdge - fitCorrection).rounded(.down))
-            if available < asked {
-                shorter = min(available, trialLength ?? available)
-            } else if canLearn, atRest, trialLength == nil {
-                fitCorrection = max(fitCorrection, right - measuredFitEdge - shorter)
-            }
+        if let available, measuredShrink {
+            shorter = min(available, trialLength ?? available)
+        } else if let right, let measuredFitEdge, canLearn, atRest, trialLength == nil {
+            fitCorrection = max(fitCorrection, right - measuredFitEdge - shorter)
         }
-        // Every safety fold has a cap until the reservation can be seated
-        // again. Only at-rest evidence survives as a fit correction.
-        if !canLearn || !atRest || measuredFitEdge == nil || trialLength != nil || revealed {
+        // A chrome-derived width is already in the planner. Unknown extra
+        // shortening is temporary until we can place the divider again.
+        if right == nil, measuredShrink, trialLength == nil {
+            temporarySeat = nil
+        } else if !canLearn || !atRest || measuredFitEdge == nil || trialLength != nil || revealed {
             temporarySeat = (shorter, right, revealed)
         }
         Self.log.notice("boundary parked at \(asked, privacy: .public)pt; shortening to \(shorter, privacy: .public)pt")
