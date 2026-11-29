@@ -213,6 +213,31 @@ def offenders(source: str, path: str = "") -> Counter[str]:
     return found
 
 
+
+PRODUCT_WORDS = re.compile(
+    r"\b(?:daemon|monitor|core\.sock|socket|lease|seal|lane|fit edge|spacer|divider|wing|ear|tray|housing|Overview|Control Center|Effect Studio|Lights Studio|Agent Overview)\b",
+    re.IGNORECASE,
+)
+UI_COPY = re.compile(
+    r'(?:\b(?:Text|Button|Label|SectionHeader|StatusBanner|SettingRow|SettingToggle|SettingsNavigationRow)\(|\.(?:help|accessibilityLabel|accessibilityHint)\()\s*"((?:[^"\\]|\\.)*)"'
+)
+
+
+def product_wording(source: str) -> list[str]:
+    """Check literal UI labels. Identifiers, protocol fields and aliases keep their names.
+
+    Diagnostics may show the connection path as data in its existing row.
+    The row label still uses plain language. No technical label is exempt.
+    """
+    text, _ = swift_regions(source)
+    failures = []
+    for match in UI_COPY.finditer(text):
+        # Swift interpolation contains code identifiers, never literal UI wording.
+        words = re.sub(r'\\\([^)]*\)', '', match[1])
+        if PRODUCT_WORDS.search(words):
+            failures.append(match[1])
+    return failures
+
 def scan(root: Path) -> dict[str, dict[str, int]]:
     return {
         str(path.relative_to(root)): dict(hits)

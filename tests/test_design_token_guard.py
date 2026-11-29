@@ -328,3 +328,29 @@ def test_every_render_proof_suite_pins_appearance_before_test_bodies():
             continue
         for suite in re.finditer(r'@Suite\(([^\n]*)\)', source):
             assert ".renderProofAppearance" in suite[1], path.name
+
+
+@pytest.mark.parametrize("word", [
+    "daemon", "monitor", "core.sock", "socket", "lease", "seal", "lane", "fit edge",
+    "spacer", "divider", "wing", "ear", "tray", "housing", "Overview", "Control Center",
+    "Effect Studio", "Lights Studio", "Agent Overview",
+])
+def test_ui_copy_rejects_internal_terms_and_retired_names(word):
+    from scripts.check_design_tokens import product_wording
+
+    assert product_wording(f'Text("{word}")')
+    assert product_wording(f'Button("Open {word}")')
+    assert product_wording(f'view.help("{word}")')
+
+
+def test_owned_ui_copy_uses_plain_words():
+    from scripts.check_design_tokens import product_wording
+
+    root = Path(__file__).resolve().parents[1]
+    failures = []
+    for path in (root / "app/Sources").rglob("*.swift"):
+        # Other active round lanes own Setup, menu-bar utilities and the status controller.
+        if "/Setup/" in str(path) or "/Utilities/MenuBar/" in str(path) or path.name == "StatusItemController.swift":
+            continue
+        failures += [f"{path.relative_to(root)}: {words}" for words in product_wording(path.read_text())]
+    assert not failures, "\n".join(failures)
