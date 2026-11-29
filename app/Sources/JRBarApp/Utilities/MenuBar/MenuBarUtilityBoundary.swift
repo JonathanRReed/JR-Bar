@@ -347,14 +347,18 @@ extension MenuBarUtility {
         // The plan can contain positions read before this pass moved the
         // divider. Keep the last clearance until a new AX listing lands.
         guard hider.hasFreshControlListing else { return }
-        guard let island = ScreenBarGeometry.islandScreenRect else {
+        guard let screen = ScreenBarGeometry.preferredScreen(),
+              let cutout = ScreenBarGeometry.physicalCutout(of: screen) else {
             ScreenBarGeometry.setEarItemLimits(left: nil, right: nil)
             return
         }
+        let displayBounds = CGDisplayBounds(ScreenBarGeometry.displayID(of: screen))
+        let row = CGRect(x: displayBounds.minX, y: displayBounds.minY, width: displayBounds.width,
+                         height: max(NSStatusBar.system.thickness, cutout.height))
         let s = liveSettings()
         let (left, right) = Self.earLimits(
             items: plan.shown + plan.hidden + plan.alwaysHidden,
-            island: island, row: MenuBarItemLister.menuBarRow(),
+            island: cutout, row: row,
             concealedApps: [:], sections: Self.earSections(plan: plan, configured: s.sections),
             revealed: hider.effectiveRevealedSections,
             ourPID: ProcessInfo.processInfo.processIdentifier,

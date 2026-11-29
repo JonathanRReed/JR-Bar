@@ -655,4 +655,50 @@ extension ScreenBarGeometryTests {
                 == ScreenBarGeometry.fallbackNotchDepth)
         #expect(ScreenBarGeometry.islandDepth(real: 0, simulated: false) == 0)
     }
+
+    @Test func restingHousingStaysInsideTheHardwareAndClearOfNativeControls() throws {
+        for cutout in Self.cutouts {
+            for scale: CGFloat in [1, 2, 3] {
+                for offset: CGFloat in [0, 0.25, 0.75] {
+                    let screen = CGRect(x: -1600, y: 220, width: 1512, height: 982)
+                    let slot = CGRect(x: screen.midX - cutout.width / 2 + offset,
+                        y: screen.maxY - cutout.depth, width: cutout.width, height: cutout.depth)
+                    let proposed = slot.insetBy(dx: -40, dy: 0).union(slot.offsetBy(dx: 0, dy: -6.25))
+                    let panel = ScreenBarGeometry.pixelAlignedFrame(proposed, over: slot, scale: scale)
+                    let local = slot.offsetBy(dx: -panel.minX, dy: -panel.minY)
+                    let geometry = ScreenBarWingGeometry(notchWidth: ScreenBarGeometry.slotWidth(hardware: slot.width),
+                        notchDepth: slot.height, leftExtent: 40, rightExtent: 40, menuRowStemWidth: slot.width,
+                        notchCenterX: local.midX, backingScale: scale)
+                    let title = CGRect(x: local.minX - 40, y: local.minY, width: 24.25, height: slot.height)
+                    let statusItem = CGRect(x: local.maxX + 17.25, y: local.minY, width: 22, height: slot.height)
+                    let left = try #require(ScreenBarGeometry.restingEarRect(.left, in: panel.size, geometry: geometry,
+                        limit: title.maxX, preferredWidth: 17, minimumWidth: 13))
+                    let right = try #require(ScreenBarGeometry.restingEarRect(.right, in: panel.size, geometry: geometry,
+                        limit: statusItem.minX, preferredWidth: 19, minimumWidth: 13))
+                    #expect(left.minX >= title.maxX - 1e-6)
+                    #expect(right.maxX <= statusItem.minX + 1e-6)
+                    #expect(ScreenBarGeometry.restingEarRect(.right, in: panel.size, geometry: geometry,
+                        limit: local.maxX + 5, preferredWidth: 19, minimumWidth: 13) == nil)
+
+                    for (leftEar, rightEar) in [(left, right), (nil, right), (left, nil), (nil, nil)] as [(CGRect?, CGRect?)] {
+                        let tray = ScreenBarGeometry.restingTrayRect(in: panel.size, geometry: geometry,
+                                                                     left: leftEar, right: rightEar)
+                        let lip = ScreenBarGeometry.restingBand(under: local, scale: scale,
+                            leftInset: leftEar == nil ? 3 : 0, rightInset: rightEar == nil ? 3 : 0)
+                        #expect(tray.minY >= local.minY - 1e-6)
+                        #expect(lip.band.maxY == tray.minY)
+                        #expect(lip.housing.minY >= local.minY - 3 - 1e-6)
+                        #expect(lip.housing.minX >= local.minX - 1e-6 && lip.housing.maxX <= local.maxX + 1e-6)
+                        #expect(lip.housing.contains(lip.band))
+                        for frame in [panel, tray, lip.band, lip.housing, left, right] {
+                            for edge in [frame.minX, frame.minY, frame.maxX, frame.maxY] {
+                                #expect(abs(edge * scale - (edge * scale).rounded()) < 1e-6)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
 }

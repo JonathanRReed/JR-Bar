@@ -128,6 +128,19 @@ struct ScreenBarWingSlot: Equatable {
         return min(74, max(32, mark + extra + 8))
     }
 
+    @MainActor var compactMinimumWidth: CGFloat {
+        if showsSensors { return 7 }
+        if !hasMark, accessory != nil { return 15 }
+        return minimumMarkWidth
+    }
+
+    @MainActor var compactEarWidth: CGFloat {
+        if showsSensors, !hasMark { return CGFloat(4 * (sensors?.dotCount ?? 0) + 3) }
+        if !hasMark { return accessory == nil ? 9 : 17 }
+        if provider != nil, meter == nil, askAge == nil { return max(17, minimumMarkWidth) }
+        return preferredEarWidth
+    }
+
     var textColor: Color {
         switch tone {
         case .neutral: return .white.opacity(0.92)
@@ -587,10 +600,12 @@ final class ScreenBarWingsModel {
     /// behind the bezel joins them. nil on notch-less screens, where the chips
     /// carry their own capsules beside the band.
     var tray: CGRect?
-    /// The tray's bottom corner — the notch profile's radius, so the
-    /// wrap's silhouette is the bezel's own.
-    var notchCorner: CGFloat = NotchProfile.standardCornerRadius
-    var menuRowStemWidth: CGFloat = 0
+    var corners = ScreenBarTrayShape.Corners(left: NotchProfile.standardCornerRadius,
+                                              right: NotchProfile.standardCornerRadius)
+    var notchCorner: CGFloat {
+        get { max(corners.left, corners.right) }
+        set { corners = .init(left: newValue, right: newValue) }
+    }
     var notchDepth: CGFloat = 0
     var viewHeight: CGFloat = 0
     /// The dismiss-pull: the ear rides the finger's horizontal travel,
@@ -612,19 +627,22 @@ final class ScreenBarWingsModel {
 /// text in open menu-bar space reads as clutter. The claim is only the
 /// ceiling on room; the ear's drawn bounds are what hit regions follow.
 struct ScreenBarTrayShape: Shape {
-    var stemWidth: CGFloat
-    var notchDepth: CGFloat
-    var radius: CGFloat
-    var tray: CGRect
+    struct Corners: Equatable {
+        var left: CGFloat
+        var right: CGFloat
+    }
+
+    var corners: Corners
 
     func path(in rect: CGRect) -> Path {
-        let surface = ScreenBarGeometry.trayPath(tray, stemWidth: stemWidth,
-                                                notchDepth: notchDepth, radius: radius)
-        // A cutout leaves a translucent seam against the island's separate window.
-        // Geometry paths grow upward; SwiftUI shape coordinates grow downward.
-        var transform = CGAffineTransform(a: 1, b: 0, c: 0, d: -1,
-                                          tx: -tray.minX, ty: tray.maxY)
-        return Path(surface.copy(using: &transform) ?? CGMutablePath())
+        UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: corners.left,
+            bottomTrailingRadius: corners.right, topTrailingRadius: 0, style: .continuous).path(in: rect)
+    }
+
+    func appKitPath(in rect: CGRect) -> CGPath {
+        var transform = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: rect.minX, ty: rect.maxY)
+        let local = path(in: CGRect(origin: .zero, size: rect.size)).cgPath
+        return local.copy(using: &transform) ?? CGMutablePath()
     }
 
     nonisolated static func islandPath(_ frame: CGRect, stemWidth: CGFloat,
@@ -663,9 +681,7 @@ struct ScreenBarWingsView: View {
         ZStack(alignment: .topLeading) {
             if let tray = model.tray {
                 // A continuous body joins the wings across the physical notch.
-                ScreenBarTrayShape(stemWidth: model.menuRowStemWidth,
-                                   notchDepth: model.notchDepth, radius: model.notchCorner,
-                                   tray: tray)
+                ScreenBarTrayShape(corners: model.corners)
                     .fill(.black)
                     .frame(width: tray.width, height: tray.height)
                     .position(x: tray.midX, y: model.viewHeight - tray.midY)
@@ -696,16 +712,17 @@ struct ScreenBarWingsView: View {
         let swell = side == .left ? model.leftSwell : model.rightSwell
         let reach = swell ? Self.swellReach * (side == .left ? -1 : 1) : 0
         let compactMenu = model.tray != nil && model.notchDepth > 0
-            && rect.width <= ScreenBarGeometry.wingMenuRowExtent
+            && rect.width <= ScreenBarGeometry.wingMenuRowExtent + 1e-4
         let showCompactAccessory = compactMenu && !slot.showsSensors
-            && slot.accessory?.compactTurn == true
+            && slot.accessory != nil && (slot.accessory?.compactTurn == true || !slot.hasMark)
+        let minimumRingSeat: CGFloat = 18
         let compactRing = compactMenu && slot.provider != nil
             && (slot.meter != nil || slot.askAge != nil) && !slot.showsSensors
-            && rect.width >= ScreenBarGeometry.wingMenuRowExtent
+            && rect.width >= minimumRingSeat
         let ringDiameter: CGFloat = compactRing ? 15 : 16
-        let ringOpticalOffset: CGFloat = compactRing && !showCompactAccessory ? (side == .left ? 1 : -1) : 0
         let minimumMarkWidth = slot.minimumMarkWidth
-        let primaryWidth = slot.hasMark ? (slot.glyph == nil ? minimumMarkWidth : ScreenBarWingGlyph.maxWidth) : 0
+        let glyphWidth = compactMenu ? max(0, rect.width - 4) : ScreenBarWingGlyph.maxWidth
+        let primaryWidth = slot.hasMark ? (slot.glyph == nil ? minimumMarkWidth : glyphWidth) : 0
         let privacy = slot.showsSensors && !compactMenu ? ScreenBarSensorDots.layout(slot.sensors, width: rect.width,
             markWidth: primaryWidth, accessoryWidth: slot.accessory == nil ? 0 : ScreenBarWingAccessory.width) : nil
         let accessoryW: CGFloat = privacy?.accessoryWidth ?? (!compactMenu && slot.accessory != nil
@@ -716,6 +733,9 @@ struct ScreenBarWingsView: View {
                    y: rect.minY, width: $0.markWidth, height: rect.height)
         } ?? CGRect(x: rect.minX + (side == .left ? accessoryW : 0), y: rect.minY,
                               width: max(0, rect.width - accessoryW), height: rect.height)
+        let showsPrimary = markZone.width + 1e-4 >= max(primaryWidth, minimumMarkWidth)
+        let stacksDots = compactMenu && slot.showsSensors && slot.hasMark && showsPrimary
+        let markRise = stacksDots ? max(0, 30 - model.notchDepth) / 2 : 0
         let accessoryZone = CGRect(x: privacy.map {
             side == .right ? rect.minX + $0.accessoryX : rect.maxX - $0.accessoryX - accessoryW
         } ?? (side == .left ? rect.minX : markZone.maxX), y: rect.minY,
@@ -737,7 +757,7 @@ struct ScreenBarWingsView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .foregroundStyle(slot.textColor)
-                    .frame(maxWidth: ScreenBarWingGlyph.maxWidth, maxHeight: ScreenBarWingGlyph.maxHeight)
+                    .frame(maxWidth: glyphWidth, maxHeight: ScreenBarWingGlyph.maxHeight)
             } else if slot.visualizer {
                 // The media ear: the island strip's shared bars, not a
                 // spectrum. The slot only exists while the track plays;
@@ -787,14 +807,14 @@ struct ScreenBarWingsView: View {
                     // itself answers the pointer, not just the mark.
                     UnevenRoundedRectangle(
                         topLeadingRadius: 0,
-                        bottomLeadingRadius: side == .left ? model.notchCorner : 0,
-                        bottomTrailingRadius: side == .right ? model.notchCorner : 0,
+                        bottomLeadingRadius: side == .left ? model.corners.left : 0,
+                        bottomTrailingRadius: side == .right ? model.corners.right : 0,
                         topTrailingRadius: 0, style: .continuous)
                         .fill(.white.opacity(0.10))
                 }
                 // An ear the flank shrank below a mark's room draws the
                 // cap alone — a glyph that size clips against the edge.
-                if markZone.width >= max(primaryWidth, minimumMarkWidth) {
+                if showsPrimary {
                     Group {
                         if showCompactAccessory, let accessory = slot.accessory {
                             Image(systemName: accessory.symbol)
@@ -807,8 +827,8 @@ struct ScreenBarWingsView: View {
                             mark
                         }
                     }
-                    .offset(x: markZone.midX - wash.midX + pull + ringOpticalOffset
-                            + (compactMenu ? 0 : reach))
+                    .offset(x: markZone.midX - wash.midX + pull
+                            + (compactMenu ? 0 : reach), y: -markRise)
                 }
                 if let accessory = slot.accessory, accessoryW > 0 {
                     accessoryMark(accessory)
@@ -829,7 +849,7 @@ struct ScreenBarWingsView: View {
                 if compactMenu {
                     if let sensors = slot.sensors, sensors.anyInUse {
                         sensorDots(sensors, diameter: 3, spacing: 1)
-                            .offset(x: pull, y: slot.hasMark ? max(0, model.notchDepth / 2 - 4) : 0)
+                            .offset(x: pull, y: stacksDots ? max(0, model.notchDepth / 2 - 5) : 0)
                             .opacity(1 - min(1, abs(pull) / 40))
                     }
                 }
