@@ -223,7 +223,6 @@ def test_unauthoritative_capacity_cannot_reach_any_consumer__and_2_more(controll
         set_wraps_menu_bar=MagicMock(),
         set_geometry_overrides=MagicMock(),
         set_bracket_style=MagicMock(),
-        set_min_glow=MagicMock(),
         set_follow_alcove=MagicMock(),
         set_standing_gauges=MagicMock(),
         set_click_handler=MagicMock(),

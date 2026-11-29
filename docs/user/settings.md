@@ -36,6 +36,11 @@ it does not get probed to fill this page. Firmware is read once on page open
 for connected, enabled hardware, or says Firmware not read. Stream Deck's Serving
 status confirms the loopback endpoint, not a connected physical deck.
 
+In Devices, **Minimum glow** lifts dim Screen Bar colors. The slider
+sets a percentage of linear display light. At zero, the bar uses the
+sampled brightness. Black beats still clear the bar, and the hardware
+strip keeps its own brightness.
+
 ## Utility and toy controls
 
 Open Options… from Notch & Tools or Toys to change how a feature works:

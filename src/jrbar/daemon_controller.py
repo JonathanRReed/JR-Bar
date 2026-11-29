@@ -8057,7 +8057,6 @@ class StatusBarController(NSObject):
             self.settings.screen_bar_gap_width, self.settings.screen_bar_wing_length
         )
         self.virtual_status_device.set_bracket_style(self.settings.screen_bar_bracket_style)
-        self.virtual_status_device.set_min_glow(self.settings.screen_bar_min_glow)
         self.virtual_status_device.set_follow_alcove(
             self.settings.screen_bar_follow_alcove
         )

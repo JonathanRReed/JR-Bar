@@ -2744,11 +2744,8 @@ def test_linked_screen_bar_presents_the_strips_program(headless) -> None:
     controller._core_hardware_anchor[pro.device_id] = 1000.0
     controller.settings = controller.settings.with_link_screen_bar_to_hardware(True)
 
-    # The bar's own ambient plan is dim AND floored by the
-    # ``screen_bar_min_glow`` dial (0.25 -> a ~25% floor while on). That
-    # plan, not the strip's backlight-scaled ``brightness 200``, is the
-    # scalar the mirrored program plays at -- a scalar on the whole program,
-    # so a dark beat the strip means is still a dark beat on the bar.
+    # The bar uses its own ambient brightness plan, including the shared
+    # visibility floor. Minimum glow is applied to pixels by the app.
     virtual_entry = StatusBarDevice(
         status_bar.VIRTUAL_DEVICE_ID, "Screen Bar", Path("/virtual"),
         Path("/virtual/LEDS.LED"), True, "agent", brightness=30,
@@ -2759,7 +2756,9 @@ def test_linked_screen_bar_presents_the_strips_program(headless) -> None:
     bar_plan = controller._core_brightness_percent(virtual_entry) / 100.0
     bar_code = controller._core_brightness_code(virtual_entry)
     assert 0.0 < bar_plan < delivered_brightness("brightness 200")
-    assert bar_code == pytest.approx(255 * 0.25, abs=1)
+    from jrbar.brightness_policy import MIN_AMBIENT_VISIBLE_BRIGHTNESS
+
+    assert bar_code == MIN_AMBIENT_VISIBLE_BRIGHTNESS
 
     nominal = (
         "brightness 200\n"
@@ -2801,8 +2800,7 @@ def test_linked_screen_bar_presents_the_strips_program(headless) -> None:
     assert bar["strip_transfer"]["display_channel_gains"] == [1.0, 1.0, 1.0]
 
     # Brightness is what the mirrored program drives the bar at -- the
-    # bar's own floored plan, not the strip's ``brightness 200`` -- and it
-    # agrees with the policy it reports.
+    # bar's ambient plan, and it agrees with the policy it reports.
     assert bar["brightness"] == pytest.approx(delivered_brightness(bar["program"]))
     assert bar["brightness"] == pytest.approx(bar_code / 255.0)
     assert bar["brightness"] == pytest.approx(bar_plan, abs=0.005)
@@ -2830,14 +2828,13 @@ def test_linked_screen_bar_presents_the_strips_program(headless) -> None:
     assert fallback_bar["brightness_policy"] == pytest.approx(bar_plan)
     assert fallback_bar["anchor"] == 1000.0
 
-    # Minimum glow is a real control while linked: raising the floor raises
-    # the scalar the mirrored program plays at, and nothing else moves.
+    # A display floor change leaves both linked surfaces on the same program
+    # and clock. The native render test measures the pixel change.
     controller.settings = controller.settings.with_screen_bar_min_glow(0.6)
-    raised = controller._core_build_lights()["surfaces"]["screen_bar"]
-    assert raised["brightness"] == pytest.approx(0.6, abs=0.005)
-    assert raised["program"].splitlines()[1:] == fallback_bar["program"].splitlines()[1:]
-    assert raised["anchor"] == fallback_bar["anchor"]
-    controller.settings = controller.settings.with_screen_bar_min_glow(0.25)
+    raised = controller._core_build_lights()["surfaces"]
+    for surface in ("screen_bar", "hardware"):
+        for field in ("program", "anchor", "brightness"):
+            assert raised[surface][field] == lights["surfaces"][surface][field]
 
     # A screen_bar preview still outranks everything.
     preview_program = "#00FF00 1s\nrepeat"

@@ -234,7 +234,6 @@ def controller(monkeypatch: pytest.MonkeyPatch, tmp_path):
         set_wraps_menu_bar=MagicMock(),
         set_geometry_overrides=MagicMock(),
         set_bracket_style=MagicMock(),
-        set_min_glow=MagicMock(),
         set_follow_alcove=MagicMock(),
         set_standing_gauges=MagicMock(),
         set_click_handler=MagicMock(),
