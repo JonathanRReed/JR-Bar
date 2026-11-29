@@ -49,6 +49,25 @@ import Testing
         #expect(cache.overviewPointPreparations == 1)
     }
 
+    @Test func chartCacheDropsOldSelectionsAndClosesCold() {
+        let store = UsageCenterStore(core: CoreModel())
+        let cache = store.chartCache
+        let history = UsageHistory(provider: "claude", range: "30d", days: [
+            UsageHistoryDay(date: "2026-10-01", tokensIn: 100)
+        ])
+        let visibility: [Set<String>] = [[], ["Input"], []]
+        for hidden in visibility {
+            _ = cache.history(history, range: .month, metric: .tokens, hidden: hidden)
+        }
+        #expect(cache.historyPreparations == 3)
+        #expect(cache.historyPointPreparations == 1)
+        store.windowDidClose()
+        let reopened = cache.history(history, range: .month, metric: .tokens, hidden: [])
+        #expect(reopened.totals.values.reduce(0, +) == 100)
+        #expect(cache.historyPreparations == 4)
+        #expect(cache.historyPointPreparations == 2)
+    }
+
     @Test func overviewContinuesPartialReadsAtAPacedSingleRequest() async throws {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-u5-continuation.sock")
         core.handle(.connected)
