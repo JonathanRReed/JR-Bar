@@ -106,8 +106,6 @@ def plan_ambient_brightness(
     night_factor: float,
     global_factor: float,
     escalation_boost: float,
-    is_screen_bar: bool,
-    screen_bar_min_glow: float,
     dnd_factor: float | None = None,
     sleep_factor: float = 1.0,
     idle_auto_off: bool = False,
@@ -165,13 +163,6 @@ def plan_ambient_brightness(
             "ambient_visibility_floor",
             scaled,
             ambient_floor,
-        )
-        trace.append(step)
-    if is_screen_bar and scaled > 0.0:
-        scaled, step = _floor_step(
-            "screen_bar_min_glow",
-            scaled,
-            255.0 * float(screen_bar_min_glow),
         )
         trace.append(step)
     return _normalized_result(scaled, trace)

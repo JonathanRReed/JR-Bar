@@ -13,6 +13,8 @@ public enum ScreenBarDesign {
     public static let cornerRadius: CGFloat = 3.0
     public static let outlineAlpha: CGFloat = 0.24
     public static let haloAlpha: CGFloat = 0.16
+    /// Minimum lit peak as a fraction of linear display light.
+    public static let minGlow: CGFloat = 0.25
 }
 
 /// Ports of the geometry helpers in `virtual_device.py`. Lives in JRBarUI
@@ -162,8 +164,6 @@ public enum ScreenBarGeometry {
     public static let wingSafetyMargin: CGFloat = 28.0
     public static let wingMinUsable: CGFloat = 24.0
     public static let fallbackNotchDepth: CGFloat = NotchHardware.simulatedDepth
-    /// The Python default (`screen_bar_min_glow`), which scales the outline.
-    public static let minGlow: CGFloat = 0.25
 
     // MARK: Content wings (`screen_bar_notch_wings`)
 

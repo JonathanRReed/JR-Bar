@@ -566,7 +566,7 @@ final class ScreenBarController {
     private var lastSeenAnchor: Double?
     private(set) var lastRejection: String?
 
-    /// Settings › Screen Bar › Minimum glow — the housing rim's dial,
+    /// Settings › Screen Bar › Minimum glow — the lit display floor,
     /// pushed live from the settings document.
     var minGlow: CGFloat {
         get { view.minGlow }

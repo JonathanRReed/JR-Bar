@@ -7422,8 +7422,6 @@ class StatusBarController(NSObject):
             night_factor=night_factor,
             global_factor=float(self.settings.global_brightness_scale),
             escalation_boost=boost,
-            is_screen_bar=is_screen_bar,
-            screen_bar_min_glow=float(self.settings.screen_bar_min_glow),
             dnd_factor=self.current_dnd_projection().brightness_factor,
         )
 
