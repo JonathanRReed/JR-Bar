@@ -24,7 +24,7 @@ public struct JRBarGauge: View {
                 let fraction = min(100, max(0, value)) / 100
                 ZStack(alignment: .leading) {
                     JRBarTokens.Radius.pill.fill(neutralInk.tertiaryFill).frame(height: height)
-                    JRBarTokens.Radius.pill.fill(stale ? neutralInk.tertiary : tint)
+                    JRBarTokens.Radius.pill.fill(stale ? neutralInk.stale : tint)
                         .frame(width: geometry.size.width * fraction, height: height)
                     if let pace, pace.isFinite {
                         let clampedPace = min(100, max(0, pace)) / 100

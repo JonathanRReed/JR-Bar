@@ -9,6 +9,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
     public let percentUsed: Double?
     public let stale: Bool
     public let elapsed: Bool
+    public let readingAge: String
     public let footnote: String
     public let resetFootnote: String
     public let forecast: UsageForecast?
@@ -49,6 +50,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
     public init(window: CoreUsageWindow, provider: CoreProviderUsage, now: Double, connected: Bool = true,
                 locale: Locale = .current, timeZone: TimeZone = .current, forecast: UsageForecast? = nil,
                 abbreviatesMinutes: Bool = false) {
+        readingAge = Self.age(provider: provider, now: now, snapshotReceivedAt: now).replacingOccurrences(of: "Read ", with: "")
         resetAt = window.resetsAt
         timestamp = now
         self.locale = locale
@@ -318,7 +320,7 @@ public struct UsageGaugeRow: View {
                 } else {
                     compactContent
                 }
-                if (status != nil && status != UsageStatus.noReading.word) || (isStale && showsWindows) {
+                if (status != nil && status != UsageStatus.noReading.word && status != UsageStatus.stale.word) && !(style == .panel && isStale && showsWindows) {
                     compactReadingStatus.padding(.leading, 30)
                 }
                 actions.padding(.leading, 30)
@@ -577,13 +579,13 @@ private struct CompactUsageGaugeColumn: View {
                     .frame(width: reading.elapsed ? nil : UsageGaugeRow.compactPercentWidth, alignment: .trailing)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text(reading.footnoteForms.last ?? reading.footnote)
+            Text(reading.stale ? reading.readingAge : (reading.footnoteForms.last ?? reading.footnote))
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .hidden().accessibilityHidden(true)
                 .overlay(alignment: .trailing) {
                     ViewThatFits(in: .horizontal) {
-                        ForEach(Array(reading.footnoteForms.enumerated()), id: \.offset) { _, form in
+                        ForEach(Array((reading.stale ? [reading.readingAge] : reading.footnoteForms).enumerated()), id: \.offset) { _, form in
                             Text(form).fixedSize(horizontal: true, vertical: false)
                         }
                     }
