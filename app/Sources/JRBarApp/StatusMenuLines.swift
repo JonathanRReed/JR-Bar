@@ -66,9 +66,9 @@ enum StatusMenuLines {
         }
         let status = MonitorWords.connection(connection, hasState: hasState)
         if case .disconnected(let reason) = connection {
-            return "Monitor · \(status). \(MonitorWords.reason(reason))"
+            return "JR-Bar’s background service stopped. \(MonitorWords.reason(reason))"
         }
-        return "Monitor · \(status)"
+        return "Background service · \(status)"
     }
 
     /// What the lights play: the monitor's explanation while it is live
@@ -78,7 +78,7 @@ enum StatusMenuLines {
                        refused: Bool, notes: [String] = []) -> String {
         var parts: [String] = []
         if live {
-            parts.append(explanation?.headline ?? "Playing the monitor's program")
+            parts.append(explanation?.headline ?? "Playing the background service's program")
         } else {
             let playing = (offline ?? .strip).playing
             parts.append(playing.prefix(1).uppercased() + playing.dropFirst())
@@ -89,7 +89,7 @@ enum StatusMenuLines {
     }
 
     /// The menu's first lights line, before anything has been played.
-    static let lightsStarting = "Lights · Starting"
+    static let lightsStarting = "Lights · Waiting for a light program"
 
     @MainActor
     static func tightestQuota(_ usage: [CoreProviderUsage], core: CoreModel,

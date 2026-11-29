@@ -64,7 +64,7 @@ struct UsageWindowInspection {
 
     var explanation: String {
         if !hasAmount { return "The provider reports this window without a quota percentage." }
-        if !isLive { return "Forecasts resume when the monitor reconnects." }
+        if !isLive { return "Forecasts resume when the background service reconnects." }
         if readingNotice != nil { return "Forecasts resume with a fresh quota reading." }
         return displayForecast.headline(now: now)
     }
@@ -102,8 +102,8 @@ struct UsageWindowInspection {
         case .daemon:
             let primary = window.id == provider.conventionalWindow?.id
             let daemon = window.forecast ?? (primary ? provider.forecast : nil)
-            guard let count = daemon?.samples, count >= 0 else { return "Monitor forecast" }
-            return "Monitor forecast · \(count) quota reading\(count == 1 ? "" : "s")"
+            guard let count = daemon?.samples, count >= 0 else { return "Background service forecast" }
+            return "Background service forecast · \(count) quota reading\(count == 1 ? "" : "s")"
         case .local: return "Local estimate from the last 45 minutes"
         case .none:
             return forecast.verdict == .unknown ? "A pace needs two quota readings a minute apart." : nil

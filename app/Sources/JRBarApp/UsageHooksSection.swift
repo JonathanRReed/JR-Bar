@@ -234,7 +234,7 @@ final class UsageHooksModel {
         do {
             let reply = try await core.send("usage_hooks_test", args: args, timeout: 12)
             guard reply.ok else {
-                let why = reply.error?.message ?? "the monitor refused the test"
+                let why = reply.error?.message ?? "the background service refused the test"
                 lastResults[rule.id] = UsageHookLastResult(sentence: why, at: Date().timeIntervalSince1970, ok: false)
                 return
             }
@@ -243,7 +243,7 @@ final class UsageHooksModel {
                 lastResults[rule.id] = result
             }
         } catch {
-            lastResults[rule.id] = UsageHookLastResult(sentence: "the monitor did not answer", at: Date().timeIntervalSince1970, ok: false)
+            lastResults[rule.id] = UsageHookLastResult(sentence: "the background service did not answer", at: Date().timeIntervalSince1970, ok: false)
         }
     }
 }

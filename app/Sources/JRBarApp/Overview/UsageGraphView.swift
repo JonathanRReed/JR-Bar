@@ -54,7 +54,7 @@ struct UsageGraphView: View {
                 }.padding()
             } else if !store.isLive {
                 OverviewEmptyState(symbol: "bolt.horizontal.circle", title: MonitorWords.label,
-                                   text: "The chart comes from the monitor's local transcript scan.")
+                                   text: "The chart comes from the background service's local transcript scan.")
             } else if let error = store.graphError, graph == nil {
                 errorState(error)
             } else if let graph {
@@ -226,7 +226,7 @@ struct UsageGraphView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Choose which providers the chart covers — the daemon's stored set stays untouched")
+        .help("Choose which providers the chart covers — the background service's stored set stays untouched")
         .disabled(store.graphProviderOptions.isEmpty)
     }
 
@@ -642,7 +642,7 @@ struct UsageGraphView: View {
     /// on-disk transcripts.
     nonisolated static func emptyExplanation(metric: String) -> String {
         if metric == "percent" {
-            return "No quota readings in this range — the monitor records each provider's remaining quota as it reads it, so the line fills in as days pass."
+            return "No quota readings in this range — the background service records each provider's remaining quota as it reads it, so the line fills in as days pass."
         }
         return "No local activity in this range — the scan reads on-disk transcripts (Claude, Codex, opencode, Gemini, T3) plus the ledger."
     }

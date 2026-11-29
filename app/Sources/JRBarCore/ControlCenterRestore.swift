@@ -93,7 +93,7 @@ public enum ControlCenterRestore {
             parts.append("The agent item is gone; the icon's Agents style shows the same state.")
         }
         if retired.contains("spacers") {
-            parts.append("Spacer items are gone.")
+            parts.append("Spacing items are gone.")
         }
         if !restored.isEmpty {
             let names = restored.map(displayName).joined(separator: ", ")

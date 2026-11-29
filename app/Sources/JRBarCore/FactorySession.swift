@@ -39,7 +39,7 @@ extension CoreModel {
         guard reply.result?["provider"]?.stringValue == "devin",
               reply.result?["instance"]?.stringValue == instance,
               let message = reply.result?["message"]?.stringValue, !message.isEmpty else {
-            throw CoreReplyError(code: "bad_reply", message: "The monitor did not confirm this Devin account")
+            throw CoreReplyError(code: "bad_reply", message: "The background service did not confirm this Devin account")
         }
         return message
     }
@@ -89,7 +89,7 @@ extension CoreModel {
         guard reply.result?["provider"]?.stringValue == "factory",
               reply.result?["instance"]?.stringValue == instance,
               let message = reply.result?["message"]?.stringValue, !message.isEmpty else {
-            throw CoreReplyError(code: "bad_reply", message: "The monitor did not confirm this Factory account")
+            throw CoreReplyError(code: "bad_reply", message: "The background service did not confirm this Factory account")
         }
         return message
     }

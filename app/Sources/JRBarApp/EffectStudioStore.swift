@@ -813,7 +813,7 @@ final class EffectStudioStore {
                       let kept = reply.result?["value"], key.accepts(kept),
                       case .number(let rawGeneration) = reply.result?["generation"],
                       let generation = Int(exactly: rawGeneration), generation >= 0 else {
-                    throw CoreReplyError(code: "invalid_reply", message: "The monitor returned an incomplete setting result.")
+                    throw CoreReplyError(code: "invalid_reply", message: "The background service returned an incomplete setting result.")
                 }
                 if let stream, !stream.isEmpty, self.core.hello?.stream == stream {
                     let previous = self.sceneConfirmations[key]
@@ -823,7 +823,7 @@ final class EffectStudioStore {
                 }
                 if kept != value {
                     let description = kept.stringValue ?? "the built-in scenes"
-                    throw CoreReplyError(code: "normalized", message: "The monitor kept \(description) instead.")
+                    throw CoreReplyError(code: "normalized", message: "The background service kept \(description) instead.")
                 }
             } catch {
                 guard !Task.isCancelled, self.sceneRequests[key] == request,
@@ -1308,7 +1308,7 @@ final class EffectStudioStore {
     func importScenePack() {
         let panel = NSOpenPanel()
         panel.title = "Import Scene Pack"
-        panel.message = "Scene packs are data-only JSON; the monitor validates the file."
+        panel.message = "Scene packs are data-only JSON; the background service validates the file."
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -1366,7 +1366,7 @@ final class EffectStudioStore {
     func importPack() {
         let panel = NSOpenPanel()
         panel.title = "Import Effect Pack"
-        panel.message = "Packs are data-only JSON (v2). The monitor validates the file; nothing in it is executed."
+        panel.message = "Packs are data-only JSON (v2). The background service validates the file; nothing in it is executed."
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false

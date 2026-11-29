@@ -13,7 +13,7 @@ struct PanelView: View {
         VStack(spacing: 0) {
             PanelTitleBar(store: store)
             if store.coreCrashed {
-                StatusBanner("Monitor stopped", kind: .failure, detail: store.coreCrashDetail) {
+                StatusBanner("Background service stopped", kind: .failure, detail: store.coreCrashDetail) {
                     Button("Restart") { store.restartCore() }
                 }.padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
             } else if !store.isLive {
@@ -297,9 +297,9 @@ struct ConnectionDot: View {
     /// What VoiceOver says for the dot, in the shared monitor words.
     static func spokenLabel(_ state: PanelStore.ConnectionDot) -> String {
         switch state {
-        case .live: return "Monitor connected"
+        case .live: return "Background service connected"
         case .connecting: return MonitorWords.reconnecting
-        case .crashed: return "Monitor stopped"
+        case .crashed: return "Background service stopped"
         case .fileFeeds: return MonitorWords.label
         }
     }
@@ -1046,7 +1046,7 @@ struct PanelDevicesRow: View {
     /// One brightness story: while the devices disagree the tooltip
     /// names each, and says the slider sets them all.
     private var brightnessHelp: String {
-        guard store.isLive else { return "Brightness needs the monitor" }
+        guard store.isLive else { return "Brightness needs the background service" }
         if store.brightnessIsMixed { return "\(store.brightnessBreakdown) — dragging sets them all" }
         return store.hasHardware ? "Brightness — strip, Dot and Screen Bar" : "Screen Bar brightness — no strip connected"
     }

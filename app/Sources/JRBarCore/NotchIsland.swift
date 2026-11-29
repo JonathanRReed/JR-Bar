@@ -1008,7 +1008,7 @@ public enum NotchAskRefusal {
     }
 
     /// The socket never answered — the ask is still open.
-    public static let unreachable = "No answer from the monitor — still open"
+    public static let unreachable = "No answer from the background service — still open"
 }
 
 extension NotchIslandLayout {

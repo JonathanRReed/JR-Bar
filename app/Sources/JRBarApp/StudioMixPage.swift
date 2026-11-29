@@ -76,7 +76,7 @@ struct StudioMixPage: View {
             LEDStripPreview(program: lights.preview("effect")?.program ?? "off", ledCount: 8,
                             style: .dots, dotSize: 8, spacing: 6, paused: !store.isLive)
                 .frame(maxWidth: .infinity)
-                .accessibilityLabel("Mix effect daemon preview")
+                .accessibilityLabel("Mix effect background service preview")
             if let id = lights.settings.values.string("colors.mix_effect.effect_id"),
                let effect = store.catalog?.effect(id) {
                 if lights.mix != "effect" {
@@ -139,7 +139,7 @@ private struct StudioMixCard: View {
                 LEDStripPreview(program: preview?.program ?? "off", ledCount: 8, style: .dots,
                                 dotSize: 6, spacing: 5, paused: !connected)
                     .frame(maxWidth: .infinity)
-                    .accessibilityLabel("\(mix.name) daemon preview")
+                    .accessibilityLabel("\(mix.name) background service preview")
                 if mix.id == "classic" || mix.id == "color_blend" {
                     Text(mix.id == "color_blend" ? "One colour mixed from the working providers. Holds still. Asks still blink." : "The state colour only. Holds still. Asks still blink.").jrbarType(.caption).foregroundStyle(.secondary)
                 }

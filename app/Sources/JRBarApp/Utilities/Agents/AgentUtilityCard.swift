@@ -26,8 +26,8 @@ struct AgentUtilityControls: View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
             if !utility.snapshot.live && utility.onOpenMonitorDetails != nil {
                 SettingGroup("Connection") {
-                    SettingRow("Monitor details", subtitle: "Check why agent activity is unavailable.") {
-                        Button("Open monitor details") { utility.openMonitorDetails() }
+                    SettingRow("Background service details", subtitle: "Check why agent activity is unavailable.") {
+                        Button("Open background service details") { utility.openMonitorDetails() }
                     }
                 }
             }

@@ -20,7 +20,7 @@ struct SettingsBundle: Equatable, Sendable {
 
         var title: String {
             switch self {
-            case .monitor: return "Monitor settings"
+            case .monitor: return "Background service settings"
             case .devices: return "Devices"
             case .utilities: return "Utilities"
             case .toys: return "Toys"

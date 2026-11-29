@@ -15,7 +15,7 @@ enum EffectStudioYours {
         /// The monitor's export had no effect row where one was asked for.
         case malformedExport
 
-        var description: String { "the monitor's export had no effect to copy" }
+        var description: String { "the background service's export had no effect to copy" }
     }
 
     /// Whether a saved copy plays what the inspector plays. A provider

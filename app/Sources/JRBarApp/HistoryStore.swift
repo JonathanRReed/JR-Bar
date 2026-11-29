@@ -139,7 +139,7 @@ final class HistoryStore {
         }
         // A row that opens onto nothing says why; it never opens blank.
         guard core.isLive else {
-            say("A run's timeline needs the monitor. Try again when it connects.", isError: true)
+            say("A run's timeline needs the background service. Try again when it connects.", isError: true)
             return
         }
         expandedID = row.id
@@ -357,7 +357,7 @@ final class HistoryStore {
     @discardableResult
     func reload() -> Task<Void, Never>? {
         guard core.isLive else {
-            error = "History needs the monitor. Rows appear when it connects."
+            error = "History needs the background service. Rows appear when it connects."
             return nil
         }
         guard !loading else { return nil }

@@ -358,7 +358,7 @@ enum AgentPaletteRows {
         guard state.live else {
             var actions: [PaletteAction] = []
             if state.canRestart {
-                actions.append(PaletteAction(id: "restart", title: "Restart Monitor",
+                actions.append(PaletteAction(id: "restart", title: "Restart Background service",
                                              symbol: "arrow.clockwise") {
                     verbs.restart()
                     return nil

@@ -50,7 +50,7 @@ final class ProviderUsageSwitchesModel {
             let name = ProviderStyle.style(for: row.id).name
             var entries = [SettingsSearchEntry(.usage, ProviderUsageSwitchesGroup.title, Self.usageTitle(row),
                 subtitle: row.usageConsent?.detail, keywords: [row.id, name, "quota", "subscription"],
-                hint: "Provider controls require the monitor to be connected.")]
+                hint: "Provider controls require the background service to be connected.")]
             if ["factory", "kimi", "kilo"].contains(row.id) {
                 entries.append(SettingsSearchEntry(.usage, ProviderUsageSwitchesGroup.title, "\(name) API key",
                     subtitle: "Add, change or remove the saved key. Saving a key does not turn on usage.",
@@ -194,7 +194,7 @@ struct ProviderUsageSwitchesGroup: View {
         SettingGroup(Self.title, note: Self.note) {
             if model.switchRows.isEmpty {
                 if !store.isLive {
-                    Text("\(MonitorWords.sentence) Turn on the monitor to choose which providers show usage.")
+                    Text("\(MonitorWords.sentence) Turn on the background service to choose which providers show usage.")
                         .jrbarType(.callout).foregroundStyle(.secondary)
                 } else if model.loading {
                     Text("Reading providers…").jrbarType(.callout).foregroundStyle(.secondary)

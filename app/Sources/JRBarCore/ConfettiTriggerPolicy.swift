@@ -60,7 +60,7 @@ public enum ConfettiTriggerDrop: String, Equatable, Sendable {
         switch self {
         case .stale: return "too old to celebrate"
         case .alreadyFired: return "already celebrated"
-        case .missingLane: return "the event names no lane"
+        case .missingLane: return "the event names no quota window"
         case .missingProvider: return "the event names no provider"
         case .triggerOff: return "its trigger is off"
         }

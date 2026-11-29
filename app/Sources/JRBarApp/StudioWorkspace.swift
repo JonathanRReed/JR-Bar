@@ -184,12 +184,12 @@ struct StudioWhatPlays: View {
                         warnings(device.playbackWarnings)
                     }
                     if plan.devices.isEmpty { Text("No light devices are configured.").foregroundStyle(.secondary) }
-                } else { Text("Waiting for the daemon's light plan.").foregroundStyle(.secondary) }
+                } else { Text("Waiting for the background service's light plan.").foregroundStyle(.secondary) }
             } else if let preview = lights.selectedPreview {
                 Text(preview.reason) // jrbar-token-exception: The preview protocol supplies reason sentences
                 Text(preview.label).jrbarType(.caption).foregroundStyle(.secondary)
                 warnings(preview.playbackWarnings)
-            } else { Text("Waiting for the daemon's preview.").foregroundStyle(.secondary) }
+            } else { Text("Waiting for the background service's preview.").foregroundStyle(.secondary) }
             if lights.scenario != .live {
                 ForEach(lights.plan?.devices.filter { !$0.warnings.isEmpty } ?? []) { device in
                     Text("Live \(lights.deviceName(device.device)): \(device.reason)").jrbarType(.caption) // jrbar-token-exception: The light plan protocol supplies reason sentences

@@ -148,7 +148,7 @@ struct PanelAgentsSection: View {
     private var hasEarlier: Bool { !store.earlierPanelAgents.isEmpty || store.hiddenCount > 0 }
 
     private var emptyLabel: String {
-        if !store.isLive { return "Agents appear when the monitor connects" }
+        if !store.isLive { return "Agents appear when the background service connects" }
         if !store.trimmedFindQuery.isEmpty { return "No matching agents" }
         if !store.visibleAskRows.isEmpty { return "No other agents running" }
         return "No agents running"

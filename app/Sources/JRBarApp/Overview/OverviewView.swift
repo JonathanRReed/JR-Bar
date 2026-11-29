@@ -303,7 +303,7 @@ struct OverviewView: View {
             Divider()
             if !store.isLive, store.roster.isEmpty {
                 OverviewEmptyState(symbol: "bolt.horizontal.circle", title: MonitorWords.label,
-                                   text: "The roster comes from the monitor. Rows appear when the monitor reconnects.",
+                                   text: "The roster comes from the background service. Rows appear when the background service reconnects.",
                                    tint: Tone.neutral.color)
             } else if !store.isLive {
                 // The window is the record of what happened — a dead
@@ -330,7 +330,7 @@ struct OverviewView: View {
                 OverviewEmptyState(symbol: store.roster.isEmpty ? "tray" : "line.3.horizontal.decrease.circle",
                                    title: store.roster.isEmpty ? "Nothing on record" : "Nothing matches",
                                    text: store.roster.isEmpty
-                                       ? "The monitor has no sessions on record yet."
+                                       ? "The background service has no sessions on record yet."
                                        : "No row fits this view. Try another preset or clear the search.")
             } else {
                 rosterTable
@@ -658,7 +658,7 @@ struct OverviewAttentionCell: View {
             }
             if entry.axes?.outcome == "failed" {
                 Image(systemName: "xmark.octagon.fill").foregroundStyle(Tone.failure.color)
-                    .help("Run failed — outcome reported by the monitor")
+                    .help("Run failed — outcome reported by the background service")
             }
             if let waiting = OverviewStore.waitingText(entry, now: now) {
                 Text(waiting).jrbarType(.caption)

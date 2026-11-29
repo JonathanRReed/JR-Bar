@@ -1264,7 +1264,7 @@ final class SettingsStore {
                 let reply = try await self.writeSetting(SettingsPath(path), value: value)
                 guard self.pendingTokens[path] == token else { return }
                 if !reply.ok {
-                    self.report(error: self.saveFailure(path, reply.error?.sentence ?? "The monitor refused it."))
+                    self.report(error: self.saveFailure(path, reply.error?.sentence ?? "The background service refused it."))
                     self.dropPending(path, token: token)
                 } else {
                     self.settlePending(path, value: value, echoed: reply.result?["value"], token: token)
@@ -1295,7 +1295,7 @@ final class SettingsStore {
         if let token, pendingTokens[path] != token { return }
         if let echoed, !echoed.isNull, !Self.sameValue(echoed, value) {
             dropPending(path, ifStill: value, token: token)
-            report(error: saveFailure(path, "The monitor kept \(Self.describeValue(echoed)) instead."))
+            report(error: saveFailure(path, "The background service kept \(Self.describeValue(echoed)) instead."))
             return
         }
         refreshDocument()
@@ -1696,7 +1696,7 @@ final class SettingsStore {
             do {
                 let reply = try await body()
                 if !reply.ok {
-                    let message = reply.error?.sentence ?? "The monitor refused that."
+                    let message = reply.error?.sentence ?? "The background service refused that."
                     self.noteHook(provider, message, isError: true)
                     self.report(error: "\(verb) hooks for \(ProviderPalette.displayName(for: provider)): \(message)")
                     return
@@ -1784,12 +1784,12 @@ final class SettingsStore {
                 guard self.pendingTokens["claude_plan_limits_enabled"] == token else { return }
                 if !reply.ok {
                     self.dropPending("claude_plan_limits_enabled", ifStill: .bool(on))
-                    self.report(error: "Couldn't change plan limits. " + (reply.error?.sentence ?? "The monitor refused it."))
+                    self.report(error: "Couldn't change plan limits. " + (reply.error?.sentence ?? "The background service refused it."))
                     return
                 }
                 if on, reply.result?["value"]?.boolValue != true {
                     self.dropPending("claude_plan_limits_enabled", ifStill: .bool(on))
-                    self.report(error: "Plan limits stayed off. The monitor did not keep the change.")
+                    self.report(error: "Plan limits stayed off. The background service did not keep the change.")
                     return
                 }
                 self.settlePending("claude_plan_limits_enabled", value: .bool(on), echoed: reply.result?["value"], token: token)
@@ -1816,7 +1816,7 @@ final class SettingsStore {
                     NSPasteboard.general.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
                     self.show(status: "Key copied")
                 } else {
-                    self.report(error: "Couldn't copy the key. The monitor did not hand one over.")
+                    self.report(error: "Couldn't copy the key. The background service did not hand one over.")
                 }
             } catch {
                 self.report(error: "Couldn't copy the key. " + MonitorWords.reason(error))
@@ -1843,7 +1843,7 @@ final class SettingsStore {
                     self.report(error: outcome.message)
                 }
             } catch {
-                self.report(error: "The monitor did not answer the test")
+                self.report(error: "The background service did not answer the test")
             }
         }
     }
@@ -1980,7 +1980,7 @@ final class SettingsStore {
             var needsYourOK: [String] = []
             let wantsMonitor = categories.contains(.monitor) || categories.contains(.devices)
             if wantsMonitor, !self.core.isLive {
-                problems.append("monitor settings need the monitor running")
+                problems.append("background service settings need the background service running")
             }
             if categories.contains(.monitor), self.core.isLive {
                 var normalized = bundle
@@ -2003,9 +2003,9 @@ final class SettingsStore {
                     self.menuBarIconStyle = importedStyle.rawValue
                     self.copyingImportedIconStyle = false
                 }
-                done.append("\(plan.writes.count - refused.count) monitor settings")
+                done.append("\(plan.writes.count - refused.count) background service settings")
                 if !refused.isEmpty { problems.append("refused " + refused.joined(separator: ", ")) }
-                if !plan.unknown.isEmpty { problems.append("\(plan.unknown.count) this monitor does not know were skipped") }
+                if !plan.unknown.isEmpty { problems.append("\(plan.unknown.count) this background service does not know were skipped") }
                 needsYourOK += plan.needsYourOK
             }
             if categories.contains(.devices), self.core.isLive, let devices = bundle.devices {
@@ -2160,7 +2160,7 @@ final class SettingsStore {
     /// What the reset confirmation says: what goes back, what that takes
     /// with it that the page does not show, and what it leaves alone.
     nonisolated static func resetMessage(for page: Page) -> String {
-        var text = "The monitor's settings on this page go back to their defaults."
+        var text = "The background service's settings on this page go back to their defaults."
         switch page {
         case .general: text += " The menu bar icon returns to its default look."
         case .agents: text += " Track turns on and providers return to the menu bar and panel. Usage consent stays as you chose it. Session clicks return to their defaults."
@@ -2191,7 +2191,7 @@ final class SettingsStore {
                     }
                     self.show(status: "\(page.title) is back to its defaults")
                 } else {
-                    self.report(error: "Couldn't reset \(page.title). " + (reply.error?.sentence ?? "The monitor refused it."))
+                    self.report(error: "Couldn't reset \(page.title). " + (reply.error?.sentence ?? "The background service refused it."))
                 }
             } catch {
                 self.report(error: "Couldn't reset \(page.title). " + MonitorWords.reason(error))
@@ -2362,7 +2362,7 @@ enum SettingsFold {
 
     /// Rows listed in search that live inside one of those disclosures.
     static let nested: [(chapter: SettingsStore.Chapter, group: String, titles: Set<String>, fold: String)] = [
-        (.devices, "Screen Bar", ["Gap width", "Wing length", "Notch wings", "Notch shape", "Corner radius"], screenBarAdvanced),
+        (.devices, "Screen Bar", ["Gap width", "Mark width", "Notch wings", "Notch shape", "Corner radius"], screenBarAdvanced),
         (.devices, "Pro & Dot", ["Keep in step", "Sync tolerance"], dotClock),
     ]
 }

@@ -86,9 +86,9 @@ final class AgentUtility: Toy {
     var status: ToyStatus {
         guard isOn else { return .off }
         if snapshot.live { return .on }
-        if snapshot.stateRejected != nil { return .paused("Monitor update unreadable") }
-        if snapshot.connected { return .paused("Waiting for monitor state") }
-        if snapshot.connecting { return .paused("Connecting to monitor") }
+        if snapshot.stateRejected != nil { return .paused("Background service update unreadable") }
+        if snapshot.connected { return .paused("Waiting for background service state") }
+        if snapshot.connecting { return .paused("Connecting to background service") }
         return .paused(MonitorWords.label)
     }
 
@@ -102,7 +102,7 @@ final class AgentUtility: Toy {
     }
 
     nonisolated static func costLine(updates: Int) -> String {
-        "Reads the monitor's feed, no timers of its own · \(UtilityCost.count(updates, "card update")) in the last minute"
+        "Reads the background service's feed, no timers of its own · \(UtilityCost.count(updates, "card update")) in the last minute"
     }
 
     // MARK: Settings writes

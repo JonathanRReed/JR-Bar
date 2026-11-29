@@ -271,7 +271,7 @@ final class ScreenBarInteraction {
             let command = event.modifierFlags.contains(.command)
             Task { @MainActor [weak self] in self?.pointerDown(at: point, time: time, command: command) }
         }) { globalMonitors.append(down) } else {
-            Self.diag("global down monitor FAILED")
+            Self.diag("global down background service FAILED")
         }
         if let drag = installMonitor(true, [.leftMouseDragged], { [weak self] event in
             let point = NSEvent.mouseLocation

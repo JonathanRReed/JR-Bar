@@ -288,7 +288,7 @@ final class SystemTogglesStore {
         /// is in, never before: the Mac is held throughout.
         func holdAwakeUntilAgentsFinish() {
             guard daemonLive, sendLease != nil, !leaseUnsupported else {
-                lastError = "Awake: only the monitor can tell when the agents finish, and it isn't running."
+                lastError = "Awake: only the background service can tell when the agents finish, and it isn't running."
                 syncAwakeChip()
                 return
             }
@@ -607,14 +607,14 @@ final class SystemTogglesStore {
         /// A request that threw is an error, not a daemon without the
         /// lease: nothing here says the hold cannot be taken.
         nonisolated static func answer(failing error: any Error) -> LeaseAnswer {
-            .failed("the monitor didn't answer.")
+            .failed("the background service didn't answer.")
         }
 
         nonisolated static func answer(_ reply: CoreReply) -> LeaseAnswer {
             if reply.ok { return .taken }
             switch reply.error?.code {
             case "unknown_command", "unsupported": return .unavailable
-            default: return .refused(reply.error?.message ?? "the monitor refused it.")
+            default: return .refused(reply.error?.message ?? "the background service refused it.")
             }
         }
 

@@ -131,7 +131,7 @@ struct AgentRow: View {
                 .foregroundStyle(.tertiary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .help("From the monitor's hook doctor")
+                .help("From the background service's hook doctor")
         }
     }
 

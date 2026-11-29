@@ -33,7 +33,7 @@ struct EffectStudioView: View {
                 store.pendingHardwarePlay = nil
             }
         } message: {
-            Text("The monitor will play this on the connected SidePulse hardware for a few seconds, then put the current light back. Attention and critical effects blink; they are clamped to 2 Hz. You will not be asked again.")
+            Text("The background service will play this on the connected SidePulse hardware for a few seconds, then put the current light back. Attention and critical effects blink; they are clamped to 2 Hz. You will not be asked again.")
         }
         .alert("Save as Effect", isPresented: WindowPresenter.presentation(Binding(
             get: { store.savingEffect != nil },
@@ -66,7 +66,7 @@ struct EffectStudioView: View {
         Group {
             if !store.isLive {
                 WindowEmptyState(symbol: "bolt.horizontal.circle", title: MonitorWords.label,
-                                 text: "The effect registry, packs and assignments live in the monitor. The studio fills in when the monitor reconnects.",
+                                 text: "The effect registry, packs and assignments live in the background service. The studio fills in when the background service reconnects.",
                                  tint: Tone.neutral.color)
             } else if store.catalog == nil, let error = store.loadError, !store.loading {
                 WindowEmptyState(symbol: "exclamationmark.triangle", title: "Could not load effects",
@@ -98,7 +98,7 @@ struct EffectStudioView: View {
     private var effectsToolbar: some ToolbarContent {
         ToolbarItem(placement: .automatic) {
             Button { store.importPack() } label: { Label("Import…", systemImage: "square.and.arrow.down") }
-                .help("Import a data-only effect pack (JSON v2); the monitor validates it")
+                .help("Import a data-only effect pack (JSON v2); the background service validates it")
                 .disabled(!store.isLive)
         }
         ToolbarItem(placement: .automatic) {
@@ -812,7 +812,7 @@ struct EffectAssignmentsPane: View {
                     Button("Import scene pack…") { store.importScenePack() }
                         .buttonStyle(.link)
                         .jrbarType(.caption)
-                        .help("Installs a data-only JSON scene pack; the monitor validates the file")
+                        .help("Installs a data-only JSON scene pack; the background service validates the file")
                 }
                 .padding(JRBarTokens.Space.md)
                 .background(JRBarTokens.Ink.group, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))
@@ -1204,7 +1204,7 @@ struct AssignSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let effect, effect.safety.warns {
-                Label("\(effect.safety.label) effect: it will blink on that scope. The monitor clamps it to 2 Hz.", systemImage: "exclamationmark.triangle.fill")
+                Label("\(effect.safety.label) effect: it will blink on that scope. The background service clamps it to 2 Hz.", systemImage: "exclamationmark.triangle.fill")
                     .jrbarType(.caption)
                     .foregroundStyle(effect.safety == .critical ? Tone.failure.color : Tone.neutral.color)
             }

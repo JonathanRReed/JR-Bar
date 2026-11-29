@@ -186,7 +186,7 @@ enum MomentSwitch: Equatable {
     /// "37 finished · next at 50", "120 finished · past the last step".
     static func milestoneLine(_ cue: LightCueState) -> String? {
         guard let count = cue.count else { return nil }
-        let finished = "\(count) finished since the monitor started"
+        let finished = "\(count) finished since the background service started"
         guard let next = cue.nextStep else { return finished + " · past the last step" }
         return finished + " · next at \(next)"
     }
@@ -426,7 +426,7 @@ struct LidMomentsSection: View {
             MomentsSectionHeader(title: "Lid",
                                  detail: "What the strip and the Dot play when the lid opens or closes, with and without agents running. Iris opens from the middle out and closes from the edges in, drawn for each device.")
             if unsupported {
-                Text("This monitor does not list lid looks yet.").foregroundStyle(.secondary)
+                Text("This background service does not list lid looks yet.").foregroundStyle(.secondary)
             } else {
                 VStack(spacing: 0) {
                     ForEach(shown) { transition in

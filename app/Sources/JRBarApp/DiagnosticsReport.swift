@@ -40,12 +40,12 @@ enum DiagnosticsReport {
         lines.append("App: \(facts.appVersion)")
         lines.append("System: \(facts.system)")
         lines.append("Bundle: \(facts.bundlePath)")
-        lines.append("Monitor: \(facts.connection)") // jrbar-token-exception: Copy diagnostics keeps the raw connection
+        lines.append("Background service: \(facts.connection)") // jrbar-token-exception: Copy diagnostics keeps the raw connection
         if let version = facts.coreVersion { lines.append("Core version: \(version)") }
         let daemonCommit = facts.doctor?["commit"]?.stringValue
         if let daemonCommit { lines.append("Core commit: \(shortCommit(daemonCommit))") }
         if commitsDiffer(app: facts.appCommit, daemon: daemonCommit) {
-            lines.append("WARNING: the app (\(shortCommit(facts.appCommit ?? ""))) and the monitor "
+            lines.append("WARNING: the app (\(shortCommit(facts.appCommit ?? ""))) and the background service "
                 + "(\(shortCommit(daemonCommit ?? ""))) are different builds.")
         }
 
@@ -72,7 +72,7 @@ enum DiagnosticsReport {
                 }
             }
         } else {
-            lines.append("  not run — the monitor is not connected")
+            lines.append("  not run — the background service is not connected")
         }
 
         lines.append("")

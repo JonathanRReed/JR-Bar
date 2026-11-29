@@ -169,12 +169,12 @@ public struct KeepAwakeReading: Equatable, Sendable {
     public var persistenceWarning: String? {
         switch persistenceError {
         case "save_failed":
-            return "Keep Awake saved data could not be confirmed. The current hold is unchanged. Retry before restarting the monitor."
+            return "Keep Awake saved data could not be confirmed. The current hold is unchanged. Retry before restarting the background service."
         case "clear_failed":
             if releaseFailed {
-                return "Saved Keep Awake data could not be cleared. Retry cleanup before restarting the monitor."
+                return "Saved Keep Awake data could not be cleared. Retry cleanup before restarting the background service."
             }
-            return "Saved Keep Awake data could not be cleared. The manual hold is stopped. Retry cleanup before restarting the monitor."
+            return "Saved Keep Awake data could not be cleared. The manual hold is stopped. Retry cleanup before restarting the background service."
         default:
             return nil
         }
@@ -215,7 +215,7 @@ public struct KeepAwakeReading: Equatable, Sendable {
             return "Keep Awake could not stop its hold. It is still preventing idle sleep. Try turning it off again."
         }
         if holdFailed {
-            let said = "Keep Awake could not start: the monitor asked for the hold but nothing is keeping the Mac awake."
+            let said = "Keep Awake could not start: the background service asked for the hold but nothing is keeping the Mac awake."
             return leaseInForce ? said + " Click to end your manual session and try again." : said
         }
         switch state {

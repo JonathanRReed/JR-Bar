@@ -216,7 +216,7 @@ enum DeviceHealthLine {
         if let written = device.lastWrite {
             parts.append("written \(UsageTime.ago(now.timeIntervalSince1970 - written))")
         } else {
-            parts.append("not written since the monitor started")
+            parts.append("not written since the background service started")
         }
         if let program = surface?.program, !program.isEmpty {
             let analysis = LEDSStudioAnalysis(program)
@@ -357,7 +357,7 @@ struct CreatorMicroCard: View {
     private var switchRows: some View {
         Toggle(isOn: Binding(get: { settings.enabled }, set: { set(enabled: $0) })) {
             SettingLabel(title: "Enable Creator Micro",
-                         subtitle: "The monitor drives the approved pad's per-key colours and listens to its inputs.")
+                         subtitle: "The background service drives the approved pad's per-key colours and listens to its inputs.")
         }
         .disabled(!live)
         .settingRowStyle()
@@ -498,7 +498,7 @@ struct ScreenBarOptions: View {
                 if NotchProfile(setting: store.values.string("screen_bar_notch_profile")) == .custom
                     || store.searchHit?.title == "Corner radius" {
                     SettingSlider(
-                        store, "Corner radius", subtitle: "The tray's bottom corners, in points. Every notched MacBook measures about 8.",
+                        store, "Corner radius", subtitle: "The bar's bottom corners, in points. Every notched MacBook measures about 8.",
                         path: "screen_bar_notch_corner", in: 4...16, step: 0.5,
                         default: Double(NotchProfile.standardCornerRadius)
                     ) { SettingsStore.points($0) }
@@ -508,7 +508,7 @@ struct ScreenBarOptions: View {
                     store: store, title: "Gap width", subtitle: "The opening reserved for the notch, in points.",
                     path: "screen_bar_gap_width", range: 120...400, fallback: 180)
                 NullableSlider(
-                    store: store, title: "Wing length", subtitle: "How far the light extends beside the notch, in points.",
+                    store: store, title: "Mark width", subtitle: "How far the light extends beside the notch, in points.",
                     path: "screen_bar_wing_length", range: 0...80, fallback: 14)
         }
     }
@@ -518,7 +518,7 @@ struct ScreenBarOptions: View {
     /// notched MacBook — so the named models agree; the picker is for
     /// the odd panel, not for flavour.
     private var notchShapeSubtitle: String {
-        "The tray's bottom corners follow the notch's shape."
+        "The bar's bottom corners follow the notch's shape."
     }
 }
 
@@ -746,7 +746,7 @@ struct AutoDimSection: View {
                         Button("Use current light") { useRoomLight() }
                             .disabled(roomMarks == nil)
                             .help(roomMarks.map { "Writes “Dark below” \(Int($0.floor)) lux and “Bright above” \(Int($0.ceiling)) lux" }
-                                  ?? "Needs a live ambient reading; the monitor is not reporting one")
+                                  ?? "Needs a live ambient reading; the background service is not reporting one")
                     }
                 }
                 .settingControl("studio.roomMarks")
@@ -894,7 +894,7 @@ struct AutoDimReadoutRow: View {
     let result: CoreAutoDim?
     let settings: AutoDimSettings
 
-    private var line: String { AutoDimReadout.line(result, settings: settings) ?? "Waiting for the monitor's reading" }
+    private var line: String { AutoDimReadout.line(result, settings: settings) ?? "Waiting for the background service's reading" }
     private var unavailable: Bool { result.map { !$0.available } ?? false }
 
     var body: some View {

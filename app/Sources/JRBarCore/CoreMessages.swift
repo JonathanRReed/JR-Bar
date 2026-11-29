@@ -2753,7 +2753,7 @@ public struct CoreReplyError: Codable, Hashable, Sendable, Error, LocalizedError
             let first = keyed ? message : message.prefix(1).uppercased() + message.dropFirst()
             return ".!?…".contains(first.last ?? " ") ? first : first + "."
         }
-        return Self.codeWords[code] ?? "The monitor refused that. Details are in the log."
+        return Self.codeWords[code] ?? "The background service refused that. Details are in the log."
     }
 
     public var errorDescription: String? { sentence }
@@ -2761,17 +2761,17 @@ public struct CoreReplyError: Codable, Hashable, Sendable, Error, LocalizedError
     /// Plain words for the reply codes that can arrive without a message.
     static let codeWords: [String: String] = [
         "not_found": "That is no longer there.",
-        "invalid_args": "The monitor did not accept that value.",
-        "invalid_value": "The monitor did not accept that value.",
-        "bad_command": "This monitor does not know that command. Update JR-Bar.",
-        "unknown_command": "This monitor does not know that command. Update JR-Bar.",
-        "busy": "The monitor is busy. Try again in a moment.",
-        "unauthenticated": "The monitor did not accept this app. Restart the monitor from the panel.",
+        "invalid_args": "The background service did not accept that value.",
+        "invalid_value": "The background service did not accept that value.",
+        "bad_command": "This background service does not know that command. Update JR-Bar.",
+        "unknown_command": "This background service does not know that command. Update JR-Bar.",
+        "busy": "The background service is busy. Try again in a moment.",
+        "unauthenticated": "The background service did not accept this app. Restart the background service from the panel.",
         "disabled": "That is turned off.",
         "provider_unavailable": "That provider's usage source is not available.",
-        "frame_too_large": "That request was too large for the monitor.",
-        "internal": "The monitor hit an error. Details are in the log.",
-        "timeout": "The monitor did not answer in time. Try again.",
+        "frame_too_large": "That request was too large for the background service.",
+        "internal": "The background service hit an error. Details are in the log.",
+        "timeout": "The background service did not answer in time. Try again.",
     ]
 
     public init(code: String, message: String? = nil) {

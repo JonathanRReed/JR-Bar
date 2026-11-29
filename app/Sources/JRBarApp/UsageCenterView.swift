@@ -41,7 +41,7 @@ struct UsageCenterView: View {
                     if store.providers.isEmpty {
                         WindowEmptyState(symbol: store.isLive ? "chart.xyaxis.line" : "bolt.horizontal.circle",
                             title: store.isLive ? "No usage yet" : MonitorWords.label,
-                            text: store.isLive ? "Installed providers appear when the monitor reports them." : "Your usage will appear when JR-Bar reconnects.",
+                            text: store.isLive ? "Installed providers appear when the background service reports them." : "Your usage will appear when JR-Bar reconnects.",
                             actionTitle: "Open Providers", action: store.openUsageSettings)
                     } else {
                         if !store.isLive { StatusBanner(MonitorWords.label, detail: "Showing the last readings.") }
@@ -212,7 +212,7 @@ enum UsageCardCopy {
     }
 
     static func pricingDisclosure(_ history: UsageHistory) -> String {
-        guard let pricing = history.pricing else { return "Approximate: the monitor reported no price table for this provider." }
+        guard let pricing = history.pricing else { return "Approximate: the background service reported no price table for this provider." }
         var text: String
         if pricing.estimated {
             text = "Approximate: list prices"

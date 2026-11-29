@@ -18,7 +18,7 @@ public enum AquariumActivityPresentation {
             let leaving = states.filter { $0 == .leaving }.count
             if leaving > 0 { parts.append("\(leaving) leaving") }
         } else {
-            parts = ["Not connected to the monitor, so the fish are resting."]
+            parts = ["Not connected to the background service, so the fish are resting."]
             if !states.isEmpty {
                 parts.append("\(states.count) last-known session\(states.count == 1 ? "" : "s")")
             }

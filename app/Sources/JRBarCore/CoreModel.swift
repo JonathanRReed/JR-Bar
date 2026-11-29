@@ -288,7 +288,7 @@ public final class CoreModel {
         } else {
             explained.error = CoreReplyError(
                 code: "unauthenticated",
-                message: "The daemon did not take this change from JR-Bar. Restart JR-Bar if this keeps happening.")
+                message: "The background service did not take this change from JR-Bar. Restart JR-Bar if this keeps happening.")
         }
         return explained
     }

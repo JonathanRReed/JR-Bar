@@ -165,12 +165,12 @@ struct NotchControlsView: View {
         Toggle(isOn: toy.bind(\.islandEnabled)) {
             SettingLabel(title: "Show the island",
                          subtitle: toy.earsDrawn
-                            ? "Show the housing below the notch. The Screen Bar supplies status on either side."
+                            ? "Show the panel below the notch. The Screen Bar supplies status on either side."
                             : "Show working agents, asks and the current track below the notch. Hover or click to open the card.")
         }
         Toggle(isOn: toy.bind(\.expandOnHover)) {
             SettingLabel(title: "Card on hover",
-                         subtitle: "Rest the pointer on the notch or an ear and the card grows. Off, only a click or a pull opens it.")
+                         subtitle: "Rest the pointer on the notch or a mark and the card grows. Off, only a click or a pull opens it.")
         }
         if toy.settings.expandOnHover {
             CardSubrows {
@@ -252,7 +252,7 @@ struct NotchControlsView: View {
         }
         Toggle(isOn: toy.bind(\.alerts)) {
             SettingLabel(title: "System alerts",
-                         subtitle: "Focus changes, Bluetooth devices, Caps Lock and displays, spoken in the island one at a time. Headphones the Screen Bar's ear already names stay quiet here.")
+                         subtitle: "Focus changes, Bluetooth devices, Caps Lock and displays, spoken in the island one at a time. Headphones the Screen Bar's mark already names stay quiet here.")
         }
         Toggle(isOn: toy.bind(\.mediaHUD)) {
             SettingLabel(title: "Volume & brightness capsules",

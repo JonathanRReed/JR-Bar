@@ -257,7 +257,7 @@ struct EffectSituationPanel: View {
                         .foregroundStyle(.tertiary).jrbarType(.caption)
                 }
             } else {
-                Text("No assignment names this; the monitor's own \(situation.semantic.label.lowercased()) light plays.")
+                Text("No assignment names this; the background service's own \(situation.semantic.label.lowercased()) light plays.")
                     .foregroundStyle(.secondary).jrbarType(.caption)
             }
             if resolved.device != nil, resolved.device != surface {
@@ -274,7 +274,7 @@ struct EffectSituationPanel: View {
     static func sentence(winner: EffectAssignment, effect: EffectDefinition?, where title: String) -> String {
         let decider = winner.scope == .global ? "the Everywhere row decides" : "\(winner.scope.label) · \(title) decides"
         if winner.effectID == "none" { return "Nothing plays — \(decider)." }
-        guard let effect else { return "\(decider.prefix(1).uppercased() + decider.dropFirst()), but its effect is not installed, so the monitor's default plays." }
+        guard let effect else { return "\(decider.prefix(1).uppercased() + decider.dropFirst()), but its effect is not installed, so the background service's default plays." }
         return "Plays \(effect.label) — \(decider)."
     }
 

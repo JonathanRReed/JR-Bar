@@ -85,12 +85,12 @@ final class KeepAwakeUtility: Toy {
         if reading.holding {
             let kind = reading.display ? "the Mac and its display" : "the computer only, the display may sleep"
             parts.append("One power assertion, \(kind)")
-            parts.append(appHolds ? "held by this app" : "held by the monitor")
+            parts.append(appHolds ? "held by this app" : "held by the background service")
         } else {
             parts.append("No power assertion")
         }
         if case .lease(.whileRunning) = reading.state {
-            parts.append("the monitor hears the command exit; nothing polls")
+            parts.append("the background service hears the command exit; nothing polls")
         }
         if clockRunning { parts.append("the countdown redraws every 20 s") }
         if let headsUpAt {

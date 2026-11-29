@@ -142,7 +142,7 @@ final class ProviderCredentialEditorModel {
         switch (error as? CoreReplyError)?.code {
         case "unauthenticated": return "Restart JR-Bar to reconnect securely, then try again."
         case "unknown_instance", "unknown_provider": return "This account is unavailable. Reload providers and try again."
-        case "bad_reply": return "The monitor did not confirm this account. Reload providers and try again."
+        case "bad_reply": return "The background service did not confirm this account. Reload providers and try again."
         case "authentication_required": return "Factory rejected this key. Create a new key and try again."
         case "usage_access_denied": return "This key cannot read Factory usage. Check its account and permissions."
         case "rate_limited": return "Factory is limiting requests. Wait a moment and try Save again."
@@ -462,7 +462,7 @@ final class ProviderSourceOptionsModel {
             let row = try await write(options)
             guard active, generation == revision else { return false }
             guard row.id == provider, row.instance == instance else {
-                message = "The monitor returned another account. Reload providers and try again."
+                message = "The background service returned another account. Reload providers and try again."
                 return false
             }
             region = row.options["region"] ?? "china"

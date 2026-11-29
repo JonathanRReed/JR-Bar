@@ -721,7 +721,7 @@ struct NotchCardView: View {
             Image(systemName: "hand.draw")
                 .font(.system(size: 10, weight: .medium)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                 .foregroundStyle(style.faintColor)
-            Text("Flick an ear outward to hide it · swipe the bar sideways to bring it back")
+            Text("Flick a mark outward to hide it · swipe the bar sideways to bring it back")
                 .font(.system(size: 10)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                 .foregroundStyle(style.faintColor)
                 .fixedSize(horizontal: false, vertical: true)

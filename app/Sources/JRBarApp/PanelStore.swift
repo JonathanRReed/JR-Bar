@@ -651,7 +651,7 @@ final class PanelStore {
         }
         if coreCrashed { return coreCrashDetail }
         if core.stateRejected != nil {
-            return "Connected, but the monitor's last update could not be read. Showing the file feeds until a good one arrives."
+            return "Connected, but the background service's last update could not be read. Showing the file feeds until a good one arrives."
         }
         switch core.connection {
         case .connected where core.state != nil:
@@ -659,7 +659,7 @@ final class PanelStore {
             return MonitorWords.connected
         case .connected: return MonitorWords.waiting
         case .connecting(let attempt):
-            return attempt <= 1 ? "The app is starting the monitor." : "The connection dropped. JR-Bar is reconnecting."
+            return attempt <= 1 ? "The app is starting the background service." : "The connection dropped. JR-Bar is reconnecting."
         case .disconnected(let reason): return MonitorWords.reason(reason)
         case .idle: return MonitorWords.sentence
         }
@@ -692,7 +692,7 @@ final class PanelStore {
     /// "Monitor is quiet — last update 3m ago": the one-line disclosure
     /// that takes the header's count slot and the empty state's detail
     /// while the frame on screen is old.
-    var staleDetail: String? { staleUpdateText.map { "Monitor is quiet — \($0)" } }
+    var staleDetail: String? { staleUpdateText.map { "Background service is quiet — \($0)" } }
 
     var aggregate: AgentAggregateState {
         if core.isLive, let state = core.state { return AgentAggregateState.from(state: state, now: providerClock()) }
@@ -724,7 +724,7 @@ final class PanelStore {
 
     /// What the header and the status item's tooltip say while the monitor's
     /// newest update could not be read.
-    nonisolated static let stateRejectedDetail = "Can't read the monitor's last update"
+    nonisolated static let stateRejectedDetail = "Can't read the background service's last update"
 
     /// The count parts beside the header word, the word said once: a lone
     /// "2 working" under "Working" reads "2 sessions" when those are all
@@ -1433,7 +1433,7 @@ final class PanelStore {
             do {
                 let reply = try await self.core.quiet(mode: mode, seconds: seconds)
                 if !reply.ok {
-                    let reason = reply.error?.sentence ?? "The monitor refused that."
+                    let reason = reply.error?.sentence ?? "The background service refused that."
                     result = .refused("Quiet failed: \(reason)")
                 } else if seconds <= 0, reply.result?["until"] == JSONValue.null {
                     if let onApplied { onApplied(nil) }
@@ -1449,7 +1449,7 @@ final class PanelStore {
                         : "\(Self.quietWord(appliedMode)) until \(Self.clockTime(until))"
                     result = .applied(message)
                 } else {
-                    result = .refused("Quiet failed: the monitor returned an incomplete result.")
+                    result = .refused("Quiet failed: the background service returned an incomplete result.")
                 }
             } catch {
                 result = .refused("Quiet failed: \(MonitorWords.sentence)")
@@ -2432,7 +2432,7 @@ final class PanelStore {
 
     func restartCore() {
         onRestartCore?()
-        show(toast: "Restarting the monitor…")
+        show(toast: "Restarting the background service…")
     }
 
     func quit() { onQuit?() }

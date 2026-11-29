@@ -1197,7 +1197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return nil
         }
         guard let bundled = CoreSupervisor.bundledCore(in: Bundle.main) else { return nil }
-        attachSupervisor(CoreSupervisor(bundled: bundled, authSecret: core.authSecret, sealKey: sealKey), describedAs: "the bundled daemon (\(bundled.buildStamp))",
+        attachSupervisor(CoreSupervisor(bundled: bundled, authSecret: core.authSecret, sealKey: sealKey), describedAs: "the bundled background service (\(bundled.buildStamp))",
                          sealHolder: sealHolder, core: core, store: store)
         return bundled
     }
@@ -1250,7 +1250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             case .proofRejected, .noReply, .daemonOffersNoChallenge:
                 guard let supervisor, restarts < 1 else { return }
                 restarts += 1
-                core?.appendLocalLog(level: "supervisor", "restarting the daemon once to give it a fresh secret")
+                core?.appendLocalLog(level: "supervisor", "restarting the background service once to give it a fresh secret")
                 supervisor.restart()
             case .peerIsNotOurDaemon:
                 break

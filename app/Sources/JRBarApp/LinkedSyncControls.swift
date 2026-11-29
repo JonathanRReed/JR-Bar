@@ -186,7 +186,7 @@ struct EjectGuardRow: View {
     private var subtitle: String {
         if let failure { return failure }
         if let reading { return reading.words }
-        return store.core.isLive ? "Asking the monitor…" : "Shown once the monitor is running."
+        return store.core.isLive ? "Asking the background service…" : "Shown once the background service is running."
     }
 
     private func load() async {
@@ -196,7 +196,7 @@ struct EjectGuardRow: View {
             reading = parsed
             failure = nil
         } else {
-            failure = reply?.error?.message ?? "The monitor did not say how the eject guard is set up."
+            failure = reply?.error?.message ?? "The background service did not say how the eject guard is set up."
         }
     }
 

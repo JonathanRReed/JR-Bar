@@ -55,7 +55,7 @@ struct OverviewGraphView: View {
     private var emptyState: some View {
         if !store.isLive, store.roster.isEmpty {
             OverviewEmptyState(symbol: "bolt.horizontal.circle", title: MonitorWords.label,
-                               text: "The graph draws the monitor's roster. It fills in when the monitor reconnects.")
+                               text: "The graph draws the background service's roster. It fills in when the background service reconnects.")
         } else if store.graphScope == .active {
             OverviewEmptyState(symbol: "point.3.connected.trianglepath.dotted", title: "Nothing running",
                                text: store.search.isEmpty
@@ -66,7 +66,7 @@ struct OverviewGraphView: View {
         } else {
             OverviewEmptyState(symbol: "tray", title: store.roster.isEmpty ? "Nothing on record" : "Nothing matches",
                                text: store.roster.isEmpty
-                                   ? "The monitor has no sessions on record yet."
+                                   ? "The background service has no sessions on record yet."
                                    : "No session matches the search.")
         }
     }

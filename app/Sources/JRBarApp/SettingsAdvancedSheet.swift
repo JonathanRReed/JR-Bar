@@ -55,7 +55,7 @@ struct RemotePage: View {
                 SettingRow("Access key", subtitle: "Bearer token for local tools.") {
                     ActionButton("Copy key") { store.copyServeToken() }
                         .disabled(!(store.values.bool("serve_enabled") ?? false) || !store.isLive)
-                        .help("Fetches the endpoint's bearer token from the monitor and copies it")
+                        .help("Fetches the endpoint's bearer token from the background service and copies it")
                 }
             }
         }
@@ -232,7 +232,7 @@ struct StreamDeckCard: View {
                             .textSelection(.enabled)
                         ActionButton("Copy key") { store.copyServeToken() }
                             .disabled(!enabled || !store.isLive)
-                            .help("Fetches the endpoint's bearer token from the monitor and copies it")
+                            .help("Fetches the endpoint's bearer token from the background service and copies it")
                     }
                     .fixedSize(horizontal: true, vertical: false)
                 }
@@ -279,10 +279,10 @@ struct AdvancedPage: View {
                     .frame(maxWidth: 380, alignment: .trailing)
             }
             GenerationsRow(store: store)
-            SettingRow("State folder", subtitle: "The monitor's data on this Mac.") {
+            SettingRow("State folder", subtitle: "The background service's data on this Mac.") {
                 Button("Reveal in Finder") { store.revealStateFolder() }
             }
-            SettingRow("Doctor", subtitle: "Checks the monitor's health.") {
+            SettingRow("Doctor", subtitle: "Checks the background service's health.") {
                 Button(store.doctorRunning ? "Running…" : "Run Doctor") { store.runDoctor() }
                     .disabled(!store.isLive || store.doctorRunning)
             }
@@ -410,7 +410,7 @@ struct DoctorSheet: View {
                 SettingsIconTile(symbol: "stethoscope", tint: SettingsStore.Chapter.advanced.tint, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Doctor").jrbarType(.title3).fontWeight(.semibold)
-                    Text("What the monitor checked just now.")
+                    Text("What the background service checked just now.")
                         .jrbarType(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -480,7 +480,7 @@ struct DiagnosticsCopyGroup: View {
     var body: some View {
         SettingGroup("Report") {
             SettingRow("Copy diagnostics",
-                       subtitle: "Version, build and commit beside the monitor's, the Doctor's checks, every permission and the last \(DiagnosticsReport.logLines) log lines — home folder, tokens, addresses and webhook paths taken out.") {
+                       subtitle: "Version, build and commit beside the background service's, the Doctor's checks, every permission and the last \(DiagnosticsReport.logLines) log lines — home folder, tokens, addresses and webhook paths taken out.") {
                 Button(store.diagnosticsCopying ? "Copying…" : "Copy") { store.copyDiagnostics() }
                     .disabled(store.diagnosticsCopying)
             }
@@ -496,8 +496,8 @@ struct SettingsTransferGroup: View {
     @Bindable var store: SettingsStore
 
     var body: some View {
-        SettingGroup("Transfer", note: "Import writes only what you tick; the monitor checks every setting as it lands. A file never turns on a request that leaves this Mac, a hook program, a phone link or a permission prompt; those stay off until you turn them on here.") {
-            SettingRow("Export settings", subtitle: "The monitor's settings, devices, Utilities, Toys, shortcuts and sounds, as one JSON file.") {
+        SettingGroup("Transfer", note: "Import writes only what you tick; the background service checks every setting as it lands. A file never turns on a request that leaves this Mac, a hook program, a phone link or a permission prompt; those stay off until you turn them on here.") {
+            SettingRow("Export settings", subtitle: "The background service's settings, devices, Utilities, Toys, shortcuts and sounds, as one JSON file.") {
                 Button("Export…") { store.exportSettings() }
             }
             SettingRow("Import settings", subtitle: "Open an export and choose which parts to take.") {
@@ -559,7 +559,7 @@ struct SettingsImportSheet: View {
                 }
             }
             if let schema = bundle.schema, schema > knownSchema {
-                CardNote("Its monitor settings are a newer shape; keys this JR-Bar does not know are skipped.",
+                CardNote("Its background service settings are a newer shape; keys this JR-Bar does not know are skipped.",
                          symbol: "exclamationmark.triangle.fill", tint: Tone.neutral.color)
             }
             if !bundle.categories.isEmpty {
@@ -579,7 +579,7 @@ struct SettingsImportSheet: View {
                                     Text(category.title)
                                     Text(bundle.summary(of: category)).foregroundStyle(.tertiary)
                                 }
-                                Text(needsMonitor(category) ? "Needs the monitor running." : category.detail)
+                                Text(needsMonitor(category) ? "Needs the background service running." : category.detail)
                                     .jrbarType(.callout)
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
