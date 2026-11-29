@@ -1746,7 +1746,6 @@ class StatusBarController(NSObject):
         self.last_power_connected = None
         self.battery_preview_until = 0.0
         self.quota_blink_until = 0.0
-        self.quota_last_percents: dict[str, float] = {}
         # Calendar glow: monotonic deadline of the next event's start
         # (0.0 = no upcoming event inside the lead window).
         self.calendar_glow_until = 0.0
@@ -4344,18 +4343,6 @@ class StatusBarController(NSObject):
             log_status_bar(f"removed {removed} orphaned state file(s)")
         return trimmed
 
-    def track_quota_thresholds(self, percents: dict) -> None:
-        """Retain the legacy call shape while raw-percent effects stay disabled.
-
-        Raw provider percentages must never drive a user-visible effect: the
-        capacity authority layer exists to refuse stale, model-inapplicable and
-        unknown-source readings, and bypassing it is how a false 95% ends up
-        blinking the hardware. See tests/test_capacity_consumer_authority.py.
-        """
-        del percents
-        self.quota_last_percents = {}
-        self.quota_blink_until = 0.0
-
     def _finish_dnd_change(
         self,
         result: DndChangeResult,
@@ -4847,12 +4834,8 @@ class StatusBarController(NSObject):
     ) -> tuple[ActivityEntry, ...]:
         """Record ceilings the owner crossed while he was away.
 
-        Fed from `AuthorisedCapacity`, never from raw provider percentages:
-        `track_quota_thresholds` refuses those precisely because a drifted
-        payload rendered a 97%-used `Spark` allowance as the 5-hour ceiling.
-        Lanes the authority layer only FORGAVE (stale, last-known-good) are
-        skipped too -- an edge computed against a number the source can no
-        longer stand behind is not an edge.
+        The caller supplies `AuthorisedCapacity`. Fresh, applicable lanes
+        record crossings. A last-known-good reading cannot start a crossing.
 
         This is a fact, not an alert. It lights nothing, sounds nothing, and
         posts nothing; `quota_alerts_enabled` still gates every outbound
