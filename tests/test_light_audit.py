@@ -106,6 +106,7 @@ def test_solo_darkness_allows_the_motions_own_settle_and_rest(motion, leds):
     assert "dark_share" not in result.failures
 
 
+@pytest.mark.full_suite
 def test_recorded_baseline_has_no_new_failures():
     baseline = json.loads(BASELINE.read_text())
     firmware = Firmware()
@@ -127,7 +128,8 @@ def test_recorded_baseline_has_no_new_failures():
     assert not new, new
 
 
-def bank():
+@pytest.fixture(scope="module")
+def program_bank():
     if path := os.environ.get("JRBAR_AUDIT_PROGRAMS"):
         return json.loads(Path(path).read_text())
     return [{"leds": leds, "program": program_for_snapshot(statuses((1, 1), "working"),
@@ -135,11 +137,11 @@ def bank():
             for v in catalogue() if v.name.endswith(".default") for leds in (8, 2)]
 
 
-def test_mirror_publishes_every_audited_program(headless):
+def test_mirror_publishes_every_audited_program(headless, program_bank):
     controller = headless
     pro, dot = _pro_and_dot(controller)
     controller.settings = controller.settings.with_link_screen_bar_to_hardware(True).with_dot_role("status")
-    for row in bank():
+    for row in program_bank:
         device = dot if row["leds"] == 2 else pro
         controller.status_bar_devices = lambda *, remember=True, device=device: [device]
         delivery = controller.agent_led_controllers_by_device[device.device_id]
@@ -162,7 +164,7 @@ def test_mirror_publishes_every_audited_program(headless):
         # that the display parser will reject.
 
 
-def test_cue_retains_timeline_and_expires_within_two_seconds(monkeypatch):
+def test_cue_retains_timeline_and_expires_within_two_seconds(monkeypatch, program_bank):
     dispatch = compile_ambient_effect_dispatch(semantic_selection=route_semantic_effects((
         SemanticEffectCandidate("synthetic:completion", SemanticEventKind.COMPLETION),)))
     owner = SimpleNamespace(_ambient_effect_dispatch=dispatch, _ambient_effect_dispatch_started_at=10.0)
@@ -174,7 +176,7 @@ def test_cue_retains_timeline_and_expires_within_two_seconds(monkeypatch):
     assert active_ambient_presentation(owner, AmbientEffectSurface.SIDEPULSE_PRO,
                                       reduce_motion=False, brightness=255) is None
     firmware = Firmware()
-    for row in bank():
+    for row in program_bank:
         base = row["program"]
         cue = cue_for("celebration", row["leds"])
         layered = compose_ambient_layer(base, LedDisplayState.WORKING, cue)
@@ -261,19 +263,21 @@ def swift_sampler(tmp_path_factory):
     return build_sampler(tmp_path_factory.mktemp("swift-light-audit"))
 
 
-def test_swift_mirror_matches_firmware(swift_sampler):
+@pytest.mark.full_suite
+def test_swift_mirror_matches_firmware(swift_sampler, program_bank):
     from swift_light_audit import mirror_failures
 
     from jrbar.presentation_compiler import compile_presentation_program
 
     rows = []
-    for row in bank():
+    for row in program_bank:
         compiled = compile_presentation_program(row["program"], led_count=row["leds"])
         assert compiled.accepted
         rows.append(dict(row, program=compiled.program))
     assert not mirror_failures(swift_sampler, rows)
 
 
+@pytest.mark.full_suite
 def test_swift_mirror_rejects_wrong_source_canvas(tmp_path):
     from swift_light_audit import REPO, build_sampler, mirror_failures
 

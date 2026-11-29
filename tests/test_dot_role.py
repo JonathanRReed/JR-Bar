@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -603,7 +604,8 @@ def test_narrowing_invents_no_colour_the_source_did_not_have__and_2_more() -> No
 # --- the same invariants over the whole effect corpus -----------------------
 
 
-def effect_corpus() -> list[tuple[str, str, int]]:
+@cache
+def effect_corpus() -> tuple[tuple[str, str, int], ...]:
     """Every program the app can put on a strip (scripts/review_effects.py)."""
     import sys
     from pathlib import Path as _Path
@@ -613,19 +615,16 @@ def effect_corpus() -> list[tuple[str, str, int]]:
         sys.path.insert(0, str(root / "scripts"))
     from review_effects import builtin_programs, effect_programs
 
-    return [*effect_programs(), *builtin_programs()]
-
-
-CORPUS = effect_corpus()
+    return (*effect_programs(), *builtin_programs())
 
 
 def test_the_corpus_is_the_real_one_and_not_empty__and_2_more() -> None:
     # --- scenario: the_corpus_is_the_real_one_and_not_empty
-    assert len(CORPUS) > 50
-    assert any(name.startswith("effect_") for name, _program, _leds in CORPUS)
+    assert len(effect_corpus()) > 50
+    assert any(name.startswith("effect_") for name, _program, _leds in effect_corpus())
 
     # --- scenario: no_narrowed_program_ever_strands_an_led
-    for name, program, source_leds in CORPUS:
+    for name, program, source_leds in effect_corpus():
         narrowed = downsample_program(program, source_leds=source_leds)
         if narrowed is None:
             continue  # refused outright, which is the other safe answer
@@ -634,7 +633,7 @@ def test_the_corpus_is_the_real_one_and_not_empty__and_2_more() -> None:
         assert max(worst.values()) == 0, f"{name}: LEDs held across lines: {worst}"
 
     # --- scenario: no_narrowed_program_ever_invents_a_colour
-    for name, program, source_leds in CORPUS:
+    for name, program, source_leds in effect_corpus():
         import re
 
         narrowed = downsample_program(program, source_leds=source_leds)
@@ -674,7 +673,7 @@ def _shape(program: str, led_count: int):
 
 def test_narrowing_keeps_the_strips_brightness_repeat_and_line_count__and_2_more() -> None:
     # --- scenario: narrowing_keeps_the_strips_brightness_repeat_and_loop_span
-    for name, program, source_leds in CORPUS:
+    for name, program, source_leds in effect_corpus():
         """Whatever the strip's clock is, the Dot runs the same one.
 
         The same brightness, the same repeat markers, and the same total
@@ -704,7 +703,7 @@ def test_narrowing_keeps_the_strips_brightness_repeat_and_line_count__and_2_more
         assert max(narrow_lines) <= max(source_lines)
 
     # --- scenario: narrowing_uses_only_easings_the_source_used
-    for name, program, source_leds in CORPUS:
+    for name, program, source_leds in effect_corpus():
         """Easing is how a step FEELS. Narrowing may not invent a feeling.
 
         The single exception is the hold line's ``none`` -- a snap to the
@@ -790,7 +789,7 @@ def test_downsample_preserves_line_span_of_a_chase__and_3_more() -> None:
     assert segment.timing.easing == "none"
 
     # --- scenario: every_corpus_program_keeps_its_loop_span
-    for name, program, source_leds in CORPUS:
+    for name, program, source_leds in effect_corpus():
         narrowed = downsample_program(program, source_leds=source_leds)
         if narrowed is None:
             continue  # refused outright, which is the other safe answer
@@ -879,7 +878,7 @@ def test_upsample_round_trips_through_downsample() -> None:
     """Widening then narrowing is lossless: the Dot's band is one source
     LED, so down-upsample returns exactly what a straight 2->2 pass gives."""
     saw_dot_program = False
-    for name, program, source_leds in CORPUS:
+    for name, program, source_leds in effect_corpus():
         if source_leds != DOT_LED_COUNT:
             continue
         saw_dot_program = True
@@ -901,6 +900,7 @@ def test_upsample_round_trips_through_downsample() -> None:
 # --- the period lock and pulse rotation over the whole corpus ----------------
 
 
+@pytest.mark.full_suite
 def test_the_period_lock_holds_for_every_corpus_program__and_1_more() -> None:
     # --- scenario: every_dot_plan_compiles_to_the_strips_period
     """The strip's program is compiled once at eight LEDs and the Dot is
@@ -910,7 +910,7 @@ def test_the_period_lock_holds_for_every_corpus_program__and_1_more() -> None:
     from jrbar.animation import loop_duration_ms, read_program
 
     checked = 0
-    for name, program, source_leds in CORPUS:
+    for name, program, source_leds in effect_corpus():
         if source_leds == DOT_LED_COUNT:
             continue
         strip = compile_presentation_program(program, led_count=source_leds)
@@ -933,7 +933,7 @@ def test_the_period_lock_holds_for_every_corpus_program__and_1_more() -> None:
     """Pulse programs were refused at a mid-flight cut (64 of 320 attempts
     in the research corpus), so those Dots played unshifted and started a
     whole skew late. Every one rotates now."""
-    for name, program, source_leds in CORPUS:
+    for name, program, source_leds in effect_corpus():
         narrowed = downsample_program(program, source_leds=source_leds)
         if narrowed is None or "repeat" not in narrowed:
             continue
@@ -1059,7 +1059,7 @@ def _hold_lines(program: str, led_count: int = DOT_LED_COUNT):
 
 
 def test_a_pulse_leaves_the_strips_resting_colour_not_its_peak() -> None:
-    ripple = next(program for name, program, _leds in CORPUS if name == "effect_ripple_8led")
+    ripple = next(program for name, program, _leds in effect_corpus() if name == "effect_ripple_8led")
     narrowed = downsample_program(ripple, source_leds=8)
     assert narrowed is not None
     holds = _hold_lines(narrowed)
@@ -1105,7 +1105,7 @@ def test_every_hold_line_after_a_pulse_line_rests_on_the_source_colour() -> None
         return best
 
     after_a_pulse = 0
-    for name, program, source_leds in CORPUS:
+    for name, program, source_leds in effect_corpus():
         if source_leds <= DOT_LED_COUNT:
             continue
         narrowed = downsample_program(program, source_leds=source_leds)
@@ -1142,7 +1142,7 @@ def test_every_hold_line_after_a_pulse_line_rests_on_the_source_colour() -> None
 
 
 def test_the_missing_band_fill_after_a_pulse_is_the_resting_colour() -> None:
-    land = next(program for name, program, _leds in CORPUS if name == "finish_land_2led")
+    land = next(program for name, program, _leds in effect_corpus() if name == "finish_land_2led")
     narrowed = downsample_program(land, source_leds=2)
     assert narrowed is not None
     assert "0:#005924 500ms" not in narrowed

@@ -11,6 +11,7 @@ how we know the harness sees the bug at all."""
 from __future__ import annotations
 
 import sys
+from functools import cache
 from itertools import pairwise
 from pathlib import Path
 
@@ -21,7 +22,7 @@ if str(REPO / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO / "scripts"))
 
 from review_effects import builtin_programs, effect_programs  # noqa: E402
-from review_linked_sync import SAMPLES, corpus, simulate  # noqa: E402
+from review_linked_sync import SAMPLES, simulate  # noqa: E402
 
 from jrbar.animation import loop_duration_ms, read_program  # noqa: E402
 from jrbar.device_clock import DeviceClocks, DeviceStatus  # noqa: E402
@@ -40,8 +41,19 @@ from jrbar.linked_sync import (  # noqa: E402
     wrap_ms,
 )
 
-CORPUS = [*effect_programs(), *builtin_programs()]
 DOT_RATE = 0.9734
+
+
+@cache
+def _corpus():
+    return (*effect_programs(), *builtin_programs())
+
+
+def _simulation_program(effect):
+    for name, program, leds in _corpus():
+        if name == f"effect_{effect}_8led" and leds == 8:
+            return program
+    return SAMPLES[effect]
 
 
 def _lap(program: str, led_count: int) -> int | None:
@@ -71,13 +83,14 @@ def _gap(left, right) -> int:
 # --- retiming ------------------------------------------------------------------
 
 
+@pytest.mark.full_suite
 def test_retime_is_exact_over_the_corpus__and_3_more() -> None:
     # --- scenario: every_lap_lands_within_half_a_millisecond
     """The running total is rounded, never each step, so a lap written for
     the Dot's clock is ``rate`` times the strip's to half a millisecond --
     for the strip's programs and the Dot's narrowed ones alike."""
     checked = 0
-    for name, program, leds in CORPUS:
+    for name, program, leds in _corpus():
         for text, count in ((program, leds), (downsample_program(program, source_leds=leds), 2)):
             if not text:
                 continue
@@ -105,7 +118,7 @@ def test_retime_is_exact_over_the_corpus__and_3_more() -> None:
     from jrbar.dot_continue import continue_program
 
     written = 0
-    for name, program, leds in CORPUS:
+    for name, program, leds in _corpus():
         if leds != 8:
             continue
         for locked in (period_locked_dot(program, source_leds=8), continue_program(program, source_leds=8)):
@@ -145,7 +158,7 @@ def test_a_mid_pulse_rotation_equals_the_offset_program__and_1_more() -> None:
     on the firmware what the unrotated program plays that far in, within two
     codes -- the rotation used to refuse every pulse cut."""
     for name in ("effect_pulse_8led", "effect_breathe_8led"):
-        program = next(p for n, p, leds in CORPUS if n == name)
+        program = next(p for n, p, leds in _corpus() if n == name)
         narrowed = downsample_program(program, source_leds=8)
         lap = _lap(narrowed, 2)
         for shift in (lap * 0.13, lap * 0.41, lap * 0.77):
@@ -174,6 +187,7 @@ def test_a_mid_pulse_rotation_equals_the_offset_program__and_1_more() -> None:
 # --- the two-engine simulation ---------------------------------------------------
 
 
+@pytest.mark.full_suite
 @pytest.mark.parametrize("effect", ["idle_roll", "comet"])
 def test_the_pair_holds_the_tolerance_for_ten_minutes(effect: str) -> None:
     """Strip at real time, Dot at ``now * 0.9734``, written 16 ms apart,
@@ -181,7 +195,7 @@ def test_the_pair_holds_the_tolerance_for_ten_minutes(effect: str) -> None:
     the 40 ms tolerance, the Dot on the engine looks like the Dot it should
     be, and the loop never writes the Dot more than once in 20 s. The same
     run with the planner that shipped before passes a whole second."""
-    program = corpus([effect])[effect]
+    program = _simulation_program(effect)
     fixed = simulate(program, effect=effect, planner="new", minutes=10.0, true_rate=DOT_RATE)
     assert fixed.max_error_ms <= 40.0
     assert fixed.mean_engine_gap < 4.0
@@ -193,10 +207,11 @@ def test_the_pair_holds_the_tolerance_for_ten_minutes(effect: str) -> None:
     assert before.mean_engine_gap > 5.0
 
 
+@pytest.mark.full_suite
 def test_another_dot_converges_on_its_own_clock() -> None:
     """A Dot whose clock is not the warm start's (0.9690) is measured and
     held within the tolerance once its first reads are in."""
-    program = corpus(["idle_roll"])["idle_roll"]
+    program = _simulation_program("idle_roll")
     outcome = simulate(program, effect="idle_roll", planner="new", minutes=6.0, true_rate=0.9690)
     assert outcome.max_error_after(60.0) <= 40.0
     assert 1 <= outcome.reanchors <= 6
@@ -407,7 +422,7 @@ def test_continue_carries_every_pass_onto_the_dot__and_1_more(effect: str) -> No
     from jrbar.led_wasm import RawSdLedWasmController
     from jrbar.presentation_compiler import compile_presentation_program
 
-    program = next(p for n, p, leds in CORPUS if n == effect)
+    program = next(p for n, p, leds in _corpus() if n == effect)
     strip = compile_presentation_program(program, led_count=8).program
     locked = continue_program(program, source_leds=8)
     assert locked is not None and locked.rung == "continue"
@@ -574,13 +589,14 @@ def test_continue_completes_a_fill_into_the_dot__and_2_more() -> None:
         assert fits_budget(timed.program)
 
 
+@pytest.mark.full_suite
 def test_continue_mirrors_what_it_cannot_carry__and_1_more() -> None:
     # --- scenario: nothing_travels_so_the_dot_mirrors
     """A breathe lights every LED together; there is nothing to carry on,
     so Continue answers ``None`` and the caller mirrors."""
     from jrbar.dot_continue import continuation_quality, continue_program
 
-    breathe = next(p for n, p, leds in CORPUS if n == "effect_breathe_8led")
+    breathe = next(p for n, p, leds in _corpus() if n == "effect_breathe_8led")
     assert continue_program(breathe, source_leds=8) is None
 
     # --- scenario: what_it_carries_it_carries_truly
@@ -588,10 +604,10 @@ def test_continue_mirrors_what_it_cannot_carry__and_1_more() -> None:
     moment inside 40% of the light's own range, the average inside 12%. The
     marquee, twelve passes a lap, does not fit a line per pass and mirrors
     rather than skip ten of them."""
-    marquee = next(p for n, p, leds in CORPUS if n == "effect_marquee_8led")
+    marquee = next(p for n, p, leds in _corpus() if n == "effect_marquee_8led")
     assert continue_program(marquee, source_leds=8) is None
     carried = 0
-    for name, program, leds in CORPUS:
+    for name, program, leds in _corpus():
         if leds != 8:
             continue
         quality = continuation_quality(program, source_leds=8)
