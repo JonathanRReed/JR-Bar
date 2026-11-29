@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// The panel uses complete usage rows. Extra providers open in Usage Center.
 @MainActor
 struct PanelComposition {
+    static let sectionOrder = ["Needs you", "Agents", "Usage"]
     static let width: CGFloat = 372
     static let rowHeight: CGFloat = 44
     static let memberHeight: CGFloat = 28
@@ -39,7 +40,7 @@ struct PanelComposition {
         let usageHeights = store.panelUsage.map { Self.usageHeight($0, connected: live) }
         let minimumUsage = store.editingProviders ? Self.rowHeight : usageHeights.first ?? Self.rowHeight
         let moreRoom: CGFloat = rows > 1 ? Self.sectionHeight : 0
-        let sectionLabels = Self.sectionHeight * 2 + (asks.isEmpty ? 0 : Self.sectionHeight)
+        let sectionLabels = Self.sectionHeight * 3
         let editHint: CGFloat = store.editingProviders ? 56 : 0
         let chrome = Self.rowHeight + banner + Self.footerHeight + editHint + sectionLabels + earlier + 3
         let minimum = chrome + header + minimumUsage + moreRoom + minimumAsks + Self.rowHeight
@@ -75,8 +76,8 @@ struct PanelComposition {
             agentHeight = max(Self.rowHeight, Self.wholeRows(rows, within: agentHeight + earlier) - earlier)
         }
         agentsHeight = agentHeight
-        asksHeight = askHeight
-        let fixed = chrome + agentHeight + askHeight
+        asksHeight = asks.isEmpty ? Self.sectionHeight : askHeight
+        let fixed = chrome + agentHeight + asksHeight
         let room = cap - fixed - header - moreRoom
         let candidates = store.editingProviders
             ? Array(repeating: Self.rowHeight, count: rows)
@@ -150,7 +151,7 @@ struct PanelAgentsSection: View {
         if !store.isLive { return "Agents appear when the monitor connects" }
         if !store.trimmedFindQuery.isEmpty { return "No matching agents" }
         if !store.visibleAskRows.isEmpty { return "No other agents running" }
-        return store.hooksConnected ? "Start an agent" : "Connect a provider to see its agents"
+        return "No agents running"
     }
 
     var body: some View {

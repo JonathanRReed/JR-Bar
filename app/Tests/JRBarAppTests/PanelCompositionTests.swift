@@ -470,14 +470,21 @@ struct PanelCompositionTests {
         #expect(store.headerCounts == "2 working · 1 asking · 1 done")
     }
 
-    @Test func sectionOrderStaysFixedUntilTheNextOpen() {
-        let store = Self.store([Self.session("claude:root")])
-        store.providerList.readRows = { [] }
-        store.panelDidOpen()
-        defer { store.panelDidClose() }
-        store.core.apply(.state(CoreState(generation: 2, usage: CoreUsage(providers: [Self.usage()]))))
-        #expect(!store.panelHasRunningAgents)
-        #expect(store.panelAgentsFirst == true)
+    @Test func sectionOrderIsFixedForEveryEmptySectionCombination() {
+        for hasAsk in [false, true] {
+            for hasAgent in [false, true] {
+                for hasUsage in [false, true] {
+                    let asks = hasAsk ? [CoreAsk(session: "claude:ask", summary: "Sample request", answerable: true)] : []
+                    let store = Self.store(hasAgent ? [Self.session("claude:root")] : [],
+                                           asks: asks, usage: hasUsage ? [Self.usage()] : [])
+                    #expect(PanelComposition.sectionOrder == ["Needs you", "Agents", "Usage"])
+                    let composition = PanelComposition(store: store)
+                    #expect(composition.asksHeight > 0)
+                    #expect(composition.agentsHeight > 0)
+                    #expect(composition.totalHeight <= CGFloat(store.screenHeight))
+                }
+            }
+        }
     }
 
     @Test func motionUsesApprovedDurations() {

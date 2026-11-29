@@ -344,7 +344,6 @@ final class PanelStore {
     @ObservationIgnored private var openRequestGeneration = 0
     @ObservationIgnored var opener: @MainActor (String) async -> String? = { await SessionOpener.open($0) }
     @ObservationIgnored var requestUsageRefresh: @MainActor ([String]) async throws -> CoreReply
-    var panelAgentsFirst: Bool?
     @ObservationIgnored var panelAgentsMemo: PanelAgentsMemo?
     var editingProviders = false
     var earlierExpanded = false
@@ -533,7 +532,6 @@ final class PanelStore {
     func panelDidOpen() {
         panelGeneration &+= 1
         isOpen = true
-        panelAgentsFirst = panelHasRunningAgents
         animationsArmed = false
         // Nothing is selected until an arrow key says so.
         selectedID = nil

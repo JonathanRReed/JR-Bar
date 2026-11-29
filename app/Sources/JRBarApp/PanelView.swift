@@ -25,8 +25,8 @@ struct PanelView: View {
                 }
                 .padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
             }
+            panelSectionTitle(PanelComposition.sectionOrder[0])
             if !store.visibleAskRows.isEmpty || store.demoRow != nil {
-                panelSectionTitle("Needs you")
                 SnapshotScrollView {
                     VStack(spacing: 0) {
                         if let demo = store.demoRow { AskRow(row: demo, store: store, detailHeight: composition.askDetailHeight) }
@@ -34,15 +34,15 @@ struct PanelView: View {
                     }
                 }.frame(height: composition.asksHeight)
             }
-            if store.panelAgentsFirst ?? store.panelHasRunningAgents {
-                PanelAgentsSection(store: store, composition: composition)
-                Hairline()
-                PanelProviderSection(store: store, composition: composition)
-            } else {
-                PanelProviderSection(store: store, composition: composition)
-                Hairline()
-                PanelAgentsSection(store: store, composition: composition)
+            else {
+                Text("Nothing needs you")
+                    .font(JRBarTokens.TypeStyle.caption.font)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight)
             }
+            PanelAgentsSection(store: store, composition: composition)
+            Hairline()
+            PanelProviderSection(store: store, composition: composition)
             Hairline()
             PanelActionsFooter(store: store)
         }
