@@ -1,5 +1,7 @@
 import JRBarTestSupport
 import AppKit
+import Observation
+import Synchronization
 import Testing
 @testable import JRBarApp
 
@@ -83,6 +85,29 @@ struct ShelfThumbnailOrderTests {
         f.replies[0](nil)
         #expect(f.tray.icon(for: entry) === completed)
         #expect(f.replies.count == 1)
+    }
+
+    @Test("only a completed thumbnail invalidates an icon reader")
+    func iconCacheFillKeepsObservationQuiet() async throws {
+        let f = try Fixture()
+        defer { f.clean() }
+        f.tray.add([try f.file("first.txt"), try f.file("second.txt")])
+        let items = f.tray.entries.flatMap(\.items)
+        try #require(items.count == 2)
+        await f.tray.refreshMetadata()
+        for item in items { _ = await f.tray.fileMetadata.resolveIcon(item.url) }
+
+        let invalidated = Mutex(false)
+        withObservationTracking {
+            _ = f.tray.icon(for: items[0])
+        } onChange: {
+            invalidated.withLock { $0 = true }
+        }
+        _ = f.tray.icon(for: items[1])
+        #expect(!invalidated.withLock { $0 })
+        try #require(f.replies.count == 2)
+        f.replies[1](NSImage(size: NSSize(width: 32, height: 32)))
+        #expect(invalidated.withLock { $0 })
     }
 
     @Test("clear retires thumbnail replies before a path is re-added")

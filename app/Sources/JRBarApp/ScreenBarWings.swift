@@ -767,9 +767,17 @@ struct ScreenBarWingsView: View {
                 DecorativeBars(live: model.live, color: slot.textColor,
                                barWidth: 2, spacing: 1.2, height: 13)
             } else if let symbol = slot.symbol {
-                Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(slot.textColor)
+                if compactMenu {
+                    Image(systemName: symbol)
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(slot.textColor)
+                        .frame(width: 13, height: 13)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(slot.textColor)
+                }
             } else if let meter = slot.meter {
                 ring(meter, slot: slot, tint: tint, diameter: ringDiameter)
             } else if let age = slot.askAge {

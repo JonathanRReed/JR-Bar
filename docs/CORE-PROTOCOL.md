@@ -1402,6 +1402,12 @@ volatile fields: `lights` follows the same `doc_significant_equal` rule as
   at the signal's own intensity (the strip's N over the strip's signal
   plan). The strip's drive bytes are never replayed on a display that
   has no die to calibrate.
+- `screen_bar_min_glow` is a 0–1 fraction of linear display light. The
+  app lifts the peak of a lit gradient to that floor after sampling and
+  calibration. Zero leaves the sampled color at its original brightness.
+  Black stays black. The daemon sends the same program, brightness and
+  anchor when the floor changes, and hardware writes use their existing
+  brightness policy.
 - On a linked mirrored-strip `screen_bar` surface, optional
   `strip_transfer` describes how to read sampled strip drive colors on the
   display: `{"channel_gains":[r,g,b],"display_channel_gains":[r,g,b],

@@ -40,6 +40,54 @@ struct ScreenBarEarTests {
         return view
     }
 
+    @Test(arguments: [CGFloat(1), 2, 3])
+    func everyMenuClearanceFitsTheMarkOrClosesTheEar(scale: CGFloat) throws {
+        let sizes: [(width: CGFloat, depth: CGFloat)] = [
+            (28, 24), (48, 28), (64, 30), (96, 34), (125.3, 21.7), (162, 32),
+            (185, 32), (200.5, 32), (220.2, 38), (260, 38), (340, 44),
+        ]
+        let slots: [(ScreenBarWingSlot, CGFloat)] = [
+            (.init(text: "Provider", provider: "claude"), 9),
+            (.init(text: "Notice", symbol: "ellipsis"), 13),
+            (.init(text: "Quota", provider: "codex", meter: 0.4), 15),
+            (.init(text: "Playing", visualizer: true), 18),
+            (.init(text: "Cover", artwork: .init(Data())), 19),
+            (.init(text: "Item", glyph: .init(image: NSImage(size: CGSize(width: 18, height: 15)),
+                                                   template: true)), 15),
+            (.init(text: "Idle"), 5),
+            (.init(text: "Held awake", accessory: .init(symbol: "cup.and.saucer.fill")), 13),
+            (.init(text: "Camera", sensors: .init(cameraInUse: true)), 3),
+            (.init(text: "Mic and camera", sensors: .init(microphoneInUse: true, cameraInUse: true)), 7),
+            (.init(text: "Provider and mic", provider: "claude", sensors: .init(microphoneInUse: true)), 3),
+        ]
+        let canvas = CGSize(width: 520, height: 80)
+        for size in sizes {
+            let geometry = ScreenBarWingGeometry(notchWidth: size.width, notchDepth: size.depth,
+                leftExtent: 40, rightExtent: 40, backingScale: scale)
+            let cutout = ScreenBarGeometry.restingNotchRect(in: canvas, geometry: geometry)
+            for side in [ScreenBarWingSide.left, .right] {
+                let edge = side == .left ? cutout.minX : cutout.maxX
+                let direction: CGFloat = side == .left ? -1 : 1
+                for (slot, minimumInk) in slots {
+                    for clearance in stride(from: CGFloat.zero, through: 40, by: 0.25) {
+                        let limit = edge + direction * clearance
+                        let ear = ScreenBarGeometry.restingEarRect(side, in: canvas, geometry: geometry,
+                            limit: limit, preferredWidth: slot.compactEarWidth, minimumWidth: slot.compactMinimumWidth)
+                        guard let ear else {
+                            #expect(clearance < slot.compactMinimumWidth + 2 / scale)
+                            continue
+                        }
+                        let margin = side == .left ? ear.minX - limit : limit - ear.maxX
+                        #expect(margin >= -1e-4)
+                        let ink = slot.provider != nil && slot.meter == nil && !slot.showsSensors
+                            ? ScreenBarWingSlot.providerMarkSize(width: ear.width) : minimumInk
+                        #expect(ear.width + 1e-4 >= ink && ear.height >= 19)
+                    }
+                }
+            }
+        }
+    }
+
     /// The strip's end-cap tuck under a grown card's full corner.
     private static let grownInset = ScreenBarGeometry.stripEndInset(
         cornerRadius: NotchSilhouetteGeometry.maximumExpandedRadius)

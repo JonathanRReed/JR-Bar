@@ -11,13 +11,13 @@ import JRBarLEDS
 /// bezel at 4×, so a human can eyeball that the corners match the
 /// hardware's own radius and the marks centre inside the bezel — the
 /// thing screenshots keep judging. Off by default; set
-/// `JRBAR_RENDER_PROOF=1` to write /tmp/notch-proof PNGs.
+/// `JRBAR_RENDER_PROOF=1` to write PNGs to JRBAR_RENDER_PROOF_DIR.
 @Suite("Notch wrap render proof", .renderProofAppearance)
 @MainActor
 struct NotchRenderProofTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
     func expandingSilhouette() throws {
-        let directory = URL(fileURLWithPath: "/tmp/notch-proof", isDirectory: true)
+        let directory = ProofRender.directory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for height: CGFloat in [36, 76, 180] {
             let view = ZStack(alignment: .top) {
@@ -34,89 +34,8 @@ struct NotchRenderProofTests {
         }
     }
 
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func combinedUnderlight() throws {
-        let view = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 500, height: 60))
-        view.wingGeometry = ScreenBarWingGeometry(
-            notchWidth: 185, notchDepth: 32, bandSpan: 213,
-            leftExtent: 60, rightExtent: 76)
-        var right = ScreenBarWingSlot(text: "Codex", provider: "codex", meter: 0.5)
-        right.accessory = ScreenBarWingAccessory(symbol: ScreenBarEarMarks.leaseSymbol)
-        view.wings = ScreenBarWings(
-            left: ScreenBarWingSlot(text: "Working", provider: "claude"),
-            right: right)
-        view.islandFrame = CGRect(x: 157.5, y: 28, width: 185, height: 32)
-        view.relayout()
-        #expect(view.rightWingRect?.width == 19)
-        #expect(view.leftWingRect?.width == 19, "both wings keep compact caps")
-        view.display(colors: Array(repeating: RGB(r: 1, g: 0.25, b: 0.25), count: 8))
-        view.layoutSubtreeIfNeeded()
-        let context = try #require(CGContext(
-            data: nil, width: 2000, height: 240, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.scaleBy(x: 4, y: 4)
-        context.setFillColor(CGColor(gray: 0.24, alpha: 1))
-        context.fill(view.bounds)
-        view.layer?.render(in: context)
-        // Offscreen CALayer rendering omits SwiftUI's hosted content.
-        // Render the actual wings view into the same coordinate space.
-        let hosting = try #require(view.subviews.compactMap {
-            $0 as? NSHostingView<ScreenBarWingsView>
-        }.first)
-        let wings = ImageRenderer(content: hosting.rootView.frame(width: 500, height: 60))
-        wings.scale = 4
-        context.draw(try #require(wings.cgImage), in: view.bounds)
-        let image = try #require(context.makeImage())
-        let rep = NSBitmapImageRep(cgImage: image)
-        let png = try #require(rep.representation(using: .png, properties: [:]))
-        let directory = URL(fileURLWithPath: "/tmp/notch-proof", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try png.write(to: directory.appendingPathComponent("combined-underlight.png"))
-    }
-
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func wingSilhouetteStaysFixedAcrossSensorAndAccessoryChanges() throws {
-        let directory = URL(fileURLWithPath: "/tmp/notch-proof", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let mark = ScreenBarWingSlot(text: "Working", provider: "claude")
-        var dressed = ScreenBarWingSlot(text: "Codex", provider: "codex", meter: 0.5)
-        dressed.accessory = ScreenBarWingAccessory(symbol: ScreenBarEarMarks.leaseSymbol)
-        dressed.sensors = NotchSensorState(microphoneInUse: true, cameraInUse: true)
-        var baseline: CGRect?
-        for (name, wings) in [
-            ("quiet", ScreenBarWings(left: mark, right: ScreenBarWingSlot(text: "Codex", provider: "codex"))),
-            ("accessory-sensors", ScreenBarWings(left: nil, right: dressed))
-        ] {
-            let view = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 500, height: 60))
-            view.wingGeometry = ScreenBarWingGeometry(
-                notchWidth: 185, notchDepth: 32, bandSpan: 213,
-                leftExtent: 132, rightExtent: 132)
-            view.wings = wings
-            view.islandFrame = CGRect(x: 157.5, y: 28, width: 185, height: 32)
-            view.relayout()
-            #expect(view.leftWingRect?.width == 19 && view.rightWingRect?.width == 19)
-            let tray = try #require(view.trayRect)
-            if let baseline { #expect(tray == baseline) } else { baseline = tray }
-            view.display(colors: Array(repeating: RGB(r: 0.25, g: 0.65, b: 1), count: 8))
-            view.layoutSubtreeIfNeeded()
-            let context = try #require(CGContext(
-                data: nil, width: 2000, height: 240, bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            context.scaleBy(x: 4, y: 4)
-            context.setFillColor(CGColor(gray: 0.24, alpha: 1))
-            context.fill(view.bounds)
-            view.layer?.render(in: context)
-            let hosting = try #require(view.subviews.compactMap {
-                $0 as? NSHostingView<ScreenBarWingsView>
-            }.first)
-            let renderer = ImageRenderer(content: hosting.rootView.frame(width: 500, height: 60))
-            renderer.scale = 4
-            context.draw(try #require(renderer.cgImage), in: view.bounds)
-            let rep = NSBitmapImageRep(cgImage: try #require(context.makeImage()))
-            let png = try #require(rep.representation(using: .png, properties: [:]))
-            try png.write(to: directory.appendingPathComponent("symmetric-wings-\(name).png"))
-        }
-    }
+    // ScreenBarHousingRenderProofTests owns the resting tray and light.
+    // Those scenes cover dark, dim and lit bands with two, one or no ears.
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
     func expandedCardFooterClearsHigherHousing() throws {
@@ -212,7 +131,7 @@ struct NotchRenderProofTests {
         let image = try #require(context.makeImage())
         let rep = NSBitmapImageRep(cgImage: image)
         let png = try #require(rep.representation(using: .png, properties: [:]))
-        let directory = URL(fileURLWithPath: "/tmp/notch-proof", isDirectory: true)
+        let directory = ProofRender.directory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try png.write(to: directory.appendingPathComponent("expanded-card-composite.png"))
     }
@@ -441,9 +360,9 @@ struct NotchRenderProofTests {
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1",
-                   "set JRBAR_RENDER_PROOF=1 to write /tmp/notch-proof PNGs"))
+                   "set JRBAR_RENDER_PROOF=1 to write PNGs to JRBAR_RENDER_PROOF_DIR"))
     func snapshots() throws {
-        let dir = URL(fileURLWithPath: "/tmp/notch-proof", isDirectory: true)
+        let dir = ProofRender.directory
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         // The claim the geometry answers for a 185-pt slot in a
