@@ -106,29 +106,56 @@ public final class PowerConditions {
     public private(set) var policy: PowerPolicy
 
     @ObservationIgnored private let read: @MainActor () -> PowerPolicy
+    @ObservationIgnored private let hasCustomReader: Bool
     @ObservationIgnored nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private nonisolated let center: NotificationCenter
 
     /// The system's own answer.
     public nonisolated static func systemPolicy(_ info: ProcessInfo = .processInfo) -> PowerPolicy {
-        PowerPolicy(lowPowerMode: info.isLowPowerModeEnabled, thermal: PowerPolicy.Thermal(info.thermalState),
-                    onBattery: PowerSourceWatch.onBattery())
+        systemPolicy(info, onBattery: PowerSourceWatch.onBattery())
+    }
+
+    private nonisolated static func systemPolicy(_ info: ProcessInfo, onBattery: Bool) -> PowerPolicy {
+        PowerPolicy(lowPowerMode: info.isLowPowerModeEnabled,
+                    thermal: PowerPolicy.Thermal(info.thermalState), onBattery: onBattery)
     }
 
     /// The power source's change notification, while this feed listens
     /// to it (the app's own feed does; a test's doesn't).
     @ObservationIgnored private var sourceWatch: PowerSourceWatch?
+    @ObservationIgnored private var sourceObservers: [UUID: @MainActor (CFTypeRef?) -> Void] = [:]
+
+    /// Other battery displays can use the same IOKit snapshot as the motion
+    /// policy. No initial event is sent. A caller takes its own baseline.
+    public func observePowerSource(_ changed: @escaping @MainActor (CFTypeRef?) -> Void) -> UUID {
+        let token = UUID()
+        sourceObservers[token] = changed
+        return token
+    }
+
+    public func removePowerSourceObserver(_ token: UUID) {
+        sourceObservers[token] = nil
+    }
+
+    private func powerSourceChanged() {
+        let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue()
+        let latest = hasCustomReader ? read() : Self.systemPolicy(.processInfo, onBattery: PowerSourceWatch.onBattery(snapshot))
+        if latest != policy { policy = latest }
+        for changed in Array(sourceObservers.values) { changed(snapshot) }
+    }
 
     /// `read` is the system's answer in the app; a test hands in its own
     /// and a notification centre of its own. `watchesPowerSource` also
     /// listens for the charger coming and going.
-    public init(read: @escaping @MainActor () -> PowerPolicy = { PowerConditions.systemPolicy() },
+    public init(read: (@MainActor () -> PowerPolicy)? = nil,
                 center: NotificationCenter = .default, watchesPowerSource: Bool = false) {
-        self.read = read
+        let readSystem = read ?? { PowerConditions.systemPolicy() }
+        self.read = readSystem
+        self.hasCustomReader = read != nil
         self.center = center
-        self.policy = read()
+        self.policy = readSystem()
         if watchesPowerSource {
-            sourceWatch = PowerSourceWatch { [weak self] in self?.refresh() }
+            sourceWatch = PowerSourceWatch { [weak self] in self?.powerSourceChanged() }
         }
         let names: [Notification.Name] = [.NSProcessInfoPowerStateDidChange,
                                           ProcessInfo.thermalStateDidChangeNotification]
@@ -185,8 +212,8 @@ final class PowerSourceWatch {
 
     /// Whether the Mac is drawing on its battery right now. A Mac with no
     /// battery, or a reading that fails, is on mains.
-    static func onBattery() -> Bool {
-        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+    static func onBattery(_ snapshot: CFTypeRef? = IOPSCopyPowerSourcesInfo()?.takeRetainedValue()) -> Bool {
+        guard let info = snapshot,
               let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() else { return false }
         return (type as String) == kIOPSBatteryPowerValue
     }

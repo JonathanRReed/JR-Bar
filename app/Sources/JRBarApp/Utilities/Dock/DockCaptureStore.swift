@@ -40,6 +40,10 @@ struct DockCaptureStore {
 
     var count: Int { entries.count }
 
+    var nextExpiry: Date? {
+        entries.values.lazy.map(\.at).min()?.addingTimeInterval(Self.keep)
+    }
+
     static func key(pid: pid_t, windowID: CGWindowID) -> String { "\(pid):\(windowID)" }
 
     /// The bytes an image costs once decoded: four a pixel of its largest
@@ -101,6 +105,65 @@ struct DockCaptureStore {
         for key in entries.keys.sorted(by: { entries[$0]!.used < entries[$1]!.used }) {
             guard bytes > limit else { break }
             remove(key)
+        }
+    }
+}
+
+/// One deadline releases the oldest still even when nobody opens the Dock.
+@MainActor
+final class DockCaptureCache {
+    private var store: DockCaptureStore
+    private var timer: Timer?
+    private let now: @MainActor () -> Date
+    private let schedule: @MainActor (Date, @escaping @MainActor () -> Void) -> Timer
+
+    init(limit: Int = DockCaptureStore.byteLimit,
+         now: @escaping @MainActor () -> Date = { Date() },
+         schedule: @escaping @MainActor (Date, @escaping @MainActor () -> Void) -> Timer = {
+             deadline, fire in
+             let timer = Timer(fire: deadline, interval: 0, repeats: false) { _ in
+                 MainActor.assumeIsolated { fire() }
+             }
+             timer.tolerance = 5
+             RunLoop.main.add(timer, forMode: .common)
+             return timer
+         }) {
+        store = DockCaptureStore(limit: limit)
+        self.now = now
+        self.schedule = schedule
+    }
+
+    var bytes: Int { store.bytes }
+
+    func store(_ image: NSImage, key: String, tag: String?, at now: Date, cost: Int? = nil) {
+        store.store(image, key: key, tag: tag, at: now, cost: cost)
+        scheduleExpiry()
+    }
+
+    func entry(_ key: String, now: Date) -> DockCaptureStore.Entry? {
+        store.entry(key, now: now)
+    }
+
+    func peek(_ key: String, now: Date) -> (age: TimeInterval, tag: String?)? {
+        store.peek(key, now: now)
+    }
+
+    func removeAll() {
+        store.removeAll()
+        scheduleExpiry()
+    }
+
+    private func scheduleExpiry() {
+        let deadline = store.nextExpiry
+        guard timer?.fireDate != deadline else { return }
+        timer?.invalidate()
+        timer = deadline.map { date in
+            schedule(date) { [weak self] in
+                guard let self else { return }
+                self.timer = nil
+                self.store.prune(now: self.now())
+                self.scheduleExpiry()
+            }
         }
     }
 }

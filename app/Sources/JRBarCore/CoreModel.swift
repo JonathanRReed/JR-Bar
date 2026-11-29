@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 
 public struct CoreSettingsFrame: Hashable, Sendable {
     public let settings: CoreSettings
@@ -49,7 +50,7 @@ public final class CoreModel {
     public private(set) var hello: CoreHello?
     // Keep the stored name used by the app's unobserved snapshot reader.
     @ObservationIgnored private var _state: CoreState?
-    @ObservationIgnored private var sliceGenerations: [String: Int] = [:]
+    @ObservationIgnored private var stateAccumulator = CoreStateAccumulator()
     private var stateRevision: UInt64 = 0
     /// Compatibility snapshot for readers that need several domains. New
     /// readers observe the individual slices below.
@@ -200,8 +201,34 @@ public final class CoreModel {
         guard client == nil else { return }
         clientGeneration &+= 1
         let generation = clientGeneration
-        let client = CoreClient(socketPath: socketPath, replyClock: replyClock, auth: authSecret) { [weak self] event in
-            Task { @MainActor [weak self] in
+        let readerState = Mutex(CoreStateAccumulator())
+        let client = CoreClient(socketPath: socketPath, replyClock: replyClock, auth: authSecret) { [weak self] event, frame in
+            switch event {
+            case .message(.stateDelta(let delta)):
+                do {
+                    guard let update = try readerState.withLock({ try $0.apply(delta) }) else { return }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.clientGeneration == generation else { return }
+                        self.publish(update)
+                    }
+                } catch {
+                    readerState.withLock { $0.reject() }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.clientGeneration == generation else { return }
+                        self.rejectDelta(error)
+                    }
+                }
+                return
+            case .message(.state(let state)):
+                readerState.withLock { $0.replace(state, frame: frame) }
+            case .connecting, .disconnected:
+                readerState.withLock { $0 = CoreStateAccumulator() }
+            case .stateRejected, .message(.unknown(type: "state", version: _)),
+                 .message(.unknown(type: "state_delta", version: _)):
+                readerState.withLock { $0.reject() }
+            default: break
+            }
+            DispatchQueue.main.async { [weak self] in
                 self?.handle(event, generation: generation)
             }
         }
@@ -1241,7 +1268,7 @@ public final class CoreModel {
             connection = .disconnected(reason: reason)
             connectedAt = nil
             _state = nil
-            sliceGenerations.removeAll()
+            stateAccumulator = CoreStateAccumulator()
             stateRevision &+= 1
             stateRejected = nil
             applySlices(nil)
@@ -1250,6 +1277,7 @@ public final class CoreModel {
         case .decodeFailure(let why):
             lastDecodeFailure = why
         case .stateRejected(let why):
+            stateAccumulator.reject()
             stateRejected = why
         case .message(let message):
             apply(message)
@@ -1265,7 +1293,7 @@ public final class CoreModel {
         case .state(let state):
             stateRejected = nil
             _state = state
-            sliceGenerations.removeAll()
+            stateAccumulator.replace(state)
             stateRevision &+= 1
             applySlices(state)
             hasStateForConnection = connection.isConnected
@@ -1307,6 +1335,7 @@ public final class CoreModel {
             // read: the old model must not stand as current beside it.
             if type == "state" || type == "state_delta" {
                 let theirs = version.map(String.init) ?? "unknown"
+                stateAccumulator.reject()
                 stateRejected = "its protocol version is \(theirs), this app speaks \(CoreProtocol.version)"
                 refreshLive()
             }
@@ -1314,149 +1343,37 @@ public final class CoreModel {
     }
 
     private func applyDelta(_ delta: CoreStateDelta) {
-        guard stateRejected == nil else { return }
-        if let current = _state, delta.generation <= current.generation { return }
         do {
-            guard let current = _state, delta.baseGeneration == current.generation else {
-                throw CoreCodecError.malformed("state delta baseline does not match current state")
-            }
-            // Decode the complete batch before changing any observed field.
-            let decoded = try delta.slices.compactMap { key, slice -> (String, Int, CoreState)? in
-                guard slice.generation > 0 else { throw CoreCodecError.malformed("invalid slice generation") }
-                guard slice.generation > sliceGenerations[key, default: 0] else { return nil }
-                let value: CoreState
-                if key == "sessions", slice.changes != nil {
-                    value = CoreState(sessions: try changedSessions(slice))
-                } else {
-                    let raw = try slice.patch.map { try patchedSlice(key, edits: $0) } ?? slice.value
-                    value = try ReplyDecoding.decode(CoreState.self, from: .object([key: raw]))
-                }
-                return (key, slice.generation, value)
-            }
-            var usageChanged = false
-            for (key, generation, value) in decoded {
-                switch key {
-                case "sessions":
-                    if allSessions != value.sessions {
-                        sessionRevision &+= 1
-                        allSessions = value.sessions
-                        assign(\.sessions, value.mainSessions)
-                    }
-                    _state?.sessions = value.sessions
-                case "aggregate":
-                    _state?.aggregate = value.aggregate
-                    assign(\.aggregate, value.aggregate)
-                case "asks": updateSlice(\.asks, \.asks, value.asks)
-                case "devices": updateSlice(\.devices, \.devices, value.devices)
-                case "usage":
-                    _state?.usage = value.usage
-                    assign(\.usage, value.usage?.providers ?? [])
-                    usageChanged = true
-                case "power": updateSlice(\.power, \.power, value.power)
-                case "focus": updateSlice(\.focus, \.focus, value.focus)
-                case "escalation": updateSlice(\.escalation, \.escalation, value.escalation)
-                case "health": updateSlice(\.health, \.health, value.health)
-                case "deck": updateSlice(\.deck, \.deck, value.deck)
-                case "presence": updateSlice(\.presence, \.presence, value.presence)
-                case "firmware": updateSlice(\.firmware, \.firmware, value.firmware)
-                case "hidden_count": updateSlice(\.hiddenCount, \.hiddenCount, value.hiddenCount)
-                case "catalog_generation": updateSlice(\.catalogGeneration, \.catalogGeneration, value.catalogGeneration)
-                case "settings_generation": updateSlice(\.settingsGeneration, \.stateSettingsGeneration, value.settingsGeneration)
-                case "unseen_completions": updateSlice(\.unseenCompletions, \.unseenCompletions, value.unseenCompletions)
-                case "provider_updates": updateSlice(\.providerUpdates, \.providerUpdates, value.providerUpdates)
-                case "peers": _state?.peers = value.peers
-                case "agent_groups": updateSlice(\.agentGroups, \.agentGroups, value.agentGroups)
-                default: continue
-                }
-                sliceGenerations[key] = generation
-            }
-            _state?.generation = delta.generation
-            _state?.now = delta.now
-            stateRevision &+= 1
-            lastStateAt = Date()
-            if usageChanged { usageSamples.record(_state?.usage, now: delta.now ?? Date().timeIntervalSince1970) }
+            if let update = try stateAccumulator.apply(delta) { publish(update) }
         } catch {
-            stateRejected = "invalid state delta: \(error)"
-            refreshLive()
-            if client != nil {
-                stop()
-                start()
-            }
+            stateAccumulator.reject()
+            rejectDelta(error)
         }
     }
 
-    private func updateSlice<Value: Equatable>(_ document: WritableKeyPath<CoreState, Value>,
-                                               _ observed: ReferenceWritableKeyPath<CoreModel, Value>, _ value: Value) {
-        _state?[keyPath: document] = value
-        assign(observed, value)
-    }
-
-    private func changedSessions(_ slice: CoreStateDelta.Slice) throws -> [CoreSession] {
-        var rows = allSessions.reduce(into: [String: CoreSession]()) { $0[$1.id] = $1 }
-        for id in slice.removed ?? [] { rows[id] = nil }
-        for (id, changes) in slice.changes ?? [:] {
-            var fields: [String: JSONValue] = [:]
-            if let old = rows[id] {
-                let data = try JSONEncoder().encode(old)
-                if case .object(let encoded) = try JSONDecoder().decode(JSONValue.self, from: data) { fields = encoded }
-            }
-            fields.merge(changes) { _, newest in newest }
-            fields["id"] = .string(id)
-            rows[id] = try ReplyDecoding.decode(CoreSession.self, from: .object(fields))
-        }
-        let order = slice.order ?? []
-        guard Set(order).count == order.count, Set(order) == Set(rows.keys) else {
-            throw CoreCodecError.malformed("session order does not match its rows")
-        }
-        return order.compactMap { rows[$0] }
-    }
-
-    private func encodedSlice<Value: Encodable>(_ value: Value) throws -> JSONValue {
-        try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
-    }
-
-    private func patchedSlice(_ key: String, edits: [CoreStateDelta.Edit]) throws -> JSONValue {
-        let previous: JSONValue
-        switch key {
-        case "aggregate": previous = try encodedSlice(_state?.aggregate)
-        case "usage": previous = try encodedSlice(_state?.usage)
-        case "power": previous = try encodedSlice(power)
-        case "focus": previous = try encodedSlice(focus)
-        case "escalation": previous = try encodedSlice(escalation)
-        case "health": previous = health ?? .null
-        case "deck": previous = try encodedSlice(deck)
-        case "presence": previous = try encodedSlice(presence)
-        case "firmware": previous = try encodedSlice(firmware)
-        case "provider_updates": previous = try encodedSlice(providerUpdates)
-        default: return .null
-        }
-        return try edits.reduce(previous) { value, edit in
-            guard !edit.path.isEmpty, edit.path.count <= 32 else {
-                throw CoreCodecError.malformed("invalid slice path")
-            }
-            return try editing(value, path: edit.path[...], edit: edit)
+    private func publish(_ update: CoreStateAccumulator.Update) {
+        _state = update.state
+        applySlices(update.state, changed: update.changed)
+        stateRevision &+= 1
+        lastStateAt = Date()
+        if update.changed.contains(.usage) {
+            usageSamples.record(update.state.usage, now: update.state.now ?? Date().timeIntervalSince1970)
         }
     }
 
-    private func editing(_ value: JSONValue, path: ArraySlice<String>, edit: CoreStateDelta.Edit) throws -> JSONValue {
-        guard case .object(var fields) = value, let key = path.first else {
-            throw CoreCodecError.malformed("slice path has no object")
+    private func rejectDelta(_ error: any Error) {
+        stateRejected = "invalid state delta: \(error)"
+        refreshLive()
+        if client != nil {
+            stop()
+            start()
         }
-        if path.count == 1 {
-            if edit.remove == true { fields[key] = nil }
-            else { fields[key] = edit.value ?? .null }
-        } else {
-            guard let child = fields[key] else { throw CoreCodecError.malformed("slice path does not exist") }
-            fields[key] = try editing(child, path: path.dropFirst(), edit: edit)
-        }
-        return .object(fields)
     }
 
     // MARK: Slices
 
     // Each part of the latest `state` on its own, assigned only when it
-    // differs from what is there. The daemon sends the whole document on
-    // every change, so a reader of `state` is woken by every frame; a
+    // differs from what is there. A reader of `state` is woken by every frame; a
     // reader of a slice only by a frame that changed that slice. `state`
     // stays for the readers that want the whole document.
 
@@ -1492,33 +1409,36 @@ public final class CoreModel {
 
     /// Brings every slice in line with `state`, touching only those that
     /// changed. A disconnect clears them with the document.
-    private func applySlices(_ state: CoreState?) {
-        // `mainSessions` is a pure filter of `sessions` — when the roster
-        // compares unchanged, the mains provably did too, so the second
-        // deep compare is skipped. One session walk per state frame, not two.
-        let all = state?.sessions ?? []
-        if all != allSessions {
-            sessionRevision &+= 1
-            allSessions = all
-            assign(\.sessions, state?.mainSessions ?? [])
+    private func applySlices(_ state: CoreState?, changed: Set<CoreState.CodingKeys>? = nil) {
+        func includes(_ key: CoreState.CodingKeys) -> Bool { changed?.contains(key) ?? true }
+        if includes(.sessions) {
+            // `mainSessions` is a pure filter of `sessions` — when the roster
+            // compares unchanged, the mains provably did too, so the second
+            // deep compare is skipped. One session walk per state frame, not two.
+            let all = state?.sessions ?? []
+            if all != allSessions {
+                sessionRevision &+= 1
+                allSessions = all
+                assign(\.sessions, state?.mainSessions ?? [])
+            }
         }
-        assign(\.asks, state?.asks ?? [])
-        assign(\.agentGroups, state?.agentGroups ?? [])
-        assign(\.devices, state?.devices ?? [])
-        assign(\.usage, state?.usage?.providers ?? [])
-        assign(\.escalation, state?.escalation)
-        assign(\.unseenCompletions, state?.unseenCompletions ?? [])
-        assign(\.hiddenCount, state?.hiddenCount)
-        assign(\.aggregate, state?.aggregate)
-        assign(\.power, state?.power)
-        assign(\.focus, state?.focus)
-        assign(\.presence, state?.presence)
-        assign(\.deck, state?.deck)
-        assign(\.health, state?.health)
-        assign(\.providerUpdates, state?.providerUpdates ?? [:])
-        assign(\.firmware, state?.firmware)
-        assign(\.catalogGeneration, state?.catalogGeneration)
-        assign(\.stateSettingsGeneration, state?.settingsGeneration)
+        if includes(.asks) { assign(\.asks, state?.asks ?? []) }
+        if includes(.agentGroups) { assign(\.agentGroups, state?.agentGroups ?? []) }
+        if includes(.devices) { assign(\.devices, state?.devices ?? []) }
+        if includes(.usage) { assign(\.usage, state?.usage?.providers ?? []) }
+        if includes(.escalation) { assign(\.escalation, state?.escalation) }
+        if includes(.unseenCompletions) { assign(\.unseenCompletions, state?.unseenCompletions ?? []) }
+        if includes(.hiddenCount) { assign(\.hiddenCount, state?.hiddenCount) }
+        if includes(.aggregate) { assign(\.aggregate, state?.aggregate) }
+        if includes(.power) { assign(\.power, state?.power) }
+        if includes(.focus) { assign(\.focus, state?.focus) }
+        if includes(.presence) { assign(\.presence, state?.presence) }
+        if includes(.deck) { assign(\.deck, state?.deck) }
+        if includes(.health) { assign(\.health, state?.health) }
+        if includes(.providerUpdates) { assign(\.providerUpdates, state?.providerUpdates ?? [:]) }
+        if includes(.firmware) { assign(\.firmware, state?.firmware) }
+        if includes(.catalogGeneration) { assign(\.catalogGeneration, state?.catalogGeneration) }
+        if includes(.settingsGeneration) { assign(\.stateSettingsGeneration, state?.settingsGeneration) }
     }
 
     private func assign<Value: Equatable>(_ slice: ReferenceWritableKeyPath<CoreModel, Value>, _ value: Value) {

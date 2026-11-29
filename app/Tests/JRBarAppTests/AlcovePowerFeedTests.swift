@@ -3,9 +3,7 @@ import Testing
 import JRBarCore
 @testable import JRBarApp
 
-/// One power poll for every surface: the island, the card's battery row
-/// and the Screen Bar's ear share `AlcovePowerFeed`. Readings are
-/// staged and ticks driven by hand — no IOKit, no timer.
+/// The island, the card and the Screen Bar share one battery observation.
 @Suite("Power feed")
 @MainActor
 struct AlcovePowerFeedTests {
@@ -19,20 +17,25 @@ struct AlcovePowerFeedTests {
     private final class Staged {
         var reading = AlcovePowerFeedTests.battery
         var reads = 0
+        var attachCount = 0
+        var callback: (@MainActor (CFTypeRef?) -> Void)?
+
+        func notify() { callback?(nil) }
     }
 
     private func makeFeed(_ staged: Staged) -> AlcovePowerFeed {
-        let feed = AlcovePowerFeed()
-        feed.schedulesTimer = false
-        feed.read = {
+        AlcovePowerFeed(watch: { callback in
+            staged.attachCount += 1
+            staged.callback = callback
+            return { staged.callback = nil }
+        }, read: { _ in
             staged.reads += 1
             return staged.reading
-        }
-        return feed
+        }, snapshot: { nil })
     }
 
-    @Test("three monitors share one poll and each hears one real transition")
-    func sharedPoll() {
+    @Test("three monitors share one notification subscription and each hears one real transition")
+    func sharedObservation() {
         let staged = Staged()
         let feed = makeFeed(staged)
         let island = AlcovePowerMonitor(feed: feed)
@@ -46,15 +49,16 @@ struct AlcovePowerFeedTests {
         card.start()
         ear.start()
         #expect(feed.subscriberCount == 3)
+        #expect(staged.attachCount == 1)
         #expect(staged.reads == 1, "one baseline read, not three")
         #expect(heard.isEmpty, "the baseline never speaks")
 
-        feed.pollNow()
+        staged.notify()
         #expect(staged.reads == 2)
         #expect(heard.isEmpty, "no change, no news")
 
         staged.reading = Self.charging
-        feed.pollNow()
+        staged.notify()
         #expect(heard.sorted() == ["card", "ear", "island"])
     }
 
@@ -65,7 +69,7 @@ struct AlcovePowerFeedTests {
         let island = AlcovePowerMonitor(feed: feed)
         island.start()
         staged.reading = Self.charging
-        feed.pollNow()
+        staged.notify()
         let card = AlcovePowerMonitor(feed: feed)
         var cardHeard = 0
         card.onTransition = { _, _ in cardHeard += 1 }
@@ -74,21 +78,28 @@ struct AlcovePowerFeedTests {
         #expect(card.current == Self.charging, "but it reads what the feed knows")
     }
 
-    @Test("the last monitor out stops the poll and forgets the reading")
+    @Test("the last monitor out unsubscribes and forgets the reading")
     func lastOutStops() {
-        let feed = makeFeed(Staged())
-        feed.schedulesTimer = true
+        let staged = Staged()
+        let feed = makeFeed(staged)
         let island = AlcovePowerMonitor(feed: feed)
         let card = AlcovePowerMonitor(feed: feed)
         island.start()
         card.start()
-        #expect(feed.isPolling)
+        #expect(staged.callback != nil)
         island.stop()
-        #expect(feed.isPolling, "one still listens")
+        #expect(staged.callback != nil, "one still listens")
         card.stop()
-        #expect(!feed.isPolling)
+        #expect(staged.callback == nil)
         #expect(feed.latest == nil)
         #expect(!card.running)
-        card.stop()   // a second stop is harmless
+        let reads = staged.reads
+        staged.notify()
+        #expect(staged.reads == reads)
+        card.stop()
+        card.start()
+        #expect(staged.attachCount == 2)
+        #expect(staged.reads == reads + 1)
+        card.stop()
     }
 }
