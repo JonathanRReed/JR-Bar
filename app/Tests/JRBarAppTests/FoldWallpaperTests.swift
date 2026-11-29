@@ -119,6 +119,15 @@ struct FoldWallpaperTests {
         let png = try #require(NSBitmapImageRep(cgImage: green).representation(using: .png, properties: [:]))
         let url = dir.appending(path: "wall.png")
         try png.write(to: url)
+        let thumbnail = try #require(FoldWallpaperSource.decodeImage(
+            from: url, into: CGSize(width: 4, height: 2), layout: .fit))
+        #expect(thumbnail.image.width == 4)
+        #expect(thumbnail.image.height == 2)
+        #expect(thumbnail.sourceSize == CGSize(width: 8, height: 4))
+        let centered = try #require(FoldWallpaperSource.decodeImage(
+            from: url, into: CGSize(width: 4, height: 2), layout: .center))
+        #expect(centered.image.width == 8)
+        #expect(centered.image.height == 4)
         let black = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
         let result = await FoldWallpaperSource.frame(from: url, into: CGSize(width: 16, height: 8),
                                                      layout: .fill, fill: black)
