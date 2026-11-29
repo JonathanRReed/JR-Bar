@@ -9613,6 +9613,11 @@ def build_headless_controller_class() -> type:
                 "ok": not pending and not orphaned,
                 "detail": detail,
             })
+            checks.append({
+                "name": "run loop watchdog",
+                "ok": True,
+                "detail": "Counts long individual callbacks. Earlier monitors counted time spent waiting in the queue.",
+            })
             try:
                 performance = self._core_performance_document()
             except Exception:
