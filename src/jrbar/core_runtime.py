@@ -5817,10 +5817,12 @@ def build_headless_controller_class() -> type:
                 self._core_previews.pop(name, None)
             if self._core_repaint_finished_cues(now):
                 expired.append("finite-cue")
-            if expired:
-                self.refresh_(None)
-                self._core_publish_lights()
-            self._core_arm_visual_expiry()
+            try:
+                if expired:
+                    self.refresh_(None)
+                    self._core_publish_lights()
+            finally:
+                self._core_arm_visual_expiry()
 
         def _core_arm_linked_sync(self, link) -> bool:
             from . import core_power
@@ -5858,12 +5860,14 @@ def build_headless_controller_class() -> type:
             if not self._core_deck_integration()[0]:
                 return
             now = time.monotonic()
-            if now - self._core_deck_probe_at >= DECK_PROBE_SECONDS:
-                self._core_deck_probe_now()
-            remaining = self._core_deck_probe_at + DECK_PROBE_SECONDS - now
-            self._core_deck_timer = _schedule_timer(
-                remaining if remaining > 0 else DECK_PROBE_SECONDS, self, "coreDeckProbeTick:", False,
-            )
+            try:
+                if now - self._core_deck_probe_at >= DECK_PROBE_SECONDS:
+                    self._core_deck_probe_now()
+            finally:
+                remaining = self._core_deck_probe_at + DECK_PROBE_SECONDS - now
+                self._core_deck_timer = _schedule_timer(
+                    remaining if remaining > 0 else DECK_PROBE_SECONDS, self, "coreDeckProbeTick:", False,
+                )
 
         def coreSettingsChanged_(self, _payload):
             watcher = self._core_settings_watcher

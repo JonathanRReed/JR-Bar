@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from jrbar import core_runtime
 from jrbar.core_environment import EnvironmentFallback
 
@@ -77,3 +79,22 @@ def test_linked_timer_runs_only_while_a_pair_needs_correction(monkeypatch):
     assert [(row.selector, row.delay, row.repeat) for row in timers] == [("coreLinkedSyncTick:", 1.0, True)]
     controller._core_arm_linked_sync({"state": "off", "role": None})
     assert timers[0].cancelled
+
+
+def test_a_failed_pad_probe_leaves_the_next_probe_armed(monkeypatch):
+    controller, clock, timers = rig(monkeypatch)
+    controller._core_deck_integration = lambda: (True, "synthetic")
+    controller._core_deck_probe_at = -1.0
+
+    def failed_probe():
+        raise RuntimeError("synthetic probe refusal")
+
+    controller._core_deck_probe_now = failed_probe
+    with pytest.raises(RuntimeError, match="synthetic probe refusal"):
+        controller.coreDeckProbeTick_(None)
+    assert [(row.selector, row.delay) for row in timers] == [("coreDeckProbeTick:", 10.0)]
+    probes = []
+    controller._core_deck_probe_now = lambda: probes.append(clock[0])
+    clock[0] += 10
+    controller.coreDeckProbeTick_(timers[-1])
+    assert probes == [110.0]
