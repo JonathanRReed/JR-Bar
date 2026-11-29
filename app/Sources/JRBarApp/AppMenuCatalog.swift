@@ -84,8 +84,8 @@ enum AppMenuCatalog {
     static func sections(creatorMicro: Bool) -> [[AppMenuVerb]] {
         [
             [.commandPalette],
-            [.history, .events, .overview, .usageCenter, .effects] + (creatorMicro ? [.creatorMicro] : []),
-            [.whatsNew, .checkForUpdates, .settings],
+            [.overview, .usageCenter, .history, .effects] + (creatorMicro ? [.creatorMicro] : []),
+            [.settings],
             [.quit],
         ]
     }
