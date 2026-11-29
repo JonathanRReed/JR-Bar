@@ -494,7 +494,8 @@ def test_headless_launch_skips_every_appkit_surface_and_serves__and_2_more(headl
     controller.virtual_status_device.show.assert_not_called()
     controller.virtual_status_device.hide.assert_called()
     selectors = [selector for _interval, selector, _repeats in _TimerAPI.calls]
-    assert "refresh:" in selectors and "pollLiveness:" in selectors and "coreHousekeepingTick:" in selectors
+    assert "refresh:" in selectors and "pollLiveness:" in selectors and "coreSettingsRecovery:" in selectors
+    assert "coreHousekeepingTick:" not in selectors
     assert "coreSupervisionTick:" not in selectors
     assert isinstance(controller.notification_client, HeadlessNotificationClient)
     server = controller._core

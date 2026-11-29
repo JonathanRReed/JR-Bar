@@ -18,6 +18,19 @@ def test_safety_poll_recovers_without_statting_on_every_housekeeping_tick(tmp_pa
     watcher.close()
 
 
+def test_first_dirty_event_dispatches_and_followers_coalesce(tmp_path):
+    notifications = []
+    watcher = SettingsWatcher([tmp_path / "settings.json"], start=False, on_change=lambda: notifications.append(True))
+    assert watcher.changed(now=0)
+    watcher._mark_dirty()
+    watcher._mark_dirty()
+    assert notifications == [True]
+    assert watcher.changed(now=1)
+    watcher._mark_dirty()
+    assert notifications == [True, True]
+    watcher.close()
+
+
 @pytest.mark.skipif(not hasattr(select, "kqueue"), reason="Darwin kqueue")
 def test_atomic_replacement_and_directory_replacement_wake_the_watch(tmp_path):
     path = tmp_path / "settings.json"
