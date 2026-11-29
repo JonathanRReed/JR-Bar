@@ -144,8 +144,11 @@ enum StatusMenuLines {
             if let resets = window.resetsAt, resets <= now {
                 return "\(lead) · reset, waiting for a new reading"
             }
-            guard let used = window.usedPct else { return "\(lead) · \(UsageStatus.noReading.word)" }
-            var line = "\(lead) \(UsageNumber.percent(used)) used"
+            guard let used = window.usedPct else {
+                let age = provider.readingAt.map { now - $0 } ?? provider.lastGoodAgeSeconds
+                return "\(lead) · \(UsageNumber.missingReading(age: age))"
+            }
+            var line = "\(lead) \(UsageNumber.used(used))"
             if let resets = window.resetsAt {
                 line += " · resets " + UsageTime.resetLine(resets, now: now, locale: locale, timeZone: timeZone)
             }

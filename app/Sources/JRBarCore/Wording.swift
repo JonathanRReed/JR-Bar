@@ -51,6 +51,11 @@ public enum UsageNumber {
         return value >= threshold ? .attention : .normal
     }
 
+    public static func missingReading(age: Double?) -> String {
+        guard let age, age.isFinite, age >= 0 else { return "No reading" }
+        return "No reading for " + UsageTime.duration(age)
+    }
+
     public static func rate(_ value: Double, approximate: Bool = false) -> String {
         guard value.isFinite, value >= 0 else { return "—" }
         let number = String(format: value >= 10 ? "%.0f" : "%.1f", value)

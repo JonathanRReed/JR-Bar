@@ -87,7 +87,7 @@ enum FeatureLifecycleRegistry {
 
     static let features: [FeatureLifecycleContract] = [
         .init(id: "aquarium", resources: ["window", "economy timer", "session observation", "connection observation", "save work", "wallpaper panels", "idle timers", "display observers"]),
-        .init(id: "notch", resources: ["island window", "capsule tasks", "media subscription", "audio tap", "power background service", "sensor background service", "shake background service", "meeting watcher"]),
+        .init(id: "notch", resources: ["island window", "capsule tasks", "media subscription", "audio tap", "power monitor", "sensor monitor", "shake monitor", "meeting watcher"]),
         .init(id: "announcements", resources: ["Focus watcher", "Bluetooth registrations", "Caps Lock monitors", "display observer"]),
         .init(id: "screen-bar", resources: ["panel", "display link", "keyframes", "island timer", "notice monitors", "menu watcher", "plan work"]),
         .init(id: "confetti", resources: ["burst window", "burst timer", "held burst"]),
@@ -95,7 +95,7 @@ enum FeatureLifecycleRegistry {
         .init(id: "buddy", resources: ["panels", "session observation", "display observers", "lively work", "open task"]),
         .init(id: "presence", resources: ["sensor demand", "renewal task", "camera settling task", "send task"]),
         .init(id: "focus", resources: ["Focus poll", "app activation observer"]),
-        .init(id: "shelf-media", resources: ["media subscription", "lyrics request", "power background service", "audio output observer", "Control Center listeners"]),
+        .init(id: "shelf-media", resources: ["media subscription", "lyrics request", "power monitor", "audio output observer", "Control Center listeners"]),
         .init(id: "shelf-calendar", resources: ["refresh timer", "EventKit read"]),
         .init(id: "shelf-reminders", resources: ["refresh timer", "pending reply"]),
         .init(id: "shelf-timers", resources: ["deadline timer", "clock and wake observers"]),

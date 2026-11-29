@@ -30,7 +30,7 @@ struct PaletteSection: Hashable, Sendable {
     static let menuBar = PaletteSection(id: "menuBar", title: "Menu bar", order: 20)
     static let quiet = PaletteSection(id: "quiet", title: "Quiet", order: 30)
     static let lights = PaletteSection(id: "lights", title: "Lights", order: 40)
-    static let controlCenter = PaletteSection(id: "controlCenter", title: SurfaceWords.creatorMicro, order: 50)
+    static let controlCenter = PaletteSection(id: "controlCenter", title: "Mac", order: 50)
     static let usage = PaletteSection(id: "usage", title: "Usage", order: 55)
     static let automation = PaletteSection(id: "automation", title: "Profiles & rules", order: 60)
     /// Feed the tank, the tank itself, Confetti.
