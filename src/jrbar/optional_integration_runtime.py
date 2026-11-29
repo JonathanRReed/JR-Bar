@@ -683,8 +683,6 @@ class OptionalIntegrationRuntime:
             if self._closed:
                 return False
             service = self._creator_service
-        from .deck_control_center import refresh_deck_board
-        board = refresh_deck_board(self._target)
         submit = getattr(service, "submit", None)
         if not callable(submit):
             return False
@@ -702,6 +700,9 @@ class OptionalIntegrationRuntime:
         controls = getattr(self._target, "_deck_control_settings", None)
         if controls is not None and controls.session_mode and signal is None:
             from .creator_micro_lighting import creator_micro_session_frame
+            from .deck_control_center import refresh_deck_board
+
+            board = refresh_deck_board(self._target)
             frame = creator_micro_session_frame(board, colors=colors if type(colors) is ColorSettings else None,
                                                 brightness=brightness)
         return bool(submit(mode, signal=signal, frame=frame))

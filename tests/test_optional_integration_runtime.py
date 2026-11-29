@@ -846,3 +846,30 @@ def test_apply_rpc_error_backoff_doubles_and_resets_on_a_successful_apply() -> N
         assert service._thread is not None and service._thread.is_alive()
     finally:
         service.close()
+def test_creator_output_builds_session_slots_only_for_session_frames(monkeypatch):
+    from jrbar import deck_control_center
+    from jrbar.settings import AgentMonitorSettings
+
+    board_reads = []
+    frames = []
+    target = SimpleNamespace(
+        settings=AgentMonitorSettings(), _deck_control_settings=SimpleNamespace(session_mode=True),
+    )
+    runtime = OptionalIntegrationRuntime(target, settings_loader=lambda: None)
+    board = deck_control_center.DeckSessionBoard().snapshot()
+    monkeypatch.setattr(deck_control_center, "refresh_deck_board", lambda target: board_reads.append(target) or board)
+
+    assert not runtime.publish_creator_output(AgentMode.WORKING)
+    runtime._creator_service = SimpleNamespace(
+        submit=lambda mode, *, signal, frame: frames.append((mode, signal, frame)) or True,
+    )
+    for signal in ("quota_warning", "reset"):
+        assert runtime.publish_creator_output(AgentMode.IDLE_READY, signal=signal)
+    target._deck_control_settings.session_mode = False
+    assert runtime.publish_creator_output(AgentMode.WORKING)
+    assert board_reads == []
+
+    target._deck_control_settings.session_mode = True
+    assert runtime.publish_creator_output(AgentMode.WORKING)
+    assert board_reads == [target]
+    assert [signal for _, signal, _ in frames] == ["quota_warning", "reset", None, None]
