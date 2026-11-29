@@ -45,6 +45,7 @@ CORE_SOCKET_NAME: Final = "core.sock"
 MAX_FRAME_BYTES: Final = 1024 * 1024
 MAX_CLIENTS: Final = 4
 STATE_MIN_INTERVAL_SECONDS: Final = 1.0 / 20.0
+_STATE_PREFIX = b'{"t":"state",'
 LIGHTS_MIN_INTERVAL_SECONDS: Final = 1.0 / 30.0
 SETTINGS_MIN_INTERVAL_SECONDS: Final = 1.0 / 10.0
 # SO_SNDTIMEO on every accepted client: the flusher fans frames out
@@ -309,7 +310,7 @@ class _Client:
         pid = f", pid {self.peer_pid}" if self.peer_pid else ""
         return f"client {self.index}{pid}"
 
-    def deliver(self, frame: bytes) -> bool:
+    def deliver(self, frame: bytes, *, state: dict[str, Any] | None = None) -> bool:
         """The flusher's send. Never blocks on a client that is still being
         greeted: its frames wait behind the greeting instead."""
         if not self.alive:
@@ -324,7 +325,7 @@ class _Client:
                     return False
                 self._held.append(frame)
                 return True
-        return self.send(frame)
+        return self.send(frame, state=state)
 
     def finish_priming(self) -> None:
         """Send what was held during the greeting, in order, then go live.
@@ -343,14 +344,14 @@ class _Client:
                 if not self.send(frame):
                     return
 
-    def send(self, frame: bytes) -> bool:
+    def send(self, frame: bytes, *, state: dict[str, Any] | None = None) -> bool:
         if not self.alive:
             return False
         with self.write_lock:
             if not self.alive:
                 return False
-            if frame.startswith(b'{"t":"state",'):
-                document = json.loads(frame)
+            if frame.startswith(_STATE_PREFIX):
+                document = state if state is not None else json.loads(frame)
                 previous = self._state_slices.previous
                 generation = document.get("generation")
                 prior = previous.get("generation") if previous is not None else None
@@ -887,9 +888,12 @@ class CoreServer:
         with self._lock:
             clients = list(self._clients)
         self.stats["frames_out"] += 1
+        # All live clients see the same sanitized snapshot. The greeting
+        # backlog still holds only bytes, so a stalled greeting stays bounded.
+        state = json.loads(frame) if clients and frame.startswith(_STATE_PREFIX) else None
         dead = []
         for client in clients:
-            if not client.deliver(frame):
+            if not client.deliver(frame, state=state):
                 dead.append(client)
         if dead:
             self._drop_clients(dead)
