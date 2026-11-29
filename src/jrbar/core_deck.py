@@ -58,7 +58,7 @@ SLOT_STATES: Final = (
 KEYMAP_STATES: Final = ("stock", "applied", "recovering", "unknown")
 INPUT_KINDS: Final = ("press", "dial", "joystick", "analog")
 
-# The user-facing strings of creator_micro_setup_controller.py, verbatim.
+# The keymap setup receipt wording.
 SETUP_RECEIPT_MESSAGES: Final = {
     "keymap_verified": "Creator Micro 2 stored keymap verified. Reconnect if needed, then check inputs.",
     "recovery_required": "A transfer was interrupted. Backup retained. Choose Restore device keymap, not Apply again.",
@@ -161,7 +161,7 @@ def transport_word(bus_type: object) -> str | None:
 
 
 def preview_text(plan: KeymapPlan) -> str:
-    """The review alert's text, as creator_micro_setup_controller shows it."""
+    """The keymap change list for the app's review."""
     changed = "\n".join(plan.changes) if plan.changes else "No device keys need to change."
     targets = plan.layer_indexes or (plan.layer_index,)
     if len(targets) > 1:

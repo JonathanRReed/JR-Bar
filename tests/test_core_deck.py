@@ -66,8 +66,6 @@ def _status(session: str, mode: AgentMode = AgentMode.WORKING, *, provider: str 
 
 def test_receipt_sentences_are_the_python_apps_own__and_2_more() -> None:
     # --- scenario: receipt_sentences_are_the_python_apps_own
-    from jrbar import creator_micro_setup_controller
-
     assert receipt_message("keymap_verified") == "Creator Micro 2 stored keymap verified. Reconnect if needed, then check inputs."
     assert receipt_message("device_conflict") == "Close Input and other hardware controllers, then inspect again."
     assert receipt_message("device_conflict", source="output") == "Creator Micro 2 stopped after detecting conflicting device traffic."
@@ -76,8 +74,6 @@ def test_receipt_sentences_are_the_python_apps_own__and_2_more() -> None:
     assert receipt_message("target_not_frontmost", source="action") == "Switch to the mapped app before using its shortcut."
     assert receipt_message("navigation_requested", source="action") == "Device action: navigation requested."
     assert receipt_message("setup_failed") == "Creator Micro 2: setup failed."
-    # The legacy setup controller reads the same table, so the two cannot drift.
-    assert creator_micro_setup_controller._preview_text.__module__ == "jrbar.creator_micro_setup_controller"
     assert set(SETUP_RECEIPT_MESSAGES) >= {"keymap_restored", "already_restored", "recovery_required", "cancelled"}
 
     # --- scenario: control_labels_input_kinds_and_transports
@@ -654,6 +650,27 @@ def test_plan_apply_and_restore_run_the_setup_path_without_alerts(deck_live) -> 
     assert device.raw == keymap()
     assert controller._core_dispatch("deck_restore_keymap", {})["code"] == "already_restored"
     assert controller._core_build_state()["deck"]["keymap"]["state"] == "stock"
+
+
+def test_replaced_deck_generation_releases_its_waiter_without_owning_the_pad(deck_live):
+    from jrbar.creator_micro_setup_runtime import SetupResult
+
+    controller = deck_live
+    generation = object()
+    controller._creator_micro_setup_generation = generation
+    controller._deck_runtime_generation = object()
+    controller._creator_micro_setup_busy = True
+    controller._core_deck_setup_done.clear()
+    controller.applyCreatorMicroSetupResult_(SetupResult(object(), "inspect", "inspection_ready"))
+    assert not controller._core_deck_setup_done.is_set()
+    assert controller._creator_micro_setup_busy
+
+    runtime = controller._jrbar_optional_integration_runtime
+    controller.applyCreatorMicroSetupResult_(SetupResult(generation, "inspect", "inspection_ready"))
+    assert controller._core_deck_setup_done.is_set()
+    assert not controller._creator_micro_setup_busy
+    assert controller._core_deck_setup_result.code == "superseded"
+    assert controller._jrbar_optional_integration_runtime is runtime
 
 
 def test_multi_layer_plan_and_apply_claim_and_name_every_listed_layer(deck_live) -> None:
