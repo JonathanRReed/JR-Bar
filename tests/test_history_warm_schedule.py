@@ -173,6 +173,43 @@ def test_codex_config_update_warms_its_provider_without_recursive_parent_watch(t
         schedule.close()
 
 
+def test_close_does_not_wait_for_a_slow_extra_home_or_reopen_its_watch(tmp_path, monkeypatch):
+    from jrbar import history_warm_schedule
+
+    entered, release, closed = threading.Event(), threading.Event(), threading.Event()
+    watches = []
+
+    def slow_stat(_):
+        entered.set()
+        assert release.wait(2)
+        return True
+
+    monkeypatch.setattr(history_warm_schedule, "_leaf_stamp", slow_stat)
+    schedule = HistoryWarmSchedule(watch_factory=lambda *args: watches.append(args))
+
+    def update():
+        schedule.tick({"codex": (tmp_path,)}, hour=1, warm=lambda *_, **__: None)
+
+    def close():
+        schedule.close()
+        closed.set()
+
+    runner = threading.Thread(target=update)
+    closer = threading.Thread(target=close)
+    runner.start()
+    try:
+        assert entered.wait(2)
+        closer.start()
+        assert closed.wait(1)
+    finally:
+        release.set()
+        runner.join(2)
+        if closer.ident is not None:
+            closer.join(2)
+    assert not runner.is_alive()
+    assert watches == []
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="FSEvents is a macOS service")
 def test_native_watch_delivers_an_append_to_an_existing_file(tmp_path):
     root = tmp_path.resolve()

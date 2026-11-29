@@ -58,26 +58,28 @@ class HistoryWarmSchedule:
                     self._dirty.add(provider)
 
     def _rearm(self, roots) -> None:
+        # An extra home can be on a slow volume. Probe paths before taking
+        # the lock that shutdown needs to close the native stream.
+        resolved = {provider: tuple(path if path.name == "config.toml" else path.resolve() for path in paths)
+                    for provider, paths in roots.items()}
+        directories = set()
+        leaves = {}
+        for paths in resolved.values():
+            for path in paths:
+                stamp = _leaf_stamp(path)
+                if stamp is True:
+                    directories.add(path)
+                else:
+                    leaves[path] = stamp
         with self._watch_lifecycle:
             if self._closed:
                 return
             self._close_watch()
-            resolved = {provider: tuple(path if path.name == "config.toml" else path.resolve() for path in paths)
-                        for provider, paths in roots.items()}
             with self._lock:
                 self._dirty.update(provider for provider in resolved if resolved[provider] != self._resolved.get(provider))
                 self._dirty.intersection_update(resolved)
                 self._resolved = resolved
                 self._lost = False
-            directories = set()
-            leaves = {}
-            for paths in resolved.values():
-                for path in paths:
-                    stamp = _leaf_stamp(path)
-                    if stamp is True:
-                        directories.add(path)
-                    else:
-                        leaves[path] = stamp
             self._watched_leaves = leaves
             self._watch_failed = False
             if directories:
