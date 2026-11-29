@@ -1,18 +1,22 @@
 import Foundation
 
 /// A short recovery spell after activity or incomplete inventory, then one
-/// safety scan every thirty seconds for apps that send no AX notifications.
+/// safety scan every five minutes while there are hidden items.
 struct MenuBarListingPace: Equatable, Sendable {
     nonisolated static let beat: TimeInterval = 2
-    nonisolated static let steadyAfter = 2
     nonisolated static let settledAfter = 2
     private(set) var calmScans = 0
-    var beats: Int { calmScans >= Self.settledAfter ? 15 : 1 }
-    var interval: TimeInterval { Double(beats) * Self.beat }
-    mutating func scanned(sameAsBefore: Bool) {
-        calmScans = sameAsBefore ? min(calmScans + 1, Self.settledAfter) : 0
+    private var incompleteScans = 0
+    var settled: Bool { calmScans >= Self.settledAfter }
+    // Allow the delayed launch probes their full thirty seconds, then
+    // back off if an owner keeps refusing to answer.
+    private var backedOff: Bool { settled || incompleteScans >= 16 }
+    var interval: TimeInterval { backedOff ? 300 : Self.beat }
+    mutating func scanned(sameAsBefore: Bool, complete: Bool = true) {
+        calmScans = complete && sameAsBefore ? min(calmScans + 1, Self.settledAfter) : 0
+        incompleteScans = complete ? 0 : min(incompleteScans + 1, 16)
     }
-    mutating func restart() { calmScans = 0 }
+    mutating func restart() { self = Self() }
 }
 
 /// Inventory activity trails by 750 ms, with at least one beat between scans.
@@ -36,9 +40,11 @@ final class MenuBarListingWait {
             await withCheckedContinuation { continuation in
                 self.continuation = continuation
                 startedAt = now()
-                let work = DispatchWorkItem { [weak self] in self?.signal() }
-                timeout = work
-                schedule(seconds, work)
+                if seconds.isFinite {
+                    let work = DispatchWorkItem { [weak self] in self?.signal() }
+                    timeout = work
+                    schedule(seconds, work)
+                }
             }
         } onCancel: {
             _ = Task { @MainActor [weak self] in self?.signal() }
@@ -76,7 +82,7 @@ final class MenuBarListingWait {
 /// second of real time.
 ///
 /// Scans only while visible and trusted. Activity interrupts the injected
-/// wait; after two calm scans its timeout stretches to thirty seconds.
+/// wait. With no hidden items or open surface it can wait for activity alone.
 @MainActor
 struct MenuBarListingLoop {
     var visible: @MainActor () -> Bool
@@ -86,6 +92,7 @@ struct MenuBarListingLoop {
     var afterScan: @MainActor () -> Void
     var sleep: @MainActor (TimeInterval) async -> Void
     var complete: @MainActor () -> Bool = { true }
+    var needsFallbackScan: @MainActor () -> Bool = { true }
     var keepGoing: @MainActor () -> Bool = { !Task.isCancelled }
 
     func run() async {
@@ -100,7 +107,7 @@ struct MenuBarListingLoop {
                     pace.restart()
                     continue
                 }
-                pace.scanned(sameAsBefore: complete() && MenuBarItemLister.sameListing(items, previous))
+                pace.scanned(sameAsBefore: MenuBarItemLister.sameListing(items, previous), complete: complete())
                 previous = items
                 afterScan()
             }
@@ -108,7 +115,7 @@ struct MenuBarListingLoop {
                 seen = activity()
                 pace.restart()
             }
-            await sleep(pace.interval)
+            await sleep(pace.settled && !needsFallbackScan() ? .infinity : pace.interval)
             if seen != activity() {
                 seen = activity()
                 pace.restart()

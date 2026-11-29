@@ -39,7 +39,6 @@ struct MenuBarWakeTests {
         var onBoundaryClick: (@MainActor () -> Void)?
         var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
         var hiddenCount = 0
-        var hiddenRevealed = false
         var barAppearance: NSAppearance? { nil }
     }
 
@@ -84,7 +83,6 @@ struct MenuBarWakeTests {
         hider.barShowing = { rig.showing }
         hider.barIsVisible = { true }
         hider.guessedFitEdge = { 902 }
-        hider.edgeStore = MenuBarMemoryFitEdgeStore()
         hider.edgeKey = { "wake" }
         hider.shuttersSuppressed = true
         hider.spacerCeiling = { .infinity }

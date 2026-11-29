@@ -16,6 +16,7 @@ struct MenuBarAXCompletenessTests {
             .init(value: dimensions, error: .success),
             .init(value: nil, error: .noValue),
             .init(value: nil, error: .attributeUnsupported),
+            .init(value: nil, error: .attributeUnsupported),
         ]
     }
 

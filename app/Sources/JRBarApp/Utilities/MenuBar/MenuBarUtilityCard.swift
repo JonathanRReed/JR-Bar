@@ -223,7 +223,6 @@ struct MenuBarUtilityControls: View {
                         MenuBarSpacingFailureRow(message: error, retry: utility.retrySpacing)
                     }
                     MenuBarSpacingRelaunchRow(utility: utility)
-                    fitEdgeControls
                     MenuBarProfilesControls(utility: utility)
                     MenuBarAutomationControls(utility: utility)
                 } label: {
@@ -447,34 +446,6 @@ struct MenuBarUtilityControls: View {
                 Text("This item does not expose a unique stable identity.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    /// The learned fit edge with a nudge and a reset, while the divider runs.
-    @ViewBuilder
-    private var fitEdgeControls: some View {
-        if utility.running, let edge = utility.hider.fitEdge {
-            LabeledContent {
-                HStack(spacing: 6) {
-                    ValueText(text: "\(Int(edge.rounded())) pt")
-                    Button { utility.nudgeFitEdge(by: -4) } label: { Image(systemName: "minus") }
-                        .controlSize(.small)
-                        .help("Four points left")
-                        .accessibilityLabel("Move divider left")
-                    Button { utility.nudgeFitEdge(by: 4) } label: { Image(systemName: "plus") }
-                        .controlSize(.small)
-                        .help("Four points right")
-                        .accessibilityLabel("Move divider right")
-                    Button("Reset") { utility.resetFitEdge() }
-                        .controlSize(.small)
-                        .disabled(!utility.hider.fitEdgeLearned)
-                }
-            } label: {
-                SettingLabel(title: "Fit edge on this screen",
-                             subtitle: utility.hider.fitEdgeLearned
-                                ? "Adjust the edge if an icon slips behind the overflow button."
-                                : "Starts at the notch and adjusts as items move into overflow.")
             }
         }
     }

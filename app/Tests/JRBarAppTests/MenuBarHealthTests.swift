@@ -54,26 +54,4 @@ struct MenuBarHealthTests {
         }
         #expect(MenuBarRivals.bundleIDs(of: "Nobody").isEmpty)
     }
-
-    @MainActor
-    @Test("the fit-edge dial nudges the learned edge and the reset forgets it")
-    func fitEdgeDial() {
-        let hider = MenuBarItemHider()
-        let store = MenuBarMemoryFitEdgeStore()
-        hider.edgeStore = store
-        hider.edgeKey = { "screen" }
-        hider.guessedFitEdge = { 900 }
-        hider.listItems = { [] }
-        #expect(hider.fitEdge == 900)
-        #expect(!hider.fitEdgeLearned)
-        hider.nudgeFitEdge(by: 4)
-        #expect(hider.fitEdge == 904)
-        #expect(hider.fitEdgeLearned)
-        #expect(store.edges["screen"] == 904)
-        hider.nudgeFitEdge(by: -8)
-        #expect(hider.fitEdge == 896)
-        hider.forgetFitEdge()
-        #expect(hider.fitEdge == 900)
-        #expect(store.edges["screen"] == nil)
-    }
 }

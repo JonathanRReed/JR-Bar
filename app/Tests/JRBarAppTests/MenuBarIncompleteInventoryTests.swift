@@ -9,7 +9,6 @@ struct MenuBarIncompleteInventoryTests {
     private func hider() -> MenuBarItemHider {
         let hider = MenuBarItemHider()
         hider.shuttersSuppressed = true
-        hider.edgeStore = MenuBarMemoryFitEdgeStore()
         hider.edgeKey = { "fixture" }
         hider.guessedFitEdge = { 900 }
         hider.spacerCeiling = { 300 }

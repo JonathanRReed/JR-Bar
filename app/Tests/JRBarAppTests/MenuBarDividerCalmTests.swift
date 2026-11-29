@@ -89,7 +89,6 @@ struct MenuBarDividerCalmTests {
         var onBoundaryClick: (@MainActor () -> Void)?
         var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
         var hiddenCount = 0
-        var hiddenRevealed = false
         var barAppearance: NSAppearance? { nil }
     }
 
@@ -137,7 +136,6 @@ struct MenuBarDividerCalmTests {
         utility.hider.listingIsComplete = { true }
         utility.hider.listItems = { rig.items }
         utility.hider.guessedFitEdge = { 902 }
-        utility.hider.edgeStore = MenuBarMemoryFitEdgeStore()
         utility.hider.edgeKey = { "calm" }
         utility.hider.shuttersSuppressed = true
         utility.hider.spacerCeiling = { .infinity }
@@ -304,7 +302,7 @@ struct MenuBarDividerCalmTests {
         #expect(hiding.lines == [
             "Engine: the icon is the divider. No assertion is taken.",
             "Icon: on the bar at 952–982 pt.",
-            "Spacer: 79 pt, fit edge 903 pt (guessed).",
+            "Spacer: 79 pt, fit edge 903 pt.",
             "Left of the icon: 9 hidden (6 in macOS's « overflow). Right of it: 3 shown.",
         ])
         let revealed = MenuBarDividerReadout.make(.init(
