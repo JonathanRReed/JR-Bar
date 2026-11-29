@@ -19,7 +19,7 @@ struct SettingsTransferStoreTests {
 
     private func bundle() -> SettingsBundle {
         var bundle = SettingsBundle()
-        bundle.monitor = ["menu_bar_icon_style": .string("orbit")]
+        bundle.monitor = ["menu_bar_icon_style": .string("glyph_label")]
         return bundle
     }
 
@@ -62,7 +62,7 @@ struct SettingsTransferStoreTests {
         core.handle(.connected)
         let task = try #require(store.applyImport(bundle(), categories: [.monitor]))
         await task.value
-        #expect(store.menuBarIconStyle == "agents")
+        #expect(store.menuBarIconStyle == "mark")
         #expect(copied.isEmpty)
         #expect(writes == 0)
         #expect(store.lastError?.contains("need the monitor running") == true)
@@ -107,7 +107,7 @@ struct SettingsTransferStoreTests {
         }
         let task = try #require(store.applyImport(bundle(), categories: [.monitor]))
         await task.value
-        #expect(store.menuBarIconStyle == "agents")
+        #expect(store.menuBarIconStyle == "mark")
         #expect(copied.isEmpty)
         #expect(store.lastError?.contains("refused menu_bar_icon_style") == true)
     }
@@ -125,12 +125,12 @@ struct SettingsTransferStoreTests {
         store.onSetMenuBarIconStyle = { copied.append($0) }
         let task = try #require(store.applyImport(bundle(), categories: [.monitor]))
         await gate.untilRequests(1)
-        #expect(store.menuBarIconStyle == "agents")
+        #expect(store.menuBarIconStyle == "mark")
         #expect(copied.isEmpty)
-        gate.answer(1, with: CoreReply(id: "style", ok: true, result: .object(["value": .string("orbit")])))
+        gate.answer(1, with: CoreReply(id: "style", ok: true, result: .object(["value": .string("mark_numbers")])))
         await task.value
-        #expect(store.menuBarIconStyle == "orbit")
-        #expect(copied == ["orbit"])
+        #expect(store.menuBarIconStyle == "mark_numbers")
+        #expect(copied == ["mark_numbers"])
         #expect(writes == ["menu_bar_icon_style"])
         #expect(store.flush("menu_bar_icon_style") == nil, "copying the accepted value does not queue another write")
         #expect(store.lastError == nil)
@@ -139,12 +139,12 @@ struct SettingsTransferStoreTests {
 
     @Test("a live document already carrying the icon style needs no write")
     func unchangedStyleIsCopied() async throws {
-        let (_, store) = makeStore(style: "orbit")
+        let (_, store) = makeStore(style: "mark_numbers")
         var writes = 0
         store.settingWriter = { _, _ in writes += 1; return CoreReply(id: "unexpected", ok: true) }
         let task = try #require(store.applyImport(bundle(), categories: [.monitor]))
         await task.value
-        #expect(store.menuBarIconStyle == "orbit")
+        #expect(store.menuBarIconStyle == "mark_numbers")
         #expect(writes == 0)
         #expect(store.flush("menu_bar_icon_style") == nil)
         #expect(store.lastError == nil)
@@ -157,7 +157,7 @@ struct SettingsTransferStoreTests {
         store.settingWriter = { _, _ in writes += 1; return CoreReply(id: "unexpected", ok: true) }
         let task = try #require(store.applyImport(bundle(), categories: [.monitor]))
         await task.value
-        #expect(store.menuBarIconStyle == "agents")
+        #expect(store.menuBarIconStyle == "mark")
         #expect(writes == 0)
         #expect(store.lastError?.contains("does not know were skipped") == true)
     }

@@ -4,46 +4,13 @@ import JRBarUI
 import OSLog
 import QuartzCore
 
-/// `redraw`'s decision, computed pure so the reconciliation rules are
-/// testable: the spec the renderer draws, the label the button carries
-/// (only the glyph-and-label style has one), and the width a strip
-/// claims for `statusItem.length`. A nil width means the item keeps the
-/// square size — or the label's variable length.
-struct StatusItemPlan: Equatable {
-    var spec: StatusIconSpec
-    var label: String?
-    /// The strip's width when the style is a strip (meters or session
-    /// dots), nil for the square styles and the label style.
-    var stripWidth: CGFloat?
-    /// Whether the style owns the item's length.
-    var isStrip: Bool { stripWidth != nil }
-}
-
-/// The menu-bar item: the `menu_bar_icon_style` look — a dot per live
-/// session (the default), a meter per provider, or the glyph alone, in a
-/// usage ring, or beside a label. Left click opens the panel; right click
-/// (or Option-click) shows a small utility menu. Stage-2 escalation
-/// pulses the icon amber.
-///
-/// It is also the Menu Bar utility's boundary: everything left of this
-/// icon is the hidden run, and hiding is the item growing a blank
-/// spacer to its left (`boundarySpacer`) that packs those items off the
-/// row. The icon keeps its place at the spacer's right end, with a
-/// small chevron beside it while anything is tucked away; a click on
-/// the blank part is the reveal, a click on the icon is the panel as
-/// ever.
-/// The folded icon for each face the status item has worn. The breathing dot
-/// cycles through four faces twice a second; with one remembered face, each
-/// beat composed and drew the icon again for as long as an agent worked. The
-/// renderer hands back the same image for the same face, so the face's
-/// identity is the key, and the entry keeps the face alive so that identity
-/// cannot pass to another image while the entry stands.
+/// Composites retain their source so an image identity cannot be reused
+/// while its folded face is cached.
 struct FoldedIconCache {
     private struct Key: Hashable {
         let source: ObjectIdentifier
         let spacer: CGFloat
-        let chevron: Bool
-        let appearance: String
+        let trailing: CGFloat
     }
 
     static let limit = 24
@@ -52,9 +19,9 @@ struct FoldedIconCache {
     private(set) var compositions = 0
     var count: Int { entries.count }
 
-    mutating func image(for source: NSImage, spacer: CGFloat, chevron: Bool, appearance: String,
+    mutating func image(for source: NSImage, spacer: CGFloat, trailing: CGFloat,
                         compose: () -> NSImage) -> NSImage {
-        let key = Key(source: ObjectIdentifier(source), spacer: spacer, chevron: chevron, appearance: appearance)
+        let key = Key(source: ObjectIdentifier(source), spacer: spacer, trailing: trailing)
         if let entry = entries[key], entry.source === source { return entry.image }
         let image = compose()
         compositions += 1
@@ -88,7 +55,17 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private let showBarItem: NSMenuItem
     private let renderer = StatusIconRenderer.shared
     private var currentSpec: StatusIconSpec?
+    private var desiredLabel: String?
     private var currentLabel: String?
+    private var closingLabel = false
+    private var labelRevision = 0
+    private let labelClip = CALayer()
+    private let labelContent = CALayer()
+    private var labelContentsKey: String?
+    private var labelAnimation: (from: CGFloat, to: CGFloat, revision: Int)?
+    private let markBar = CALayer()
+    private var markBarColor: NSColor?
+    private var markState = StatusMarkState()
     /// The icon's own image and width before the boundary spacer is
     /// folded in — what `redraw` decided, kept so a spacer change can
     /// re-fold without re-deciding.
@@ -103,34 +80,15 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// Points of blank bar the item claims left of its icon — the Menu
     /// Bar utility's spacer. 0 is the plain icon.
     private(set) var boundarySpacer: CGFloat = 0
-    private var lastBoundaryGeometryDiagnostic: String?
-    /// The composite face for the current spacer, memoised on the
-    /// natural image's identity: the breathing dot redraws twice a
-    /// second and must not re-rasterise a 200-point image each time.
     private var foldedCache = FoldedIconCache()
-    /// The Menu Bar utility's hooks: a click on the blank part of the
-    /// item, and the "Hidden Items" submenu it builds for the menu.
     var onBoundaryClick: (@MainActor () -> Void)?
     var onBoundaryWidthChange: (@MainActor () -> Void)?
     var onBoundaryStyleChange: (@MainActor () -> Void)?
-    var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
-    /// The hidden run's count for the tooltip.
+    var showHiddenItemsAction: (@MainActor () -> Void)?
+    var canShowHiddenItems: (@MainActor () -> Bool)?
     var hiddenCount = 0 { didSet { if hiddenCount != oldValue { syncTooltip() } } }
-    var nativeOverflowOwnsReveal = false {
-        didSet {
-            if nativeOverflowOwnsReveal != oldValue { refold() }
-        }
-    }
-    private var showsBoundaryChevron: Bool {
-        Self.showsBoundaryChevron(style: iconStyle, spacer: boundarySpacer,
-                                 nativeOverflowOwnsReveal: nativeOverflowOwnsReveal)
-    }
-
-    nonisolated static func showsBoundaryChevron(style: StatusIconStyle, spacer: CGFloat,
-                                                 nativeOverflowOwnsReveal: Bool) -> Bool {
-        spacer >= 20 && (style == .hidden || !nativeOverflowOwnsReveal)
-    }
-    private let hiddenItemsMenuItem = NSMenuItem(title: "Hidden Menu Bar Items", action: nil, keyEquivalent: "")
+    private let showHiddenItem = NSMenuItem(title: StatusMarkWords.showHiddenItems,
+                                            action: #selector(showHiddenItems(_:)), keyEquivalent: "")
     /// The catalog's Creator Micro row, shown once a pad has been seen.
     private var creatorMicroItem: NSMenuItem?
     private var aggregateTint: NSColor?
@@ -158,24 +116,22 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     var showsCreatorMicro: (@MainActor () -> Bool)?
     var onUnsnoozeAll: (@MainActor () -> Void)?
     var isScreenBarShown = true { didSet { showBarItem.state = isScreenBarShown ? .on : .off } }
-    /// The style and ring the next `update` draws with.
-    var iconStyle: StatusIconStyle = .agents {
-        didSet {
-            guard iconStyle != oldValue else { return }
-            syncBreathing()
-            applyPulseAnimation()
-            redraw()
-            onBoundaryStyleChange?()
-        }
+    private(set) var iconStyle: StatusIconStyle = .mark
+
+    func setIconStyle(_ style: StatusIconStyle, mark: StatusMarkState) {
+        let styleChanged = style != iconStyle
+        guard styleChanged || mark != markState else { return }
+        iconStyle = style
+        markState = mark
+        syncBreathing()
+        redraw()
+        if styleChanged { onBoundaryStyleChange?() }
     }
-    var ringFraction: Double? { didSet { if ringFraction != oldValue { redraw() } } }
-    var labelText: String? { didSet { if labelText != oldValue { redraw() } } }
     /// One meter per provider shown in the panel, in the panel's order,
     /// already capped by the renderer's `maxMeters` with the rest in `overflow`.
     var meters: [StatusMeter] = [] { didSet { if meters != oldValue { redraw() } } }
     var meterOverflow = 0 { didSet { if meterOverflow != oldValue { redraw() } } }
-    /// The state dot; `.working` and `.ask` run the 2 Hz breathing timer,
-    /// the other two are still pictures.
+    /// The state dot changes with the meter strip.
     var dotState: StatusDotState = .idle {
         didSet {
             guard dotState != oldValue else { return }
@@ -184,13 +140,11 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
     }
     /// The `agents` style: one dot per live session, in the panel's order.
-    /// An ask or a failure in the list runs the same breathing timer the
-    /// meters' dot does.
+    /// Open asks animate on the strip layer.
     var sessionDots: [SessionDot] = [] {
         didSet {
             guard sessionDots != oldValue else { return }
             syncBreathing()
-            applyPulseAnimation()
             redraw()
         }
     }
@@ -203,18 +157,15 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private var breathSource: NSImage?
     private var breathScale: CGFloat = 0
     private var phase: Double = 0
-    /// A strip's own width as the plan last gave it; 0 for the square
-    /// and label styles. `syncLength` writes the item's length only when
-    /// it changes, so a same-width redraw never churns the bar's layout.
-    private var currentWidth: CGFloat = 0
-
     override convenience init() { self.init(desktop: .automatic) }
 
     init(desktop: DesktopServices) {
         self.desktop = desktop
-        Self.healPersistedPlacement()
-        Self.seedPreferredPosition()
-        statusItem = desktop.makeStatusItem(NSStatusItem.squareLength)
+        if !WindowPresenter.suppressesDesktop {
+            Self.healPersistedPlacement()
+            Self.seedPreferredPosition()
+        }
+        statusItem = desktop.makeStatusItem(StatusIconRenderer.markSize.width)
         showBarItem = NSMenuItem(title: "Show Screen Bar", action: #selector(toggleScreenBar(_:)), keyEquivalent: "")
         super.init()
         let workspace = NSWorkspace.shared.notificationCenter
@@ -222,12 +173,18 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
                               name: NSWorkspace.screensDidSleepNotification, object: nil)
         workspace.addObserver(self, selector: #selector(displaySleepChanged(_:)),
                               name: NSWorkspace.screensDidWakeNotification, object: nil)
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(appearanceOrVisibilityChanged(_:)),
+                           name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        center.addObserver(self, selector: #selector(appearanceOrVisibilityChanged(_:)),
+                           name: NSWindow.didChangeBackingPropertiesNotification, object: nil)
+        powerWatch = center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.redraw() }
+        }
         wireStatusItem()
         // Created visible, always: a saved "not visible" (a ⌘-drag off the
         // bar, an old build's write) must not outlive the launch.
         statusItem.isVisible = true
-        wornImage = renderer.image(for: StatusIconSpec(style: .agents))
-        dressButton()
 
         headerItem.isEnabled = false
         detailItem.isEnabled = false
@@ -241,6 +198,9 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         showBarItem.target = self
         showBarItem.state = .on
 
+        showHiddenItem.target = self
+        showHiddenItem.isHidden = true
+        menu.addItem(showHiddenItem)
         menu.addItem(headerItem)
         menu.addItem(detailItem)
         menu.addItem(coreItem)
@@ -268,8 +228,6 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             }
             if index == 1 {
                 menu.addItem(showBarItem)
-                hiddenItemsMenuItem.isHidden = true
-                menu.addItem(hiddenItemsMenuItem)
             }
         }
         menu.autoenablesItems = false
@@ -286,6 +244,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === self.menu else { return }
+        prepareHiddenItemsRow()
         onMenuWillOpen?()
     }
 
@@ -405,12 +364,19 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         // the one thing the app can do: it is the key macOS remembers that
         // choice under, so a rebuild does not send the item back to the
         // middle of a busy menu bar.
-        statusItem.autosaveName = Self.autosaveName
+        if !WindowPresenter.suppressesDesktop { statusItem.autosaveName = Self.autosaveName }
         // The Menu Bar utility finds this item in the AX listing by the
         // identifier.
         statusItem.button?.setAccessibilityIdentifier(Self.accessibilityIdentifier)
         if let button = statusItem.button {
             button.imagePosition = .imageOnly
+            button.imageScaling = .scaleNone
+            appearanceWatch = button.observe(\.effectiveAppearance) { [weak self] _, _ in
+                Task { @MainActor in self?.redraw() }
+            }
+            button.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(appearanceOrVisibilityChanged(_:)),
+                                                   name: NSView.frameDidChangeNotification, object: button)
             button.toolTip = "JR-Bar"
             button.target = self
             button.action = #selector(clicked(_:))
@@ -426,6 +392,20 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
     }
     private var accessibilityWatch: NSObjectProtocol?
+    private var powerWatch: NSObjectProtocol?
+    private var appearanceWatch: NSKeyValueObservation?
+
+    @objc private func appearanceOrVisibilityChanged(_ note: Notification) {
+        if let window = note.object as? NSWindow, window !== statusItem.button?.window { return }
+        if let button = note.object as? NSStatusBarButton, button !== statusItem.button { return }
+        // AppKit can post a frame change during a length write.
+        if note.name == NSView.frameDidChangeNotification {
+            if let button = statusItem.button { refreshFaceLayers(button) }
+        } else {
+            syncBreathing()
+            redraw()
+        }
+    }
 
     // MARK: Staying on the bar
 
@@ -475,6 +455,12 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// Never two items: the old one is removed before the new registers.
     func recreate(resetPlacement: Bool, reason: String) {
         removeBreathLayer()
+        appearanceWatch = nil
+        if let button = statusItem.button {
+            NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: button)
+        }
+        markBar.removeFromSuperlayer()
+        labelClip.removeFromSuperlayer()
         Self.log.error("status item: recreating (\(reason, privacy: .public)), placement reset \(resetPlacement, privacy: .public)")
         statusItem.button?.target = nil
         statusItem.button?.action = nil
@@ -490,7 +476,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
         Self.healPersistedPlacement()
         Self.seedPreferredPosition()
-        statusItem = desktop.makeStatusItem(NSStatusItem.squareLength)
+        statusItem = desktop.makeStatusItem(StatusIconRenderer.markSize.width)
         wireStatusItem()
         statusItem.isVisible = true
         // Everything the old button wore, on the new one.
@@ -514,6 +500,15 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             NSWorkspace.shared.notificationCenter.removeObserver(accessibilityWatch)
         }
         accessibilityWatch = nil
+        appearanceWatch = nil
+        if let powerWatch { NotificationCenter.default.removeObserver(powerWatch) }
+        powerWatch = nil
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        removeBreathLayer()
+        markBar.removeAllAnimations()
+        labelClip.removeAllAnimations()
+        labelRevision += 1
         desktop.removeStatusItem(statusItem)
     }
 
@@ -543,87 +538,45 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     private func boundaryBlankBounds(for button: NSStatusBarButton) -> NSRect {
-        let glyphWidth = naturalImage?.size.width ?? boundaryGlyphLength
-        let blank = Self.boundaryRevealBounds(for: button, spacer: boundarySpacer,
-                                              glyphWidth: glyphWidth, chevron: showsBoundaryChevron)
-        let nativeFrame = button.cell?.imageRect(forBounds: button.bounds)
-        let titleWidth = button.attributedTitle.string.isEmpty ? 0 : button.attributedTitle.size().width + 8
-        let chevronWidth: CGFloat = showsBoundaryChevron ? 20 : 0
-        let measuredBlankWidth = min(boundarySpacer, button.bounds.width - glyphWidth - titleWidth) - chevronWidth
-        let missingNativeFrame = nativeFrame.map { $0.width <= 0 } ?? true
-        let unexpectedlyEmpty = blank.isEmpty && measuredBlankWidth > 1
-        guard boundarySpacer > 20, missingNativeFrame || unexpectedlyEmpty else {
-            lastBoundaryGeometryDiagnostic = nil
-            return blank
-        }
-        let reason = missingNativeFrame ? "native-image-unavailable" : "empty-with-measured-room"
-        let nativeDescription = nativeFrame.map { NSStringFromRect($0) } ?? "nil"
-        let boundsDescription = NSStringFromRect(button.bounds)
-        let blankDescription = NSStringFromRect(blank)
-        let imageWidth = button.image?.size.width ?? 0
-        let geometry = "bounds=\(boundsDescription) nativeImageRect=\(nativeDescription) foldedWidth=\(imageWidth) sourceWidth=\(glyphWidth)"
-        let result = "spacer=\(boundarySpacer) titleWidth=\(titleWidth) blank=\(blankDescription) reason=\(reason)"
-        let diagnostic = geometry + " " + result
-        if diagnostic != lastBoundaryGeometryDiagnostic {
-            lastBoundaryGeometryDiagnostic = diagnostic
-            Self.log.notice("boundary reveal geometry: \(diagnostic, privacy: .public)")
-        }
-        return blank
+        Self.boundaryRevealBounds(for: button, spacer: boundarySpacer, glyphWidth: boundaryGlyphLength)
     }
 
-    static func boundaryRevealBounds(for button: NSButton, spacer: CGFloat,
-                                     glyphWidth: CGFloat, chevron: Bool = true) -> NSRect {
+    static func boundaryRevealBounds(for button: NSButton, spacer: CGFloat, glyphWidth: CGFloat) -> NSRect {
         // A pending image write must not lend the old icon a new blank seat.
         guard let image = button.image, spacer > 0,
               abs(image.size.width - (spacer + glyphWidth)) < 0.5 else { return .zero }
-        let titleWidth = button.attributedTitle.string.isEmpty ? 0 : button.attributedTitle.size().width + 8
-        return boundaryRevealBounds(button.bounds, spacer: spacer, glyphWidth: glyphWidth,
-                                    trailingWidth: titleWidth, chevron: chevron)
+        return boundaryRevealBounds(button.bounds, spacer: spacer, glyphWidth: glyphWidth)
     }
 
-    /// Native bounds reserve the source image, title and chevron before admitting blank space.
     nonisolated static func boundaryRevealBounds(_ bounds: NSRect, spacer: CGFloat,
                                                  glyphWidth: CGFloat = 24,
-                                                 trailingWidth: CGFloat = 0,
-                                                 chevron: Bool = true) -> NSRect {
-        let iconWidth = min(bounds.width, max(0, glyphWidth))
-        let contentLimit = bounds.maxX - iconWidth - max(0, trailingWidth)
-        // The composite owns its blank prefix. Reserve all measured trailing
-        // content even while native bounds are narrower than the requested seat.
-        let spacerEnd = min(contentLimit, bounds.minX + max(0, spacer))
-        // The chevron occupies the spacer's final 20 points and never reveals.
-        let blankEnd = spacerEnd - (chevron ? 20 : 0)
-        return NSRect(x: bounds.minX, y: bounds.minY,
-                      width: max(0, blankEnd - bounds.minX), height: bounds.height)
+                                                 trailingWidth: CGFloat = 0) -> NSRect {
+        let width = min(max(0, spacer), max(0, bounds.width - glyphWidth - trailingWidth))
+        guard width > 0, bounds.height > 0 else { return .zero }
+        return NSRect(x: bounds.minX, y: bounds.minY, width: width, height: bounds.height)
     }
 
-    /// Blank reservation can cross the notch during native reflow.
-    /// The remaining width includes the icon, any title and native padding.
-    /// The chevron occupies the spacer's last 20-point seat.
-    nonisolated static func boundaryInkFrame(_ frame: CGRect, glyphWidth: CGFloat,
-                                             spacer: CGFloat, chevron: Bool = true) -> CGRect {
+    nonisolated static func boundaryInkFrame(_ frame: CGRect, glyphWidth: CGFloat, spacer: CGFloat) -> CGRect {
         guard spacer > 0 else { return frame }
-        let hint = chevron && spacer >= 20 ? CGFloat(20) : 0
-        let contentWidth = max(max(0, glyphWidth), frame.width - spacer)
-        let width = min(frame.width, contentWidth + hint)
+        let width = min(frame.width, max(glyphWidth, frame.width - spacer))
         return CGRect(x: frame.maxX - width, y: frame.minY, width: width, height: frame.height)
     }
 
     var boundaryOccupiedFrame: CGRect? {
-        boundaryFrame.map {
-            Self.boundaryInkFrame($0, glyphWidth: boundaryGlyphLength,
-                                  spacer: boundarySpacer, chevron: showsBoundaryChevron)
-        }
+        boundaryFrame.map { Self.boundaryInkFrame($0, glyphWidth: boundaryGlyphLength, spacer: boundarySpacer) }
     }
 
-    /// The icon's own width — the part of the item that is not spacer.
     var boundaryGlyphLength: CGFloat {
-        let imageWidth = naturalWidth > 0 ? naturalWidth : NSStatusBar.system.thickness
-        return Self.paintedLength(imageWidth: imageWidth, label: currentLabel)
+        Self.paintedLength(imageWidth: naturalWidth > 0 ? naturalWidth : StatusIconRenderer.markSize.width,
+                           label: currentLabel)
     }
 
     static func paintedLength(imageWidth: CGFloat, label: String?) -> CGFloat {
-        imageWidth + (label.map { Self.labelTitle($0).size().width + 8 } ?? 0)
+        imageWidth + labelWidth(label)
+    }
+
+    nonisolated private static func labelWidth(_ label: String?) -> CGFloat {
+        label.map { min(220, ceil(labelTitle($0).size().width) + 8) } ?? 0
     }
 
     /// The utility's write: claim `length` points of blank bar left of
@@ -635,29 +588,15 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         refold()
     }
 
-    /// Every style but `.hidden` draws an icon.
-    var anchorWantsVisibleSeat: Bool { iconStyle != .hidden }
-
     /// The menu bar's appearance, read off the real button: a template
     /// glyph resolves to the bar's label colour, not the app's.
     var barAppearance: NSAppearance? { statusItem.button?.effectiveAppearance }
 
-    /// Writes the button's image and label.
     private func dressButton() {
         guard let button = statusItem.button else { return }
         let image = breathLayer.superlayer === button.layer && breathPlaceholder?.size == wornImage?.size
             ? breathPlaceholder : wornImage
         if button.image !== image { button.image = image }
-        if let label = currentLabel {
-            if button.attributedTitle.string != label || button.imagePosition != .imageLeading {
-                button.attributedTitle = Self.labelTitle(label)
-                button.imagePosition = .imageLeading
-                button.imageHugsTitle = true
-            }
-        } else if !button.title.isEmpty || button.imagePosition != .imageOnly {
-            button.title = ""
-            button.imagePosition = .imageOnly
-        }
     }
 
     /// Every slot-width write goes through here, so every path lands on
@@ -674,42 +613,115 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     /// The label style's title, as the button draws it.
-    static func labelTitle(_ label: String) -> NSAttributedString {
+    nonisolated static func labelTitle(_ label: String) -> NSAttributedString {
         NSAttributedString(string: label, attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium),
             .foregroundColor: NSColor.labelColor,
         ])
     }
 
-    /// The face the button wears: the natural image, or — with a spacer
-    /// out, a wider composite with the icon at its right end and a ‹ mark
-    /// in the spacer's last points. Hidden items retain the affordance
-    /// floor; native reveal folds the blank space completely.
     private func refold() {
         guard let button = statusItem.button, let source = naturalImage else { return }
-        let chevron = showsBoundaryChevron
-        if boundarySpacer <= 0 {
+        let spacer = boundarySpacer
+        let trailing = Self.labelWidth(currentLabel)
+        if spacer == 0, trailing == 0 {
             wornImage = source
-            button.imageScaling = .scaleProportionallyDown
         } else {
-            // A template strip tints itself; a coloured strip (the session
-            // dots) does not, so the hint takes the bar's own label colour
-            // resolved under the button's appearance — black on a dark bar
-            // is no hint at all.
-            let appearance = button.effectiveAppearance
-            let tint = Self.resolvedLabelColor(appearance)
-            let spacer = boundarySpacer
-            let folded = foldedCache.image(for: source, spacer: spacer, chevron: chevron,
-                                           appearance: appearance.name.rawValue) {
-                Self.folded(source, spacer: spacer, chevron: chevron,
-                            hintTint: source.isTemplate ? nil : tint)
+            wornImage = foldedCache.image(for: source, spacer: spacer, trailing: trailing) {
+                Self.folded(source, spacer: spacer, trailing: trailing)
             }
-            wornImage = folded
-            button.imageScaling = .scaleNone
         }
         dressButton()
         syncLength()
+        refreshFaceLayers(button)
+    }
+
+    private func refreshFaceLayers(_ button: NSStatusBarButton) {
         refreshBreathLayer(button)
+        if currentLabel != nil || currentSpec?.markBarVisible == false { button.wantsLayer = true }
+        refreshMarkBar(button)
+        refreshLabelLayer(button)
+    }
+
+    private func refreshMarkBar(_ button: NSStatusBarButton) {
+        guard currentSpec?.markBarVisible == false, let parent = button.layer,
+              let frame = button.cell?.imageRect(forBounds: button.bounds), !frame.isEmpty else {
+            markBar.removeAllAnimations()
+            markBar.removeFromSuperlayer()
+            return
+        }
+        let tint = Self.resolvedLabelColor(button.effectiveAppearance)
+        let scale = button.window?.backingScaleFactor ?? 2
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if markBar.contents == nil || tint != markBarColor || scale != markBar.contentsScale {
+            markBar.contents = StatusBreathTrack.raster(StatusIconRenderer.markBar(ink: tint), scale: scale)
+            markBar.contentsScale = scale
+            markBarColor = tint
+        }
+        markBar.frame = CGRect(x: frame.minX + boundarySpacer, y: frame.midY - StatusIconRenderer.markSize.height / 2,
+                               width: StatusIconRenderer.markSize.width, height: StatusIconRenderer.markSize.height)
+        if markBar.superlayer !== parent { parent.addSublayer(markBar) }
+        StatusBreathTrack.setMarkBreathing(true, on: markBar)
+        CATransaction.commit()
+    }
+
+    private func refreshLabelLayer(_ button: NSStatusBarButton) {
+        guard let label = currentLabel, let parent = button.layer,
+              let frame = button.cell?.imageRect(forBounds: button.bounds), !frame.isEmpty else {
+            labelClip.removeFromSuperlayer()
+            return
+        }
+        let width = Self.labelWidth(label)
+        let scale = button.window?.backingScaleFactor ?? 2
+        let ink = Self.resolvedLabelColor(button.effectiveAppearance)
+        let key = "\(label)|\(ink)|\(scale)"
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if labelContentsKey != key {
+            let image = Self.labelImage(label, ink: ink)
+            labelContent.contents = StatusBreathTrack.raster(image, scale: scale)
+            labelContent.contentsScale = scale
+            labelContentsKey = key
+        }
+        labelClip.anchorPoint = .zero
+        labelClip.position = CGPoint(x: frame.maxX - width, y: frame.midY - 9)
+        labelClip.masksToBounds = true
+        labelClip.bounds = CGRect(x: 0, y: 0, width: closingLabel ? 0 : width, height: 18)
+        labelContent.frame = CGRect(x: 0, y: 0, width: width, height: 18)
+        if labelClip.superlayer !== parent {
+            labelClip.addSublayer(labelContent)
+            parent.addSublayer(labelClip)
+        }
+        if let animation = labelAnimation {
+            labelAnimation = nil
+            let slide = CABasicAnimation(keyPath: "bounds.size.width")
+            slide.fromValue = animation.from
+            slide.toValue = animation.to
+            slide.duration = 0.14
+            slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            if animation.to == 0 {
+                CATransaction.setCompletionBlock { [weak self] in
+                    Task { @MainActor in self?.finishLabelClose(revision: animation.revision) }
+                }
+            }
+            labelClip.add(slide, forKey: "status-label")
+        }
+        CATransaction.commit()
+    }
+
+    nonisolated static func labelImage(_ label: String, ink: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: labelWidth(label), height: 18), flipped: false) { rect in
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingTail
+            let words = NSMutableAttributedString(attributedString: labelTitle(label))
+            words.addAttributes([.foregroundColor: ink, .paragraphStyle: paragraph],
+                                range: NSRange(location: 0, length: words.length))
+            let height = words.size().height
+            words.draw(with: NSRect(x: 5, y: (rect.height - height) / 2, width: rect.width - 8, height: height),
+                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            return true
+        }
     }
 
     private func refreshBreathLayer(_ button: NSStatusBarButton) {
@@ -729,8 +741,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
                 frameSpec.phase = phase
                 let source = renderer.image(for: frameSpec)
                 let frame = boundarySpacer == 0 ? source
-                    : Self.folded(source, spacer: boundarySpacer, chevron: true,
-                                  hintTint: Self.resolvedLabelColor(button.effectiveAppearance))
+                    : Self.folded(source, spacer: boundarySpacer)
                 guard let cgImage = StatusBreathTrack.raster(frame, scale: scale) else {
                     removeBreathLayer()
                     return
@@ -777,33 +788,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         dressButton()
     }
 
-    /// The composite: `spacer` points of nothing, then the icon, drawn
-    /// as a template so the bar tints it. The chevron sits in the last
-    /// points of the spacer — a whisper that the blank stretch holds
-    /// something. Pure over its inputs; a test pins the size.
-    nonisolated static func folded(_ source: NSImage, spacer: CGFloat, chevron: Bool,
-                                   hintTint: NSColor? = nil) -> NSImage {
-        let iconSize = source.size
-        let size = NSSize(width: iconSize.width + spacer, height: max(iconSize.height, 18))
-        let mark = chevron
-            ? NSImage(systemSymbolName: "chevron.left", accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
-            : nil
+    nonisolated static func folded(_ source: NSImage, spacer: CGFloat, trailing: CGFloat = 0) -> NSImage {
+        let size = NSSize(width: source.size.width + spacer + trailing, height: source.size.height)
         let image = NSImage(size: size, flipped: false) { _ in
-            let y = (size.height - iconSize.height) / 2
-            source.draw(in: NSRect(x: spacer, y: y, width: iconSize.width, height: iconSize.height))
-            if let mark, spacer >= 20 {
-                let m = mark.size
-                let rect = NSRect(x: spacer - m.width - 6, y: (size.height - m.height) / 2,
-                                  width: m.width, height: m.height)
-                mark.draw(in: rect)
-                // A symbol drawn into a non-template composite lands
-                // black; the tint makes it the bar's label colour.
-                if let hintTint {
-                    hintTint.withAlphaComponent(0.7).setFill()
-                    rect.fill(using: .sourceAtop)
-                }
-            }
+            source.draw(in: NSRect(origin: NSPoint(x: spacer, y: 0), size: source.size))
             return true
         }
         image.isTemplate = source.isTemplate
@@ -812,9 +800,12 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     private func syncTooltip() {
         guard let button = statusItem.button else { return }
-        var tip = stateSummary
+        var tip = currentSpec.map {
+            StatusIconRenderer.tooltip($0, headline: stateSummary, sessionLines: sessionLines)
+        } ?? stateSummary
+        if let desiredLabel { tip += "\n" + desiredLabel }
         if hiddenCount > 0 {
-            tip += " · \(hiddenCount) menu bar item\(hiddenCount == 1 ? "" : "s") tucked away to the left — hover or click the blank stretch to reveal"
+            tip += "\n\(hiddenCount) hidden. Hover or click the blank stretch to show."
         }
         button.toolTip = tip
     }
@@ -842,119 +833,80 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// "JR-Bar · Working · 2 working · 1 needs you", the tooltip's first half.
     private var stateSummary = "JR-Bar"
 
-    /// The redraw decision for a state, without the button: which spec the
-    /// renderer draws, which label the button shows, whether a strip owns
-    /// the item's width. The same rules `redraw` applies — a failure keeps
-    /// its red through the escalation pulse, a strip carries no whole-item
-    /// tint, the label style alone shows a title.
-    nonisolated static func plan(style: StatusIconStyle, ringFraction: Double? = nil, tint: NSColor? = nil,
-                     isPulsing: Bool = false, meters: [StatusMeter] = [], meterOverflow: Int = 0,
-                     dotState: StatusDotState = .idle, sessionDots: [SessionDot] = [],
-                     labelText: String? = nil, phase: Double = 0, shapes: Bool = false) -> StatusItemPlan {
-        // The ring tracks the leading provider — the same provider the
-        // first meter meters whenever it reports a window — and that
-        // provider's meter now leads with its MOST-EXHAUSTED window, not
-        // the 5h one. The ring takes the same figure so a weekly lane at
-        // 100 % cannot leave a calm 5 h ring on the bar; when the leading
-        // provider reports no window at all, the first metered provider's
-        // constraint still fills the ring rather than drawing nothing. A
-        // stale lead fills nothing: the ring has no faint form, so an old
-        // figure would draw as live, warning colours and all.
-        var ring = ringFraction
-        if style == .glyphRing || style == .orbit, let lead = meters.first, !lead.stale, let leadFraction = lead.fraction {
-            ring = max(ring ?? leadFraction, leadFraction)
-        }
-        let spec = StatusIconSpec(style: style,
-                                  ringFraction: style == .glyphRing || style == .orbit ? ring : nil,
-                                  tintHex: tint?.statusHex,
-                                  // The compact readout meters the tightest
-                                  // window off the same list the columns
-                                  // draw; it just renders none of them.
-                                  meters: style.isMeters || style == .compactPercent ? meters : [],
-                                  overflow: style.isMeters ? meterOverflow : 0,
-                                  // A failure keeps its red even while the
-                                  // stage-2 escalation is pulsing: repainting
-                                  // a dead session's dot amber made it read
-                                  // as a live ask.
-                                  dot: style.isMeters ? (dotState == .error ? .error : (isPulsing ? .ask : dotState)) : .idle,
-                                  sessions: style == .agents || style == .orbit ? sessionDots : [],
-                                  phase: phase,
-                                  shapes: shapes)
-        // `hidden` is a strip too: the spec's own width owns the item,
-        // which is how the invisible slot stays a thin 8 pt instead of
-        // the square styles' 22.
-        let strip = style.isMeters || style == .agents || style == .orbit
-            || style == .compactPercent || style == .hidden
-        return StatusItemPlan(spec: spec,
-                              label: style == .glyphLabel ? labelText : nil,
-                              // The meter strip and the session strip size
-                              // themselves -- agents included while empty,
-                              // or the last session ending never shrank the
-                              // item back (size(for:) already answers the
-                              // square for that spec).
-                              stripWidth: strip ? StatusIconRenderer.size(for: spec).width : nil)
+    private var showsMark: Bool { iconStyle == .mark || iconStyle == .markNumbers }
+
+    private var canAnimateMark: Bool {
+        let window = statusItem.button?.window
+        return Self.breathes(moving: true, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                             displayAsleep: displayAsleep, occluded: window?.occlusionState.contains(.visible) != true
+                               || !isOnBarRow, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
     }
 
-    /// Redraws only when the spec or the label actually changed; the
-    /// renderer hands back the cached image for a repeated spec.
+    nonisolated static func faceSpec(style: StatusIconStyle, tint: NSColor? = nil,
+                                     markCap: StatusIconSpec.MarkCap = .neutral, markBarVisible: Bool = true,
+                                     meters: [StatusMeter] = [], overflow: Int = 0, dot: StatusDotState = .idle,
+                                     escalating: Bool = false, sessions: [SessionDot] = [],
+                                     phase: Double = 0, shapes: Bool = false) -> StatusIconSpec {
+        let mark = style == .mark || style == .markNumbers
+        return StatusIconSpec(style: style, tintHex: mark ? nil : tint?.statusHex,
+                              markCap: markCap, markBarVisible: markBarVisible,
+                              meters: style.isMeters ? meters : [], overflow: style.isMeters ? overflow : 0,
+                              dot: style.isMeters ? (escalating && dot != .error ? .ask : dot) : .idle,
+                              sessions: style == .agents ? sessions : [], phase: phase, shapes: shapes)
+    }
+
     private func redraw() {
-        guard let button = statusItem.button else { return }
-        let previousGlyphLength = boundaryGlyphLength
-        let tint: NSColor? = isPulsing ? .systemOrange : aggregateTint
-        let plan = Self.plan(style: iconStyle, ringFraction: ringFraction, tint: tint, isPulsing: isPulsing,
-                             meters: meters, meterOverflow: meterOverflow, dotState: dotState,
-                             sessionDots: sessionDots, labelText: labelText, phase: phase,
-                             shapes: Self.dotsNeedShapes)
-        let spec = plan.spec
-        let strip = plan.isStrip
-        let label = plan.label
+        guard !tornDown, let button = statusItem.button else { return }
+        let face = markState.face(for: iconStyle)
+        let spec = Self.faceSpec(style: iconStyle, tint: aggregateTint, markCap: showsMark ? face.cap : .neutral,
+                                 markBarVisible: !(showsMark && markState.working > 0 && canAnimateMark),
+                                 meters: meters, overflow: meterOverflow, dot: dotState, escalating: isPulsing,
+                                 sessions: sessionDots, phase: phase, shapes: Self.dotsNeedShapes)
+        let previousWidth = boundaryGlyphLength
+        if closingLabel, !canAnimateMark {
+            closingLabel = false
+            currentLabel = nil
+            labelAnimation = nil
+            labelClip.removeAnimation(forKey: "status-label")
+        }
         if spec != currentSpec {
             currentSpec = spec
-            let image = renderer.image(for: spec)
-            naturalImage = image
-            naturalWidth = plan.stripWidth ?? StatusIconRenderer.size(for: spec).width
-            // A template image takes the tint from the button; a coloured
-            // one carries its own. A strip is never tinted whole:
-            // its dots and meters carry the only colour that means anything.
-            button.contentTintColor = image.isTemplate && !strip ? tint : nil
-            if let width = plan.stripWidth {
-                if width != currentWidth {
-                    currentWidth = width
-                    logFrame(width: width)
-                }
-            } else {
-                currentWidth = 0
-            }
+            naturalImage = renderer.image(for: spec)
+            naturalWidth = StatusIconRenderer.size(for: spec).width
         }
-        if strip {
-            var tip = StatusIconRenderer.tooltip(spec, headline: stateSummary,
-                                                 sessionLines: iconStyle == .agents ? sessionLines : [])
-            if hiddenCount > 0 {
-                tip += "\n\(hiddenCount) menu bar item\(hiddenCount == 1 ? "" : "s") tucked away to the left — hover or click the blank stretch to reveal"
-            }
-            button.toolTip = tip
-            button.setAccessibilityLabel(StatusIconRenderer.accessibilityLabel(spec))
-        }
-        currentLabel = label
-        // Resize the reservation before AppKit sees the wider image or title.
-        // Otherwise the old spacer plus the new face can overflow our own item.
-        if boundaryGlyphLength != previousGlyphLength { onBoundaryWidthChange?() }
-        // The fold wears the new image (folded or plain), then the label
-        // and the length follow through the same choke points.
+        setLabel(showsMark ? face.label : nil)
+        button.setAccessibilityLabel(StatusIconRenderer.accessibilityLabel(spec, markStatus: showsMark ? face.description : nil))
+        syncTooltip()
+        if boundaryGlyphLength != previousWidth { onBoundaryWidthChange?() }
         refold()
     }
 
-    /// Every width change logs where the item is, the way the panel
-    /// logs its frame: `screencapture -R` can then crop exactly the
-    /// status item, which is the only way to photograph it on a menu bar
-    /// that collapses its extras.
-    private func logFrame(width: CGFloat) {
-        guard let rect = anchorRect, let screen = NSScreen.screens.first else { return }
-        let top = screen.frame.maxY - rect.maxY
-        let line = String(format: "status item: %@ %d meters (+%d) %d sessions dot=%@ x=%.0f y=%.0f w=%.0f h=%.0f top=%.0f (screencapture -R%.0f,%.0f,%.0f,%.0f)",
-                          iconStyle.rawValue, meters.count, meterOverflow, sessionDots.count, dotState.rawValue,
-                          rect.minX, rect.minY, width, rect.height, top, rect.minX, top, width, rect.height)
-        Self.log.debug("\(line, privacy: .public)")
+    private func setLabel(_ label: String?) {
+        guard desiredLabel != label else { return }
+        desiredLabel = label
+        labelRevision += 1
+        labelAnimation = nil
+        let previous = currentLabel
+        let from = labelClip.presentation()?.bounds.width ?? (closingLabel ? 0 : Self.labelWidth(previous))
+        labelClip.removeAnimation(forKey: "status-label")
+        closingLabel = false
+        if canAnimateMark, labelClip.superlayer != nil, label == nil, previous != nil {
+            closingLabel = true
+            labelAnimation = (from, 0, labelRevision)
+            return
+        }
+        currentLabel = label
+        if canAnimateMark, label != nil, previous == nil || from < Self.labelWidth(previous) {
+            labelAnimation = (from, Self.labelWidth(label), labelRevision)
+        }
+    }
+
+    private func finishLabelClose(revision: Int) {
+        guard revision == labelRevision, closingLabel else { return }
+        closingLabel = false
+        currentLabel = nil
+        onBoundaryWidthChange?()
+        refold()
     }
 
     /// Whether the dots are told apart by shape: with Reduce Motion the
@@ -970,7 +922,6 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// and the dot shapes follow at once instead of at the next relaunch.
     private func accessibilityOptionsChanged() {
         syncBreathing()
-        applyPulseAnimation()
         redraw()
     }
 
@@ -993,8 +944,9 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     /// Whether the breathing clock should run. Nobody sees the menu bar
     /// while the display sleeps, so an overnight run redraws nothing there.
-    nonisolated static func breathes(moving: Bool, reduceMotion: Bool, displayAsleep: Bool) -> Bool {
-        moving && !reduceMotion && !displayAsleep
+    nonisolated static func breathes(moving: Bool, reduceMotion: Bool, displayAsleep: Bool,
+                                     occluded: Bool = false, lowPower: Bool = false) -> Bool {
+        moving && !reduceMotion && !displayAsleep && !occluded && !lowPower
     }
 
     /// The displays went to sleep or woke. The dot picks its breath back up
@@ -1005,19 +957,17 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         guard asleep != displayAsleep else { return }
         displayAsleep = asleep
         syncBreathing()
-        if !asleep { redraw() }
+        redraw()
     }
 
     @objc private func displaySleepChanged(_ note: Notification) {
         setDisplayAsleep(note.name == NSWorkspace.screensDidSleepNotification)
     }
 
-    /// Stage-2 escalation: the icon breathes amber until the ask resolves.
-    /// With Reduce Motion the icon holds amber without animating.
+    /// Stage-2 escalation keeps the Usage meters state dot amber.
     func setEscalationPulse(_ on: Bool) {
         guard on != isPulsing else { return }
         isPulsing = on
-        applyPulseAnimation()
         redraw()
     }
 
@@ -1035,42 +985,6 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
                 .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
                 .foregroundColor: NSColor.systemOrange,
             ])
-    }
-
-    /// The whole-item fade is for the glyph styles, which have nowhere else
-    /// to put the escalation. In the strips a dot is already pulsing amber,
-    /// and fading the strip on top of that only makes it unreadable — so
-    /// the layer animation is left off there.
-    private func applyPulseAnimation() {
-        guard let button = statusItem.button else { return }
-        button.wantsLayer = true
-        button.layer?.removeAnimation(forKey: Self.pulseKey)
-        if pulseDrawsOnLayer {
-            button.layer?.add(Self.pulseAnimation(), forKey: Self.pulseKey)
-        }
-        button.layer?.opacity = 1
-    }
-
-    private static let pulseKey = "jrbar.escalationPulse"
-
-    /// The escalation fade.
-    private static func pulseAnimation() -> CABasicAnimation {
-        let pulse = CABasicAnimation(keyPath: "opacity")
-        pulse.fromValue = 1.0
-        pulse.toValue = 0.3
-        pulse.duration = 0.7
-        pulse.autoreverses = true
-        pulse.repeatCount = .infinity
-        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        return pulse
-    }
-
-    /// Whether the escalation fades the whole icon — the glyph styles
-    /// only, and never under Reduce Motion.
-    private var pulseDrawsOnLayer: Bool {
-        let dotsPulse = iconStyle == .agents && !sessionDots.isEmpty
-        return isPulsing && !iconStyle.isMeters && !dotsPulse
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
     /// The lights line, whole (`StatusMenuLines.lights`).
@@ -1147,8 +1061,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
         let secondary = event?.type == .rightMouseUp || event?.modifierFlags.contains(.option) == true
         let screenPoint = NSEvent.mouseLocation
-        // Only blank space strictly left of the chevron reveals, whichever button.
-        if let event, let button = statusItem.button, boundarySpacer > 0,
+        // A primary click on the blank spacer reveals the hidden run.
+        if !secondary, let event, let button = statusItem.button, boundarySpacer > 0,
            let point = Self.clickPoint(button: button, screenPoint: screenPoint) {
             let x = point.x
             Self.log.debug("status click: x=\(x, privacy: .public) spacer=\(self.boundarySpacer, privacy: .public) win=\(event.locationInWindow.x, privacy: .public) type=\(event.type.rawValue, privacy: .public) pointerX=\(screenPoint.x, privacy: .public) width=\(button.bounds.width, privacy: .public)")
@@ -1158,8 +1072,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             }
         }
         if secondary {
-            prepareMenu()
-            statusItem.menu = menu
+            statusItem.menu = preparedMenu()
             WindowPresenter.automatic.perform { statusItem.button?.performClick(nil) }
             statusItem.menu = nil
         } else {
@@ -1175,23 +1088,17 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     /// The rows that depend on the moment: the hidden items, and Creator
     /// Micro once a pad has been seen.
-    private func prepareMenu() {
+    func preparedMenu() -> NSMenu {
         prepareHiddenItemsRow()
         creatorMicroItem?.isHidden = showsCreatorMicro?() != true
+        return menu
     }
 
-    /// The menu's "Hidden Menu Bar Items" row: the utility's submenu
-    /// while it runs, gone while it is parked. The button's secondary
-    /// click prepares it, through prepareMenu.
     private func prepareHiddenItemsRow() {
-        if let submenu = hiddenItemsMenu?() {
-            hiddenItemsMenuItem.submenu = submenu
-            hiddenItemsMenuItem.isHidden = false
-        } else {
-            hiddenItemsMenuItem.submenu = nil
-            hiddenItemsMenuItem.isHidden = true
-        }
+        showHiddenItem.isHidden = canShowHiddenItems?() != true
     }
+
+    @objc private func showHiddenItems(_ sender: NSMenuItem) { showHiddenItemsAction?() }
 
     @objc private func openProviderUsage(_ sender: NSMenuItem) {
         guard let provider = sender.representedObject as? String else { return }
@@ -1234,9 +1141,20 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     /// The plain glyph, for places that draw the app's mark inline.
-    static func glyph() -> NSImage {
-        StatusIconRenderer.shared.image(for: StatusIconSpec(style: .glyph))
-    }
+    static func glyph() -> NSImage { inlineGlyph }
+
+    private static let inlineGlyph: NSImage = {
+        let cap = StatusIconRenderer.shared.image(for: StatusIconSpec(style: .mark, markBarVisible: false))
+        let bar = StatusIconRenderer.markBar(ink: .black)
+        let image = NSImage(size: StatusIconRenderer.size, flipped: false) { rect in
+            let art = CGRect(x: rect.midX - cap.size.width / 2, y: 0, width: cap.size.width, height: cap.size.height)
+            cap.draw(in: art, from: .zero, operation: .sourceOver, fraction: 0.38)
+            bar.draw(in: art)
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
 
     /// Writes every style at 8× into `directory` (a menu-bar mock-up: dark
     /// bar, the icon, the label beside it where the style has one).
@@ -1248,29 +1166,11 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         let scale: CGFloat = 8
         let sample = live.isEmpty ? StatusItemController.sampleMeters : live
         let dots = liveDots.isEmpty ? StatusItemController.sampleSessionDots : liveDots
-        let manyDots = dots + [
-            SessionDot(id: "extra-1", state: .working, accentHex: "#34C759"),
-            SessionDot(id: "extra-2", state: .idle),
-            SessionDot(id: "extra-3", state: .done),
-        ]
         let samples: [(String, StatusIconSpec, String?)] = [
+            ("mark", StatusIconSpec(style: .mark), nil),
+            ("mark_numbers", StatusIconSpec(style: .markNumbers), "2 working · 1 ask · Claude 42%"),
             ("agents", StatusIconSpec(style: .agents, sessions: dots, phase: 0.4), nil),
-            ("agents_empty", StatusIconSpec(style: .agents), nil),
-            ("agents_overflow", StatusIconSpec(style: .agents, sessions: manyDots, phase: 0.4), nil),
-            ("meters_idle", StatusIconSpec(style: .meters, meters: sample, dot: .idle), nil),
-            ("meters_working", StatusIconSpec(style: .meters, tintHex: "#00E5FF", meters: sample, dot: .working, phase: 0.5), nil),
-            ("meters_ask", StatusIconSpec(style: .meters, meters: sample, dot: .ask, phase: 0.4), nil),
-            ("meters_error", StatusIconSpec(style: .meters, meters: sample, dot: .error, phase: 0.2), nil),
-            ("meters_done", StatusIconSpec(style: .meters, meters: sample, dot: .done), nil),
-            ("meters_overflow", StatusIconSpec(style: .meters, meters: sample, overflow: 2, dot: .working, phase: 0.5), nil),
-            ("meters_percent", StatusIconSpec(style: .metersPercent, meters: sample, dot: .working, phase: 0.5), nil),
-            ("compact_percent", StatusIconSpec(style: .compactPercent, meters: sample), nil),
-            ("glyph", StatusIconSpec(style: .glyph), nil),
-            ("glyph_working", StatusIconSpec(style: .glyph, tintHex: "#00E5FF"), nil),
-            ("glyph_ring_42", StatusIconSpec(style: .glyphRing, ringFraction: 0.42), nil),
-            ("glyph_ring_85", StatusIconSpec(style: .glyphRing, ringFraction: 0.85), nil),
-            ("glyph_ring_97", StatusIconSpec(style: .glyphRing, ringFraction: 0.97), nil),
-            ("glyph_label", StatusIconSpec(style: .glyphLabel), StatusIconRenderer.label(active: 2, needsYou: 1, ready: 0)),
+            ("meters", StatusIconSpec(style: .meters, meters: sample), nil),
         ]
         for (name, spec, label) in samples {
             let image = StatusIconRenderer.shared.image(for: spec)
@@ -1312,21 +1212,11 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// picker, used whenever the daemon has nothing to meter yet.
     static var sampleMeters: [StatusMeter] {
         [
-            StatusMeter(id: "claude", name: "Claude", glyph: meterGlyph("claude"), fraction: 0.16),
-            StatusMeter(id: "codex", name: "Codex", glyph: meterGlyph("codex"), fraction: 0.83),
-            StatusMeter(id: "gemini", name: "Gemini", glyph: meterGlyph("gemini"), fraction: 0.97),
-            StatusMeter(id: "devin", name: "Devin", glyph: meterGlyph("devin"), fraction: 0.41, approximate: true),
+            StatusMeter(id: "claude", name: "Claude", fraction: 0.16),
+            StatusMeter(id: "codex", name: "Codex", fraction: 0.83),
+            StatusMeter(id: "gemini", name: "Gemini", fraction: 0.97),
+            StatusMeter(id: "devin", name: "Devin", fraction: 0.41, approximate: true),
         ]
-    }
-
-    /// A provider's mark as the menu-bar strip draws it: its real mark
-    /// when it loads, else the symbol or letters it falls back to.
-    static func meterGlyph(_ provider: String) -> StatusMeter.Glyph {
-        switch ProviderStyle.style(for: provider).mark {
-        case .logo(let logo): return .logo(logo.id)
-        case .symbol(let name): return .symbol(name)
-        case .text(let text): return .text(text)
-        }
     }
 
     /// Five believable sessions for the `agents` previews, in the panel's
@@ -1345,16 +1235,14 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// when the provider reports its primary window without a number; the
     /// strip marks that column as unread. `document` carries the
     /// configured `colors.agent_colors.<id>` accent, when one validates.
-    /// `resetsAt`/`verdict` feed the percent styles' countdown swap and
-    /// the compact style's pace tint.
     static func meter(for provider: String, fraction: Double?, approximate: Bool,
                       document: SettingsDocument? = nil,
-                      resetsAt: Double? = nil, verdict: UsageForecast.Verdict? = nil) -> StatusMeter {
+                      verdict: UsageForecast.Verdict? = nil) -> StatusMeter {
         let style = ProviderStyle.style(for: provider, document: document)
-        return StatusMeter(id: style.id, name: style.name, glyph: meterGlyph(provider), fraction: fraction,
+        return StatusMeter(id: style.id, name: style.name, fraction: fraction,
                            approximate: approximate,
                            accentHex: document?.agentColorHex(provider),
-                           resetsAt: resetsAt, paceVerdict: paceVerdict(for: verdict))
+                           paceVerdict: paceVerdict(for: verdict))
     }
 
     /// One provider's meter as the Settings and Setup previews draw it:

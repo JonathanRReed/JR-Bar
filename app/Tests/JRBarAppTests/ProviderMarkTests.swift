@@ -69,15 +69,6 @@ struct ProviderMarkTests {
         #expect(styled.glyph == .logo("openai") && styled.fallback == ProviderStyle.style(for: "codex").fallback)
     }
 
-    @MainActor @Test func theMenuBarMeterCarriesTheProvidersMark() {
-        #expect(StatusItemController.meter(for: "codex", fraction: 0.5, approximate: false).glyph == .logo("openai"))
-        #expect(StatusItemController.meter(for: "claude", fraction: 0.5, approximate: false).glyph == .logo("claude"))
-        #expect(StatusItemController.meter(for: "mystery", fraction: 0.5, approximate: false).glyph
-            == .symbol(ProviderStyle.unknownSymbol))
-        let samples = StatusItemController.sampleMeters.map(\.glyph)
-        #expect(samples == [.logo("claude"), .logo("openai"), .logo("gemini"), .logo("devin")])
-    }
-
     @MainActor @Test func everyAliasUsesTheSameMarkAcrossSurfaces() throws {
         for (alias, canonical) in ProviderID.aliases {
             let expected = ProviderStyle.style(for: canonical)
@@ -86,8 +77,6 @@ struct ProviderMarkTests {
             #expect(ProviderPalette.logoID(for: alias) == ProviderPalette.logoID(for: canonical))
             #expect(ProviderLogo.named(ProviderPalette.logoID(for: alias)) != nil)
             #expect(ProviderLogoTile(provider: alias).provider == canonical)
-            #expect(StatusItemController.meter(for: alias, fraction: 0.5, approximate: false).glyph ==
-                    StatusItemController.meter(for: canonical, fraction: 0.5, approximate: false).glyph)
             #expect(SessionLabel.providerName(alias) == SessionLabel.providerName(canonical))
             let session = CoreSession(id: "fixture", provider: alias)
             #expect(SessionRow(session: session, pinnedAsk: nil).style.id == canonical)

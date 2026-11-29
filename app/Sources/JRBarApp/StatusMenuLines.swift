@@ -2,6 +2,54 @@ import Foundation
 import JRBarCore
 import JRBarUI
 
+struct StatusMarkState: Equatable {
+    struct Quota: Equatable {
+        var provider: String
+        var used: Double
+        var estimated = false
+        var remaining: String?
+        var alerts = false
+
+        var percent: String { StatusMarkWords.quota(provider: provider, used: used, estimated: estimated) }
+        var spokenPercent: String { percent + " used" }
+    }
+
+    var working = 0
+    var asks = 0
+    var failed = 0
+    var quota: Quota?
+
+    private var attention: (text: String, speech: String, cap: StatusIconSpec.MarkCap)? {
+        if asks > 0 {
+            let text = StatusMarkWords.asks(asks)
+            return (text, text + (asks == 1 ? " needs you" : " need you"), .attention)
+        }
+        if failed > 0 {
+            return (StatusMarkWords.failed(failed), failed == 1 ? "1 session failed" : "\(failed) sessions failed", .failure)
+        }
+        if let quota, quota.alerts {
+            if let remaining = quota.remaining {
+                return ("\(quota.provider) \(remaining)", "\(quota.provider) runs out in \(remaining.dropLast(" left".count))", .attention)
+            }
+            return (quota.percent, quota.spokenPercent, .attention)
+        }
+        return nil
+    }
+
+    func face(for style: StatusIconStyle) -> (label: String?, description: String, cap: StatusIconSpec.MarkCap) {
+        let notice = attention
+        if style == .markNumbers {
+            var parts = [StatusMarkWords.working(working), StatusMarkWords.asks(asks)]
+            if failed > 0 { parts.append(StatusMarkWords.failed(failed)) }
+            let description = (parts + [quota?.spokenPercent].compactMap { $0 }).joined(separator: ", ") + "."
+            if let quota { parts.append(quota.percent) }
+            return (parts.joined(separator: " · "), description, notice?.cap ?? .neutral)
+        }
+        if let notice { return (notice.text, notice.speech + ".", notice.cap) }
+        return (nil, working == 0 ? "No agents are working." : "\(working) \(working == 1 ? "agent is" : "agents are") working.", .neutral)
+    }
+}
+
 /// The status item's menu lines in plain words: how the monitor is, what
 /// the lights are playing, and one line per provider shown in the menu bar.
 /// Raw socket reasons and the daemon's `why` codes stay in the log.
@@ -42,6 +90,33 @@ enum StatusMenuLines {
 
     /// The menu's first lights line, before anything has been played.
     static let lightsStarting = "Lights · Starting"
+
+    @MainActor
+    static func tightestQuota(_ usage: [CoreProviderUsage], core: CoreModel,
+                              threshold: Double, now: Date) -> StatusMarkState.Quota? {
+        let timestamp = now.timeIntervalSince1970
+        let current = usage.flatMap { provider -> [(CoreProviderUsage, CoreUsageWindow, Double)] in
+            guard provider.quotaSource, !provider.isStale, !provider.isSignedOut, !provider.usageIsOff else { return [] }
+            return provider.windows.compactMap { window in
+                guard window.bindable, !window.detail, !window.elapsed,
+                      let used = window.usedPct, used.isFinite,
+                      window.resetsAt.map({ $0 > timestamp }) ?? true else { return nil }
+                return (provider, window, used)
+            }
+        }
+        guard let (provider, window, used) = current.max(by: { $0.2 < $1.2 }) else { return nil }
+        let alerts = used >= threshold
+        var remaining: String?
+        if alerts {
+            let forecast = UsageCenterStore.forecast(for: provider, window: window, core: core, now: now)
+            if case .runsOut(let until) = forecast.verdict,
+               let reset = window.resetsAt, until > timestamp, until < reset {
+                remaining = UsageTime.runOutForms(at: until, now: timestamp).last
+            }
+        }
+        return StatusMarkState.Quota(provider: ProviderPalette.displayName(for: provider.id), used: used,
+                                     estimated: provider.isDerived, remaining: remaining, alerts: alerts)
+    }
 
     /// One line per provider, for the providers the menu bar meters:
     /// "Claude 5h 42% used · resets 1:17 PM". A reading the monitor no

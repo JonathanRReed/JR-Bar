@@ -259,7 +259,7 @@ struct SetupModel {
     var setScreenBar: (Bool) -> Void = { _ in }
     /// `menu_bar_icon_style`, read and written through the Settings
     /// store's path (app-state + daemon write-through).
-    var iconStyle: () -> String = { StatusIconStyle.agents.rawValue }
+    var iconStyle: () -> String = { StatusIconStyle.mark.rawValue }
     var setIconStyle: (String) -> Void = { _ in }
     /// What the style rows preview — live providers when the core has
     /// them, the shared sample otherwise.
@@ -750,7 +750,7 @@ extension SetupModel {
         guard let core else {
             return SetupIconPreview(meters: StatusItemController.sampleMeters,
                                     sessions: StatusItemController.sampleSessionDots,
-                                    label: StatusIconRenderer.label(active: 2, needsYou: 1, ready: 0))
+                                    label: StatusMarkState(working: 2, asks: 1).face(for: .markNumbers).label)
         }
         let document = SettingsDocument(core.settings?.document ?? .object([:]))
         let preferred = document.strings("usage_graph_providers") ?? []
@@ -774,10 +774,10 @@ extension SetupModel {
             }
         let label: String?
         if core.isLive, let aggregate = core.state?.aggregate {
-            label = StatusIconRenderer.label(active: aggregate.active, needsYou: aggregate.needsYou,
-                                             ready: aggregate.ready) ?? "quiet"
+            label = StatusMarkState(working: aggregate.active, asks: aggregate.needsYou,
+                                    failed: aggregate.failed).face(for: .markNumbers).label
         } else {
-            label = StatusIconRenderer.label(active: 2, needsYou: 1, ready: 0)
+            label = StatusMarkState(working: 2, asks: 1).face(for: .markNumbers).label
         }
         return SetupIconPreview(meters: meters, overflow: max(0, shown.count - StatusIconRenderer.maxMeters),
                                 sessions: sessions, label: label)

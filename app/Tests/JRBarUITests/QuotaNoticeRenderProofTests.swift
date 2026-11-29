@@ -22,16 +22,10 @@ struct QuotaNoticeRenderProofTests {
                 NSColor.white.setFill()
                 NSRect(x: 0, y: 0, width: 340, height: 70).fill()
                 let renderer = StatusIconRenderer()
-                let meter = StatusMeter(id: "claude", name: "Claude", glyph: .symbol("circle"),
+                let meter = StatusMeter(id: "claude", name: "Claude",
                                         fraction: fraction, paceVerdict: verdict)
-                for (index, style) in [StatusIconStyle.metersPercent, .compactPercent, .glyphRing].enumerated() {
-                    let spec = StatusIconSpec(style: style, ringFraction: fraction, meters: [meter])
-                    let image = renderer.image(for: spec)
-                    let x = CGFloat(14 + index * 110)
-                    let width = image.size.width * 2
-                    let height = image.size.height * 2
-                    image.draw(in: NSRect(x: x, y: 18, width: width, height: height))
-                }
+                let image = renderer.image(for: StatusIconSpec(style: .meters, meters: [meter]))
+                image.draw(in: NSRect(x: 14, y: 18, width: image.size.width * 2, height: image.size.height * 2))
                 canvas.unlockFocus()
             }
             let tiff = try #require(canvas.tiffRepresentation)

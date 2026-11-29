@@ -148,7 +148,7 @@ struct MenuBarWakeTests {
         let rig = makeRig()
         defer { rig.hider.stop() }
         let controller = StatusItemController(desktop: DesktopServices())
-        controller.iconStyle = .glyph
+        controller.setIconStyle(.mark, mark: .init())
         rig.utility.host = controller
         // The controller is inert in tests; supply the measured boundary.
         rig.hider.controlFrames = {
@@ -157,9 +157,9 @@ struct MenuBarWakeTests {
         rig.hider.setControlLength = { _, length in
             rig.host.setBoundarySpacer(max(0, length - rig.host.boundaryGlyphLength))
         }
-        controller.iconStyle = .glyphRing
+        controller.setIconStyle(.agents, mark: .init())
         #expect(rig.hider.wake.verdict == .idle, "a parked utility must not start a check")
-        controller.iconStyle = .glyph
+        controller.setIconStyle(.mark, mark: .init())
         rig.hider.start()
         rig.fresh(after: 3)
         rig.fresh(after: 2)
@@ -167,7 +167,7 @@ struct MenuBarWakeTests {
         #expect(rig.hider.wake.verdict == .clear)
         let version = rig.utility.engineVersion
         let glyphWidth = controller.boundaryGlyphLength
-        controller.iconStyle = .glyphRing
+        controller.setIconStyle(.agents, mark: .init())
         #expect(controller.boundaryGlyphLength == glyphWidth)
         #expect(rig.hider.wake.verdict == .settling)
         rig.seconds += MenuBarWakeRecovery.quiet + 0.1

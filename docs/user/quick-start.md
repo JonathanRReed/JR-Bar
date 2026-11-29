@@ -19,6 +19,10 @@ hardware is required.
    reports. A missing window stays missing, and an old reading is marked
    stale.
 
+Right-click the JR-Bar mark and choose **Show Hidden Items** when the Menu Bar
+utility has tucked items away. The same action is in the panel's **More** menu.
+You can also hover or scroll over the blank stretch to the left of the mark.
+
 An ask that shows one line can be opened. Click the small chevron next to its
 command to read the whole command (up to 2,000 characters, secret-looking
 tokens hidden), a file edit's size such as "edit: 2 files, +14/-3", or the plan

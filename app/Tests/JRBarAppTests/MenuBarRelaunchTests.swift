@@ -71,15 +71,14 @@ struct MenuBarRelaunchTests {
 
     // MARK: The watchdog
 
-    private func proof(visible: Bool = true, onRow: Bool = false, draws: Bool = true) -> StatusIconProof {
-        StatusIconProof(itemVisibleFlag: visible, itemOnRow: onRow, styleDrawsIcon: draws)
+    private func proof(visible: Bool = true, onRow: Bool = false) -> StatusIconProof {
+        StatusIconProof(itemVisibleFlag: visible, itemOnRow: onRow)
     }
 
     @Test("a drawn real item is proof; an item that is not on the row is not")
     func proofTable() {
         #expect(proof(onRow: true).proven)
         #expect(!proof().proven)
-        #expect(proof(draws: false).proven, "a style that draws nothing has nothing to prove")
     }
 
     @Test("an icon that cannot be proven: shown if flagged hidden, else recreated after the patience, with the placement reset on the second try")

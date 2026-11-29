@@ -542,7 +542,7 @@ struct PanelActionsFooter: View {
                 Button { store.openSettings() } label: { Image(systemName: "gearshape") }
                     .help("Settings… (⌘,)").accessibilityLabel("Settings")
                 Menu { PanelMoreMenuItems(store: store) } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.button).menuIndicator(.hidden).help("More…").accessibilityLabel("More")
+                    .menuStyle(.button).menuOrder(.fixed).menuIndicator(.hidden).help("More…").accessibilityLabel("More")
             }
             .fixedSize()
         }

@@ -65,7 +65,6 @@ extension MenuBarUtility {
     func removeBoundary() {
         host?.setBoundarySpacer(0)
         host?.hiddenCount = 0
-        host?.nativeOverflowOwnsReveal = false
         ScreenBarGeometry.setEarItemLimits(left: nil, right: nil)
     }
 
@@ -74,10 +73,7 @@ extension MenuBarUtility {
         toggleHiddenSection()
     }
 
-    /// The "Hidden Menu Bar Items" submenu the host's menu carries: the
-    /// reveal/hide toggle, the Item Bar, then every hidden item with an
-    /// activate action. nil while the utility is parked, so the menu
-    /// row disappears with it.
+    /// The empty-run menu and the list of item actions.
     func hiddenItemsMenu() -> NSMenu? {
         guard running else { return nil }
         let menu = NSMenu()
@@ -229,6 +225,23 @@ extension MenuBarUtility {
         toggleHiddenSection()
     }
 
+    var canShowHiddenItems: Bool {
+        guard running, !bar.isOpen else { return false }
+        let revealed = hider.effectiveRevealedSections
+        return (!revealed.contains(.hidden) && !lastPlan.hidden.isEmpty)
+            || (!revealed.contains(.alwaysHidden) && !lastPlan.alwaysHidden.isEmpty)
+    }
+
+    func showHiddenItems() {
+        guard canShowHiddenItems else { return }
+        if lastPlan.hidden.isEmpty || hider.effectiveRevealedSections.contains(.hidden) {
+            bar.open()
+            reveal.rearm()
+        } else {
+            toggleHiddenSection()
+        }
+    }
+
     /// The deliberate reveal: collapse the spacer and start the rehide
     /// clock, or stand it back up when the run is already out. Hide and
     /// reveal are mutually exclusive — a manual hide cancels the rehide
@@ -294,9 +307,7 @@ extension MenuBarUtility {
             menu.insertItem(hint, at: 0)
             menu.insertItem(.separator(), at: 1)
         }
-        // Anchor at the click itself — the ‹ lives in the host's spacer
-        // and the › in the island; the ear's clicks arrive off the
-        // monitor where no currentEvent exists, so screen coords it is.
+        // An ear click can arrive without a current event.
         WindowPresenter.automatic.perform {
             _ = menu.popUp(positioning: nil,
                            at: NSPoint(x: NSEvent.mouseLocation.x, y: NSEvent.mouseLocation.y - 4),
@@ -308,13 +319,10 @@ extension MenuBarUtility {
     /// pins the copy.
     nonisolated static let emptyRunHint = "Hold ⌘ and drag an item left of the JR-Bar icon to hide it"
 
-    /// The faces follow the run's state: the host takes the counts and
-    /// draws its own hint.
+    /// The tooltip names the size of the hidden run.
     func refreshBoundary() {
         guard let host else { return }
         host.hiddenCount = lastPlan.hidden.count + lastPlan.alwaysHidden.count
-        host.nativeOverflowOwnsReveal = lastPlan.overflowControlFrame != nil
-            && lastPlan.hiddenCovers.isEmpty && lastPlan.alwaysHiddenCovers.isEmpty
     }
 
     /// The hider's length write. For the hidden run the host takes
@@ -386,7 +394,7 @@ extension MenuBarUtility {
     /// when the flank is already taken.
     ///
     /// Items our own process owns never earn a limit on their listed
-    /// frames. `divider` is its painted icon and chevron, not the blank
+    /// frames. `divider` is its painted icon and title, not the blank
     /// reservation used to park the hidden run. Moving blank space must
     /// not shrink the Notch or retire its hover region.
     nonisolated static func earLimits(
@@ -419,7 +427,7 @@ extension MenuBarUtility {
         return (left, right)
     }
 
-    /// The hidden stretch ends strictly before the chevron beside JR-Bar's icon.
+    /// The hidden stretch ends at the start of the icon.
     func revealZone() -> NSRect? {
         let height = CGDisplayBounds(CGMainDisplayID()).height
         let quartzRow = MenuBarItemLister.menuBarRow()
@@ -533,14 +541,13 @@ extension MenuBarUtility {
 
 /// The boundary's host: what the Menu Bar utility needs from the app's
 /// own status item to make it the hidden run's edge — its frame, its
-/// icon's width, a spacer write, the reveal click, the hidden-items
-/// submenu, and the counts it draws its hint from.
+/// icon's width, the spacer and the reveal action.
 @MainActor
 protocol MenuBarBoundaryHost: AnyObject {
     /// The icon's frame in Quartz coordinates; nil before the item has a
     /// window.
     var boundaryFrame: CGRect? { get }
-    /// Revealable blank space before the chevron, in AppKit screen coordinates.
+    /// Revealable blank space before the icon, in AppKit screen coordinates.
     var boundaryHoverFrame: NSRect? { get }
     /// Painted controls that the Notch must avoid, excluding blank reservation.
     var boundaryOccupiedFrame: CGRect? { get }
@@ -554,17 +561,20 @@ protocol MenuBarBoundaryHost: AnyObject {
     var onBoundaryClick: (@MainActor () -> Void)? { get set }
     var onBoundaryWidthChange: (@MainActor () -> Void)? { get set }
     var onBoundaryStyleChange: (@MainActor () -> Void)? { get set }
-    var hiddenItemsMenu: (@MainActor () -> NSMenu?)? { get set }
+    var canShowHiddenItems: (@MainActor () -> Bool)? { get set }
+    var showHiddenItemsAction: (@MainActor () -> Void)? { get set }
     var hiddenCount: Int { get set }
-    var nativeOverflowOwnsReveal: Bool { get set }
 }
 
 extension MenuBarBoundaryHost {
-    var nativeOverflowOwnsReveal: Bool {
-        get { false }
+    var canShowHiddenItems: (@MainActor () -> Bool)? {
+        get { nil }
         set {}
     }
-
+    var showHiddenItemsAction: (@MainActor () -> Void)? {
+        get { nil }
+        set {}
+    }
     var onBoundaryStyleChange: (@MainActor () -> Void)? {
         get { nil }
         set {}

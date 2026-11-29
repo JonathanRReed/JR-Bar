@@ -59,7 +59,7 @@ struct ConsistencyRenderProofTests {
             try render(EffectStudioView(store: studio), "studio-mix", 1160)
             try render(WhatsNewView(entries: WhatsNewCatalog.entries, tryIt: { _ in nil }, onDone: {}), "whats-new", WhatsNewView.width + 32)
             try render(StatusBanner("The monitor is not connected.", detail: "Reconnecting…"), "notice", 560)
-            let icon = StatusIconRenderer().image(for: StatusIconSpec(style: .orbit, ringFraction: 0.42))
+            let icon = StatusIconRenderer().image(for: StatusIconSpec(style: .mark))
             try render(Image(nsImage: icon).frame(width: 32, height: 24), "menu-bar-item", 64)
             // Render the real catalog items offscreen. Opening NSMenu would put it on the desktop.
             let sections = AppMenuCatalog.sections(creatorMicro: true).map { verbs in

@@ -753,6 +753,6 @@
     "token-math: / 1_000_000": 1
   },
   "app/Sources/JRBarUI/StatusIconRenderer.swift": {
-    "status-colour: .red": 8
+    "status-colour: .red": 4
   }
 }

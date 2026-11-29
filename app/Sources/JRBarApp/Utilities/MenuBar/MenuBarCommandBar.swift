@@ -17,7 +17,7 @@ enum MenuBarCommandAction: Equatable, Sendable {
     case revealHidden
     /// The same for the always-hidden run.
     case revealAlwaysHidden
-    /// The ‹'s own toggle: the Item Bar or the inline reveal, as set.
+    /// The reveal toggle: the Item Bar or the inline reveal, as set.
     case toggleHidden
     /// Every listed app hidden.
     case hideAll
@@ -328,8 +328,8 @@ enum MenuBarCommands {
                                            action: .revealAlwaysHidden)]),
             MenuBarCommand(
                 id: "menubar.toggle", kind: .command, title: "Toggle Hidden Items",
-                subtitle: "What the ‹ does — the Item Bar, or the inline reveal",
-                symbol: "chevron.left.2", tint: .blue, keywords: ["item bar", "chevron"],
+                subtitle: "Open the Item Bar or reveal items inline",
+                symbol: "chevron.left.2", tint: .blue, keywords: ["item bar", "reveal"],
                 verbs: [MenuBarCommandVerb(id: "run", title: "Toggle", symbol: "chevron.left.2",
                                            action: .toggleHidden)]),
             MenuBarCommand(

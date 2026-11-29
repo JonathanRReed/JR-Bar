@@ -386,7 +386,7 @@ import SwiftUI
         store.present()
         #expect(store.screenBarShown == false)
         #expect(store.menuBarIconStyle == "orbit")
-        #expect(store.currentIconStyle == .orbit)
+        #expect(store.currentIconStyle == .mark)
         store.screenBarShown = true
         store.menuBarIconStyle = StatusIconStyle.meters.rawValue
         #expect(recorder.screenBarSets == [true])

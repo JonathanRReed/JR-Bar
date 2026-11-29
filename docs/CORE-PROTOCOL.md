@@ -1720,12 +1720,12 @@ no sensor. `set_setting` writes it by dot path (`auto_dim.mode`,
 
 Keys the app catalogued first and the daemon serves since 2026-09-10:
 
-- `menu_bar_icon_style`: `agents` (default, a dot per live session),
-  `meters`, `meters_percent`, `compact_percent`, `glyph`, `glyph_ring`,
-  `glyph_label`, `orbit`, `hidden`. The status item's picture is the
-  app's; the daemon only keeps the choice. An unknown value normalises
-  to `agents`, the same default the app's `StatusIconStyle` uses
-  (`tests/test_menu_bar_icon_style_default.py` pins the two together).
+- `menu_bar_icon_style`: `mark` (default), `mark_numbers`, `agents` or
+  `meters`. The app draws the icon and the daemon keeps the choice.
+  `glyph`, `glyph_ring`, `orbit`, `hidden` and unknown values load as
+  `mark`. `compact_percent`, `glyph_label` and `meters_percent` load as
+  `mark_numbers`. The daemon migrates a saved `meters` once and records
+  that in its settings file so a later choice of `meters` sticks.
 - `quota_alert_thresholds`: a list of percentages (`[90.0, 95.0]` by
   default) the crossing detector feeds `quota_threshold` activity rows
   from. `set_setting` takes a list of numbers; it comes back normalised

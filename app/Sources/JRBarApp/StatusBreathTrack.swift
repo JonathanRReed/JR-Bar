@@ -17,6 +17,22 @@ enum StatusBreathTrack {
         return animation
     }
 
+    static func setMarkBreathing(_ breathing: Bool, on layer: CALayer) {
+        let key = "status-mark-breath"
+        if !breathing {
+            layer.removeAnimation(forKey: key)
+        } else if layer.animation(forKey: key) == nil {
+            let opacity = CABasicAnimation(keyPath: "opacity")
+            opacity.fromValue = 1
+            opacity.toValue = 0.6
+            opacity.duration = 0.8
+            opacity.timingFunction = CAMediaTimingFunction(name: .linear)
+            opacity.autoreverses = true
+            opacity.repeatCount = .infinity
+            layer.add(opacity, forKey: key)
+        }
+    }
+
     static func raster(_ image: NSImage, scale: CGFloat) -> CGImage? {
         let width = Int((image.size.width * scale).rounded(.up))
         let height = Int((image.size.height * scale).rounded(.up))
