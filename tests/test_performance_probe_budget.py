@@ -28,6 +28,12 @@ def test_daemon_rejects_invalid_or_busy_idle_receipts(field, value):
     assert validate_daemon_probe({**daemon_receipt(), field: value})
 
 
+def test_app_idle_checks_the_same_publication_budget():
+    receipt = {**daemon_receipt(), "workload": "app-idle"}
+    assert validate_daemon_probe(receipt) == ()
+    assert validate_daemon_probe({**receipt, "messages_per_minute": {"state_delta": 9}})
+
+
 @pytest.mark.parametrize("value", [True, float("nan"), -1, "1"])
 def test_daemon_rejects_invalid_numbers(value):
     with pytest.raises(ValueError):
