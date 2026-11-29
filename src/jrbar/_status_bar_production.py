@@ -688,11 +688,11 @@ else:
             settings = self.settings
             watermark = getattr(self, "transcript_watermark", None)
             monitor_revision = getattr(monitor, "revision", None)
-            settings_revision = getattr(self, "_core_settings_generation", None)
+            settings_revision = getattr(self, "_core_settings_generation", 0)
             revisions = {}
             if type(monitor_revision) is int and type(monitor) is _legacy.LiveAgentMonitor:
                 revisions[CoreDomain.AGENTS] = (monitor, monitor_revision, watermark)
-            if type(settings_revision) is int:
+            if type(settings_revision) is int and settings_revision > 0:
                 revisions[CoreDomain.SETTINGS] = settings_revision
             attention = getattr(self, "current_attention_projection", None)
             values = {
