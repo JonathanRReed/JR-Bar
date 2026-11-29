@@ -71,11 +71,14 @@ struct FeatureLifecycleTests {
         toys.fold?.shutdown()
         toys.state.fold.anchor = .angle
         toys.state.fold.activationAngle = 90
+        toys.state.fold.wallpaperFallback = true
         let pumps = PumpFactory()
         let sensor = LidAngleSensor(makePump: { pumps.make() })
         var time = CACurrentMediaTime()
         let runtime = FoldToy.Runtime(now: { time }, screen: { screen },
             displayFacts: { (true, false) }, reduceMotion: { reduceMotion },
+            initialSessionState: { (false, true) }, receivesSystemNotifications: false,
+            hasCapturePermission: { false },
             makeShaderCache: { shaders }, makeCapture: { _, _ in EmptyFoldSource() })
         let fold = FoldToy(core: core, store: toys, makeTickLink: { _ in nil },
                            sensor: sensor, runtime: runtime)
@@ -94,7 +97,7 @@ struct FeatureLifecycleTests {
         weak var firstPanel = fold.overlay
         weak var firstView = fold.overlay?.contentView
         weak var renderer = fold.renderer
-        #expect(firstPanel != nil, "the overlay exists before the 90° activation edge")
+        try #require(firstPanel != nil, "the overlay exists before the 90° activation edge")
         #expect(fold.lifecycleResources["capture"] == 1)
         #expect(!fold.overlayOnScreen)
 

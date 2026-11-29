@@ -5,15 +5,28 @@ import Dispatch
 @MainActor
 final class AppMemoryPressure {
     static let shared = AppMemoryPressure()
+    typealias ReliefSchedule = @MainActor (@escaping @MainActor () -> Void) -> Void
 
     private var source: DispatchSourceMemoryPressure?
-    private var trimmers: [@MainActor () -> Void] = []
+    private var trimmers: [@MainActor () -> Void] = [
+        LEDPreviewSamplers.trim,
+        { NotchArtworkStore.shared.trim() },
+        { ArtworkThumbCache.shared.trim() },
+        DockMusicArtwork.trim,
+    ]
     private var pendingRelief = false
-    private let relieve: @Sendable () -> Void
-    private let allocatorQueue = DispatchQueue(label: "jrbar.allocator-relief", qos: .utility)
+    private let scheduleRelief: ReliefSchedule
+    private let relieve: @MainActor () -> Void
+    private static let allocatorQueue = DispatchQueue(label: "jrbar.allocator-relief", qos: .utility)
 
-    init(relieve: @escaping @Sendable () -> Void = { _ = malloc_zone_pressure_relief(nil, 0) }) {
+    init(scheduleRelief: @escaping ReliefSchedule = { action in DispatchQueue.main.async { action() } },
+         relieve: @escaping @MainActor () -> Void = AppMemoryPressure.relieveAllocator) {
+        self.scheduleRelief = scheduleRelief
         self.relieve = relieve
+    }
+
+    private static func relieveAllocator() {
+        allocatorQueue.async { _ = malloc_zone_pressure_relief(nil, 0) }
     }
 
     func registerCacheTrimmer(_ trim: @escaping @MainActor () -> Void) {
@@ -39,10 +52,10 @@ final class AppMemoryPressure {
         guard !pendingRelief else { return }
         pendingRelief = true
         // Give AppKit's close and SwiftUI's detach a turn to release their views.
-        DispatchQueue.main.async { [weak self] in
+        scheduleRelief { [weak self] in
             guard let self else { return }
             self.pendingRelief = false
-            self.allocatorQueue.async(execute: self.relieve)
+            self.relieve()
         }
     }
 }
