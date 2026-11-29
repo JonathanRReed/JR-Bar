@@ -165,7 +165,7 @@ struct PanelAgentsSection: View {
                                 Text(emptyLabel)
                                     .font(JRBarTokens.TypeStyle.body.font).foregroundStyle(JRBarTokens.Ink.secondary)
                                 if store.isLive && !store.hooksConnected && store.trimmedFindQuery.isEmpty {
-                                    Button("Open Providers…") { store.openSettings(page: .agents) }
+                                    Button("Connect a Provider…") { store.openSettings(page: .agents) }
                                         .buttonStyle(.plain).font(JRBarTokens.TypeStyle.body.font)
                                         .foregroundStyle(JRBarTokens.Ink.accent)
                                 }
@@ -578,8 +578,12 @@ struct PanelTitleBar: View {
                 Image(systemName: "moon.zzz.fill").font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(JRBarTokens.Ink.secondary).help(quiet).accessibilityLabel("Quiet: \(quiet)")
             }
-            ConnectionDot(state: store.connectionDot, reduced: store.reduceMotion, active: store.marksMove)
-                .help(store.connectionDescription)
+            if !store.isLive {
+                Label("Reconnecting…", systemImage: "circle.fill")
+                    .font(JRBarTokens.TypeStyle.caption.font)
+                    .foregroundStyle(Tone.warning.color)
+                    .help(store.connectionDescription)
+            }
         }
         .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.rowHeight)
     }
