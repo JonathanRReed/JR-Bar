@@ -114,7 +114,6 @@ DEFAULTS: Final[Mapping[str, object]] = MappingProxyType(
         "_transcript_applied_revision": None,
         "_production_webhook_service": None,
         "_published_ledger_path": None,
-        "_quota_suffix_error_logged": False,
         "_remote_peers_quiet_rounds": 0,
         "_remote_peers_ticks_to_skip": 0,
         "_remote_refresh_ever_applied": False,
