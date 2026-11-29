@@ -59,6 +59,11 @@ enum WindowContentLifecycle {
         window.recalculateKeyViewLoop()
         geometry.restore(to: window)
         window.autorecalculatesKeyViewLoop = recalculatesKeyViews
+        reclaimAfterClose()
+    }
+
+    static func reclaimAfterClose() {
+        if !WindowPresenter.suppressesDesktop { AppMemoryPressure.shared.requestRelief() }
     }
 
     private static func descendants(_ view: NSView) -> [NSView] {

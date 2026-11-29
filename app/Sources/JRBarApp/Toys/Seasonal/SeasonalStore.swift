@@ -74,7 +74,7 @@ final class SeasonalStore {
     @ObservationIgnored var calendar: Calendar = .current
     @ObservationIgnored var region: String? = Locale.current.region?.identifier
     @ObservationIgnored let center: NotificationCenter
-    @ObservationIgnored let queue = DispatchQueue(label: "jrbar.seasonal", qos: .utility)
+    @ObservationIgnored lazy var queue = DispatchQueue(label: "jrbar.seasonal", qos: .utility)
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var readInFlight = false

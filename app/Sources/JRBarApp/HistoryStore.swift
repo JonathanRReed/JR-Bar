@@ -76,7 +76,12 @@ final class HistoryStore {
     private func syncReplay() {
         let watching = windowOpen && mode == .events
         replay.isOpen = watching
-        if watching { Task { await replay.load() } }
+        if watching {
+            Task {
+                guard replay.isOpen else { return }
+                await replay.load()
+            }
+        }
     }
 
     // MARK: Events (the journal)

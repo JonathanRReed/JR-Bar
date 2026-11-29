@@ -1069,7 +1069,10 @@ final class SettingsStore {
     /// refreshing the facts until something reads them again.
     func settingsWindowDidClose() {
         factsInUse = false
+        discardSearchIndex()
     }
+
+    func discardSearchIndex() { searchIndexCache = nil }
 
     private func bumpDocumentVersionIfChanged() {
         guard versionedDocument != overlaidDocument else { return }
