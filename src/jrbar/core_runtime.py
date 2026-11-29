@@ -51,6 +51,7 @@ from .core_projection import (
     LightFacts,
     PowerFacts,
     SessionExtras,
+    StateProjectionMemo,
     SurfaceFacts,
     build_lights_document,
     build_settings_document,
@@ -5229,6 +5230,7 @@ def build_headless_controller_class() -> type:
             # must not share the answer surface's single completion event.
             self._core_answer_ask_lock = threading.Lock()
             self._core_documents: dict[str, dict[str, Any]] = {}
+            self._core_projection_memo = StateProjectionMemo()
             self._core_state_generation = 0
             self._core_lights_generation = 0
             # Set for the duration of the legacy refresh: publishes requested
@@ -9001,6 +9003,7 @@ def build_headless_controller_class() -> type:
                 provider_updates=provider_updates,
                 quiet_worker_ids=_quiet_worker_ids(self, all_statuses),
                 ask_stale_after_seconds=stale_after_seconds_for(self.settings),
+                projection_memo=self._core_projection_memo,
             )
             firmware = getattr(self, "_jrbar_firmware", None)
             if firmware is not None:
