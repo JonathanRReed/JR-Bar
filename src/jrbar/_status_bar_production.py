@@ -27,7 +27,7 @@ from .ledger_runtime import LedgerPublishResult, RemoteLedgerPublisher
 from .local_health import LocalHealthMonitor, LocalHealthSnapshot, format_local_health
 from .performance_metrics import PerformanceRegistry, PerformanceSnapshot
 from .refresh_admission import RefreshAdmission, admit_refresh
-from .transcript_runtime import TranscriptFallbackBatch, TranscriptFallbackService
+from .transcript_runtime import TranscriptFallbackBatch, TranscriptFallbackService, TranscriptReplay
 from .webhook_delivery import (
     WebhookDeliveryReceipt,
     WebhookDeliveryService,
@@ -41,6 +41,8 @@ from .why_light_runtime import project_current_why_light_context
 # display them.
 EVENT_COALESCE_SECONDS = _legacy.EVENT_REFRESH_FLOOR_SECONDS
 FULL_REFRESH_HEARTBEAT_SECONDS = _legacy.STATUS_BAR_REFRESH_SECONDS
+TRANSCRIPT_CHUNK_RECORDS = 32
+TRANSCRIPT_CHUNK_CPU_SECONDS = 0.005
 
 _LegacyStatusBarController = _legacy._DaemonController
 
@@ -253,6 +255,9 @@ else:
             monitor = getattr(self, "transcript_monitor", None)
             if monitor is None:
                 return
+            replay = getattr(self, "_transcript_replay", None)
+            if replay is not None and replay.source is monitor:
+                return
             self._transcript_service().request(
                 monitor,
                 known_signature=getattr(
@@ -283,20 +288,50 @@ else:
             revision = (batch.monitor_identity, batch.generation)
             if previous is not None and previous[0] == revision[0] and previous[1] >= revision[1]:
                 return
+            active = getattr(self, "_transcript_replay", None)
+            if active is not None and active.source is monitor:
+                pending = getattr(self, "_transcript_pending_batch", None)
+                if pending is None or pending.generation < batch.generation:
+                    self._transcript_pending_batch = batch
+                return
+            self._transcript_pending_batch = None
+            self._transcript_replay = None
             self._transcript_applied_revision = revision
             if not batch.accepted:
                 _legacy.log_status_bar(
                     f"transcript fallback unavailable: {batch.reason}"
                 )
                 return
-            watermark = getattr(self, "transcript_watermark", None)
-            newest = watermark
+            replay = TranscriptReplay(batch, monitor, getattr(self, "transcript_watermark", None))
+            self._transcript_replay = replay
+            self.applyTranscriptReplayChunk_(replay)
+
+        def applyTranscriptReplayChunk_(self, replay) -> None:
+            if replay is not getattr(self, "_transcript_replay", None):
+                return
+            if replay.source is not getattr(self, "transcript_monitor", None):
+                self._transcript_replay = None
+                self._transcript_pending_batch = None
+                return
+            if getattr(self, "_runtime_termination_started", False):
+                self._transcript_replay = None
+                self._transcript_pending_batch = None
+                return
+            newest = getattr(self, "transcript_watermark", None)
             accepted = 0
             edge = self._event_refresh_edge()
-            for record in batch.records:
+            records = replay.batch.records
+            start = replay.index
+            end = min(len(records), start + TRANSCRIPT_CHUNK_RECORDS)
+            deadline = time.thread_time() + TRANSCRIPT_CHUNK_CPU_SECONDS
+            for index in range(start, end):
+                if index > start and time.thread_time() >= deadline:
+                    break
+                record = records[index]
+                replay.index = index + 1
                 logged_at = getattr(record, "logged_at", None)
                 if logged_at is None or (
-                    watermark is not None and logged_at <= watermark
+                    replay.cutoff is not None and logged_at <= replay.cutoff
                 ):
                     continue
                 try:
@@ -312,9 +347,18 @@ else:
             if accepted:
                 self.monitor.statuses_by_key = self.monitor.current_statuses_by_key()
                 self.transcript_watermark = newest
-            self.transcript_fallback_signature = batch.signature
             if accepted and getattr(self, "_runtime_started", False):
                 self.schedule_event_refresh(urgent=edge != self._event_refresh_edge())
+            if replay.index < len(records):
+                # A timer yields to queued commands and already due hook refreshes.
+                self.performSelector_withObject_afterDelay_("applyTranscriptReplayChunk:", replay, 0.0)
+                return
+            self.transcript_fallback_signature = replay.batch.signature
+            self._transcript_replay = None
+            pending = self._transcript_pending_batch
+            self._transcript_pending_batch = None
+            if pending is not None:
+                self.performSelector_withObject_afterDelay_("applyTranscriptFallbackBatch:", pending, 0.0)
 
         def _intake_service(self) -> IntakeProbeService:
             service = getattr(self, "_production_intake_service", None)

@@ -79,9 +79,14 @@ def test_transcript_lifecycle_edges_bypass_coalescing_while_detail_changes_do_no
     import threading
     from types import MethodType
 
+    from jrbar.transcript_runtime import TranscriptReplay
+
     edge = method('daemon_controller.py', '_event_refresh_edge', {})
-    apply = method('_status_bar_production.py', 'applyTranscriptFallbackBatch_',
-                   dict(TranscriptFallbackBatch=SimpleNamespace))
+    namespace = dict(TranscriptFallbackBatch=SimpleNamespace, TranscriptReplay=TranscriptReplay,
+                     TRANSCRIPT_CHUNK_RECORDS=32, TRANSCRIPT_CHUNK_CPU_SECONDS=0.005,
+                     time=SimpleNamespace(thread_time=lambda: 0))
+    apply = method('_status_bar_production.py', 'applyTranscriptFallbackBatch_', namespace)
+    chunk = method('_status_bar_production.py', 'applyTranscriptReplayChunk_', namespace)
     for change in ('start', 'stop', 'ask', 'detail'):
         old = SimpleNamespace(key='fixture', lifecycle='working', request_keys=())
         new = SimpleNamespace(key='fixture', lifecycle='done' if change == 'stop' else 'working',
@@ -94,6 +99,7 @@ def test_transcript_lifecycle_edges_bypass_coalescing_while_detail_changes_do_no
         target = SimpleNamespace(monitor=monitor, transcript_monitor=transcript_monitor, _runtime_started=True,
                                  schedule_event_refresh=lambda **kw: calls.append(kw))
         target._event_refresh_edge = MethodType(edge, target)
+        target.applyTranscriptReplayChunk_ = MethodType(chunk, target)
         batch = SimpleNamespace(monitor_identity=id(transcript_monitor), generation=1, accepted=True,
                                 records=(SimpleNamespace(logged_at=100),), signature='fixture')
         apply(target, batch)
