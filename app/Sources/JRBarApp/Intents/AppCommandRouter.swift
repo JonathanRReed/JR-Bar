@@ -34,6 +34,7 @@ final class AppCommandRouter {
     var menuBar: ((AppCommand.MenuBarVerb) -> String?)?
     var openSession: ((String) -> String?)?
     var revealAsk: (() -> String?)?
+    var waitingAgentNames: (() -> [String]?)?
     var toggleShelf: (() -> String?)?
     var useShelfKeyboard: (() -> String?)?
     /// The tank opens, or comes forward when it already is; it never

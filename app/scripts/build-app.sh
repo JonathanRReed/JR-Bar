@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Builds app/build/JR-Bar.app from the SwiftPM package with the Command Line
-# Tools only (no xcodebuild). Signs with "Nautilus Local Dev" when that
+# Tools. Full Xcode adds App Shortcuts metadata. Signs with "Nautilus Local Dev" when that
 # identity is in the keychain, otherwise ad-hoc (JRBAR_SKIP_SIGN=1 leaves the
 # bundle unsigned for packaging/build_macos_pkg.sh, which signs the whole
 # assembled bundle inside out).
@@ -42,6 +42,12 @@ export JRBAR_SPARKLE_FRAMEWORK_DIR
 SPARKLE_PUBLIC_KEY="$(tr -d '[:space:]' < "$APP_DIR/../packaging/sparkle_public_ed_key.txt")"
 SPARKLE_FEED_URL="https://github.com/JonathanRReed/JR-Bar/releases/download/updates/appcast.xml"
 
+METADATA_PROCESSOR="$(xcrun --find appintentsmetadataprocessor 2>/dev/null || true)"
+SWIFT_BUILD_ARGS=(-c release)
+if [[ -n "$METADATA_PROCESSOR" ]]; then
+    SWIFT_BUILD_ARGS+=(--build-system swiftbuild)
+fi
+
 cd "$APP_DIR"
 if [[ "$SPARKLE_LINKED" == "1" ]]; then
     echo "==> swift build -c release (Sparkle from $JRBAR_SPARKLE_FRAMEWORK_DIR)"
@@ -62,8 +68,8 @@ fi
 # Products build separately: a combined `--product A --product B` can
 # report "Build complete" while silently skipping A — measured twice
 # shipping a stale JRBarApp (2026-09-21).
-swift build -c release --product JRBarApp
-BIN_DIR="$(swift build -c release --show-bin-path)"
+swift build "${SWIFT_BUILD_ARGS[@]}" --product JRBarApp
+BIN_DIR="$(swift build "${SWIFT_BUILD_ARGS[@]}" --show-bin-path)"
 BINARY="$BIN_DIR/JRBarApp"
 [[ -x "$BINARY" ]] || { echo "binary not found at $BINARY" >&2; exit 1; }
 
@@ -150,6 +156,35 @@ cat > "$BUNDLE/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 /usr/bin/python3 "$APP_DIR/../packaging/write_privacy_usage.py" "$BUNDLE/Contents/Info.plist"
+if [[ -n "$METADATA_PROCESSOR" ]]; then
+    echo "==> extracting App Shortcuts metadata"
+    INTENT_ARCH="$(uname -m)"
+    INTENT_OBJECTS="$APP_DIR/.build/out/Intermediates.noindex/JRBar.build/Release/JRBarApp-p.build/Objects-normal/$INTENT_ARCH"
+    INTENT_VALUES=("$INTENT_OBJECTS"/*.swiftconstvalues(N))
+    INTENT_SOURCES="$INTENT_OBJECTS/JRBarApp.SwiftFileList"
+    [[ -f "$INTENT_SOURCES" && "${#INTENT_VALUES}" -gt 0 ]] || {
+        echo "Swift Build did not emit the App Intents inputs for JRBarApp" >&2
+        exit 1
+    }
+    INTENT_VALUES_LIST="$INTENT_OBJECTS/JRBarApp.SwiftConstValuesFileList"
+    printf '%s\n' "${INTENT_VALUES[@]}" > "$INTENT_VALUES_LIST"
+    XCODE_BUILD="$(xcodebuild -version | awk '/^Build version /{print $3}')"
+    "$METADATA_PROCESSOR" --toolchain-dir "${METADATA_PROCESSOR:h:h:h}" \
+        --module-name JRBarApp --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
+        --xcode-version "$XCODE_BUILD" --platform-family macOS --deployment-target 26.0 \
+        --target-triple "$INTENT_ARCH-apple-macos26.0" --bundle-identifier com.jonathanreed.jrbar \
+        --binary-file "$BINARY" --source-file-list "$INTENT_SOURCES" \
+        --swift-const-vals-list "$INTENT_VALUES_LIST" --compile-time-extraction \
+        --deployment-aware-processing --no-app-shortcuts-localization \
+        --output "$BUNDLE/Contents/Resources"
+    INTENT_METADATA="$BUNDLE/Contents/Resources/Metadata.appintents"
+    [[ -s "$INTENT_METADATA/extract.actionsdata" && -s "$INTENT_METADATA/version.json" ]] || {
+        echo "App Shortcuts extraction did not produce complete metadata" >&2
+        exit 1
+    }
+else
+    echo "==> App Shortcuts metadata skipped (requires full Xcode)"
+fi
 printf 'APPL????' > "$BUNDLE/Contents/PkgInfo"
 # The provider marks ship in the binary; their sources, licences and the
 # trademark notice ship beside them, next to Sparkle's licence.
