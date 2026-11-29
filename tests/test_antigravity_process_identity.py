@@ -4,6 +4,7 @@ import os
 import subprocess
 
 from jrbar import antigravity_process_identity as identity
+from jrbar.process_watch import read_identity
 
 
 def test_signed_path_cannot_substitute_for_a_rejected_running_process__and_2_more(monkeypatch) -> None:
@@ -50,6 +51,9 @@ def test_os_process_facts_match_the_current_process():
     assert facts[1] == os.getuid()
     assert facts[2] > 0
     assert 0 <= facts[3] < 1_000_000
+    watched = read_identity(os.getpid())
+    assert watched is not None
+    assert watched.started == facts[2] * 1_000_000 + facts[3]
 
 
 def test_real_signed_system_process_matches_only_its_publisher(monkeypatch):

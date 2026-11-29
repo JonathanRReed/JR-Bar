@@ -21,10 +21,11 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
+from .native_libproc import read_bsd_info
+
 #: The longest name a surface shows for the process.
 MAX_PROCESS_LABEL_LENGTH = 32
 MAX_SESSION_EXIT_WATCHES = 256
-_PROC_PIDTBSDINFO = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,33 +36,6 @@ class ProcessIdentity:
     pid: int
     started: int
     name: str
-
-
-class _ProcBsdInfo(ctypes.Structure):
-    _fields_ = [
-        ("pbi_flags", ctypes.c_uint32),
-        ("pbi_status", ctypes.c_uint32),
-        ("pbi_xstatus", ctypes.c_int32),
-        ("pbi_pid", ctypes.c_uint32),
-        ("pbi_ppid", ctypes.c_uint32),
-        ("pbi_uid", ctypes.c_uint32),
-        ("pbi_gid", ctypes.c_uint32),
-        ("pbi_ruid", ctypes.c_uint32),
-        ("pbi_rgid", ctypes.c_uint32),
-        ("pbi_svuid", ctypes.c_uint32),
-        ("pbi_svgid", ctypes.c_uint32),
-        ("rfu_1", ctypes.c_uint32),
-        ("pbi_comm", ctypes.c_char * 16),
-        ("pbi_name", ctypes.c_char * 32),
-        ("pbi_nfiles", ctypes.c_uint32),
-        ("pbi_pgid", ctypes.c_uint32),
-        ("pbi_pjobc", ctypes.c_uint32),
-        ("e_tdev", ctypes.c_uint32),
-        ("e_tpgid", ctypes.c_uint32),
-        ("pbi_nice", ctypes.c_int32),
-        ("pbi_start_tvsec", ctypes.c_uint64),
-        ("pbi_start_tvusec", ctypes.c_uint64),
-    ]
 
 
 def valid_pid(value: object) -> bool:
@@ -94,17 +68,8 @@ def read_identity(pid: int) -> ProcessIdentity | None:
         return None
     try:
         libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
-        libproc.proc_pidinfo.argtypes = [
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_uint64,
-            ctypes.c_void_p,
-            ctypes.c_int,
-        ]
-        libproc.proc_pidinfo.restype = ctypes.c_int
-        info = _ProcBsdInfo()
-        size = ctypes.sizeof(info)
-        if libproc.proc_pidinfo(pid, _PROC_PIDTBSDINFO, 0, ctypes.byref(info), size) != size:
+        info = read_bsd_info(libproc, pid)
+        if info is None:
             return None
     except (AttributeError, OSError, ValueError):
         return None
@@ -344,8 +309,8 @@ class ProcessExitSet:
 
 __all__ = [
     "MAX_PROCESS_LABEL_LENGTH",
-    "ProcessExitWatch",
     "ProcessExitSet",
+    "ProcessExitWatch",
     "ProcessIdentity",
     "process_label",
     "read_identity",
