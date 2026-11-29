@@ -39,7 +39,7 @@ struct SettingsDuplicatesRenderProofTests {
             }.padding(24), name: "s-remote", width: 620, dark: dark)
             try await U5Proof.render(VStack(alignment: .leading, spacing: 16) {
                 Text("Utilities & Toys").font(.title2)
-                UtilitiesPage(store: fixture.settings)
+                SettingsNotchToolsPage(store: fixture.settings)
                 ToysPage(store: fixture.settings)
             }.padding(24), name: "s-utilities", width: 620, dark: dark)
             try await U5Proof.render(VStack(alignment: .leading, spacing: 16) {

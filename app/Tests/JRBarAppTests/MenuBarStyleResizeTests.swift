@@ -45,14 +45,16 @@ struct MenuBarStyleResizeTests {
         let assigned = try #require(hider.assignedLengths[.hidden])
         for count in [0, 1, 6, 12, 2, 0] {
             let meters = (0..<min(count, StatusIconRenderer.maxMeters)).map {
-                StatusMeter(id: "fixture-\($0)", name: "Provider \($0)", glyph: .symbol("circle"), fraction: 0.42)
+                StatusMeter(id: "fixture-\($0)", name: "Provider \($0)", fraction: 0.42)
             }
             let sessions = (0..<count).map { SessionDot(id: "fixture-\($0)", state: .working) }
-            let plan = StatusItemController.plan(style: style, meters: meters,
-                meterOverflow: max(0, count - StatusIconRenderer.maxMeters), sessionDots: sessions,
-                labelText: count == 0 ? "quiet" : "\(count) working")
+            let spec = StatusItemController.faceSpec(style: style, meters: meters,
+                overflow: max(0, count - StatusIconRenderer.maxMeters), sessions: sessions)
+            let mark = StatusMarkState(working: count, asks: count % 3,
+                                       quota: count == 0 ? nil : .init(provider: "Claude", used: 92, alerts: true))
+            let label = style == .mark || style == .markNumbers ? mark.face(for: style).label : nil
             host.boundaryGlyphLength = StatusItemController.paintedLength(
-                imageWidth: StatusIconRenderer.size(for: plan.spec).width, label: plan.label)
+                imageWidth: StatusIconRenderer.size(for: spec).width, label: label)
             let notify = try #require(host.onBoundaryWidthChange)
             notify()
             #expect(host.spacer >= 0)

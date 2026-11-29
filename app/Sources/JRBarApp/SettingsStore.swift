@@ -16,7 +16,7 @@ import UserNotifications
 final class SettingsStore {
     /// Sidebar pages and the older chapter names accepted by deep links.
     enum Page: String, CaseIterable, Identifiable, Hashable {
-        case general, agents, alerts, devices, notch, utilities, shortcuts, remote, privacy, integrations, advanced
+        case general, agents, alerts, devices, notch, toys, utilities, shortcuts, remote, privacy, integrations, advanced
 
         var id: String { rawValue }
 
@@ -31,7 +31,8 @@ final class SettingsStore {
             case .privacy: return [.privacy]
             case .integrations: return [.integrations]
             case .advanced: return [.advanced]
-            case .utilities: return [.utilities, .toys]
+            case .utilities: return [.utilities]
+            case .toys: return [.toys]
             case .shortcuts: return [.shortcuts]
             case .remote: return [.remote]
             }
@@ -40,13 +41,14 @@ final class SettingsStore {
         var title: String {
             switch self {
             case .general: return "General"
-            case .agents: return "Providers"
-            case .alerts: return "Alerts & Sounds"
-            case .devices: return "Devices"
-            case .utilities: return "Utilities & Toys"
+            case .agents: return "Agents"
+            case .alerts: return "Alerts"
+            case .devices: return "Lights"
+            case .utilities: return "Notch & Tools"
+            case .toys: return "Toys"
             case .shortcuts: return "Shortcuts"
             case .remote: return "Remote"
-            case .notch: return "Notch & Shelf"
+            case .notch: return "Notch & Tools"
             case .privacy: return "Privacy"
             case .integrations: return "Integrations"
             case .advanced: return "Advanced"
@@ -60,6 +62,7 @@ final class SettingsStore {
             case .alerts: return "bell.badge.fill"
             case .devices: return "light.beacon.max.fill"
             case .utilities: return "wrench.and.screwdriver.fill"
+            case .toys: return "party.popper.fill"
             case .shortcuts: return "command"
             case .remote: return "antenna.radiowaves.left.and.right"
             case .notch: return "macbook"
@@ -76,10 +79,10 @@ final class SettingsStore {
             case .agents: return Color(nsColor: .systemBlue)
             case .alerts: return Color(nsColor: .systemRed)
             case .devices: return Color(nsColor: .systemOrange)
-            case .utilities: return Color(nsColor: .systemIndigo)
+            case .utilities, .notch: return Color(nsColor: .systemIndigo)
+            case .toys: return Color(nsColor: .systemPink)
             case .shortcuts: return Color(nsColor: .systemPurple)
             case .remote: return Color(nsColor: .systemTeal)
-            case .notch: return Color(nsColor: .systemGray)
             case .privacy: return Color(nsColor: .systemGreen)
             case .integrations: return Color(nsColor: .systemCyan)
             case .advanced: return Color(nsColor: .systemGray)
@@ -147,6 +150,8 @@ final class SettingsStore {
         static func destination(named name: String) -> (page: Page, chapter: Chapter?)? {
             let key = name.lowercased()
             if key == "providers" { return (.agents, nil) }
+            if key == "lights" { return (.devices, nil) }
+            if key == "notch-and-tools" { return (.notch, nil) }
             if let chapter = Chapter(rawValue: key) { return (chapter.page, chapter) }
             if let page = Page(rawValue: key) { return (page, nil) }
             return nil
@@ -154,7 +159,7 @@ final class SettingsStore {
 
         /// Every name a link may use: the pages and the chapters.
         static var linkNames: Set<String> {
-            Set(allCases.map(\.rawValue)).union(Chapter.allCases.map(\.rawValue)).union(["providers"])
+            Set(allCases.map(\.rawValue)).union(Chapter.allCases.map(\.rawValue)).union(["providers", "lights", "notch-and-tools"])
         }
     }
 
@@ -175,7 +180,8 @@ final class SettingsStore {
             case .agents, .usage: return .agents
             case .notifications, .sounds: return .alerts
             case .devices, .lighting: return .devices
-            case .utilities, .toys: return .utilities
+            case .utilities: return .notch
+            case .toys: return .toys
             case .shortcuts: return .shortcuts
             case .remote: return .remote
             }
@@ -186,15 +192,15 @@ final class SettingsStore {
             case .general: return "General"
             case .agents: return "Agents"
             case .usage: return "Usage"
-            case .devices: return "Devices & Screen Bar"
+            case .devices: return "Lights"
             case .utilities: return "Utilities"
             case .lighting: return "Lighting"
             case .toys: return "Toys"
-            case .notifications: return "Alerts & Focus"
+            case .notifications: return "Alerts"
             case .sounds: return "Sounds"
             case .shortcuts: return "Shortcuts"
             case .remote: return "Remote"
-            case .notch: return "Notch & Shelf"
+            case .notch: return "Notch & Tools"
             case .privacy: return "Privacy"
             case .integrations: return "Integrations"
             case .advanced: return "Advanced"
@@ -256,6 +262,9 @@ final class SettingsStore {
     let t3Integration = T3CodeModel()
     var subpage: String?
     var selectedProvider: String?
+    var sheet: SettingsSheet?
+    var advancedGroups: Set<SettingsAdvancedGroup> = []
+    var onRestartService: (@MainActor () -> Void)?
 
     var page: Page = .general {
         // A search hit names its row only on its own page; choosing any
@@ -310,7 +319,7 @@ final class SettingsStore {
     /// (`refreshUpdater()`): whether this build embeds Sparkle, why not when
     /// it does not, and the automatic-checks flag Sparkle persists itself.
     var updaterAvailable = false
-    var updaterHint: String? = "Sparkle.framework is not in this build"
+    var updaterHint: String? = SettingsWords.updatesUnavailable
     var automaticUpdateChecks = false
     var lastUpdateCheck: Date?
     @ObservationIgnored var readLastUpdateCheck: () -> Date? = { SparkleUpdater.shared?.lastUpdateCheckDate }
@@ -427,7 +436,7 @@ final class SettingsStore {
     /// this field and round-trips it in the document, but the document
     /// only exists after connect — so the app still keeps a launch-time
     /// copy in `app-state.json` for the moments before the first frame.
-    var menuBarIconStyle: String = StatusIconStyle.agents.rawValue {
+    var menuBarIconStyle: String = StatusIconStyle.mark.rawValue {
         didSet {
             guard menuBarIconStyle != oldValue else { return }
             onSetMenuBarIconStyle?(menuBarIconStyle)
@@ -629,10 +638,24 @@ final class SettingsStore {
     /// the titled rows inside their cards.
     var searchEntries: [SettingsSearchEntry] {
         var entries = SettingsSearch.rows + SettingsSearch.pages + SettingsSearch.shortcutRows
+        for device in deviceEntries where device.kind != "screen_bar" {
+            let isDot = device.kind == "dot"
+            let hardware = SettingsSearch.rows.filter {
+                $0.chapter == .devices && ($0.group == "Devices" || $0.group == "Firmware" || (isDot && $0.group == "Pro & Dot"))
+                    && ($0.title != "Travel" || isDot) && ($0.title != "Eject guard" || device.kind == "pro")
+            }
+            entries += hardware.map { entry in
+                SettingsSearchEntry(.devices, entry.group, entry.title, subtitle: entry.subtitle,
+                                    keywords: entry.keywords + [device.name], hint: entry.hint, deviceID: device.id)
+            }
+        }
         entries += providerList.providers.flatMap { row -> [SettingsSearchEntry] in
             let name = ProviderPalette.displayName(for: row.id)
             let card = "provider:\(row.id)"
             var rows = [SettingsSearchEntry(.agents, "Providers", name, card: card)]
+            rows += ["Show in menu bar", "Show in panel", "Open sessions in"].map { title in
+                SettingsSearchEntry(.agents, "Provider options", title, keywords: [name], card: card)
+            }
             if row.usageConsent != nil {
                 rows.append(SettingsSearchEntry(.usage, "Provider usage", "Show \(name) usage",
                                                 subtitle: row.usageConsent?.detail, card: card))
@@ -645,13 +668,12 @@ final class SettingsStore {
         if !ProviderUsageRoadmap.upcoming(availableProviderIDs: Set(providerList.providers.map(\.id))).isEmpty {
             entries.append(SettingsSearchEntry(.usage, "Coming soon", "Coming soon", keywords: ["copilot"]))
         }
-        entries += MenuBarHotkeyAction.allCases.map {
+        entries += MenuBarHotkeyAction.allCases.filter { $0 != .commandBar }.map {
             SettingsSearchEntry(.shortcuts, "Menu bar", MenuBarHotkeys.title(for: $0))
         }
         var cards: [(chapter: Chapter, toy: any Toy)] = []
         if let utilities {
-            cards += ([utilities.menuBar, utilities.dock, utilities.agents] as [any Toy])
-                .map { (.utilities, $0) }
+            cards += [(.utilities, utilities.menuBar), (.utilities, utilities.dock), (.notifications, utilities.agents)]
         }
         if let toys {
             // The notch reads as a utility and sits on that page.
@@ -714,26 +736,44 @@ final class SettingsStore {
     /// A result picked: its page, named at the top — and for a row in a
     /// toy or utility card, that card opened, scrolled to and lit.
     func reveal(_ entry: SettingsSearchEntry) {
-        if entry.chapter == .lighting || entry.title == "Open Studio" {
+        if entry.chapter == .lighting || entry.title == "Open Studio…" {
             openFolds.formUnion(folds(holding: entry))
             if entry.chapter == .lighting, let onOpenStudioSearch { onOpenStudioSearch(entry) }
             else if ["Role", "Also glow for finished runs"].contains(entry.title) { onOpenStudioDevices?() }
             else { onOpenEffects?() }
             return
         }
-        searchHit = entry
         pendingChapter = nil
         page = entry.page
-        subpage = entry.card ?? (SettingsFold.isAdvanced(chapter: entry.chapter, group: entry.group) ? "advanced" : nil)
-        selectedProvider = entry.title == "Read plan limits" ? "claude" : nil
-        if entry.title == "Clicks Open" { selectedProvider = providerList.providers.first?.id }
-        if entry.group == "Calibration profiles" { subpage = "calibration" }
+        searchHit = entry
+        subpage = nil
+        selectedProvider = nil
+        sheet = nil
+        if entry.chapter == .advanced && entry.group.isEmpty {
+            showAdvanced()
+        } else if let group = entry.advancedGroup {
+            showAdvanced(group)
+        } else if entry.chapter == .devices {
+            revealDeviceControl(entry)
+        }
+        if ["Open sessions in", "Show in menu bar", "Show in panel"].contains(entry.title) {
+            selectedProvider = providerList.providers.first?.id
+        }
+        if entry.chapter == .sounds { openFolds.insert(SettingsFold.eventSounds) }
+        if entry.chapter == .toys, entry.group == "Seasonal touches", entry.title != "Holidays" {
+            sheet = .holidayOptions
+        }
         openFolds.formUnion(folds(holding: entry))
         if let card = entry.card, card.hasPrefix("provider:") {
             selectedProvider = String(card.dropFirst("provider:".count))
             subpage = nil
         } else if let card = entry.card {
             expandedCards.insert(card)
+            if card == "agents", entry.advancedGroup == nil {
+                openFolds.insert(SettingsFold.agentAlerts)
+            } else if card != "agents", card != "keepAwake", cardToy(card)?.name != entry.title {
+                sheet = .feature(card)
+            }
             highlightedCard = card
         } else {
             highlightedCard = nil
@@ -743,6 +783,34 @@ final class SettingsStore {
         revealRequest += 1
     }
 
+    private func revealDeviceControl(_ entry: SettingsSearchEntry) {
+        if entry.group == "Creator Micro" {
+            if creatorMicroConnection.isConnected { sheet = .creatorMicro }
+            else { showAdvanced(.hardware) }
+            return
+        }
+        guard ["Devices", "Firmware", "Pro & Dot"].contains(entry.group) else { return }
+        if let id = entry.deviceID {
+            if deviceConnection(id).isConnected { sheet = .device(id) }
+            else {
+                showAdvanced(.hardware)
+                openFolds.insert("device.saved.\(id)")
+            }
+            return
+        }
+        let dotOnly = entry.group == "Pro & Dot" || entry.title == "Travel"
+        let proOnly = entry.title == "Eject guard"
+        let candidates = deviceEntries.filter { device in
+            device.kind != "screen_bar" && (!dotOnly || device.kind == "dot") && (!proOnly || device.kind == "pro")
+        }
+        if let device = candidates.first(where: { deviceConnection($0.id).isConnected }) {
+            sheet = .device(device.id)
+        } else {
+            showAdvanced(.hardware)
+            openFolds.formUnion(candidates.map { "device.saved.\($0.id)" })
+        }
+    }
+
     /// Opens a page at one of its chapters: how a link, the command
     /// palette or a button elsewhere in the app names "Usage" or "Sounds"
     /// now that those sit on a page with another chapter.
@@ -750,9 +818,13 @@ final class SettingsStore {
         searchHit = nil
         highlightedCard = nil
         pendingChapter = chapter
-        page = chapter.page
+        page = chapter.page.visiblePage
         subpage = nil
         selectedProvider = nil
+        sheet = nil
+        if let group = SettingsAdvancedGroup.legacyPage(chapter.page) { showAdvanced(group) }
+        if chapter == .advanced { showAdvanced() }
+        if chapter == .sounds { openFolds.insert(SettingsFold.eventSounds) }
         if chapter == .lighting { onOpenEffects?() }
         revealRequest += 1
     }
@@ -761,10 +833,19 @@ final class SettingsStore {
     /// A name nobody holds opens General.
     func open(named name: String?) {
         guard let name, let found = Page.destination(named: name) else {
+            sheet = nil
             page = .general
             return
         }
-        if let chapter = found.chapter { open(chapter: chapter) } else { page = found.page }
+        if let chapter = found.chapter {
+            open(chapter: chapter)
+        } else {
+            sheet = nil
+            page = found.page.visiblePage
+            subpage = nil
+            selectedProvider = nil
+            searchHit = nil
+        }
     }
 
     /// The scroll anchor a group's header carries on its page.
@@ -1069,7 +1150,10 @@ final class SettingsStore {
     /// refreshing the facts until something reads them again.
     func settingsWindowDidClose() {
         factsInUse = false
+        discardSearchIndex()
     }
+
+    func discardSearchIndex() { searchIndexCache = nil }
 
     private func bumpDocumentVersionIfChanged() {
         guard versionedDocument != overlaidDocument else { return }
@@ -1899,9 +1983,10 @@ final class SettingsStore {
                 problems.append("monitor settings need the monitor running")
             }
             if categories.contains(.monitor), self.core.isLive {
-                let plan = bundle.monitorWrites(against: self.core.settings?.document)
-                let style = bundle.monitor["menu_bar_icon_style"]?.stringValue
-                let importedStyle = style.flatMap { StatusIconStyle(rawValue: $0) }
+                var normalized = bundle
+                let importedStyle = StatusIconStyle(knownSetting: bundle.monitor["menu_bar_icon_style"]?.stringValue)
+                if let importedStyle { normalized.monitor["menu_bar_icon_style"] = .string(importedStyle.rawValue) }
+                let plan = normalized.monitorWrites(against: self.core.settings?.document)
                 var styleLanded = importedStyle.map {
                     self.core.settings?.document["menu_bar_icon_style"] == .string($0.rawValue)
                 } ?? false
@@ -2099,7 +2184,7 @@ final class SettingsStore {
                     // The icon style has a copy in the app that the picker and
                     // the status item read; the monitor's reset does not reach it.
                     if page == .general {
-                        self.menuBarIconStyle = StatusIconStyle.agents.rawValue
+                        self.menuBarIconStyle = StatusIconStyle.mark.rawValue
                     }
                     if page == .agents {
                         try await self.providerList.resetPresentationAndTracking(resetDisplay: document.contains("provider_display"))
@@ -2115,8 +2200,10 @@ final class SettingsStore {
     }
 
     func openKeepAwakeSettings() {
-        page = .utilities
-        subpage = "keepAwake"
+        page = .notch
+        sheet = nil
+        subpage = nil
+        reveal(SettingsSearchEntry(.utilities, "Keep Awake", "Keep Awake", card: "keepAwake"))
     }
 
     func revealStateFolder() {
@@ -2200,7 +2287,7 @@ final class SettingsStore {
     func refreshUpdater() {
         let updater = SparkleUpdater.shared
         updaterAvailable = updater?.isAvailable ?? false
-        updaterHint = updaterAvailable ? nil : (updater?.availability.description ?? "Sparkle.framework is not in this build")
+        updaterHint = updaterAvailable ? nil : (updater?.availability.description ?? SettingsWords.updatesUnavailable)
         automaticUpdateChecks = updater?.automaticallyChecksForUpdates ?? false
         lastUpdateCheck = readLastUpdateCheck()
     }
@@ -2254,6 +2341,8 @@ enum SettingsFold {
     /// The disclosure rows a search hit may sit inside.
     static func advanced(_ page: SettingsStore.Page) -> String { "advanced:\(page.rawValue)" }
     static let screenBarAdvanced = "devices:screen-bar-advanced"
+    static let eventSounds = "alerts:sounds"
+    static let agentAlerts = "alerts:per-provider"
     static let dotClock = "devices:dot-clock"
 
     /// The groups that sit inside their page's Advanced disclosure, by

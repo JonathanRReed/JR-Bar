@@ -271,8 +271,6 @@ def test_ambient_visibility_floor_survives_the_strip_transfer__and_1_more() -> N
         night_factor=1.0,
         global_factor=1.0,
         escalation_boost=1.0,
-        is_screen_bar=False,
-        screen_bar_min_glow=0.0,
         dnd_factor=0.15,
     )
 

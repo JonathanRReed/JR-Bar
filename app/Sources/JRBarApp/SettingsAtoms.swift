@@ -89,6 +89,7 @@ extension SettingsStore.Page {
         case .alerts: return "Sounds, notifications and quiet periods."
         case .devices: return "SidePulse and Screen Bar hardware."
         case .notch: return "Notch and shelf."
+        case .toys: return "Toys and holidays."
         case .privacy: return "Local data and permissions."
         case .integrations: return "Automatic compatibility."
         case .advanced: return "Diagnostics, transfer and reset."
@@ -740,4 +741,448 @@ struct MultiSelectMenu: View {
             .accessibilityLabel(title)
         }
     }
+}
+
+struct SettingsBackRow: View {
+    let store: SettingsStore
+    var body: some View {
+        Button {
+            store.subpage = nil
+            store.selectedProvider = nil
+            store.searchHit = nil
+            store.highlightedCard = nil
+        } label: {
+            Label(store.page.title, systemImage: "chevron.left")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(JRBarTokens.Ink.accent)
+    }
+}
+
+struct SettingsPageNotice: View {
+    let store: SettingsStore
+    let page: SettingsStore.Page
+
+    enum Notice: Equatable { case offline, schema(Int), failure(String), search(String), saved(String) }
+
+    static func notice(store: SettingsStore, page: SettingsStore.Page) -> Notice? {
+        if !store.isLive { return .offline }
+        if let schema = store.settingsSchema, schema > CoreProtocol.knownSettingsSchema { return .schema(schema) }
+        if let error = store.lastError { return .failure(error) }
+        if let hit = store.searchHit, hit.page == page, hit.title != page.title {
+            return .search(SettingsSearch.banner(for: hit))
+        }
+        return store.status.map(Notice.saved)
+    }
+
+    var body: some View {
+        switch Self.notice(store: store, page: page) {
+        case .offline:
+            EmptyView()
+        case .schema:
+            StatusBanner("Update JR-Bar to see all settings.")
+        case .failure(let message): StatusBanner(message, kind: .failure)
+        case .search(let message): StatusBanner(message)
+        case .saved(let message): StatusBanner(message)
+        case nil: EmptyView()
+        }
+    }
+}
+
+/// Disables its content and shows a subtle hint when the daemon's document
+/// lacks every path listed (the control then shows its default).
+struct Provided<Content: View>: View {
+    let store: SettingsStore
+    let paths: [String]
+    let recordsControl: Bool
+    @ViewBuilder var content: () -> Content
+
+    init(_ store: SettingsStore, _ paths: String..., recordsControl: Bool = true, @ViewBuilder content: @escaping () -> Content) {
+        self.store = store
+        self.paths = paths
+        self.recordsControl = recordsControl
+        self.content = content
+    }
+
+    private var provided: Bool { store.hasDocument && paths.contains { store.isProvided($0) } }
+
+    static func reason(live: Bool, hasDocument: Bool, provided: Bool) -> String? {
+        guard live, hasDocument else { return nil }
+        return provided ? nil : "Not in this version"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            content()
+                .settingControl(recordsControl ? paths : [])
+                .disabled(!provided || !store.isLive)
+            if let reason = Self.reason(live: store.isLive, hasDocument: store.hasDocument, provided: provided) {
+                Text(reason).jrbarType(.caption).foregroundStyle(.secondary) // jrbar-token-exception: SettingAvailability.reason returns a sentence
+            }
+        }
+    }
+}
+
+struct SettingLabel: View {
+    let title: String
+    var subtitle: String? = nil
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .jrbarType(.body)
+                .foregroundStyle(.primary)
+                .environment(\.isEnabled, true)
+            if let subtitle {
+                Text(subtitle)
+                    .jrbarType(.caption)
+                    // A disabled row's line is often the reason it is disabled,
+                    // so it stays readable, only dimmer.
+                    .foregroundStyle(.secondary)
+                    .environment(\.isEnabled, true)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// A value readout beside a control, dimmed with it.
+struct ValueText: View {
+    let text: String
+    var width: CGFloat = 58
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Text(text)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .environment(\.isEnabled, true)
+            .frame(width: width, alignment: .trailing)
+    }
+}
+
+struct SettingToggle: View {
+    let store: SettingsStore
+    let title: String
+    var subtitle: String? = nil
+    let path: String
+    var fallback = false
+
+    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, default fallback: Bool = false) {
+        self.store = store
+        self.title = title
+        self.subtitle = subtitle
+        self.path = path
+        store.noteControlTitle(title, for: path)
+        self.fallback = fallback
+    }
+
+    var body: some View {
+        Provided(store, path) {
+            SettingsRow(title, subtitle: subtitle) {
+                Toggle(title, isOn: store.bool(path, default: fallback))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+        }
+    }
+}
+
+struct SettingSlider: View {
+    let store: SettingsStore
+    let title: String
+    var subtitle: String? = nil
+    let path: String
+    let range: ClosedRange<Double>
+    var step: Double? = nil
+    var fallback: Double
+    var format: (Double) -> String
+
+    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, in range: ClosedRange<Double>,
+         step: Double? = nil, default fallback: Double, format: @escaping (Double) -> String) {
+        self.store = store
+        self.title = title
+        self.subtitle = subtitle
+        self.path = path
+        store.noteControlTitle(title, for: path)
+        self.range = range
+        self.step = step
+        self.fallback = fallback
+        self.format = format
+    }
+
+    /// AppKit draws a tick per step; past a handful they smear into a
+    /// line, so fine steps are applied by rounding rather than by the slider.
+    private var binding: Binding<Double> {
+        let raw = store.double(path, default: fallback)
+        guard let step, step > 0 else { return raw }
+        return Binding(get: { raw.wrappedValue }, set: { raw.wrappedValue = ($0 / step).rounded() * step })
+    }
+
+    var body: some View {
+        Provided(store, path) {
+            SettingsRow(title, subtitle: subtitle) {
+                HStack(spacing: JRBarTokens.Space.sm) {
+                    Slider(value: binding, in: range)
+                        .labelsHidden()
+                        .frame(width: 180)
+                        .accessibilityLabel(title)
+                        .accessibilityValue(format(store.values.double(SettingsPath(path)) ?? fallback))
+                        .accessibilityIdentifier(path)
+                    ValueText(text: format(store.values.double(SettingsPath(path)) ?? fallback))
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+}
+
+struct SettingPicker: View {
+    let store: SettingsStore
+    let title: String
+    var subtitle: String? = nil
+    let path: String
+    let options: [(value: String, label: String)]
+    var fallback: String
+    var segmented = false
+
+    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String,
+         options: [(value: String, label: String)], default fallback: String, segmented: Bool = false) {
+        self.store = store
+        self.title = title
+        self.subtitle = subtitle
+        self.path = path
+        store.noteControlTitle(title, for: path)
+        self.options = options
+        self.fallback = fallback
+        self.segmented = segmented
+    }
+
+    var body: some View {
+        Provided(store, path) {
+            SettingsRow(title, subtitle: subtitle) {
+            let picker = Picker(title, selection: store.string(path, default: fallback)) {
+                ForEach(options, id: \.value) { option in
+                    Text(option.label).tag(option.value)
+                }
+            }.labelsHidden().accessibilityLabel(title)
+            if segmented {
+                picker.pickerStyle(.segmented)
+            } else {
+                picker.pickerStyle(.menu)
+            }
+            }
+        }
+    }
+}
+
+/// A picker over a numeric key (`usage_graph_days`), so the write stays a number.
+struct SettingIntPicker: View {
+    let store: SettingsStore
+    let title: String
+    var subtitle: String? = nil
+    let path: String
+    let options: [(value: Int, label: String)]
+    var fallback: Int
+
+    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, options: [(value: Int, label: String)], default fallback: Int) {
+        self.store = store
+        self.title = title
+        self.subtitle = subtitle
+        self.path = path
+        store.noteControlTitle(title, for: path)
+        self.options = options
+        self.fallback = fallback
+    }
+
+    var body: some View {
+        Provided(store, path) {
+            SettingsRow(title, subtitle: subtitle) {
+            Picker(title, selection: store.int(path, default: fallback)) {
+                ForEach(options, id: \.value) { option in
+                    Text(option.label).tag(option.value)
+                }
+            }.labelsHidden().accessibilityLabel(title)
+            .pickerStyle(.menu)
+            }
+        }
+    }
+}
+
+struct SettingStepper: View {
+    let store: SettingsStore
+    let title: String
+    var subtitle: String? = nil
+    let path: String
+    let range: ClosedRange<Int>
+    var step = 1
+    var fallback: Int
+    var unit: String
+
+    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, in range: ClosedRange<Int>,
+         step: Int = 1, default fallback: Int, unit: String) {
+        self.store = store
+        self.title = title
+        self.subtitle = subtitle
+        self.path = path
+        store.noteControlTitle(title, for: path)
+        self.range = range
+        self.step = step
+        self.fallback = fallback
+        self.unit = unit
+    }
+
+    var body: some View {
+        Provided(store, path) {
+            SettingsRow(title, subtitle: subtitle) {
+                HStack(spacing: 6) {
+                    ValueText(text: "\(store.values.int(SettingsPath(path)) ?? fallback) \(unit)", width: 44)
+                    Stepper("", value: store.int(path, default: fallback), in: range, step: step)
+                        .labelsHidden()
+                        .accessibilityLabel(title)
+                }
+            }
+        }
+    }
+}
+
+/// A text field that writes on commit (Return or focus loss), not per keystroke.
+struct SettingTextField: View {
+    let store: SettingsStore
+    let title: String
+    var subtitle: String? = nil
+    let path: String
+    var prompt = ""
+    var monospaced = false
+    @ViewState private var draft = ""
+    @FocusState private var focused: Bool
+
+    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, prompt: String = "", monospaced: Bool = false) {
+        self.store = store
+        self.title = title
+        self.subtitle = subtitle
+        self.path = path
+        store.noteControlTitle(title, for: path)
+        self.prompt = prompt
+        self.monospaced = monospaced
+    }
+
+    private var current: String { store.values.string(SettingsPath(path)) ?? "" }
+
+    var body: some View {
+        Provided(store, path) {
+            SettingsRow(title, subtitle: subtitle) {
+                TextField("", text: Binding(get: { focused ? draft : current }, set: { draft = $0 }), prompt: Text(prompt))
+                    .labelsHidden()
+                    .accessibilityLabel(title)
+                    .focused($focused)
+                    .onChange(of: focused) { _, now in
+                        if now { draft = current } else { commit() }
+                    }
+                    .onSubmit { commit() }
+                    .textFieldStyle(.roundedBorder)
+                    .font(monospaced ? .system(.body, design: .monospaced) : .body)
+                    .frame(minWidth: 220, maxWidth: 320)
+                    .multilineTextAlignment(.leading)
+            }
+        }
+    }
+
+    private func commit() {
+        if draft != current { store.set(path, .string(draft)) }
+    }
+}
+
+/// A seconds value as a small numeric field with its unit.
+struct SettingNumberField: View {
+    let store: SettingsStore
+    let title: String
+    var subtitle: String? = nil
+    let path: String
+    let range: ClosedRange<Double>
+    var fallback: Double
+    var unit: String
+    @ViewState private var draft = ""
+    @ViewState private var editing = false
+
+    init(_ store: SettingsStore, _ title: String, subtitle: String? = nil, path: String, in range: ClosedRange<Double>, default fallback: Double, unit: String) {
+        self.store = store
+        self.title = title
+        self.subtitle = subtitle
+        self.path = path
+        store.noteControlTitle(title, for: path)
+        self.range = range
+        self.fallback = fallback
+        self.unit = unit
+    }
+
+    private var current: Double { store.values.double(SettingsPath(path)) ?? fallback }
+    private var currentText: String { current == current.rounded() ? String(Int(current)) : String(format: "%.1f", current) }
+
+    var body: some View {
+        Provided(store, path) {
+            SettingsRow(title, subtitle: subtitle) {
+                HStack(spacing: 6) {
+                    TextField("", text: Binding(get: { editing ? draft : currentText }, set: { draft = $0 }), onEditingChanged: { began in
+                        if began { draft = currentText; editing = true } else { commit() }
+                    })
+                    .labelsHidden()
+                    .accessibilityLabel(title)
+                    .onSubmit { commit() }
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 64)
+                    ValueText(text: unit, width: max(16, CGFloat(unit.count) * 9))
+                }
+            }
+        }
+    }
+
+    private func commit() {
+        editing = false
+        guard let value = Double(draft.trimmingCharacters(in: .whitespaces)) else { return }
+        let clamped = min(range.upperBound, max(range.lowerBound, value))
+        if clamped != current { store.set(path, .number(clamped)) }
+    }
+}
+
+/// A one-line explanatory footer under a section.
+struct SectionNote: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        StatusBanner(detail: text)
+    }
+}
+
+extension SettingsStore {
+    static let percent: (Double) -> String = { "\(Int(($0 * 100).rounded()))%" }
+    static let seconds: (Double) -> String = { $0 == $0.rounded() ? "\(Int($0)) s" : String(format: "%.1f s", $0) }
+    static let minutes: (Double) -> String = UsageTime.settingMinutes
+    static let points: (Double) -> String = { String(format: "%g pt", $0) }
+}
+
+
+struct SettingsConnectionBanner: View {
+    let store: SettingsStore
+
+    var body: some View {
+        if !store.isLive {
+            StatusBanner(SettingsWords.serviceOffline) {
+                Button(SettingsWords.restart) { store.onRestartService?() }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else if !store.hasDocument {
+            StatusBanner(SettingsWords.settingsLoading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+extension SettingsStore {
+    nonisolated static func rowAnchor(_ title: String) -> String { "row:\(title)" }
 }

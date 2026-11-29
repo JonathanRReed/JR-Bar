@@ -1394,8 +1394,8 @@ volatile fields: `lights` follows the same `doc_significant_equal` rule as
   black — a dark beat never gains a resting glow the strip does not
   have. Its one `brightness N` is the Screen Bar device's own, never the
   strip's. While the strip shows an ambient kind (agent, battery, studio,
-  quota runway) or a preview, that is the bar's ambient plan
-  (`screen_bar_min_glow` floor included), because the strip's ambient N
+  quota runway) or a preview, that is the bar's ambient plan, because
+  the strip's ambient N
   starts from the display backlight the bar is already dimmed by. While
   the strip plays a signal (completion, failure, calendar, ...), it is
   the bar's signal plan, which cuts through idle, sleep and night dims,
@@ -1720,12 +1720,12 @@ no sensor. `set_setting` writes it by dot path (`auto_dim.mode`,
 
 Keys the app catalogued first and the daemon serves since 2026-09-10:
 
-- `menu_bar_icon_style`: `agents` (default, a dot per live session),
-  `meters`, `meters_percent`, `compact_percent`, `glyph`, `glyph_ring`,
-  `glyph_label`, `orbit`, `hidden`. The status item's picture is the
-  app's; the daemon only keeps the choice. An unknown value normalises
-  to `agents`, the same default the app's `StatusIconStyle` uses
-  (`tests/test_menu_bar_icon_style_default.py` pins the two together).
+- `menu_bar_icon_style`: `mark` (default), `mark_numbers`, `agents` or
+  `meters`. The app draws the icon and the daemon keeps the choice.
+  `glyph`, `glyph_ring`, `orbit`, `hidden` and unknown values load as
+  `mark`. `compact_percent`, `glyph_label` and `meters_percent` load as
+  `mark_numbers`. The daemon migrates a saved `meters` once and records
+  that in its settings file so a later choice of `meters` sticks.
 - `quota_alert_thresholds`: a list of percentages (`[90.0, 95.0]` by
   default) the crossing detector feeds `quota_threshold` activity rows
   from. `set_setting` takes a list of numbers; it comes back normalised

@@ -31,7 +31,7 @@ import Testing
     }
 
     @Test func thePageNeverDefaultsTheSwitchOnAndTheSwitchWaitsForATopic() throws {
-        let page = try source("SettingsPagesB.swift")
+        let page = try source("SettingsAdvancedSheet.swift")
         #expect(page.contains("path: \"ntfy_enabled\""))
         #expect(!page.contains("path: \"ntfy_enabled\", default: true"))
         #expect(page.contains("path: \"ntfy_topic\""))
@@ -48,7 +48,7 @@ import Testing
             let text = try String(contentsOf: url, encoding: .utf8)
             if text.contains("testPhoneAlert()") { callers.append(url.lastPathComponent) }
         }
-        #expect(Set(callers) == ["SettingsStore.swift", "SettingsPagesB.swift"])
+        #expect(Set(callers) == ["SettingsStore.swift", "SettingsAdvancedSheet.swift"])
     }
 
     @Test func theSettingsSearchFindsIt() {

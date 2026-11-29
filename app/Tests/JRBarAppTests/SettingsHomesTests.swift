@@ -33,7 +33,7 @@ struct SettingsHomesTests {
             #expect(entry != nil, "\(home) has no search entry titled \(home.title)")
             #expect(entry?.chapter == home.chapter)
         }
-        #expect(SettingsHome.hotkeys.chapter == .shortcuts)
+        #expect(SettingsHome.hotkeys.chapter == .general)
         #expect(SettingsHome.meters.chapter == .agents)
         #expect(SettingsHome.brightness.chapter == .devices)
         #expect(SettingsHome.meters.page == .agents)
@@ -43,13 +43,13 @@ struct SettingsHomesTests {
     @Test("a search for the old words lands on the home, not on a copy")
     func oldWordsFindTheHome() {
         let panel = SettingsSearch.search("panel hotkey", in: entries).first
-        #expect(panel?.chapter == .shortcuts && panel?.title == "Show the panel")
+        #expect(panel?.chapter == .general && panel?.title == "Show the panel")
         let shelf = SettingsSearch.search("shelf hotkey", in: entries).first
-        #expect(shelf?.chapter == .shortcuts && shelf?.title == "Open the shelf")
-        let brightness = SettingsSearch.search("maximum brightness", in: entries).first
-        #expect(brightness?.chapter == .devices && brightness?.title == "Maximum brightness")
+        #expect(shelf?.chapter == .notch && shelf?.title == "Open the shelf")
+        let brightness = SettingsSearch.search("brightness cap", in: entries).first
+        #expect(brightness?.chapter == .devices && brightness?.title == "Brightness")
         let meters = SettingsSearch.search("menu bar meters", in: entries).first
-        #expect(meters?.chapter == .agents && meters?.title == "Menu bar")
+        #expect(meters?.chapter == .agents && meters?.title == "Show in menu bar")
         #expect(!SettingsSearch.rows.contains { $0.chapter == .general && $0.title.hasSuffix("hotkey") },
                 "General lists no hotkey row of its own")
         #expect(!SettingsSearch.rows.contains { $0.chapter == .general && $0.title == "Maximum brightness" })
@@ -69,17 +69,13 @@ struct SettingsHomesTests {
 
     @Test func brightnessFloorsHaveSeparateSearchTargets() throws {
         let store = SettingsStore(core: CoreModel(socketPath: "/nonexistent-settings-floor.sock"))
-        let suite = ScratchDefaults.suiteName("settings-floor-search")
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let studio = EffectStudioStore(core: store.core, defaults: defaults, settings: store)
-        let targets = ["Display brightness floor": "auto_dim.display.min_fraction",
-                       "Room brightness floor": "auto_dim.ambient.min_fraction"]
-        for (title, path) in targets {
+        let titles = ["Display brightness floor", "Room brightness floor"]
+        for title in titles {
             let entry = try #require(SettingsSearch.rows.first { $0.title == title })
-            studio.reveal(entry)
-            #expect(studio.mode == .colours)
-            #expect(studio.searchPath == path)
+            store.reveal(entry)
+            #expect(store.sheet == .advanced)
+            #expect(store.advancedGroups == [.dimming])
+            #expect(store.searchHit?.title == title)
         }
     }
 
@@ -89,13 +85,13 @@ struct SettingsHomesTests {
         store.page = .general
         let before = store.revealRequest
         store.revealHome(.hotkeys)
-        #expect(store.page == .shortcuts)
+        #expect(store.page == .general)
         #expect(store.searchHit?.title == "Show the panel")
         #expect(store.revealRequest == before + 1)
         store.page = .general
         store.revealHome(.brightness)
         #expect(store.page == .devices)
-        #expect(store.searchHit?.title == "Maximum brightness")
+        #expect(store.searchHit?.title == "Brightness")
         store.revealHome(.hotkeys, titled: "Open the shelf")
         #expect(store.searchHit?.title == "Open the shelf")
         store.revealHome(.meters)
@@ -111,28 +107,16 @@ struct SettingsHomesTests {
 
     @Test("each control is drawn once: no second switch, slider or recorder for the same setting")
     func eachControlIsDrawnOnce() throws {
-        let general = try source("SettingsPagesA.swift")
-        let shell = try source("SettingsPagesShell.swift")
-        let lighting = try source("SettingsPagesB.swift")
-        // The summon keys: one switch for each, on Shortcuts.
-        #expect(count("$store.panelHotkeyEnabled", in: general) == 0)
-        #expect(count("$store.shelfHotkeyEnabled", in: general) == 0)
-        #expect(count("$store.panelHotkeyEnabled", in: shell) == 1)
-        #expect(count("$store.shelfHotkeyEnabled", in: shell) == 1)
-        let notch = try source("Toys/NotchControlsView.swift")
-        #expect(count("shelfHotkeyEnabled", in: notch) == 0, "the shelf card links to the key, it does not switch it")
-        // The Menu Bar utility's keys: switched on Shortcuts, not on its card.
-        let card = try source("Utilities/MenuBar/MenuBarUtilityCard.swift")
-        #expect(count("setHotkeyEnabled", in: card) == 0)
-        #expect(count("menuBar.setHotkeyEnabled", in: shell) == 1)
-        // The brightness cap: one slider, on Lighting.
-        #expect(count("\"global_brightness_scale\"", in: general) == 1)
-        #expect(count("\"global_brightness_scale\"", in: lighting) == 0)
+        let recorders = try source("SettingsNotchToolsPage.swift")
+        let shortcuts = try source("SettingsAdvancedSheet.swift")
+        let lighting = try source("SettingsLightsPage.swift")
+        #expect(count("$store.panelHotkeyEnabled", in: recorders) == 1)
+        #expect(count("$store.shelfHotkeyEnabled", in: recorders) == 1)
+        #expect(count("$store.panelHotkeyEnabled", in: shortcuts) == 0)
+        #expect(count("$store.shelfHotkeyEnabled", in: shortcuts) == 0)
+        #expect(count("\"global_brightness_scale\"", in: lighting) == 1)
         let providers = try source("SettingsProvidersPage.swift")
-        #expect(providers.contains("store.providerList"))
-        #expect(providers.contains("list.setMenuBarVisible"))
-        #expect(!general.contains("MenuBarProviderPicker(store:"))
-        #expect(count("SettingsPointerRow(store: store, home:", in: general) == 1)
+        #expect(providers.contains("store.providerList.setMenuBarVisible"))
     }
 
     @Test("General's line about the summon keys says what they are and where to change them")

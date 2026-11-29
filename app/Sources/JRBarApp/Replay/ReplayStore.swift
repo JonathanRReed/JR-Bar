@@ -24,17 +24,28 @@ final class ReplayStore {
     /// Whether the window is up — the controller sets it. Live frames
     /// keep an open window fresh (throttled, below); closed, the next
     /// `show()` loads anyway.
-    var isOpen = false
+    var isOpen = false {
+        didSet {
+            guard isOpen != oldValue else { return }
+            if isOpen {
+                frameObservation.start(read: { [weak self] in _ = self?.core.eventSequence },
+                                       changed: { [weak self] in self?.noteFrame() })
+            } else {
+                reset()
+            }
+        }
+    }
 
     /// The slowest pace live frames may re-read the journal while the
     /// window watches.
     private static let liveReloadInterval: TimeInterval = 5
     @ObservationIgnored private var lastLoadAt = Date.distantPast
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private let frameObservation = LifecycleObservation()
+    @ObservationIgnored private var loadGeneration = 0
 
     init(core: CoreModel) {
         self.core = core
-        observeFrames()
     }
 
     /// Live attention stays a separate, labeled fact — the replay list
@@ -43,13 +54,15 @@ final class ReplayStore {
 
     func load() async {
         guard !loading else { return }
+        let generation = loadGeneration
         loading = true
-        defer { loading = false }
+        defer { if generation == loadGeneration { loading = false } }
         lastLoadAt = Date()
         do {
             // 512 is the journal's own bound; one call gets the whole
             // retained stream.
             let page = try await core.replayEvents(limit: 512)
+            guard generation == loadGeneration else { return }
             events = page.events
             retained = page.retained
             dropped = page.dropped
@@ -59,22 +72,26 @@ final class ReplayStore {
             loadedAt = Date()
             error = nil
         } catch {
+            guard generation == loadGeneration else { return }
             self.error = error.localizedDescription
         }
     }
 
-    /// Watches `core.eventSequence` like the toys watch sessions: one
-    /// observation per frame, coalesced into a main-queue turn.
-    private func observeFrames() {
-        withObservationTracking {
-            _ = core.eventSequence
-        } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.noteFrame()
-                self.observeFrames()
-            }
-        }
+    private func reset() {
+        frameObservation.stop()
+        reloadTask?.cancel()
+        reloadTask = nil
+        loadGeneration &+= 1
+        loading = false
+        events = []
+        retained = 0
+        dropped = 0
+        stream = nil
+        resyncRequired = false
+        resyncReason = nil
+        error = nil
+        lastLoadAt = .distantPast
+        loadedAt = nil
     }
 
     /// A daemon event landed — the journal the window renders is
@@ -86,7 +103,7 @@ final class ReplayStore {
         let wait = Self.liveReloadInterval - Date().timeIntervalSince(lastLoadAt)
         reloadTask = Task { [weak self] in
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, self.isOpen else { return }
             self.reloadTask = nil
             await self.load()
         }

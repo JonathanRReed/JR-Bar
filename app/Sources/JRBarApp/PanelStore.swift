@@ -355,7 +355,10 @@ final class PanelStore {
     /// The selection came from ↑/↓/Tab, not the pointer: the selected row
     /// gets an extra accent stroke so a keyboard pick reads as a pick.
     var selectionByKeyboard = false
-    var now = Date()
+    @ObservationIgnored let readoutClock = WindowReadoutClock()
+    @ObservationIgnored var now = Date() {
+        didSet { readoutClock.now = now }
+    }
     var localBrightness: Double?
     /// The pending hand-back of the slider to the daemon's value after a
     /// release; a new drag cancels it.
@@ -2385,6 +2388,15 @@ final class PanelStore {
 
     /// ⌘K in the panel, and the first item in More: the panel folds and
     /// the palette opens in its place.
+    @ObservationIgnored weak var statusMenuBar: MenuBarUtility?
+
+    var canShowHiddenMenuBarItems: Bool { statusMenuBar?.canShowHiddenItems == true }
+
+    func showHiddenMenuBarItems() {
+        onClose?()
+        statusMenuBar?.showHiddenItems()
+    }
+
     func openCommandPalette() {
         onClose?()
         onOpenPalette?()

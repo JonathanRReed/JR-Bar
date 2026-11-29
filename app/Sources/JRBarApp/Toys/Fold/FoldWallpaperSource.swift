@@ -1,5 +1,6 @@
 import AppKit
 import CoreVideo
+import ImageIO
 
 /// Where the fold's frames come from. `FoldCapture` films the built-in
 /// display through ScreenCaptureKit; `FoldWallpaperSource` stands in
@@ -54,7 +55,6 @@ final class FoldWallpaperSource: FoldFrameSource {
     var onFarFrameInvalidated: (@MainActor () -> Void)?
     var onCards: (@MainActor ([PortalDepth.Card]) -> Void)?
     var onError: (@MainActor (String) -> Void)?
-    private var buffer: CVPixelBuffer?
     /// Bumped by every start and stop: a decode that finishes after a
     /// stop (or a newer start) hands nothing over.
     private var generation = 0
@@ -88,7 +88,6 @@ final class FoldWallpaperSource: FoldFrameSource {
             lastError = error.localizedDescription
             throw error
         }
-        self.buffer = buffer
         hasFrame = true
         onCards?([])
         onFarFrame?(buffer)
@@ -97,7 +96,6 @@ final class FoldWallpaperSource: FoldFrameSource {
 
     func stop() async {
         generation += 1
-        buffer = nil
         hasFrame = false
     }
 
@@ -113,16 +111,48 @@ final class FoldWallpaperSource: FoldFrameSource {
                                   fill: CGColor, wideGamut: Bool = false) async -> Result<Frame, FoldWallpaperError> {
         let cache = BackgroundLookupCache<Int, Result<Frame, FoldWallpaperError>>(load: { _ in
             guard ExternalFilePolicy(home: NSHomeDirectory()).available(url),
-                  let image = NSImage(contentsOf: url),
-                  let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                  let decoded = decodeImage(from: url, into: pixels, layout: layout)
             else { return .failure(.noWallpaper) }
-            guard let buffer = render(cgImage, into: pixels, layout: layout, fill: fill,
-                                      wideGamut: wideGamut) else {
+            guard let buffer = render(decoded.image, into: pixels, layout: layout, fill: fill,
+                                      wideGamut: wideGamut, sourceSize: decoded.sourceSize) else {
                 return .failure(.noBuffer)
             }
             return .success(Frame(buffer: buffer))
         })
         return await cache.resolve(0) ?? .failure(.noWallpaper)
+    }
+
+    /// Decode no more pixels than the destination can draw. Keep the
+    /// original dimensions for placement so thumbnail rounding cannot
+    /// move a crop or a letterbox. Centre mode uses the original pixels.
+    nonisolated static func decodeImage(from url: URL, into pixels: CGSize, layout: Layout)
+        -> (image: CGImage, sourceSize: CGSize)? {
+        if layout != .center,
+           let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
+           let height = properties[kCGImagePropertyPixelHeight] as? NSNumber {
+            let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+            let swapsAxes = (5...8).contains(orientation)
+            let size = CGSize(width: (swapsAxes ? height : width).doubleValue,
+                              height: (swapsAxes ? width : height).doubleValue)
+            let drawn = drawRect(image: size, canvas: pixels, layout: layout)
+            let longSide = min(max(size.width, size.height), max(drawn.width, drawn.height))
+            if longSide.isFinite, longSide > 0, longSide < CGFloat(Int.max) {
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: Int(longSide.rounded(.up)),
+                ]
+                if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                    return (image, size)
+                }
+            }
+        }
+        guard let image = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return nil
+        }
+        return (image, CGSize(width: image.width, height: image.height))
     }
 
     // MARK: Pure layout
@@ -184,7 +214,8 @@ final class FoldWallpaperSource: FoldFrameSource {
     /// top first — over `fill` for any letterbox, in the fold's colour
     /// space (`FoldColour`): Display P3 on a wide-gamut panel.
     nonisolated static func render(_ image: CGImage, into pixels: CGSize, layout: Layout,
-                                   fill: CGColor, wideGamut: Bool = false) -> CVPixelBuffer? {
+                                   fill: CGColor, wideGamut: Bool = false, sourceSize: CGSize? = nil)
+        -> CVPixelBuffer? {
         let width = Int(pixels.width), height = Int(pixels.height)
         guard width > 0, height > 0 else { return nil }
         let attributes: [String: Any] = [
@@ -211,7 +242,7 @@ final class FoldWallpaperSource: FoldFrameSource {
         context.interpolationQuality = .high
         // The layout is top-left; CoreGraphics draws bottom-left, and the
         // bitmap's first row is the top — flip the rect, not the image.
-        let rect = drawRect(image: CGSize(width: image.width, height: image.height),
+        let rect = drawRect(image: sourceSize ?? CGSize(width: image.width, height: image.height),
                             canvas: CGSize(width: width, height: height), layout: layout)
         context.draw(image, in: CGRect(x: rect.minX, y: CGFloat(height) - rect.maxY,
                                        width: rect.width, height: rect.height))

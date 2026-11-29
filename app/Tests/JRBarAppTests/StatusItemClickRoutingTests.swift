@@ -13,6 +13,8 @@ struct StatusItemClickRoutingTests {
         #expect(StatusItemController.breathes(moving: true, reduceMotion: false, displayAsleep: false))
         #expect(!StatusItemController.breathes(moving: true, reduceMotion: false, displayAsleep: true))
         #expect(!StatusItemController.breathes(moving: true, reduceMotion: true, displayAsleep: false))
+        #expect(!StatusItemController.breathes(moving: true, reduceMotion: false, displayAsleep: false, occluded: true))
+        #expect(!StatusItemController.breathes(moving: true, reduceMotion: false, displayAsleep: false, lowPower: true))
         #expect(!StatusItemController.breathes(moving: false, reduceMotion: false, displayAsleep: false))
     }
 
@@ -23,7 +25,7 @@ struct StatusItemClickRoutingTests {
         var worn: [NSImage] = []
         for beat in 0..<40 {
             let face = faces[beat % 4]
-            worn.append(cache.image(for: face, spacer: 120, chevron: true, appearance: "dark") {
+            worn.append(cache.image(for: face, spacer: 120, trailing: 0) {
                 NSImage(size: NSSize(width: 138, height: 18))
             })
         }
@@ -31,16 +33,15 @@ struct StatusItemClickRoutingTests {
         #expect(worn[0] === worn[4] && worn[1] === worn[37])
         #expect(worn[0] !== worn[1])
 
-        // A wider spacer, the chevron or the bar's appearance each make a different icon.
-        _ = cache.image(for: faces[0], spacer: 140, chevron: true, appearance: "dark") { NSImage() }
-        _ = cache.image(for: faces[0], spacer: 120, chevron: false, appearance: "dark") { NSImage() }
-        _ = cache.image(for: faces[0], spacer: 120, chevron: true, appearance: "light") { NSImage() }
-        #expect(cache.compositions == 7)
+        // A wider spacer or a label reservation makes a different composite.
+        _ = cache.image(for: faces[0], spacer: 140, trailing: 0) { NSImage() }
+        _ = cache.image(for: faces[0], spacer: 120, trailing: 50) { NSImage() }
+        #expect(cache.compositions == 6)
 
         // It never grows without bound.
         for index in 0..<100 {
             _ = cache.image(for: NSImage(size: NSSize(width: CGFloat(index + 1), height: 18)), spacer: 120,
-                            chevron: true, appearance: "dark") { NSImage() }
+                            trailing: 0) { NSImage() }
         }
         #expect(cache.count <= FoldedIconCache.limit)
     }
@@ -66,7 +67,7 @@ struct StatusItemClickRoutingTests {
             let screen = window.convertPoint(toScreen: button.convert(expected, to: nil))
             let point = try #require(StatusItemController.clickPoint(button: button, screenPoint: screen))
             #expect(point == expected)
-            #expect(blank.contains(point) == (x < 124))
+            #expect(blank.contains(point) == (x < 144))
         }
     }
 
@@ -88,7 +89,7 @@ struct StatusItemClickRoutingTests {
         #expect(!blank.contains(point))
     }
 
-    @Test("screen coordinates preserve the blank, chevron and icon seats on translated screens",
+    @Test("screen coordinates preserve the blank and icon seats on translated screens",
           arguments: [CGFloat(-1000), CGFloat(800)])
     func translatedClickSeats(originX: CGFloat) throws {
         let window = NSWindow(contentRect: NSRect(x: originX, y: 600, width: 300, height: 80),
@@ -103,7 +104,7 @@ struct StatusItemClickRoutingTests {
             let screen = window.convertPoint(toScreen: button.convert(expected, to: nil))
             let point = try #require(StatusItemController.clickPoint(button: button, screenPoint: screen))
             #expect(point == expected)
-            #expect(blank.contains(point) == (x < 130))
+            #expect(blank.contains(point) == (x < 150))
         }
     }
 }

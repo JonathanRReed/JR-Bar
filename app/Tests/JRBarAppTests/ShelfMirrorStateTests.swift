@@ -49,11 +49,17 @@ struct ShelfMirrorStateTests {
         let driver = Driver()
         let model = ShelfMirrorModel(driver: driver, authorization: { .authorized })
         defer { model.sync(enabled: false) }
+        #expect(model.preview == nil)
         model.sync(enabled: true)
         #expect(model.state == .starting)
+        #expect(model.preview == nil)
         await wait(model, for: .live)
         #expect(driver.counts.starts == 1)
         #expect(driver.counts.attachments == 1)
+        weak var preview = model.preview
+        #expect(preview != nil)
+        model.sync(enabled: false)
+        #expect(preview == nil)
     }
 
     @Test("permission waiting survives a reopen without asking twice and a closed card stays off",

@@ -235,10 +235,7 @@ final class MenuBarUtility: Toy {
     /// The card's "Open" — launches the picked counterpart.
     func openExternal() { externalProbe?.open() }
 
-    /// The drop zone the boundary always claims while the utility is
-    /// on — wide enough for the ‹ mark the host draws inside it. An
-    /// invisible stretch of bar is no affordance; Bartender keeps its
-    /// separator on the row permanently too.
+    /// Invisible room for dropping an item to the left of the mark.
     nonisolated static let boundaryAffordance: CGFloat = 30
 
     /// "Open Shortcuts" on the card's Hotkeys row: the page that holds
@@ -246,9 +243,7 @@ final class MenuBarUtility: Toy {
     @ObservationIgnored var onOpenShortcuts: (@MainActor () -> Void)?
 
     /// The boundary's host — the app's own status item. Everything
-    /// left of it is the hidden run; it grows the spacer, draws the
-    /// hint, takes the reveal click and carries the hidden-items
-    /// submenu. Without a host there is no boundary.
+    /// left of it is the hidden run. The host grows the spacer and handles reveal clicks.
     @ObservationIgnored weak var host: (any MenuBarBoundaryHost)? {
         didSet {
             host?.onBoundaryClick = { [weak self] in self?.boundaryClicked() }
@@ -264,7 +259,8 @@ final class MenuBarUtility: Toy {
                       self.settings().provider == .jrbar else { return }
                 self.hider.noteBarReformed("the icon style changed")
             }
-            host?.hiddenItemsMenu = { [weak self] in self?.hiddenItemsMenu() }
+            host?.canShowHiddenItems = { [weak self] in self?.canShowHiddenItems == true }
+            host?.showHiddenItemsAction = { [weak self] in self?.showHiddenItems() }
             if running { hider.controlsReinstalled(); installBoundary() }
         }
     }
@@ -359,7 +355,7 @@ final class MenuBarUtility: Toy {
         reveal.itemFrames = { [weak self] in self?.shownItemFrames() ?? [] }
         reveal.revealZone = { [weak self] in self?.revealZone() }
         reveal.gestureOwnedElsewhere = { [weak self] point in self?.earAnswersGesture(point) ?? false }
-        // Only blank space left of the chevron reveals; the icon opens its own panel.
+        // The blank spacer reveals items. The icon opens the panel.
         reveal.hotFrames = { [weak self] in
             [self?.host?.boundaryHoverFrame].compactMap { $0 }
         }

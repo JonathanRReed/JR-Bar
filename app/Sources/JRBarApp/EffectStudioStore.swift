@@ -212,6 +212,7 @@ final class EffectStudioStore {
         syncTicker()
         hardwarePreviewUntil = nil
         cancelRender()
+        discardRenderCache()
         scenePreviewRevision += 1
         scenePreviewTask?.cancel()
         scenePreviewTask = nil
@@ -230,6 +231,23 @@ final class EffectStudioStore {
         lastError = nil
         statusClear?.cancel()
         statusClear = nil
+    }
+
+    func discardRenderCache() {
+        guard isOpen else {
+            renders.removeAll()
+            renderOrder.removeAll()
+            return
+        }
+        var visibleKeys: Set<String> = []
+        if let selected {
+            visibleKeys.insert(Self.renderKey(selected, values(for: selected), ledCount: previewLedCount))
+        }
+        if assigning, let effect = assignmentEffect {
+            visibleKeys.insert(Self.renderKey(effect, draftParameters, ledCount: previewLedCount, color: draftColor))
+        }
+        renders = renders.filter { visibleKeys.contains($0.key) }
+        renderOrder.removeAll { !visibleKeys.contains($0) }
     }
 
     /// Whether the half-second clock runs: only while the window is open

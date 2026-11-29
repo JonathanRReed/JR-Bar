@@ -86,9 +86,9 @@ import Testing
 @MainActor
 @Suite struct SettingsVisualSystemTests {
     @Test func everyPageSitsInExactlyOneSidebarRun() {
-        let listed = SettingsStore.Page.sidebarGroups.flatMap { $0 }
-        #expect(listed.count == SettingsStore.Page.allCases.count, "no page listed twice")
-        #expect(Set(listed) == Set(SettingsStore.Page.allCases), "no page left out of the sidebar")
+        let listed = SettingsStore.Page.sidebarPages
+        #expect(listed.count == Set(listed).count, "no page listed twice")
+        #expect(Set(listed) == Set([.general, .agents, .alerts, .devices, .notch, .toys]), "no page left out of the sidebar")
         #expect(listed.first == .general)
     }
 

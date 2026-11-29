@@ -134,28 +134,22 @@ DND_SETTING_PERSISTED_FIELDS = frozenset(
         "dnd_focus_mode",
     }
 )
-#: ``menu_bar_icon_style``: the status item's picture. The daemon does not
-#: draw it -- the native app does -- so the list simply has to hold every
-#: style the app can write: ``agents`` (a dot per live session),
-#: ``meters``/``meters_percent`` (a usage column per provider),
-#: ``compact_percent`` (the tightest window's remaining percent beside its
-#: provider's mark), ``glyph`` alone, ``glyph_ring`` (the glyph inside a
-#: thin usage ring), ``glyph_label`` (the glyph beside a short text),
-#: ``orbit`` (the mark in a usage ring with session dots below) and
-#: ``hidden`` (no icon at all -- a thin invisible slot, Ice's no-icon
-#: mode; the chevron boundary and hotkeys still reveal).
-MENU_BAR_ICON_STYLES = (
-    "agents",
-    "meters",
-    "meters_percent",
-    "compact_percent",
-    "glyph",
-    "glyph_ring",
-    "glyph_label",
-    "orbit",
-    "hidden",
-)
-DEFAULT_MENU_BAR_ICON_STYLE = "agents"
+MENU_BAR_ICON_STYLES = ("mark", "mark_numbers", "agents", "meters")
+DEFAULT_MENU_BAR_ICON_STYLE = "mark"
+_MENU_BAR_ICON_ALIASES = {
+    **dict.fromkeys((
+        "glyph", "icon", "plain", "glyph_ring", "ring", "usage_ring",
+        "orbit", "orbital", "fold", "unified", "device", "hidden", "none", "invisible", "off",
+    ), "mark"),
+    **dict.fromkeys(("meter", "bars", "columns"), "meters"),
+    **dict.fromkeys((
+        "meters_percent", "meters+percent", "percent", "meters_pct",
+        "compact_percent", "compact", "percent_left", "remaining",
+        "glyph_label", "label", "text", "counts",
+    ), "mark_numbers"),
+}
+_MENU_BAR_MARK_MIGRATION = "menu_bar_mark_migrated"
+
 # The consent generation the Claude plan-limits opt-in was granted under.
 # 0.2.1 shipped a build that PERSISTED `claude_plan_limits_enabled` while the
 # code documented the flag as inert, so a `true` sitting in a settings file
@@ -2662,12 +2656,21 @@ def _bool_setting(value: object, default: bool) -> bool:
 
 
 def normalize_menu_bar_icon_style(value: object) -> str:
-    """One of MENU_BAR_ICON_STYLES; anything else is the default, ``agents``."""
+    """Return a current style for a saved value or a settings command."""
     if isinstance(value, str):
         lowered = value.strip().lower()
         if lowered in MENU_BAR_ICON_STYLES:
             return lowered
+        return _MENU_BAR_ICON_ALIASES.get(lowered, DEFAULT_MENU_BAR_ICON_STYLE)
     return DEFAULT_MENU_BAR_ICON_STYLE
+
+
+def _migrate_saved_menu_bar_style(data: dict) -> dict:
+    """Move existing meters to Mark once. Saving stamps the file."""
+    if (data.get(_MENU_BAR_MARK_MIGRATION) is not True
+            and normalize_menu_bar_icon_style(data.get("menu_bar_icon_style")) == "meters"):
+        return {**data, "menu_bar_icon_style": "mark"}
+    return data
 
 
 def _claude_plan_limits_consented(data: dict) -> bool:
@@ -3352,13 +3355,20 @@ def load_settings_document(
         read_only=False,
         migrated=source_version != CURRENT_SETTINGS_SCHEMA_VERSION,
     )
-    settings = _load_settings_file(target)
+    updated = _migrate_saved_menu_bar_style(data)
+    settings = (_load_settings_file(target) if updated is data
+                else settings_from_data(_sealed_view(updated, target)))
     remember(
         target,
         compatibility,
         migrated,
         source_digest=source_digest,
     )
+    if track and updated is not data:
+        try:
+            save_settings(settings, target)
+        except (OSError, SettingsWriteRefusedError, ValueError):
+            _log.warning("could not save the menu bar icon migration", exc_info=True)
     return LoadedSettings(settings, compatibility)
 
 
@@ -3605,6 +3615,7 @@ def save_settings(
                 f"settings encoder omitted DND fields: {missing}"
             )
         encoded["settings_schema_version"] = CURRENT_SETTINGS_SCHEMA_VERSION
+        encoded[_MENU_BAR_MARK_MIGRATION] = True
         document = _merge_unknown_fields(source_document, encoded)
         if not isinstance(document, dict):
             raise SettingsWriteRefusedError("settings encoder returned invalid data")

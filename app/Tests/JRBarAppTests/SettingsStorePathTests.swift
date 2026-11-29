@@ -311,7 +311,7 @@ struct SettingsStorePathTests {
     /// `settings` push; a row reads its own path instead. The counts may
     /// only go down.
     static let wholeDocumentReads: [String: Int] = [
-        "SettingsPagesA.swift": 0, "SettingsPagesB.swift": 0, "SettingsPagesShell.swift": 0,
+        "SettingsGeneralPage.swift": 0, "SettingsLightsPage.swift": 0, "SettingsAdvancedSheet.swift": 0, "SettingsAlertsPage.swift": 0,
         "SettingsView.swift": 0, "SettingsAtoms.swift": 0, "LEDDirectionRow.swift": 0,
         "DotTravelStyleRow.swift": 0, "DotRoleControls.swift": 0,
         "CalibrationProfilesSection.swift": 8, "LinkedSyncControls.swift": 5,
@@ -366,18 +366,18 @@ struct SettingsStorePathTests {
         ])]))
         var studioOpens = 0
         store.onOpenEffects = { studioOpens += 1 }
-        for title in ["Brightness", "Auto-brightness", "Colour calibration"] {
+        for title in ["Adjust brightness", "Auto-brightness", "Colour calibration"] {
             let hit = try #require(SettingsSearch.rows.first { $0.group == "Screen Bar" && $0.title == title })
             store.openFolds.removeAll()
             store.reveal(hit)
             #expect(store.page == .devices)
-            #expect(store.openFolds.isEmpty, "hardware rows are visible without a disclosure")
+            #expect(store.sheet == .advanced && store.advancedGroups == [.screenBar])
             #expect(store.searchHit?.group == "Screen Bar")
         }
         store.openFolds.removeAll()
-        let hardware = try #require(SettingsSearch.rows.first { $0.group == "Devices" && $0.title == "Brightness" })
+        let hardware = try #require(SettingsSearch.rows.first { $0.group == "Devices" && $0.title == "Adjust brightness" })
         store.reveal(hardware)
-        #expect(store.openFolds.isEmpty)
+        #expect(store.sheet == .advanced && store.advancedGroups == [.hardware])
         for title in ["Display", "Pin to", "Asks only", "Mix"] {
             let lighting = try #require(SettingsSearch.rows.first { $0.group == "Screen Bar" && $0.title == title })
             #expect(lighting.chapter == .lighting)
@@ -418,7 +418,7 @@ struct SettingsStorePathTests {
         }
         let update = SettingsSearch.rows.first { $0.title == "Update channel" }
         if let update { store.reveal(update) }
-        #expect(store.page == .advanced, "release controls have their own page")
+        #expect(store.page == .general && store.sheet == nil)
         withExtendedLifetime(core) {}
     }
 
@@ -466,7 +466,7 @@ struct SettingsStorePathTests {
         store.searchQuery = "lid clo"
         #expect(store.searchHits == first, "later letters wait for the pause")
         store.settleSearch()
-        #expect(store.searchHits.first?.title == "Lid closed")
+        #expect(store.searchHits.first?.title == "With the lid closed")
         store.searchQuery = ""
         #expect(store.searchHits.isEmpty, "clearing the field clears the list at once")
         withExtendedLifetime(core) {}

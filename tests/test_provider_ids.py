@@ -41,10 +41,8 @@ def test_daemon_display_names_match_the_app_palette():
     assert provider_display_name("t3-code") == "T3 Code"
 
 
-def test_mix_names_match_the_app_fallback():
-    from jrbar.light_mix import MIX_LABELS
-
-    source = (Path(__file__).resolve().parents[1] / "app/Sources/JRBarApp/SettingsPagesB.swift").read_text()
-    choices = source.split("static let blendModes:", 1)[1].split("static let scenes:", 1)[0]
-    names = dict(re.findall(r'\("([^\"]+)", "([^\"]+)",', choices))
-    assert names == {key: value for key, value in MIX_LABELS.items() if key != "effect"}
+def test_studio_reads_mix_names_from_the_light_plan():
+    app = Path(__file__).resolve().parents[1] / "app/Sources/JRBarApp"
+    renderer = (app / "StudioMixPage.swift").read_text()
+    assert "lights.plan?.mixes" in renderer
+    assert ".name" in renderer

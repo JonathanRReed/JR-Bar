@@ -151,6 +151,7 @@ public struct SettingsRow<Control: View>: View {
         }
         .foregroundStyle(neutralInk.label)
         .settingsRowInsets()
+        .id("row:\(title)")
     }
 }
 

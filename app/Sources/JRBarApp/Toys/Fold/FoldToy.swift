@@ -41,7 +41,25 @@ enum FoldLog {
 @MainActor
 @Observable
 final class FoldToy: Toy {
+    struct Runtime {
+        var now: @MainActor () -> TimeInterval = { CACurrentMediaTime() }
+        var screen: @MainActor () -> NSScreen? = FoldOverlayWindow.builtinScreen
+        var displayFacts: @MainActor () -> (builtIn: Bool, mirrored: Bool) = {
+            (FoldOverlayWindow.builtinDisplayID() != nil, FoldOverlayWindow.builtinIsMirrored())
+        }
+        var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        var initialSessionState: @MainActor () -> (locked: Bool, onConsole: Bool) = FoldSessionState.current
+        var receivesSystemNotifications = true
+        var hasCapturePermission: @MainActor () -> Bool = { FoldCapturePermission.granted }
+        var makeShaderCache: @MainActor () -> FoldShaderCache = { FoldShaderCache() }
+        var makeCapture: @MainActor (_ kind: FoldCaptureRetry.Source, _ dual: Bool) -> any FoldFrameSource = { kind, dual in
+            kind == .capture ? FoldCapture(dual: dual, still: FoldCaptureMode.stillWanted(dual: dual))
+                : FoldWallpaperSource()
+        }
+    }
+
     let core: CoreModel
+    @ObservationIgnored private let runtime: Runtime
     @ObservationIgnored private let hotkeyCenter: HotkeyCenter
     @ObservationIgnored private var dismissal = FoldDismissal()
     private(set) var dismissalKeyUnavailable = false
@@ -104,9 +122,9 @@ final class FoldToy: Toy {
     /// pass sees every change.
     private(set) var screenAsleep = false
     /// The login window is up over this session (`com.apple.screenIsLocked`).
-    private(set) var screenLocked = FoldSessionState.current().locked
+    private(set) var screenLocked: Bool
     /// Another user switched in over this session (fast user switching).
-    private(set) var sessionInactive = !FoldSessionState.current().onConsole
+    private(set) var sessionInactive: Bool
     private(set) var displayVersion = 0
     private(set) var motionVersion = 0
     private(set) var workspaceVersion = 0
@@ -156,7 +174,9 @@ final class FoldToy: Toy {
     /// What the renderer is currently showing — diagnostics only.
     @ObservationIgnored private var displayedDelta = 0.0
     @ObservationIgnored private let lifecycleHandles = FeatureLifecycleHandles()
-    @ObservationIgnored private var overlay: FoldOverlayWindow?
+    @ObservationIgnored private(set) var overlay: FoldOverlayWindow?
+    @ObservationIgnored private(set) var renderer: FoldRenderer?
+    @ObservationIgnored private var shaders: FoldShaderCache?
 
     /// True while the fold plane is on screen — overlay guests like the
     /// island use it to let clicks fall through glass they can't see.
@@ -188,9 +208,6 @@ final class FoldToy: Toy {
     /// The vsync heartbeat while the fold is armed: the one clock that
     /// moves the motion, writes the uniforms and draws.
     @ObservationIgnored private let ticker: FoldTickDriver
-    /// A missing built-in screen makes `ensureOverlay` fail; retrying
-    /// every vsync would spin, so attempts are half a second apart.
-    @ObservationIgnored private var lastOverlayAttempt: TimeInterval = 0
     /// A hung start recovers even while the parked lid needs no draw clock.
     @ObservationIgnored private let captureWatchdog = FoldCaptureWatchdog()
     /// The displayParameters version the overlay was last framed for.
@@ -223,11 +240,15 @@ final class FoldToy: Toy {
     init(core: CoreModel, store: ToysStore,
          makeTickLink: @escaping FoldTickDriver.Factory = FoldTickDriver.displayLink,
          hotkeyCenter: HotkeyCenter = .shared,
-         sensor: LidAngleSensor? = nil) {
+         sensor: LidAngleSensor? = nil, runtime: Runtime = Runtime()) {
         self.core = core
+        self.runtime = runtime
         self.sensor = sensor ?? LidAngleSensor()
         self.hotkeyCenter = hotkeyCenter
         self.store = store
+        let session = runtime.initialSessionState()
+        self.screenLocked = session.locked
+        self.sessionInactive = !session.onConsole
         ticker = FoldTickDriver(makeLink: makeTickLink)
         motion.tolerance = store.state.fold.jitterTolerance
 
@@ -238,7 +259,7 @@ final class FoldToy: Toy {
     }
 
     private func installObservers() {
-        guard observers.isEmpty, distributedObservers.isEmpty else { return }
+        guard runtime.receivesSystemNotifications, observers.isEmpty, distributedObservers.isEmpty else { return }
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(
             forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main
@@ -345,6 +366,7 @@ final class FoldToy: Toy {
 
     var lifecycleResources: [String: Int] {
         ["windows": lifecycleHandles.liveWindows, "observers": notificationObserverCount,
+         "renderer": renderer == nil ? 0 : 1, "shader cache": shaders == nil ? 0 : 1,
          "display links": ticker.isRunning ? 1 : 0, "sensor": sensor.isPolling ? 1 : 0,
          "capture": capture == nil ? 0 : 1, "demo timer": lifecycleHandles.liveTimers,
          "tasks": [cardFlush, blackoutWork, cooldownWork, resumeWork, dwellWork].compactMap { $0 }.count]
@@ -372,10 +394,8 @@ final class FoldToy: Toy {
         sensor.setPolling(false)
         ticker.onTick = { _ in }
         ticker.stop()
-        overlay?.releaseFrames()
-        overlay?.close()
+        retireOverlay(discardRenderer: true)
         hotkeyCenter.releaseFoldEscape()
-        overlay = nil
         removeObservers()
     }
 
@@ -391,7 +411,7 @@ final class FoldToy: Toy {
     }
 
     isolated deinit {
-        overlay?.setVisible(false)
+        overlay?.retire()
         hotkeyCenter.releaseFoldEscape()
         removeObservers()
         tryTimer?.invalidate()
@@ -415,7 +435,7 @@ final class FoldToy: Toy {
                 dismissal = FoldDismissal()
                 dismissalKeyUnavailable = false
                 rendererFailed = false
-                FoldShaderCache.shared.clearFailures()
+                shaders?.clearFailures()
                 captureRetry.reset()
             }
             reconcile()
@@ -448,13 +468,13 @@ final class FoldToy: Toy {
         if !sensor.available && !simulating {
             return .unavailable("No lid-angle sensor on this Mac")
         }
-        if !FoldCapturePermission.granted && !settings.wallpaperFallback {
+        if !runtime.hasCapturePermission() && !settings.wallpaperFallback {
             return .needsPermission("Needs Screen Recording")
         }
         // The pause as the card last heard it: reading the live one here
         // would redraw the chip on every sensor reading.
         if let reason = cardPause { return .paused(reason) }
-        if !FoldCapturePermission.granted { return .limited("Wallpaper only") }
+        if !runtime.hasCapturePermission() { return .limited("Wallpaper only") }
         return .on
     }
 
@@ -496,7 +516,7 @@ final class FoldToy: Toy {
     /// Frames can come from somewhere: the capture with Screen Recording,
     /// or the wallpaper without it when the card allows.
     private var canFold: Bool {
-        FoldCapturePermission.granted || settings.wallpaperFallback
+        runtime.hasCapturePermission() || settings.wallpaperFallback
     }
 
     /// Why the fold is parked right now, per the safety contract: closed
@@ -524,8 +544,9 @@ final class FoldToy: Toy {
     private func refreshDisplayFactsIfStale() {
         let now = CACurrentMediaTime()
         guard displayVersion != cachedFactsVersion || now - cachedFactsAt > 2 else { return }
-        cachedBuiltinPresent = FoldOverlayWindow.builtinDisplayID() != nil
-        cachedMirrored = FoldOverlayWindow.builtinIsMirrored()
+        let facts = runtime.displayFacts()
+        cachedBuiltinPresent = facts.builtIn
+        cachedMirrored = facts.mirrored
         cachedFactsVersion = displayVersion
         cachedFactsAt = now
     }
@@ -598,9 +619,7 @@ final class FoldToy: Toy {
             displayedDelta = 0
             standDown()
             sensor.setPolling(false)
-            overlay?.releaseFrames()
-            overlay?.close()
-            overlay = nil
+            retireOverlay(discardRenderer: true)
             return
         }
         installObservers()
@@ -610,37 +629,34 @@ final class FoldToy: Toy {
             return
         }
         // Inside this band the sensor polls at 120 Hz so a 10 Hz sensor
-        // edge is timestamped to ±8 ms; above it the poll idles at the
-        // sensor's own 10 Hz — dense where the fold lives, quiet where
-        // it doesn't. Movement mode has no band: it steps up with the
-        // arming instead (below) and idles at the sensor's own 10 Hz
-        // otherwise — the idle-power floor. A pause parks the band the same way: a
+        // edge is timestamped to ±8 ms. Above it the pump uses the
+        // slower open-lid rates. Movement mode steps up when arming
+        // starts. A pause parks the band the same way: a
         // sleeping or mirrored screen, or no built-in one, cannot show
         // a fold wherever the lid sits, and the pass that lifts the
         // pause restores the band as the resume quiet starts. A shut
         // lid the pump parks by itself, beat by beat, without waiting
         // for a pass here.
-        // The movement fold steps up while it is armed: the motion reads
-        // each sensor edge as a timed measurement, so the poll runs 120 Hz
-        // to timestamp it to ±8 ms; parked, it idles at 10 Hz like the rest.
         sensor.armingAngle = pauseReason != nil ? -.infinity
-            : settings.anchor == .angle ? settings.activationAngle + 12
+            : settings.anchor == .angle ? settings.activationAngle + FoldArming.bandMargin
             : arming.phase != .idle ? .infinity : -.infinity
         // The sensor keeps polling while paused — its next reading is the
         // thing that tells us the lid reopened.
         sensor.setPolling(true)
         // The shaders compile once, off the main thread, now — not on the
         // first gesture, where the compile would stall the first frame.
-        if settings.provider == .jrbar, !rendererFailed, !shaderReadinessPending,
-           !FoldShaderCache.shared.isReady(pixelFormat: .bgra8Unorm) {
+        let shaders = self.shaders ?? runtime.makeShaderCache()
+        self.shaders = shaders
+        if !rendererFailed, !shaderReadinessPending,
+           !shaders.isReady(pixelFormat: .bgra8Unorm) {
             shaderReadinessPending = true
-            FoldShaderCache.shared.prewarm(pixelFormat: .bgra8Unorm) { [weak self] in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
+            shaders.prewarm(pixelFormat: .bgra8Unorm) { [weak self, weak shaders] in
+                Task { @MainActor [weak self, weak shaders] in
+                    guard let self, let shaders, self.shaders === shaders else { return }
                     self.shaderReadinessPending = false
                     guard !self.isShutdown, self.settings.enabled,
                           self.settings.provider == .jrbar else { return }
-                    if FoldShaderCache.shared.isReady(pixelFormat: .bgra8Unorm) {
+                    if shaders.isReady(pixelFormat: .bgra8Unorm) {
                         self.reconcile()
                     } else {
                         self.rendererFailed = true
@@ -745,13 +761,16 @@ final class FoldToy: Toy {
             let lidShut = cachedClamshell == true
                 || (gateAngle.map { $0 <= FoldPause.closedAngle } ?? false)
             outcome = arming.updateMovement(
-                moving: moving, closed: lidShut, now: CACurrentMediaTime())
+                moving: moving, closed: lidShut, now: runtime.now())
         } else {
             outcome = arming.update(
                 angle: gateAngle,
                 activation: settings.activationAngle,
                 closed: cachedClamshell == true,
-                now: CACurrentMediaTime())
+                now: runtime.now())
+        }
+        if settings.anchor == .movement {
+            sensor.armingAngle = outcome.capture ? .infinity : -.infinity
         }
         scheduleCooldown(outcome.cooldownEndsAt)
         if outcome.capture {
@@ -1052,12 +1071,7 @@ final class FoldToy: Toy {
             return
         }
         let settings = settings
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if overlay == nil {
-            guard now - lastOverlayAttempt > 0.5 else { return }
-            lastOverlayAttempt = now
-            guard ensureOverlay() != nil else { return }
-        }
+        let reduceMotion = runtime.reduceMotion()
         if let overlay {
             overlay.renderer.look = settings.look
             // A fold that comes into view with the lid already well down
@@ -1269,9 +1283,11 @@ final class FoldToy: Toy {
             guard CACurrentMediaTime() - rendererFailedAt >= Self.rendererRetryCooldown else { return nil }
             rendererFailed = false
         }
-        guard let screen = FoldOverlayWindow.builtinScreen() else { return nil }
+        guard let screen = runtime.screen(), let shaders else { return nil }
         do {
-            let overlay = try FoldOverlayWindow(screen: screen)
+            let renderer = try self.renderer ?? FoldRenderer(pixelFormat: .bgra8Unorm, cache: shaders)
+            self.renderer = renderer
+            let overlay = FoldOverlayWindow(screen: screen, renderer: renderer)
             overlay.renderer.look = settings.look
             overlay.renderer.setCards(lastCards)
             lifecycleHandles.track(window: overlay)
@@ -1292,12 +1308,14 @@ final class FoldToy: Toy {
     /// the band or its cooldown — so the purple indicator never outlives
     /// a fold that could be on screen.
     private func ensureCaptureRunning() {
-        guard !isShutdown else { return }
+        // A still capture may deliver just once. Start it only once
+        // the renderer can accept that first buffer.
+        guard ensureOverlay() != nil else { return }
         // A display change retires the source even before the next frame.
         if capture != nil && captureDisplayVersion != displayVersion { stopCapture() }
         // A wallpaper stand-in yields to the real capture the moment the
         // permission lands — the next arm films the windows too.
-        if let current = capture, current is FoldWallpaperSource, FoldCapturePermission.granted {
+        if let current = capture, current is FoldWallpaperSource, runtime.hasCapturePermission() {
             stopCapture()
         }
         // The Duo runs one stream and the Room two: a look change swaps
@@ -1311,11 +1329,9 @@ final class FoldToy: Toy {
         // A start that keeps failing waits out its backoff instead of
         // being retried on every sensor sample. The failure text stays up
         // meanwhile (`captureFailure` clears only on a real attempt).
-        let kind: FoldCaptureRetry.Source = FoldCapturePermission.granted ? .capture : .wallpaper
+        let kind: FoldCaptureRetry.Source = runtime.hasCapturePermission() ? .capture : .wallpaper
         guard captureRetry.mayStart(kind, at: CACurrentMediaTime()) else { return }
-        let capture: any FoldFrameSource = kind == .capture
-            ? FoldCapture(dual: dual, still: FoldCaptureMode.stillWanted(dual: dual))
-            : FoldWallpaperSource()
+        let capture = runtime.makeCapture(kind, dual)
         self.capture = capture
         captureDisplayVersion = displayVersion
         captureFailure = nil
@@ -1329,13 +1345,9 @@ final class FoldToy: Toy {
         FoldCaptureCallbacks.install(on: capture, isCurrent: isCurrent, full: { [weak self] buffer in
             guard let self, !self.isShutdown else { return }
             self.captureWatchdog.cancel()
-            guard let overlay = self.ensureOverlay() else { return }
+            guard let overlay = self.overlay else { return }
             // Push once per delivered frame; a draw then costs one
-            // triangle, not a texture conversion. The overlay is made
-            // here, not at show time: on a static screen SCK may deliver
-            // a single frame ever, and dropping it on a nil renderer is
-            // how the overlay ordered in with no texture — painted clear,
-            // invisible, for the whole fold.
+            // triangle, not a texture conversion.
             overlay.renderer.look = self.settings.look
             guard overlay.renderer.setFullFrame(buffer) else { return }
             // The new picture is drawn by the next tick; if nothing is
@@ -1408,7 +1420,7 @@ final class FoldToy: Toy {
         cooldownWork?.cancel()
         cooldownWork = nil
         guard let until else { return }
-        let delay = max(0, until - CACurrentMediaTime())
+        let delay = max(0, until - runtime.now())
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, !self.isShutdown else { return }
@@ -1441,10 +1453,17 @@ final class FoldToy: Toy {
     private func standDown() {
         hideOverlay()
         stopCapture()
-        // Parked with no stream: the picture and the drawables go, until
-        // the next capture brings a fresh frame. The black hold keeps its
-        // overlay up.
-        if !blackout.active { overlay?.releaseFrames() }
+        if !blackout.active { retireOverlay() }
+    }
+
+    private func retireOverlay(discardRenderer: Bool = false) {
+        overlay?.retire()
+        overlay = nil
+        if discardRenderer {
+            renderer = nil
+            shaders = nil
+            shaderReadinessPending = false
+        }
     }
 
     /// Capture stopped, the overlay left as it is — the blackout keeps
@@ -1539,7 +1558,11 @@ final class FoldToy: Toy {
             // motion is spared the wobble. Parked above the band
             // (idle) the reading stops here, unless it carried a
             // clamshell flip.
-            if arming.phase != .idle || clamshellChanged { reconcile() } else { publishCard() }
+            if arming.phase != .idle || angle <= sensor.armingAngle || clamshellChanged {
+                reconcile()
+            } else {
+                publishCard()
+            }
             return
         }
         reconcile()

@@ -19,7 +19,7 @@ enum SettingsHome: String, CaseIterable, Sendable {
     /// The chapter the control lives in.
     var chapter: SettingsStore.Chapter {
         switch self {
-        case .hotkeys: return .shortcuts
+        case .hotkeys: return .general
         case .meters: return .agents
         case .brightness: return .devices
         case .localTools: return .remote
@@ -29,14 +29,14 @@ enum SettingsHome: String, CaseIterable, Sendable {
     }
 
     /// The page the control lives on.
-    var page: SettingsStore.Page { chapter.page }
+    var page: SettingsStore.Page { entry?.page ?? chapter.page.visiblePage }
 
     /// The row the link lands on, by the title the search index lists.
     var title: String {
         switch self {
         case .hotkeys: return "Show the panel"
-        case .meters: return "Menu bar"
-        case .brightness: return "Maximum brightness"
+        case .meters: return "Show in menu bar"
+        case .brightness: return "Brightness"
         case .localTools: return "Share status with local tools"
         case .keepAwakeDisplay: return "Keep the display on"
         case .followAlcove: return "Follow Alcove"
@@ -46,12 +46,12 @@ enum SettingsHome: String, CaseIterable, Sendable {
     /// The line left where the control used to be.
     var line: String {
         switch self {
-        case .hotkeys: return "Hotkeys are on Shortcuts."
-        case .meters: return "Choose providers on Providers."
-        case .brightness: return "Maximum brightness is on Devices."
-        case .localTools: return "Local status sharing is on Remote."
+        case .hotkeys: return "The panel key is in General."
+        case .meters: return "Choose providers in Agents."
+        case .brightness: return "Set brightness in Lights."
+        case .localTools: return "Share status in Advanced."
         case .keepAwakeDisplay: return "Display sleep is on Keep Awake."
-        case .followAlcove: return "Capsule following is on Devices."
+        case .followAlcove: return "Follow Alcove is in Advanced."
         }
     }
 
@@ -59,8 +59,8 @@ enum SettingsHome: String, CaseIterable, Sendable {
     var linkTitle: String {
         switch self {
         case .hotkeys: return "Open Shortcuts"
-        case .meters: return "Open Providers"
-        case .brightness: return "Open Devices"
+        case .meters: return "Open Agents"
+        case .brightness: return "Open Lights"
         case .localTools: return "Local status sharing on Remote"
         case .keepAwakeDisplay: return "Display sleep in Keep Awake"
         case .followAlcove: return "Follow Alcove on Devices"
@@ -69,7 +69,8 @@ enum SettingsHome: String, CaseIterable, Sendable {
 
     /// The search entry the link reveals: the page, scrolled to the row.
     var entry: SettingsSearchEntry? {
-        SettingsSearch.rows.first { $0.chapter == chapter && $0.title == title }
+        SettingsSearch.rows.first { $0.chapter == chapter && $0.title == title
+            && (self != .brightness || $0.group == "All lights") }
     }
 }
 
@@ -78,8 +79,8 @@ extension SettingsStore {
     /// does. `titled` names another row on the same page (the shelf's
     /// key, beside the panel's).
     func revealHome(_ home: SettingsHome, titled: String? = nil) {
-        let title = titled ?? home.title
-        if let entry = SettingsSearch.rows.first(where: { $0.chapter == home.chapter && $0.title == title }) {
+        let target = titled.flatMap { title in SettingsSearch.rows.first { $0.title == title } } ?? home.entry
+        if let entry = target {
             reveal(entry)
         } else {
             open(chapter: home.chapter)

@@ -9,37 +9,59 @@ import SwiftUI
 /// that re-renders thirty times a second never re-parses.
 @MainActor
 enum LEDPreviewSamplers {
-    private static var cache: [String: LEDSSampler] = [:]
-    private static var order: [String] = []
     private static let limit = 96
-    private static var plans: [String: Task<LEDSKeyframePlan?, Never>] = [:]
-    private static var planOrder: [String] = []
+    private static var samplers = PreviewRetentionCache<String, LEDSSampler>(countLimit: limit, byteLimit: 512 << 10)
+    private static var plans = PreviewRetentionCache<String, LEDSKeyframePlan?>(countLimit: limit, byteLimit: 4 << 20)
+    private static var pending: [String: Task<LEDSKeyframePlan?, Never>] = [:]
+    private static var generation: UInt64 = 0
+    static var retainedBytes: Int { samplers.bytes + plans.bytes }
 
     static func plan(for program: String, ledCount: Int) async -> LEDSKeyframePlan? {
         let key = "\(ledCount)|\(program)"
-        if let task = plans[key] { return await task.value }
-        guard let sampler = sampler(for: program, ledCount: ledCount), sampler.cycleDuration != nil else { return nil }
+        if let hit = plans.value(for: key) { return hit }
+        if let work = pending[key] { return await work.value }
+        guard pending.count < limit, let sampler = sampler(for: program, ledCount: ledCount),
+              sampler.cycleDuration != nil else { return nil }
+        let stamp = generation
         let task = Task.detached(priority: .utility) { LEDSKeyframePlan.render(sampler: sampler) }
-        plans[key] = task
-        planOrder.append(key)
-        if planOrder.count > limit { plans[planOrder.removeFirst()] = nil }
-        return await task.value
+        pending[key] = task
+        let plan = await task.value
+        pending[key] = nil
+        if generation == stamp {
+            plans.insert(plan, for: key, bytes: key.utf8.count + planBytes(plan))
+        }
+        return plan
     }
 
     static func sampler(for program: String, ledCount: Int) -> LEDSSampler? {
         let key = "\(ledCount)|\(program)"
-        if let hit = cache[key] { return hit }
-        // Everything shown goes through the presentation-safety compiler,
-        // exactly like the Screen Bar: a 3 Hz strobe never reaches the preview.
+        if let hit = samplers.value(for: key) { return hit }
         guard let (parsed, _) = LEDSPresentationCompiler.compileProgram(program, ledCount: ledCount) else { return nil }
         let sampler = LEDSSampler(program: parsed, ledCount: ledCount)
-        cache[key] = sampler
-        order.append(key)
-        if order.count > limit, let oldest = order.first {
-            order.removeFirst()
-            cache[oldest] = nil
-        }
+        // Account for source, parsed instructions and the per-step LED state
+        // the sampler keeps. The interpreter's own objects have overhead.
+        let stepBytes = MemoryLayout<LEDSStep>.stride + sampler.ledCount * MemoryLayout<RGB8>.stride * 2
+        let bytes = key.utf8.count + parsed.source.utf8.count + parsed.steps.count * stepBytes
+        samplers.insert(sampler, for: key, bytes: bytes)
         return sampler
+    }
+
+    private static func planBytes(_ plan: LEDSKeyframePlan?) -> Int {
+        guard let plan else { return 0 }
+        let rgb = MemoryLayout<RGB8>.stride
+        let frameBytes = MemoryLayout<Int>.stride + MemoryLayout<[RGB8]>.stride
+        let tracks = [plan.lead, plan.loop].compactMap { $0 }
+        return tracks.reduce(plan.finalCodes.count * rgb) { bytes, track in
+            bytes + track.frames.reduce(0) { $0 + frameBytes + $1.count * rgb }
+        }
+    }
+
+    /// In-flight callers still get their result. A pre-trim task cannot
+    /// repopulate the completed cache once it lands.
+    static func trim() {
+        samplers.trim()
+        plans.trim()
+        generation &+= 1
     }
 }
 
@@ -733,72 +755,6 @@ struct LEDStage: View {
     }
 }
 
-/// The daemon's solo working program. Unavailable until it answers.
-struct ProviderMotionPreview: View {
-    let core: CoreModel
-    let provider: String
-    var phase: TimeInterval = 0
-    @ViewState private var rendered: (key: String, program: String)?
-
-    struct Reply: Decodable {
-        let program: String
-    }
-
-    /// What the render depends on: the provider and every setting.
-    private var key: String { "\(core.isLive)|\(core.settings?.generation ?? 0)|\(provider)" }
-
-    var body: some View {
-        let live = rendered.flatMap { $0.key == key ? $0.program : nil }
-        Group {
-            if let live {
-                LEDStripPreview(program: live, style: .band, dotSize: 6, showsBackground: true,
-                                cornerRadius: JRBarTokens.Radius.tile, phase: phase)
-            } else {
-                Text("Preview unavailable")
-                    .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-            .task(id: key) {
-                let key = self.key
-                guard core.isLive,
-                      let reply = try? await core.request("preview_provider_motion",
-                                                          args: ["provider": .string(provider), "led_count": .number(8)],
-                                                          as: Reply.self),
-                      !reply.program.isEmpty else { rendered = nil; return }
-                rendered = (key, reply.program)
-            }
-    }
-}
-
-/// The daemon's selected finish. Unavailable until it answers.
-struct FinishLookPreview: View {
-    let core: CoreModel
-    @ViewState private var rendered: (key: String, program: String)?
-
-    private var key: String { "\(core.isLive)|\(core.settings?.generation ?? 0)" }
-
-    var body: some View {
-        let live = rendered.flatMap { $0.key == key ? $0.program : nil }
-        Group {
-            if let live {
-                LEDStripPreview(program: live, style: .dots, dotSize: 9, spacing: 6)
-            } else {
-                Text("Preview unavailable")
-                    .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-            .task(id: key) {
-                let key = self.key
-                guard core.isLive,
-                      let list = try? await core.request("list_finish_looks", as: FinishLookList.self),
-                      let look = list.looks.first(where: { $0.style == list.current }) else { rendered = nil; return }
-                rendered = (key, look.program)
-            }
-    }
-}
-
 /// Local state and demonstration programs. Provider and fleet previews
 /// always come from the daemon.
 enum LightingPreviewPrograms {
@@ -834,15 +790,6 @@ enum LightingPreviewPrograms {
         }
     }
 
-    /// The celebration: a fast ripple, a bloom, a hold, then off (the
-    /// reference program in Tests/JRBarLEDSTests/Fixtures/programs).
-    static func celebration(colorHex: String = "#00FF66", ledCount: Int = 8) -> String {
-        let hex = normalized(colorHex)
-        let n = max(2, ledCount)
-        let ripple = (0..<n).map { "\($0):\(hex) 70ms none \($0 * 45)ms" }.joined(separator: "; ")
-        return "off 90ms cosine\n\(ripple)\noff 70ms none\n\(hex) 280ms cosine\n\(mixed(hex, "#FFFFFF", 0.18)) 240ms cosine\n\(hex) 200ms cosine\n\(hex) 1400ms none\noff 900ms cosine"
-    }
-
     /// Rainstick idle, sped up so it can be seen: the daemon's drip is
     /// one pixel of the idle grey at 4 % luminance stepping every thirty
     /// seconds (`rainstick_idle.py`); the preview steps every 1.2 s at a
@@ -866,11 +813,5 @@ enum LightingPreviewPrograms {
     static func scaled(_ hex: String, _ factor: Double) -> String {
         guard let rgb = RGB8(hex: hex) else { return hex }
         return RGB8(r: UInt8(Double(rgb.r) * factor), g: UInt8(Double(rgb.g) * factor), b: UInt8(Double(rgb.b) * factor)).hex
-    }
-
-    static func mixed(_ a: String, _ b: String, _ t: Double) -> String {
-        guard let x = RGB8(hex: a), let y = RGB8(hex: b) else { return a }
-        func lerp(_ p: UInt8, _ q: UInt8) -> UInt8 { UInt8(max(0, min(255, Double(p) + (Double(q) - Double(p)) * t))) }
-        return RGB8(r: lerp(x.r, y.r), g: lerp(x.g, y.g), b: lerp(x.b, y.b)).hex
     }
 }

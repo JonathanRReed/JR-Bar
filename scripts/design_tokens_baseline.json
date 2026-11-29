@@ -146,12 +146,6 @@
   "app/Sources/JRBarApp/SettingsAtoms.swift": {
     "animation: duration: 0.28": 1
   },
-  "app/Sources/JRBarApp/SettingsPagesB.swift": {
-    "animation: duration: 0.2": 1,
-    "font: .system(size: 11": 2,
-    "radius: cornerRadius: 6": 3,
-    "radius: cornerRadius: 8": 2
-  },
   "app/Sources/JRBarApp/SettingsProvidersPage.swift": {
     "reason-code-words: reason.replacingOccurrences(of: \"_\"": 1
   },
@@ -753,6 +747,6 @@
     "token-math: / 1_000_000": 1
   },
   "app/Sources/JRBarUI/StatusIconRenderer.swift": {
-    "status-colour: .red": 8
+    "status-colour: .red": 4
   }
 }

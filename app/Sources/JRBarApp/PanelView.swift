@@ -532,7 +532,10 @@ struct AskRow: View {
 
     /// The whole card goes quiet while the family mailbox is snoozed —
     /// dim, still, and stamped "snoozed until", never dressed as a fresh ask.
-    private var snoozed: Bool { row.isSnoozed(now: store.now) }
+    private var snoozed: Bool {
+        guard row.snoozedUntil != nil else { return false }
+        return row.isSnoozed(now: store.readoutClock.now)
+    }
 
     /// The person opened this ask's chevron: its command, plan or edit
     /// summary sits under the question, and the card is that much taller
@@ -555,8 +558,10 @@ struct AskRow: View {
                     AskWaitMark(since: store.answerPendingSince(row.ask), accent: row.style.accent,
                                 reduced: store.reduceMotion, active: store.marksMove && !snoozed)
                         .padding(.top, 3)
-                    Text(ageText)
-                        .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit().foregroundStyle(.tertiary).lineLimit(1)
+                    ClockedReadout(clock: store.readoutClock) { now in
+                        Text(ageText(now: now))
+                            .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit().foregroundStyle(.tertiary).lineLimit(1)
+                    }
                 }
             }
             if showsDetail, let ask = row.ask {
@@ -796,12 +801,12 @@ struct AskRow: View {
 
     /// The age column: a plain age normally, in words ("9 hours") once the
     /// ask may be stale.
-    private var ageText: String {
+    private func ageText(now: Date) -> String {
         let opened = row.ask?.openedAt.map { Date(timeIntervalSince1970: $0) } ?? row.since
         if row.ask?.isStale == true, let opened {
-            return CoreAsk.ageWords(store.now.timeIntervalSince(opened))
+            return CoreAsk.ageWords(now.timeIntervalSince(opened))
         }
-        return PanelStore.elapsed(since: opened, now: store.now) ?? " "
+        return PanelStore.elapsed(since: opened, now: now) ?? " "
     }
 
     /// One click to clear a stale ask from this Mac. Not an answer: the
@@ -1083,6 +1088,10 @@ struct PanelMoreMenuItems: View {
 
     var body: some View {
         let sections = AppMenuCatalog.sections(creatorMicro: store.hasCreatorMicro)
+        if store.canShowHiddenMenuBarItems {
+            Button(StatusMarkWords.showHiddenItems, action: store.showHiddenMenuBarItems)
+            Divider()
+        }
         ForEach(Array(sections.enumerated()), id: \.offset) { index, verbs in
             if index > 0 { Divider() }
             ForEach(verbs) { verb in

@@ -611,7 +611,7 @@ struct OverviewView: View {
 // MARK: - The table's clock cells
 
 // The cells that draw the one-second clock, each its own view: a tick
-// re-renders these and nothing else, where reading `store.now` in the
+// re-renders these and nothing else, where reading `store.readoutClock.now` in the
 // table's column builders re-rendered the whole window every second.
 
 /// "snoozed" beside a title while the family mailbox is muted.
@@ -620,7 +620,7 @@ struct OverviewSnoozedTag: View {
     let store: OverviewStore
 
     var body: some View {
-        if OverviewStore.isSnoozed(entry, now: store.now) {
+        if OverviewStore.isSnoozed(entry, now: store.readoutClock.now) {
             StatusBadge("Snoozed").help(OverviewStore.snoozeWakeText(entry) ?? "Snoozed")
         }
     }
@@ -638,7 +638,7 @@ struct OverviewQuietCell: View {
     }
 
     var body: some View {
-        Text(Self.text(entry, now: store.now))
+        Text(Self.text(entry, now: store.readoutClock.now))
             .monospacedDigit().foregroundStyle(.secondary)
     }
 }
@@ -650,7 +650,7 @@ struct OverviewAttentionCell: View {
     let store: OverviewStore
 
     var body: some View {
-        let now = store.now
+        let now = store.readoutClock.now
         HStack(spacing: 5) {
             if entry.pinned || entry.session.ask != nil {
                 Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(entry.session.ask != nil ? Tone.ask.color : Tone.neutral.color)

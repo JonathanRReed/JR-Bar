@@ -1,7 +1,9 @@
 import JRBarTestSupport
 import AppKit
+import CoreVideo
 import Foundation
 import JRBarCore
+import Metal
 import Testing
 @testable import JRBarApp
 
@@ -54,6 +56,92 @@ struct FeatureLifecycleTests {
         stopped(tank.lifecycleResources, feature: "aquarium")
     }
 
+    @Test("Fold retires its panel after the arming cooldown", arguments: [false, true])
+    func foldRetiresItsPanelAtRest(reduceMotion: Bool) async throws {
+        let screen = try #require(NSScreen.main)
+        let shaders = FoldShaderCache()
+        await withCheckedContinuation { continuation in
+            shaders.prewarm(pixelFormat: .bgra8Unorm) { continuation.resume() }
+        }
+        guard shaders.isReady(pixelFormat: .bgra8Unorm) else { return }
+
+        let core = CoreModel()
+        let toys = store(core)
+        defer { toys.shutdown() }
+        toys.fold?.shutdown()
+        toys.state.fold.anchor = .angle
+        toys.state.fold.activationAngle = 90
+        toys.state.fold.wallpaperFallback = true
+        let pumps = PumpFactory()
+        let sensor = LidAngleSensor(makePump: { pumps.make() })
+        var time = CACurrentMediaTime()
+        let runtime = FoldToy.Runtime(now: { time }, screen: { screen },
+            displayFacts: { (true, false) }, reduceMotion: { reduceMotion },
+            initialSessionState: { (false, true) }, receivesSystemNotifications: false,
+            hasCapturePermission: { false },
+            makeShaderCache: { shaders }, makeCapture: { _, _ in EmptyFoldSource() })
+        let fold = FoldToy(core: core, store: toys, makeTickLink: { _ in nil },
+                           sensor: sensor, runtime: runtime)
+        defer { fold.shutdown() }
+        stopped(fold.lifecycleResources, feature: "Fold starts off")
+        fold.isOn = true
+        let pump = try #require(pumps.pumps.last)
+        func sample(_ degrees: Double, after elapsed: TimeInterval) {
+            time += elapsed
+            autoreleasepool { pump.publish?(.init(angle: degrees, at: time, clamshell: false)) }
+        }
+
+        sample(115, after: 0.1)
+        #expect(fold.overlay == nil)
+        sample(101, after: 0.1)
+        weak var firstPanel = fold.overlay
+        weak var firstView = fold.overlay?.contentView
+        weak var renderer = fold.renderer
+        try #require(firstPanel != nil, "the overlay exists before the 90° activation edge")
+        #expect(fold.lifecycleResources["capture"] == 1)
+        #expect(!fold.overlayOnScreen)
+
+        sample(103, after: 0.1)
+        sample(102, after: 0.5)
+        sample(103, after: 0.1)
+        sample(101, after: 0.8)
+        #expect(fold.overlay === firstPanel, "band crossings inside the cooldown reuse the same panel")
+        sample(88, after: 0.1)
+        #expect(fold.overlay === firstPanel)
+
+        sample(113, after: 0.1)
+        sample(115, after: 2.1)
+        #expect(fold.overlay == nil)
+        #expect(fold.lifecycleResources["capture"] == 0)
+        #expect(fold.lifecycleResources["display links"] == 0)
+        #expect(fold.renderer === renderer)
+        #expect(fold.renderer?.hasTexture == false)
+        await drain()
+        #expect(firstPanel == nil && firstView == nil)
+
+        sample(101, after: 0.1)
+        #expect(fold.overlay != nil)
+        #expect(fold.renderer === renderer)
+        #expect(shaders.compileCount == 1)
+        fold.isOn = false
+        await drain()
+        #expect(renderer == nil)
+        stopped(fold.lifecycleResources, feature: "Fold switched off during arming")
+    }
+
+    @MainActor
+    private final class EmptyFoldSource: FoldFrameSource {
+        var hasFrame: Bool { false }
+        var lastError: String? { nil }
+        var onFullFrame: (@MainActor (CVPixelBuffer) -> Void)?
+        var onFarFrame: (@MainActor (CVPixelBuffer) -> Void)?
+        var onFarFrameInvalidated: (@MainActor () -> Void)?
+        var onCards: (@MainActor ([PortalDepth.Card]) -> Void)?
+        var onError: (@MainActor (String) -> Void)?
+        func start() async throws {}
+        func stop() async {}
+    }
+
     @Test("every registered owner releases what it starts", arguments: FeatureLifecycleRegistry.features)
     func onThenOff(_ contract: FeatureLifecycleContract) async throws {
         switch contract.id {
@@ -83,22 +171,19 @@ struct FeatureLifecycleTests {
             defer { toys.shutdown() }
             let notch = toys.notch!
             notch.isOn = true
-            let cachedWindow = notch.island
             #expect(notch.notificationObserverCount > 0)
             for _ in 0..<2 {
-                notch.isOn = false
+                weak var oldWindow = notch.island
+                autoreleasepool { notch.isOn = false }
                 await drain()
-                #expect(notch.island === cachedWindow)
-                #expect(notch.island?.isPresented != true)
-                stopped(notch.lifecycleResources.filter { $0.key != "windows" }, feature: contract.id)
-                #expect(notch.lifecycleResources["windows"] == (cachedWindow == nil ? 0 : 1))
+                #expect(notch.island == nil && oldWindow == nil)
+                stopped(notch.lifecycleResources, feature: contract.id)
                 notch.isOn = true
-                #expect(notch.island === cachedWindow)
                 #expect(notch.notificationObserverCount > 0)
             }
             notch.isOn = false
             await drain()
-            stopped(notch.lifecycleResources.filter { $0.key != "windows" }, feature: contract.id)
+            stopped(notch.lifecycleResources, feature: contract.id)
         case "screen-bar":
             let bar = ScreenBarController(planRenderer: { _ in nil }, reduceMotionOverride: false,
                                           nativeNoticesEnabled: false)

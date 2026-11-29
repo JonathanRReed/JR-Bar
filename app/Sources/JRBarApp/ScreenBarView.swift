@@ -151,13 +151,19 @@ final class ScreenBarView: NSView {
             if wingsModel.live != newValue { wingsModel.live = newValue }
         }
     }
-    /// Settings › Screen Bar › Minimum glow, pushed in live: it scales the
-    /// housing rim and nothing else. A band showing no light gets no rim —
-    /// a black program under a lit outline is a resting glow the strip
-    /// does not have.
-    var minGlow: CGFloat = ScreenBarGeometry.minGlow {
-        didSet { if minGlow != oldValue { updateOutline() } }
+    /// The display floor for a lit color, stored as a linear-light fraction.
+    var minGlow: CGFloat = ScreenBarDesign.minGlow {
+        didSet {
+            guard minGlow != oldValue else { return }
+            if let playback = lastPlay {
+                play(plan: playback.plan, anchor: playback.anchor)
+            } else {
+                display(colors: lastDisplayedColors)
+            }
+        }
     }
+    private var displayFloor: Double { LEDSTransfer.linearToSRGB(Double(minGlow)) }
+    private var lastDisplayedColors: [RGB] = []
     private var bandIsLit = false {
         didSet { if bandIsLit != oldValue { updateOutline() } }
     }
@@ -166,7 +172,7 @@ final class ScreenBarView: NSView {
     private var colorCache: [UInt64: CGColor] = [:]
     /// What Core Animation was last handed; a re-`play` with the same plan
     /// at the same anchor and width changes nothing on screen.
-    private var lastPlay: (plan: LEDSKeyframePlan, anchor: CFTimeInterval, width: CGFloat)?
+    private var lastPlay: (plan: LEDSKeyframePlan, anchor: CFTimeInterval, width: CGFloat, displayFloor: Double)?
     private static let haloEnabled = ProcessInfo.processInfo.environment["JRBAR_NO_HALO"] == nil
     private static let leadKey = "jrbar.lead"
     private static let loopKey = "jrbar.loop"
@@ -176,10 +182,10 @@ final class ScreenBarView: NSView {
     private(set) var isPlayingKeyframes = false
     private(set) var keyframesInstalled = false
     var onKeyframesInstalled: (() -> Void)?
-    typealias GradientRenderer = @Sendable (LEDSKeyframePlan, CGFloat, Bool) async -> ScreenBarGradientFrames
-    static let defaultGradientRenderer: GradientRenderer = { plan, width, reduced in
+    typealias GradientRenderer = @Sendable (LEDSKeyframePlan, CGFloat, Bool, Double) async -> ScreenBarGradientFrames
+    static let defaultGradientRenderer: GradientRenderer = { plan, width, reduced, displayFloor in
         await Task.detached(priority: .userInitiated) {
-            ScreenBarGradientFrames.build(plan: plan, width: width, reduced: reduced)
+            ScreenBarGradientFrames.build(plan: plan, width: width, reduced: reduced, displayFloor: displayFloor)
         }.value
     }
     var gradientRenderer: GradientRenderer = defaultGradientRenderer
@@ -748,7 +754,7 @@ final class ScreenBarView: NSView {
 
     private var gradientWorker: Task<Void, Never>?
     private var gradientGeneration: UInt64 = 0
-    private var preparedGradient: (plan: LEDSKeyframePlan, width: CGFloat, reduced: Bool,
+    private var preparedGradient: (plan: LEDSKeyframePlan, width: CGFloat, reduced: Bool, displayFloor: Double,
                                    frames: ScreenBarGradientFrames)?
 
     func waitForKeyframes() async { await gradientWorker?.value }
@@ -757,11 +763,11 @@ final class ScreenBarView: NSView {
         let width = bandRect.width
         guard width > 0 else { return }
         if isPlayingKeyframes, let last = lastPlay,
-           last.plan == plan, last.anchor == anchor, last.width == width { return }
+           last.plan == plan, last.anchor == anchor, last.width == width, last.displayFloor == displayFloor { return }
         if let last = lastPlayedWidth, last != width { resizedAt = mediaNow() }
         lastPlayedWidth = width
         stopKeyframes()
-        lastPlay = (plan, anchor, width)
+        lastPlay = (plan, anchor, width, displayFloor)
         isPlayingKeyframes = true
         gradientGeneration &+= 1
         scheduleInstall()
@@ -777,14 +783,14 @@ final class ScreenBarView: NSView {
                 let reduced = Self.reduceMotion
                 let frames: ScreenBarGradientFrames
                 if let cached = self.preparedGradient, cached.plan == request.plan,
-                   cached.width == request.width, cached.reduced == reduced {
+                   cached.width == request.width, cached.reduced == reduced, cached.displayFloor == request.displayFloor {
                     frames = cached.frames
                 } else {
-                    frames = await self.gradientRenderer(request.plan, request.width, reduced)
+                    frames = await self.gradientRenderer(request.plan, request.width, reduced, request.displayFloor)
                 }
                 guard !Task.isCancelled else { return }
                 guard generation == self.gradientGeneration else { continue }
-                self.preparedGradient = (request.plan, request.width, reduced, frames)
+                self.preparedGradient = (request.plan, request.width, reduced, request.displayFloor, frames)
                 self.install(plan: request.plan, anchor: request.anchor, frames: frames)
                 self.keyframesInstalled = true
                 self.onKeyframesInstalled?()
@@ -881,10 +887,9 @@ final class ScreenBarView: NSView {
         return frames.contains { $0.contains { $0 != .black } }
     }
 
-    /// The rim's stroke for the current light state: `minGlow` while the
-    /// band shows light, nothing while it is dark.
+    /// The neutral rim appears with the light.
     private func updateOutline() {
-        let alpha = bandIsLit ? ScreenBarDesign.outlineAlpha * min(1, max(0, minGlow)) : 0
+        let alpha = bandIsLit ? ScreenBarDesign.outlineAlpha * 0.25 : 0
         outlineLayer.strokeColor = CGColor(colorSpace: colorSpace, components: [0.25, 0.25, 0.25, alpha])
     }
 
@@ -937,9 +942,11 @@ final class ScreenBarView: NSView {
         if isPlayingKeyframes, !preservingPendingKeyframes { stopKeyframes() }
         let width = bandRect.width
         guard width > 0 else { return }
-        restingOpacity = Float(ScreenBarBlend.restingVisibility(peak: colors.reduce(0) { max($0, $1.maxChannel) }))
+        lastDisplayedColors = colors
+        restingOpacity = Float(ScreenBarBlend.restingVisibility(peak: ScreenBarBlend.framePeak(colors)))
         setLightOpacity(animated: false)
-        let stops = ScreenBarBlend.stops(colors: colors, bandWidth: width, alphaScale: ScreenBarBlend.coreAlpha)
+        let stops = ScreenBarBlend.stops(colors: colors, bandWidth: width, alphaScale: ScreenBarBlend.coreAlpha,
+                                         displayFloor: displayFloor)
         bandIsLit = stops.contains { $0.a > 0 }
         if stops == lastStops { return }
         lastStops = stops

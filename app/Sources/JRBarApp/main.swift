@@ -4,8 +4,10 @@ import AppKit
 // as an accessory (menu-bar only) process.
 // Line-buffer stdout so the frame lines reach a log file as they happen.
 setvbuf(stdout, nil, _IOLBF, 0)
+let firstIcon = AppLatency.FirstIcon()
 let application = NSApplication.shared
 let delegate = AppDelegate()
+delegate.firstIconLatency = firstIcon
 application.delegate = delegate
 application.setActivationPolicy(.accessory)
 application.run()

@@ -227,16 +227,14 @@ struct NotchIslandView: View {
          working && shown && !reduceMotion && !bare && !power.pauses(occluded: false))
     }
 
+    @Environment(\.renderSnapshot) private var breathSnapshot
+
     private func idle(summary: NotchIslandSummary) -> some View {
         let layout = toy.idleLayout
         let notched = toy.notchDepth > 0
         let breath = Self.breathCadence(
             working: summary.working > 0, shown: toy.islandVisible, reduceMotion: reduceMotion,
             bare: notched && layout.bare, power: PowerConditions.shared.policy)
-        let live = breath.live
-        // The face is built once per state change, outside the breath's
-        // clock: a tick only changes its opacity. Building the shoulders
-        // inside the timeline rebuilt every mark fifteen times a second.
         let face = Group {
             if notched {
                 shoulders(summary: summary, layout: layout)
@@ -244,21 +242,18 @@ struct NotchIslandView: View {
                 centredRow(summary: summary)
             }
         }
-        return TimelineView(.animation(minimumInterval: breath.interval, paused: !live)) { context in
-            let swell = live
-                ? (1 - cos(context.date.timeIntervalSinceReferenceDate * .pi * 2 / 2.6)) / 2
-                : 0
-            face
-            .opacity(0.85 + 0.15 * swell)
-            // The hover wink's other half — the frame grows a few
-            // points (the toy's `islandHoverPeek` reframe), and the
-            // marks swell inside it. A passing cursor earns only this.
-            .scaleEffect(toy.islandHoverPeek ? NotchMotion.hoverContentScale : 1)
-            .animation(reduceMotion ? .easeInOut(duration: NotchMotion.reduceMotionFade)
-                                    : NotchMotion.hoverMarks.animation,
-                       value: toy.islandHoverPeek)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        return Group {
+            if breath.live && !breathSnapshot {
+                NotchBreathHost(interval: breath.interval, content: face)
+            } else {
+                face.opacity(0.85)
+            }
         }
+        .scaleEffect(toy.islandHoverPeek ? NotchMotion.hoverContentScale : 1)
+        .animation(reduceMotion ? .easeInOut(duration: NotchMotion.reduceMotionFade)
+                                : NotchMotion.hoverMarks.animation,
+                   value: toy.islandHoverPeek)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 
     /// The notched layout: the window's shoulder each side of the slot

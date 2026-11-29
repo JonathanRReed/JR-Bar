@@ -327,7 +327,7 @@ struct OverviewGraphCanvas: View {
             refreshUsage(fresh)
         }
         .onChange(of: fresh) { old, new in settle(to: new, from: old) }
-        .onChange(of: store.now) { refreshUsage(current) }
+        .onChange(of: store.readoutClock.now) { refreshUsage(current) }
     }
 
     static func selectionCamera(_ drawn: GraphCamera, layout: OverviewGraphLayout,
@@ -381,7 +381,7 @@ struct OverviewGraphCanvas: View {
         return GraphSceneModel(layout: current.layout, previous: previous?.layout, nodes: all, captions: captions,
                                hubCaptions: hubCaptions, unseen: unseen, selectedID: store.selectedID,
                                lit: (hover ?? lit).map { current.layout.neighbourhood(of: $0, providers: providers) },
-                               now: store.now.timeIntervalSince1970)
+                               now: store.readoutClock.now.timeIntervalSince1970)
     }
 
     /// "3 sessions · 1 waiting": how many a hub feeds, and the loudest
@@ -401,7 +401,7 @@ struct OverviewGraphCanvas: View {
     private func caption(_ node: OverviewGraphNode, entry: CoreRosterEntry?) -> GraphCaption {
         var words = GraphCaption(word: node.activity.word)
         words.elapsed = PanelStore.elapsed(since: entry?.session.since.map { Date(timeIntervalSince1970: $0) },
-                                           now: store.now)
+                                           now: store.readoutClock.now)
         if node.activity != .waiting, let usage = store.sessionUsage.usage(for: node.id) {
             if usage.tokens.total > 0 { words.tokens = UsageFormat.tokens(usage.tokens.total) }
             if let cost = usage.estimatedCostUSD, cost > 0 { words.cost = UsageFormat.cost(cost) }
@@ -714,7 +714,7 @@ private struct GraphHoverCard: View {
 
     private var stateLine: String {
         let since = entry.session.since.map { Date(timeIntervalSince1970: $0) }
-        return [node.activity.word, PanelStore.elapsed(since: since, now: store.now)]
+        return [node.activity.word, PanelStore.elapsed(since: since, now: store.readoutClock.now)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 

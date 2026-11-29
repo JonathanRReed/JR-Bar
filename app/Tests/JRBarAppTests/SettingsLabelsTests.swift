@@ -14,7 +14,7 @@ import Testing
     private static let mute = ["ColorPicker(\"\"", "Stepper(\"\"", "DatePicker(\"\"", "TextField(\"\"", "Picker(\"\""]
 
     @Test func everyUntitledSettingsControlNamesItself() throws {
-        let files = ["SettingsView.swift", "SettingsPagesA.swift", "SettingsPagesB.swift", "SettingsPagesShell.swift",
+        let files = ["SettingsView.swift", "SettingsGeneralPage.swift", "SettingsAlertsPage.swift", "SettingsLightsPage.swift", "SettingsAdvancedSheet.swift",
                      "SettingsAtoms.swift", "ControlCenterView.swift", "CalibrationProfilesSection.swift"]
         var unnamed: [String] = []
         for file in files {

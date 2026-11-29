@@ -16,7 +16,9 @@ struct DockSettingsGrammarTests {
         for entry in entries {
             fixture.settings.openFolds.removeAll()
             fixture.settings.reveal(entry)
-            #expect(fixture.settings.subpage == "dock")
+            #expect(fixture.settings.page == .notch)
+            let hasOptions = entry.title != fixture.utilities.dock.name
+            #expect(fixture.settings.sheet == (hasOptions ? .feature("dock") : nil))
             #expect(fixture.settings.searchHit == entry)
             #expect(fixture.settings.isFoldOpen(SettingsFeatureOptions.fold("dock"))
                     == SettingsFeatureOptions.contains(entry))

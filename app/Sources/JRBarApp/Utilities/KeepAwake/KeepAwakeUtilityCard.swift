@@ -120,6 +120,9 @@ struct KeepAwakeUtilityControls: View {
     var now: Date?
     /// A failed read for render proofs; nil follows the live read.
     var holdersFailed: Bool?
+    var section: Section = .all
+
+    enum Section { case all, session, options }
     @Environment(SettingsStore.self) private var settings: SettingsStore?
     /// The last read, shown at once while a fresh one runs off the main
     /// thread.
@@ -137,12 +140,19 @@ struct KeepAwakeUtilityControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
-            SettingGroup("Session") {
-                nowLine
-                Text(KeepAwakeReading.manualSessionHelp)
-                    .jrbarType(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                presets
+            if section != .options {
+                SettingGroup("Keep Awake") {
+                    nowLine
+                    presets
+                }
+                if let settings {
+                    SettingsGroup {
+                        Provided(settings, "keep_display_awake") { displayChoice }
+                    }
+                }
+            }
+            if section != .session {
+                SettingGroup("Keep Awake notices") {
                 Toggle(isOn: Binding(get: { headsUpOn }, set: { on in
                     headsUpOn = on
                     toggles.state.headsUp.enabled = on
@@ -151,21 +161,22 @@ struct KeepAwakeUtilityControls: View {
                     SettingLabel(title: "Heads-up before it ends",
                                  subtitle: "A notice five minutes before the session ends offers 30 more minutes. Respects Focus and quiet hours.")
                 }
-            }
-            if let settings {
-                SettingGroup("Display") {
-                    Provided(settings, "keep_display_awake") {
-                        displayChoice
-                    }
                 }
-                agentRows(settings)
-            }
-            SettingsFeatureMoreOptions(id: utility.id, subtitle: "Custom durations, saved presets and other apps holding the Mac awake.") {
-                SettingGroup("Durations") { durationRows }
-                SettingGroup("Other apps") { othersRows }
+                if section == .all {
+                    SettingsFeatureMoreOptions(id: utility.id, subtitle: "Custom durations, saved presets and other apps holding the Mac awake.") {
+                        options
+                    }
+                } else {
+                    options
+                }
             }
         }
         .onAppear { headsUpOn = toggles.state.headsUp.enabled }
+    }
+
+    @ViewBuilder private var options: some View {
+        SettingGroup("Durations") { durationRows }
+        SettingGroup("Other apps") { othersRows }
     }
 
     private var displayChoice: some View {
@@ -228,7 +239,7 @@ struct KeepAwakeUtilityControls: View {
                             .controlSize(.small)
                             .disabled(!item.enabled || editingPresets)
                             .help(item.choice == .untilAgentsFinish && !item.enabled
-                                  ? "Only the monitor knows when the agents finish, and it isn't running."
+                                  ? "This preset needs JR-Bar to be connected."
                                   : item.title)
                         if editingPresets, case .seconds(let seconds) = item.choice {
                             Button {
@@ -251,13 +262,6 @@ struct KeepAwakeUtilityControls: View {
     private func presetTitle(_ item: KeepAwakeMenu.Item) -> String {
         if case .seconds(let seconds) = item.choice { return KeepAwakeMenu.shortTitle(seconds: seconds) }
         return item.title
-    }
-
-    // MARK: The agents' hold
-
-    @ViewBuilder
-    private func agentRows(_ settings: SettingsStore) -> some View {
-        PowerGroup(store: settings)
     }
 
     // MARK: Durations
@@ -407,11 +411,11 @@ enum ClosedLidNote {
         switch lid?.helperInstalled {
         case true?:
             let holding = lid?.holding == true ? " Holding now." : ""
-            return "The sleep helper is installed; closed-lid holds are honoured." + holding
+            return "The sleep helper is installed. Closed-lid holds are honoured." + holding
         case false?:
-            return "Needs the privileged sleep helper, which is not installed. The monitor will offer to install it."
+            return "JR-Bar can install the helper needed to keep the Mac awake with the lid closed."
         default:
-            return "Needs the privileged sleep helper; the monitor reports whether it is installed."
+            return "Needs the sleep helper."
         }
     }
 }

@@ -45,8 +45,6 @@ def test_brightness_policy_import_does_not_pull_the_legacy_led_renderer__and_2_m
         night_factor=1.0,
         global_factor=1.0,
         escalation_boost=1.0,
-        is_screen_bar=False,
-        screen_bar_min_glow=0.25,
     )
 
     assert result == BrightnessPolicyResult(
@@ -72,7 +70,7 @@ def test_brightness_policy_import_does_not_pull_the_legacy_led_renderer__and_2_m
         ),
     )
 
-    # --- scenario: ambient_brightness_applies_escalation_floor_before_screen_bar_floor
+    # --- scenario: ambient_brightness_applies_escalation_floor_before_visibility_floor
     result = plan_ambient_brightness(
         base_brightness=10,
         idle_factor=0.1,
@@ -80,11 +78,9 @@ def test_brightness_policy_import_does_not_pull_the_legacy_led_renderer__and_2_m
         night_factor=0.1,
         global_factor=0.1,
         escalation_boost=2.0,
-        is_screen_bar=True,
-        screen_bar_min_glow=0.25,
     )
 
-    assert result.brightness == 64
+    assert result.brightness == 61
     assert _names(result.trace) == (
         "base",
         "idle_dim",
@@ -94,28 +90,21 @@ def test_brightness_policy_import_does_not_pull_the_legacy_led_renderer__and_2_m
         "escalation_boost",
         "escalation_floor",
         "ambient_visibility_floor",
-        "screen_bar_min_glow",
         "normalize",
     )
-    escalation_step = result.trace[-4]
+    escalation_step = result.trace[-3]
     assert escalation_step.name == "escalation_floor"
     assert escalation_step.before == pytest.approx(0.002)
     assert escalation_step.floor == 12.0
     assert escalation_step.after == 12.0
-    assert result.trace[-3] == BrightnessTraceStep(
+    assert result.trace[-2] == BrightnessTraceStep(
         "ambient_visibility_floor",
         before=12.0,
         floor=61.0,
         after=61.0,
     )
-    assert result.trace[-2] == BrightnessTraceStep(
-        "screen_bar_min_glow",
-        before=61.0,
-        floor=63.75,
-        after=63.75,
-    )
     assert result.trace[-1] == BrightnessTraceStep(
-        "normalize", before=63.75, after=64.0
+        "normalize", before=61.0, after=61.0
     )
 
 
@@ -129,8 +118,6 @@ def test_ambient_brightness_applies_its_surface_floor_after_escalation__and_2_mo
         night_factor=0.1,
         global_factor=0.1,
         escalation_boost=2.0,
-        is_screen_bar=False,
-        screen_bar_min_glow=0.25,
     )
 
     assert MIN_ESCALATION_VISIBLE_BRIGHTNESS == 12
@@ -155,8 +142,6 @@ def test_ambient_brightness_applies_its_surface_floor_after_escalation__and_2_mo
         night_factor=0.15,
         global_factor=1.0,
         escalation_boost=1.0,
-        is_screen_bar=False,
-        screen_bar_min_glow=0.0,
         dnd_factor=0.15,
     )
 
@@ -171,16 +156,14 @@ def test_ambient_brightness_applies_its_surface_floor_after_escalation__and_2_mo
         night_factor=0.1,
         global_factor=1.0,
         escalation_boost=1.0,
-        is_screen_bar=False,
-        screen_bar_min_glow=0.0,
     )
 
     assert result.brightness == MIN_AMBIENT_VISIBLE_BRIGHTNESS
 
 
 
-def test_screen_bar_floor_does_not_revive_an_explicit_zero__and_2_more() -> None:
-    # --- scenario: screen_bar_floor_does_not_revive_an_explicit_zero
+def test_ambient_floor_does_not_revive_an_explicit_zero__and_2_more() -> None:
+    # --- scenario: ambient_floor_does_not_revive_an_explicit_zero
     result = plan_ambient_brightness(
         base_brightness=10,
         idle_factor=1.0,
@@ -188,8 +171,6 @@ def test_screen_bar_floor_does_not_revive_an_explicit_zero__and_2_more() -> None
         night_factor=1.0,
         global_factor=1.0,
         escalation_boost=1.0,
-        is_screen_bar=True,
-        screen_bar_min_glow=0.25,
     )
 
     assert result.brightness == 0
@@ -282,12 +263,10 @@ def test_signal_brightness_keeps_the_existing_minimum_one_floor_when_not_blocked
         night_factor=1.0,
         global_factor=1.0,
         escalation_boost=2.0,
-        is_screen_bar=True,
-        screen_bar_min_glow=0.25,
         dnd_factor=0.1,
     )
 
-    assert result.brightness == 64
+    assert result.brightness == 61
     assert _names(result.trace) == (
         "base",
         "idle_dim",
@@ -298,7 +277,6 @@ def test_signal_brightness_keeps_the_existing_minimum_one_floor_when_not_blocked
         "escalation_boost",
         "escalation_floor",
         "ambient_visibility_floor",
-        "screen_bar_min_glow",
         "normalize",
     )
     assert result.trace[5] == BrightnessTraceStep(
@@ -316,8 +294,6 @@ def test_dnd_dark_zero_is_authoritative_over_every_ambient_floor__and_2_more() -
         night_factor=1.0,
         global_factor=1.0,
         escalation_boost=2.0,
-        is_screen_bar=True,
-        screen_bar_min_glow=0.75,
         dnd_factor=0.0,
     )
 
@@ -380,8 +356,6 @@ def test_ambient_brightness_trace_exposes_final_rounding_and_clamping__and_2_mor
             night_factor=1.0,
             global_factor=1.0,
             escalation_boost=1.0,
-            is_screen_bar=False,
-            screen_bar_min_glow=0.25,
         )
 
         assert result.brightness == expected
@@ -400,8 +374,6 @@ def test_ambient_brightness_trace_exposes_final_rounding_and_clamping__and_2_mor
         night_factor=1.0,
         global_factor=1.0,
         escalation_boost=1.0,
-        is_screen_bar=False,
-        screen_bar_min_glow=0.0,
     )
 
     assert result.brightness == MIN_AMBIENT_VISIBLE_BRIGHTNESS
@@ -418,8 +390,6 @@ def test_ambient_brightness_trace_exposes_final_rounding_and_clamping__and_2_mor
         night_factor=1.0,
         global_factor=1.0,
         escalation_boost=2.0,
-        is_screen_bar=True,
-        screen_bar_min_glow=0.75,
     )
 
     assert result.brightness == 0
@@ -443,8 +413,6 @@ def test_escalation_does_not_revive_an_explicit_ambient_zero(zero_input: str) ->
     result = plan_ambient_brightness(
         **inputs,
         escalation_boost=2.0,
-        is_screen_bar=True,
-        screen_bar_min_glow=0.75,
     )
 
     assert result.brightness == 0

@@ -37,7 +37,7 @@ struct ScreenBarCoupledLayoutTests {
         interaction.pointerMoved()
         for width in [CGFloat(172), 296, 600, 1900, 600, 296, 172] {
             let divider = CGRect(x: 1073 - width, y: 4.5, width: width, height: 24)
-            let ink = StatusItemController.boundaryInkFrame(divider, glyphWidth: glyphWidth, spacer: width - 142)
+            let ink = StatusItemController.boundaryInkFrame(divider, glyphWidth: glyphWidth, spacer: width - 162)
             #expect(ink.width == 162, "painted title and native padding remain protected")
             let raw = MenuBarUtility.earLimits(items: [],
                 island: CGRect(x: 663.5, y: 0, width: 185, height: 32),

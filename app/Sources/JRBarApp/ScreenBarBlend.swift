@@ -26,10 +26,21 @@ enum ScreenBarBlend {
     static let coreAlpha: CGFloat = 0.95
     static let litThreshold: CGFloat = 0.0005
 
-    /// Suppress the black backing and the light together near black.
-    /// RGB channels and program timing are left intact.
+    /// Only the bottom three display codes fade the backing.
+    static let fullVisibilityPeak = 3.0 / 255
+
     static func restingVisibility(peak: Double) -> CGFloat {
-        min(1, max(0, CGFloat((peak - 0.20) / 0.10)))
+        min(1, max(0, CGFloat(peak / fullVisibilityPeak)))
+    }
+
+    static func framePeak(_ colors: [RGB]) -> Double {
+        colors.reduce(0) { max($0, $1.maxChannel) }
+    }
+
+    /// One multiplier across the band keeps hue and the spatial gradient.
+    private static func displayGain(peak: CGFloat, floor: Double) -> CGFloat {
+        guard peak > 0, peak < floor else { return 1 }
+        return CGFloat(floor) / peak
     }
 
     struct Sample: Equatable {
@@ -135,10 +146,11 @@ enum ScreenBarBlend {
 
     /// The tone-mapped blend at every column centre, in the same order as
     /// `columnLocations`. Unlit columns are fully transparent.
-    static func columnSamples(colors: [RGB], bandWidth: CGFloat, alphaScale: CGFloat) -> [Sample] {
+    static func columnSamples(colors: [RGB], bandWidth: CGFloat, alphaScale: CGFloat,
+                              displayFloor: Double = 0) -> [Sample] {
         let locations = columnLocations(bandWidth: bandWidth)
         let ledWidth = bandWidth / CGFloat(max(1, colors.count))
-        return locations.map { location in
+        let samples = locations.map { location in
             let sample = blended(colors, x: location * bandWidth, ledWidth: ledWidth)
             let quantized = Sample(
                 r: (sample.r * 1024).rounded() / 1024,
@@ -148,6 +160,10 @@ enum ScreenBarBlend {
             )
             return toneMapped(quantized, alphaScale: alphaScale)
         }
+        let peak = samples.reduce(CGFloat.zero) { max($0, $1.r, $1.g, $1.b) }
+        let gain = displayGain(peak: peak, floor: displayFloor)
+        guard gain != 1 else { return samples }
+        return samples.map { Sample(r: $0.r * gain, g: $0.g * gain, b: $0.b * gain, a: $0.a) }
     }
 
     // MARK: Fades that stay linear
@@ -228,15 +244,18 @@ enum ScreenBarBlend {
     }
 
     /// `draw_horizontal_gradient`'s stop construction for one layer.
-    static func stops(colors: [RGB], bandWidth: CGFloat, alphaScale: CGFloat) -> [BandStop] {
+    static func stops(colors: [RGB], bandWidth: CGFloat, alphaScale: CGFloat,
+                      displayFloor: Double = 0) -> [BandStop] {
         guard bandWidth > 0 else { return [] }
         let segments = runs(colors: colors, bandWidth: bandWidth).compactMap { $0 }.filter { $0.width > 0 }
         guard !segments.isEmpty else { return [] }
+        let peak = segments.reduce(CGFloat.zero) { max($0, $1.color.r, $1.color.g, $1.color.b) }
+        let gain = displayGain(peak: peak, floor: displayFloor)
         var stops: [BandStop] = []
         func append(_ location: CGFloat, _ sample: Sample) {
             let bounded = min(1, max(0, location))
             let mapped = toneMapped(sample, alphaScale: alphaScale)
-            let stop = BandStop(location: bounded, r: mapped.r, g: mapped.g, b: mapped.b, a: mapped.a)
+            let stop = BandStop(location: bounded, r: mapped.r * gain, g: mapped.g * gain, b: mapped.b * gain, a: mapped.a)
             if let last = stops.last, bounded <= last.location {
                 if bounded == last.location { stops[stops.count - 1] = stop }
                 return
