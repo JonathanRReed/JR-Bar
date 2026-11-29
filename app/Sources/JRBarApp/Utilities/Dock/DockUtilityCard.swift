@@ -118,7 +118,7 @@ struct DockUtilityControls: View {
             }
         }
         .onAppear {
-            guard !renderSnapshot else { return }
+            guard !renderSnapshot, utility.settings().previewsWanted else { return }
             utility.enhance.refreshPermissions(force: true)
         }
         .task {
@@ -291,14 +291,16 @@ struct DockUtilityControls: View {
     /// status chip names, and a Dock hold an unclean quit left behind.
     @ViewBuilder
     private var notices: some View {
-        if utility.isOn && !utility.enhance.accessibilityTrusted {
-            permissionNote("Hover previews need Accessibility so JR-Bar can see which Dock icon the pointer rests on.") {
+        if utility.settings().previewsWanted {
+            permissionNote(SetupPermission.accessibility.enables,
+                           actionTitle: "Manage Dock access") {
                 utility.openAccessibilitySettings()
             }
-        } else if utility.isOn && utility.enhance.preferences.showThumbnails
-                    && !utility.enhance.screenCaptureGranted {
-            permissionNote("Thumbnails need Screen Recording — window titles, raising, closing and minimizing work without it.") {
-                utility.openScreenCaptureSettings()
+            if utility.enhance.preferences.showThumbnails && !utility.enhance.screenCaptureGranted {
+                permissionNote("Screen Recording adds window images to Dock previews, and titles and icons still work without it.",
+                               actionTitle: "Allow Screen Recording") {
+                    utility.openScreenCaptureSettings()
+                }
             }
         }
         if let note = utility.recoveredHoldNote {
@@ -485,11 +487,11 @@ struct DockUtilityControls: View {
         }
     }
 
-    private func permissionNote(_ text: String, open: @escaping () -> Void) -> some View {
+    private func permissionNote(_ text: String, actionTitle: String, open: @escaping () -> Void) -> some View {
         HStack(spacing: SettingsMetrics.s) {
             CardNote(text, symbol: "exclamationmark.triangle.fill", tint: Tone.neutral.color)
             Spacer(minLength: SettingsMetrics.s)
-            Button("Open Settings", action: open)
+            Button(actionTitle, action: open)
                 .controlSize(.small)
         }
         .padding(.bottom, SettingsMetrics.xs)
