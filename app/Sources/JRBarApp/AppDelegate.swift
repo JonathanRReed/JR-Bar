@@ -867,12 +867,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return SetupPermissionPlan.features(toys: toys, utilities: utilities,
                                                     document: document, followsAlcove: followsAlcove)
             }
-            setup.store.model.screenBarShown = { [weak self] in self?.appState.showScreenBar ?? true }
-            setup.store.model.setScreenBar = { [weak self] shown in self?.setScreenBar(shown: shown) }
-            setup.store.model.iconStyle = { [weak settingsStore] in
-                settingsStore?.menuBarIconStyle ?? StatusIconStyle.mark.rawValue
-            }
-            setup.store.model.setIconStyle = { [weak settingsStore] in settingsStore?.menuBarIconStyle = $0 }
             setup.store.onOpenToys = { [weak settingsWindow] in settingsWindow?.show(chapter: .toys) }
             let setupShown = setup.store.shouldPresentOnLaunch
             if setupShown { setup.showOnLaunch() }

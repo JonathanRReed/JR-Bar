@@ -37,7 +37,7 @@ struct PermissionRequestTests {
             switch self {
             case .setup, .settings:
                 var model = SetupModel()
-                model.refreshPermissions = { [permission: .needed] }
+                model.refreshPermissions = { _ in [permission: .needed] }
                 model.act = { await SetupModel.act(on: $0) }
                 let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
                 await store.refreshPermissions()

@@ -67,7 +67,7 @@ struct SetupReliabilityRenderProofTests {
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
     func restrictedAndWriteOnlyPermissionsNameTheirActions() async throws {
         var model = SetupModel()
-        model.refreshPermissions = { [.calendar: .writeOnly, .reminders: .restricted, .camera: .denied] }
+        model.refreshPermissions = { _ in [.calendar: .writeOnly, .reminders: .restricted, .camera: .denied] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         await store.refreshPermissions()
         try WindowsRenderProofTests.write("setup-permission-full-access", size: CGSize(width: 680, height: 310)) {
@@ -85,7 +85,7 @@ struct SetupReliabilityRenderProofTests {
     func aPermissionRequestDisablesOnlyItsRow() async throws {
         var resume: CheckedContinuation<Void, Never>?
         var model = SetupModel()
-        model.refreshPermissions = { [.camera: .needed, .calendar: .denied] }
+        model.refreshPermissions = { _ in [.camera: .needed, .calendar: .denied] }
         model.act = { _ in await withCheckedContinuation { resume = $0 } }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         await store.refreshPermissions()

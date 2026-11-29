@@ -28,21 +28,22 @@ struct NotificationsPage: View {
         SettingGroup("Completion") {
             SettingToggle(store, "Banner when a run finishes",
                           path: "completion_notification_enabled", default: true)
-            if store.notificationPermissionDenied {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tone.neutral.color)
-                    Text("macOS has notifications turned off for JR-Bar — banners cannot appear until it is allowed.")
-                        .jrbarType(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("Open Settings") {
-                        DesktopServices.automatic.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+            if let action = SetupPermission.notifications.action(for: store.notificationPermission),
+               store.notificationPermission != .unknown {
+                SettingsRow("Notifications", subtitle: SetupPermission.notifications.enables) {
+                    Button(action.title) {
+                        Task {
+                            await SetupModel.requestNotifications()
+                            await store.refreshNotificationPermission()
+                        }
                     }
+                    .accessibilityLabel("\(action.title) notifications")
                 }
             }
             SettingToggle(store, "Light sweep when a run finishes",
                           path: "completion_sweep_enabled", default: true)
         }
-        .task { store.refreshNotificationPermission() }
+        .task { await store.refreshNotificationPermission() }
 
         SettingsGroup {
             SettingToggle(store, "Quiet hours", path: "dnd_schedule_enabled")
@@ -61,7 +62,8 @@ struct NotificationsPage: View {
         }
 
         SettingGroup("Focus") {
-            SettingToggle(store, "Follow Focus", path: "focus_sync_enabled")
+            FollowFocusRow(store: store)
+            NamedFocusAccessRow(store: store)
         }
         QuotaAlertsGroup(store: store)
         SettingsGroup {
@@ -73,6 +75,51 @@ struct NotificationsPage: View {
                 SettingsFoldRow(store, id: SettingsFold.agentAlerts, title: "Per provider") {
                     AgentAlertRulesTable(utility: agents)
                 }
+            }
+        }
+    }
+}
+
+private struct FollowFocusRow: View {
+    let store: SettingsStore
+    @ViewState private var requesting = false
+
+    var body: some View {
+        SettingsRow("Follow Focus", subtitle: "Focus Status lets JR-Bar quiet lights and alerts during a Focus, and manual Quiet still works without it.") {
+            Toggle("Follow Focus", isOn: Binding(
+                get: { store.values.bool("focus_sync_enabled") ?? false },
+                set: setEnabled
+            ))
+            .labelsHidden()
+            .disabled(requesting || !store.isLive)
+        }
+    }
+
+    private func setEnabled(_ enabled: Bool) {
+        if !enabled {
+            store.set("focus_sync_enabled", .bool(false))
+            return
+        }
+        requesting = true
+        Task {
+            defer { requesting = false }
+            let access = await SetupModel.requestFocusStatus()
+            if access == .granted { store.set("focus_sync_enabled", .bool(true)) }
+        }
+    }
+}
+
+private struct NamedFocusAccessRow: View {
+    let store: SettingsStore
+
+    var body: some View {
+        SettingToggle(store, "Named Focus rules",
+                      subtitle: "Full Disk Access for the JR-Bar background helper enables per-Focus rules, and Follow Focus still works without it.",
+                      path: "focus_named_rules_enabled")
+        if store.values.bool("focus_named_rules_enabled") == true {
+            SettingsRow("Full Disk Access") {
+                Button("Open Settings") { SetupModel.openSettingsPane(SetupModel.fullDiskAccessSettingsURL) }
+                    .accessibilityLabel("Open Full Disk Access settings")
             }
         }
     }
@@ -92,10 +139,12 @@ struct AlertRulesOptions: View {
         SettingGroup("Focus") {
             SettingPicker(store, "In Do Not Disturb", path: "dnd_focus_mode", options: NotificationsPage.focusModes, default: "pause")
                 .disabled(!(store.values.bool("focus_sync_enabled") ?? false))
-            FocusRoster(store: store) { focuses in
-                ForEach(focuses, id: \.id) { focus in
-                    FocusRuleRow(store: store, focusID: focus.id, name: focus.name)
-                        .disabled(!(store.values.bool("focus_sync_enabled") ?? false))
+            if store.values.bool("focus_named_rules_enabled") == true {
+                FocusRoster(store: store) { focuses in
+                    ForEach(focuses, id: \.id) { focus in
+                        FocusRuleRow(store: store, focusID: focus.id, name: focus.name)
+                            .disabled(!(store.values.bool("focus_sync_enabled") ?? false))
+                    }
                 }
             }
         }
@@ -211,6 +260,10 @@ struct FocusRoster<Content: View>: View {
     @ViewBuilder let content: ([(id: String, name: String)]) -> Content
     @ViewState private var reported: [(id: String, name: String)] = []
 
+    private var canReadNames: Bool {
+        store.isLive && store.values.bool("focus_named_rules_enabled") == true
+    }
+
     struct Reply: Decodable {
         struct Focus: Decodable { let id: String; let name: String? }
         let available: Bool?
@@ -219,10 +272,10 @@ struct FocusRoster<Content: View>: View {
 
     var body: some View {
         content(Self.merge(known: NotificationsPage.knownFocuses, reported: reported))
-            .task(id: store.isLive) {
-                guard store.isLive,
+            .task(id: canReadNames) {
+                guard canReadNames,
                       let reply = try? await store.core.request("list_focuses", as: Reply.self),
-                      reply.available != false else { reported = []; return }
+                      reply.available != false, !Task.isCancelled else { reported = []; return }
                 reported = (reply.focuses ?? []).map { ($0.id, $0.name ?? $0.id) }
             }
     }

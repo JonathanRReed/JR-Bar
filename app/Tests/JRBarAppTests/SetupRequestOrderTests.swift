@@ -31,7 +31,7 @@ struct SetupRequestOrderTests {
     func anOlderPermissionReadCannotReplaceANewerGrant() async {
         let gate = Gate<[SetupPermission: SetupPermissionStatus]>()
         var model = SetupModel()
-        model.refreshPermissions = { await gate.request() }
+        model.refreshPermissions = { _ in await gate.request() }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         let old = Task { await store.refreshPermissions() }
         await gate.untilRequests(1)
@@ -50,7 +50,7 @@ struct SetupRequestOrderTests {
         var calls = 0
         var model = SetupModel()
         model.act = { _ in calls += 1; await gate.request() }
-        model.refreshPermissions = { [.camera: .needed] }
+        model.refreshPermissions = { _ in [.camera: .needed] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         await store.refreshPermissions()
         let first = store.act(on: .camera)
@@ -73,7 +73,7 @@ struct SetupRequestOrderTests {
         var calls = 0
         var model = SetupModel()
         model.act = { _ in calls += 1 }
-        model.refreshPermissions = { [.camera: .granted] }
+        model.refreshPermissions = { _ in [.camera: .granted] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         await store.refreshPermissions()
         await store.act(on: .camera).value
