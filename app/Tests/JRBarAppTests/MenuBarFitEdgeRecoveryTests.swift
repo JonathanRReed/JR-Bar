@@ -36,7 +36,8 @@ struct MenuBarFitEdgeRecoveryTests {
         #expect(length == 155)
         let packed = pack(length: length, widths: [49], overflowFirst: false)
         #expect(packed.visibleApps == 0)
-        #expect(packed.items.contains(where: \.isLiveActivity))
+        let pillRemains = packed.items.contains { $0.isLiveActivity }
+        #expect(pillRemains)
     }
 
     // Round review R2 modeled both places macOS puts its overflow button.
