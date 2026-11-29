@@ -28,7 +28,10 @@ final class OverviewStore {
     /// The window's one-second clock. Only leaf views read it — the time
     /// cells of the table, the inspector's waiting line — so a tick
     /// re-renders those, not the window.
-    var now = Date()
+    @ObservationIgnored let readoutClock = WindowReadoutClock()
+    @ObservationIgnored var now = Date() {
+        didSet { readoutClock.now = now }
+    }
     /// The clock the connections strip reads: moved by the tick only when
     /// a chip's time-drawn word would change (the minute, the quiet
     /// verdict and its age), so the strip, and the window root that asks
@@ -1580,7 +1583,7 @@ final class OverviewStore {
     var graphNodes: [OverviewGraphNode] {
         // Only Active's one-hour horizon needs the clock. Everything must
         // not read it, or the whole record would lay out again each second.
-        let clock = graphScope == .active ? now : .distantFuture
+        let clock = graphScope == .active ? readoutClock.now : .distantFuture
         return Self.graphEntries(roster, scope: graphScope, search: search, now: clock).map(OverviewGraphNode.init)
     }
 

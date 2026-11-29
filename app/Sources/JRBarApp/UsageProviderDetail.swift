@@ -23,14 +23,20 @@ struct UsageProviderDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xxl) {
-            quotaRow
-            UsageProviderFactsView(facts: facts, showCost: showCost)
+            ClockedReadout(clock: store.readoutClock) { _ in quotaRow }
+            ClockedReadout(clock: store.readoutClock) { _ in
+                UsageProviderFactsView(facts: facts, showCost: showCost)
+            }
             let referenceWindows = UsageSourceNotes.detailWindows(provider.windows)
             if !referenceWindows.isEmpty {
-                UsageDetailWindowsLine(windows: referenceWindows, now: store.now, fix: provider.staleFix)
+                ClockedReadout(clock: store.readoutClock) { now in
+                    UsageDetailWindowsLine(windows: referenceWindows, now: now, fix: provider.staleFix)
+                }
             }
-            ForEach(inspections, id: \.window.id) { inspection in
-                UsageForecastSummary(inspection: inspection)
+            ClockedReadout(clock: store.readoutClock) { _ in
+                ForEach(inspections, id: \.window.id) { inspection in
+                    UsageForecastSummary(inspection: inspection)
+                }
             }
             let burners = store.burners(for: provider)
             if !burners.isEmpty, let window = UsageCenterStore.featuredWindow(of: provider) {
@@ -107,13 +113,19 @@ struct UsageProviderDetail: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if store.isCelebrating(provider.identity) {
-                Label("Window reset", systemImage: "arrow.counterclockwise.circle.fill")
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.reset)
+            if store.resetPulses[provider.identity] != nil {
+                ClockedReadout(clock: store.readoutClock) { _ in
+                    if store.isCelebrating(provider.identity) {
+                        Label("Window reset", systemImage: "arrow.counterclockwise.circle.fill")
+                            .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.reset)
+                    }
+                }
             }
         }
         .popover(item: WindowPresenter.presentation($inspectedWindow)) { window in
-            UsageWindowInspectionView(inspection: inspection(for: window))
+            ClockedReadout(clock: store.readoutClock) { _ in
+                UsageWindowInspectionView(inspection: inspection(for: window))
+            }
         }
     }
 

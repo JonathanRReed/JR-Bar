@@ -230,21 +230,23 @@ struct PanelAgentView: View {
                 .buttonStyle(.plain)
                 .contextMenu { SessionContextMenu(row: agent.row, store: store, anchor: contextFrame) }
             } else if !agent.members.isEmpty || agent.workerCount > 0 {
-                AgentGroupRow(provider: agent.row.style.id, name: agent.row.label,
-                              project: agent.row.distinctFolder, subtitle: groupSubtitle,
-                              elapsed: agent.row.elapsedText(now: store.now), state: agent.row.panelState,
-                              stateLabel: agent.row.dotLabel,
-                              memberMarks: Array(Set(agent.members.map { $0.style.id })).sorted(),
-                              workerCount: agent.listedWorkers, askingCount: agent.askingCount, unlinked: agent.unlinked, expanded: expanded) {
-                    ForEach(Array(agent.displayMembers.enumerated()), id: \.element.id) { index, member in
-                        Button { store.open(member) } label: {
-                            AgentMemberRow(provider: member.style.id, name: member.label, role: memberRole(member),
-                                           elapsed: member.elapsedText(now: store.now), state: member.panelState,
-                                           stateLabel: member.dotLabel, isLast: index == agent.displayMembers.count - 1)
+                ClockedReadout(clock: store.readoutClock) { _ in
+                    AgentGroupRow(provider: agent.row.style.id, name: agent.row.label,
+                                  project: agent.row.distinctFolder, subtitle: groupSubtitle,
+                                  elapsed: agent.row.elapsedText(now: store.now), state: agent.row.panelState,
+                                  stateLabel: agent.row.dotLabel,
+                                  memberMarks: Array(Set(agent.members.map { $0.style.id })).sorted(),
+                                  workerCount: agent.listedWorkers, askingCount: agent.askingCount, unlinked: agent.unlinked, expanded: expanded) {
+                        ForEach(Array(agent.displayMembers.enumerated()), id: \.element.id) { index, member in
+                            Button { store.open(member) } label: {
+                                AgentMemberRow(provider: member.style.id, name: member.label, role: memberRole(member),
+                                               elapsed: member.elapsedText(now: store.now), state: member.panelState,
+                                               stateLabel: member.dotLabel, isLast: index == agent.displayMembers.count - 1)
+                            }
+                            .buttonStyle(.plain)
+                            .background(store.selectedID == member.id ? JRBarTokens.Ink.accentSoft : .clear,
+                                        in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.control))
                         }
-                        .buttonStyle(.plain)
-                        .background(store.selectedID == member.id ? JRBarTokens.Ink.accentSoft : .clear,
-                                    in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.control))
                     }
                 }
                 .contextMenu { SessionContextMenu(row: agent.row, store: store, anchor: contextFrame) }
@@ -261,8 +263,12 @@ struct PanelAgentView: View {
                             }
                             if agent.unlinked {
                                 captionText("No parent found · no share of the strip", warning: false)
-                            } else if let caption = rowCaption {
-                                captionText(caption.text, warning: caption.warning)
+                            } else {
+                                ClockedReadout(clock: store.readoutClock) { now in
+                                    if let caption = agent.row.caption(now: now, feedQuiet: store.quietFeedText(for: agent.row)) {
+                                        captionText(caption.text, warning: caption.warning)
+                                    }
+                                }
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -280,10 +286,12 @@ struct PanelAgentView: View {
                             Text(agent.row.activity.word).font(JRBarTokens.TypeStyle.caption.font)
                                 .foregroundStyle(agent.row.activity == .failed ? JRBarTokens.Ink.failure : JRBarTokens.Ink.done)
                         }
-                        if let elapsed = agent.row.elapsedText(now: store.now) {
-                            Text(elapsed).font(JRBarTokens.TypeStyle.callout.font).monospacedDigit()
-                                .foregroundStyle(agent.row.isQuiet(now: store.now) ? AnyShapeStyle(SessionRow.warningTint)
-                                                                                   : AnyShapeStyle(JRBarTokens.Ink.secondary))
+                        ClockedReadout(clock: store.readoutClock) { now in
+                            if let elapsed = agent.row.elapsedText(now: now) {
+                                Text(elapsed).font(JRBarTokens.TypeStyle.callout.font).monospacedDigit()
+                                    .foregroundStyle(agent.row.isQuiet(now: now) ? AnyShapeStyle(SessionRow.warningTint)
+                                                                                 : AnyShapeStyle(JRBarTokens.Ink.secondary))
+                            }
                         }
                         StateDot(agent.row.panelState, label: agent.row.dotLabel)
                     }
@@ -302,10 +310,6 @@ struct PanelAgentView: View {
         .help(agent.row.help(now: store.now) ?? "")
         .onHover { hovering = $0 }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contextFrame = $0 }
-    }
-
-    private var rowCaption: SessionRow.Caption? {
-        agent.row.caption(now: store.now, feedQuiet: store.quietFeedText(for: agent.row))
     }
 
     /// The group's second line: the lead's own caption (its folder is
@@ -367,7 +371,7 @@ struct PanelProviderSection: View {
                         .frame(height: PanelComposition.rowHeight)
                 }
                 ForEach(Array(store.panelUsage.prefix(composition.usageLimit)), id: \.identity) { usage in
-                    gauge(usage)
+                    ClockedReadout(clock: store.readoutClock) { _ in gauge(usage) }
                         .frame(height: PanelComposition.usageHeight(usage, connected: store.isLive))
                 }
                 let more = store.panelUsage.count - composition.usageLimit
@@ -562,7 +566,9 @@ struct PanelTitleBar: View {
         HStack(spacing: JRBarTokens.Space.sm) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("JR-Bar").font(JRBarTokens.TypeStyle.headline.font)
-                Text(store.headerCounts).font(JRBarTokens.TypeStyle.callout.font)
+                ClockedReadout(clock: store.readoutClock) { _ in
+                    Text(store.headerCounts).font(JRBarTokens.TypeStyle.callout.font)
+                }
                     .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)

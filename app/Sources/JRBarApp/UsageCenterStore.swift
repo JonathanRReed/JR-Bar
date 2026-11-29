@@ -207,7 +207,23 @@ final class UsageCenterStore {
         return overviewRequest
     }
 
-    var now = Date()
+    @ObservationIgnored let readoutClock = WindowReadoutClock()
+    @ObservationIgnored var now = Date() {
+        didSet {
+            readoutClock.now = now
+            let calendar = Calendar.current
+            let crossedDay = !calendar.isDate(now, inSameDayAs: oldValue)
+            let earlier = min(now, oldValue).timeIntervalSince1970
+            let later = max(now, oldValue).timeIntervalSince1970
+            let crossedReset = providers.contains { provider in
+                provider.windows.contains { window in
+                    window.resetsAt.map { earlier < $0 && $0 <= later } ?? false
+                }
+            }
+            if crossedDay || crossedReset { tableBoundary &+= 1 }
+        }
+    }
+    private(set) var tableBoundary: UInt64 = 0
     var refreshing = false
     private(set) var historyDisabled = false
     var tokenHistoryOff: Bool { historyDisabled || document?.bool("token_history_enabled") == false }
@@ -438,10 +454,15 @@ final class UsageCenterStore {
     private func tick() {
         now = Date()
         if !tokenHistoryOff { sessionUsage.refresh(ids: openSessions.map(\.id)) }
-        reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        // Expired pulses go away so the overlay is not kept alive for nothing.
-        resetPulses = resetPulses.filter { now.timeIntervalSince($0.value) < 3 }
-        focusPulses = focusPulses.filter { now.timeIntervalSince($0.value) < 3 }
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion != reduce { reduceMotion = reduce }
+        // Expired pulses go away after their last visible frame.
+        if resetPulses.values.contains(where: { now.timeIntervalSince($0) >= 3 }) {
+            resetPulses = resetPulses.filter { now.timeIntervalSince($0.value) < 3 }
+        }
+        if focusPulses.values.contains(where: { now.timeIntervalSince($0) >= 3 }) {
+            focusPulses = focusPulses.filter { now.timeIntervalSince($0.value) < 3 }
+        }
         // Throttled per provider inside `loadBurners`.
         for provider in providers where !provider.isSignedOut { loadBurners(for: provider) }
     }

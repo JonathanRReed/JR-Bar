@@ -131,7 +131,7 @@ struct OverviewWaitingText: View {
     let store: OverviewStore
 
     var body: some View {
-        if let waiting = OverviewStore.waitingText(entry, now: store.now) {
+        if let waiting = OverviewStore.waitingText(entry, now: store.readoutClock.now) {
             Text(waiting).jrbarType(.caption).monospacedDigit().foregroundStyle(.secondary)
         }
     }
