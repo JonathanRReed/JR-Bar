@@ -101,6 +101,9 @@ def test_four_second_expiry_admits_unchanged_state_and_publishes_normal_lighting
         def _core_note_device_inventory(self, *_args):
             pass
 
+        def _core_reconcile_liveness_deadline(self):
+            pass
+
         def _core_ask_statuses(self):
             return ()
 

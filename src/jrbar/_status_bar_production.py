@@ -685,15 +685,24 @@ else:
 
         def _observe_refresh_state(self) -> StateDelta:
             monitor = getattr(self, "monitor", None)
+            settings = self.settings
+            watermark = getattr(self, "transcript_watermark", None)
+            monitor_revision = getattr(monitor, "revision", None)
+            settings_revision = getattr(self, "_core_settings_generation", None)
+            revisions = {}
+            if type(monitor_revision) is int and type(monitor) is _legacy.LiveAgentMonitor:
+                revisions[CoreDomain.AGENTS] = (monitor, monitor_revision, watermark)
+            if type(settings_revision) is int:
+                revisions[CoreDomain.SETTINGS] = settings_revision
             attention = getattr(self, "current_attention_projection", None)
             values = {
                 # The monitor's revision counts every change a snapshot could
                 # show; without it a hook that only moved the operator state
                 # read as "nothing changed" and waited for the heartbeat.
                 CoreDomain.AGENTS: (
-                    getattr(monitor, "revision", None),
+                    monitor_revision,
                     getattr(monitor, "statuses_by_key", None),
-                    getattr(self, "transcript_watermark", None),
+                    watermark,
                 ),
                 CoreDomain.OPERATOR: (
                     getattr(self, "canonical_operator_state", None),
@@ -711,7 +720,7 @@ else:
                     "_production_battery_observation",
                     None,
                 ),
-                CoreDomain.SETTINGS: self.settings,
+                CoreDomain.SETTINGS: settings,
                 CoreDomain.REMOTE: (
                     getattr(self, "_remote_refresh", None),
                     getattr(self, "current_merged_ledger", None),
@@ -722,7 +731,7 @@ else:
                     getattr(self, "completion_sweep", None),
                 ),
                 CoreDomain.DEVICES: (
-                    self.settings.devices,
+                    settings.devices,
                     getattr(self, "connected_devices", None),
                 ),
                 CoreDomain.USAGE: (
@@ -746,6 +755,7 @@ else:
             )
             return self._core_state_store().observe(
                 values,
+                revisions=revisions,
                 urgent_domains=(
                     frozenset({CoreDomain.ATTENTION}) if urgent else frozenset()
                 ),
