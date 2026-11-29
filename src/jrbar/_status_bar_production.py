@@ -154,7 +154,6 @@ else:
             return project_current_why_light_context(
                 self,
                 screen_bar_feature_enabled=_legacy.SCREEN_BAR_FEATURE_ENABLED,
-                focus_observation_ttl_seconds=_legacy.BRIGHTNESS_WATCH_SECONDS + 1.0,
                 source_age=health.source_freshness_seconds,
                 renderer_sample_count=(timing.count if timing is not None else 0),
                 renderer_latest_ms=(timing.latest_ms if timing is not None else 0.0),

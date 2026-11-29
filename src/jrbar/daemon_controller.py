@@ -5844,7 +5844,6 @@ class StatusBarController(NSObject):
         return project_current_why_light_context(
             self,
             screen_bar_feature_enabled=SCREEN_BAR_FEATURE_ENABLED,
-            focus_observation_ttl_seconds=BRIGHTNESS_WATCH_SECONDS + 1.0,
             source_age=source_age_seconds,
             renderer_sample_count=renderer_sample_count,
             renderer_latest_ms=renderer_latest_ms,
