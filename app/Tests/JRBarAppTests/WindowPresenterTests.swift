@@ -148,8 +148,11 @@ struct WindowPresenterTests {
         WindowPresenter.logSuppressionAtLaunch()
     }
 
+    /// Reads every source file, which takes most of a minute on a busy
+    /// Mac: it runs off the main actor so the suites that need the main
+    /// actor are not held behind it.
     @Test("native window presentation stays inside the guarded presenter")
-    func noBypasses() throws {
+    nonisolated func noBypasses() async throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         var offenders: [String] = []
