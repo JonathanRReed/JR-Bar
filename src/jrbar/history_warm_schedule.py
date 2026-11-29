@@ -29,11 +29,15 @@ class HistoryWarmSchedule:
         self._resolved = {}
         self._hour = None
         self._lock = threading.Lock()
+        self._watch_lifecycle = threading.Lock()
+        self._closed = False
         self._dirty = set()
         self._lost = False
 
     def changed(self, paths: tuple[Path, ...] | None) -> None:
         with self._lock:
+            if self._closed:
+                return
             if paths is None:
                 self._dirty.update(self._resolved)
                 self._lost = True
@@ -44,19 +48,22 @@ class HistoryWarmSchedule:
                     self._dirty.add(provider)
 
     def _rearm(self, roots) -> None:
-        self.close()
-        resolved = {provider: tuple(path.resolve() for path in paths) for provider, paths in roots.items()}
-        with self._lock:
-            self._dirty.update(provider for provider in resolved if resolved[provider] != self._resolved.get(provider))
-            self._dirty.intersection_update(resolved)
-            self._resolved = resolved
-            self._lost = False
-        directories = sorted({_existing_directory(path) for paths in resolved.values() for path in paths})
-        if directories:
-            try:
-                self._watch = self._watch_factory(directories, self.changed)
-            except (OSError, AttributeError, ValueError):
-                pass  # Use the original periodic scan when a watch cannot start.
+        with self._watch_lifecycle:
+            if self._closed:
+                return
+            self._close_watch()
+            resolved = {provider: tuple(path.resolve() for path in paths) for provider, paths in roots.items()}
+            with self._lock:
+                self._dirty.update(provider for provider in resolved if resolved[provider] != self._resolved.get(provider))
+                self._dirty.intersection_update(resolved)
+                self._resolved = resolved
+                self._lost = False
+            directories = sorted({_existing_directory(path) for paths in resolved.values() for path in paths})
+            if directories:
+                try:
+                    self._watch = self._watch_factory(directories, self.changed)
+                except (OSError, AttributeError, ValueError):
+                    pass  # Use the original periodic scan when a watch cannot start.
 
     def tick(self, roots, *, hour, warm) -> None:
         now = self._clock()
@@ -69,6 +76,8 @@ class HistoryWarmSchedule:
         if reconcile:
             self._next_reconcile = now + HISTORY_RECONCILE_SECONDS
         with self._lock:
+            if self._closed:
+                return
             if reconcile or self._watch is None or hour != self._hour:
                 self._dirty.update(roots)
             self._hour = hour
@@ -85,6 +94,11 @@ class HistoryWarmSchedule:
                     self._dirty.update(set(work) - set(served))
 
     def close(self) -> None:
+        with self._watch_lifecycle:
+            self._closed = True
+            self._close_watch()
+
+    def _close_watch(self) -> None:
         watch, self._watch = self._watch, None
         if watch is not None:
             watch.close()

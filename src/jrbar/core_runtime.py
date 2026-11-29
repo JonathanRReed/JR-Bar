@@ -2517,14 +2517,22 @@ def _usage_history_service(self):
     return service
 
 
-def _sync_token_history(self):
-    from .token_history_index import set_enabled
-
-    set_enabled(self.settings.token_history_enabled)
+def _stop_usage_history(self) -> None:
     service = getattr(self, "_core_usage_history_service", None)
     if service is not None:
         service.close()
         self._core_usage_history_service = None
+    schedule = getattr(self, "_core_usage_warm_schedule", None)
+    if schedule is not None:
+        schedule.close()
+        self._core_usage_warm_schedule = None
+
+
+def _sync_token_history(self):
+    from .token_history_index import set_enabled
+
+    set_enabled(self.settings.token_history_enabled)
+    _stop_usage_history(self)
     reuse = getattr(self, "_core_native_graph_reuse", None)
     if reuse is not None:
         reuse.close()
@@ -2556,7 +2564,13 @@ def _usage_history_warm_later(self) -> None:
     set_enabled(self.settings.token_history_enabled)
     if not self.settings.token_history_enabled:
         return
+    if getattr(self, "_core_usage_warm_schedule", None) is not None:
+        return
+    from .history_warm_schedule import HistoryWarmSchedule
+
     service = _usage_history_service(self)
+    schedule = HistoryWarmSchedule()
+    self._core_usage_warm_schedule = schedule
 
     def warm() -> None:
         # Waiting on the service's own stopping flag, not sleeping: a quit
@@ -2565,10 +2579,8 @@ def _usage_history_warm_later(self) -> None:
         if service.stopping.wait(USAGE_WARM_DELAY_SECONDS):
             return
         from .core_usage_history import HISTORY_PROVIDERS
-        from .history_warm_schedule import HistoryWarmSchedule
         from .token_history_index import history_roots
 
-        schedule = HistoryWarmSchedule()
         try:
             while self.settings.token_history_enabled and not service.stopping.is_set():
                 settings = self.settings
@@ -5568,9 +5580,7 @@ def build_headless_controller_class() -> type:
             from .token_history_index import set_enabled
 
             set_enabled(False)
-            service = getattr(self, "_core_usage_history_service", None)
-            if service is not None:
-                service.close()
+            _stop_usage_history(self)
             native_reuse = getattr(self, "_core_native_graph_reuse", None)
             if native_reuse is not None:
                 native_reuse.close()
@@ -7850,6 +7860,7 @@ def build_headless_controller_class() -> type:
             )
 
         def _core_stop_server(self) -> None:
+            _stop_usage_history(self)
             watcher = getattr(self, "_core_settings_watcher", None)
             self._core_settings_watcher = None
             if watcher is not None:

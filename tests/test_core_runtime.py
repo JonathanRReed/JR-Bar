@@ -4453,6 +4453,45 @@ def test_the_run_loop_watchdog_starts_with_the_daemon_and_sees_the_command(headl
     assert loop.watchdog is None
 
 
+def test_core_shutdown_closes_history_watch_before_teardown(headless, tmp_path) -> None:
+    from jrbar.core_usage_history import UsageHistoryService
+    from jrbar.history_warm_schedule import HistoryWarmSchedule
+
+    stopped = []
+    callbacks = []
+    service = UsageHistoryService(lambda provider, days: [])
+
+    def watch_factory(paths, callback):
+        callbacks.append(callback)
+
+        def close():
+            assert service.stopping.is_set()
+            callback(None)
+            stopped.append(tuple(paths))
+
+        return SimpleNamespace(close=close)
+
+    schedule = HistoryWarmSchedule(watch_factory=watch_factory)
+    roots = {"claude": (tmp_path,)}
+    warms = []
+
+    def warm(providers, *, force):
+        warms.append(providers)
+        return providers
+
+    schedule.tick(roots, hour=1, warm=warm)
+    headless._core_usage_history_service = service
+    headless._core_usage_warm_schedule = schedule
+    headless._core_stop_server()
+
+    assert stopped == [(tmp_path.resolve(),)]
+    assert headless._core_usage_warm_schedule is None
+    callbacks[0](None)
+    schedule.tick(roots, hour=2, warm=warm)
+    assert warms == [("claude",)]
+    assert len(callbacks) == 1
+
+
 def test_the_daemon_doctor_has_no_alcove_line(headless) -> None:
     """Alcove following and its Screen Recording permission are the app's, so
     the daemon's doctor does not list a line for them."""
