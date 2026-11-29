@@ -142,6 +142,10 @@ public enum CoreCodec {
         return nil
     }
 
+    static func stateFields(frame: Data) throws -> [String: JSONValue] {
+        try decoder.decode([String: JSONValue].self, from: frame)
+    }
+
     public static func decode(line: String) throws -> CoreMessage {
         try decode(frame: Data(line.utf8))
     }
