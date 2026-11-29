@@ -11,6 +11,7 @@ import math
 import plistlib
 import re
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -192,9 +193,21 @@ def _bounded_runner(
 def read_battery_snapshot(
     *,
     full_charge_watts: float | None = None,
-    runner: CommandRunner = subprocess.run,
+    runner: CommandRunner | None = None,
 ) -> BatterySnapshot:
-    result = _bounded_runner(runner, BATTERY_READ_TIMEOUT_SECONDS)(
+    if runner is None and sys.platform == "darwin":
+        from .native_battery import smart_battery_properties
+
+        try:
+            props = smart_battery_properties()
+        except (AttributeError, OSError, ValueError, plistlib.InvalidFileException):
+            props = None
+        if props:
+            snapshot = snapshot_from_ioreg_props(props)
+            return snapshot_with_full_charge_watts(snapshot, full_charge_watts)
+
+    command_runner = subprocess.run if runner is None else runner
+    result = _bounded_runner(command_runner, BATTERY_READ_TIMEOUT_SECONDS)(
         [str(trusted_system_tool("ioreg")), "-r", "-n", "AppleSmartBattery", "-a"],
         check=True,
         capture_output=True,
