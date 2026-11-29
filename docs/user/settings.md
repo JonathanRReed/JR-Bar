@@ -18,13 +18,11 @@ Open a connected device from Lights to find calibration, direction, sync
 and firmware controls. Advanced holds saved devices and extra Screen Bar
 and dimming controls. Colors, effects and scenes are in Studio.
 
-The meter styles show one column for each provider with a usage window that
-is tracked and selected under the provider’s settings in Agents. They show at most six
-providers in the saved provider order, then an overflow count. The shared
-`StatusIconRenderer.maxMeters` constant sets this limit for the menu bar,
-Settings preview and Setup preview. A provider without a quota window has no
-column. For multiple accounts, JR-Bar uses the default account when it has
-a usage window, otherwise the first measured account.
+The menu bar offers Mark, Mark and numbers, and Session dots. The mark
+shows words for asks, failures and quota alerts. Quota percentages show
+how much is used. The panel keeps Needs you, Agents and Usage in that order.
+Open Usage Center for Summary and provider history. Open Agents with ⌘O
+to see sessions in List or Map.
 
 Render with hands the selected utility to another installed app. JR-Bar
 parks its own renderer and opens that app; it does not send its island,
@@ -82,7 +80,7 @@ Open Options… from Notch & Tools or Toys to change how a feature works:
   for the notch, and from JR-Bar's own rules otherwise. Birthdays come from
   the Birthdays calendar's list: tag the ones to celebrate, your own
   included (it shows there if it's on your contact card).
-- **Agent Overview:** a failed Reply stays open with its error below the
+- **Agent alerts:** a failed Reply stays open with its error below the
   editor and your draft intact. If the send is unconfirmed, the reply may
   have landed. Check the session before answering again.
 

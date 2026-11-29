@@ -1,7 +1,7 @@
 # Install and remove
 
 JR-Bar needs an Apple silicon Mac on macOS 26 or newer. It is one signed
-app bundle that carries the daemon (`jrbar-core`) and the hook shim
+app bundle that carries the background service (`jrbar-core`) and the hook shim
 (`jrbar-hook`). Nothing else is installed on the system.
 
 ## From a release
@@ -32,7 +32,7 @@ On first launch the app:
 - records the installed build so later upgrades can identify it;
 - registers itself as a login item.
 
-It does not install provider hooks by itself. Open **Settings > Providers**,
+It does not install provider hooks by itself. Open **Settings > Agents**,
 review the detected providers, and install the ones you want JR-Bar to watch.
 Later upgrades refresh only hooks the detector can prove JR-Bar manages.
 Inactive hooks remain inactive, and a custom managed log path is preserved.
@@ -42,7 +42,7 @@ permission is asked for at launch. Each feature asks the first time it
 needs one; the README's [permissions table](../../README.md#permissions)
 lists them all.
 
-Continue with the [quick start](quick-start.md). If the monitor or a provider
+Continue with the [quick start](quick-start.md). If the background service or a provider
 does not come online, use [recovery](recovery.md).
 
 ## The command line

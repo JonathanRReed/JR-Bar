@@ -11,7 +11,7 @@ agent; you answer at the Mac, the same as always.
 1. Install the ntfy app on your phone and subscribe to a topic of your own.
    Pick a long name nobody would guess, such as `mac-agents-7k2q9x`: anyone who
    knows a topic on ntfy.sh can read it.
-2. In Settings › Alerts & Sounds › Phone alert, type that topic into **ntfy topic**. If
+2. In Settings › Alerts › Phone alert, type that topic into **ntfy topic**. If
    you run your own ntfy server, type its https address instead
    (`https://ntfy.example.com/mac-agents`).
 3. Press **Send test message**. Your phone should show a line that starts

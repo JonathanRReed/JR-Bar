@@ -12,7 +12,7 @@ monitor is offline, run:
 jrbar doctor
 ```
 
-The report names the daemon build and any failed checks. If the command is not
+The report names the background service build and any failed checks. If the command is not
 installed, open **Settings > Shortcuts > Advanced > Command line** and install its link
 first. Reinstall the app only after the same installed copy still fails to
 start its daemon.
@@ -36,7 +36,7 @@ a fresh reading.
 
 ## Hooks are missing
 
-Open **Settings > Providers** and install or reinstall the affected provider.
+Open **Settings > Agents** and install or reinstall the affected provider.
 Then run:
 
 ```sh
@@ -174,7 +174,7 @@ and the hush that held it: `call`, `focus`, `quiet` or `fullscreen`.
 
 ## Moving or restoring settings
 
-**Settings > Advanced > Transfer** exports the monitor's settings, devices,
+**Settings > Advanced > Transfer** exports the background service's settings, devices,
 Utilities, Toys, shortcuts and sounds as one private JSON file, and imports
 one with a checklist of what to take. An import never turns on a request that
 leaves the Mac (remote machines, cloud ingest, status feeds, update checks,

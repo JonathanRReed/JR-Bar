@@ -34,7 +34,7 @@ make clean-install
 ```
 
 This builds `dist/JR-Bar-<version>.pkg`, installs the app in
-`~/Applications`, and opens it. Go to **Settings > Providers** to choose which
+`~/Applications`, and opens it. Go to **Settings > Agents** to choose which
 detected providers receive hooks. The [quick start](docs/user/quick-start.md)
 covers the first useful checks.
 
@@ -53,7 +53,7 @@ covers the first useful checks.
   panel with Approve and Deny (⌘↩ / ⌘D) and arrive as banners with the same
   two actions. Left unanswered, an ask steps up: the light brightens after
   30 s and the menu-bar icon pulses after 2 min. If you choose Chime or
-  Take over in **Settings > Alerts & Sounds > Advanced > Escalation > Loudest
+  Take over in **Settings > Alerts > Advanced > Escalation > Loudest
   stage**, a chime repeats every 30 s from 5 min on until you answer, and
   Take over also grows the ask out of the notch. By default it stops at the
   menu-bar pulse. The three delays are editable in the same group. A failed
@@ -99,7 +99,7 @@ covers the first useful checks.
   hours; macOS Focus following with a dim rule per Focus; Mute, Dim, Pause,
   Asks-only and Dark modes for a while from the panel's Quiet… menu.
 - **Keeps the Mac awake for agents, and only for them.** While agents work
-  the daemon holds a sleep assertion and lets go when they finish. With the
+  the background service holds a sleep assertion and lets go when they finish. With the
   closed-lid policy on `agents`, a small `pmset` helper (one sudoers rule)
   keeps a clamshell Mac running through a long task and lets it sleep when
   the task ends or the quota is gone.
@@ -109,7 +109,7 @@ covers the first useful checks.
   fails, an ask opens or a quota is crossed; a read-only view of another Mac's
   sessions over Tailscale and SFTP; HMAC-signed usage sync between Macs; a
   loopback ingest listener so cloud-hosted agents can report in.
-- **Creator Micro 2 Control Center.** Thirteen session keys with pins and
+- **Creator Micro 2 Creator Micro.** Thirteen session keys with pins and
   banks, the dial and joystick, a compact rail on any screen edge, keymap
   apply and restore with a private backup of the pad's original. It works
   without the pad; the pad has so far been verified only powered off.
@@ -126,11 +126,11 @@ covers the first useful checks.
   line on its card says why hiding is paused or impossible and offers the
   fix; Show everything always shows everything. Dock enhancements and
   archive capture are opt-in. Each control explains its macOS permissions.
-- **Notch island, toys and the Overview.** An optional island around the
+- **Notch island, toys and the Agents window.** An optional island around the
   notch (the Notch utility, off until you turn it on) shows live counts, a
   hover card, event capsules, media and the shelf. The toys (Fold, Aquarium,
   Notch Buddy and Confetti) are all off until you turn them on in
-  **Settings > Utilities & Toys**. The Overview window (⌘O from the panel or the status
+  **Settings > Utilities & Toys**. The Agents window (⌘O from the panel or the status
   item's menu) lists every session by state, and ⇧⌘K opens the command
   palette.
 
@@ -162,7 +162,7 @@ them, the Screen Bar is the light.
 | Neighbours, not providers | T3 Code (read-only session projection, [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)); Alcove (the Screen Bar matches its capsule) |
 
 The app detects providers without changing their configs. Install, reinstall,
-or remove hooks one provider at a time in Settings › Providers. On an upgrade,
+or remove hooks one provider at a time in Settings › Agents. On an upgrade,
 JR-Bar refreshes only hooks its detector can prove JR-Bar already manages;
 inactive hooks stay inactive and custom log paths stay in place. Codex's
 trust hash is recomputed locally for the exact command written. How each
@@ -173,14 +173,14 @@ adding one is [docs/PROVIDER-ADAPTER-GUIDE.md](docs/PROVIDER-ADAPTER-GUIDE.md).
 ## Install
 
 Requirements: an Apple silicon Mac on macOS 26 or newer. JR-Bar is one
-signed app bundle carrying the daemon and the hook shim; nothing else is
+signed app bundle carrying the background service and the hook shim; nothing else is
 installed on the system. The download and the build from source are under
 [Build and install](#build-and-install) above.
 
 `sudo installer -pkg dist/JR-Bar-<version>.pkg -target /` puts it in
 `/Applications` instead. On first launch the app starts its daemon, records
 the installed build, and registers itself as a login item. It does not edit
-provider hooks until you choose them in Settings › Providers. Click the icon for
+provider hooks until you choose them in Settings › Agents. Click the icon for
 the panel; right-click for the menu. The command
 line lives inside the bundle; **Settings › Shortcuts › Advanced › Command line ›
 Install** links it as `~/.local/bin/jrbar` (put `~/.local/bin` on your
@@ -200,7 +200,7 @@ jrbar toggle dark     # a quick toggle in the app; `jrbar awake 2h` keeps the Ma
 The app also answers `jrbar://` links (Raycast Quicklinks, Alfred,
 `open` in a script): `jrbar://panel/toggle`, `jrbar://toggle/mic?on=1`,
 `jrbar://awake?for=2h`, `jrbar://quiet?mode=dim&for=1h`,
-`jrbar://session?id=<id>`, `jrbar://overview/graph` (the Overview on its
+`jrbar://session?id=<id>`, `jrbar://overview/graph` (the Agents window on its
 Graph; `jrbar://overview` opens it where it was), `jrbar://aquarium`
 (opens the tank, or brings it forward; it never closes it). Shortcuts
 reaches every verb the same way: an Open URLs action with the link.
@@ -256,7 +256,7 @@ differently is a different app to macOS and asks again.
   <img src="media/effect-studio.png" alt="Studio: the effect library, the Beacon pack effect with its 8-LED preview, safety chips, cadence and colour parameters, and the assignment list by scope" width="720">
 </p>
 <p align="center">
-  <img src="media/control-center.png" alt="Control Center for the Creator Micro 2: the pad drawn with thirteen keys, dial and joystick, banks, and the session list beside it" width="720">
+  <img src="media/control-center.png" alt="Creator Micro for the Creator Micro 2: the pad drawn with thirteen keys, dial and joystick, banks, and the session list beside it" width="720">
 </p>
 
 ## How it is built
@@ -299,7 +299,7 @@ a hosted macOS 26 runner. See [CONTRIBUTING.md](CONTRIBUTING.md), and
 SidePulse (`sidepulse`, `SidePulse.app`, `io.sidepulse.*`). Nothing has
 to be done by hand:
 
-- On first launch the daemon copies `~/.config/sidepulse`,
+- On first launch the background service copies `~/.config/sidepulse`,
   `~/.local/state/sidepulse`, `~/.local/share/sidepulse` and
   `~/Library/Application Support/SidePulse` into their JR-Bar counterparts
   (copied, never moved; nothing already under a JR-Bar path is overwritten;

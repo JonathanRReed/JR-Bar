@@ -25,11 +25,11 @@ checked that version yet.
 
 ### Recheck hooks in the app
 
-In Settings > Providers, click **Recheck hooks** after a provider turn
+In Settings > Agents, click **Recheck hooks** after a provider turn
 or a hook repair. It reads local hook settings, the hook receiver's status,
 the last event arrival and queued event counts. It does not install hooks,
 update providers or answer an ask. The button waits while a check is running
-or the monitor is offline. Repair remains a separate action on each row.
+or the background service is offline. Repair remains a separate action on each row.
 
 If the hook receiver is not answering, the report says so. A failed check
 keeps the previous readings marked **Last report**. Config-read errors appear
@@ -76,12 +76,12 @@ when JR-Bar started shows as a session of its own until it ends.
 ## OpenCode
 
 OpenCode reports through a small plugin in `~/.config/opencode/plugins/`,
-installed from **Settings > Providers**. It forwards session state and asks and
+installed from **Settings > Agents**. It forwards session state and asks and
 nothing else: no prompts, file paths or tool output. A permission prompt or a
 question shows as Needs You and clears when you answer it. A plugin installed
 by an earlier version keeps working and is still recognised, but it cannot
 show a question as an ask. The app updates it the next time it refreshes its
-hooks after an upgrade, or you can reinstall it from Settings > Providers.
+hooks after an upgrade, or you can reinstall it from Settings > Agents.
 
 OpenCode sub-agents group under their session, and their asks follow the
 Sub-agent asks setting. With it off, a sub-agent's approval raises no card,
@@ -116,7 +116,7 @@ A card, or a line of `jrbar usage`, is in one of these states:
 
 | state | what it means | what to do |
 | --- | --- | --- |
-| off (not turned on) | you have not turned this provider's usage on; nothing was asked | turn it on in Settings > Providers, or `jrbar providers usage <provider> on` |
+| off (not turned on) | you have not turned this provider's usage on; nothing was asked | turn it on in Settings > Agents, or `jrbar providers usage <provider> on` |
 | ready | a fresh reading | nothing |
 | stale | the last good reading, kept while a new one fails | usually nothing; it clears on the next good read |
 | sign-in required | the provider's login is missing or expired | sign in with the provider's own CLI |
@@ -213,7 +213,7 @@ through the CLI.
 
 ## Update a provider's CLI
 
-**Settings > Providers** shows each installed agent CLI's version with an
+**Settings > Agents** shows each installed agent CLI's version with an
 **Update** button. Claude, Grok, Devin and OpenCode use their own updaters.
 Codex and Gemini use the trusted global npm or Homebrew installation that owns
 the CLI. npm keeps the original installation prefix. Unknown or project-local

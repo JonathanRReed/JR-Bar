@@ -15,7 +15,7 @@ jrbar usage --provider codex   # one provider
 
 `jrbar usage` reads what the running monitor already knows over its
 socket. It never asks a provider anything itself. When no monitor
-answers, it prints the last readings the monitor saved, and says so on
+answers, it prints the last readings the background service saved, and says so on
 stderr. It exits 1 when any enabled provider is in error, so a script can
 tell "something is broken" from "all fine".
 
@@ -76,7 +76,7 @@ jrbar confetti --provider codex   # a burst in that provider's colours (--sessio
 jrbar set global_brightness_scale 0.6   # any setting by dot path (values are JSON)
 jrbar get usage_hooks          # read one
 jrbar open panel/toggle        # any jrbar:// link, from the shell
-jrbar doctor                   # privacy-safe checks, and the monitor's timings when it runs
+jrbar doctor                   # privacy-safe checks, and the background service's timings when it runs
 ```
 
 Durations take `90s`, `15m`, `2h`, `1h30m` or `off`; a time of day takes
@@ -96,7 +96,7 @@ after Ctrl-C). Everything after `--` is the command, so its own flags are
 safe. `jrbar awake --pid 4242` holds until that process exits and returns
 straight away. The monitor learns the exit from macOS the moment it
 happens, so nothing checks in the meantime. JR-Bar shows the command's name,
-"Awake while swift runs", and never its arguments. If the monitor isn't
+"Awake while swift runs", and never its arguments. If the background service isn't
 running, the system's `caffeinate` holds the Mac instead, the same way. A
 hold while a command runs lasts at most a day, like any other, and starting
 another Keep Awake session replaces it.
