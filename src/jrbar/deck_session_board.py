@@ -25,7 +25,7 @@ def session_identity(status: AgentStatus) -> str | None:
     # Native source identity includes account/harness/source-instance boundaries.
     # Legacy observations without a WorkKey remain visible in Agent Browser,
     # but do not acquire a physical control capability from their display name.
-    if type(status.work_key) is not WorkKey:
+    if type(status) is not AgentStatus or type(status.work_key) is not WorkKey:
         return None
     raw = json.dumps(work_key_to_payload(status.work_key), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()

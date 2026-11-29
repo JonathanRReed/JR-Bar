@@ -57,11 +57,12 @@ def refresh_deck_board(target, *, statuses=None, persist=True):
     targets_by_work = controller_t3_targets_by_work(target)
     navigable = set()
     for status in statuses[:520]:
-        if getattr(status, "work_key", None) is None:
+        identity = session_identity(status)
+        if identity is None:
             continue
         resolution = resolve_open_navigation(target, status.work_key, targets_by_work=targets_by_work)
         if resolution.kind is NavigationResolutionKind.READY:
-            navigable.add(session_identity(status))
+            navigable.add(identity)
     board.update(statuses, navigation_keys=navigable)
     if persist:
         target._deck_board_store.submit(board)

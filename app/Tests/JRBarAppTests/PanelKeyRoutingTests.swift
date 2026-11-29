@@ -7,6 +7,16 @@ import Testing
 /// selected session or move the card selection behind the field.
 @Suite("Panel keys while typing")
 struct PanelKeyRoutingTests {
+    @Test func tabGivesTheControlsTheirActivationAndArrowKeys() {
+        #expect(PanelController.controlsKeepKey(keyCode: 48, flags: [], navigatingControls: false))
+        #expect(PanelController.controlsKeepKey(keyCode: 48, flags: [.shift], navigatingControls: true))
+        for code: UInt16 in [36, 76, 49, 123, 124, 125, 126] {
+            #expect(!PanelController.controlsKeepKey(keyCode: code, flags: [], navigatingControls: false))
+            #expect(PanelController.controlsKeepKey(keyCode: code, flags: [], navigatingControls: true))
+            #expect(!PanelController.controlsKeepKey(keyCode: code, flags: [.command], navigatingControls: true))
+        }
+    }
+
     @Test("Return, the arrows and Tab stay with the field being typed into")
     func fieldKeepsItsKeys() {
         for code: UInt16 in [36, 76, 125, 126, 48] {

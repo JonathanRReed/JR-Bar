@@ -1143,3 +1143,7 @@ tank never rewards keeping agents busy are JR-Bar's own. The fish's
 "lit, not inked" look was worked out against published stills of Abzû
 and Alto's Odyssey as references for rim light and depth fog; nothing
 was traced or copied.
+
+## App Shortcuts metadata
+
+Swift Build's [App Intents extractor spec](https://github.com/swiftlang/swift-build/blob/151f484/Sources/SWBApplePlatform/Specs/AppIntentsMetadata.xcspec) at `151f484` is Apache 2.0 with the LLVM runtime exception. JR-Bar uses its documented tool arguments to pass the Swift module name, compiled binary, SDK, and constant-value files to the extractor.

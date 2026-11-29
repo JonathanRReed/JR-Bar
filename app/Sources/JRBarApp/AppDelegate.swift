@@ -2290,6 +2290,11 @@ extension AppDelegate {
             }
             return nil
         }
+        router.waitingAgentNames = { [weak self] in
+            guard let core = self?.core, core.isLive else { return nil }
+            let waiting = Set(core.asks.compactMap(\.session))
+            return core.sessions.filter { waiting.contains($0.id) }.map(\.displayLabel)
+        }
         router.revealAsk = { [weak self] in
             guard let core = self?.core, core.isLive else { return MonitorWords.sentence }
             guard !core.asks.isEmpty else { return "No agent is waiting on you." }
@@ -2308,6 +2313,11 @@ extension AppDelegate {
             guard let notch = self?.toysStore?.notch else { return "JR-Bar is still starting." }
             return notch.useShelfKeyboard()
         }
+        #if canImport(AppIntents)
+        if #available(macOS 26.0, *), isolatedPreview == nil {
+            JRBarShortcuts.registerIfPackaged()
+        }
+        #endif
     }
 
     /// Re-armed on every settings document until the daemon's retired

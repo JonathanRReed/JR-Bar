@@ -13,6 +13,46 @@ struct MenuBarNativeTriggerTests {
         MenuBarTriggerRule(id: id, enabled: true, trigger: trigger, action: .hideAll)
     }
 
+    @Test @MainActor func onlyAnEnabledNamedRuleReadsLocation() {
+        let source = MenuBarSystemTriggerSource()
+        var consentReads = 0
+        var nameReads = 0
+        var events: [MenuBarTriggerEvent] = []
+        var access = SetupPermissionStatus.granted
+        source.locationStatus = { consentReads += 1; return access }
+        source.wifiName = { nameReads += 1; return "Fixture" }
+        source.onSample = { events.append($0) }
+        var settings = MenuBarSettings(enabled: true)
+        settings.triggerRules = [rule(.wifiJoined(ssid: "")), rule(.timeOfDay(hour: 9, minute: 0))]
+        let demand = MenuBarRuleDemand(settings: settings)
+        #expect(demand.watchesWiFi && !demand.readsWiFiName && !demand.readsFocus)
+        source.setDemand(demand)
+        source.sampleWiFiName()
+        #expect(consentReads == 0 && nameReads == 0)
+
+        settings.triggerRules.append(rule(.wifiJoined(ssid: "Fixture")))
+        source.setDemand(MenuBarRuleDemand(settings: settings))
+        source.sampleWiFiName()
+        access = .denied
+        source.sampleWiFiName()
+        source.sampleWiFiName()
+        #expect(consentReads == 3 && nameReads == 1)
+        #expect(events == [.wifiSSID("Fixture"), .wifiNameUnavailable])
+    }
+
+    @Test func losingLocationDoesNotFireAWiFiDropOrReverseCondition() {
+        let rules = [rule(.wifiLeft)]
+        var engine = MenuBarTriggerEngine()
+        _ = engine.matchedRules(for: .wifiSSID("Fixture"), rules: rules)
+        #expect(engine.matchedRules(for: .wifiNameUnavailable, rules: rules).isEmpty)
+        #expect(engine.matchedRules(for: .wifiSSID(nil), rules: rules).isEmpty)
+        var levels = MenuBarLevels()
+        levels.absorb(.wifiSSID("Fixture"))
+        levels.absorb(.wifiNameUnavailable)
+        let condition = MenuBarStateRule(condition: .wifiIs(ssid: "Fixture"), negated: true, effects: [.quietBar])
+        #expect(!MenuBarStateRuleEngine.holds(condition, in: levels))
+    }
+
     @Test("agent edges: working, needs-you and finished each fire once, the first sample is a baseline")
     func agentEdges() {
         var engine = MenuBarTriggerEngine()

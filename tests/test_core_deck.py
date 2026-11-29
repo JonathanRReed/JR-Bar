@@ -196,6 +196,16 @@ def _events(controller, kind: str) -> list[dict]:
     return [document for name, document in controller._core.published if name == "event" and document.get("kind") == kind]
 
 
+def test_a_row_without_a_work_identity_cannot_erase_deck_state(deck_live) -> None:
+    unscoped = SimpleNamespace(
+        agent_id="codex:session:unscoped", mode=AgentMode.WORKING, is_subagent=False, stale=False,
+    )
+    _board_with(deck_live, [_status("scoped"), unscoped])
+    deck = deck_live._core_build_state()["deck"]
+    assert deck["device"]["approved"] is True
+    assert [slot["session"] for slot in deck["slots"] if slot["session"]] == ["codex:session:scoped"]
+
+
 def test_every_deck_command_is_registered() -> None:
     assert DECK_COMMANDS <= set(command_names())
 

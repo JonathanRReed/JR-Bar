@@ -12,6 +12,46 @@ import JRBarCore
 /// them; what remains here is everything that cannot be persisted:
 /// the event enum, the evaluation engine, and the system feed.
 
+extension MenuBarTrigger {
+    var readsWiFiName: Bool {
+        switch self {
+        case .wifiJoined(let ssid): !ssid.isEmpty
+        case .wifiLeft: true
+        default: false
+        }
+    }
+
+    var watchesWiFi: Bool {
+        switch self {
+        case .wifiJoined, .wifiLeft: true
+        default: false
+        }
+    }
+}
+
+extension MenuBarCondition {
+    var readsWiFiName: Bool {
+        if case .wifiIs(let name) = self { return !name.isEmpty }
+        return false
+    }
+}
+
+struct MenuBarRuleDemand: Equatable {
+    var watchesWiFi = false
+    var readsWiFiName = false
+    var readsFocus = false
+
+    init() {}
+
+    init(settings: MenuBarSettings) {
+        let triggers = settings.triggerRules.lazy.filter(\.enabled).map(\.trigger)
+        let conditions = settings.curation.stateRules.lazy.filter(\.enabled).map(\.condition)
+        readsWiFiName = triggers.contains(where: \.readsWiFiName) || conditions.contains(where: \.readsWiFiName)
+        watchesWiFi = readsWiFiName || triggers.contains(where: \.watchesWiFi)
+        readsFocus = triggers.contains(.focusEnabled) || triggers.contains(.focusDisabled) || conditions.contains(.focusOn)
+    }
+}
+
 /// What an event source reports. Levels, not edges, where the system
 /// only tells us state — the engine owns the edge detection so every
 /// source can stay dumb and every transition is testable.
@@ -37,6 +77,7 @@ enum MenuBarTriggerEvent: Equatable, Sendable {
     /// The readable SSID right now (nil = none or unreadable). A
     /// sample like `onACPower` — the engine edges it.
     case wifiSSID(String?)
+    case wifiNameUnavailable
     /// Live-microphone sample — another app is capturing from a mic
     /// (`MicrophoneCapture`), not merely a headset playing.
     case micInUse(Bool)
@@ -117,6 +158,9 @@ struct MenuBarTriggerEngine: Sendable {
             if ssidSeen, ssid != lastSSID { ssidEdge = (lastSSID, ssid) }
             lastSSID = ssid
             ssidSeen = true
+        } else if event == .wifiNameUnavailable {
+            lastSSID = nil
+            ssidSeen = false
         }
         var micEdge: Bool?
         if case .micInUse(let live) = event {
@@ -289,6 +333,31 @@ final class MenuBarSystemTriggerSource: MenuBarTriggerSource {
         onSample?(event)
     }
 
+    private var demand = MenuBarRuleDemand()
+    private var hasWiFiNameReading = false
+    var locationStatus: () -> SetupPermissionStatus = { SetupModel.currentLocationStatus() }
+    var wifiName: () -> String? = { MenuBarSystemTriggerSource.currentSSID() }
+
+    func setDemand(_ next: MenuBarRuleDemand) {
+        guard next != demand else { return }
+        demand = next
+        guard isPolling else { return }
+        syncWiFiMonitor()
+        poll()
+    }
+
+    func sampleWiFiName() {
+        guard demand.readsWiFiName, locationStatus() == .granted else {
+            if hasWiFiNameReading {
+                hasWiFiNameReading = false
+                emit(.wifiNameUnavailable)
+            }
+            return
+        }
+        hasWiFiNameReading = true
+        emit(.wifiSSID(wifiName()))
+    }
+
     private var observers: [NSObjectProtocol] = []
     private var distributedObservers: [NSObjectProtocol] = []
     private var screenObserver: NSObjectProtocol?
@@ -355,22 +424,13 @@ final class MenuBarSystemTriggerSource: MenuBarTriggerSource {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.sampleDisplays() }
         }
-        // CoreWLAN's change event fires whether or not Location
-        // Services lets us read the name — the unnamed Wi-Fi rule
-        // rides it. The event surfaces through a client delegate, not
-        // NotificationCenter.
-        let client = CWWiFiClient()
-        let delegate = makeWiFiDelegate()
-        client.delegate = delegate
-        wifiClient = client
-        wifiDelegate = delegate
-        try? client.startMonitoringEvent(with: .ssidDidChange)
         let timer = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
         timer.tolerance = 5
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        syncWiFiMonitor()
         poll()
     }
 
@@ -388,10 +448,11 @@ final class MenuBarSystemTriggerSource: MenuBarTriggerSource {
         lastMinuteKey = -1
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         screenObserver = nil
-        if let wifiClient { try? wifiClient.stopMonitoringEvent(with: .ssidDidChange) }
-        wifiClient?.delegate = nil
-        wifiClient = nil
-        wifiDelegate = nil
+        stopWiFiMonitor()
+        if hasWiFiNameReading {
+            hasWiFiNameReading = false
+            emit(.wifiNameUnavailable)
+        }
         for observer in observers {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
@@ -404,14 +465,33 @@ final class MenuBarSystemTriggerSource: MenuBarTriggerSource {
 
     isolated deinit { stop() }
 
+    private func syncWiFiMonitor() {
+        guard demand.watchesWiFi else { stopWiFiMonitor(); return }
+        guard wifiClient == nil else { return }
+        let client = CWWiFiClient()
+        let delegate = makeWiFiDelegate()
+        client.delegate = delegate
+        wifiClient = client
+        wifiDelegate = delegate
+        try? client.startMonitoringEvent(with: .ssidDidChange)
+    }
+
+    private func stopWiFiMonitor() {
+        if let wifiClient { try? wifiClient.stopMonitoringEvent(with: .ssidDidChange) }
+        wifiClient?.delegate = nil
+        wifiClient = nil
+        wifiDelegate = nil
+    }
+
     /// The SSID-change forwarder. CoreWLAN calls it on its own private
     /// thread, so it hops to the main actor — asserting isolation there
     /// trapped on the first network change once any rule was on.
     func makeWiFiDelegate() -> WiFiEventDelegate {
         WiFiEventDelegate { [weak self] in
             Task { @MainActor [weak self] in
-                self?.emit(.wifiChanged)
-                self?.emit(.wifiSSID(MenuBarSystemTriggerSource.currentSSID()))
+                guard let self, self.isPolling, self.demand.watchesWiFi else { return }
+                self.emit(.wifiChanged)
+                self.sampleWiFiName()
             }
         }
     }
@@ -436,11 +516,11 @@ final class MenuBarSystemTriggerSource: MenuBarTriggerSource {
                 emit(.batteryPercent(percent))
             }
         }
-        emit(.wifiSSID(Self.currentSSID()))
+        sampleWiFiName()
         emit(.micInUse(Self.microphoneInUse()))
         // Focus is read only once granted — a bare poll must never be
         // the thing that raises the consent prompt.
-        if INFocusStatusCenter.default.authorizationStatus == .authorized {
+        if demand.readsFocus, INFocusStatusCenter.default.authorizationStatus == .authorized {
             emit(.focusOn(INFocusStatusCenter.default.focusStatus.isFocused ?? false))
         }
         sampleDisplays()
@@ -469,7 +549,7 @@ final class MenuBarSystemTriggerSource: MenuBarTriggerSource {
 
     /// The network name, when Location Services lets CoreWLAN say it —
     /// nil covers "no network" and "not allowed to know" alike.
-    nonisolated static func currentSSID() -> String? {
+    private nonisolated static func currentSSID() -> String? {
         CWWiFiClient.shared().interface()?.ssid()
     }
 
