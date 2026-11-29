@@ -27,7 +27,7 @@ final class AppMemoryPressure {
             MainActor.assumeIsolated { self?.handlePressure() }
         }
         source = events
-        events.activate()
+        events.resume()
     }
 
     func handlePressure() {
