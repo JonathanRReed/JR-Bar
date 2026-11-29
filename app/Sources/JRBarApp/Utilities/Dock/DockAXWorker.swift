@@ -114,15 +114,18 @@ enum DockAXWorker {
         case commit
         /// The hover preview's window reads and its cards' verbs.
         case preview
+        case inventory
     }
 
     private static let commitQueue = DispatchQueue(label: "JR-Bar dock AX", qos: .userInitiated)
+    private static let inventoryQueue = DispatchQueue(label: "JR-Bar Dock inventory", qos: .userInitiated)
     private static let previewQueue = DispatchQueue(label: "JR-Bar dock preview AX", qos: .userInitiated)
 
     private static func queue(for lane: Lane) -> DispatchQueue {
         switch lane {
         case .commit: return commitQueue
         case .preview: return previewQueue
+        case .inventory: return inventoryQueue
         }
     }
 
@@ -206,6 +209,36 @@ struct DockAXPreviewLane: DockPreviewLane {
     }
 }
 
+struct DockAXInventoryLane: DockPreviewLane {
+    func run<Answer: Sendable>(_ work: @escaping @Sendable () -> Answer,
+                               then: @escaping @MainActor @Sendable (Answer) -> Void) {
+        DockAXWorker.run(on: .inventory, work, then: then)
+    }
+}
+
+/// Hover can ask twenty times a second. One native read may be out at a
+/// time, and a retired session never publishes its answer.
+@MainActor
+final class DockHoverRead {
+    private var generation: UInt64 = 0
+    private var inFlight = false
+
+    func invalidate() { generation &+= 1 }
+
+    func request(on lane: any DockPreviewLane, read: @escaping @Sendable () -> DockTileReading?,
+                 then: @escaping @MainActor @Sendable (DockTileReading?) -> Void) {
+        guard !inFlight else { return }
+        inFlight = true
+        let stamp = generation
+        lane.run(read) { [weak self] reading in
+            guard let self else { return }
+            self.inFlight = false
+            guard self.generation == stamp else { return }
+            then(reading)
+        }
+    }
+}
+
 /// Every Accessibility call the hover preview and its cards make, and the
 /// lane they run on, as one value the controller holds. Each closure is
 /// the worker's to call — none touches main-actor state — and `AppleDockReader`
@@ -215,6 +248,7 @@ struct DockPreviewAX {
     typealias Reading = (windows: [DockPreviewWindow], unresponsive: Bool)
 
     var lane: any DockPreviewLane = DockAXPreviewLane()
+    var hoverLane: any DockPreviewLane = DockAXInventoryLane()
     /// An app's windows as cards; `stamp` is folded into each card's id
     /// (`AppleDockReader.nextStamp`, taken on main).
     var read: @Sendable (_ pid: pid_t, _ stamp: Int) -> Reading = {

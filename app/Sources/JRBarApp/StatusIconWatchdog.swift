@@ -86,25 +86,37 @@ final class StatusIconWatchdog {
     private let act: (StatusIconAction) -> Void
     private let clock: () -> Date
     private var timer: Timer?
+    private let schedule: (Timer) -> Void
+    static let recoveryInterval: TimeInterval = 3
+    static let provenInterval: TimeInterval = 30
 
     init(launchedAt: Date = Date(),
          clock: @escaping () -> Date = Date.init,
+         schedule: @escaping (Timer) -> Void = { RunLoop.main.add($0, forMode: .common) },
          proof: @escaping () -> StatusIconProof,
          act: @escaping (StatusIconAction) -> Void) {
         state = StatusIconWatchdogState(launchedAt: launchedAt)
         self.clock = clock
+        self.schedule = schedule
         self.proof = proof
         self.act = act
     }
 
+    isolated deinit { timer?.invalidate() }
+
     func start() {
         guard timer == nil else { return }
-        let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
+        arm(interval: Self.recoveryInterval)
+    }
+
+    private func arm(interval: TimeInterval) {
+        timer?.invalidate()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        timer.tolerance = 1
-        RunLoop.main.add(timer, forMode: .common)
+        timer.tolerance = min(5, interval / 3)
         self.timer = timer
+        schedule(timer)
     }
 
     func stop() {
@@ -114,8 +126,13 @@ final class StatusIconWatchdog {
 
     /// One look. Public so a test, or a reopen, drives it by hand.
     func tick() {
-        let action = state.evaluate(proof(), now: clock())
+        let reading = proof()
+        let action = state.evaluate(reading, now: clock())
         if action != .none { act(action) }
+        let interval = reading.proven && reading.itemVisibleFlag ? Self.provenInterval : Self.recoveryInterval
+        if let timer, timer.timeInterval != interval {
+            arm(interval: interval)
+        }
     }
 
     /// The app was opened again while running.

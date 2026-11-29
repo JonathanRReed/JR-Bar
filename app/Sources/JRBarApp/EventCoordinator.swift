@@ -93,10 +93,15 @@ final class EventCoordinator {
     /// How often the clock alone is allowed to notice a silence: no state
     /// arrives while a session says nothing.
     static let silenceTick: TimeInterval = 60
+    private var silenceTimer: Timer?
+    private let scheduleSilenceTimer: (Timer) -> Void
     nonisolated static let sleepErrorKey = "jrbar.closedLidSleepErrorNoticed"
 
-    init(core: CoreModel, hudAnchor: @escaping @MainActor () -> NSRect?) {
+    init(core: CoreModel,
+         scheduleSilenceTimer: @escaping (Timer) -> Void = { RunLoop.main.add($0, forMode: .default) },
+         hudAnchor: @escaping @MainActor () -> NSRect?) {
         self.core = core
+        self.scheduleSilenceTimer = scheduleSilenceTimer
         sessionInFront = { [weak core] session in
             guard let core, core.isLive else { return nil }
             let reply = try? await core.send("session_in_front", args: ["session": .string(session)], timeout: 3)
@@ -138,11 +143,38 @@ final class EventCoordinator {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.reapplyEscalationNoise() }
         }
-        // A silent session sends no state, so a slow tick counts the quiet.
-        _ = Timer.scheduledTimer(withTimeInterval: Self.silenceTick, repeats: true) { [weak self] _ in
+        trackSilenceSetting()
+        trackState()
+    }
+
+    isolated deinit { silenceTimer?.invalidate() }
+
+    private var silenceEnabled: Bool {
+        core.settings.map { SettingsDocument($0.document).bool("silent_session_banner_enabled") == true } ?? false
+    }
+
+    private func trackSilenceSetting() {
+        let enabled = withObservationTracking {
+            silenceEnabled
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.trackSilenceSetting() }
+        }
+        syncSilenceTimer(enabled: enabled)
+    }
+
+    func syncSilenceTimer(enabled: Bool) {
+        guard enabled else {
+            silenceTimer?.invalidate()
+            silenceTimer = nil
+            silenceWatcher = SilentSessionWatcher()
+            return
+        }
+        guard silenceTimer == nil else { return }
+        let timer = Timer(timeInterval: Self.silenceTick, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkSilentSessions() }
         }
-        trackState()
+        silenceTimer = timer
+        scheduleSilenceTimer(timer)
     }
 
     /// One banner for each stretch a working session has been silent past
@@ -152,8 +184,7 @@ final class EventCoordinator {
     /// session is in front or they have snoozed it.
     func checkSilentSessions(now: Date = Date()) {
         guard let state = core.state else { return }
-        let settings = core.settings.map { SettingsDocument($0.document) }
-        guard settings?.bool("silent_session_banner_enabled") == true else {
+        guard silenceEnabled else {
             silenceWatcher = SilentSessionWatcher()
             return
         }

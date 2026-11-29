@@ -9,6 +9,7 @@ import ServiceManagement
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var statusItem: StatusItemController?
+    var firstIconLatency: AppLatency.FirstIcon?
     private var screenBar: ScreenBarController?
     private var interaction: ScreenBarInteraction?
     private var alcove: AlcoveFollower?
@@ -151,6 +152,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         instanceLockFD = lock
 
+        let statusItem = StatusItemController()
+        firstIconLatency?.ready()
+        firstIconLatency = nil
+
         // `pkill JR-Bar` (or a logout) must still stop the supervised core:
         // turn SIGTERM into an orderly quit so applicationWillTerminate runs.
         signal(SIGTERM, SIG_IGN)
@@ -170,14 +175,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let lockNotice { core.appendLocalLog(level: "supervisor", lockNotice) }
         let providerList = ProviderListStore(core: core, legacy: appState.menuBarProviders)
         let store = PanelStore(core: core, providerList: providerList, screenBarShown: appState.showScreenBar)
-        // The daemon first. It takes seconds to be ready, and every
-        // surface below is built in the meantime rather than before it
-        // is spawned: that construction used to hold the spawn back a
-        // second after exec. Nothing the supervisor reports is handled
-        // before this launch returns (its callbacks hop to the main
-        // actor), so the wiring below is in place by then.
+        // Start the daemon as soon as the icon is ready. Its callbacks
+        // reach the main actor after this launch has wired the surfaces.
         let bundledCore = startCoreSupervision(core: core, store: store)
-        let statusItem = StatusItemController()
         let screenBar = ScreenBarController(nativeNoticesEnabled: isolatedPreview == nil)
         let feed = isolatedPreview == nil ? LEDFeed() : nil
         let monitor = isolatedPreview == nil ? AgentStateMonitor() : nil

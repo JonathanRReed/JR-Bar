@@ -100,9 +100,16 @@ final class DockWindowObserver {
     /// The longest a burst can hold its refresh back.
     nonisolated static let maxWait: TimeInterval = 0.5
 
-    private var observer: AXObserver?
+    private struct Registration: @unchecked Sendable {
+        let observer: AXObserver
+    }
+
+    private var registration: Registration?
     private(set) var pid: pid_t?
     private var watched = Set<AXUIElement>()
+    private var pendingWindows: [DockAXElement] = []
+    private var generation: UInt64 = 0
+    private var registering = false
     private var pending: DispatchWorkItem?
     /// When the pending burst's first notification landed.
     private var burstStart: TimeInterval?
@@ -114,57 +121,97 @@ final class DockWindowObserver {
     }
     var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
-    static let appNotifications = [kAXWindowCreatedNotification]
-    static let windowNotifications = [
+    nonisolated static let appNotifications = [kAXWindowCreatedNotification]
+    nonisolated static let windowNotifications = [
         kAXUIElementDestroyedNotification, kAXTitleChangedNotification,
         kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
     ]
 
-    /// Watch `pid`'s window list and each of `windows`. Replaces any
-    /// earlier watch; fails soft (no watch) without Accessibility.
     func observe(pid: pid_t, windows: [AXUIElement]) {
         stop()
-        var created: AXObserver?
-        let callback: AXObserverCallback = { _, _, _, refcon in
-            guard let refcon else { return }
-            let me = Unmanaged<DockWindowObserver>.fromOpaque(refcon).takeUnretainedValue()
-            MainActor.assumeIsolated { me.fire() }
-        }
-        guard AXObserverCreate(pid, callback, &created) == .success, let created else { return }
-        observer = created
         self.pid = pid
-        let app = AXUIElementCreateApplication(pid)
-        for name in Self.appNotifications {
-            AXObserverAddNotification(created, app, name as CFString, refcon)
-        }
         watch(windows)
-        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .commonModes)
     }
 
-    /// Start watching windows that arrived since `observe` — a window
-    /// that just opened must report its own close too.
     func watch(_ windows: [AXUIElement]) {
-        guard let observer else { return }
+        guard pid != nil else { return }
         for window in windows where watched.insert(window).inserted {
-            for name in Self.windowNotifications {
-                AXObserverAddNotification(observer, window, name as CFString, refcon)
+            pendingWindows.append(DockAXElement(element: window))
+        }
+        registerPending()
+    }
+
+    private func registerPending() {
+        guard !registering, let pid, registration == nil || !pendingWindows.isEmpty else { return }
+        registering = true
+        let stamp = generation
+        let current = registration
+        let windows = pendingWindows
+        pendingWindows = []
+        let context = UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque())
+        DockAXWorker.run(on: .preview, {
+            Self.register(pid: pid, current: current, windows: windows, context: context)
+        }, then: { [weak self] result in
+            guard let self else { return }
+            self.registering = false
+            if self.generation == stamp {
+                if let result, self.registration == nil {
+                    self.registration = result
+                    CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(result.observer), .commonModes)
+                } else if result == nil {
+                    self.stop()
+                }
+            }
+            self.registerPending()
+        })
+    }
+
+    private nonisolated static func register(pid: pid_t, current: Registration?,
+                                             windows: [DockAXElement], context: UInt) -> Registration? {
+        let refcon = UnsafeMutableRawPointer(bitPattern: context)
+        let observer: AXObserver
+        if let current {
+            observer = current.observer
+        } else {
+            var created: AXObserver?
+            let callback: AXObserverCallback = { observer, _, _, refcon in
+                guard let refcon else { return }
+                let owner = Unmanaged<DockWindowObserver>.fromOpaque(refcon).takeUnretainedValue()
+                let callback = Registration(observer: observer)
+                MainActor.assumeIsolated {
+                    guard owner.registration?.observer === callback.observer else { return }
+                    owner.fire()
+                }
+            }
+            guard AXObserverCreate(pid, callback, &created) == .success, let created else { return nil }
+            observer = created
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 0.5)
+            for name in appNotifications {
+                AXObserverAddNotification(observer, app, name as CFString, refcon)
             }
         }
+        for window in windows {
+            for name in windowNotifications {
+                AXObserverAddNotification(observer, window.element, name as CFString, refcon)
+            }
+        }
+        return Registration(observer: observer)
     }
 
     func stop() {
+        generation &+= 1
         pending?.cancel()
         pending = nil
         burstStart = nil
-        if let observer {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        if let registration {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(registration.observer), .commonModes)
         }
-        observer = nil
+        registration = nil
         pid = nil
         watched = []
+        pendingWindows = []
     }
-
-    private var refcon: UnsafeMutableRawPointer { Unmanaged.passUnretained(self).toOpaque() }
 
     /// One notification: re-arm the settle, but never past the burst's
     /// `maxWait`. Internal for the tests, which fire bursts directly.

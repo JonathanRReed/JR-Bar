@@ -17,6 +17,7 @@ struct UsageOverviewTable: View {
     }
 
     var body: some View {
+        _ = store.tableBoundary
         let columnWidth = UsageOverviewHeader.columnWidth(for: windows)
         let quotaWidth = max(360, 200 + CGFloat(windows.count) * (columnWidth + 10))
         return VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
@@ -37,11 +38,15 @@ struct UsageOverviewTable: View {
                     ForEach(store.providers, id: \.identity) { provider in
                         GridRow {
                             let today = today(for: provider)
-                            UsageOverviewProviderRow(provider: provider, name: store.providerTitle(provider),
-                                now: store.now.timeIntervalSince1970, connected: store.isLive,
-                                windowNames: windows, columnWidth: columnWidth,
-                                snapshotReceivedAt: store.usageSnapshotReceivedAt, today: today, showCost: showCost) { select(provider.identity) }
-                                .frame(width: quotaWidth)
+                            ClockedReadout(clock: store.readoutClock) { now in
+                                UsageOverviewProviderRow(provider: provider, name: store.providerTitle(provider),
+                                    now: now.timeIntervalSince1970, connected: store.isLive,
+                                    windowNames: windows, columnWidth: columnWidth,
+                                    snapshotReceivedAt: store.usageSnapshotReceivedAt, today: today, showCost: showCost) {
+                                    select(provider.identity)
+                                }
+                            }
+                            .frame(width: quotaWidth)
                             Text(today.map { UsageFormat.tokens($0.totalTokens) } ?? "—").monospacedDigit()
                             if showCost { Text(today.map(Self.costLabel) ?? "—").monospacedDigit() }
                         }

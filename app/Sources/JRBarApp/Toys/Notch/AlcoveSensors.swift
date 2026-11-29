@@ -2,6 +2,7 @@ import AppKit
 import CoreAudio
 import CoreMediaIO
 import JRBarCore
+import OSLog
 
 /// The privacy dots and the call fact: whether another app is capturing
 /// from a microphone, or a camera is live, somewhere on the machine.
@@ -31,7 +32,8 @@ import JRBarCore
 final class NotchSensorMonitor {
     /// The safety-net poll — the listeners carry the edges; this only
     /// catches a device whose listener the system never fired.
-    static let interval: TimeInterval = 10
+    static let interval: TimeInterval = 60
+    private nonisolated static let latency = OSSignposter(subsystem: "devin.jrbar", category: "privacy-sensors")
 
     /// The latest reading — written only on change, so the toy sees
     /// edges, not ticks.
@@ -54,11 +56,13 @@ final class NotchSensorMonitor {
     /// A poll already queued for this turn — a burst of edges (a call
     /// app starting its IO touches several processes at once) reads once.
     private var pollQueued = false
+    private var generation: UInt64 = 0
     /// The reads are IPC to the audio and camera daemons — about 14 ms,
     /// every edge and every safety tick — so they run here, never on the
     /// main thread. Tests stand in their own reader.
     nonisolated let readQueue = DispatchQueue(label: "jrbar.notch-sensors", qos: .utility)
     var reader: @Sendable () -> NotchSensorState = { NotchSensorMonitor.read() }
+    var scheduleRecovery: (Timer) -> Void = { RunLoop.main.add($0, forMode: .common) }
     /// A read on its way; an edge meanwhile asks for one more after it.
     private var readInFlight = false
     private var readAgain = false
@@ -72,18 +76,23 @@ final class NotchSensorMonitor {
     func start() {
         guard !running else { return }
         running = true
-        poll()
         reconcileListeners()
+        poll()
         let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.poll() }
+            MainActor.assumeIsolated {
+                guard let self, self.running else { return }
+                self.poll()
+            }
         }
-        timer.tolerance = 2
-        RunLoop.main.add(timer, forMode: .common)
+        timer.tolerance = 10
         self.timer = timer
+        scheduleRecovery(timer)
     }
 
     func stop() {
         running = false
+        generation &+= 1
+        pollQueued = false
         timer?.invalidate()
         timer = nil
         listeners.reconcile([])
@@ -123,9 +132,10 @@ final class NotchSensorMonitor {
     private func queuePoll() {
         guard !pollQueued else { return }
         pollQueued = true
+        let generation = self.generation
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, self.generation == generation else { return }
                 self.pollQueued = false
                 if self.running { self.poll() }
             }
@@ -133,26 +143,30 @@ final class NotchSensorMonitor {
     }
 
     private func poll() {
+        guard running else { return }
         guard !readInFlight else {
             readAgain = true
             return
         }
         readInFlight = true
         let read = reader
+        let generation = self.generation
         readQueue.async { [weak self] in
+            let interval = Self.latency.beginInterval("Privacy sensor read", id: Self.latency.makeSignpostID())
             let reading = read()
+            Self.latency.endInterval("Privacy sensor read", interval)
             DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.land(reading) }
+                MainActor.assumeIsolated { self?.land(reading, generation: generation) }
             }
         }
     }
 
     /// A read came back: an edge if it changed anything, and the read an
     /// edge asked for while it was out.
-    private func land(_ reading: NotchSensorState) {
+    private func land(_ reading: NotchSensorState, generation: UInt64) {
         readInFlight = false
         guard running else { return }
-        if reading != state {
+        if generation == self.generation, reading != state {
             state = reading
             onChange?(reading)
         }

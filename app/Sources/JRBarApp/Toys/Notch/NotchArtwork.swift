@@ -21,6 +21,13 @@ final class NotchArtworkStore {
         /// The cover's own colour, made readable on black; nil for art
         /// too grey to have one (`ShelfUtilityModel.readableTint`).
         let tint: NSColor?
+        let decodedBytes: Int
+
+        init(image: NSImage, tint: NSColor?, decodedBytes: Int? = nil) {
+            self.image = image
+            self.tint = tint
+            self.decodedBytes = decodedBytes ?? DockCaptureStore.cost(of: image)
+        }
     }
 
     /// The thumbnail's long side in pixels: the card's 48-point art at 2×.
@@ -28,6 +35,7 @@ final class NotchArtworkStore {
     /// Covers kept decoded — the playing one and a few before it, so a
     /// skip back does not decode again.
     nonisolated static let cacheLimit = 4
+    nonisolated static let byteLimit = 192 << 10
 
     /// How a cover is decoded. Runs on `queue`; the tests hand in a
     /// counter.
@@ -40,8 +48,10 @@ final class NotchArtworkStore {
     /// Cache and waiting lists key on the cover's `ArtworkPrint`: the
     /// helper resends the same cover on every media line, and a byte
     /// compare of up to `maxArtworkBytes` per lookup was the cost.
-    private var cache: [(print: ArtworkPrint, art: Art?)] = []
-    private var waiting: [(print: ArtworkPrint, waiters: [@MainActor (Art?) -> Void])] = []
+    private var cache = PreviewRetentionCache<ArtworkPrint, Art?>(countLimit: cacheLimit, byteLimit: byteLimit)
+    private var generation: UInt64 = 0
+    var retainedBytes: Int { cache.bytes }
+    private var waiting: [(print: ArtworkPrint, generation: UInt64, waiters: [@MainActor (Art?) -> Void])] = []
     private let inbox = Inbox()
 
     init(decode: @escaping @Sendable (Data) -> Art? = NotchArtworkStore.decodeCover) {
@@ -56,11 +66,8 @@ final class NotchArtworkStore {
     /// protect.
     func art(for data: Data, inline: Bool = false, _ done: @escaping @MainActor (Art?) -> Void) {
         let print = ArtworkPrint(data)
-        if let index = cache.firstIndex(where: { $0.print == print }) {
-            // Most recent last, so the oldest cover leaves first.
-            let hit = cache.remove(at: index)
-            cache.append(hit)
-            done(hit.art)
+        if let hit = cache.value(for: print) {
+            done(hit)
             return
         }
         if inline {
@@ -74,7 +81,7 @@ final class NotchArtworkStore {
             waiting[index].waiters.append(done)
             return
         }
-        waiting.append((print, [done]))
+        waiting.append((print, generation, [done]))
         decodes += 1
         let decode = self.decode
         let inbox = self.inbox
@@ -90,16 +97,20 @@ final class NotchArtworkStore {
     /// queue's next turn after a decode, or `flush`.
     func deliver() {
         for (print, art) in inbox.take() {
-            remember(print, art)
             guard let index = waiting.firstIndex(where: { $0.print == print }) else { continue }
-            let waiters = waiting.remove(at: index).waiters
-            for waiter in waiters { waiter(art) }
+            let request = waiting.remove(at: index)
+            if request.generation == generation { remember(print, art) }
+            for waiter in request.waiters { waiter(art) }
         }
     }
 
     private func remember(_ print: ArtworkPrint, _ art: Art?) {
-        cache.append((print, art))
-        if cache.count > Self.cacheLimit { cache.removeFirst(cache.count - Self.cacheLimit) }
+        cache.insert(art, for: print, bytes: art?.decodedBytes ?? 0)
+    }
+
+    func trim() {
+        cache.trim()
+        generation &+= 1
     }
 
     /// Waits for every decode asked for so far and delivers it now — for
@@ -127,7 +138,7 @@ final class NotchArtworkStore {
         let tint = ShelfUtilityModel.averageColor(of: CIImage(cgImage: thumbnail)).flatMap {
             ShelfUtilityModel.readableTint(red: $0.red, green: $0.green, blue: $0.blue)
         }.map { NSColor(hue: $0.hue, saturation: $0.saturation, brightness: $0.brightness, alpha: 1) }
-        return Art(image: image, tint: tint)
+        return Art(image: image, tint: tint, decodedBytes: thumbnail.bytesPerRow * thumbnail.height)
     }
 
     /// Finished decodes on their way from the queue to the main thread.
@@ -155,7 +166,11 @@ final class NotchArtworkStore {
 final class ArtworkThumbCache: @unchecked Sendable {
     static let shared = ArtworkThumbCache()
     private let lock = NSLock()
-    private var covers: [(print: ArtworkPrint, image: NSImage?)] = []
+    private var covers = PreviewRetentionCache<ArtworkPrint, NSImage?>(
+        countLimit: NotchArtworkStore.cacheLimit, byteLimit: NotchArtworkStore.byteLimit
+    )
+
+    func trim() { lock.withLock { covers.trim() } }
 
     /// The decoded thumbnail for a payload — `NotchArtworkStore`'s own
     /// decode, so the cover decodes at cover size once, and never the
@@ -164,17 +179,10 @@ final class ArtworkThumbCache: @unchecked Sendable {
     func image(for data: Data) -> NSImage? {
         lock.withLock {
             let print = ArtworkPrint(data)
-            if let index = covers.firstIndex(where: { $0.print == print }) {
-                let hit = covers.remove(at: index)
-                covers.append(hit)
-                return hit.image
-            }
-            let image = NotchArtworkStore.decodeCover(data)?.image
-            covers.append((print, image))
-            if covers.count > NotchArtworkStore.cacheLimit {
-                covers.removeFirst(covers.count - NotchArtworkStore.cacheLimit)
-            }
-            return image
+            if let hit = covers.value(for: print) { return hit }
+            let art = NotchArtworkStore.decodeCover(data)
+            covers.insert(art?.image, for: print, bytes: art?.decodedBytes ?? 0)
+            return art?.image
         }
     }
 }
