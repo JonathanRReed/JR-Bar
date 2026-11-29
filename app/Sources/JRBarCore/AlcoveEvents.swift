@@ -831,7 +831,7 @@ public struct AlcoveMedia: Equatable, Sendable {
 /// and EOI padding at the back — so the middle samples carry the proof;
 /// mistaking two covers then only holds a stale thumbnail one track too
 /// long.
-public struct ArtworkPrint: Equatable, Sendable {
+public struct ArtworkPrint: Hashable, Sendable {
     public let count: Int
     private let digest: UInt64
 

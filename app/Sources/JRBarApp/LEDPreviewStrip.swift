@@ -9,37 +9,59 @@ import SwiftUI
 /// that re-renders thirty times a second never re-parses.
 @MainActor
 enum LEDPreviewSamplers {
-    private static var cache: [String: LEDSSampler] = [:]
-    private static var order: [String] = []
     private static let limit = 96
-    private static var plans: [String: Task<LEDSKeyframePlan?, Never>] = [:]
-    private static var planOrder: [String] = []
+    private static var samplers = PreviewRetentionCache<String, LEDSSampler>(countLimit: limit, byteLimit: 512 << 10)
+    private static var plans = PreviewRetentionCache<String, LEDSKeyframePlan?>(countLimit: limit, byteLimit: 4 << 20)
+    private static var pending: [String: Task<LEDSKeyframePlan?, Never>] = [:]
+    private static var generation: UInt64 = 0
+    static var retainedBytes: Int { samplers.bytes + plans.bytes }
 
     static func plan(for program: String, ledCount: Int) async -> LEDSKeyframePlan? {
         let key = "\(ledCount)|\(program)"
-        if let task = plans[key] { return await task.value }
-        guard let sampler = sampler(for: program, ledCount: ledCount), sampler.cycleDuration != nil else { return nil }
+        if let hit = plans.value(for: key) { return hit }
+        if let work = pending[key] { return await work.value }
+        guard pending.count < limit, let sampler = sampler(for: program, ledCount: ledCount),
+              sampler.cycleDuration != nil else { return nil }
+        let stamp = generation
         let task = Task.detached(priority: .utility) { LEDSKeyframePlan.render(sampler: sampler) }
-        plans[key] = task
-        planOrder.append(key)
-        if planOrder.count > limit { plans[planOrder.removeFirst()] = nil }
-        return await task.value
+        pending[key] = task
+        let plan = await task.value
+        pending[key] = nil
+        if generation == stamp {
+            plans.insert(plan, for: key, bytes: key.utf8.count + planBytes(plan))
+        }
+        return plan
     }
 
     static func sampler(for program: String, ledCount: Int) -> LEDSSampler? {
         let key = "\(ledCount)|\(program)"
-        if let hit = cache[key] { return hit }
-        // Everything shown goes through the presentation-safety compiler,
-        // exactly like the Screen Bar: a 3 Hz strobe never reaches the preview.
+        if let hit = samplers.value(for: key) { return hit }
         guard let (parsed, _) = LEDSPresentationCompiler.compileProgram(program, ledCount: ledCount) else { return nil }
         let sampler = LEDSSampler(program: parsed, ledCount: ledCount)
-        cache[key] = sampler
-        order.append(key)
-        if order.count > limit, let oldest = order.first {
-            order.removeFirst()
-            cache[oldest] = nil
-        }
+        // Account for source, parsed instructions and the per-step LED state
+        // the sampler keeps. The interpreter's own objects have overhead.
+        let stepBytes = MemoryLayout<LEDSStep>.stride + sampler.ledCount * MemoryLayout<RGB8>.stride * 2
+        let bytes = key.utf8.count + parsed.source.utf8.count + parsed.steps.count * stepBytes
+        samplers.insert(sampler, for: key, bytes: bytes)
         return sampler
+    }
+
+    private static func planBytes(_ plan: LEDSKeyframePlan?) -> Int {
+        guard let plan else { return 0 }
+        let rgb = MemoryLayout<RGB8>.stride
+        let frameBytes = MemoryLayout<Int>.stride + MemoryLayout<[RGB8]>.stride
+        let tracks = [plan.lead, plan.loop].compactMap { $0 }
+        return tracks.reduce(plan.finalCodes.count * rgb) { bytes, track in
+            bytes + track.frames.reduce(0) { $0 + frameBytes + $1.count * rgb }
+        }
+    }
+
+    /// In-flight callers still get their result. A pre-trim task cannot
+    /// repopulate the completed cache once it lands.
+    static func trim() {
+        samplers.trim()
+        plans.trim()
+        generation &+= 1
     }
 }
 
