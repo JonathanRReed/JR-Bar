@@ -17,10 +17,11 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
     let loop: Track?
     let locations: [NSNumber]
 
-    static func build(plan: LEDSKeyframePlan, width: CGFloat, reduced: Bool) -> Self {
-        func samples(_ codes: [RGB8]) -> [ScreenBarBlend.Sample] {
-            ScreenBarBlend.columnSamples(colors: codes.map(\.rgb), bandWidth: width,
-                                         alphaScale: ScreenBarBlend.coreAlpha)
+    static func build(plan: LEDSKeyframePlan, width: CGFloat, reduced: Bool,
+                      displayFloor: Double = LEDSTransfer.linearToSRGB(Double(ScreenBarDesign.minGlow))) -> Self {
+        func samples(_ colors: [RGB]) -> [ScreenBarBlend.Sample] {
+            ScreenBarBlend.columnSamples(colors: colors, bandWidth: width,
+                                         alphaScale: ScreenBarBlend.coreAlpha, displayFloor: displayFloor)
         }
         var colors: [UInt64: CGColor] = [:]
         func color(_ sample: ScreenBarBlend.Sample) -> CGColor {
@@ -34,17 +35,44 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
             if colors.count < 4_096 { colors[key] = value }
             return value
         }
-        func opacity(_ codes: [RGB8]) -> Float {
-            let peak = codes.reduce(UInt8(0)) { max($0, $1.r, $1.g, $1.b) }
-            return Float(ScreenBarBlend.restingVisibility(peak: Double(peak) / 255))
+        func opacity(_ peak: Double) -> Float {
+            Float(ScreenBarBlend.restingVisibility(peak: peak))
         }
         func track(_ source: LEDSKeyframeTrack?) -> Track? {
             guard !reduced, let source else { return nil }
-            let fades = ScreenBarBlend.keyframes(source.frames.map(samples), keyTimes: source.keyTimes)
+            var values: [[ScreenBarBlend.Sample]] = []
+            var times: [Double] = []
+            var opacities: [NSNumber] = []
+            func append(_ colors: [RGB], at time: Double, peak: Double) {
+                values.append(samples(colors))
+                times.append(time)
+                opacities.append(NSNumber(value: opacity(peak)))
+            }
+            var previous: (colors: [RGB], time: Double, peak: Double)?
+            let knee = ScreenBarBlend.fullVisibilityPeak
+            for (codes, time) in zip(source.frames, source.keyTimes) {
+                let colors = codes.map(\.rgb)
+                let peak = ScreenBarBlend.framePeak(colors)
+                // Add the knee where a black-to-lit segment crosses it.
+                // The gradient and backing then finish fading near black.
+                if let previous, (previous.peak == 0) != (peak == 0) {
+                    let rising = previous.peak == 0
+                    let lit = rising ? colors : previous.colors
+                    let litPeak = rising ? peak : previous.peak
+                    if litPeak > knee {
+                        let gain = knee / litPeak
+                        let phase = rising ? gain : 1 - gain
+                        let intermediate = lit.map { RGB(r: $0.r * gain, g: $0.g * gain, b: $0.b * gain) }
+                        append(intermediate, at: previous.time + (time - previous.time) * phase, peak: knee)
+                    }
+                }
+                append(colors, at: time, peak: peak)
+                previous = (colors, time, peak)
+            }
+            let fades = ScreenBarBlend.keyframes(values, keyTimes: times)
             return Track(colors: fades.frames.map { $0.map(color) },
                          times: fades.keyTimes.map { NSNumber(value: $0) },
-                         opacities: source.frames.map { NSNumber(value: opacity($0)) },
-                         opacityTimes: source.keyTimes.map { NSNumber(value: $0) })
+                         opacities: opacities, opacityTimes: times.map { NSNumber(value: $0) })
         }
         let codes: [RGB8]
         if reduced {
@@ -56,8 +84,9 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
         } else {
             codes = plan.loop?.frames.first ?? plan.finalCodes
         }
-        return Self(rest: ScreenBarBlend.spatiallyFilled(samples(codes)).map(color),
-                    restingOpacity: opacity(codes), lead: track(plan.lead), loop: track(plan.loop),
+        let rest = codes.map(\.rgb)
+        return Self(rest: ScreenBarBlend.spatiallyFilled(samples(rest)).map(color),
+                    restingOpacity: opacity(ScreenBarBlend.framePeak(rest)), lead: track(plan.lead), loop: track(plan.loop),
                     locations: ScreenBarBlend.columnLocations(bandWidth: width).map { NSNumber(value: Double($0)) })
     }
 }

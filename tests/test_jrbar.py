@@ -14243,7 +14243,7 @@ class GlowDialTests(unittest.TestCase):
         # not from driving the Screen Bar brightness scalar below visibility.
         self.assertEqual(self.controller.effective_brightness_for_device(device), 61)
         self.controller.settings = self.controller.settings.with_screen_bar_min_glow(0.25)
-        self.assertGreaterEqual(self.controller.effective_brightness_for_device(device), 63)
+        self.assertEqual(self.controller.effective_brightness_for_device(device), 61)
 
     def test_glow_reaches_devices(self) -> None:
         '''Resting glow reaches the screen-bar program and the device setting

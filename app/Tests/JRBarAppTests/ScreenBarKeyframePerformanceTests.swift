@@ -227,15 +227,15 @@ struct ScreenBarKeyframePerformanceTests {
     @MainActor
     final class GradientGate {
         var pending: CheckedContinuation<ScreenBarGradientFrames, Never>?
-        var request: (LEDSKeyframePlan, CGFloat, Bool)?
-        func render(_ plan: LEDSKeyframePlan, _ width: CGFloat, _ reduced: Bool) async -> ScreenBarGradientFrames {
-            request = (plan, width, reduced)
+        var request: (LEDSKeyframePlan, CGFloat, Bool, Double)?
+        func render(_ plan: LEDSKeyframePlan, _ width: CGFloat, _ reduced: Bool, _ displayFloor: Double) async -> ScreenBarGradientFrames {
+            request = (plan, width, reduced, displayFloor)
             return await withCheckedContinuation { pending = $0 }
         }
         func finish() {
             guard let request, let pending else { return }
             self.pending = nil
-            pending.resume(returning: ScreenBarGradientFrames.build(plan: request.0, width: request.1, reduced: request.2))
+            pending.resume(returning: ScreenBarGradientFrames.build(plan: request.0, width: request.1, reduced: request.2, displayFloor: request.3))
         }
         func started() async {
             for _ in 0..<1_000 {
@@ -251,7 +251,7 @@ struct ScreenBarKeyframePerformanceTests {
     func gradientHandoff() async throws {
         let gate = GradientGate()
         let controller = ScreenBarController(reduceMotionOverride: false,
-            gradientRenderer: { await gate.render($0, $1, $2) })
+            gradientRenderer: { await gate.render($0, $1, $2, $3) })
         controller.apply(programText: "#10121F 250ms linear\n#000000 250ms linear\nrepeat")
         controller.show()
         defer { gate.finish(); controller.hide() }
@@ -273,7 +273,7 @@ struct ScreenBarKeyframePerformanceTests {
         let plan = try #require(LEDSKeyframePlan.render(sampler: sampler))
         let view = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 220, height: 24))
         view.relayout()
-        view.gradientRenderer = { await gate.render($0, $1, $2) }
+        view.gradientRenderer = { await gate.render($0, $1, $2, $3) }
         view.play(plan: plan, anchor: CACurrentMediaTime())
         await gate.started()
         view.display(colors: [RGB(r: 1, g: 0, b: 0)], preservingPendingKeyframes: true)
