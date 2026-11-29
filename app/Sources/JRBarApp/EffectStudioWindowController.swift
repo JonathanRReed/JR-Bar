@@ -9,8 +9,11 @@ final class EffectStudioWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var occlusionObserver: NSObjectProtocol?
 
-    init(store: EffectStudioStore) {
+    private let restart: (@MainActor () -> Void)?
+
+    init(store: EffectStudioStore, restart: (@MainActor () -> Void)? = nil) {
         self.store = store
+        self.restart = restart
         super.init()
         store.prepareForOpening()
     }
@@ -54,7 +57,7 @@ final class EffectStudioWindowController: NSObject, NSWindowDelegate {
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
         WindowContentLifecycle.attach(to: window, title: "Studio", subtitle: "JR-Bar") {
-            WindowContentLifecycle.hosting(EffectStudioView(store: store))
+            WindowContentLifecycle.hosting(EffectStudioView(store: store), core: store.core, restart: restart)
         }
     }
 

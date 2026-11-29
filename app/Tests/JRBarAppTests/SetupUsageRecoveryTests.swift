@@ -108,7 +108,7 @@ struct SetupUsageRecoveryTests {
         }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         await store.refreshUsageOffers()
-        store.jump(to: .asks)
+        store.jump(to: .permissions)
         detection.found = true
         store.goBack()
         #expect(store.step == .agents)
@@ -236,7 +236,8 @@ struct SetupUsageRecoveryTests {
         defer { gate.finish() }
         var saved: [SetupState] = []
         var model = SetupModel()
-        model.refreshPermissions = { (try? await gate.read()) ?? [:] }
+        model.permissionPlan = { SetupPermissionPlan(active: [.camera]) }
+        model.refreshPermissions = { _ in (try? await gate.read()) ?? [:] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { saved.append($0) })
         let health = Task { await store.reviewPermissionHealth() }
         try await until { gate.calls == 1 }

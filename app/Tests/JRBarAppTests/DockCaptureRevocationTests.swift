@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import ScreenCaptureKit
 import Testing
 @testable import JRBarApp
@@ -7,6 +8,25 @@ import Testing
 @MainActor
 @Suite("Dock capture revocation", .serialized)
 struct DockCaptureRevocationTests {
+    @Test func noScreenCaptureProbeWhenThumbnailsAreOff() {
+        let preferences = DockEnhancePreferences()
+        preferences.read = { DockEnhanceSettings(showThumbnails: false) }
+        let controller = DockEnhanceController(preferences: preferences)
+        controller.trustProbe = { true }
+        var reads = 0
+        controller.captureProbe = { _ in reads += 1; return true }
+        controller.refreshPermissions(force: true)
+        #expect(reads == 0)
+        #expect(!controller.screenCaptureGranted)
+    }
+
+    @Test func scopedAccessibilityDenialIsPerTarget() {
+        #expect(AppleDockReader.targetDenied(.apiDisabled, scopedAccess: true))
+        #expect(AppleDockReader.targetDenied(.cannotComplete, scopedAccess: true))
+        #expect(!AppleDockReader.targetDenied(.cannotComplete, scopedAccess: false))
+        #expect(!AppleDockReader.targetDenied(.noValue, scopedAccess: true))
+    }
+
     @MainActor
     private final class ImageReply {
         var entered = false

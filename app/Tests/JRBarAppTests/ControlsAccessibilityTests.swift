@@ -29,4 +29,42 @@ struct ControlsAccessibilityTests {
         #expect(labels.contains("Next bank"))
     }
 
+    @Test func renderedSetupAndPaletteControlsHaveNames() throws {
+        let application = NSApplication.shared
+        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previous = application.accessibilityAttributeValue(attribute)
+        application.accessibilitySetValue(true, forAttribute: attribute)
+        defer { application.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
+
+        let store = SetupStore(load: { SetupState() }, persist: { _ in })
+        for step in SetupStore.Step.allCases {
+            store.jump(to: step)
+            try Self.audit(SetupView(store: store), size: SetupWindowController.contentSize)
+        }
+        let palette = PaletteView(model: PaletteModel(), prompt: "Search JR-Bar",
+                                  onQueryChange: {}, onActivate: { _ in }, onRun: { _, _ in },
+                                  onToggleActions: {})
+        try Self.audit(palette, size: CGSize(width: PalettePanel.width, height: PalettePanel.height))
+        try Self.audit(ServiceStoppedBanner(restart: {}), size: CGSize(width: 480, height: 80))
+    }
+
+    private static func audit<Content: View>(_ view: Content, size: CGSize) throws {
+        let host = NSHostingView(rootView: view)
+        host.frame.size = size
+        host.layoutSubtreeIfNeeded()
+        let controls = PolishRound2Tests.elements(host).compactMap { element -> (NSObject, String)? in
+            let value = PolishRound2Tests.accessibilityValue
+            guard let role = value(element, "accessibilityRole") as? String,
+                  ["AXButton", "AXPopUpButton", "AXCheckBox", "AXTextField", "AXSlider"].contains(role)
+            else { return nil }
+            return (element, role)
+        }
+        try #require(!controls.isEmpty)
+        for (element, role) in controls {
+            let names = ["accessibilityLabel", "accessibilityTitle"].compactMap {
+                PolishRound2Tests.accessibilityValue(element, $0) as? String
+            }
+            #expect(names.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }, "\(role) in \(Content.self)")
+        }
+    }
 }

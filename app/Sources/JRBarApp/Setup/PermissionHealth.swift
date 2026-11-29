@@ -45,11 +45,11 @@ enum PermissionHealth {
     nonisolated static func notice(for lost: [SetupPermission]) -> String? {
         guard let first = lost.first else { return nil }
         if lost.count == 1 {
-            return "\(first.title) was turned off since JR-Bar last ran — \(first.lostEffect)."
+            return "\(first.title) was turned off and \(first.lostEffect)."
         }
         let titles = lost.map(\.title)
         let listed = titles.dropLast().joined(separator: ", ") + " and " + titles.last!
-        return "\(listed) were turned off since JR-Bar last ran."
+        return "\(listed) were turned off."
     }
 }
 
@@ -64,11 +64,11 @@ extension SetupPermission {
         case .screenRecording: return "Fold cannot see the desktop"
         case .audioCapture: return "the media visualizer is still"
         case .bluetooth: return "connect announcements stop"
-        case .accessibility: return "asks no longer answer in the terminal"
+        case .accessibility: return "window controls may be unavailable"
         case .automation: return "the Dark chip cannot switch"
         case .location: return "Wi-Fi rules cannot see the network"
         case .fullDiskAccess: return "rules for named Focus modes stop"
-        case .focusStatus: return "React to Focus modes and Focus-based Menu Bar rules stop"
+        case .focusStatus: return "Follow Focus and Focus-based Menu Bar rules stop"
         case .lidHelper: return "the lid-closed hold is gone"
         }
     }

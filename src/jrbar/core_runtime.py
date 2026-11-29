@@ -5183,6 +5183,10 @@ def build_headless_controller_class() -> type:
                     facts = core_power.presence_facts(self)
                     if facts is not None:
                         core_power._apply_presence(self, facts)
+                if previous.focus_named_rules_enabled and not value.focus_named_rules_enabled:
+                    self.last_active_focus_ids.clear()
+                    self._focus_ids_cache = None
+                    self._focus_observation_available = None
                 old_devices = {device.device_id: device.enabled for device in previous.devices}
                 new_devices = {device.device_id: device.enabled for device in value.devices}
                 writer = self._hardware_write_worker

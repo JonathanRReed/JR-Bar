@@ -897,19 +897,15 @@ final class SettingsStore {
     /// Notifications page on appear: the banner toggle can read on while
     /// delivery is denied at the system level, and a silent denial is
     /// indistinguishable from a bug.
-    var notificationPermissionDenied = false
+    var notificationPermission = SetupPermissionStatus.unknown
 
     /// The settings seal: the Keychain key, the daemon's word on it and the
     /// banner above every page (SettingsSealViews.swift). Nil when the app
     /// is not supervising a daemon of its own.
     var seal: SettingsSealCoordinator?
 
-    func refreshNotificationPermission() {
-        guard Bundle.main.bundleIdentifier != nil else { return }
-        UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
-            let denied = settings.authorizationStatus == .denied
-            Task { @MainActor [weak self] in self?.notificationPermissionDenied = denied }
-        }
+    func refreshNotificationPermission() async {
+        notificationPermission = await SetupModel.notificationStatus()
     }
 
     /// The launch-at-login state is read by the General page when it
@@ -1886,7 +1882,7 @@ final class SettingsStore {
                     doctor = .object(["error": .string("\(error)")])
                 }
             }
-            var statuses = await SetupModel.probePermissions()
+            var statuses = await SetupModel.probePermissions(Set(SetupPermission.allCases))
             statuses[.lidHelper] = SetupModel.lidHelperStatus(
                 helperInstalled: self.core.isLive ? self.core.state?.power?.closedLid?.helperInstalled : nil)
             let bundle = Bundle.main

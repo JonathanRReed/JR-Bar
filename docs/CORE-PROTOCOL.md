@@ -3391,6 +3391,12 @@ reads the public Focus Status API on a bounded background worker, independent of
 Focus sync. A new observation updates activity; an unavailable source keeps the
 other source's reading. An unknown observation does not announce Focus off. Identifier changes while active announce the new mode.
 
+`settings.document.focus_named_rules_enabled` is a boolean, default false.
+It permits the background helper to look up names and identifiers in macOS's
+protected Focus database. When off, the helper skips those reads, including
+`list_focuses`, and keeps any saved per-mode rules for later. Public Focus
+Status and the general Focus quiet policy can run independently.
+
 ### Optional feature lifecycle
 
 `settings.document.presence_enabled` is a boolean, default true. Off stops

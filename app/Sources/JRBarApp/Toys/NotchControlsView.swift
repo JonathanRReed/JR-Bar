@@ -110,6 +110,9 @@ extension NotchToy {
 /// island and open theirs.
 struct NotchControlsView: View {
     let toy: NotchToy
+    @ViewState private var bluetoothStatus = SetupPermissionStatus.unknown
+    @ViewState private var requestingBluetooth = false
+    @Environment(\.renderSnapshot) private var renderSnapshot
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -254,6 +257,27 @@ struct NotchControlsView: View {
             SettingLabel(title: "System alerts",
                          subtitle: "Focus changes, Bluetooth devices, Caps Lock and displays, spoken in the island one at a time. Headphones the Screen Bar's ear already names stay quiet here.")
         }
+        if toy.settings.enabled && toy.settings.alerts {
+            SettingsRow("Bluetooth device notices",
+                        subtitle: "Bluetooth access shows device connections, and other system alerts still work without it.") {
+                if let action = SetupPermission.bluetooth.action(for: bluetoothStatus) {
+                    Button(action.title) {
+                        requestingBluetooth = true
+                        Task {
+                            defer { requestingBluetooth = false }
+                            await SetupModel.requestBluetooth()
+                            bluetoothStatus = SetupModel.bluetoothStatus()
+                        }
+                    }
+                    .disabled(requestingBluetooth)
+                    .accessibilityLabel("\(action.title) Bluetooth device notices")
+                }
+            }
+            .task {
+                guard !renderSnapshot else { return }
+                bluetoothStatus = SetupModel.bluetoothStatus()
+            }
+        }
         Toggle(isOn: toy.bind(\.mediaHUD)) {
             SettingLabel(title: "Volume & brightness capsules",
                          subtitle: "The level keys grow one continuous fill out of the notch, naming where the sound goes. The key still does its job; scroll over the capsule to fine-tune.")
@@ -314,7 +338,7 @@ struct NotchControlsView: View {
     private var glanceRows: some View {
         Toggle(isOn: toy.calendarBinding) {
             SettingLabel(title: "Calendar",
-                         subtitle: Self.accessNote(SetupModel.calendarStatus(), app: "Calendar",
+                         subtitle: Self.accessNote(toy.settings.calendar ? SetupModel.calendarStatus() : .granted, app: "Calendar",
                                                    granted: "The next three events in the card, the first with Join."))
         }
         if toy.settings.calendar {
@@ -327,7 +351,7 @@ struct NotchControlsView: View {
         }
         Toggle(isOn: toy.remindersBinding) {
             SettingLabel(title: "Reminders",
-                         subtitle: Self.accessNote(SetupModel.reminderStatus(), app: "Reminders",
+                         subtitle: Self.accessNote(toy.settings.reminders ? SetupModel.reminderStatus() : .granted, app: "Reminders",
                                                    granted: "What's due by tomorrow, with a check-off circle that writes back."))
         }
     }

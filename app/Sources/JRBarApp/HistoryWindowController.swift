@@ -11,8 +11,11 @@ final class HistoryWindowController: NSObject, NSWindowDelegate {
     /// key in another window never moves the selection.
     private var keyMonitor: Any?
 
-    init(store: HistoryStore) {
+    private let restart: (@MainActor () -> Void)?
+
+    init(store: HistoryStore, restart: (@MainActor () -> Void)? = nil) {
         self.store = store
+        self.restart = restart
         super.init()
     }
 
@@ -72,7 +75,7 @@ final class HistoryWindowController: NSObject, NSWindowDelegate {
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
         WindowContentLifecycle.attach(to: window, title: "History", subtitle: "JR-Bar") {
-            WindowContentLifecycle.hosting(HistoryView(store: store))
+            WindowContentLifecycle.hosting(HistoryView(store: store), core: store.core, restart: restart)
         }
     }
 

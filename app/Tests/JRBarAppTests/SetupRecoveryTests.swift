@@ -53,7 +53,8 @@ struct SetupRecoveryTests {
         defer { gate.finish() }
         var saved: [SetupState] = []
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.permissionPlan = { SetupPermissionPlan(active: [.camera]) }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState(grantedPermissions: ["camera"]) },
                                persist: { saved.append($0) })
         let health = Task { await store.reviewPermissionHealth() }
@@ -74,7 +75,8 @@ struct SetupRecoveryTests {
         let gate = PermissionGate()
         defer { gate.finish() }
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.permissionPlan = { SetupPermissionPlan(active: [.camera]) }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         let health = Task { await store.reviewPermissionHealth() }
         try await gate.waitForCall(1)
@@ -85,7 +87,7 @@ struct SetupRecoveryTests {
         gate.answer(1, [.camera: .denied])
         #expect(await health.value == [])
         #expect(store.state.grantedPermissions == ["camera"])
-        store.model.refreshPermissions = { [.camera: .denied] }
+        store.model.refreshPermissions = { _ in [.camera: .denied] }
         #expect(await store.reviewPermissionHealth() == [.camera])
     }
 
@@ -94,7 +96,8 @@ struct SetupRecoveryTests {
         let gate = PermissionGate()
         defer { gate.finish() }
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.permissionPlan = { SetupPermissionPlan(active: [.camera]) }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState(grantedPermissions: ["camera"]) }, persist: { _ in })
         let health = Task { await store.reviewPermissionHealth() }
         try await gate.waitForCall(1)
@@ -114,7 +117,8 @@ struct SetupRecoveryTests {
         defer { gate.finish() }
         var saved: [SetupState] = []
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.permissionPlan = { SetupPermissionPlan(active: [.camera]) }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { saved.append($0) })
         let older = Task { await store.reviewPermissionHealth() }
         try await gate.waitForCall(1)
@@ -134,7 +138,8 @@ struct SetupRecoveryTests {
         let gate = PermissionGate()
         defer { gate.finish() }
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.permissionPlan = { SetupPermissionPlan(active: [.camera]) }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState(grantedPermissions: ["camera"]) }, persist: { _ in })
         let health = Task { await store.reviewPermissionHealth() }
         try await gate.waitForCall(1)
@@ -153,7 +158,8 @@ struct SetupRecoveryTests {
         let gate = PermissionGate()
         defer { gate.finish() }
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.permissionPlan = { SetupPermissionPlan(active: [.camera]) }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         let health = Task { await store.reviewPermissionHealth() }
         try await gate.waitForCall(1)
@@ -175,7 +181,7 @@ struct SetupRecoveryTests {
     func UIRefreshDoesNotRecordGrants() async {
         var saved: [SetupState] = []
         var model = SetupModel()
-        model.refreshPermissions = { [.camera: .granted] }
+        model.refreshPermissions = { _ in [.camera: .granted] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { saved.append($0) })
         await store.refreshPermissions()
         #expect(store.status(of: .camera) == .granted)

@@ -59,9 +59,7 @@ struct SetupNote: Equatable, Sendable {
     }
 }
 
-/// The permission rows, in the order the step shows them. Each names
-/// the existing code path that grants or checks it — the step is a hub
-/// over flows that already exist, never a new request path.
+/// Permissions read or requested by JR-Bar features.
 enum SetupPermission: String, CaseIterable, Sendable, Identifiable {
     case notifications
     case calendar
@@ -101,7 +99,7 @@ enum SetupPermission: String, CaseIterable, Sendable, Identifiable {
     var enables: String {
         switch self {
         case .notifications:
-            return "A banner when a session finishes or needs you — the ask can even carry Approve and Deny."
+            return "Notifications show asks and finished runs in banners, and the panel still shows them without banners."
         case .calendar:
             return "The next meeting on the notch card, with a Join button."
         case .reminders:
@@ -115,7 +113,7 @@ enum SetupPermission: String, CaseIterable, Sendable, Identifiable {
         case .bluetooth:
             return "The notch's connect announcements — \"AirPods connected\"."
         case .accessibility:
-            return "Answering asks straight into the session's terminal, and following Alcove's capsule."
+            return Self.accessibilityDetail(modern: Self.scopedAccessibility)
         case .automation:
             return "System Events for appearance and Dock controls."
         case .location:
@@ -127,6 +125,16 @@ enum SetupPermission: String, CaseIterable, Sendable, Identifiable {
         case .lidHelper:
             return "Agents keep running with the lid shut (Utilities & Toys › Keep Awake). Copy the command, paste it in Terminal; it asks for your password once."
         }
+    }
+
+    static let scopedAccessibility = ProcessInfo.processInfo.isOperatingSystemAtLeast(
+        OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+
+    static func accessibilityDetail(modern: Bool) -> String {
+        if modern {
+            return "Dock previews and menu bar hiding use System & App Protection Override for apps you allow, and the JR-Bar panel works without it."
+        }
+        return "Dock previews and menu bar hiding use Accessibility, and the JR-Bar panel works without it."
     }
 
     var symbol: String {
@@ -214,24 +222,10 @@ enum SetupPermissionStatus: String, Equatable, Sendable {
     }
 }
 
-/// What the menu-bar style rows preview — the same four facts
-/// `MenuBarStylePicker` computes from the core.
-struct SetupIconPreview: Equatable, Sendable {
-    var meters: [StatusMeter] = []
-    var overflow: Int = 0
-    var sessions: [SessionDot] = []
-    var label: String? = nil
-}
-
-/// The walkthrough's world as closures, injectable so tests never touch
-/// TCC, EventKit, UserNotifications or a socket. `live(core:)` builds
-/// the real one on the same code paths the Settings pages use; the
-/// defaults render a safe placeholder before the delegate wires anything.
 @MainActor
 struct SetupModel {
     /// Whether the daemon is connected with a state frame.
     var monitorLive: () -> Bool = { false }
-    var connectedLights: () -> [String] = { [] }
     /// The Agents step's rows — `health.detected` / `health.hooks` flattened.
     var agents: () -> [SetupAgent] = { [] }
     /// The usage questions for the providers found on this Mac, one each,
@@ -243,29 +237,30 @@ struct SetupModel {
     /// `install_hooks` awaited for one provider; the reply's own words
     /// become the row note, the same reading `SettingsStore.runHook` gives.
     var installHooks: (String) async -> SetupNote = { _ in SetupNote(MonitorWords.label, isError: true) }
-    /// Re-probes every row: EventKit (events + reminders), the
-    /// notification centre, `CGPreflightScreenCaptureAccess`,
-    /// `AVCaptureDevice`, `CBManager.authorization`, `AXIsProcessTrusted`,
-    /// `INFocusStatusCenter`, the FDA probe. Audio capture has no public
-    /// status read — its row stays "Unknown" with a pane link.
-    var refreshPermissions: () async -> [SetupPermission: SetupPermissionStatus] = { [:] }
+    /// Reads the grants used by the caller's features.
+    var refreshPermissions: (Set<SetupPermission>) async -> [SetupPermission: SetupPermissionStatus] = { _ in [:] }
     var permissionPlan: () -> SetupPermissionPlan = { SetupPermissionPlan(active: []) }
     /// The row's button: the real request where one exists, the
     /// system-settings deep link otherwise.
     var act: (SetupPermission) async -> Void = { _ in }
-    /// The Screen Bar's visibility, read and written through the
-    /// delegate's `setScreenBar` (app-state + daemon, kept in step there).
-    var screenBarShown: () -> Bool = { true }
-    var setScreenBar: (Bool) -> Void = { _ in }
-    /// `menu_bar_icon_style`, read and written through the Settings
-    /// store's path (app-state + daemon write-through).
-    var iconStyle: () -> String = { StatusIconStyle.mark.rawValue }
-    var setIconStyle: (String) -> Void = { _ in }
-    /// What the style rows preview — live providers when the core has
-    /// them, the shared sample otherwise.
-    var iconPreview: () -> SetupIconPreview = {
-        SetupIconPreview(meters: StatusItemController.sampleMeters,
-                         sessions: StatusItemController.sampleSessionDots)
+}
+
+extension SetupPermission {
+    @MainActor var recoverySettingsURL: URL? {
+        switch self {
+        case .notifications: SetupModel.notificationsSettingsURL
+        case .calendar: SetupModel.calendarSettingsURL
+        case .reminders: SetupModel.remindersSettingsURL
+        case .camera: SetupModel.cameraSettingsURL
+        case .screenRecording, .audioCapture: SetupModel.audioCaptureSettingsURL
+        case .bluetooth: SetupModel.bluetoothSettingsURL
+        case .accessibility: SetupModel.accessibilitySettingsURL
+        case .automation: AutomationPermission.settingsURL
+        case .location: SetupModel.locationSettingsURL
+        case .fullDiskAccess: SetupModel.fullDiskAccessSettingsURL
+        case .focusStatus: SetupModel.focusSettingsURL
+        case .lidHelper: nil
+        }
     }
 }
 
@@ -313,9 +308,6 @@ extension SetupModel {
     static func live(core: CoreModel) -> SetupModel {
         var model = SetupModel()
         model.monitorLive = { [weak core] in core?.isLive ?? false }
-        model.connectedLights = { [weak core] in
-            (core?.devices ?? []).filter { $0.connected == true }.map { $0.name ?? $0.kind }
-        }
         model.agents = { [weak core] in
             guard let core else { return [] }
             let document = SettingsDocument(core.settings?.document ?? .object([:]))
@@ -332,15 +324,15 @@ extension SetupModel {
         }
         model.usageOffers = { [weak core] in try await Self.usageOffers(on: core) }
         model.setUsage = { [weak core] provider, on in await Self.setUsage(provider, on: on, core: core) }
-        model.refreshPermissions = { [weak core] in
-            var statuses = await Self.probePermissions()
-            // The daemon owns the helper's install state (`power.closed_lid`).
-            statuses[.lidHelper] = Self.lidHelperStatus(
-                helperInstalled: core?.isLive == true ? core?.state?.power?.closedLid?.helperInstalled : nil)
+        model.refreshPermissions = { [weak core] permissions in
+            var statuses = await Self.probePermissions(permissions)
+            if permissions.contains(.lidHelper) {
+                statuses[.lidHelper] = Self.lidHelperStatus(
+                    helperInstalled: core?.isLive == true ? core?.state?.power?.closedLid?.helperInstalled : nil)
+            }
             return statuses
         }
         model.act = { permission in await Self.act(on: permission) }
-        model.iconPreview = { [weak core] in Self.iconPreview(core: core) }
         return model
     }
 
@@ -403,35 +395,28 @@ extension SetupModel {
 
     // MARK: Permission probes — each is the check the owning feature runs
 
-    static func probePermissions() async -> [SetupPermission: SetupPermissionStatus] {
-        var statuses: [SetupPermission: SetupPermissionStatus] = [
-            // FoldCapturePermission's own preflight — it never prompts.
-            // The probe asks live (`granted` is the 30 s cache meant
-            // for the per-frame path), which also refreshes that cache.
-            .screenRecording: FoldCapturePermission.recheck() ? .granted : .needed,
-            // The check AlcoveFollower runs before reading Alcove's frames.
-            .accessibility: AXIsProcessTrusted() ? .granted : .needed,
-            .fullDiskAccess: .unknown,
-            // The app's own Focus grant — MenuBarTriggers' rules and
-            // the combined status item's moon read `INFocusStatusCenter`.
-            .focusStatus: focusStatus(),
-            // The announce watcher's IOBluetooth registration is what
-            // prompts; `CBManager.authorization` reads TCC without it.
-            .bluetooth: bluetoothStatus(),
-            // No public preflight for the process tap's consent —
-            // the row is honest about not knowing.
-            .audioCapture: .unknown,
-        ]
-        statuses[.calendar] = calendarStatus()
-        statuses[.reminders] = reminderStatus()
-        statuses[.camera] = cameraStatus()
-        statuses[.notifications] = await notificationStatus()
-        // Asked without prompting — the same read the Dark chip makes
-        // before it flips.
-        statuses[.automation] = automationStatus(
-            await Task.detached { AutomationPermission.systemEvents(ask: false) }.value)
-        statuses[.location] = locationStatus(locationManager.authorizationStatus,
-                                             servicesEnabled: CLLocationManager.locationServicesEnabled())
+    static func probePermissions(_ permissions: Set<SetupPermission>) async
+        -> [SetupPermission: SetupPermissionStatus] {
+        var statuses: [SetupPermission: SetupPermissionStatus] = [:]
+        for permission in SetupPermission.allCases where permissions.contains(permission) {
+            switch permission {
+            case .notifications: statuses[permission] = await notificationStatus()
+            case .calendar: statuses[permission] = calendarStatus()
+            case .reminders: statuses[permission] = reminderStatus()
+            case .camera: statuses[permission] = cameraStatus()
+            case .screenRecording: statuses[permission] = FoldCapturePermission.recheck() ? .granted : .needed
+            case .bluetooth: statuses[permission] = bluetoothStatus()
+            case .accessibility: statuses[permission] = AXIsProcessTrusted() ? .granted : .needed
+            case .automation:
+                statuses[permission] = automationStatus(
+                    await Task.detached { AutomationPermission.systemEvents(ask: false) }.value)
+            case .location:
+                statuses[permission] = locationStatus(locationManager.authorizationStatus,
+                    servicesEnabled: CLLocationManager.locationServicesEnabled())
+            case .focusStatus: statuses[permission] = focusStatus()
+            case .audioCapture, .fullDiskAccess, .lidHelper: statuses[permission] = .unknown
+            }
+        }
         return statuses
     }
 
@@ -667,10 +652,7 @@ extension SetupModel {
         NSPasteboard.general.setString(command, forType: .string)
     }
 
-    /// NotificationBridge asks with `.alert/.sound/.badge` the first
-    /// time a banner is due; the walkthrough asks with the same options
-    /// up front instead, and deep-links to the Notifications pane once
-    /// denied — the same link Settings › Alerts & Sounds shows.
+    /// Ask for banners after a person chooses Allow.
     static func requestNotifications() async {
         guard Bundle.main.bundleIdentifier != nil else { return }
         let center = UNUserNotificationCenter.current()
@@ -740,62 +722,6 @@ extension SetupModel {
         }
     }
 
-    // MARK: Menu-bar icon preview — `MenuBarStylePicker`'s own facts
-
-    /// The meters, dots, overflow and label the picker's rows draw, from
-    /// the live core when it has any and the shared samples otherwise —
-    /// the same derivation `MenuBarStylePicker` runs, kept here so the
-    /// setup step previews the reader's own menu bar too.
-    static func iconPreview(core: CoreModel?) -> SetupIconPreview {
-        guard let core else {
-            return SetupIconPreview(meters: StatusItemController.sampleMeters,
-                                    sessions: StatusItemController.sampleSessionDots,
-                                    label: StatusMarkState(working: 2, asks: 1).face(for: .markNumbers).label)
-        }
-        let document = SettingsDocument(core.settings?.document ?? .object([:]))
-        let preferred = document.strings("usage_graph_providers") ?? []
-        let shown = AppDelegate.meteredProviders(preferred: preferred, usage: core.isLive ? core.usage : [])
-        let now = Date().timeIntervalSince1970
-        let meters: [StatusMeter] = shown.isEmpty ? StatusItemController.sampleMeters
-            : shown.prefix(StatusIconRenderer.maxMeters).map { provider in
-                StatusItemController.previewMeter(for: provider, document: document, now: now)
-            }
-        let live = core.isLive ? core.sessions : []
-        let sessions: [SessionDot] = live.isEmpty ? StatusItemController.sampleSessionDots
-            : live.sorted { rank($0) < rank($1) }.map { session in
-                let activity = SessionActivity.reduce(session)
-                let state: StatusDotState = session.ask != nil || activity == .waiting ? .ask
-                    : activity == .failed ? .error
-                    : activity == .working ? .working
-                    : activity == .done ? .done : .idle
-                return SessionDot(id: session.id, state: state,
-                                  accentHex: activity == .working
-                                    ? ProviderStyle.style(for: session.provider, document: document).accentHex : nil)
-            }
-        let label: String?
-        if core.isLive, let aggregate = core.state?.aggregate {
-            label = StatusMarkState(working: aggregate.active, asks: aggregate.needsYou,
-                                    failed: aggregate.failed).face(for: .markNumbers).label
-        } else {
-            label = StatusMarkState(working: 2, asks: 1).face(for: .markNumbers).label
-        }
-        return SetupIconPreview(meters: meters, overflow: max(0, shown.count - StatusIconRenderer.maxMeters),
-                                sessions: sessions, label: label)
-    }
-
-    /// Asks lead, then failures, work and done — the panel's order, the
-    /// same ranking `MenuBarStylePicker` uses.
-    private static func rank(_ session: CoreSession) -> Int {
-        if session.ask != nil { return 0 }
-        switch SessionActivity.reduce(session) {
-        case .waiting: return 1
-        case .failed: return 2
-        case .working: return 3
-        case .done: return 4
-        case .ended: return 5
-        case .idle: return 6
-        }
-    }
 }
 
 /// What a successful hook install says. The monitor adds a note when the

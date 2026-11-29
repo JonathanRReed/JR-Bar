@@ -1609,6 +1609,7 @@ class StatusBarController(NSObject):
             settings_saver=lambda candidate: save_settings(candidate),
             on_projection=self._dnd_projection_changed,
             named_focus_reader=focus_sync.active_focus_mode_identifiers,
+            observes_focus=lambda: self.settings.focus_sync_enabled,
         )
         self.notification_client = HeadlessNotificationClient()
         self._notification_action_bindings: dict[
@@ -5200,7 +5201,8 @@ class StatusBarController(NSObject):
         dnd_controller = getattr(self, "dnd_controller", None)
         observation = getattr(dnd_controller, "focus_observation", None)
         if not (
-            getattr(observation, "authorization", None)
+            self.settings.focus_named_rules_enabled
+            and getattr(observation, "authorization", None)
             is FocusAuthorization.AUTHORIZED
             and getattr(observation, "activity", None) is FocusActivity.ACTIVE
         ):
@@ -7456,6 +7458,8 @@ class StatusBarController(NSObject):
         called the uncached read ~4.7x/second on the main thread when
         Focus sync was on. Unavailability (no FDA) is cached too, so an
         ungranted machine stops paying the OSError path every call."""
+        if not self.settings.focus_named_rules_enabled:
+            return []
         cached = getattr(self, "_focus_ids_cache", None)
         now = time.monotonic()
         if cached is not None and now - cached[0] < 1.0:
@@ -8735,7 +8739,7 @@ class StatusBarController(NSObject):
                     pass
             active_focus_ids = None
             focus_available = None
-            if request.read_focus:
+            if request.read_focus and self.settings.focus_named_rules_enabled:
                 try:
                     active_focus_ids = tuple(
                         focus_sync.active_focus_mode_identifiers()
@@ -8998,7 +9002,7 @@ class StatusBarController(NSObject):
             ):
                 needs_refresh = True
 
-        if result.active_focus_ids is not None:
+        if result.active_focus_ids is not None and self.settings.focus_named_rules_enabled:
             active_focus_ids = set(result.active_focus_ids)
             self._focus_observation_available = (
                 result.focus_available
@@ -9483,8 +9487,7 @@ class StatusBarController(NSObject):
     ) -> bool:
         setting_relevant = bool(
             any(device.enabled and device.auto_brightness_enabled for device in self.settings.devices)
-            or self.settings.focus_sync_enabled
-            or self.settings.focus_profile_rules
+            or self.settings.focus_named_rules_enabled
         )
         presentation_relevant = inputs.screen_bar_enabled and inputs.visible
         return bool(
@@ -10022,9 +10025,7 @@ class StatusBarController(NSObject):
                         device.enabled and device.auto_brightness_enabled
                         for device in self.settings.devices
                     ),
-                    read_focus=bool(
-                        self.settings.focus_sync_enabled or self.settings.focus_profile_rules
-                    ),
+                    read_focus=self.settings.focus_named_rules_enabled,
                     read_accessibility=read_accessibility,
                     previous_accessibility_preferences=(
                         self._accessibility_display_preferences

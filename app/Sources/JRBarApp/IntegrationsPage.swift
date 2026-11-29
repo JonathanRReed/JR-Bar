@@ -7,9 +7,6 @@ import SwiftUI
 struct IntegrationsPage: View {
     let store: SettingsStore
     @ViewState private var serving: Bool?
-    @ViewState private var focusAccess = SetupPermissionStatus.unknown
-    @ViewState private var calendarAccess = SetupPermissionStatus.unknown
-    @ViewState private var remindersAccess = SetupPermissionStatus.unknown
 
     private var serveEnabled: Bool { store.values.bool("serve_enabled") ?? false }
     private var serveKey: String { "\(store.isLive)-\(serveEnabled)" }
@@ -66,21 +63,6 @@ struct IntegrationsPage: View {
                     appNames: ([rival.name] + rival.otherNames).map { "\($0).app" }), page: .utilities, feature: "dock")
             }
         }
-        SettingGroup("System access") {
-            connection("Focus Status", status: focusAccess.word, page: .alerts)
-            connection("Calendar", status: calendarAccess.word, page: .notch)
-            connection("Reminders", status: remindersAccess.word, page: .notch)
-        }
-        .task { refreshAccess() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            refreshAccess()
-        }
-    }
-
-    private func refreshAccess() {
-        focusAccess = SetupModel.focusStatus()
-        calendarAccess = SetupModel.calendarStatus()
-        remindersAccess = SetupModel.reminderStatus()
     }
 
     private var menuBarApps: [MenuBarRivals.Rival] {

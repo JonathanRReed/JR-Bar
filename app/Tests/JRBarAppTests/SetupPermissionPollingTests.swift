@@ -48,7 +48,7 @@ struct SetupPermissionPollingTests {
         let gate = Gate()
         var timer: Timer?
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in },
                                schedulePermissionPoll: { tick in
             let scheduled = Self.manualPoll(tick)
@@ -75,7 +75,7 @@ struct SetupPermissionPollingTests {
     func initialScanCoalescesWithPoll() async throws {
         let gate = Gate()
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in }, schedulePermissionPoll: Self.manualPoll)
         defer { store.stopPermissionUpdates(); gate.finish() }
         let initial = try #require(store.startPermissionUpdates())
@@ -96,7 +96,7 @@ struct SetupPermissionPollingTests {
     func stoppedQueuedInitialScanDoesNotProbe() async throws {
         var reads = 0
         var model = SetupModel()
-        model.refreshPermissions = { reads += 1; return [.camera: .granted] }
+        model.refreshPermissions = { _ in reads += 1; return [.camera: .granted] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in }, schedulePermissionPoll: Self.manualPoll)
         defer { store.stopPermissionUpdates() }
         let initial = try #require(store.startPermissionUpdates())
@@ -110,7 +110,7 @@ struct SetupPermissionPollingTests {
     func repeatedStartCoalesces() async throws {
         let gate = Gate()
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in }, schedulePermissionPoll: Self.manualPoll)
         defer { store.stopPermissionUpdates(); gate.finish() }
         let initial = try #require(store.startPermissionUpdates())
@@ -128,7 +128,7 @@ struct SetupPermissionPollingTests {
     func stoppedQueuedInitialScanKeepsReopenedScanIndependent() async throws {
         let gate = Gate()
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in }, schedulePermissionPoll: Self.manualPoll)
         defer { store.stopPermissionUpdates(); gate.finish() }
         let old = try #require(store.startPermissionUpdates())
@@ -154,7 +154,7 @@ struct SetupPermissionPollingTests {
         let gate = Gate()
         defer { gate.finish() }
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in }, schedulePermissionPoll: Self.manualPoll)
         let old = try #require(store.pollPermissions())
         try await gate.waitForCall(1)
@@ -193,7 +193,7 @@ struct SetupPermissionPollingTests {
     func stoppedQueuedPollDoesNotProbe() async throws {
         var reads = 0
         var model = SetupModel()
-        model.refreshPermissions = { reads += 1; return [.camera: .granted] }
+        model.refreshPermissions = { _ in reads += 1; return [.camera: .granted] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in }, schedulePermissionPoll: Self.manualPoll)
         let queued = try #require(store.pollPermissions())
         store.stopPermissionUpdates()
@@ -211,7 +211,7 @@ struct SetupPermissionPollingTests {
         let gate = Gate()
         defer { gate.finish() }
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in }, schedulePermissionPoll: Self.manualPoll)
         store.stopPermissionUpdates()
         store.stopPermissionUpdates()
@@ -233,7 +233,8 @@ struct SetupPermissionPollingTests {
         defer { gate.finish() }
         var saved: [SetupState] = []
         var model = SetupModel()
-        model.refreshPermissions = { await gate.read() }
+        model.permissionPlan = { SetupPermissionPlan(active: [.camera]) }
+        model.refreshPermissions = { _ in await gate.read() }
         let store = SetupStore(model: model, load: { SetupState(grantedPermissions: ["camera"]) },
                                persist: { saved.append($0) }, schedulePermissionPoll: Self.manualPoll)
         let health = Task { await store.reviewPermissionHealth() }
