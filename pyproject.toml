@@ -90,6 +90,9 @@ include = ["jrbar*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--strict-config", "--strict-markers"]
+markers = [
+    "full_suite: scale, exhaustive matrix, or native-tool coverage included in the full suite",
+]
 tmp_path_retention_count = 0
 tmp_path_retention_policy = "none"
 

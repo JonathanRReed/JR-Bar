@@ -1,6 +1,7 @@
 """Every shipped animation and mix, with explicit fallback expectations."""
 import itertools
 from dataclasses import replace
+from functools import cache
 
 import pytest
 
@@ -94,9 +95,36 @@ def raw_firmware(request):
     return RawSdLedWasmController(request.param)
 
 
-@pytest.mark.parametrize("mix,animation,variant,providers", sorted({case[:4] for case in CASES}))
-def test_all_mix_animation_parameter_provider_combinations(raw_firmware, mix, animation, variant, providers):
-    count = raw_firmware.led_count
+def grid_cases(shard):
+    # Round-robin across the ordered inputs keeps each worker's mix of cheap
+    # and expensive programs similar. The eight files retain loadfile scheduling.
+    combinations = sorted({case[:4] for case in CASES})
+    for index, case in enumerate(combinations):
+        if (index // 4 + index % 4) % 8 != shard:
+            continue
+        if case[2] == "default":
+            yield case
+        else:
+            yield pytest.param(*case, marks=pytest.mark.full_suite)
+
+
+@pytest.fixture(scope="module", params=(2, 8))
+def grid_firmware(request):
+    count = request.param
+    firmware = RawSdLedWasmController(count)
+
+    @cache
+    def accepts_after_reset(program):
+        # Cache only the result for the same bytes, LED count and reset state.
+        # Every caller still checks the program it actually produced.
+        firmware.reset(0)
+        return firmware.parse(program, 0).ok
+
+    return count, accepts_after_reset
+
+
+def assert_grid_case(grid_firmware, mix, animation, variant, providers):
+    count, accepts_after_reset = grid_firmware
     settings = settings_for_case(mix, animation, variant)
     rows = statuses(providers)
     plan = plan_agent_mix(_active_agents(rows, settings), settings, led_count=count)
@@ -127,8 +155,7 @@ def test_all_mix_animation_parameter_provider_combinations(raw_firmware, mix, an
                 assert explanation["played"] == "ask"
             if explanation["cue"] is None:
                 assert program == live
-            raw_firmware.reset(0)
-            assert raw_firmware.parse(program, 0).ok, program
+            assert accepts_after_reset(program), program
 
 
 @pytest.mark.parametrize("mix", ("alternate", "relay", "weave", "tide"))
