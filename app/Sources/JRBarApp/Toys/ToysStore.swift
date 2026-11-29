@@ -28,7 +28,7 @@ final class ToysStore {
             if state.aquarium != oldValue.aquarium { aquarium?.stateReplaced() }
             if state.notchBuddy.enabled != oldValue.notchBuddy.enabled { notchBuddy.syncRuntime() }
             if state.confetti.enabled != oldValue.confetti.enabled { confetti.roomChanged() }
-            if state.seasonal != oldValue.seasonal { seasonal.settingsChanged() }
+            if state.seasonal != oldValue.seasonal { syncSeasonal() }
         }
     }
 
@@ -36,7 +36,7 @@ final class ToysStore {
     /// notch and Settings dress from it.
     let seasonal: SeasonalStore
     /// The garland under the closed notch's Screen Bar, in the app only.
-    @ObservationIgnored private var seasonalBand: SeasonalBandOverlay?
+    @ObservationIgnored private(set) var seasonalBand: SeasonalBandOverlay?
 
     /// The cards, in contract order: Fold, Aquarium, Notch Buddy,
     /// Confetti. The Notch toy lives on the Utilities page. The page
@@ -115,12 +115,21 @@ final class ToysStore {
         // keeps only the page's cards.
         self.toys = cards
         seasonal.settings = { [weak self] in self?.state.seasonal ?? SeasonalSettings() }
-        seasonal.settingsChanged()
-        if notchRuntimeEnabled { seasonalBand = SeasonalBandOverlay(seasonal: seasonal) }
+        syncSeasonal()
     }
 
     isolated deinit {
         shutdown()
+    }
+
+    private func syncSeasonal() {
+        seasonal.settingsChanged()
+        if state.seasonal.enabled, notch?.runtimeEnabled == true {
+            if seasonalBand == nil { seasonalBand = SeasonalBandOverlay(seasonal: seasonal) }
+        } else {
+            seasonalBand?.stop()
+            seasonalBand = nil
+        }
     }
 
     /// Retire toy work before the owner's windows or run loop disappear.
