@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 NATIVE_STEPS = ("native_process_info", "native_applications", "native_displays", "native_events",
                 "native_eventkit", "native_sound", "native_run_loop", "native_blocks",
-                "native_apple_http", "native_workspace", "keychain_read", "hid")
+                "native_apple_http", "native_workspace", "native_battery", "keychain_read", "hid")
 
 
 @contextmanager
@@ -204,6 +204,14 @@ def keychain_read():
     # Bind Security without opening a Keychain, reading an item, changing
     # interaction policy or requesting a dialog.
     _load_api()
+
+
+def native_battery():
+    from .native_battery import smart_battery_properties
+
+    # Desktops may have no battery. The read still binds the IOKit symbols.
+    properties = smart_battery_properties()
+    assert properties is None or isinstance(properties, dict)
 
 
 def hid():
