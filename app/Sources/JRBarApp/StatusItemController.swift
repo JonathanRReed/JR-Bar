@@ -185,9 +185,11 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// One tooltip line per session for the `agents` style
     /// ("docs-sweep · waiting on you 2h 31m · Gemini"), same order.
     var sessionLines: [String] = [] { didSet { if sessionLines != oldValue { redraw() } } }
-    /// The breathing clock: two frames a second, only while the dot moves.
-    private static let breathingInterval: TimeInterval = 0.5
-    private var breathing: Timer?
+    private var breathStart: CFTimeInterval?
+    private let breathLayer = CALayer()
+    private var breathPlaceholder: NSImage?
+    private var breathSource: NSImage?
+    private var breathScale: CGFloat = 0
     private var phase: Double = 0
     /// A strip's own width as the plan last gave it; 0 for the square
     /// and label styles. `syncLength` writes the item's length only when
@@ -460,6 +462,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// the saved slot first, so the new item lands where a fresh one does.
     /// Never two items: the old one is removed before the new registers.
     func recreate(resetPlacement: Bool, reason: String) {
+        removeBreathLayer()
         Self.log.error("status item: recreating (\(reason, privacy: .public)), placement reset \(resetPlacement, privacy: .public)")
         statusItem.button?.target = nil
         statusItem.button?.action = nil
@@ -622,7 +625,9 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// Writes the button's image and label.
     private func dressButton() {
         guard let button = statusItem.button else { return }
-        if button.image !== wornImage { button.image = wornImage }
+        let image = breathLayer.superlayer === button.layer && breathPlaceholder?.size == wornImage?.size
+            ? breathPlaceholder : wornImage
+        if button.image !== image { button.image = image }
         if let label = currentLabel {
             if button.attributedTitle.string != label || button.imagePosition != .imageLeading {
                 button.attributedTitle = Self.labelTitle(label)
@@ -672,10 +677,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             // resolved under the button's appearance — black on a dark bar
             // is no hint at all.
             let appearance = button.effectiveAppearance
-            var tint = NSColor.labelColor
-            appearance.performAsCurrentDrawingAppearance {
-                tint = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor
-            }
+            let tint = Self.resolvedLabelColor(appearance)
             let spacer = boundarySpacer
             let folded = foldedCache.image(for: source, spacer: spacer, chevron: chevron,
                                            appearance: appearance.name.rawValue) {
@@ -687,6 +689,72 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
         dressButton()
         syncLength()
+        refreshBreathLayer(button)
+    }
+
+    private func refreshBreathLayer(_ button: NSStatusBarButton) {
+        guard let started = breathStart, let spec = currentSpec, let wornImage, !wornImage.isTemplate,
+              let window = button.window, window.isVisible, statusItem.isVisible,
+              let frame = button.cell?.imageRect(forBounds: button.bounds), !frame.isEmpty else {
+            removeBreathLayer()
+            return
+        }
+        button.wantsLayer = true
+        guard let parent = button.layer else { return }
+        let scale = window.backingScaleFactor
+        if breathSource !== wornImage || breathLayer.superlayer !== parent || scale != breathScale {
+            var frames: [CGImage] = []
+            for phase in StatusBreathTrack.phases {
+                var frameSpec = spec
+                frameSpec.phase = phase
+                let source = renderer.image(for: frameSpec)
+                let frame = boundarySpacer == 0 ? source
+                    : Self.folded(source, spacer: boundarySpacer, chevron: true,
+                                  hintTint: Self.resolvedLabelColor(button.effectiveAppearance))
+                guard let cgImage = StatusBreathTrack.raster(frame, scale: scale) else {
+                    removeBreathLayer()
+                    return
+                }
+                frames.append(cgImage)
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            breathLayer.removeFromSuperlayer()
+            parent.addSublayer(breathLayer)
+            breathLayer.frame = frame
+            breathLayer.contentsScale = scale
+            breathLayer.contents = frames.first
+            let animation = StatusBreathTrack.animation(frames: frames, start: started, on: breathLayer)
+            breathLayer.add(animation, forKey: "status-breath")
+            CATransaction.commit()
+            breathSource = wornImage
+            breathScale = scale
+            breathPlaceholder = NSImage(size: wornImage.size)
+            dressButton()
+        } else if breathLayer.frame != frame {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            breathLayer.frame = frame
+            CATransaction.commit()
+        }
+    }
+
+    private static func resolvedLabelColor(_ appearance: NSAppearance) -> NSColor {
+        var tint = NSColor.labelColor
+        appearance.performAsCurrentDrawingAppearance {
+            tint = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor
+        }
+        return tint
+    }
+
+    private func removeBreathLayer() {
+        guard breathLayer.superlayer != nil || breathPlaceholder != nil else { return }
+        breathLayer.removeAllAnimations()
+        breathLayer.removeFromSuperlayer()
+        breathLayer.contents = nil
+        breathSource = nil
+        breathPlaceholder = nil
+        dressButton()
     }
 
     /// The composite: `spacer` points of nothing, then the icon, drawn
@@ -886,36 +954,21 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         redraw()
     }
 
-    /// The 2 Hz clock behind the breathing dots: it runs only while a dot
-    /// actually moves (a working or open-ask dot in the meter styles, an
-    /// ask or failure in the session strip), so a quiet menu bar costs
-    /// nothing. Reduce Motion holds the dot at its brightest instead of
-    /// breathing.
+    /// The strip keeps the same four faces and half-second holds.
     private func syncBreathing() {
         let moving = (iconStyle.isMeters && dotState.animates)
             || (iconStyle == .agents && sessionDots.contains { $0.state.breathes && !$0.dimmed })
         let wanted = Self.breathes(moving: moving,
                                    reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                                    displayAsleep: displayAsleep)
-        if wanted, breathing == nil {
+        if wanted, breathStart == nil {
             phase = 0.5
-            let timer = Timer(timeInterval: Self.breathingInterval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.stepBreathing() }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            breathing = timer
-        } else if !wanted, breathing != nil {
-            breathing?.invalidate()
-            breathing = nil
+            breathStart = CACurrentMediaTime()
+        } else if !wanted, breathStart != nil {
+            breathStart = nil
             phase = 0.5
+            removeBreathLayer()
         }
-    }
-
-    /// One beat of the breathing clock: the next of the dot's four faces.
-    /// The timer calls it; a test cranks it by hand.
-    func stepBreathing() {
-        phase = (phase + 0.25).truncatingRemainder(dividingBy: 1)
-        redraw()
     }
 
     /// Whether the breathing clock should run. Nobody sees the menu bar
