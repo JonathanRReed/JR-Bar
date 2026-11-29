@@ -586,7 +586,7 @@ final class ScreenBarController {
 
     /// Native menu-title geometry for diagnostics and menu interaction.
     /// It does not change the user's wing visibility.
-    private let appMenus = AppMenuExtent()
+    private let appMenus = AppMenuExtent.shared
 
     let notificationCenter: NotificationCenter
     let workspaceCenter: NotificationCenter
@@ -700,7 +700,7 @@ final class ScreenBarController {
         removeObservers()
         powerMonitor.stop()
         audioMonitor.stop()
-        appMenus.stop()
+        appMenus.stop(.screenBar)
         panel?.close()
     }
 
@@ -832,11 +832,9 @@ final class ScreenBarController {
     }
 
     @objc private func screensChanged(_ note: Notification) {
-        // The preferred screen can change hands here (the lid closed
-        // onto an external, or opened again), so the reader starts or
-        // stops before the running one re-reads the titles that moved.
+        // The preferred screen can change hands here. The shared menu
+        // reader handles title refreshes when the display layout changes.
         updateAppMenuWatch()
-        appMenus.refresh()
         reposition()
         // A video may fill the old screen but not the new one, or the
         // other way around, without any frontmost-app or Space change.
@@ -1246,9 +1244,9 @@ final class ScreenBarController {
     private func updateAppMenuWatch() {
         let notched = ScreenBarGeometry.preferredScreen().map(ScreenBarGeometry.hasNotch) ?? false
         if isShown && notchWingsEnabled && capsule == nil && notched {
-            appMenus.start()
+            appMenus.start(.screenBar)
         } else {
-            appMenus.stop()
+            appMenus.stop(.screenBar)
         }
     }
 

@@ -20,10 +20,20 @@ final class MenuBarInventoryObserver: @unchecked Sendable {
          new.filter { element in !old.contains { CFEqual(element, $0) } })
     }
 
+    static func registrations(for source: Source) -> [String: [AXUIElement]] {
+        let elements = [source.bar].compactMap { $0 } + source.children
+        return [
+            kAXCreatedNotification: elements,
+            kAXUIElementDestroyedNotification: elements,
+            kAXMovedNotification: source.pills,
+            kAXResizedNotification: source.pills,
+        ]
+    }
+
     func watch(_ sources: [pid_t: Source]) {
         queue.async { [self] in
-            for pid in Array(observers.keys) where sources[pid] == nil { remove(pid) }
-            for (pid, source) in sources {
+            for pid in Array(observers.keys) where sources[pid]?.bar == nil { remove(pid) }
+            for (pid, source) in sources where source.bar != nil {
                 if observers[pid] == nil {
                     var observer: AXObserver?
                     let callback: AXObserverCallback = { _, _, _, _ in
@@ -34,15 +44,7 @@ final class MenuBarInventoryObserver: @unchecked Sendable {
                     CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
                 }
                 guard let observer = observers[pid] else { continue }
-                let app = AXUIElementCreateApplication(pid)
-                AXUIElementSetMessagingTimeout(app, 0.1)
-                let bars = [source.bar].compactMap { $0 }
-                let registrations = [
-                    kAXCreatedNotification: [app] + bars,
-                    kAXUIElementDestroyedNotification: bars + source.children,
-                    kAXMovedNotification: source.pills,
-                    kAXResizedNotification: source.pills,
-                ]
+                let registrations = Self.registrations(for: source)
                 for (name, current) in registrations {
                     let delta = Self.changes(from: elements[pid]?[name] ?? [], to: current)
                     for element in delta.removed {

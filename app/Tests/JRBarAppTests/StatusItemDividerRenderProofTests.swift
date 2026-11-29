@@ -182,6 +182,49 @@ struct StatusItemDividerRenderProofTests {
         }
     }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
+    func managedSeatProof() throws {
+        let path = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"] ?? "/tmp/jrbar-seats"
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let appearance = try #require(NSAppearance(named: .aqua))
+        let image = NSImage(size: NSSize(width: 390, height: 126), flipped: false) { rect in
+            NSColor(white: 0.96, alpha: 1).setFill()
+            rect.fill()
+            let rows: [(String, CGFloat, String?)] = [
+                ("Resting mark", 155, nil), ("Alert in the same seat", 155, "1 needs you"),
+                ("Alert in a narrow seat", 62, "1 session failed"),
+            ]
+            for (i, row) in rows.enumerated() {
+                let (text, width, label) = row
+                let y = CGFloat(94 - 32 * i)
+                let ink = NSColor.labelColor
+                let glyph = StatusIconRenderer.shared.image(for: .init(style: .mark,
+                    markCap: label == nil ? .neutral : .attention))
+                let wanted = StatusItemController.paintedLength(imageWidth: glyph.size.width, label: label)
+                let fitted = min(max(0, width - glyph.size.width), wanted - glyph.size.width)
+                let spacer = max(0, width - glyph.size.width - fitted)
+                let body = StatusItemController.folded(glyph, spacer: spacer, trailing: fitted)
+                let left = CGFloat(345) - width
+                NSColor(white: 0.83, alpha: 1).setFill()
+                CGRect(x: left, y: y - 2, width: 1, height: 22).fill()
+                Self.drawText(text, x: 12, center: y + 9, font: .systemFont(ofSize: 12), color: ink)
+                Self.drawImage(body, in: CGRect(origin: CGPoint(x: left, y: y), size: body.size),
+                               tint: body.isTemplate ? ink : nil)
+                if let label, fitted > 8 {
+                    let letters = StatusItemController.labelImage(label, ink: ink, fittedWidth: fitted)
+                    let labelFrame = CGRect(origin: CGPoint(x: 345 - fitted, y: y), size: letters.size)
+                    letters.draw(in: labelFrame)
+                }
+            }
+            return true
+        }
+        let rendered = appearance.withDrawingAppearance { StatusBreathTrack.raster(image, scale: 2) }
+        let bitmap = NSBitmapImageRep(cgImage: try #require(rendered))
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        try png.write(to: directory.appendingPathComponent("managed-status-seats.png"))
+    }
+
     private static func drawRow(_ sample: Sample, y: CGFloat) {
         let ink = NSColor.labelColor
         let spec = sample.spec()

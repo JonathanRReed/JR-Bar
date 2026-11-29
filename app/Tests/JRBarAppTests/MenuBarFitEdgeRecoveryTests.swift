@@ -110,11 +110,12 @@ struct MenuBarFitEdgeRecoveryTests {
         }
     }
 
-    @Test("a forty-point shortfall recovers in bounded steps", arguments: [false, true])
+    @Test("a forty-point shortfall recovers in one episode of bounded steps", arguments: [false, true])
     func oversizeRecovery(offRow: Bool) {
         let hider = MenuBarItemHider()
         var length: CGFloat = 43
         var writes: [CGFloat] = []
+        var parkedEpisodes = 0
         var clock = Date(timeIntervalSinceReferenceDate: 1000)
         let fitEdge: CGFloat = 902
         let right: CGFloat = 1121
@@ -130,6 +131,7 @@ struct MenuBarFitEdgeRecoveryTests {
         }
         hider.setControlLength = { _, next in length = next; writes.append(next) }
         hider.now = { clock }
+        hider.onParkedLesson = { parkedEpisodes += 1 }
         hider.barShowing = { true }
         hider.barIsVisible = { true }
         hider.shuttersSuppressed = true
@@ -141,6 +143,7 @@ struct MenuBarFitEdgeRecoveryTests {
         #expect(length == maxFits)
         for _ in 0..<15 { clock += 1.1; hider.reconcile() }
         #expect(writes.count == 6)
+        #expect(parkedEpisodes == 1)
     }
 
     @Test("pills resize, appear and disappear once per stable layout", arguments: [false, true])
@@ -233,8 +236,69 @@ struct MenuBarFitEdgeRecoveryTests {
         #expect(writes.count == beforeSwap)
         passes(20)
         #expect(writes.count == beforeSwap + 1)
-        #expect(hider.fitEdge == 614)
-        #expect(writes.last == 567)
+        #expect(hider.fitEdge == 756)
+        #expect(writes.last == 425)
+    }
+
+    @Test("a reservation with only system chrome still parks a later extra")
+    func lateExtra() throws {
+        let divider = CGRect(x: 1037, y: 4.5, width: 84, height: 24)
+        let pill = item("Pill", 894, 49, pill: true)
+        let clock = MenuBarItem(id: "Protected", ownerPID: 4321, ownerName: "MenuBarAgent",
+            bounds: CGRect(x: 950, y: 4.5, width: 24, height: 24), title: nil, windowID: 0)
+        let edge = MenuBarItemHider.liveFitEdge(base: 902.5, items: [pill], row: row)
+        let plan = MenuBarItemHider.plan(items: [clock, pill], sections: [:], row: row,
+                                         controls: .init(hidden: divider, hiddenGlyph: 43), fitEdge: edge)
+        #expect(plan.hidden.isEmpty && plan.alwaysHidden.isEmpty)
+        #expect(plan.shown.map(\.id) == ["Protected"])
+        let length = try #require(plan.hiddenControlLength)
+        #expect(pack(length: length, widths: [49], overflowFirst: false).visibleApps == 0)
+    }
+
+    @Test("external display holds the spacer through switches until the menus need its seat")
+    func externalMenuRoom() {
+        let hider = MenuBarItemHider()
+        var clock = Date(timeIntervalSinceReferenceDate: 1000)
+        var menuRight: CGFloat = 520
+        var length: CGFloat = 17
+        var writes: [CGFloat] = []
+        hider.holdsMenuRoom = { true }
+        hider.guessedFitEdge = {
+            MenuBarItemHider.baseFitEdge(screen: row, notchRight: nil, menuRight: menuRight)
+        }
+        hider.rowRect = { row }
+        hider.listItems = { [] }
+        hider.controlFrames = {
+            .init(hidden: CGRect(x: 1121 - length, y: 4.5, width: length, height: 24), hiddenGlyph: 17)
+        }
+        hider.setControlLength = { _, size in writes.append(size); length = size }
+        hider.now = { clock }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.listingIsScanned = { false }
+        hider.shuttersSuppressed = true
+        hider.spacerCeiling = { .infinity }
+        func passes(_ count: Int) {
+            for _ in 0..<count { clock += 1.1; hider.reconcile() }
+        }
+
+        passes(12)
+        menuRight = 680
+        passes(12)
+        menuRight = 800
+        passes(2)
+        menuRight = 530
+        passes(12)
+        #expect(writes == [365])
+
+        menuRight = 800
+        passes(12)
+        #expect(writes == [365, 267])
+        for width: CGFloat in [480, 795, 800, 630] {
+            menuRight = width
+            passes(12)
+        }
+        #expect(writes == [365, 267])
     }
 
     @Test("pill geometry cannot become overflow proof")
