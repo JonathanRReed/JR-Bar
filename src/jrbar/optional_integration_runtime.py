@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .creator_micro_adapter import CreatorMicro2Adapter, SemanticState
-from .creator_micro_hidapi import HidApiTransport
 from .creator_micro_lighting import CreatorMicroBrightnessProfile, CreatorMicroLightFrame, creator_micro_light_frame
 from .deck_control_settings import DeckControlSettings, load_deck_controls
 from .deck_input_dispatch import DeckInputDispatch
@@ -30,7 +29,7 @@ class CreatorMicroDiscoveryService:
     def __init__(
         self,
         *,
-        transport_factory: Callable[[], Any] = HidApiTransport,
+        transport_factory: Callable[[], Any] | None = None,
         callback: Callable[[CreatorMicroDiscoveryReceipt], None] | None = None,
     ) -> None:
         self._transport_factory = transport_factory
@@ -39,7 +38,12 @@ class CreatorMicroDiscoveryService:
 
     def start(self) -> bool:
         try:
-            count = len(self._transport_factory().enumerate())
+            factory = self._transport_factory
+            if factory is None:
+                from .creator_micro_hidapi import HidApiTransport
+
+                factory = HidApiTransport
+            count = len(factory().enumerate())
             result = CreatorMicroDiscoveryReceipt(count > 0, count, None if count else "no_device")
         except Exception:
             result = CreatorMicroDiscoveryReceipt(False, reason="transport_unavailable")
@@ -81,6 +85,8 @@ def creator_semantic_state(
 
 
 def _creator_output_adapter(approved_serial: str) -> CreatorMicro2Adapter:
+    from .creator_micro_hidapi import HidApiTransport
+
     transport = HidApiTransport(approved_serial=approved_serial)
     devices = transport.enumerate()
     if not devices:

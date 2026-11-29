@@ -20,6 +20,13 @@ def default_state_dir(home: Path | None = None) -> Path:
     return _state_home(home) / "jrbar"
 
 
+CLOUD_INGEST_TOKEN_FILE = "cloud-ingest.token"
+
+
+def cloud_ingest_token_path(home: Path | None = None) -> Path:
+    return default_state_dir(home) / CLOUD_INGEST_TOKEN_FILE
+
+
 def legacy_state_dirs(home: Path | None = None) -> tuple[Path, ...]:
     """State directories used before the JR-Bar rename, most specific first.
 

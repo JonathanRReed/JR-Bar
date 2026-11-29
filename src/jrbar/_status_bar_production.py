@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import threading
 import time
+from typing import TYPE_CHECKING
 
 from . import daemon_controller as _legacy
 from .ambient_effect_consumer import (
@@ -28,12 +29,11 @@ from .local_health import LocalHealthMonitor, LocalHealthSnapshot, format_local_
 from .performance_metrics import PerformanceRegistry, PerformanceSnapshot
 from .refresh_admission import RefreshAdmission, admit_refresh
 from .transcript_runtime import TranscriptFallbackBatch, TranscriptFallbackService, TranscriptReplay
-from .webhook_delivery import (
-    WebhookDeliveryReceipt,
-    WebhookDeliveryService,
-)
 from .why_light_context import OutputTimingSource
 from .why_light_runtime import project_current_why_light_context
+
+if TYPE_CHECKING:
+    from .webhook_delivery import WebhookDeliveryReceipt, WebhookDeliveryService
 
 # Keep production admission aligned with the retained controller's normal
 # cadence. A shorter override made chatty agent events rebuild the AppKit menu
@@ -868,6 +868,8 @@ else:
         def _webhook_service(self) -> WebhookDeliveryService:
             service = getattr(self, "_production_webhook_service", None)
             if service is None:
+                from .webhook_delivery import WebhookDeliveryService
+
                 service = WebhookDeliveryService()
                 self._production_webhook_service = service
             return service

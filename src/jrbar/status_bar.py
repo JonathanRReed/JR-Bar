@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import sys
 import time
+from importlib import import_module
 from pathlib import Path
 from types import ModuleType
 
@@ -122,6 +123,9 @@ class _StatusBarFacade(ModuleType):
     """Forward reads and monkeypatches to the retained runtime module."""
 
     def __getattr__(self, name: str):
+        if name in {"calendar_watch", "reminders_watch"}:
+            # The facade still hands callers the watcher module when asked.
+            return import_module(f".{name}", __package__)
         if hasattr(_production, name):
             return getattr(_production, name)
         return getattr(_legacy, name)

@@ -7972,12 +7972,12 @@ def build_headless_controller_class() -> type:
             """The daemon's own facts the Settings window shows but never
             writes: the cloud ingest bearer token's path, and whether the
             protected settings are sealed."""
-            from .cloud_ingest import default_token_path
+            from .state_paths import cloud_ingest_token_path
 
             seal = getattr(self, "_core_seal", None)
             return {
                 "scene_state": scene_leases.scene_state(self),
-                "cloud_ingest_token_path": str(default_token_path()),
+                "cloud_ingest_token_path": str(cloud_ingest_token_path()),
                 "settings_seal": (
                     seal.document() if seal is not None else {"state": "unavailable", "changed": None}
                 ),

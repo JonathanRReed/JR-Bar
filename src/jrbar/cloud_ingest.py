@@ -54,7 +54,9 @@ from pathlib import Path
 
 from .models import HookEvent, parse_datetime
 from .private_io import atomic_private_write, ensure_private_file, read_private_text
-from .providers import HOOK_PROVIDERS, canonical_event_name, default_state_dir
+from .providers import HOOK_PROVIDERS, canonical_event_name
+from .state_paths import CLOUD_INGEST_TOKEN_FILE as TOKEN_FILE_NAME
+from .state_paths import cloud_ingest_token_path as default_token_path
 from .request_deadline import RequestDeadlines
 
 # ---------------------------------------------------------------------------
@@ -64,7 +66,6 @@ from .request_deadline import RequestDeadlines
 WIRE_VERSION = 1
 INGEST_PATH = "/v1/agent-event"
 LOOPBACK_HOST = "127.0.0.1"
-TOKEN_FILE_NAME = "cloud-ingest.token"
 TOKEN_BYTES = 32
 CLOUD_INGEST_ENV_VAR = "JRBAR_CLOUD_INGEST"
 ORIGIN_SOURCE = "cloud-ingest"
@@ -267,10 +268,6 @@ class _SessionTable:
 # ---------------------------------------------------------------------------
 # Shared secret
 # ---------------------------------------------------------------------------
-
-
-def default_token_path(home: Path | None = None) -> Path:
-    return default_state_dir(home) / TOKEN_FILE_NAME
 
 
 def _valid_token(value: object) -> str | None:

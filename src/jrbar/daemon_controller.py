@@ -20,18 +20,15 @@ from .core_environment import Workspace as NSWorkspace, EnvironmentCenter as NSN
 
 from . import (
     auto_dim as auto_dim_module,
-    calendar_watch,
     claude_quota,
     display_brightness,
     focus_sync,
-    reminders_watch,
     usage_percent_history,
     usage_stats,
 )
 
 from . import colors as colors_module
 from . import firmware_hold
-from . import ntfy_alert as ntfy_alert_module
 from . import signals as signals_module
 from .accessibility_display import (
     AccessibilityDisplayPreferences,
@@ -165,7 +162,6 @@ from .capacity_types import (
     SourceKey,
 )
 from .capacity_view import CapacityHistoryPresentation, build_capacity_detail
-from .cloud_ingest import CloudIngestConfig, start_cloud_ingest
 from .collector import (
     CLAUDE_TRANSCRIPT_PROVIDER,
     CODEX_TRANSCRIPT_PROVIDER,
@@ -4735,10 +4731,10 @@ class StatusBarController(NSObject):
             return
         self._store_activity_ledger(updated)
         for entry in entries:
-            if entry.kind is ActivityKind.ASKED:
-                self.post_phone_alert(
-                    ntfy_alert_module.KIND_NEEDS_YOU, entry.provider
-                )
+            if entry.kind is ActivityKind.ASKED and getattr(self.settings, "ntfy_enabled", False) is True:
+                from .ntfy_alert import KIND_NEEDS_YOU
+
+                self.post_phone_alert(KIND_NEEDS_YOU, entry.provider)
             event_key = _WEBHOOK_EVENT_BY_ACTIVITY_KIND.get(entry.kind)
             if event_key is None or not self.webhook_event_enabled(event_key):
                 continue
@@ -5137,8 +5133,11 @@ class StatusBarController(NSObject):
                         f"({status.display_name}): {exc}"
                     )
 
-        for status in batch.statuses:
-            self.post_phone_alert(ntfy_alert_module.KIND_FINISHED, status.provider)
+        if getattr(self.settings, "ntfy_enabled", False) is True and batch.statuses:
+            from .ntfy_alert import KIND_FINISHED
+
+            for status in batch.statuses:
+                self.post_phone_alert(KIND_FINISHED, status.provider)
 
         if self.webhook_event_enabled("completion"):
             for status in batch.statuses:
@@ -5447,10 +5446,12 @@ class StatusBarController(NSObject):
             kind is not None and self.interrupt_grant(kind).webhook_allowed
         )
 
-    def phone_alerts_service(self) -> ntfy_alert_module.PhoneAlerts:
+    def phone_alerts_service(self):
         service = getattr(self, "_jrbar_phone_alerts", None)
         if service is None:
-            service = ntfy_alert_module.PhoneAlerts(log=log_status_bar)
+            from .ntfy_alert import PhoneAlerts
+
+            service = PhoneAlerts(log=log_status_bar)
             self._jrbar_phone_alerts = service
         return service
 
@@ -5462,10 +5463,12 @@ class StatusBarController(NSObject):
         session, prompt or project rides along. Never raises into AppKit."""
         if getattr(self.settings, "ntfy_enabled", False) is not True:
             return
+        from .ntfy_alert import KIND_NEEDS_YOU
+
         try:
             event = (
                 "jrbar.ask_opened"
-                if kind == ntfy_alert_module.KIND_NEEDS_YOU
+                if kind == KIND_NEEDS_YOU
                 else "jrbar.completion"
             )
             if not self.webhook_effect_allowed({"event": event}):
@@ -6217,6 +6220,8 @@ class StatusBarController(NSObject):
         self.stop_cloud_ingest_server()
         if not self.settings.cloud_ingest_enabled:
             return
+        from .cloud_ingest import CloudIngestConfig, start_cloud_ingest
+
         try:
             self.cloud_ingest = start_cloud_ingest(
                 self.monitor.ingest_record,
@@ -8777,6 +8782,8 @@ class StatusBarController(NSObject):
             command.key == "calendar-observation"
             and type(command.payload) is CalendarObservationRequest
         ):
+            from . import calendar_watch
+
             try:
                 upcoming = calendar_watch.next_event_start(
                     command.payload.lead_minutes
@@ -8811,6 +8818,8 @@ class StatusBarController(NSObject):
             command.key == "reminders-observation"
             and type(command.payload) is RemindersObservationRequest
         ):
+            from . import reminders_watch
+
             completed = threading.Event()
             observed: list[tuple[object, object]] = []
 
