@@ -4432,7 +4432,7 @@ def test_failed_settings_save_retries_the_latest_change_and_flushes_at_quit(head
 
 def test_the_run_loop_watchdog_starts_with_the_daemon_and_sees_the_command(headless) -> None:
     """A stall is named with the command the run loop was running; the
-    watchdog's no-op comes back through its own selector."""
+    watchdog only arms while a serial callback runs."""
     from jrbar.run_loop_watchdog import RunLoopWatchdog
 
     controller = headless
@@ -4445,12 +4445,12 @@ def test_the_run_loop_watchdog_starts_with_the_daemon_and_sees_the_command(headl
     controller.runCoreCommand_(box)
     assert seen and seen[0] == "set_setting"
     assert controller._core_command_in_flight is None
-    answered: list[bool] = []
-    watchdog.pong = lambda: answered.append(True)
-    controller.coreWatchdogPong_(None)
-    assert answered == [True]
+    loop = core_runtime._application()
+    assert loop.watchdog is watchdog
+    assert watchdog.next_wait_seconds() is None
     controller._core_stop_server()
     assert controller._core_watchdog is None
+    assert loop.watchdog is None
 
 
 def test_the_daemon_doctor_has_no_alcove_line(headless) -> None:

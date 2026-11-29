@@ -5463,15 +5463,11 @@ def build_headless_controller_class() -> type:
         def _core_start_watchdog(self) -> None:
             from .run_loop_watchdog import RunLoopWatchdog
 
-            def post() -> None:
-                self.performSelectorOnMainThread_withObject_waitUntilDone_("coreWatchdogPong:", None, False)
-
             def record(milliseconds: float) -> None:
                 self._performance().record("run_loop_stall", milliseconds, main_thread=False)
 
             try:
                 watchdog = RunLoopWatchdog(
-                    post=post,
                     log=legacy.log_status_bar,
                     in_flight=lambda: self._core_command_in_flight,
                     record=record,
@@ -5481,11 +5477,7 @@ def build_headless_controller_class() -> type:
                 legacy.log_status_bar(f"core: run loop watchdog failed to start: {exc.__class__.__name__}")
                 return
             self._core_watchdog = watchdog
-
-        def coreWatchdogPong_(self, _payload) -> None:
-            watchdog = self._core_watchdog
-            if watchdog is not None:
-                watchdog.pong()
+            _application().watchdog = watchdog
 
         def coreLaunchDeferred_(self, _timer) -> None:
             if getattr(self, "_runtime_termination_started", False) or getattr(self, "_core", None) is None:
@@ -7652,6 +7644,7 @@ def build_headless_controller_class() -> type:
             watchdog = getattr(self, "_core_watchdog", None)
             self._core_watchdog = None
             if watchdog is not None:
+                _application().watchdog = None
                 watchdog.stop()
             drainer = self._core_pending_drainer
             self._core_pending_drainer = None

@@ -1,179 +1,121 @@
-"""The run-loop watchdog names a stall while it happens, with a clock the
-test turns by hand."""
-
+"""The watchdog captures real callback stalls with a manually driven clock."""
 from __future__ import annotations
 
 import threading
+from types import SimpleNamespace
 
+import pytest
+
+from jrbar.daemon_loop import DaemonLoop
 from jrbar.run_loop_watchdog import RunLoopWatchdog, python_stack_of
 
 
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 0.0
+class Clock:
+    now = 0.0
 
     def __call__(self) -> float:
         return self.now
 
 
-def _watchdog(clock, **kwargs):
-    posted: list[float] = []
-    logged: list[str] = []
-    recorded: list[float] = []
-    stacks = iter(kwargs.pop("stacks", ["core_runtime.py:10 _core_lookup_extras < subprocess.py:1 run"] * 10))
-    watchdog = RunLoopWatchdog(
-        post=lambda: posted.append(clock()),
-        log=logged.append,
-        clock=clock,
-        stack=lambda: next(stacks),
-        in_flight=kwargs.pop("in_flight", lambda: "set_setting"),
-        record=recorded.append,
-        **kwargs,
-    )
-    return watchdog, posted, logged, recorded
-
-
-def test_a_quick_run_loop_is_never_logged__and_3_more() -> None:
-    # --- scenario: a_quick_run_loop_is_never_logged
-    clock = _Clock()
-    watchdog, posted, logged, recorded = _watchdog(clock)
-    for _ in range(8):
+def test_idle_arms_no_deadline_and_quick_callbacks_leave_no_timer():
+    clock = Clock()
+    logs = []
+    watchdog = RunLoopWatchdog(log=logs.append, clock=clock)
+    for second in range(60):
+        clock.now = second
+        assert watchdog.next_wait_seconds() is None
         watchdog.tick()
+    for _ in range(30):
+        watchdog.arm()
+        assert watchdog.next_wait_seconds() == pytest.approx(0.75)
         clock.now += 0.05
-        watchdog.pong()
-        clock.now += 0.2
-    assert len(posted) == 8
-    assert logged == [] and recorded == [] and watchdog.stalls == 0
+        watchdog.finish()
+        assert watchdog.next_wait_seconds() is None
+    assert watchdog.stalls == 0
+    assert logs == []
 
-    # --- scenario: a_stall_is_named_while_it_happens_and_logged_when_it_ends
-    """The stack is taken once the no-op is late, not when it finally runs,
-    because by then the run loop has moved on."""
-    clock = _Clock()
-    watchdog, posted, logged, recorded = _watchdog(
-        clock, stacks=["daemon_controller.py:3061 refresh_ < process_registry.py:230 list_processes"]
+
+def test_live_stack_is_taken_at_threshold_and_final_length_is_recorded():
+    clock = Clock()
+    logs, samples, stacks = [], [], []
+    watchdog = RunLoopWatchdog(
+        log=logs.append, clock=clock, record=samples.append,
+        stack=lambda: stacks.append(clock.now) or "daemon_controller.py:120 resolve",
+        in_flight=lambda: "set_setting",
     )
+    watchdog.arm()
+    clock.now = 0.5
     watchdog.tick()
-    for _ in range(8):
-        clock.now += 0.25
-        watchdog.tick()
-    assert len(posted) == 1, "no second ping while the first is unanswered"
-    assert logged == []
-    clock.now += 0.1
-    watchdog.pong()
+    assert stacks == []
+    clock.now = 0.75
     watchdog.tick()
-    assert watchdog.stalls == 1
-    assert recorded == [2100.0]
-    assert logged == [
-        "core: run loop stalled 2.10s in set_setting: "
-        "daemon_controller.py:3061 refresh_ < process_registry.py:230 list_processes"
-    ]
-    assert len(posted) == 2
+    assert stacks == [0.75]
+    assert watchdog.next_wait_seconds() == pytest.approx(4.25)
+    clock.now = 2.1
+    watchdog.finish()
+    watchdog.tick()
+    assert samples == [2100.0]
+    assert logs == ["core: run loop stalled 2.10s in set_setting: daemon_controller.py:120 resolve"]
+    assert watchdog.next_wait_seconds() is None
 
-    # --- scenario: a_long_stall_is_logged_before_it_ends_and_logs_are_rate_limited
-    clock = _Clock()
-    watchdog, posted, logged, recorded = _watchdog(clock, in_flight=lambda: None)
+
+def test_ongoing_report_keeps_one_capture_and_rate_limits_later_lines():
+    clock = Clock()
+    logs, stats = [], []
+    watchdog = RunLoopWatchdog(log=logs.append, clock=clock, record=stats.append, stack=lambda: "fixture:1 busy")
+    watchdog.arm()
+    clock.now = 5.0
     watchdog.tick()
-    while clock.now < 6.0:
-        clock.now += 0.25
-        watchdog.tick()
-    assert len(logged) == 1 and logged[0].startswith("core: run loop stalled for 5.25s and counting:")
-    watchdog.pong()
+    assert watchdog.next_wait_seconds() is None
+    assert "and counting" in logs[0]
+    clock.now = 7.0
+    watchdog.finish()
     watchdog.tick()
-    assert len(logged) == 1, (
-        "the stall's final length lands inside the rate window: counted, not logged"
+    clock.now = 11.0
+    watchdog.arm()
+    clock.now = 12.0
+    watchdog.finish()
+    watchdog.tick()
+    assert len(logs) == 1
+    assert stats == [7000.0, 1000.0]
+    clock.now = 38.0
+    watchdog.arm()
+    clock.now = 39.0
+    watchdog.finish()
+    watchdog.tick()
+    assert "(+2 stalls not logged)" in logs[-1]
+
+
+def test_daemon_loop_arms_during_callbacks_and_finishes_after_failure():
+    clock = Clock()
+    logs = []
+    loop = DaemonLoop()
+    watchdog = RunLoopWatchdog(log=logs.append, clock=clock)
+    loop.watchdog = watchdog
+    calls = []
+
+    def fail():
+        calls.append(watchdog.next_wait_seconds())
+        clock.now += 1.0
+        raise ValueError("synthetic callback error")
+
+    def end():
+        calls.append(watchdog.next_wait_seconds())
+        loop.terminate_(None)
+
+    loop.delegate = SimpleNamespace(
+        applicationDidFinishLaunching_=lambda _: (loop.post(fail), loop.post(end)),
+        applicationWillTerminate_=lambda _: None,
     )
+    loop.run()
+    watchdog.tick()
+    assert calls == [0.75, 0.0]  # The failure receipt is ready during the second callback.
     assert watchdog.stalls == 1
-    # A second stall inside the rate window is counted, then named with the
-    # next line that gets through.
-    clock.now += 0.25
-    watchdog.tick()
-    clock.now += 1.0
-    watchdog.tick()
-    watchdog.pong()
-    watchdog.tick()
-    assert len(logged) == 1 and watchdog.stalls == 2
-    clock.now += 40.0
-    watchdog.tick()
-    watchdog.pong()
-    watchdog.tick()
-    assert len(logged) == 2 and "(+2 stalls not logged)" in logged[1]
-    # A stall already named "and counting" still gets its final length
-    # once the log window has passed — "and counting" alone never says
-    # how long the run loop actually ran.
-    clock.now += 31.0
-    watchdog.tick()
-    assert len(logged) == 3 and "and counting" in logged[2]
-    clock.now += 31.0
-    watchdog.pong()
-    watchdog.tick()
-    assert len(logged) == 4
-    assert logged[3].startswith("core: run loop stalled 62.")
-    assert "and counting" not in logged[3]
+    assert watchdog.next_wait_seconds() is None
 
-    # --- scenario: the_stack_reader_names_the_main_threads_python_frames
-    here = threading.get_ident()
-    frames = python_stack_of(here).split(" < ")
-    # Innermost first: the reader itself, then this test.
-    assert frames[0].startswith("run_loop_watchdog.py:")
-    assert frames[1].startswith("test_run_loop_watchdog.py:")
-    assert frames[1].endswith(" test_a_quick_run_loop_is_never_logged__and_3_more")
+
+def test_stack_names_the_current_python_frames():
+    stack = python_stack_of(threading.get_ident()).split(" < ")
+    assert stack[0].startswith("run_loop_watchdog.py:")
+    assert stack[1].endswith(" test_stack_names_the_current_python_frames")
     assert python_stack_of(None) == ""
-
-
-def _drive(watchdog, clock, *, pings: int, answer_after: float = 0.01) -> list[float]:
-    """Run whole cycles the way the thread does: step, sleep what it asks,
-    with the run loop answering ``answer_after`` seconds after each post."""
-    waits: list[float] = []
-    for _ in range(pings):
-        watchdog.tick()
-        clock.now += answer_after
-        watchdog.pong()
-        wait = watchdog.next_wait_seconds()
-        waits.append(wait)
-        clock.now += max(0.0, wait - answer_after)
-    return waits
-
-
-def test_a_healthy_run_loop_is_pinged_a_quarter_as_often_once_it_has_proved_itself__and_2_more() -> None:
-    # --- scenario: a_healthy_run_loop_is_pinged_less_often
-    clock = _Clock()
-    watchdog, posted, logged, recorded = _watchdog(clock, quiet_after=5)
-    waits = _drive(watchdog, clock, pings=40)
-    assert waits[:5] == [0.25] * 5, "the quick pace holds until the run loop has proved itself"
-    assert waits[5:] == [1.0] * 35
-    assert logged == [] and recorded == []
-    # Forty cycles at the old fixed pace took 10 s and posted 40 pings.
-    assert clock.now > 30.0 and len(posted) == 40
-
-    # --- scenario: a_late_ping_brings_the_quick_pace_back
-    clock = _Clock()
-    watchdog, posted, logged, recorded = _watchdog(clock, quiet_after=3)
-    _drive(watchdog, clock, pings=6)
-    assert watchdog.next_wait_seconds() == 1.0
-    watchdog.tick()
-    clock.now += 1.0  # the run loop is stuck for a second
-    watchdog.tick()   # sees the unanswered ping and takes the stack
-    assert watchdog.next_wait_seconds() == 0.25, "watching a stall closely"
-    clock.now += 0.2
-    watchdog.pong()
-    watchdog.tick()   # settles the late ping and posts the next one
-    assert watchdog.stalls == 1
-    assert logged and logged[0].startswith("core: run loop stalled 1.20s")
-    watchdog.pong()
-    assert watchdog.next_wait_seconds() == 0.25, "the quick pace is back after a stall"
-    waits = _drive(watchdog, clock, pings=6)
-    assert waits[:2] == [0.25] * 2 and waits[2:] == [1.0] * 4, "and it is earned again"
-
-    # --- scenario: a_stall_is_still_named_while_it_happens_at_the_quiet_pace
-    clock = _Clock()
-    watchdog, posted, logged, recorded = _watchdog(
-        clock, quiet_after=2, stacks=["core_runtime.py:10 refresh_ < subprocess.py:1 run"]
-    )
-    _drive(watchdog, clock, pings=4)
-    assert watchdog.next_wait_seconds() == 1.0
-    watchdog.tick()               # a ping goes out and is never answered
-    clock.now += 1.0
-    watchdog.tick()               # one quiet step later it is late: stack taken now
-    clock.now += 5.0
-    watchdog.tick()
-    assert any("and counting" in line and "core_runtime.py:10 refresh_" in line for line in logged)
