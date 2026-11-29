@@ -565,6 +565,7 @@ def test_ready_comes_before_the_pad_the_agents_and_the_peers(headless, monkeypat
     )
     controller = headless
     controller._core_deck_probe_now = MagicMock(name="_core_deck_probe_now")
+    controller._core_deck_integration = lambda: (True, "synthetic-pad")
     controller.applicationDidFinishLaunching_(None)
     assert any(line.startswith("core: ready") for line in lines)
     assert (0.0, "coreLaunchDeferred:", False) in _TimerAPI.calls

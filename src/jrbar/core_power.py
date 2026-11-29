@@ -563,8 +563,6 @@ def _arm_presence_expiry(controller: Any, facts: PresenceFacts | None, now: floa
 
 def set_presence(controller: Any, args: dict[str, Any]) -> dict[str, Any]:
     """The ``presence`` command: the app's report of what it senses."""
-    from . import calendar_watch, reminders_watch
-
     now = time.time()
     try:
         facts = parse_presence(args, now=now, previous=presence_facts(controller))
@@ -573,16 +571,21 @@ def set_presence(controller: Any, args: dict[str, Any]) -> dict[str, Any]:
     # The app's own Calendar and Reminders readings, when it sends them: the
     # glows use them and the helper never needs its own EventKit grant. All
     # or nothing -- a malformed half never lands beside a good one.
-    previous_calendar = calendar_watch._app_facts
-    previous_reminders = reminders_watch._app_due
+    calendar = None
+    previous_calendar = None
     try:
         if "next_event_start" in args:
-            calendar_watch.adopt_app_calendar_facts(args.get("next_event_start"), now=now)
+            from . import calendar_watch as calendar
+
+            previous_calendar = calendar._app_facts
+            calendar.adopt_app_calendar_facts(args["next_event_start"], now=now)
         if "reminders_due" in args:
-            reminders_watch.adopt_app_reminders(args.get("reminders_due"), now=now)
+            from .reminders_watch import adopt_app_reminders
+
+            adopt_app_reminders(args["reminders_due"], now=now)
     except ValueError as error:
-        calendar_watch._app_facts = previous_calendar
-        reminders_watch._app_due = previous_reminders
+        if calendar is not None:
+            calendar._app_facts = previous_calendar
         raise _command_error("invalid_args", str(error)) from error
     _apply_presence(controller, facts)
     return {"presence": presence_state_document(controller, now=now)}

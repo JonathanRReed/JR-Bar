@@ -5477,7 +5477,6 @@ def build_headless_controller_class() -> type:
                     "coreSettingsChanged:", None, False))
             self.performSelectorOnMainThread_withObject_waitUntilDone_("coreSettingsChanged:", None, False)
             self._core_settings_timer = _schedule_timer(SAFETY_POLL_SECONDS, self, "coreSettingsRecovery:", True)
-            self._core_deck_timer = _schedule_timer(DECK_PROBE_SECONDS, self, "coreDeckProbeTick:", False)
             self.coreWorkspaceFallback_(None)
             self._core_start_watchdog()
             if os.environ.get("JRBAR_SUPERVISED") == "1":
@@ -5516,6 +5515,8 @@ def build_headless_controller_class() -> type:
             started = time.monotonic()
 
             def start_deck() -> None:
+                if not self._core_deck_integration()[0]:
+                    return
                 # The Creator Micro 2 output service and deck input, exactly
                 # as the menu-bar app started them (provider_usage_status_bar).
                 from .deck_controller import _lifecycle_lock
@@ -5732,7 +5733,12 @@ def build_headless_controller_class() -> type:
                 self._core_submit_liveness(fresh=True)
 
         def _core_submit_liveness(self, *, fresh: bool) -> None:
-            from .runtime_scheduler import LatestWinsWorker, RuntimeWorkCommand, RuntimeWorkerDomain, RuntimeWorkPriority
+            from .runtime_scheduler import (
+                LatestWinsWorker,
+                RuntimeWorkCommand,
+                RuntimeWorkerDomain,
+                RuntimeWorkPriority,
+            )
 
             worker = getattr(self, "_core_liveness_worker", None)
             clock = self._runtime_worker_monotonic
@@ -5854,6 +5860,9 @@ def build_headless_controller_class() -> type:
                 legacy.log_status_bar(f"core: linked sync tick failed: {traceback.format_exc(limit=3)}")
 
         def coreDeckProbeTick_(self, _timer):
+            self._core_deck_timer = None
+            if not self._core_deck_integration()[0]:
+                return
             now = time.monotonic()
             if now - self._core_deck_probe_at >= DECK_PROBE_SECONDS:
                 self._core_deck_probe_now()
@@ -7660,9 +7669,15 @@ def build_headless_controller_class() -> type:
             from .deck_control_center import refresh_deck_board
             from .deck_session_board import session_identity
 
+            enabled, approved_serial = self._core_deck_integration()
+            if enabled and self._core_deck_timer is None:
+                self._core_deck_timer = _schedule_timer(DECK_PROBE_SECONDS, self, "coreDeckProbeTick:", False)
+            elif not enabled and self._core_deck_timer is not None:
+                self._core_deck_timer.invalidate()
+                self._core_deck_timer = None
             deck_statuses = self._core_deck_statuses()
             try:
-                snapshot = refresh_deck_board(self, statuses=deck_statuses)
+                snapshot = refresh_deck_board(self, statuses=deck_statuses, persist=enabled)
             except Exception as exc:
                 legacy.log_status_bar(f"core: deck board unavailable: {exc.__class__.__name__}")
                 snapshot = self._core_deck_board().snapshot()
@@ -7670,7 +7685,6 @@ def build_headless_controller_class() -> type:
             effective = controls.effective_bindings() if controls is not None else ()
             bindings = {index: action.kind for index, action in effective}
             control_labels = dict(getattr(self, "_deck_control_labels", ()) or ())
-            enabled, approved_serial = self._core_deck_integration()
             rows = self._core_deck_probe_rows()
             receipt = getattr(self, "_creator_micro_output_receipt", None)
             reason = str(getattr(receipt, "reason", "") or "")
