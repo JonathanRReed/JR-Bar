@@ -114,7 +114,9 @@ enum WindowContentLifecycle {
     /// own so a closing window drops the whole card, hosting view and all.
     static func glassPlate(around hosting: NSViewController, size: NSSize) -> NSViewController {
         let plate = NSViewController()
-        if ProcessInfo.processInfo.environment["JRBAR_PLAIN_MATERIAL"] == nil {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            plate.view = GlassBackdrop.opaque(around: hosting.view, frame: NSRect(origin: .zero, size: size))
+        } else if ProcessInfo.processInfo.environment["JRBAR_PLAIN_MATERIAL"] == nil {
             let glass = NSGlassEffectView(frame: NSRect(origin: .zero, size: size))
             glass.style = .regular
             glass.cornerRadius = 0

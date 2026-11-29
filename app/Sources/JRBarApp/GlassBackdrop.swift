@@ -1,4 +1,5 @@
 import AppKit
+import JRBarUI
 
 /// Rounds a glass window's shadow along with its glass.
 ///
@@ -12,6 +13,20 @@ import AppKit
 /// it and follows every resize.
 @MainActor
 enum GlassBackdrop {
+    static func opaque(around content: NSView, frame: NSRect, cornerRadius: CGFloat = .zero) -> NSView {
+        let backdrop = NSView(frame: frame)
+        backdrop.wantsLayer = true
+        backdrop.layer?.backgroundColor = NSColor(JRBarTokens.Ink.content).cgColor
+        if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+            backdrop.layer?.borderWidth = 1
+            backdrop.layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+        content.frame = backdrop.bounds
+        content.autoresizingMask = [.width, .height]
+        backdrop.addSubview(content)
+        return rounded(backdrop, cornerRadius: cornerRadius)
+    }
+
     static func rounded(_ backdrop: NSView, cornerRadius: CGFloat) -> NSView {
         let container = NSView(frame: backdrop.frame)
         container.wantsLayer = true
