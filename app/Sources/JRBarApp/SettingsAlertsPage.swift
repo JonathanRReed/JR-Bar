@@ -85,13 +85,15 @@ private struct FollowFocusRow: View {
     @ViewState private var requesting = false
 
     var body: some View {
-        SettingsRow("Follow Focus", subtitle: "Focus Status lets JR-Bar quiet lights and alerts during a Focus, and manual Quiet still works without it.") {
-            Toggle("Follow Focus", isOn: Binding(
-                get: { store.values.bool("focus_sync_enabled") ?? false },
-                set: setEnabled
-            ))
-            .labelsHidden()
-            .disabled(requesting || !store.isLive)
+        Provided(store, "focus_sync_enabled") {
+            SettingsRow("Follow Focus", subtitle: "Focus Status lets JR-Bar quiet lights and alerts during a Focus, and manual Quiet still works without it.") {
+                Toggle("Follow Focus", isOn: Binding(
+                    get: { store.values.bool("focus_sync_enabled") ?? false },
+                    set: setEnabled
+                ))
+                .labelsHidden()
+                .disabled(requesting || !store.isLive)
+            }
         }
     }
 

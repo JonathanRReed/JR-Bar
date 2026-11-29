@@ -393,6 +393,7 @@ enum SettingsSearch {
               keywords: ["reminders", "due"]),
         .init(.notifications, "Presence", "Mic and camera presence"),
         .init(.notifications, "Focus", "React to Focus modes", subtitle: "Focus Status lets JR-Bar quiet lights and alerts during a Focus."),
+        .init(.notifications, "Focus", "Named Focus rules", keywords: ["Full Disk Access", "per-mode"]),
         .init(.notifications, "Focus", "In Do Not Disturb"),
         .init(.general, "Power", "Keep the Mac awake for agents", subtitle: KeepAwakeReading.agentSleepHelp, keywords: ["keep mac awake"]),
         .init(.general, "Power", "Lid closed"),

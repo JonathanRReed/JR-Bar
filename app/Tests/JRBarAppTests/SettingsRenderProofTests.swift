@@ -1007,7 +1007,9 @@ extension SettingsRenderProofTests {
         fixture.settings.providerList.readRows = { [provider] }
         await fixture.settings.providerList.refresh()
         fixture.settings.openFolds.formUnion([SettingsFold.dotClock, SettingsFold.screenBarAdvanced])
-        let customShape = SettingsDocument(try Self.document()).replacing("screen_bar_notch_profile", with: .string("custom"))
+        let customShape = SettingsDocument(try Self.document())
+            .replacing("screen_bar_notch_profile", with: .string("custom"))
+            .replacing("focus_named_rules_enabled", with: .bool(true))
         fixture.core.apply(.settings(CoreSettings(generation: 2, schema: CoreProtocol.knownSettingsSchema, document: customShape.root)))
         var homes: [String: Set<String>] = [:]
         let renderedOwners = expected.merging(["calibration_profiles": "studio.profiles"]) { current, _ in current }
@@ -1104,8 +1106,8 @@ extension SettingsRenderProofTests {
         }
         #expect(fixture.core.settings?.document == beforeSearch, "Search must not write settings to reveal a control")
         let settingsCount = expected.values.filter { !$0.hasPrefix("studio.") }.count
-        #expect(expected.count == 152)
-        #expect(settingsCount == 108)
+        #expect(expected.count == 153)
+        #expect(settingsCount == 109)
         print("Catalogue homes: \(expected.count) keys rendered exactly once by destination, \(settingsCount) Settings and \(expected.count - settingsCount) Studio")
     }
 

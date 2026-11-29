@@ -96,6 +96,7 @@ enum SettingsCatalogueHomes {
         "escalation_tier_by_provider": "sheet.alerts",
         "escalation_webhook_url": "sheet.remote",
         "focus_dim_rules": "sheet.alerts",
+        "focus_named_rules_enabled": "alerts",
         "focus_sync_enabled": "alerts",
         "global_brightness_scale": "devices",
         "idle_auto_off_after_minutes": "sheet.dimming",
