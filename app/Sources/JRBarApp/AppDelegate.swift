@@ -593,9 +593,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onOpenSettings = { [weak settingsWindow] page in settingsWindow?.show(page: page) }
         statusItem.onOpenSettings = { [weak settingsWindow] in settingsWindow?.show() }
 
+        let restartService: @MainActor () -> Void = { [weak store] in store?.onRestartCore?() }
+
         // History window (⌘Y).
         let historyStore = HistoryStore(core: core)
-        let historyWindow = HistoryWindowController(store: historyStore)
+        let historyWindow = HistoryWindowController(store: historyStore, restart: restartService)
         self.historyStore = historyStore
         self.historyWindow = historyWindow
         store.onOpenHistory = { [weak historyWindow] in historyWindow?.show() }
@@ -606,7 +608,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let overviewStore = OverviewStore(core: core, sessionUsage: store.sessionUsage)
         // The Usage heatmap's day click, one window over.
         overviewStore.onOpenHistoryDay = { [weak historyWindow] day in historyWindow?.show(day: day) }
-        let overviewWindow = OverviewWindowController(store: overviewStore)
+        let overviewWindow = OverviewWindowController(store: overviewStore, restart: restartService)
         self.overviewWindow = overviewWindow
         store.onOpenOverview = { [weak overviewWindow] in overviewWindow?.show() }
         statusItem.onOpenOverview = { [weak overviewWindow] in overviewWindow?.show() }
@@ -634,7 +636,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         // Usage Center (⌘U) and Studio windows.
         let usageStore = UsageCenterStore(core: core, sessionUsage: store.sessionUsage)
-        let usageWindow = UsageCenterWindowController(store: usageStore)
+        let usageWindow = UsageCenterWindowController(store: usageStore, restart: restartService)
         self.usageStore = usageStore
         self.usageWindow = usageWindow
         store.onOpenUsageCenter = { [weak usageWindow] provider in
@@ -649,7 +651,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let studioSettings: SettingsStore? = settingsStore
         let makeStudio: (CoreModel, UserDefaults, SettingsStore?) -> EffectStudioStore = EffectStudioStore.init
         let effectsStore = makeStudio(core, studioDefaults, studioSettings)
-        let effectsWindow = EffectStudioWindowController(store: effectsStore)
+        let effectsWindow = EffectStudioWindowController(store: effectsStore, restart: restartService)
         self.effectsStore = effectsStore
         self.effectsWindow = effectsWindow
         AppMemoryPressure.shared.registerCacheTrimmer { [weak overviewStore, weak usageStore, weak settingsStore, weak effectsStore] in
@@ -669,7 +671,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menuBarRules.quietLease.connect(to: core)
 
         let deckStore = DeckStore(core: core)
-        let controlCenterWindow = ControlCenterWindowController(store: deckStore)
+        let controlCenterWindow = ControlCenterWindowController(store: deckStore, restart: restartService)
         let rail = DeckRailController(store: deckStore)
         self.deckStore = deckStore
         self.controlCenterWindow = controlCenterWindow

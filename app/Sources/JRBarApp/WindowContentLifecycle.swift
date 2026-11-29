@@ -1,4 +1,6 @@
 import AppKit
+import JRBarCore
+import JRBarUI
 import SwiftUI
 
 /// How a titled JR-Bar window holds its SwiftUI content: attached while
@@ -90,6 +92,18 @@ enum WindowContentLifecycle {
         let hosting = NSHostingController(rootView: checked)
         hosting.sizingOptions = []
         return hosting
+    }
+
+    static func hosting<Content: View>(_ rootView: Content, core: CoreModel,
+                                       restart: (@MainActor () -> Void)?) -> NSViewController {
+        hosting(VStack(spacing: 0) {
+            if !core.isLive, let restart {
+                ServiceStoppedBanner(restart: restart)
+                    .padding(.horizontal, JRBarTokens.Space.lg)
+                    .padding(.vertical, JRBarTokens.Space.sm)
+            }
+            rootView
+        })
     }
 
     /// The floating glass card Setup and What's New are: the window's
