@@ -72,7 +72,9 @@ def controller_t3_target(controller, status) -> SessionOpenTarget | None:
 
 def controller_t3_targets_by_work(controller):
     snapshot = getattr(controller, "last_snapshot", None)
-    rows = (*getattr(snapshot, "statuses", ()), *getattr(snapshot, "stale_statuses", ()))
+    rows = tuple(row for row in (
+        *getattr(snapshot, "statuses", ()), *getattr(snapshot, "stale_statuses", ()),
+    ) if isinstance(row, AgentStatus))
     collected = getattr(snapshot, "collected_at", None)
     now = collected.timestamp() if collected is not None else max(
         (row.updated_at.timestamp() for row in rows), default=0)
