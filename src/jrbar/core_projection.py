@@ -1570,7 +1570,11 @@ def focus_document(dnd_projection: object, *, override_until: object = None, ove
         if sources:
             source = getattr(sources[0], "value", None)
     next_transition = epoch(getattr(dnd_projection, "next_transition_epoch", None))
-    if not contributions:
+    from .dnd_policy import INDEFINITE_DND_OVERRIDE_EPOCH
+
+    if source == "manual" and override_until == INDEFINITE_DND_OVERRIDE_EPOCH:
+        until = None
+    elif not contributions:
         until = None
     elif source == "manual":
         until = epoch(override_until) or next_transition

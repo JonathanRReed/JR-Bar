@@ -506,16 +506,15 @@ struct PanelActionsFooter: View {
             Spacer(minLength: JRBarTokens.Space.xs)
             HStack(spacing: JRBarTokens.Space.xs) {
                 Menu {
-                    Button("30 minutes") { store.quietFor(seconds: 30 * 60) }
                     Button("1 hour") { store.quietFor(seconds: 60 * 60) }
-                    Button("4 hours") { store.quietFor(seconds: 4 * 60 * 60) }
                     Button(PanelStore.morningLabel(verb: "Until", target: store.morningTarget)) {
                         store.quietFor(seconds: PanelStore.secondsUntilMorning(from: store.now))
                     }
+                    Button("Until I turn it off") { store.quietFor(seconds: -1) }
                     Menu("Mode") {
                         ForEach(PanelStore.quietModes, id: \.id) { mode in
                             Toggle(mode.label, isOn: Binding(
-                                get: { store.quietMode == mode.id },
+                                get: { PanelStore.quietChoice(store.quietMode) == mode.id },
                                 set: { if $0 { store.quietMode = mode.id } }
                             ))
                         }

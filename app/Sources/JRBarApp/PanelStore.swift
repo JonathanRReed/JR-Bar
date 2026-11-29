@@ -1337,22 +1337,15 @@ final class PanelStore {
 
     /// The quiet modes the footer's Mode submenu offers, in menu order.
     nonisolated static let quietModes: [(id: String, label: String)] = [
-        ("pause", "Pause"),
-        ("dim", "Dim"),
-        ("mute", "Mute"),
-        ("asks_only", "Asks only"),
-        ("dark", "Dark"),
+        ("mute", "Pause alerts"), ("dark", "Lights off"),
     ]
 
     nonisolated static func quietWord(_ mode: String) -> String {
-        switch mode {
-        case "pause": return "Paused"
-        case "dim": return "Dimmed"
-        case "mute": return "Muted"
-        case "dark": return "Dark"
-        case "asks_only": return "Asks only"
-        default: return "Quiet"
-        }
+        mode == "dark" ? "Lights off" : "Alerts paused"
+    }
+
+    nonisolated static func quietChoice(_ mode: String) -> String {
+        mode == "dark" ? "dark" : "mute"
     }
 
     /// `HH:mm` for "until 08:00" in the toast and the menu's preset label.
@@ -1409,7 +1402,7 @@ final class PanelStore {
 
     @discardableResult
     func quietFor(seconds: Int) -> Task<QuietResult, Never> {
-        requestQuiet(mode: quietMode, seconds: seconds)
+        requestQuiet(mode: Self.quietChoice(quietMode), seconds: seconds)
     }
 
     @discardableResult
@@ -1431,17 +1424,20 @@ final class PanelStore {
             defer { self.isQuietChanging = false }
             let result: QuietResult
             do {
-                let reply = try await self.core.quiet(mode: mode, seconds: seconds)
+                let reply = try await self.core.quiet(mode: mode, seconds: seconds, indefinite: seconds == -1)
                 if !reply.ok {
                     let reason = reply.error?.sentence ?? "The background service refused that."
                     result = .refused("Quiet failed: \(reason)")
+                } else if seconds == -1, reply.result?["indefinite"] == .bool(true), reply.result?["until"] == .null {
+                    self.onManualQuietApplied?(seconds)
+                    result = .applied("\(Self.quietWord(mode)) until you turn it off")
                 } else if seconds <= 0, reply.result?["until"] == JSONValue.null {
                     if let onApplied { onApplied(nil) }
                     else { self.onManualQuietApplied?(seconds) }
                     result = .applied("Temporary quiet override ended.")
                 } else if seconds > 0, case .number(let epoch)? = reply.result?["until"], epoch.isFinite,
                           let appliedMode = reply.result?["mode"]?.stringValue,
-                          Self.quietModes.contains(where: { $0.id == appliedMode }) {
+                          ["pause", "dim", "mute", "asks_only", "dark"].contains(appliedMode) {
                     let until = Date(timeIntervalSince1970: epoch)
                     if let onApplied { onApplied(until) }
                     else { self.onManualQuietApplied?(seconds) }

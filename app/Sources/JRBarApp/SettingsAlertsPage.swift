@@ -9,7 +9,7 @@ struct NotificationsPage: View {
     @Bindable var store: SettingsStore
 
     static let focusModes: [(value: String, label: String)] = [
-        ("mute", "Mute"), ("dim", "Dim"), ("pause", "Pause"), ("asks_only", "Asks only"), ("dark", "Dark"),
+        ("mute", "Pause alerts"), ("dark", "Lights off"),
     ]
 
     /// The Focus modes every Mac has, by their system identifiers.

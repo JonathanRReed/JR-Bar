@@ -14,6 +14,7 @@ from .local_time_boundary import resolve_local_epoch
 DEFAULT_DND_SCHEDULE_START_MINUTES = 22 * 60
 DEFAULT_DND_SCHEDULE_END_MINUTES = 7 * 60
 DEFAULT_DND_DIM_FRACTION = 0.15
+INDEFINITE_DND_OVERRIDE_EPOCH = 253_402_214_400.0
 MAX_DND_OVERRIDE_SECONDS = 7 * 24 * 60 * 60
 # One per source: manual, schedule, macOS Focus, named Focus, a call, a
 # calendar meeting, an empty desk.
@@ -124,7 +125,7 @@ class DndOverride:
             raise ValueError("DND override epochs must be finite numbers")
         if until <= created:
             raise ValueError("DND override expiry must follow its creation")
-        if until - created > MAX_DND_OVERRIDE_SECONDS:
+        if until != INDEFINITE_DND_OVERRIDE_EPOCH and until - created > MAX_DND_OVERRIDE_SECONDS:
             raise ValueError("DND override exceeds the bounded duration")
         object.__setattr__(self, "created_epoch", created)
         object.__setattr__(self, "until_epoch", until)
@@ -861,7 +862,7 @@ def _parsed_override(
             DndRefusalCode.INVALID_OVERRIDE,
         )
         return None
-    if until - created > MAX_DND_OVERRIDE_SECONDS:
+    if until != INDEFINITE_DND_OVERRIDE_EPOCH and until - created > MAX_DND_OVERRIDE_SECONDS:
         _record_refusal(
             refusals,
             "dnd_override",

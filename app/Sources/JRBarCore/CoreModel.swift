@@ -538,8 +538,10 @@ public final class CoreModel {
         post("set_brightness", args: ["device": .string(device), "value": .number(min(1, max(0, value)))])
     }
 
-    public func quiet(mode: String = "dnd", seconds: Int) async throws -> CoreReply {
-        try await send("quiet", args: ["mode": .string(mode), "seconds": .number(Double(seconds))])
+    public func quiet(mode: String = "dnd", seconds: Int, indefinite: Bool = false) async throws -> CoreReply {
+        var args: [String: JSONValue] = ["mode": .string(mode), "seconds": .number(Double(seconds))]
+        if indefinite { args["indefinite"] = .bool(true) }
+        return try await send("quiet", args: args)
     }
 
     public func snooze(session: String? = nil, seconds: Int) {

@@ -5448,3 +5448,19 @@ def test_mix_assignment_saves_one_setting_without_changing_provider_motion(headl
     assert restored.colors.blend_mode == "effect"
     controller._core_dispatch("set_setting", {"path": "colors.mix_effect.parameters.duration_seconds", "value": 3.2})
     assert controller.settings.colors.mix_effect["parameters"]["duration_seconds"] == 3.2
+
+
+def test_quiet_until_turned_off_survives_persistence(headless):
+    from jrbar.dnd_policy import INDEFINITE_DND_OVERRIDE_EPOCH
+
+    controller = headless
+    controller.applicationDidFinishLaunching_(None)
+    sink = _DndOverrideSink(applied=True)
+    controller.dnd_controller = sink
+    reply = core_runtime._cmd_quiet(controller, {"mode": "mute", "seconds": 3600, "indefinite": True})
+    assert reply == {"until": None, "mode": "mute", "indefinite": True}
+    override = sink.overrides[-1]
+    assert override.until_epoch == INDEFINITE_DND_OVERRIDE_EPOCH
+    assert override.active_at(override.created_epoch + 30 * 86400)
+    core_runtime._cmd_quiet(controller, {"mode": "mute", "seconds": 0})
+    assert sink.overrides[-1] is None
