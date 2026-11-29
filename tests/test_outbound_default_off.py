@@ -310,7 +310,7 @@ class ControllerDefaultOffTests(unittest.TestCase):
             mock.patch.dict("os.environ", {"JRBAR_CLOUD_INGEST": "1"}),
             tripwires(
                 commands=(
-                    "jrbar.daemon_controller.start_cloud_ingest",
+                    "jrbar.cloud_ingest.start_cloud_ingest",
                     "jrbar.cloud_ingest.CloudIngestServer.start",
                 )
             ) as net,

@@ -121,16 +121,13 @@ final class UsageChartCache {
         }
     }
 
-    private struct Choice: Hashable {
-        let metric: String
-        let hidden: Set<String>
-    }
     private struct HistoryEntry {
         let history: UsageHistory
-        var choices: [Choice: HistoryData] = [:]
+        var choices: [String: (hidden: Set<String>, data: HistoryData)] = [:]
         var points: [String: [UsagePoint]] = [:]
     }
     private var histories: [String: HistoryEntry] = [:]
+    private var historyRange: UsageHistoryRange?
     private(set) var historyPreparations = 0
     private(set) var historyPointPreparations = 0
     private(set) var overviewPreparations = 0
@@ -138,11 +135,15 @@ final class UsageChartCache {
 
     func history(_ history: UsageHistory, range: UsageHistoryRange,
                  metric: UsageCenterStore.Metric, hidden: Set<String>) -> HistoryData {
-        let key = history.provider + "|" + range.rawValue
+        if range != historyRange {
+            histories.removeAll()
+            historyRange = range
+        }
+        let key = history.provider
         var entry = histories[key] ?? HistoryEntry(history: history)
         if entry.history != history { entry = HistoryEntry(history: history) }
-        let choice = Choice(metric: metric.rawValue, hidden: hidden)
-        if let data = entry.choices[choice] { return data }
+        let choice = metric.rawValue
+        if let cached = entry.choices[choice], cached.hidden == hidden { return cached.data }
         let points: [UsagePoint]
         if let cached = entry.points[metric.rawValue] { points = cached }
         else {
@@ -158,7 +159,7 @@ final class UsageChartCache {
         let axis = UsageChartAxis(maximum: visible.map(\.value).max() ?? 0, minimumStep: metric == .tokens ? 1 : 0.01)
         let data = HistoryData(points: points, visible: visible, totals: totals, axis: axis,
             singletons: singles, dates: byDate.keys.sorted(), byDate: byDate)
-        entry.choices[choice] = data
+        entry.choices[choice] = (hidden, data)
         histories[key] = entry
         return data
     }
@@ -173,17 +174,25 @@ final class UsageChartCache {
         let byDay: [Int: [UsageGraphView.Point]]
     }
     private var graph: CoreUsageGraph?
-    private var overviewChoices: [Set<String>: OverviewData] = [:]
+    private var overviewChoice: (hidden: Set<String>, data: OverviewData)?
     private var overviewPoints: [UsageGraphView.Point] = []
+
+    func discard() {
+        histories.removeAll()
+        historyRange = nil
+        graph = nil
+        overviewChoice = nil
+        overviewPoints.removeAll()
+    }
 
     func overview(_ graph: CoreUsageGraph, hidden: Set<String>) -> OverviewData {
         if self.graph != graph {
             self.graph = graph
-            overviewChoices = [:]
+            overviewChoice = nil
             overviewPoints = UsageGraphView.splitPoints(graph)
             overviewPointPreparations += 1
         }
-        if let data = overviewChoices[hidden] { return data }
+        if let cached = overviewChoice, cached.hidden == hidden { return cached.data }
         overviewPreparations += 1
         let points = overviewPoints.filter { !hidden.contains($0.providerId) }
         let providers = Array(Set(graph.series.map(\.providerId))).sorted()
@@ -195,7 +204,7 @@ final class UsageChartCache {
         let data = OverviewData(points: points, axis: UsageChartAxis(maximum: points.map(\.value).max() ?? 0),
             providers: providers, runs: runs, colors: runs.map { runProviders[$0] ?? "" },
             totals: totals, byDay: Dictionary(grouping: points, by: \.day))
-        overviewChoices[hidden] = data
+        overviewChoice = (hidden, data)
         return data
     }
 }

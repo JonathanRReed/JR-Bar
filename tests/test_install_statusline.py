@@ -187,14 +187,14 @@ def test_uninstalling_claudes_hooks_also_puts_back_its_status_line(
 ) -> None:
     """The README's by-hand steps are `uninstall all` and then delete the
     app: the status line must not be left pointing into the deleted app."""
-    from jrbar import claude_statusline_source, cli_entry
+    from jrbar import claude_statusline_source, cli, cli_entry
 
     settings, state, shim = places
     theirs = {"type": "command", "command": "echo mine"}
     settings.write_text(json.dumps({"statusLine": theirs}))
     install_statusline(shim=shim, settings_path=settings, state_dir=state, wrap=True)
     legacy: list[list[str]] = []
-    monkeypatch.setattr(cli_entry, "_legacy_jrbar_main", lambda args: legacy.append(args) or 0)
+    monkeypatch.setattr(cli, "jrbar_main", lambda args: legacy.append(args) or 0)
     monkeypatch.setattr(claude_statusline_source, "claude_settings_path", lambda *_args, **_kwargs: settings)
     monkeypatch.setattr("jrbar.state_paths.default_state_dir", lambda: state)
     flips: list[bool] = []
@@ -218,10 +218,10 @@ def test_jrbar_main_uninstall_all_still_restores_statusline_and_propagates_failu
 ) -> None:
     """One provider that could not be cleaned makes the legacy call return 1.
     The status line is still put back, and the command still exits 1."""
-    from jrbar import claude_statusline_source, cli_entry
+    from jrbar import claude_statusline_source, cli, cli_entry
 
     restores: list[bool] = []
-    monkeypatch.setattr(cli_entry, "_legacy_jrbar_main", lambda args: 1)
+    monkeypatch.setattr(cli, "jrbar_main", lambda args: 1)
     monkeypatch.setattr(
         claude_statusline_source,
         "uninstall_with_claude_hooks",
@@ -235,10 +235,10 @@ def test_jrbar_main_uninstall_all_still_restores_statusline_and_propagates_failu
 def test_jrbar_main_uninstall_all_exits_1_when_only_the_statusline_restore_fails(
     monkeypatch,
 ) -> None:
-    from jrbar import claude_statusline_source, cli_entry
+    from jrbar import claude_statusline_source, cli, cli_entry
 
     restores: list[bool] = []
-    monkeypatch.setattr(cli_entry, "_legacy_jrbar_main", lambda args: 0)
+    monkeypatch.setattr(cli, "jrbar_main", lambda args: 0)
     monkeypatch.setattr(
         claude_statusline_source,
         "uninstall_with_claude_hooks",

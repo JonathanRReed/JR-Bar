@@ -7,9 +7,12 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
     struct Track {
         let colors: [[CGColor]]
         let times: [NSNumber]
+        let opacities: [NSNumber]
+        let opacityTimes: [NSNumber]
     }
     static let colorSpace = CGColorSpace(name: CGColorSpace.extendedSRGB)!
     let rest: [CGColor]
+    let restingOpacity: Float
     let lead: Track?
     let loop: Track?
     let locations: [NSNumber]
@@ -31,11 +34,17 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
             if colors.count < 4_096 { colors[key] = value }
             return value
         }
+        func opacity(_ codes: [RGB8]) -> Float {
+            let peak = codes.reduce(UInt8(0)) { max($0, $1.r, $1.g, $1.b) }
+            return Float(ScreenBarBlend.restingVisibility(peak: Double(peak) / 255))
+        }
         func track(_ source: LEDSKeyframeTrack?) -> Track? {
             guard !reduced, let source else { return nil }
             let fades = ScreenBarBlend.keyframes(source.frames.map(samples), keyTimes: source.keyTimes)
             return Track(colors: fades.frames.map { $0.map(color) },
-                         times: fades.keyTimes.map { NSNumber(value: $0) })
+                         times: fades.keyTimes.map { NSNumber(value: $0) },
+                         opacities: source.frames.map { NSNumber(value: opacity($0)) },
+                         opacityTimes: source.keyTimes.map { NSNumber(value: $0) })
         }
         let codes: [RGB8]
         if reduced {
@@ -48,7 +57,7 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
             codes = plan.loop?.frames.first ?? plan.finalCodes
         }
         return Self(rest: ScreenBarBlend.spatiallyFilled(samples(codes)).map(color),
-                    lead: track(plan.lead), loop: track(plan.loop),
+                    restingOpacity: opacity(codes), lead: track(plan.lead), loop: track(plan.loop),
                     locations: ScreenBarBlend.columnLocations(bandWidth: width).map { NSNumber(value: Double($0)) })
     }
 }

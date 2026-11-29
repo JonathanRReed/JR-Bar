@@ -12,6 +12,22 @@ import Testing
 @Suite("Seasonal store")
 @MainActor
 struct SeasonalStoreTests {
+    @Test func disabledSeasonReleasesItsBand() {
+        let core = CoreModel()
+        let toys = ToysStore(core: core, settings: SettingsStore(core: core), state: ToysState(),
+                             cardModel: makeTestCardModel(), nativeSourcesEnabled: false)
+        defer { toys.shutdown() }
+        #expect(toys.seasonalBand == nil)
+        #expect(!toys.seasonal.isRunning)
+        toys.state.seasonal.enabled = true
+        weak var band = toys.seasonalBand
+        #expect(band != nil)
+        #expect(toys.seasonal.isRunning)
+        toys.state.seasonal.enabled = false
+        #expect(band == nil)
+        #expect(!toys.seasonal.isRunning)
+    }
+
     private final class Settings { var value = SeasonalSettings() }
     private final class Counter: @unchecked Sendable {
         let lock = NSLock()

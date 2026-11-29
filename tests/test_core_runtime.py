@@ -494,7 +494,8 @@ def test_headless_launch_skips_every_appkit_surface_and_serves__and_2_more(headl
     controller.virtual_status_device.show.assert_not_called()
     controller.virtual_status_device.hide.assert_called()
     selectors = [selector for _interval, selector, _repeats in _TimerAPI.calls]
-    assert "refresh:" in selectors and "pollLiveness:" in selectors and "coreHousekeepingTick:" in selectors
+    assert "refresh:" in selectors and "pollLiveness:" in selectors and "coreSettingsRecovery:" in selectors
+    assert "coreHousekeepingTick:" not in selectors
     assert "coreSupervisionTick:" not in selectors
     assert isinstance(controller.notification_client, HeadlessNotificationClient)
     server = controller._core
@@ -4432,7 +4433,7 @@ def test_failed_settings_save_retries_the_latest_change_and_flushes_at_quit(head
 
 def test_the_run_loop_watchdog_starts_with_the_daemon_and_sees_the_command(headless) -> None:
     """A stall is named with the command the run loop was running; the
-    watchdog's no-op comes back through its own selector."""
+    watchdog only arms while a serial callback runs."""
     from jrbar.run_loop_watchdog import RunLoopWatchdog
 
     controller = headless
@@ -4445,12 +4446,12 @@ def test_the_run_loop_watchdog_starts_with_the_daemon_and_sees_the_command(headl
     controller.runCoreCommand_(box)
     assert seen and seen[0] == "set_setting"
     assert controller._core_command_in_flight is None
-    answered: list[bool] = []
-    watchdog.pong = lambda: answered.append(True)
-    controller.coreWatchdogPong_(None)
-    assert answered == [True]
+    loop = core_runtime._application()
+    assert loop.watchdog is watchdog
+    assert watchdog.next_wait_seconds() is None
     controller._core_stop_server()
     assert controller._core_watchdog is None
+    assert loop.watchdog is None
 
 
 def test_the_daemon_doctor_has_no_alcove_line(headless) -> None:
@@ -4729,6 +4730,7 @@ def test_usage_graph_command_routes_and_validates(headless, monkeypatch) -> None
     silently substituted range."""
     from jrbar import usage_graph_worker
 
+    monkeypatch.setenv("JRBAR_USAGE_INDEX_IN_PROCESS", "1")
     controller = headless
     controller.applicationDidFinishLaunching_(None)
 
@@ -4772,6 +4774,7 @@ def test_graph_uses_the_shared_token_index_and_stops_it_at_quit(headless, monkey
     from collections import OrderedDict
 
     from jrbar import token_history_index, usage_graph_worker
+    monkeypatch.setenv("JRBAR_USAGE_INDEX_IN_PROCESS", "1")
     monkeypatch.setattr(token_history_index, "_INDEXES", OrderedDict())
     monkeypatch.setattr(token_history_index, "_ENABLED", True)
     owners = []
@@ -5188,6 +5191,31 @@ def test_the_dot_plan_reads_both_devices_directions(headless, tmp_path: Path, mo
     controller._core_dot_plan(SimpleNamespace(brightness=255), comet, device=dot)
     assert seen[-1]["strip_program"] == comet
     assert seen[-1]["strip_direction"] == "forward"
+
+
+def test_a_screen_bar_alone_never_starts_an_sd_keepalive_worker(headless, monkeypatch) -> None:
+    from jrbar import daemon_controller
+
+    headless.agent_led_controllers_by_device = {daemon_controller.VIRTUAL_DEVICE_ID: object()}
+    monkeypatch.setattr(headless, "status_keepalive_targets", lambda: [])
+    starts = []
+    monkeypatch.setattr(daemon_controller.threading, "Thread", lambda **_: SimpleNamespace(
+        start=lambda: starts.append("SD worker"),
+    ))
+
+    for _ in range(4):
+        headless._keepalive_poke_in_flight = False
+        headless.poke_led_devices()
+    assert starts == []
+
+
+def test_sd_keepalive_targets_exclude_the_screen_bars_virtual_path(headless, tmp_path, monkeypatch):
+    from jrbar import daemon_controller
+
+    monkeypatch.setattr(daemon_controller, "MOUNT_ROOT", tmp_path)
+    monkeypatch.setattr(headless, "current_led_targets", lambda: [Path(daemon_controller.VIRTUAL_DEVICE_ID)])
+    monkeypatch.setattr(headless, "status_bar_devices", lambda **_: [])
+    assert headless.status_keepalive_targets() == []
 
 
 def test_the_reboot_watch_runs_for_a_dot_on_its_own(headless, tmp_path: Path, monkeypatch) -> None:

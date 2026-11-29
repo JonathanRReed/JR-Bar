@@ -39,13 +39,25 @@ its Larger Text mode and about 220 by 38 in More Space; the 2026 OLED MacBook
 Pro has a much smaller Dynamic Island cutout whose size Apple does not
 publish. Two widths follow from one measurement:
 
-- What sits against the hardware reads `hardwareSlotWidth`, never clamped: the
-  island's housing (`NotchHardware.resolve`), the ears' seats and the tray in
-  the menu row (`ScreenBarWingGeometry.menuRowStemWidth`). A tray drawn wider
-  than the cutout paints over the menu bar beside it.
-- The band reads `slotWidth`: the same measurement, no narrower than
-  `ScreenBarDesign.minBandWidth` and no wider than `maximumSlotWidth`. Under a
-  small cutout the band is wider than the cutout and centred on it.
+- The island housing (`NotchHardware.resolve`) and the ear anchors use the
+  raw cutout width. An ear widens the tray in the menu row only where
+  measured clearance allows it.
+- The window's baseline span reads `slotWidth`, bounded for layout. At rest
+  the band and backing fit inside the measured cutout, even when it is
+  narrower or wider than that span.
+
+At rest, Screen Bar ends at the bottom of the menu row while the band is
+dark. A lit band draws one continuous 2-point line on black, with at most
+3 points of backing below the row. A soft glow can extend past the backing.
+Each occupied ear fits its mark and stops at the clearance available on
+its own flank. A flank without a mark has no ear. On a crowded row the
+nearest measured menu title or status item can close an ear.
+
+The resting band fades to clear as its peak display channel falls from
+30% to 20%. The light and backing use the same opacity and the same Core
+Animation clock as the gradient. A still program change fades over 100 ms
+and cuts under Reduce Motion. The display fade leaves the LED program,
+channel calibration and playback anchor intact.
 
 A gap under `minimumCutoutWidth` (16 pt) is a screen changing shape, not a
 camera. `NotchHardwareTests` and `ScreenBarGeometryTests` run the island, the
@@ -374,7 +386,7 @@ it (`MenuBarItemHider`, `MenuBarWakeRecovery`, `MenuBarUtility`):
 | System sleep, wake | `willSleep` marks the bar dark (the check is dropped). `didWake` drops the cached listing and the parked caps, wakes the listing loop, and opens a wake episode: 2.5 s of quiet (no spacer write, no parked or fit-edge lesson), one clean re-measure, then the check below. | While the Mac wakes apps put their items back one at a time and the row moves: the spacer is left as it was, so items arriving left of the icon are pushed off as they come. After about 3 s the icon is checked. |
 | Displays sleep, wake | `screensDidSleep` parks the 1 Hz pass and the listing loop (nobody can see the bar). `screensDidWake` resumes both and opens a wake episode. | As above. |
 | Lock, unlock; session resign, become active | The same dark and re-formed pair, from the session notices and the distributed lock notices. The hover reveal parks with them (`MenuBarReveal`). | As above. |
-| Display attached, removed, rearranged | `didChangeScreenParameters`: geometry dropped, the fit edge reloaded for the new main screen's size, caps reset, a wake episode opened, a reconcile now (its write held by the quiet). The drag environment invalidates a drag in flight. | The spacer is rewritten once the bar has settled, from the new boundary frame and fit edge. The fit edge is keyed on `NSScreen.main`, so which display counts as main decides which edge is used. |
+| Display attached, removed, rearranged | The screen-parameters notice compares display IDs, frames, scales and notch positions. A changed layout resets the cached geometry and opens the wake check. | After the quiet period, the divider measures the new bar and writes a new spacer if needed. |
 | Space or full-screen change | `activeSpaceDidChange` opens an episode too. While a full-screen app hides the menu bar (`barShowing` false) no parked-cap or overflow lesson is learned and nothing is judged: a boundary found off the row then is the bar leaving, not a spacer too long. | Nothing changes. Before, each full-screen visit could lower the spacer's cap by 40 pt and leave items drawn on return. |
 | Another app adds or removes a status item | The launch or quit bumps the bar's activity; the next scan reconciles. The icon's right edge moves, and the spacer follows it: longer after two agreeing passes and a second, shorter only after 5 s (`shrinkHold`, so the screen-recording indicator does not make it dance). | An item added left of the icon is hidden at once by position. For about a second after an item leaves the right side the spacer is a little short and an item may peek out at the « end. |
 
@@ -392,16 +404,12 @@ one new try. An icon that is the wrong width for three passes with no event at
 all opens one such check of its own. Nothing polls: the checks ride the scans,
 the 1 Hz pass and at most three timed passes per episode.
 
-**An item left of the icon that the spacer cannot cover.** The spacer is the
-icon's right edge less the fit edge (the notch's right edge plus 54 pt on a
-notched bar), held under a learned cap and half the screen's width. The cap
-drops 40 pt each time macOS parks the icon under a long spacer. While the
-spacer is held 8 pt or more short, the items left of the icon that it cannot
-push off the row are covered in place, as an override's items are, and the
-card says how far short it is. A notch-less bar has no notch to measure from:
-its first guess is the screen's middle, and the edge only ever moves right,
-so items packed between the front app's menus and the middle of the screen
-are not pushed off. That is a known gap, not something JR-Bar hides.
+**When the spacer is too short.** The spacer reaches from the icon's
+right edge to the fit edge, within the learned cap and half the screen's
+width. The fit edge follows the notch, app menus and live activity pills.
+The cap drops 40 pt when macOS parks the icon under a wide spacer. When
+that leaves the spacer 8 pt or more short, JR-Bar covers the remaining
+items in place and reports the gap.
 
 ## Persistence
 

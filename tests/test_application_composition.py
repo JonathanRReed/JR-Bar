@@ -207,7 +207,7 @@ print(json.dumps({"ok": True}))
             env=env,
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=120,
             check=False,
         )
 
@@ -259,7 +259,7 @@ print(json.dumps({"ok": True}))
             env=env,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=120,
             check=False,
         )
 

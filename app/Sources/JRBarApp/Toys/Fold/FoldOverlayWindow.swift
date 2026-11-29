@@ -12,8 +12,8 @@ final class FoldOverlayWindow: NSPanel {
     let renderer: FoldRenderer
     private let metalView: MTKView
 
-    init(screen: NSScreen) throws {
-        renderer = try FoldRenderer(pixelFormat: .bgra8Unorm)
+    init(screen: NSScreen, renderer: FoldRenderer) {
+        self.renderer = renderer
         metalView = MTKView(frame: NSRect(origin: .zero, size: screen.frame.size),
                             device: renderer.device)
         super.init(contentRect: screen.frame,
@@ -87,6 +87,15 @@ final class FoldOverlayWindow: NSPanel {
         guard !isVisible else { return }
         renderer.releaseFrames()
         metalView.releaseDrawables()
+    }
+
+    func retire() {
+        setVisible(false)
+        releaseFrames()
+        renderer.onRedrawNeeded = nil
+        metalView.delegate = nil
+        contentView = nil
+        close()
     }
 
     /// Keeps the panel matched to the built-in screen's frame after a

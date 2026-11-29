@@ -36,6 +36,11 @@ struct MenuBarItem: Equatable, Sendable {
     /// an item stacked under it from one on the row; never covered,
     /// never pressed.
     var isNativeOverflowControl: Bool = false
+    var subrole: String? = nil
+    var isLiveActivity: Bool { Self.isLiveActivity(subrole: subrole, identifier: identifier) }
+    nonisolated static func isLiveActivity(subrole: String?, identifier: String?) -> Bool {
+        subrole == "AXLiveActivity" || identifier?.hasPrefix("live-activity-pill-") == true
+    }
     /// The owning app's bundle identifier. nil
     /// for a bare helper process.
     /// Resolved once, when the listing is taken, from the workspace's
@@ -93,7 +98,7 @@ enum MenuBarItemLister {
     /// frames); protection only means the utility never covers or
     /// moves them.
     nonisolated static func isProtected(_ item: MenuBarItem) -> Bool {
-        isProtected(ownerName: item.ownerName)
+        item.isLiveActivity || isProtected(ownerName: item.ownerName)
     }
 
     /// One raw window-info dict → an item, or nil when it is not one of
@@ -245,6 +250,7 @@ enum MenuBarItemLister {
     /// `refreshAXItems` refills it off-actor.
     @MainActor
     private(set) static var axItems: [MenuBarItem] = []
+    @MainActor private(set) static var inventoryWatches: [pid_t: MenuBarInventoryObserver.Source] = [:]
     /// Bumped on every completed AX scan — a reader that wrote a
     /// length can tell whether the listing it sees is from before or
     /// after the write.
@@ -276,9 +282,9 @@ enum MenuBarItemLister {
     }
 
     @MainActor
-    static func invalidateMenuEdge() {
+    static func invalidateMenuEdge(keepLast: Bool = false) {
         menuEdgeGeneration += 1
-        appMenuEdge = nil
+        if !keepLast { appMenuEdge = nil }
         noteBarActivity()
     }
 
@@ -335,6 +341,7 @@ enum MenuBarItemLister {
         for (left, right) in zip(a, b) {
             guard left.id == right.id, left.ownerPID == right.ownerPID,
                   left.isNativeOverflowControl == right.isNativeOverflowControl,
+                  left.isLiveActivity == right.isLiveActivity,
                   abs(left.bounds.minX - right.bounds.minX) <= tolerance,
                   abs(left.bounds.maxX - right.bounds.maxX) <= tolerance,
                   abs(left.bounds.minY - right.bounds.minY) <= tolerance else { return false }
@@ -343,8 +350,7 @@ enum MenuBarItemLister {
     }
 
     /// The right edge of the menus on the bar — the menu-bar owner's
-    /// (`menuBarOwnerApp`) — refilled by each AX scan and, when the
-    /// menu bar changes hands, by `refreshMenuEdge`. Items left of it
+    /// (`menuBarOwnerApp`), refilled by each AX scan. Items left of it
     /// draw under menu text and are unreachable; the obscured frames
     /// start right of it. nil when the
     /// owner did not answer its AXMenuBar.
@@ -369,30 +375,6 @@ enum MenuBarItemLister {
     static func menuBarOwnerApp() -> NSRunningApplication? {
         let workspace = NSWorkspace.shared
         return workspace.menuBarOwningApplication ?? workspace.frontmostApplication
-    }
-
-    /// Re-read only the menu edge — the listing's AX scan runs every
-    /// 2 s, and after an app switch the edge it left is the previous
-    /// owner's until the next one. Called when the menu bar changes
-    /// hands; a full item scan per activation is the energy pattern
-    /// this utility avoids, and one already in flight would drop the
-    /// request anyway. The AX read runs off the main actor. Returns
-    /// whether the edge moved.
-    @MainActor
-    @discardableResult
-    static func refreshMenuEdge() async -> Bool {
-        guard axTrusted() else { return false }
-        menuEdgeGeneration += 1
-        let token = menuEdgeGeneration
-        let environment = environmentGeneration
-        let ownerPID = menuBarOwnerApp()?.processIdentifier
-        let edge = await Task.detached(priority: .utility) {
-            ownerPID.flatMap { MenuBarAX.frontMenuRightEdge(pid: $0) }
-        }.value
-        guard !Task.isCancelled, environment == environmentGeneration,
-              token == menuEdgeGeneration, edge != appMenuEdge else { return false }
-        appMenuEdge = edge
-        return true
     }
 
     /// The Accessibility answer, cached for `trustCacheTTL`. Not for
@@ -440,7 +422,7 @@ enum MenuBarItemLister {
     /// handful of items — so this only catches an app that adds its
     /// extra later (a toggled preference, a call starting) with no
     /// launch to say so.
-    nonisolated static let fullScanInterval: TimeInterval = 120
+    nonisolated static let fullScanInterval: TimeInterval = 600
     /// After a launch, the launched app is asked again this long after
     /// it: an app draws its extra anywhere from a beat to half a minute
     /// after it starts.
@@ -475,6 +457,12 @@ enum MenuBarItemLister {
             environmentGeneration += 1
             noteBarActivity()
         }
+    }
+
+    @MainActor
+    static func requestDiscovery() {
+        lastFullScanAt = .distantPast
+        noteBarActivity()
     }
 
     /// Whether a scan at `now` walks every app: no owners known yet, or
@@ -566,6 +554,7 @@ enum MenuBarItemLister {
         menuEdgeGeneration += 1
         let edgeToken = menuEdgeGeneration
         let ownerPID = menuBarOwnerApp()?.processIdentifier
+        MenuBarItemHider.log.debug("AX inventory: \(targets.count, privacy: .public) extras owners, menu read \(ownerPID != nil, privacy: .public)")
         let scanned = await Task.detached {
             (MenuBarAX.scan(targets: targets, rows: rows),
              ownerPID.flatMap { MenuBarAX.frontMenuRightEdge(pid: $0) })
@@ -583,6 +572,11 @@ enum MenuBarItemLister {
             scanned: scanned.0.items, targeted: targeted, incomplete: scanned.0.incomplete,
             critical: critical, running: running)
         publishAXInventory(publication)
+        let watched = axOwnerPIDs.union(launchProbes.due.keys)
+        inventoryWatches = inventoryWatches.filter { watched.contains($0.key) && running.contains($0.key) }
+        for (pid, source) in scanned.0.watches where watched.contains(pid) && running.contains(pid) {
+            inventoryWatches[pid] = source
+        }
         // An edge re-read that started after this scan (the menu bar
         // changed hands mid-scan) saw the newer owner and stands.
         if edgeToken == menuEdgeGeneration { appMenuEdge = scanned.1 }

@@ -155,7 +155,8 @@ import Testing
             .init(value: point, error: .success),
             .init(value: dimensions, error: .success),
             .init(value: "Fixture" as CFString, error: .success),
-            identifierRead
+            identifierRead,
+            .init(value: nil, error: .attributeUnsupported),
         ]
         return MenuBarAX.extrasElement(AXUIElementCreateApplication(404), reads: reads)
     }

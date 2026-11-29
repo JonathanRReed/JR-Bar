@@ -149,7 +149,7 @@ struct MenuBarDividerReadout: Equatable, Sendable {
             } else if i.revealed {
                 lines.append("Spacer: folded, the hidden items are drawn.")
             } else if let spacer = i.spacer {
-                let edge = i.fitEdge.map { ", fit edge \(Int($0.rounded())) pt\(i.fitEdgeLearned ? " (learned)" : " (guessed)")" } ?? ""
+                let edge = i.fitEdge.map { ", fit edge \(Int($0.rounded())) pt\(i.fitEdgeLearned ? " (adjusted)" : "")" } ?? ""
                 lines.append("Spacer: \(Int(spacer.rounded())) pt\(edge).")
                 if i.spacerShortBy >= MenuBarItemHider.spacerShortSlack {
                     lines.append("The spacer is held \(Int(i.spacerShortBy.rounded())) pt short of the fit edge, so the items it cannot push off the bar are covered in place.")

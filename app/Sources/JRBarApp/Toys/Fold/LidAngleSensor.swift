@@ -48,8 +48,8 @@ final class LidAngleSensor {
     /// fold is showing or about to, so the poll steps up to 120 Hz —
     /// unless the lid is shut, which the pump keeps at 2 Hz however
     /// low it reads. The toy sets it to `activation + margin`, or to
-    /// -infinity while nothing in the band could draw; above it idles
-    /// at 10 Hz. Reconcile sets it every pass — the queue hop only
+    /// -infinity while nothing in the band could draw. Above it, a moving
+    /// lid polls at 10 Hz. Reconcile sets it every pass — the queue hop only
     /// happens on a real change, not 120 times a second.
     var armingAngle: Double = -.infinity {
         didSet {
@@ -102,7 +102,7 @@ final class LidAngleSensor {
 
     /// The lid is resting at `center` and nothing in the fold is moving:
     /// the pump keeps readings within `SensorPump.quietBand` of it on its
-    /// own queue instead of waking the main thread ten times a second.
+    /// own queue instead of waking the main thread on every poll.
     /// A reading outside the band, one inside the arming band, a failed
     /// read and the once-a-second clamshell beat still come through, and
     /// the first reading outside the band ends the quiet by itself. nil
@@ -204,9 +204,9 @@ enum FoldSensorSilence {
 /// queue. Not actor-isolated, not observed — just a pump that publishes
 /// immutable `Sample`s back to the main runloop.
 ///
-/// A still, distant lid polls at 2 Hz only with enough travel left to
-/// catch a 300 degree/second close. Motion returns it to 10 Hz. Inside
-/// the band the existing 120 Hz timing stays intact. A shut lid rests at 2 Hz.
+/// A still lid polls every 140 ms, or every 500 ms when it has enough
+/// travel left. A moving lid polls at 10 Hz and the arming band uses 120 Hz.
+/// A shut lid polls at 2 Hz.
 final class SensorPump: LidSensorPump, @unchecked Sendable {
     /// Publishes a sample on the main runloop; set by the shell.
     var publish: (@MainActor @Sendable (LidAngleSensor.Sample) -> Void)?
@@ -235,14 +235,37 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
     /// Whether the toy wants polling at all — a probe only resumes the
     /// poll while it does.
     private var wantsPolling = false
-    /// 0 is distant or shut at 2 Hz, 1 armed at 120 Hz, 2 nearby at 10 Hz.
-    private var rateClass = 0 {
+    enum Rate {
+        case distant, armed, moving, openRest
+
+        var interval: TimeInterval {
+            switch self {
+            case .distant: 0.5
+            case .armed: 1.0 / 120
+            case .moving: 0.1
+            case .openRest: 0.14
+            }
+        }
+
+        var leewayMilliseconds: Int {
+            switch self {
+            case .distant: 50
+            case .armed: 2
+            case .moving: 15
+            case .openRest: 10
+            }
+        }
+
+        var latestInterval: TimeInterval { interval + Double(leewayMilliseconds) / 1_000 }
+    }
+
+    private var rateClass: Rate = .distant {
         didSet {
             guard oldValue != rateClass, let timer else { return }
             // Reschedule the live timer — a fresh one would fire a beat
             // ~immediately on top of this one, making the sample timing
             // irregular exactly where regularity matters.
-            arm(timer, deadline: .now() + Self.intervals[rateClass])
+            arm(timer, deadline: .now() + rateClass.interval)
         }
     }
     /// The last angle read; the arming-band rate decision rides on it.
@@ -251,9 +274,6 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
     /// Clamshell reads follow elapsed time across sensor-rate changes.
     private var clamshellCadence = SensorClamshellCadence()
     private var clamshell: Bool?
-
-    static let intervals = [0.5, 1.0 / 120.0, 0.1]
-    static let leewayMilliseconds = [50, 2, 15]
 
     init() {
         manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
@@ -328,29 +348,33 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
 
     /// Slow only while safely outside the arming margin. Unknown readings
     /// retain the normal cadence so failure detection still takes five seconds.
-    static func rateClassFor(rawAngle: Double?, armingAngle: Double, clamshell: Bool?, stillReads: Int = 0) -> Int {
-        guard clamshell != true else { return 0 }
-        guard let angle = rawAngle else { return 2 }
-        guard angle > FoldPause.closedAngle else { return 0 }
-        if angle <= armingAngle { return 1 }
-        // Movement mode has no fixed arming angle and needs the normal
-        // sensor cadence to follow its moving rest angle.
-        guard armingAngle.isFinite else { return 2 }
-        guard stillReads >= SensorMotionCadence.stillReadLimit else { return 2 }
-        // A first movement sample can arrive half a second after closing
-        // starts. Preserve an open sample even at 300 degrees/second.
-        let idleGap = intervals[0] + Double(leewayMilliseconds[0]) / 1_000
-        let travelMargin = 300 * idleGap + quietBand
+    static func rateClassFor(rawAngle: Double?, armingAngle: Double, clamshell: Bool?,
+                             isStill: Bool, wasArmed: Bool = false) -> Rate {
+        guard clamshell != true else { return .distant }
+        guard let angle = rawAngle else { return .moving }
+        guard angle > FoldPause.closedAngle else { return .distant }
+        let exitAngle = armingAngle + (wasArmed ? quietBand : 0)
+        if angle <= exitAngle { return .armed }
+        guard isStill else { return .moving }
+        // At 300 degrees/second, one delayed idle sample must still
+        // find the lid open. At the nearer rest rate, leave one beat
+        // before the fixed activation angle as well.
+        let travelMargin = 300 * Rate.distant.latestInterval + quietBand
         let slowFloor = max(armingAngle + 20, FoldPause.closedAngle + travelMargin)
-        return angle > slowFloor ? 0 : 2
+        if angle > slowFloor { return .distant }
+        let activation = armingAngle - FoldArming.bandMargin
+        let restFloor = max(activation, FoldPause.closedAngle)
+            + 300 * Rate.openRest.latestInterval + quietBand
+        return angle > restFloor ? .openRest : .moving
     }
 
     // MARK: Queue side
 
     /// The class the queue-side facts ask for right now.
-    private var wantedRateClass: Int {
+    private var wantedRateClass: Rate {
         Self.rateClassFor(rawAngle: lastRaw, armingAngle: armingAngle, clamshell: clamshell,
-                          stillReads: motionCadence.stillReads)
+                          isStill: motionCadence.isStill(at: CACurrentMediaTime()),
+                          wasArmed: rateClass == .armed)
     }
 
     private func scheduleTimer() {
@@ -364,9 +388,9 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
     /// enforced over the queue's, so a class change swaps it together
     /// with the interval — from inside a beat it takes from the next one.
     private func arm(_ timer: DispatchSourceTimer, deadline: DispatchTime) {
-        timer.schedule(deadline: deadline, repeating: Self.intervals[rateClass],
-                       leeway: .milliseconds(Self.leewayMilliseconds[rateClass]))
-        timer.setEventHandler(qos: rateClass == 1 ? .userInteractive : .utility,
+        timer.schedule(deadline: deadline, repeating: rateClass.interval,
+                       leeway: .milliseconds(rateClass.leewayMilliseconds))
+        timer.setEventHandler(qos: rateClass == .armed ? .userInteractive : .utility,
                               flags: .enforceQoS) { [weak self] in self?.beat() }
     }
 
@@ -377,7 +401,7 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
         let now = CACurrentMediaTime()
         let raw = readAngle()
         reads.tick(at: ProcessInfo.processInfo.systemUptime)
-        motionCadence.note(raw)
+        motionCadence.note(raw, at: now)
         if raw != nil { lastRaw = raw }
         if probe.note(read: raw != nil) == .rest {
             restPolling()
@@ -386,7 +410,7 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
         }
         let clamshellBeat = clamshellCadence.shouldRead(at: now)
         if clamshellBeat { clamshell = ClamshellState.read() }
-        let next = raw == nil ? 2 : wantedRateClass
+        let next = raw == nil ? .moving : wantedRateClass
         if next != rateClass { rateClass = next }
         if Self.staysQuiet(raw: raw, center: quietCenter, armingAngle: armingAngle, clamshellBeat: clamshellBeat) {
             return
@@ -514,17 +538,18 @@ struct SensorClamshellCadence {
 
 /// Motion must settle before a distant open lid earns the idle interval.
 struct SensorMotionCadence {
-    static let stillReadLimit = 10
-    private(set) var stillReads = 0
-    private var previous: Double?
+    private var rest: (center: Double, since: TimeInterval)?
 
-    mutating func note(_ rawAngle: Double?) {
-        let priorAngle = previous
-        previous = rawAngle
-        guard let angle = rawAngle, let priorAngle, abs(angle - priorAngle) <= SensorPump.quietBand else {
-            stillReads = 0
+    mutating func note(_ rawAngle: Double?, at now: TimeInterval) {
+        guard let angle = rawAngle else {
+            rest = nil
             return
         }
-        stillReads = min(Self.stillReadLimit, stillReads + 1)
+        if let rest, now >= rest.since, abs(angle - rest.center) <= SensorPump.quietBand { return }
+        rest = (angle, now)
+    }
+
+    func isStill(at now: TimeInterval) -> Bool {
+        rest.map { now - $0.since >= 1 } ?? false
     }
 }

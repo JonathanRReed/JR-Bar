@@ -30,7 +30,6 @@ struct MenuBarSpacerStandsTests {
         var onBoundaryClick: (@MainActor () -> Void)?
         var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
         var hiddenCount = 0
-        var hiddenRevealed = false
         var barAppearance: NSAppearance? { nil }
     }
 
@@ -46,7 +45,6 @@ struct MenuBarSpacerStandsTests {
         hider.rowRect = { self.row }
         hider.listItems = { [self.item("Left", x: 1000)] }
         hider.guessedFitEdge = { 902 }
-        hider.edgeStore = MenuBarMemoryFitEdgeStore()
         hider.edgeKey = { "native-reveal" }
         hider.spacerCeiling = { tight ? host.boundaryGlyphLength : .infinity }
         hider.pointerHolds = { false }
@@ -90,7 +88,6 @@ struct MenuBarSpacerStandsTests {
         hider.rowRect = { self.row }
         hider.listItems = { items }
         hider.guessedFitEdge = { 902 }
-        hider.edgeStore = MenuBarMemoryFitEdgeStore()
         hider.edgeKey = { "stands" }
         hider.shuttersSuppressed = true
         hider.spacerCeiling = { .infinity }

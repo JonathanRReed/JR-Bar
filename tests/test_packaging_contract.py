@@ -7,6 +7,8 @@ import re
 import tomllib
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -21,7 +23,8 @@ FRAMEWORK_REQUIREMENTS = {
 }
 
 
-def _pyproject() -> dict:
+@pytest.fixture(scope="module")
+def pyproject() -> dict:
     return tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
 
 
@@ -31,9 +34,19 @@ def _normalized_requirement(spec: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def _source_modules() -> dict[str, Path]:
+@pytest.fixture(scope="module")
+def source_trees():
+    # Parsing every file checks syntax and supplies the same trees to the
+    # framework and console entry point checks.
+    return {
+        path: ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for path in sorted(SRC_ROOT.rglob("*.py"))
+    }
+
+
+def _source_modules(paths) -> dict[str, Path]:
     modules: dict[str, Path] = {}
-    for path in sorted(SRC_ROOT.rglob("*.py")):
+    for path in paths:
         relative = path.relative_to(SRC_ROOT)
         parts = list(relative.parts)
         parts[-1] = relative.stem
@@ -44,8 +57,7 @@ def _source_modules() -> dict[str, Path]:
     return modules
 
 
-def _relative_imports(path: Path) -> set[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+def _relative_imports(tree: ast.Module) -> set[str]:
     imported: set[str] = set()
     for node in tree.body:
         if not isinstance(node, ast.ImportFrom) or node.level != 1:
@@ -57,19 +69,14 @@ def _relative_imports(path: Path) -> set[str]:
     return imported
 
 
-def test_source_tree_is_parseable__and_2_more() -> None:
-    # --- scenario: source_tree_is_parseable
-    for path in sorted(SRC_ROOT.rglob("*.py")):
-        ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-
+def test_source_tree_is_parseable__and_2_more(source_trees, pyproject) -> None:
     # --- scenario: pyobjc_framework_imports_are_declared
     declared = {
         _normalized_requirement(spec)
-        for spec in _pyproject()["project"].get("dependencies", ())
+        for spec in pyproject["project"].get("dependencies", ())
     }
     imported_frameworks: set[str] = set()
-    for path in sorted(SRC_ROOT.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for tree in source_trees.values():
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported_frameworks.update(
@@ -90,16 +97,13 @@ def test_source_tree_is_parseable__and_2_more() -> None:
     assert not missing, f"undeclared PyObjC frameworks: {missing}"
 
     # --- scenario: console_script_targets_exist
-    modules = _source_modules()
-    scripts = _pyproject()["project"].get("scripts", {})
+    modules = _source_modules(source_trees)
+    scripts = pyproject["project"].get("scripts", {})
     assert scripts
     for script, target in scripts.items():
         module_name, separator, attribute = target.partition(":")
         assert separator and module_name in modules, f"{script}: missing module {module_name}"
-        tree = ast.parse(
-            modules[module_name].read_text(encoding="utf-8"),
-            filename=str(modules[module_name]),
-        )
+        tree = source_trees[modules[module_name]]
         functions = {
             node.name
             for node in tree.body
@@ -110,10 +114,10 @@ def test_source_tree_is_parseable__and_2_more() -> None:
             # in turn owns the direct daemon_controller import. Validate the
             # complete chain instead of requiring the historical implementation
             # to be imported directly from the public entrypoint.
-            public_imports = _relative_imports(modules[module_name])
+            public_imports = _relative_imports(tree)
             production_module = modules.get("jrbar._status_bar_production")
             assert production_module is not None
-            production_imports = _relative_imports(production_module)
+            production_imports = _relative_imports(source_trees[production_module])
             assert "_status_bar_production" in public_imports, (
                 f"{script}: public status-bar facade is not delegated"
             )
@@ -125,11 +129,11 @@ def test_source_tree_is_parseable__and_2_more() -> None:
 
 
 
-def test_version_declarations_agree__and_2_more() -> None:
+def test_version_declarations_agree__and_2_more(source_trees, pyproject) -> None:
     # --- scenario: version_declarations_agree
-    declared = _pyproject()["project"]["version"]
+    declared = pyproject["project"]["version"]
     init_path = SRC_ROOT / "jrbar" / "__init__.py"
-    tree = ast.parse(init_path.read_text(encoding="utf-8"), filename=str(init_path))
+    tree = source_trees[init_path]
     version = None
     for node in tree.body:
         if not isinstance(node, ast.Assign):
@@ -143,7 +147,7 @@ def test_version_declarations_agree__and_2_more() -> None:
 
     # --- scenario: declared_package_data_exists
     package_data = (
-        _pyproject()
+        pyproject
         .get("tool", {})
         .get("setuptools", {})
         .get("package-data", {})

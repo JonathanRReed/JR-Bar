@@ -1,4 +1,6 @@
 import AppKit
+import Darwin
+import JRBarTestSupport
 import SwiftUI
 import JRBarCore
 import Testing
@@ -173,12 +175,14 @@ struct WindowContentLifecycleTests {
     /// the SwiftUI graph is really built, closes it through the
     /// controller's own delegate method, and checks the graph went.
     private func expectCloseReleasesContent(
-        of delegate: NSWindowDelegate, window: NSWindow = window(),
+        of delegate: NSWindowDelegate, window: NSWindow = window(), profile: String? = nil,
         attach: (NSWindow) -> NSViewController,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async {
         weak var host: NSViewController?
         weak var view: NSView?
+        sampleMemory(profile, phase: "before-attach")
+        let start = ProcessInfo.processInfo.systemUptime
         autoreleasepool {
             let attached = attach(window)
             attached.view.layoutSubtreeIfNeeded()
@@ -186,21 +190,52 @@ struct WindowContentLifecycleTests {
             view = attached.view
             #expect(window.contentViewController === attached, sourceLocation: sourceLocation)
         }
+        sampleMemory(profile, phase: "laid-out", since: start)
         autoreleasepool {
             delegate.windowWillClose?(Notification(name: NSWindow.willCloseNotification, object: window))
         }
         for _ in 0..<3 { await Task.yield() }
         await drainMainQueue()
+        sampleMemory(profile, phase: "closed")
         #expect(window.contentViewController == nil, sourceLocation: sourceLocation)
         #expect(host == nil, "a closed window must not keep its SwiftUI graph", sourceLocation: sourceLocation)
         #expect(view == nil, "the hosting view goes with its controller", sourceLocation: sourceLocation)
+        if profile != nil, Self.profiling {
+            autoreleasepool { _ = malloc_zone_pressure_relief(nil, 0) }
+            sampleMemory(profile, phase: "after-allocator-relief")
+            autoreleasepool {
+                let reopen = ProcessInfo.processInfo.systemUptime
+                let attached = attach(window)
+                attached.view.layoutSubtreeIfNeeded()
+                sampleMemory(profile, phase: "reopened", since: reopen)
+                delegate.windowWillClose?(Notification(name: NSWindow.willCloseNotification, object: window))
+            }
+        }
+    }
+
+    private static let profiling = ProcessInfo.processInfo.environment["JRBAR_WINDOW_MEMORY_PROFILE"] == "1"
+
+    /// Measure the isolated test host. This includes the SwiftUI layout
+    /// but no WindowServer presentation or real daemon work.
+    private func sampleMemory(_ surface: String?, phase: String, since: TimeInterval? = nil) {
+        guard Self.profiling, let surface else { return }
+        let layoutMS = since.map { (ProcessInfo.processInfo.systemUptime - $0) * 1_000 } ?? 0
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        #expect(result == KERN_SUCCESS)
+        print("WINDOW_MEM surface=\(surface) phase=\(phase) physical=\(info.phys_footprint) peak=\(info.ledger_phys_footprint_peak) layout_ms=\(layoutMS)")
     }
 
     @Test func effectStudioDropsItsGraphOnClose() async {
         let store = EffectStudioStore(core: CoreModel())
         store.search = "aurora"
         let controller = EffectStudioWindowController(store: store)
-        await expectCloseReleasesContent(of: controller) { controller.attachContent(to: $0) }
+        await expectCloseReleasesContent(of: controller, profile: "studio") { controller.attachContent(to: $0) }
         #expect(store.search == "aurora")
     }
 
@@ -208,7 +243,7 @@ struct WindowContentLifecycleTests {
         let store = DeckStore(core: CoreModel())
         store.applyAuxiliary = true
         let controller = ControlCenterWindowController(store: store)
-        await expectCloseReleasesContent(of: controller) { controller.attachContent(to: $0) }
+        await expectCloseReleasesContent(of: controller, profile: "control-center") { controller.attachContent(to: $0) }
         #expect(store.applyAuxiliary)
         #expect(!store.isWindowOpen)
     }
@@ -225,34 +260,81 @@ struct WindowContentLifecycleTests {
     @Test func historyDropsItsGraphOnClose() async {
         let store = HistoryStore(core: CoreModel())
         store.mode = .events
+        store.replay.isOpen = true
+        store.replay.events = [CoreEvent(id: "fixture", kind: "completion")]
         let controller = HistoryWindowController(store: store)
-        await expectCloseReleasesContent(of: controller) { controller.attachContent(to: $0) }
+        await expectCloseReleasesContent(of: controller, profile: "history") { controller.attachContent(to: $0) }
         #expect(store.mode == .events)
+        #expect(store.replay.events.isEmpty)
     }
 
     @Test func usageCenterDropsItsGraphOnClose() async {
         let store = UsageCenterStore(core: CoreModel())
         store.focusProvider = "codex"
         let controller = UsageCenterWindowController(store: store)
-        await expectCloseReleasesContent(of: controller) { controller.attachContent(to: $0) }
+        await expectCloseReleasesContent(of: controller, profile: "usage-center") { controller.attachContent(to: $0) }
         #expect(store.focusProvider == "codex")
     }
 
     @Test func overviewDropsItsGraphOnClose() async {
         let store = OverviewStore(core: CoreModel())
         store.search = "ship"
+        if Self.profiling {
+            store.pane = .graph
+            store.graphScope = .everything
+            store.roster = (0..<2_000).map { index in
+                CoreRosterEntry(session: CoreSession(id: "fixture-\(index)", provider: "codex", mode: "working"))
+            }
+        }
+        store.timelinePage = CoreTimelinePage(gaps: ["Synthetic page"])
+        store.timelineSessionID = "fixture"
         let controller = OverviewWindowController(store: store)
-        await expectCloseReleasesContent(of: controller) { controller.attachContent(to: $0) }
+        await expectCloseReleasesContent(of: controller, profile: "overview") { controller.attachContent(to: $0) }
         #expect(store.search == "ship")
+        #expect(store.timelinePage == nil)
+        #expect(store.timelineSessionID == nil)
     }
 
     @Test func setupDropsItsGlassCardOnClose() async {
         let store = SetupStore(model: SetupModel(), load: { SetupState() }, persist: { _ in })
         store.jump(to: .agents)
         let controller = SetupWindowController(store: store)
-        await expectCloseReleasesContent(of: controller, window: Self.window(resizable: false)) {
+        await expectCloseReleasesContent(of: controller, window: Self.window(resizable: false), profile: "setup") {
             controller.attachContent(to: $0)
         }
         #expect(store.step == .agents)
+    }
+
+    @Test func whatsNewDropsItsGlassCardOnClose() async {
+        let controller = WhatsNewWindowController()
+        await expectCloseReleasesContent(of: controller, window: Self.window(resizable: false), profile: "whats-new") {
+            controller.attachContent(to: $0)
+        }
+    }
+
+    @Test(.temporaryDirectory) func aquariumDropsItsHostingViewOnClose() async throws {
+        let core = CoreModel()
+        let toys = ToysStore(core: core, settings: SettingsStore(core: core), state: ToysState(),
+                             cardModel: makeTestCardModel(), notchRuntimeEnabled: false,
+                             nativeSourcesEnabled: false)
+        defer { toys.shutdown() }
+        let tank = try #require(toys.aquarium)
+        let controller = AquariumWindowController(toy: tank)
+        weak var view: NSView?
+        sampleMemory("aquarium", phase: "before-attach")
+        let start = ProcessInfo.processInfo.systemUptime
+        autoreleasepool {
+            controller.show(activate: false)
+            view = controller.lifecycleWindow?.contentView
+            view?.layoutSubtreeIfNeeded()
+        }
+        #expect(view != nil)
+        sampleMemory("aquarium", phase: "laid-out", since: start)
+        autoreleasepool { controller.close() }
+        await drainMainQueue()
+        sampleMemory("aquarium", phase: "closed")
+        #expect(controller.lifecycleWindow == nil)
+        #expect(controller.lifecycleObservers.isEmpty)
+        #expect(view == nil)
     }
 }

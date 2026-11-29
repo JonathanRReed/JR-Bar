@@ -25,16 +25,30 @@ final class AquariumToy: Toy {
     /// from the frame clock, so this list only moves with the sessions.
     private(set) var fish: [Fish] = []
 
-    /// The idle game's document (docs/TOYS.md): loaded from
-    /// `aquarium-save.json` at start, moved only by `AquariumEvent`s,
-    /// written back after every batch. The game reads the session
-    /// list and answers taps — it never touches the agent.
-    private(set) var game: AquariumGame
+    private var loadedGame: AquariumGame?
+    var hasLoadedSave: Bool { saveWriter != nil }
+    /// Load on first use, including a settings card or a buddy outfit.
+    private(set) var game: AquariumGame {
+        get {
+            if let loadedGame { return loadedGame }
+            let loaded = saveFile.loadResult()
+            let writer = AquariumSaveWriter(file: saveFile)
+            if loaded.previousWasUnreadable { writer.keepPreviousOnNextSave() }
+            var game = loaded.save.game
+            knownLevel = game.tankLevel
+            // A relaunched app starts with the tank closed.
+            game.apply(.setWindowOpen(false), now: Date())
+            saveWriter = writer
+            loadedGame = game
+            return game
+        }
+        set { loadedGame = newValue }
+    }
     /// Where the game lives on disk — the real state directory only when
     /// the app asks for it, a scratch file otherwise.
     @ObservationIgnored private let saveFile: AquariumSaveFile
     /// Writes the game off the main thread, newest save first.
-    @ObservationIgnored private let saveWriter: AquariumSaveWriter
+    @ObservationIgnored private var saveWriter: AquariumSaveWriter?
     /// Flushes the writer before the app quits.
     @ObservationIgnored private var terminateObserver: NSObjectProtocol?
     @ObservationIgnored private(set) var isShutdown = false
@@ -116,17 +130,6 @@ final class AquariumToy: Toy {
         self.core = core
         self.store = store
         self.saveFile = saveFile
-        saveWriter = AquariumSaveWriter(file: saveFile)
-        let loaded = saveFile.loadResult()
-        game = loaded.save.game
-        // A save that was there but unreadable may still be a good one:
-        // the first write over it keeps a copy.
-        if loaded.previousWasUnreadable { saveWriter.keepPreviousOnNextSave() }
-        knownLevel = game.tankLevel
-        // A relaunched app starts with the tank closed: if the save
-        // still believed the window open, earnings would never count
-        // as "away". Reopening reports the summary either way.
-        game.apply(.setWindowOpen(false), now: Date())
         syncRuntime()
         if isOn { present(activate: false) }
         syncAmbientSettings()
@@ -143,7 +146,7 @@ final class AquariumToy: Toy {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.persist()
-                self.saveWriter.flush()
+                self.saveWriter?.flush()
             }
         }
     }
@@ -238,7 +241,7 @@ final class AquariumToy: Toy {
             ambient?.tearDown()
             ambient = nil
             ambientSynced = nil
-            saveWriter.flush()
+            saveWriter?.flush()
         }
     }
 
@@ -293,7 +296,7 @@ final class AquariumToy: Toy {
             self.terminateObserver = nil
         }
         persist()
-        saveWriter.flush()
+        saveWriter?.flush()
     }
 
     let id = "aquarium"
@@ -934,13 +937,14 @@ final class AquariumToy: Toy {
     /// The save: small JSON, atomic write, its own file — a failed
     /// write is not worth interrupting a fish tank over.
     private func persist() {
+        guard let saveWriter else { return }
         lastPersistAt = Date()
         saveWriter.write(AquariumSave(game: game))
     }
 
     /// Waits for the saves already handed to the writer to reach the file.
     func flushSave() {
-        saveWriter.flush()
+        saveWriter?.flush()
     }
 
     /// The slowest the game document may be written — the heartbeat's

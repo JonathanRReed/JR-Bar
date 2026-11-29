@@ -36,7 +36,6 @@ notification-identity surface the app actually calls.
 from __future__ import annotations
 
 import ast
-from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -70,7 +69,6 @@ ENTRY_POINTS = {
 }
 
 
-@cache
 def _imported_siblings(path: Path) -> frozenset[str]:
     """Sibling modules this file imports, in any of the shapes we use.
 
@@ -98,34 +96,22 @@ def _imported_siblings(path: Path) -> frozenset[str]:
     return frozenset(names)
 
 
-def _module_importers(name: str) -> set[str]:
-    return {
-        path.stem
-        for path in SRC.glob("*.py")
-        if path.stem != name and name in _imported_siblings(path)
-    }
+@pytest.fixture(scope="module")
+def module_importers():
+    index = {path.stem: set() for path in SRC.glob("*.py")}
+    for name in index:
+        for sibling in _imported_siblings(SRC / f"{name}.py"):
+            if sibling != name and sibling in index:
+                index[sibling].add(name)
+    return index
 
 
-def _called_names(path: Path) -> tuple[str, ...]:
-    tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-    calls = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        if isinstance(node.func, ast.Name):
-            calls.append(node.func.id)
-        elif isinstance(node.func, ast.Attribute):
-            calls.append(node.func.attr)
-    return tuple(calls)
-
-
-def test_no_new_module_becomes_unreachable__and_2_more() -> None:
+def test_no_new_module_becomes_unreachable__and_2_more(module_importers) -> None:
     # --- scenario: no_new_module_becomes_unreachable
     """A module nothing imports is a feature nobody can use."""
     unwired = {
-        path.stem
-        for path in SRC.glob("*.py")
-        if path.stem not in ENTRY_POINTS and not _module_importers(path.stem)
+        name for name, importers in module_importers.items()
+        if name not in ENTRY_POINTS and not importers
     }
     surprises = sorted(unwired - set(KNOWN_UNWIRED))
     assert not surprises, (
@@ -136,7 +122,7 @@ def test_no_new_module_becomes_unreachable__and_2_more() -> None:
     # --- scenario: the_unwired_list_does_not_go_stale
     """Wiring a module up should retire it from this list."""
     still_unwired = {
-        name for name in KNOWN_UNWIRED if not _module_importers(name)
+        name for name in KNOWN_UNWIRED if not module_importers.get(name)
     }
     now_wired = sorted(set(KNOWN_UNWIRED) - still_unwired)
     assert not now_wired, (
@@ -151,20 +137,20 @@ def test_no_new_module_becomes_unreachable__and_2_more() -> None:
 
 
 
-def test_announcer_stack_modules_are_wired_to_production_owners__and_1_more() -> None:
+def test_announcer_stack_modules_are_wired_to_production_owners__and_1_more(module_importers) -> None:
     # --- scenario: announcer_stack_modules_are_wired_to_production_owners
-    assert "daemon_controller" in _module_importers("announcer_stack")
+    assert "daemon_controller" in module_importers["announcer_stack"]
 
     # --- scenario: answer_in_place_runtime_is_wired_to_the_controller
-    assert "daemon_controller" in _module_importers("answer_runtime")
-    assert "daemon_controller" in _module_importers("answer_controller")
-    assert "answer_controller" in _module_importers("answer_runtime")
-    assert "answer_controller" in _module_importers("answer_in_place")
+    assert "daemon_controller" in module_importers["answer_runtime"]
+    assert "daemon_controller" in module_importers["answer_controller"]
+    assert "answer_controller" in module_importers["answer_runtime"]
+    assert "answer_controller" in module_importers["answer_in_place"]
 
 
 
-def test_the_headless_screen_bar_is_the_one_surface_the_controller_builds() -> None:
-    assert "daemon_controller" in _module_importers("headless_screen_bar")
+def test_the_headless_screen_bar_is_the_one_surface_the_controller_builds(module_importers) -> None:
+    assert "daemon_controller" in module_importers["headless_screen_bar"]
 
 
 def test_cmd_effects_dispatches_through_the_runtime_owner__and_2_more(monkeypatch) -> None:

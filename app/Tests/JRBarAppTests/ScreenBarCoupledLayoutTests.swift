@@ -48,7 +48,11 @@ struct ScreenBarCoupledLayoutTests {
             view.configureWingLayout(geometry: geometry, leftLimit: left, rightLimit: right)
             interaction.pointerMoved(geometryOnly: true)
             #expect(view.leftWingRect == initialLeft)
-            #expect(view.rightWingRect == initialRight)
+            if let right, right < initialRight.maxX {
+                if let ear = view.rightWingRect { #expect(ear.maxX <= right) }
+            } else {
+                #expect(view.rightWingRect == initialRight)
+            }
             #expect(interaction.hovering)
         }
         #expect(hoverEdges == [true])
@@ -185,7 +189,11 @@ struct ScreenBarCoupledLayoutTests {
             let tray = try #require(view.trayRect)
             #expect(view.bandRect.maxY == min(shape.minY, tray.minY))
             let body = NotchSilhouetteGeometry.body(of: shape, notchWidth: 185, notchDepth: 32)
-            #expect(view.housingRect?.width == max(body.width, tray.width))
+            if height == 32 {
+                #expect(view.housingRect?.width == 185)
+            } else {
+                #expect(view.housingRect?.width == max(body.width, tray.width))
+            }
         }
         #expect(animations.count == heights.count)
         #expect(animations.allSatisfy { !$0 })

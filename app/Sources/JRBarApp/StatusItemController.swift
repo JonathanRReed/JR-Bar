@@ -114,10 +114,22 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     var onBoundaryWidthChange: (@MainActor () -> Void)?
     var onBoundaryStyleChange: (@MainActor () -> Void)?
     var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
-    /// The hidden run's state for the tooltip and the chevron: how many
-    /// items are tucked away and whether they are out right now.
-    var hiddenCount = 0 { didSet { if hiddenCount != oldValue { syncTooltip(); refold() } } }
-    var hiddenRevealed = false { didSet { if hiddenRevealed != oldValue { refold() } } }
+    /// The hidden run's count for the tooltip.
+    var hiddenCount = 0 { didSet { if hiddenCount != oldValue { syncTooltip() } } }
+    var nativeOverflowOwnsReveal = false {
+        didSet {
+            if nativeOverflowOwnsReveal != oldValue { refold() }
+        }
+    }
+    private var showsBoundaryChevron: Bool {
+        Self.showsBoundaryChevron(style: iconStyle, spacer: boundarySpacer,
+                                 nativeOverflowOwnsReveal: nativeOverflowOwnsReveal)
+    }
+
+    nonisolated static func showsBoundaryChevron(style: StatusIconStyle, spacer: CGFloat,
+                                                 nativeOverflowOwnsReveal: Bool) -> Bool {
+        spacer >= 20 && (style == .hidden || !nativeOverflowOwnsReveal)
+    }
     private let hiddenItemsMenuItem = NSMenuItem(title: "Hidden Menu Bar Items", action: nil, keyEquivalent: "")
     /// The catalog's Creator Micro row, shown once a pad has been seen.
     private var creatorMicroItem: NSMenuItem?
@@ -532,10 +544,12 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     private func boundaryBlankBounds(for button: NSStatusBarButton) -> NSRect {
         let glyphWidth = naturalImage?.size.width ?? boundaryGlyphLength
-        let blank = Self.boundaryRevealBounds(for: button, spacer: boundarySpacer, glyphWidth: glyphWidth)
+        let blank = Self.boundaryRevealBounds(for: button, spacer: boundarySpacer,
+                                              glyphWidth: glyphWidth, chevron: showsBoundaryChevron)
         let nativeFrame = button.cell?.imageRect(forBounds: button.bounds)
         let titleWidth = button.attributedTitle.string.isEmpty ? 0 : button.attributedTitle.size().width + 8
-        let measuredBlankWidth = min(boundarySpacer, button.bounds.width - glyphWidth - titleWidth) - 20
+        let chevronWidth: CGFloat = showsBoundaryChevron ? 20 : 0
+        let measuredBlankWidth = min(boundarySpacer, button.bounds.width - glyphWidth - titleWidth) - chevronWidth
         let missingNativeFrame = nativeFrame.map { $0.width <= 0 } ?? true
         let unexpectedlyEmpty = blank.isEmpty && measuredBlankWidth > 1
         guard boundarySpacer > 20, missingNativeFrame || unexpectedlyEmpty else {
@@ -557,26 +571,28 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         return blank
     }
 
-    static func boundaryRevealBounds(for button: NSButton, spacer: CGFloat, glyphWidth: CGFloat) -> NSRect {
+    static func boundaryRevealBounds(for button: NSButton, spacer: CGFloat,
+                                     glyphWidth: CGFloat, chevron: Bool = true) -> NSRect {
         // A pending image write must not lend the old icon a new blank seat.
         guard let image = button.image, spacer > 0,
               abs(image.size.width - (spacer + glyphWidth)) < 0.5 else { return .zero }
         let titleWidth = button.attributedTitle.string.isEmpty ? 0 : button.attributedTitle.size().width + 8
         return boundaryRevealBounds(button.bounds, spacer: spacer, glyphWidth: glyphWidth,
-                                    trailingWidth: titleWidth)
+                                    trailingWidth: titleWidth, chevron: chevron)
     }
 
     /// Native bounds reserve the source image, title and chevron before admitting blank space.
     nonisolated static func boundaryRevealBounds(_ bounds: NSRect, spacer: CGFloat,
                                                  glyphWidth: CGFloat = 24,
-                                                 trailingWidth: CGFloat = 0) -> NSRect {
+                                                 trailingWidth: CGFloat = 0,
+                                                 chevron: Bool = true) -> NSRect {
         let iconWidth = min(bounds.width, max(0, glyphWidth))
         let contentLimit = bounds.maxX - iconWidth - max(0, trailingWidth)
         // The composite owns its blank prefix. Reserve all measured trailing
         // content even while native bounds are narrower than the requested seat.
         let spacerEnd = min(contentLimit, bounds.minX + max(0, spacer))
         // The chevron occupies the spacer's final 20 points and never reveals.
-        let blankEnd = spacerEnd - 20
+        let blankEnd = spacerEnd - (chevron ? 20 : 0)
         return NSRect(x: bounds.minX, y: bounds.minY,
                       width: max(0, blankEnd - bounds.minX), height: bounds.height)
     }
@@ -584,16 +600,20 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// Blank reservation can cross the notch during native reflow.
     /// The remaining width includes the icon, any title and native padding.
     /// The chevron occupies the spacer's last 20-point seat.
-    nonisolated static func boundaryInkFrame(_ frame: CGRect, glyphWidth: CGFloat, spacer: CGFloat) -> CGRect {
+    nonisolated static func boundaryInkFrame(_ frame: CGRect, glyphWidth: CGFloat,
+                                             spacer: CGFloat, chevron: Bool = true) -> CGRect {
         guard spacer > 0 else { return frame }
-        let hint = spacer >= 20 ? CGFloat(20) : 0
+        let hint = chevron && spacer >= 20 ? CGFloat(20) : 0
         let contentWidth = max(max(0, glyphWidth), frame.width - spacer)
         let width = min(frame.width, contentWidth + hint)
         return CGRect(x: frame.maxX - width, y: frame.minY, width: width, height: frame.height)
     }
 
     var boundaryOccupiedFrame: CGRect? {
-        boundaryFrame.map { Self.boundaryInkFrame($0, glyphWidth: boundaryGlyphLength, spacer: boundarySpacer) }
+        boundaryFrame.map {
+            Self.boundaryInkFrame($0, glyphWidth: boundaryGlyphLength,
+                                  spacer: boundarySpacer, chevron: showsBoundaryChevron)
+        }
     }
 
     /// The icon's own width — the part of the item that is not spacer.
@@ -667,7 +687,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// floor; native reveal folds the blank space completely.
     private func refold() {
         guard let button = statusItem.button, let source = naturalImage else { return }
-        let chevron = boundarySpacer > 0
+        let chevron = showsBoundaryChevron
         if boundarySpacer <= 0 {
             wornImage = source
             button.imageScaling = .scaleProportionallyDown

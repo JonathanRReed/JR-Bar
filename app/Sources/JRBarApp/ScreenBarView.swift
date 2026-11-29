@@ -40,55 +40,20 @@ struct ScreenBarCrossfade {
 /// `display(colors:)` paints one frame, for the frame-clock fallback.
 @MainActor
 final class ScreenBarView: NSView {
-    private var earWidth: CGFloat?
-    private var earWasConstrained = false
-    private var earRecovery: (start: CGFloat, target: CGFloat, elapsed: TimeInterval)?
-    private var earLink: CADisplayLink?
-    private var earTickAt: CFTimeInterval = 0
-    var drivesEarRecoveryByHand = false
+    private var isRestingNotch: Bool {
+        guard wingGeometry.notchDepth > 0, wingGeometry.menuRowStemWidth > 0,
+              !wingGeometry.followsCapsule else { return false }
+        let scale = NotchPixelGrid.sanitized(wingGeometry.backingScale)
+        let restingDepth = (wingGeometry.notchDepth * scale - 1e-4).rounded(.up) / scale
+        return (islandFrame?.height ?? 0) <= restingDepth + 1e-4
+    }
+
     var earRecoveryReduceMotionOverride: Bool?
-    var onEarGeometryChange: (() -> Void)?
-    private static let earRecoveryDuration: TimeInterval = 0.14
-
-    private func presentedEarWidth(_ target: CGFloat, constrained: Bool) -> CGFloat {
-        defer { earWasConstrained = constrained }
-        guard let current = earWidth else { earWidth = target; return target }
-        if target <= current || (earRecoveryReduceMotionOverride ?? Self.reduceMotion)
-            || (!drivesEarRecoveryByHand && (!wingsLive || window == nil)) {
-            earWidth = target
-            earRecovery = nil
-            earLink?.invalidate(); earLink = nil
-            return target
-        }
-        guard earWasConstrained || earRecovery != nil else { earWidth = target; return target }
-        if earRecovery?.target != target { earRecovery = (current, target, 0) }
-        if !drivesEarRecoveryByHand, earLink == nil, window != nil {
-            let link = displayLink(target: self, selector: #selector(earRecoveryTick(_:)))
-            earLink = link
-            earTickAt = CACurrentMediaTime()
-            link.add(to: .main, forMode: .common)
-        }
-        return current
-    }
-
-    @objc private func earRecoveryTick(_ link: CADisplayLink) {
-        let dt = max(0, link.timestamp - earTickAt)
-        earTickAt = link.timestamp
-        advanceEarRecovery(by: dt)
-    }
-
-    func advanceEarRecovery(by dt: TimeInterval) {
-        guard var recovery = earRecovery else { return }
-        recovery.elapsed += max(0, dt)
-        let progress = min(1, recovery.elapsed / Self.earRecoveryDuration)
-        let eased = 1 - pow(1 - progress, 3)
-        earWidth = recovery.start + (recovery.target - recovery.start) * eased
-        earRecovery = progress == 1 ? nil : recovery
-        if progress == 1 { earLink?.invalidate(); earLink = nil }
-        relayout()
-        onEarGeometryChange?()
-    }
-
+    private let lightLayer = CALayer()
+    private var usesRestingLight = false
+    private var restingOpacity: Float = 0
+    private static let leadOpacityKey = "jrbar.resting-opacity.lead"
+    private static let loopOpacityKey = "jrbar.resting-opacity.loop"
     private let bandLayer = CAGradientLayer()
     private let haloLayer = CAGradientLayer()
     private let haloMask = CAGradientLayer()
@@ -106,7 +71,6 @@ final class ScreenBarView: NSView {
     /// into the flanks the slots widened the window for.
     var bandSpan: CGFloat = 0
     /// The slots' content, pushed by the controller on each core change;
-    /// A notched display keeps both caps while either slot has content.
     var wings: ScreenBarWings = .empty {
         didSet { if wings != oldValue { relayout() } }
     }
@@ -128,13 +92,10 @@ final class ScreenBarView: NSView {
     var wingGeometry = ScreenBarWingGeometry() {
         didSet { if wingGeometry != oldValue && !updatingWingLayout { relayout() } }
     }
-    /// The measured native-item edge on the right flank, retained for
-    /// diagnostics. Menu interaction does not change wing visibility.
+    /// The native menu and status-item limits in view coordinates.
     var rightEarLimit: CGFloat? {
         didSet { if rightEarLimit != oldValue && !updatingWingLayout { relayout() } }
     }
-    /// The measured native-item edge on the left flank. It does not
-    /// resize or hide a wing the user has restored.
     var leftEarLimit: CGFloat? {
         didSet { if leftEarLimit != oldValue && !updatingWingLayout { relayout() } }
     }
@@ -149,12 +110,6 @@ final class ScreenBarView: NSView {
         relayout()
     }
 
-    /// The narrowest ear still worth drawing — a bare cap continues the
-    /// band toward whatever item claimed the flank, so a thin ear is a
-    /// shoulder, not a sliver.
-    static let minimumEarWidth: CGFloat = 12
-    /// An ear narrower than this has no room for its mark — the cap
-    /// draws but the glyph stays out of a space it would clip.
     static let markMinWidth: CGFloat = 22
     /// The tray's bottom corner — the notch profile's resolution
     /// (`screen_bar_notch_profile` + `screen_bar_notch_corner`), pushed
@@ -193,16 +148,7 @@ final class ScreenBarView: NSView {
     var wingsLive: Bool {
         get { wingsModel.live }
         set {
-            if wingsModel.live != newValue {
-                wingsModel.live = newValue
-                if !newValue, let recovery = earRecovery {
-                    earWidth = recovery.target
-                    earRecovery = nil
-                    earLink?.invalidate(); earLink = nil
-                    relayout()
-                    onEarGeometryChange?()
-                }
-            }
+            if wingsModel.live != newValue { wingsModel.live = newValue }
         }
     }
     /// Settings › Screen Bar › Minimum glow, pushed in live: it scales the
@@ -308,16 +254,6 @@ final class ScreenBarView: NSView {
         }
     }
 
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil {
-            earLink?.invalidate()
-            earLink = nil
-            if let recovery = earRecovery { earWidth = recovery.target }
-            earRecovery = nil
-        }
-        super.viewWillMove(toWindow: newWindow)
-    }
-
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
@@ -378,11 +314,15 @@ final class ScreenBarView: NSView {
 
         shoulderLayer.fillColor = CGColor(gray: 0, alpha: 1)
         shoulderLayer.actions = ["path": NSNull(), "hidden": NSNull()]
+        lightLayer.actions = [
+            "bounds": NSNull(), "position": NSNull(), "opacity": CABasicAnimation(keyPath: "opacity")
+        ]
         root.addSublayer(shoulderLayer)
-        root.addSublayer(housingLayer)
-        root.addSublayer(haloLayer)
-        root.addSublayer(bandLayer)
-        root.addSublayer(outlineLayer)
+        root.addSublayer(lightLayer)
+        lightLayer.addSublayer(housingLayer)
+        lightLayer.addSublayer(haloLayer)
+        lightLayer.addSublayer(bandLayer)
+        lightLayer.addSublayer(outlineLayer)
 
         // A status light, not a bare coloured rect: VoiceOver gets a name
         // for the band (the controller refines the label when a program
@@ -423,9 +363,10 @@ final class ScreenBarView: NSView {
         var silhouette = trayRect
         var couplingRadius = notchCornerRadius
         var islandBody: CGRect?
-        let islandPaint = islandFrame.flatMap { islandPaintPath($0) }
+        let resting = isRestingNotch
+        let islandPaint = resting ? nil : islandFrame.flatMap { islandPaintPath($0) }
         shoulderPath = nil
-        if let islandFrame, islandFrame.intersects(CGRect(origin: .zero, size: size)) {
+        if !resting, let islandFrame, islandFrame.intersects(CGRect(origin: .zero, size: size)) {
             // The housing continues the island's body, which stands in
             // from the frame's edge by the shoulder's width: the frame
             // itself would step the housing's sides out past the island's.
@@ -456,7 +397,18 @@ final class ScreenBarView: NSView {
             } ?? body
         }
         let rect: NSRect
-        if wingGeometry.notchDepth > 0, let silhouette {
+        if resting {
+            let notch = ScreenBarGeometry.restingNotchRect(in: size, geometry: wingGeometry)
+            let bareInset = min(notchCornerRadius, max(0, (notch.width - 20) / 2))
+            let coupling = ScreenBarGeometry.restingBand(under: notch, scale: wingGeometry.backingScale,
+                leftInset: leftWingRect == nil ? bareInset : 0,
+                rightInset: rightWingRect == nil ? bareInset : 0)
+            rect = coupling.band
+            housingRect = coupling.housing
+            housingPaintPath = Self.housingPath(coupling.housing, radius: coupling.cornerRadius)
+            housingLayer.path = housingPaintPath
+            housingLayer.isHidden = false
+        } else if wingGeometry.notchDepth > 0, let silhouette {
             let coupling = ScreenBarGeometry.coupledBand(in: size, island: silhouette,
                 cornerRadius: couplingRadius)
             rect = coupling.band
@@ -472,12 +424,12 @@ final class ScreenBarView: NSView {
             housingPaintPath = nil
             housingLayer.isHidden = true
         }
-        if let tray = trayRect {
+        if resting {
+            nativeShoulderPath = trayRect.map { trayPath($0) }
+        } else if let tray = trayRect {
             // The native island owns input for the visible lower ledge too.
             // Otherwise a swipe on a wing reaches the application behind it.
-            let trayPaint = ScreenBarGeometry.trayPath(tray,
-                stemWidth: wingGeometry.menuRowStemWidth,
-                notchDepth: wingGeometry.notchDepth, radius: notchCornerRadius)
+            let trayPaint = trayPath(tray)
             let hull = silhouette == islandBody ? (islandPaint ?? CGMutablePath()) : ScreenBarGeometry.trayPath(silhouette ?? tray,
                 stemWidth: wingGeometry.menuRowStemWidth,
                 notchDepth: wingGeometry.notchDepth, radius: couplingRadius)
@@ -497,14 +449,19 @@ final class ScreenBarView: NSView {
         bandRect = rect
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        lightLayer.frame = bounds
         bandLayer.frame = rect
+        bandLayer.cornerRadius = ScreenBarGeometry.bandCapRadius(rect)
+        haloLayer.opacity = resting
+            ? Float(ScreenBarDesign.haloAlpha) : Float(ScreenBarDesign.haloAlpha) * 2.4
         // The halo is the band, widened and bled a little past every edge:
         // the mask fades it out over the extra height the way the Python
         // bloom layers carry the light past the housing. A point and a
         // half, no more: under the notch that bleed lands on app content —
         // 3.5 pt of it smeared a warm fringe below the housing, and 3 pt
         // past the tucked end caps hazed the housing's corners.
-        let haloFrame = rect.insetBy(dx: -1.5, dy: -1.5)
+        let haloBounds = rect.insetBy(dx: -1.5, dy: -1.5)
+        let haloFrame = resting ? NotchPixelGrid.snapOut(haloBounds, scale: wingGeometry.backingScale) : haloBounds
         haloLayer.frame = haloFrame
         haloMask.frame = CGRect(origin: .zero, size: haloFrame.size)
         updateLightGeometryMasks(band: rect, halo: haloFrame)
@@ -512,23 +469,42 @@ final class ScreenBarView: NSView {
         outlineLayer.frame = bounds
         outlineLayer.path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
         CATransaction.commit()
+        if usesRestingLight != resting {
+            usesRestingLight = resting
+            if keyframesInstalled, let playback = lastPlay, let cached = preparedGradient {
+                let anchor = lightLayer.convertTime(playback.anchor, from: nil)
+                installLightOpacity(plan: playback.plan, anchor: anchor, frames: cached.frames, animated: false)
+            } else {
+                setLightOpacity(animated: false)
+            }
+        }
         if lastBandWidth != rect.width {
             lastBandWidth = rect.width
             lastStops = []
         }
     }
 
-    /// Keep coloured light inside the black housing, including its chin.
+    /// Clip the strip to its backing. At rest only the glow can pass the edge.
     private func updateLightGeometryMasks(band: CGRect, halo: CGRect) {
         for (mask, frame) in [(bandGeometryMask, band), (haloGeometryMask, halo)] {
             mask.frame = CGRect(origin: .zero, size: frame.size)
-            if let housingPaintPath {
+            let outwardGlow = mask === haloGeometryMask && isRestingNotch
+            if let housingPaintPath, !outwardGlow {
                 var transform = CGAffineTransform(translationX: -frame.minX, y: -frame.minY)
                 mask.path = housingPaintPath.copy(using: &transform)
             } else {
                 mask.path = CGPath(rect: CGRect(origin: .zero, size: frame.size), transform: nil)
             }
         }
+    }
+
+    private var trayCorners: ScreenBarTrayShape.Corners {
+        .init(left: leftWingRect == nil ? notchCornerRadius : ScreenBarGeometry.restingEarRadius,
+              right: rightWingRect == nil ? notchCornerRadius : ScreenBarGeometry.restingEarRadius)
+    }
+
+    private func trayPath(_ tray: CGRect) -> CGPath {
+        ScreenBarTrayShape(corners: trayCorners).appKitPath(in: tray)
     }
 
     /// Positions the slot chips: a side draws only where the geometry
@@ -540,20 +516,13 @@ final class ScreenBarView: NSView {
         let leftRect: CGRect?
         let rightRect: CGRect?
         if wingGeometry.notchDepth > 0 {
-            let anyContent = wings.left != nil || wings.right != nil
-            let preferred = max(wings.left?.preferredEarWidth ?? 0, wings.right?.preferredEarWidth ?? 0)
-            let wanted = anyContent ? ScreenBarGeometry.symmetricEarRects(
-                in: size, geometry: wingGeometry,
-                preferredWidth: preferred,
-                minimumWidth: Self.minimumEarWidth) : (left: nil, right: nil)
-            let target = wanted.left?.width ?? 0
-            let constrained = target < preferred
-            let width = presentedEarWidth(target, constrained: constrained)
-            let rects = width > 0 ? ScreenBarGeometry.symmetricEarRects(
-                in: size, geometry: wingGeometry,
-                preferredWidth: width, minimumWidth: 0) : (left: nil, right: nil)
-            leftRect = rects.left
-            rightRect = rects.right
+            func ear(_ side: ScreenBarWingSide, limit: CGFloat?) -> CGRect? {
+                guard let slot = wings[side] else { return nil }
+                return ScreenBarGeometry.restingEarRect(side, in: size, geometry: wingGeometry,
+                    limit: limit, preferredWidth: slot.compactEarWidth, minimumWidth: slot.compactMinimumWidth)
+            }
+            leftRect = ear(.left, limit: leftEarLimit)
+            rightRect = ear(.right, limit: rightEarLimit)
         } else {
             leftRect = wings.left == nil ? nil : ScreenBarGeometry.wingSlotRect(.left, in: size, geometry: wingGeometry)
             rightRect = wings.right == nil ? nil : ScreenBarGeometry.wingSlotRect(.right, in: size, geometry: wingGeometry)
@@ -593,34 +562,26 @@ final class ScreenBarView: NSView {
         // edge; the bezel hides the middle.
         var tray: CGRect?
         if wingGeometry.notchDepth > 0 {
-            let sideExtent = max(0, (size.width - wingGeometry.notchWidth) / 2.0)
-            tray = CGRect(
-                x: leftRect?.minX ?? sideExtent,
-                y: size.height - (wingGeometry.notchDepth + ScreenBarGeometry.wingEarDrop),
-                width: (rightRect?.maxX ?? (sideExtent + wingGeometry.notchWidth))
-                    - (leftRect?.minX ?? sideExtent),
-                height: wingGeometry.notchDepth + ScreenBarGeometry.wingEarDrop)
+            tray = ScreenBarGeometry.restingTrayRect(in: size, geometry: wingGeometry,
+                                                    left: leftRect, right: rightRect)
         }
         trayRect = tray
         // Geometry already follows the island's integrated spring. Only
         // content changing inside unchanged bounds may animate separately.
         let geometryChanged = wingsModel.tray != tray
-            || wingsModel.notchCorner != notchCornerRadius
-            || wingsModel.menuRowStemWidth != wingGeometry.menuRowStemWidth
+            || wingsModel.corners != trayCorners
             || wingsModel.notchDepth != wingGeometry.notchDepth
             || wingsModel.viewHeight != size.height
             || wingsModel.left?.rect != left?.rect
             || wingsModel.right?.rect != right?.rect
             || wingsModel.rightEar != rightRect
         let contentChanged = wingsModel.left?.slot != left?.slot || wingsModel.right?.slot != right?.slot
-        let animateContent = !Self.reduceMotion && !geometryChanged && contentChanged && islandFrame == nil
+        let reduced = earRecoveryReduceMotionOverride ?? Self.reduceMotion
+        let animateContent = !reduced && !geometryChanged && contentChanged && islandFrame == nil
         let mutate = {
             if self.wingsModel.tray != tray { self.wingsModel.tray = tray }
-            self.wingsModel.menuRowStemWidth = self.wingGeometry.menuRowStemWidth
             self.wingsModel.notchDepth = self.wingGeometry.notchDepth
-            if self.wingsModel.notchCorner != self.notchCornerRadius {
-                self.wingsModel.notchCorner = self.notchCornerRadius
-            }
+            self.wingsModel.corners = self.trayCorners
             if self.wingsModel.viewHeight != size.height { self.wingsModel.viewHeight = size.height }
             if self.wingsModel.left?.rect != left?.rect || self.wingsModel.left?.slot != left?.slot {
                 self.wingsModel.left = left
@@ -642,29 +603,22 @@ final class ScreenBarView: NSView {
         wingsHosting?.isHidden = false
     }
 
-    private var menuFloor: CGFloat {
-        bounds.height - wingGeometry.notchDepth - ScreenBarGeometry.wingMenuGap
-    }
+    private var menuFloor: CGFloat { bounds.height - wingGeometry.notchDepth }
 
-    private var menuSafeWidth: CGFloat {
-        let stem = wingGeometry.menuRowStemWidth
-        return stem > 0 ? min(bounds.width, stem + 2 * ScreenBarGeometry.wingMenuRowExtent) : 0
+    private var menuStem: CGRect {
+        if let trayRect { return trayRect }
+        return ScreenBarGeometry.restingNotchRect(in: bounds.size, geometry: wingGeometry)
     }
 
     func isMenuSafePoint(_ point: CGPoint) -> Bool {
         guard wingGeometry.notchDepth > 0 else { return true }
-        return point.y <= menuFloor
-            || abs(point.x - bounds.midX) <= menuSafeWidth / 2
+        return point.y <= menuFloor || (point.x >= menuStem.minX && point.x <= menuStem.maxX)
     }
 
     func menuSafeRects(_ rect: CGRect) -> [CGRect] {
         guard wingGeometry.notchDepth > 0 else { return rect.isEmpty ? [] : [rect] }
-        let floor = max(0, min(bounds.height, menuFloor))
-        let below = CGRect(x: 0, y: 0, width: bounds.width, height: floor)
-        let stemWidth = min(bounds.width, max(0, menuSafeWidth))
-        let stem = CGRect(x: bounds.midX - stemWidth / 2, y: floor,
-                          width: stemWidth, height: bounds.height - floor)
-        return [rect.intersection(below), rect.intersection(stem)].filter { !$0.isEmpty && !$0.isNull }
+        let below = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, menuFloor))
+        return [rect.intersection(below), rect.intersection(menuStem)].filter { !$0.isEmpty && !$0.isNull }
     }
 
     var interactionRects: [CGRect] {
@@ -673,8 +627,9 @@ final class ScreenBarView: NSView {
     }
 
     private func menuSafePath(_ path: CGPath) -> CGPath {
-        ScreenBarGeometry.menuSafePath(path, in: bounds.size,
-            stemWidth: wingGeometry.menuRowStemWidth, notchDepth: wingGeometry.notchDepth)
+        let mask = CGMutablePath()
+        for rect in menuSafeRects(bounds) { mask.addRect(rect) }
+        return path.intersection(mask)
     }
 
     private func islandPaintPath(_ frame: CGRect) -> CGPath? {
@@ -873,6 +828,50 @@ final class ScreenBarView: NSView {
             if Self.haloEnabled, let copy = animation.copy() as? CAKeyframeAnimation { haloLayer.add(copy, forKey: Self.loopKey) }
         }
         CATransaction.commit()
+        installLightOpacity(plan: plan, anchor: layerAnchor, frames: frames, animated: true)
+    }
+
+    private func setLightOpacity(animated: Bool) {
+        let opacity: Float = usesRestingLight ? restingOpacity : 1
+        guard opacity != lightLayer.opacity else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated || window == nil || Self.reduceMotion)
+        CATransaction.setAnimationDuration(0.10)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
+        lightLayer.opacity = opacity
+        CATransaction.commit()
+    }
+
+    private func installLightOpacity(plan: LEDSKeyframePlan, anchor: CFTimeInterval,
+                                     frames: ScreenBarGradientFrames, animated: Bool) {
+        lightLayer.removeAnimation(forKey: Self.leadOpacityKey)
+        lightLayer.removeAnimation(forKey: Self.loopOpacityKey)
+        restingOpacity = frames.restingOpacity
+        setLightOpacity(animated: animated && frames.lead == nil && frames.loop == nil)
+        guard usesRestingLight else { return }
+        func add(_ prepared: ScreenBarGradientFrames.Track, durationMs: Int, start: CFTimeInterval,
+                 loops: Bool, key: String) {
+            guard prepared.opacities.contains(where: { $0.floatValue != restingOpacity }) else { return }
+            let animation = CAKeyframeAnimation(keyPath: "opacity")
+            animation.values = prepared.opacities
+            animation.keyTimes = prepared.opacityTimes
+            animation.beginTime = start
+            animation.duration = Double(durationMs) / 1000
+            animation.calculationMode = .linear
+            animation.repeatCount = loops ? .infinity : 1
+            animation.fillMode = loops ? .forwards : .removed
+            animation.isRemovedOnCompletion = !loops
+            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            lightLayer.add(animation, forKey: key)
+        }
+        if let track = plan.lead, let prepared = frames.lead,
+           anchor + Double(track.durationMs) / 1000 > CACurrentMediaTime() {
+            add(prepared, durationMs: track.durationMs, start: anchor, loops: false, key: Self.leadOpacityKey)
+        }
+        if let track = plan.loop, let prepared = frames.loop {
+            add(prepared, durationMs: track.durationMs,
+                start: anchor + Double(plan.loopStartMs) / 1000, loops: true, key: Self.loopOpacityKey)
+        }
     }
 
     /// True when the program ever lights an LED: the rim only shows while
@@ -901,6 +900,9 @@ final class ScreenBarView: NSView {
         lastStops = []
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        lightLayer.removeAnimation(forKey: "opacity")
+        lightLayer.removeAnimation(forKey: Self.leadOpacityKey)
+        lightLayer.removeAnimation(forKey: Self.loopOpacityKey)
         for layer in [bandLayer, haloLayer] {
             layer.removeAnimation(forKey: Self.leadKey)
             layer.removeAnimation(forKey: Self.loopKey)
@@ -935,8 +937,10 @@ final class ScreenBarView: NSView {
         if isPlayingKeyframes, !preservingPendingKeyframes { stopKeyframes() }
         let width = bandRect.width
         guard width > 0 else { return }
+        restingOpacity = Float(ScreenBarBlend.restingVisibility(peak: colors.reduce(0) { max($0, $1.maxChannel) }))
+        setLightOpacity(animated: false)
         let stops = ScreenBarBlend.stops(colors: colors, bandWidth: width, alphaScale: ScreenBarBlend.coreAlpha)
-        bandIsLit = !stops.isEmpty
+        bandIsLit = stops.contains { $0.a > 0 }
         if stops == lastStops { return }
         lastStops = stops
         let cgColors = stops.map(cgColor(for:))

@@ -651,6 +651,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let effectsWindow = EffectStudioWindowController(store: effectsStore)
         self.effectsStore = effectsStore
         self.effectsWindow = effectsWindow
+        AppMemoryPressure.shared.registerCacheTrimmer { [weak overviewStore, weak usageStore, weak settingsStore, weak effectsStore] in
+            overviewStore?.discardDerivedCaches()
+            usageStore?.chartCache.discard()
+            settingsStore?.discardSearchIndex()
+            effectsStore?.discardRenderCache()
+        }
+        AppMemoryPressure.shared.start()
         store.onOpenEffects = { [weak effectsWindow] in effectsWindow?.show() }
         statusItem.onOpenEffects = { [weak effectsWindow] in effectsWindow?.show() }
         settingsStore.onOpenStudioSearch = { [weak effectsWindow] entry in effectsWindow?.show(search: entry) }

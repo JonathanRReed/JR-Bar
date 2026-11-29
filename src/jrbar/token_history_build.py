@@ -28,16 +28,21 @@ def main():
         os.close(lock_fd)
 
 
+def utility_qos():
+    if sys.platform != "darwin":
+        return None
+    import ctypes
+
+    library = ctypes.CDLL(None)
+    if library.pthread_set_qos_class_self_np(0x11, 0) != 0:
+        raise RuntimeError("cannot set history builder Utility QoS")
+    return library.qos_class_self()
+
+
 def _build(request, outgoing):
     from .token_history_index import TokenHistoryIndex
 
-    qos = None
-    if sys.platform == "darwin":
-        import ctypes
-        library = ctypes.CDLL(None)
-        if library.pthread_set_qos_class_self_np(0x11, 0) != 0:
-            raise RuntimeError("cannot set history builder Utility QoS")
-        qos = library.qos_class_self()
+    qos = utility_qos()
     committed = 0
     def report(row):
         nonlocal committed

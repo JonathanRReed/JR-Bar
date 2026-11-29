@@ -403,6 +403,7 @@ final class FoldRenderer: NSObject, @unchecked Sendable {
         bucketTextures = []
         hasTexture = false
         textureGeneration &+= 1
+        if let textureCache { CVMetalTextureCacheFlush(textureCache, 0) }
     }
 
     /// The window-card layout, from `FoldCapture`'s CGWindowList poll.

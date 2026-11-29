@@ -34,7 +34,9 @@ def _dry_run(home: Path, *extra: str, env_extra: dict[str, str] | None = None) -
         "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
         "HOME": str(home),
         "JRBAR_HOME": str(home),
-        "JRBAR_USER": os.environ.get("USER") or "nobody",
+        # The script resolves this built-in macOS account with id. The
+        # explicit temporary home above is the only home the dry run reads.
+        "JRBAR_USER": "nobody",
         "JRBAR_RECEIPT_DIR": str(home / "receipts"),
         **(env_extra or {}),
     }

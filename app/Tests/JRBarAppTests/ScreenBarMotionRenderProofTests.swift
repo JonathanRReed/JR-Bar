@@ -14,7 +14,8 @@ struct ScreenBarMotionRenderProofTests {
     /// Offscreen layer rendering does not advance the compositor's clock.
     private func freeze(_ view: ScreenBarView, milliseconds: Int) throws {
         var gradients = 0
-        for case let layer as CAGradientLayer in view.layer?.sublayers ?? [] {
+        let layers = (view.layer?.sublayers ?? []).flatMap { $0.sublayers ?? [] }
+        for case let layer as CAGradientLayer in layers {
             guard let animation = layer.animation(forKey: "jrbar.loop") as? CAKeyframeAnimation else { continue }
             let times = try #require(animation.keyTimes?.map(\.doubleValue))
             let values = try #require(animation.values as? [[CGColor]])

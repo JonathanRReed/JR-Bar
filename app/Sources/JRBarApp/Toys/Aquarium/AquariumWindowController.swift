@@ -238,6 +238,7 @@ final class AquariumWindowController: NSObject, NSWindowDelegate {
         filled = false
         window = nil
         toy.windowDidClose()
+        WindowContentLifecycle.reclaimAfterClose()
     }
 }
 

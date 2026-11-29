@@ -77,9 +77,10 @@ You get one banner when that run ends, then the bell turns itself off. A row
 that has sent nothing for ten minutes, with no tool call running, shows
 "quiet 12m" in amber; a long build does not count.
 
-If you use the Screen Bar, hover over the band to peek at its card. Click the
-band to pin the card. Click the session mark on the left wing to open the
-focused session.
+On a notched Mac, the Screen Bar sits flush with the menu bar when dark.
+A lit band runs just below the camera cutout. Hover over the band to peek
+at its card. Click the band to pin the card. Click the session mark on the
+left wing to open the focused session.
 
 When the Notch card is open, clicking its menu wing opens the hidden-item
 popup without folding the card. Moving into the popup keeps the card open.

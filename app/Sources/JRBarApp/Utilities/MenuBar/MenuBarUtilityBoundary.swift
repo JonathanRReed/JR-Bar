@@ -65,7 +65,7 @@ extension MenuBarUtility {
     func removeBoundary() {
         host?.setBoundarySpacer(0)
         host?.hiddenCount = 0
-        host?.hiddenRevealed = false
+        host?.nativeOverflowOwnsReveal = false
         ScreenBarGeometry.setEarItemLimits(left: nil, right: nil)
     }
 
@@ -313,7 +313,8 @@ extension MenuBarUtility {
     func refreshBoundary() {
         guard let host else { return }
         host.hiddenCount = lastPlan.hidden.count + lastPlan.alwaysHidden.count
-        host.hiddenRevealed = hider.revealed.contains(.hidden)
+        host.nativeOverflowOwnsReveal = lastPlan.overflowControlFrame != nil
+            && lastPlan.hiddenCovers.isEmpty && lastPlan.alwaysHiddenCovers.isEmpty
     }
 
     /// The hider's length write. For the hidden run the host takes
@@ -347,18 +348,22 @@ extension MenuBarUtility {
         // The plan can contain positions read before this pass moved the
         // divider. Keep the last clearance until a new AX listing lands.
         guard hider.hasFreshControlListing else { return }
-        guard let island = ScreenBarGeometry.islandScreenRect else {
+        guard let screen = ScreenBarGeometry.preferredScreen(),
+              let cutout = ScreenBarGeometry.physicalCutout(of: screen) else {
             ScreenBarGeometry.setEarItemLimits(left: nil, right: nil)
             return
         }
+        let displayBounds = CGDisplayBounds(ScreenBarGeometry.displayID(of: screen))
+        let row = CGRect(x: displayBounds.minX, y: displayBounds.minY, width: displayBounds.width,
+                         height: max(NSStatusBar.system.thickness, cutout.height))
         let s = liveSettings()
         let (left, right) = Self.earLimits(
             items: plan.shown + plan.hidden + plan.alwaysHidden,
-            island: island, row: MenuBarItemLister.menuBarRow(),
+            island: cutout, row: row,
             concealedApps: [:], sections: Self.earSections(plan: plan, configured: s.sections),
             revealed: hider.effectiveRevealedSections,
             ourPID: ProcessInfo.processInfo.processIdentifier,
-            divider: host?.boundaryOccupiedFrame)
+            divider: host?.boundaryOccupiedFrame, chrome: plan.liveActivityFrames)
         ScreenBarGeometry.setEarItemLimits(left: left, right: right)
     }
 
@@ -390,30 +395,25 @@ extension MenuBarUtility {
         sections: [String: MenuBarItemSection],
         revealed: Set<MenuBarItemSection>,
         ourPID: pid_t,
-        divider: CGRect? = nil
+        divider: CGRect? = nil,
+        chrome: [CGRect] = []
     ) -> (left: CGFloat?, right: CGFloat?) {
         var left: CGFloat? = nil
         var right: CGFloat? = nil
-        if let divider, divider.intersects(row) {
-            if divider.midX <= island.midX {
-                left = divider.maxX
-            } else {
-                right = divider.minX
-            }
-        }
+        var frames = chrome
+        if let divider { frames.append(divider) }
         for item in items {
-            if item.ownerPID == ourPID { continue }
-            let f = item.bounds
-            guard f.intersects(row) else { continue }
-            // A parked or covered item is already invisible — the wing
-            // may stand on its slot without paving anything the person
-            // can see. A revealed run stands for real and still counts.
+            guard item.ownerPID != ourPID else { continue }
             let section = item.bundleID.flatMap { concealedApps[$0] } ?? sections[item.id]
+            // Revealed items occupy their original space again.
             if let section, section != .shown, !revealed.contains(section) { continue }
-            if f.midX <= island.midX {
-                left = max(left ?? -.infinity, f.maxX)
+            frames.append(item.bounds)
+        }
+        for frame in frames where frame.intersects(row) {
+            if frame.midX <= island.midX {
+                left = max(left ?? -.infinity, frame.maxX)
             } else {
-                right = min(right ?? .infinity, f.minX)
+                right = min(right ?? .infinity, frame.minX)
             }
         }
         return (left, right)
@@ -556,10 +556,15 @@ protocol MenuBarBoundaryHost: AnyObject {
     var onBoundaryStyleChange: (@MainActor () -> Void)? { get set }
     var hiddenItemsMenu: (@MainActor () -> NSMenu?)? { get set }
     var hiddenCount: Int { get set }
-    var hiddenRevealed: Bool { get set }
+    var nativeOverflowOwnsReveal: Bool { get set }
 }
 
 extension MenuBarBoundaryHost {
+    var nativeOverflowOwnsReveal: Bool {
+        get { false }
+        set {}
+    }
+
     var onBoundaryStyleChange: (@MainActor () -> Void)? {
         get { nil }
         set {}

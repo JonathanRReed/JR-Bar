@@ -442,6 +442,7 @@ final class UsageCenterStore {
 
     func windowDidClose() {
         isOpen = false
+        chartCache.discard()
         overviewRequest?.cancel()
         overviewRequest = nil
         overviewRequestID = nil

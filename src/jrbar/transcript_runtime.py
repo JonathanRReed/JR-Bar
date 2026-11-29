@@ -6,6 +6,7 @@ import heapq
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import datetime
 
 MAX_TRANSCRIPT_BATCH_RECORDS = 4_000
 MAX_TRANSCRIPT_SCAN_RECORDS = 100_000
@@ -26,6 +27,14 @@ class TranscriptFallbackBatch:
     @property
     def accepted(self) -> bool:
         return self.reason is None
+
+
+@dataclass(slots=True)
+class TranscriptReplay:
+    batch: TranscriptFallbackBatch
+    source: object
+    cutoff: datetime | None
+    index: int = 0
 
 
 @dataclass(frozen=True, slots=True)

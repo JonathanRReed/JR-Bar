@@ -51,41 +51,6 @@ enum MenuBarAX {
 
     // MARK: Scanning
 
-    /// A value copied off an `AXUIElement`.
-    private nonisolated static func value(_ element: AXUIElement,
-                                          _ attribute: String) -> CFTypeRef? {
-        var value: CFTypeRef?
-        AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
-        return value
-    }
-
-    private nonisolated static func string(_ element: AXUIElement,
-                                           _ attribute: String) -> String? {
-        (value(element, attribute) as? String).flatMap { $0.isEmpty ? nil : $0 }
-    }
-
-    private nonisolated static func point(_ element: AXUIElement,
-                                          _ attribute: String) -> CGPoint {
-        var point = CGPoint.zero
-        if let v = value(element, attribute), CFGetTypeID(v) == AXValueGetTypeID() {
-            AXValueGetValue(v as! AXValue, .cgPoint, &point)
-        }
-        return point
-    }
-
-    private nonisolated static func size(_ element: AXUIElement,
-                                         _ attribute: String) -> CGSize {
-        var size = CGSize.zero
-        if let v = value(element, attribute), CFGetTypeID(v) == AXValueGetTypeID() {
-            AXValueGetValue(v as! AXValue, .cgSize, &size)
-        }
-        return size
-    }
-
-    private nonisolated static func role(_ element: AXUIElement) -> String? {
-        value(element, kAXRoleAttribute) as? String
-    }
-
     /// One extras-bar child with the attributes the listing reads.
     struct ExtrasElement {
         let element: AXUIElement
@@ -94,6 +59,10 @@ enum MenuBarAX {
         let size: CGSize
         let title: String?
         let identifier: String?
+        var subrole: String? = nil
+        var isLiveActivity: Bool {
+            MenuBarItem.isLiveActivity(subrole: subrole, identifier: identifier)
+        }
         var identifierComplete = true
         var status = InventoryStatus()
     }
@@ -160,11 +129,11 @@ enum MenuBarAX {
 
     /// The attributes an extras child is read for, in one request.
     private nonisolated static let elementAttributes: [String] = [
-        kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXTitleAttribute, "AXIdentifier",
+        kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXTitleAttribute, "AXIdentifier", kAXSubroleAttribute,
     ]
 
     /// Role, position, size, title and identifier of one element in a
-    /// single round trip — five separate copies were five, each one a
+    /// single round trip. Each separate copy is a
     /// Mach message pair and a wake of the owner's main thread. Falls
     /// back to the separate copies if the owner refuses the batch.
     private nonisolated static func read(_ element: AXUIElement, includeButtons: Bool = true) -> ExtrasElement {
@@ -172,7 +141,7 @@ enum MenuBarAX {
         let reads: [AttributeRead]
         if AXUIElementCopyMultipleAttributeValues(element, elementAttributes as CFArray, AXCopyMultipleAttributeOptions(),
                                                   &values) == .success,
-           let list = values as? [AnyObject], list.count == 5 {
+           let list = values as? [AnyObject], list.count == elementAttributes.count {
             reads = list.map { batchAttribute($0 as CFTypeRef) }
         } else {
             reads = elementAttributes.map { copyAttribute(element, $0) }
@@ -208,6 +177,7 @@ enum MenuBarAX {
                              title: (reads[3].value as? String).flatMap { $0.isEmpty ? nil : $0 },
                              identifier: reads[4].error == .success
                                 ? (reads[4].value as? String).flatMap { $0.isEmpty ? nil : $0 } : nil,
+                             subrole: reads[5].value as? String,
                              identifierComplete: identifierReadComplete(reads[4]),
                              status: elementStatus(reads, includeButtons: includeButtons))
     }
@@ -220,13 +190,13 @@ enum MenuBarAX {
     /// did not answer the first question in time.
     private nonisolated static func extrasElements(of pid: pid_t,
                                                    timeout: TimeInterval = messagingTimeout)
-        -> (elements: [ExtrasElement], status: InventoryStatus) {
+        -> (elements: [ExtrasElement], status: InventoryStatus, bar: AXUIElement?) {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, Float(timeout))
         let extrasRead = copyAttribute(app, "AXExtrasMenuBar")
         guard extrasRead.error == .success, let extras = extrasRead.value,
               CFGetTypeID(extras) == AXUIElementGetTypeID()
-        else { return ([], extrasStatus(extrasRead)) }
+        else { return ([], extrasStatus(extrasRead), nil) }
         let bar = extras as! AXUIElement
         AXUIElementSetMessagingTimeout(bar, Float(timeout))
         var childrenValue: CFTypeRef?
@@ -235,7 +205,7 @@ enum MenuBarAX {
         // on the extras question — a would-be owner that only ever ran
         // out the quick wait would otherwise be skipped every walk.
         guard childrenError == .success, let children = childrenValue as? [AXUIElement]
-        else { return ([], childrenStatus(error: childrenError, hasChildren: false)) }
+        else { return ([], childrenStatus(error: childrenError, hasChildren: false), bar) }
         var items: [ExtrasElement] = []
         var status = InventoryStatus()
         for child in children {
@@ -257,16 +227,18 @@ enum MenuBarAX {
                 }
             }
         }
-        return (items, status)
+        return (items, status, bar)
     }
 
     /// One app's extras items → `MenuBarItem`s (identities not yet
     /// assigned — that happens in `items(from:)`, which sees all
     /// owners at once).
     private nonisolated static func rawItems(of target: Target,
-                                             rows: [CGRect]) -> (items: [MenuBarItem], status: InventoryStatus) {
+                                             rows: [CGRect]) -> (items: [MenuBarItem], status: InventoryStatus, watch: MenuBarInventoryObserver.Source) {
         let answer = extrasElements(of: target.pid, timeout: target.timeout)
         let items = answer.elements.enumerated().compactMap { index, element -> MenuBarItem? in
+            let isOverflow = element.role == "AXButton" && target.bundleID == "com.apple.MenuBarAgent"
+            guard element.role == "AXMenuBarItem" || isOverflow else { return nil }
             let size = element.size
             guard size.width >= MenuBarItemLister.minItemWidth,
                   size.height > 0 else { return nil }
@@ -283,10 +255,13 @@ enum MenuBarAX {
                                windowID: 0,
                                identifier: element.identifier,
                                extrasIndex: index,
-                               isNativeOverflowControl: element.role == "AXButton",
+                               isNativeOverflowControl: isOverflow, subrole: element.subrole,
                                bundleID: target.bundleID)
         }
-        return (items, answer.status)
+        let pills = answer.elements.filter(\.isLiveActivity).map(\.element)
+        let watch = MenuBarInventoryObserver.Source(bar: answer.bar,
+            children: answer.elements.map(\.element), pills: pills)
+        return (items, answer.status, watch)
     }
 
     /// A scan's answer: the items, and the apps that ran out of time.
@@ -294,6 +269,7 @@ enum MenuBarAX {
         var items: [MenuBarItem]
         var timedOut: Set<pid_t>
         var incomplete: Set<pid_t> = []
+        var watches: [pid_t: MenuBarInventoryObserver.Source] = [:]
     }
 
     /// Every target's extras items, identities assigned, sorted left to
@@ -309,6 +285,7 @@ enum MenuBarAX {
             var items: [MenuBarItem] = []
             var timedOut: Set<pid_t> = []
             var incomplete: Set<pid_t> = []
+            var watches: [pid_t: MenuBarInventoryObserver.Source] = [:]
         }
         let box = Box()
         let workers = min(maxConcurrentQueries, targets.count)
@@ -320,8 +297,8 @@ enum MenuBarAX {
                 box.lock.unlock()
                 guard i < targets.count else { return }
                 let answer = rawItems(of: targets[i], rows: rows)
-                guard !answer.items.isEmpty || answer.status.incomplete else { continue }
                 box.lock.lock()
+                if !answer.status.incomplete { box.watches[targets[i].pid] = answer.watch }
                 box.items.append(contentsOf: answer.items)
                 if answer.status.timedOut { box.timedOut.insert(targets[i].pid) }
                 if answer.status.incomplete { box.incomplete.insert(targets[i].pid) }
@@ -348,10 +325,10 @@ enum MenuBarAX {
             return MenuBarItem(id: id, ownerPID: item.ownerPID, ownerName: item.ownerName,
                                bounds: item.bounds, title: item.title, windowID: item.windowID,
                                identifier: item.identifier, extrasIndex: item.extrasIndex,
-                               isNativeOverflowControl: item.isNativeOverflowControl,
+                               isNativeOverflowControl: item.isNativeOverflowControl, subrole: item.subrole,
                                bundleID: item.bundleID)
         }
-        return Scan(items: items, timedOut: box.timedOut, incomplete: box.incomplete)
+        return Scan(items: items, timedOut: box.timedOut, incomplete: box.incomplete, watches: box.watches)
     }
 
     /// The front app's menu extras' right edge — where its menus stop
@@ -362,27 +339,7 @@ enum MenuBarAX {
     /// nil when the front app answers no AXMenuBar or Accessibility is
     /// refused.
     nonisolated static func frontMenuRightEdge(pid: pid_t) -> CGFloat? {
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, Float(messagingTimeout))
-        var bar: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, "AXMenuBar" as CFString, &bar) == .success,
-              let bar, CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
-        let barElement = bar as! AXUIElement
-        AXUIElementSetMessagingTimeout(barElement, Float(messagingTimeout))
-        guard let children = value(barElement, kAXChildrenAttribute) as? [AXUIElement]
-        else { return nil }
-        var edge: CGFloat = 0
-        var found = false
-        for child in children {
-            AXUIElementSetMessagingTimeout(child, Float(messagingTimeout))
-            guard role(child) == "AXMenuBarItem" else { continue }
-            let frame = CGRect(origin: point(child, kAXPositionAttribute),
-                               size: size(child, kAXSizeAttribute))
-            guard frame.width > 0 else { continue }
-            edge = max(edge, frame.maxX)
-            found = true
-        }
-        return found ? edge : nil
+        AppMenuExtent.titleFrames(pid: pid).map(\.maxX).max()
     }
 
     nonisolated static func shortcutInventory(of pid: pid_t) -> MenuBarItemShortcutNative.Inventory {
@@ -396,7 +353,7 @@ enum MenuBarAX {
     ) -> MenuBarItemShortcutNative.Inventory {
         let rows = elements.map { entry in
             MenuBarItemShortcutNative.Element(identifier: entry.identifier,
-                                               protected: entry.role != "AXMenuBarItem",
+                                               protected: entry.role != "AXMenuBarItem" || entry.isLiveActivity,
                                                press: { pressShortcutElement(entry.element, perform: perform) })
         }
         return MenuBarItemShortcutNative.Inventory(elements: rows, complete: !status.incomplete,
@@ -418,17 +375,21 @@ enum MenuBarAX {
     /// Returns nil when the owner is gone or the item moved beyond
     /// recognition.
     private nonisolated static func resolve(_ item: MenuBarItem) -> AXUIElement? {
+        guard !item.isLiveActivity else { return nil }
         let elements = extrasElements(of: item.ownerPID).elements
         if let identifier = item.identifier,
-           let match = elements.first(where: { $0.identifier == identifier }) {
+           let match = elements.first(where: { !$0.isLiveActivity && $0.identifier == identifier }) {
             return match.element
         }
         if let title = item.title,
-           let match = elements.first(where: { $0.title == title }) {
+           let match = elements.first(where: { !$0.isLiveActivity && $0.title == title }) {
             return match.element
         }
-        return elements.indices.contains(item.extrasIndex) ? elements[item.extrasIndex].element
-            : elements.first?.element
+        if elements.indices.contains(item.extrasIndex) {
+            let entry = elements[item.extrasIndex]
+            return entry.isLiveActivity ? nil : entry.element
+        }
+        return elements.first { !$0.isLiveActivity }?.element
     }
 
     /// The tile's click-through: `AXPress` the item's element. Works on

@@ -2850,12 +2850,14 @@ private struct ShelfMirrorRow: View {
                 EmptyView()
             }
         case .live:
-            MirrorPreview(view: mirror.preview)
-                .frame(height: Self.previewHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(style.hairline, lineWidth: 0.5))
-                .accessibilityLabel("Camera mirror")
+            if let preview = mirror.preview {
+                MirrorPreview(view: preview)
+                    .frame(height: Self.previewHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(style.hairline, lineWidth: 0.5))
+                    .accessibilityLabel("Camera mirror")
+            }
         case .denied:
             placeholder(title: "Camera access is off",
                         detail: "Allow JR-Bar in Privacy & Security, then retry.") {

@@ -31,7 +31,6 @@ struct MenuBarReflowTests {
     private func hider(clock: Clock) -> MenuBarItemHider {
         let hider = MenuBarItemHider()
         hider.shuttersSuppressed = true
-        hider.edgeStore = MenuBarMemoryFitEdgeStore()
         hider.edgeKey = { "fixture" }
         hider.guessedFitEdge = { 900 }
         hider.spacerCeiling = { 300 }

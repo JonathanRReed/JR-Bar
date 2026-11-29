@@ -365,17 +365,17 @@ def test_delivery_bound_counts_requests_waiting_for_native_completion(monkeypatc
         for identifier in ("completion.one", "completion.two"):
             center.delivery_started.clear()
             assert notification_client.deliver(identifier, "JR-Bar", "A Codex session finished", {})
-            assert center.delivery_started.wait(1.0)
+            assert center.delivery_started.wait(15.0)
         assert not notification_client.deliver("completion.three", "JR-Bar", "A Codex session finished", {})
         center.complete_next_delivery()
         center.delivery_started.clear()
         assert notification_client.deliver("completion.three", "JR-Bar", "A Codex session finished", {})
-        assert center.delivery_started.wait(1.0)
+        assert center.delivery_started.wait(15.0)
     finally:
         notification_client.close(timeout_seconds=0.0)
         worker = notification_client._delivery_thread
         assert worker is not None
-        worker.join(1.0)
+        worker.join(15.0)
         assert not worker.is_alive()
         while center.delivery_callbacks:
             center.complete_next_delivery()

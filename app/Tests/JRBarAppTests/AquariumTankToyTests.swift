@@ -17,9 +17,9 @@ struct AquariumTankToyTests {
         let core = CoreModel()
         let toys = store(core)
         let tank = AquariumToy(core: core, store: toys, saveFile: file)
+        let game = tank.game
         tank.shutdown()
         let saved = try Data(contentsOf: file.url)
-        let game = tank.game
         #expect(tank.isShutdown)
         #expect(!tank.isOn && !tank.economyRunning)
         tank.noteEvent(CoreEvent(id: "after-shutdown", kind: "quota_reset", provider: "claude"))
@@ -128,6 +128,19 @@ struct AquariumTankToyTests {
         tank.shutdown()
         #expect(!file.load().game.windowOpen)
         withExtendedLifetime(toys) {}
+    }
+
+    @Test("an unused disabled aquarium leaves the save alone")
+    func unusedAquariumDoesNotLoadOrWrite() {
+        let file = AquariumToy.scratchSave()
+        let core = CoreModel()
+        let toys = store(core)
+        let tank = AquariumToy(core: core, store: toys, saveFile: file)
+        defer { toys.shutdown() }
+        #expect(!tank.hasLoadedSave)
+        tank.shutdown()
+        #expect(!tank.hasLoadedSave)
+        #expect(!FileManager.default.fileExists(atPath: file.url.path))
     }
 
     @Test("the work tick that opens the oyster says so, not just \"+1 pearl\"")

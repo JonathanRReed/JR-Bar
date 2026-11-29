@@ -485,6 +485,12 @@ final class OverviewStore {
         RunLoop.main.add(timer, forMode: .common)
         clock = timer
         Task { await load() }
+        if let id = selectedID, timelinePage == nil {
+            Task { [weak self] in
+                guard let self, self.windowOpen, self.selectedID == id else { return }
+                await self.loadTimeline(for: id)
+            }
+        }
         resumeUsageOnOpen()
     }
 
@@ -497,6 +503,21 @@ final class OverviewStore {
         clock = nil
         loadWork?.cancel()
         loadWork = nil
+        timelineSerial += 1
+        timeline = []
+        timelinePage = nil
+        timelineSessionID = nil
+        timelineLoading = false
+        timelineHasEarlierPages = false
+        timelineFailed = false
+        discardDerivedCaches()
+    }
+
+    func discardDerivedCaches() {
+        linksCache = nil
+        derivedCache = nil
+        rosterIndexCache = nil
+        timelineReconstructionCache = nil
     }
 
     @ObservationIgnored private var loadWork: DispatchWorkItem?

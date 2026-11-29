@@ -10,12 +10,15 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 from jrbar import core_runtime
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "CORE-PROTOCOL.md"
 
 
-def _doc() -> str:
+@pytest.fixture(scope="module")
+def protocol_doc() -> str:
     return DOC.read_text(encoding="utf-8")
 
 
@@ -44,22 +47,21 @@ def _row(doc: str, command: str) -> str:
     return rows[0]
 
 
-def test_every_registered_command_is_named_in_the_protocol_doc() -> None:
+def test_every_registered_command_is_named_in_the_protocol_doc(protocol_doc) -> None:
     names = core_runtime.command_names()
     assert names, "the daemon registered no commands"
-    doc = _doc()
-    missing = [name for name in names if not _names(doc, name)]
+    missing = [name for name in names if not _names(protocol_doc, name)]
     assert missing == [], f"commands the daemon answers but CORE-PROTOCOL.md never names: {missing}"
 
 
-def test_the_deck_settings_row_names_its_ownership_arguments() -> None:
-    row = _row(_doc(), "deck_set_settings")
+def test_the_deck_settings_row_names_its_ownership_arguments(protocol_doc) -> None:
+    row = _row(protocol_doc, "deck_set_settings")
     missing = [token for token in ("ownership", "layer_owners") if not _names(row, token)]
     assert missing == [], f"the deck_set_settings row does not name: {missing}"
 
 
-def test_the_state_section_names_the_fields_the_daemon_sends() -> None:
-    state = _section(_doc(), "### state (full)")
+def test_the_state_section_names_the_fields_the_daemon_sends(protocol_doc) -> None:
+    state = _section(protocol_doc, "### state (full)")
     fields = ("incident", "ownership", "layer_owners", "owner", "axes")
     missing = [token for token in fields if not _names_field(state, token)]
     assert missing == [], f"the state section does not name: {missing}"
