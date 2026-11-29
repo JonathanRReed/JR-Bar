@@ -397,6 +397,7 @@ from .presentation_scheduler import (
 from .provider_capacity import negotiate_provider_capacity_policies
 from .provider_contracts import NegotiatedProviderContract, ProviderIdentifier
 from .provider_facts import NextActor, RequestKey, SourceFreshness, WorkKey
+from .power_assertion import CaffeinateHold
 from .power_policy import apply_power_hold_settings
 from .quota_power_hold import QuotaPowerHoldCoordinator, quota_adjusted_work_mode
 from .providers import (
@@ -1792,9 +1793,11 @@ class StatusBarController(NSObject):
         self._accessibility_observer_generation = 0
         self.last_led_error = None
         self.last_connected_device_signature = None
-        self.keep_awake = KeepAwakeController()
+        power_assertion = CaffeinateHold()
+        self.keep_awake = KeepAwakeController(assertion=power_assertion)
         self.closed_lid_awake = ClosedLidAwakeController(
             use_system_disable=sleep_helper_installed(),
+            assertion=power_assertion,
         )
         self.last_keep_awake_error = None
         self.last_closed_lid_awake_error = None

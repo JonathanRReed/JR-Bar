@@ -17,6 +17,28 @@ def _record(provider: str, model: str, when: datetime, *, inp=1000, cached=500, 
     return (provider, "session", model, when.timestamp(), inp, cached, create, out, dedupe)
 
 
+def test_indexed_rows_share_clock_conversion_without_shifting_their_buckets(monkeypatch):
+    conversions = []
+
+    class CountedDatetime(datetime):
+        @classmethod
+        def fromtimestamp(cls, timestamp, tz=None):
+            conversions.append(timestamp)
+            return super().fromtimestamp(timestamp, tz)
+
+    monkeypatch.setattr(history, "datetime", CountedDatetime)
+    earlier = NOW - timedelta(hours=1)
+    rows = [
+        _record("claude", "sonnet", when, inp=100, cached=0, create=0, out=0, dedupe=str(index))
+        for index, when in enumerate([earlier] * 10 + [NOW] * 10 + [earlier])
+    ]
+    document = history.usage_history_document(rows, provider="claude", range_name="7d", now=NOW.timestamp())
+    assert document["records"] == 21
+    assert document["days"][-1]["tokens_in"] == 2100
+    assert [row["tokens_in"] for row in document["hours"][-2:]] == [1100, 1000]
+    assert len(conversions) == 4  # one for now, one for each group
+
+
 def test_days_and_hours_cover_the_range_and_dedupe_records__and_2_more() -> None:
     # --- scenario: days_and_hours_cover_the_range_and_dedupe_records
     hour_ago = NOW - timedelta(hours=1)

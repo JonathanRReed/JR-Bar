@@ -56,6 +56,40 @@ def test_no_disablesleep_without_a_heartbeat(tmp_path: Path) -> None:
     assert controller.last_error and "renewal" in controller.last_error
 
 
+def test_user_hold_only_starts_the_failsafe_when_system_sleep_is_owned(tmp_path: Path) -> None:
+    children = []
+    disabled = []
+
+    def spawn(argv, **_kwargs):
+        child = FakeProcess(argv)
+        children.append(child)
+        return child
+
+    controller = _controller(tmp_path, setter=disabled.append, factory=spawn)
+    controller.set_use_system_disable(False)
+    assert controller.update(CLOSED_LID_AWAKE_AGENTS, agents_active=True)
+    assert len(children) == 1
+    caffeinate = children[0]
+    assert caffeinate.argv[0] == "/usr/bin/caffeinate"
+    assert not controller.renewal_path.exists()
+
+    controller.set_use_system_disable(True)
+    assert controller.update(CLOSED_LID_AWAKE_AGENTS, agents_active=True)
+    assert len(children) == 2
+    watchdog = children[1]
+    assert watchdog.argv[0] == "/bin/sh"
+    assert controller.renewal_path.exists()
+    assert disabled == [True]
+
+    controller.set_use_system_disable(False)
+    assert controller.update(CLOSED_LID_AWAKE_AGENTS, agents_active=True)
+    assert watchdog.terminated
+    assert not controller.renewal_path.exists()
+    assert not caffeinate.terminated
+    assert len(children) == 2
+    assert disabled == [True, False]
+
+
 def test_no_disablesleep_without_a_watchdog(tmp_path: Path) -> None:
     calls: list[bool] = []
 

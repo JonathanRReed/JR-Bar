@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import sys
 
-from .cli import jrbar_main as _legacy_jrbar_main
-from .integration_cli import main as integration_main
-from .provider_usage_cli_router import main as provider_main
-
 
 def jrbar_main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ["core"]:
+        from .core_runtime import run_core
+
+        return run_core(args[1:])
     if args[:1] == ["integrations"]:
+        from .integration_cli import main as integration_main
+
         return integration_main(args[1:])
     if args[:1] == ["providers"]:
+        from .provider_usage_cli_router import main as provider_main
+
         return provider_main(args[1:])
     if args[:1] == ["agent-monitor"] and args[2:3] == ["claude-statusline"]:
         from .claude_statusline_source import main as statusline_main
@@ -22,7 +26,9 @@ def jrbar_main(argv: list[str] | None = None) -> int:
     if args[:2] == ["agent-monitor", "uninstall"] and _uninstalls_claude(args[2:]):
         # Claude's hooks and its status line go together: the uninstaller
         # runs `uninstall all` before it deletes the app the line points at.
-        code = _legacy_jrbar_main(args)
+        from .cli import jrbar_main as legacy_main
+
+        code = legacy_main(args)
         from .claude_statusline_source import uninstall_with_claude_hooks
 
         return uninstall_with_claude_hooks(dry_run="--dry-run" in args) or code
@@ -43,7 +49,9 @@ def jrbar_main(argv: list[str] | None = None) -> int:
         from .cli_control import main as control_main
 
         return control_main(args)
-    return _legacy_jrbar_main(args)
+    from .cli import jrbar_main as legacy_main
+
+    return legacy_main(args)
 
 
 def _uninstalls_claude(rest: list[str]) -> bool:

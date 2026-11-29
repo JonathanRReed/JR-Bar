@@ -10,8 +10,10 @@ from jrbar.models import AgentMode
 from jrbar.settings import (
     CLOSED_LID_AWAKE_AGENTS,
     CLOSED_LID_AWAKE_ALWAYS,
+    CLOSED_LID_AWAKE_NEVER,
     AgentMonitorSettings,
 )
+from tests.test_core_runtime import headless  # noqa: F401
 
 
 class _Process:
@@ -49,6 +51,49 @@ def _caffeinate_processes(factory: _Factory) -> list[_Process]:
         for process in factory.processes
         if process.command and process.command[0] == "/usr/bin/caffeinate"
     ]
+
+
+def test_daemon_power_policies_share_one_bounded_child(headless) -> None:  # noqa: F811
+    controller = headless
+    ordinary = controller.keep_awake
+    lid = controller.closed_lid_awake
+    factory = _Factory()
+    ordinary.process_factory = lid.process_factory = factory
+    lid.set_use_system_disable(False)
+
+    assert ordinary.update(AgentMode.WORKING)
+    assert lid.update(CLOSED_LID_AWAKE_ALWAYS, agents_active=False)
+    child, = _caffeinate_processes(factory)
+    assert child.command[1:4] == ("-ims", "-t", "1800")
+    assert child.command[4] == "-w"
+
+    # Either owner can go away. An unchanged command keeps the child.
+    ordinary.release()
+    assert not ordinary.process_running()
+    assert lid.process is child and lid.process_running()
+    assert ordinary.update(AgentMode.WORKING)
+    assert not lid.update(CLOSED_LID_AWAKE_NEVER, agents_active=False)
+    assert ordinary.process is child and ordinary.process_running()
+
+    # A display demand owns the extra assertion only until it ends.
+    lid.set_keep_display_awake(True)
+    assert lid.update(CLOSED_LID_AWAKE_ALWAYS, agents_active=False)
+    display = _caffeinate_processes(factory)[-1]
+    assert child.terminated and display.command[1] == "-dims"
+    assert not lid.update(CLOSED_LID_AWAKE_NEVER, agents_active=False)
+    computer = _caffeinate_processes(factory)[-1]
+    assert display.terminated and computer.command[1] == "-ims"
+
+    # The system timeout keeps its old meaning. One update renews both holds.
+    assert lid.update(CLOSED_LID_AWAKE_ALWAYS, agents_active=False)
+    computer.terminated = True
+    assert ordinary.update(AgentMode.WORKING)
+    assert lid.update(CLOSED_LID_AWAKE_ALWAYS, agents_active=False)
+    assert ordinary.process is lid.process is _caffeinate_processes(factory)[-1]
+    assert sum(process.poll() is None for process in _caffeinate_processes(factory)) == 1
+    ordinary.release()
+    lid.release()
+    assert all(process.poll() is not None for process in _caffeinate_processes(factory))
 
 
 def test_live_agent_hold_replaces_only_the_stale_caffeinate_child() -> None:

@@ -64,6 +64,7 @@ from .core_projection import (
 )
 from .core_server import SLOW_LANE_RECEIVED_AT, CommandError, CoreServer, default_core_socket_path
 from .core_usage_samples import SAMPLES_FILE_NAME, UsageSampleBuffer
+from .env import SERVE_ACCESS_TOKEN_ENV
 from .hook_pending import (
     PENDING_STARTUP_BUDGET_SECONDS,
     PendingHookDrainer,
@@ -4409,8 +4410,6 @@ def _cmd_serve_token(self, args):
     HTTP document it guards. ``None`` when the daemon was not launched
     with one; the app's copy action reports that honestly.
     """
-    from .cli import SERVE_ACCESS_TOKEN_ENV
-
     token = os.environ.get(SERVE_ACCESS_TOKEN_ENV) or None
     return {
         "token": token,
@@ -7582,8 +7581,6 @@ def build_headless_controller_class() -> type:
             injects it at spawn), so an unsupervised ``jrbar core`` has no
             token and simply reports ``running: false``.
             """
-            from .cli import SERVE_ACCESS_TOKEN_ENV
-
             enabled = bool(getattr(self.settings, "serve_enabled", False))
             token = os.environ.get(SERVE_ACCESS_TOKEN_ENV) or None
             server = getattr(self, "_core_serve_server", None)

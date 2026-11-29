@@ -1,5 +1,6 @@
 import subprocess
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,19 @@ from jrbar.battery_runtime import (
     BATTERY_REASON_TIMED_OUT,
     BatteryObservationService,
 )
+
+
+def test_darwin_battery_snapshot_uses_the_registry_properties(monkeypatch):
+    from jrbar import battery, native_battery
+
+    props = {"CurrentCapacity": 64, "Voltage": 12000, "Amperage": -650, "BatteryInstalled": True}
+    monkeypatch.setattr(battery.sys, "platform", "darwin")
+    monkeypatch.setattr(native_battery, "smart_battery_properties", lambda: props)
+    monkeypatch.setattr(battery, "trusted_system_tool", lambda name: pytest.fail(f"unexpected tool: {name}"))
+    monkeypatch.setattr(battery, "default_full_charge_watts", lambda: 100.0)
+
+    expected = replace(battery.snapshot_from_ioreg_props(props), full_charge_watts=70.0)
+    assert read_battery_snapshot(full_charge_watts=70.0) == expected
 
 
 @pytest.fixture(autouse=True)

@@ -6,6 +6,10 @@ entry point. Hardware discovery is restricted to the fake volumes. Network,
 Keychain, power assertions, HID and desktop automation are refused. CPU is
 one core's process CPU, excluding startup. Tracing is a separate optional
 mode because allocation tracing changes CPU and RSS. No installed app runs.
+
+Use --app-idle for a hook burst and one usage refresh before a quiet window.
+It supplies the same workspace report that the app sends, then leaves the
+seeded sessions and their transcripts alone.
 """
 from __future__ import annotations
 
@@ -18,6 +22,7 @@ import importlib
 import json
 import os
 import resource
+import secrets
 import shutil
 import signal
 import socket
@@ -61,7 +66,8 @@ def process_resources() -> dict[str, int]:
 
 
 def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool = False,
-          census: bool = False, mixed: bool = False, idle: bool = False, profile_main: bool = False) -> None:
+          census: bool = False, mixed: bool = False, idle: bool = False, profile_main: bool = False,
+          app_idle: bool = False) -> None:
     sys.path.insert(0, str(root / "src"))
     if trace:
         tracemalloc.start(1)
@@ -72,11 +78,12 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     original_run = subprocess.Popen
     spawns = collections.Counter()
     blocked_spawns = collections.Counter()
+    loop_waits = collections.Counter()
     startup_at = time.monotonic()
 
     def guarded_popen(args, *rest, **kwargs):
         executable = Path(args[0] if isinstance(args, (list, tuple)) else args).name
-        if executable in {"security", "osascript", "caffeinate", "pmset", "ioreg", "hidutil"}:
+        if executable in {"security", "osascript", "caffeinate", "pmset", "ioreg", "hidutil", "sudo"}:
             blocked_spawns[executable] += 1
             raise OSError("hardware and account probes are disabled in the synthetic workload")
         process = original_run(args, *rest, **kwargs)
@@ -93,17 +100,32 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     from jrbar import core_runtime
     from jrbar.accessibility_display import AccessibilityDisplayPreferences
     from jrbar.cli_entry import jrbar_main
+    from jrbar.core_auth import CoreAuthority, auth_proof
 
     controller_name = "daemon_controller" if (root / "src/jrbar/daemon_controller.py").exists() else "status_bar_legacy"
     controller_module = importlib.import_module("jrbar." + controller_name)
+    from jrbar import _status_bar_production, device_inventory
+    from jrbar.battery import BatterySnapshot
+    from jrbar.battery_runtime import BatteryObservationService
     from jrbar.device_writer import discover_devices
 
-    if mixed:
+    battery = BatterySnapshot(percent=60, is_plugged=True)
+    _status_bar_production.BatteryObservationService = lambda: BatteryObservationService(reader=lambda **_: battery)
+    device_inventory.inventory_mounts = lambda **_: ()
+
+    secret = secrets.token_bytes(32) if app_idle else None
+    if app_idle:
+        core_runtime.authority_from_process = lambda **_: CoreAuthority(secret)
+
+    if mixed or app_idle:
         from jrbar.settings import default_settings_path
 
         settings_path = default_settings_path()
         settings_path.parent.mkdir(parents=True, exist_ok=True)
-        settings_path.write_text(json.dumps({"transcript_monitoring": {"claude": True}}))
+        settings = {"transcript_monitoring": {"claude": mixed}}
+        if app_idle:
+            settings["agent_keep_awake_enabled"] = False
+        settings_path.write_text(json.dumps(settings))
 
     volumes = root / "Volumes"
     for name, count in (("SidePulsePro", 8), ("SidePulseDot", 2)):
@@ -112,6 +134,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         (volume / "LEDS.LED").write_text("off\n")
         (volume / "STATUS.TXT").write_text(f"led_count={count}\n")
     controller_module.discover_devices = lambda **_: discover_devices(mount_root=volumes)
+    controller_module.sleep_helper_installed = lambda: False
     controller_module.refresh_accessibility_display_preferences = lambda *_: AccessibilityDisplayPreferences()
     # The pad is outside this workload. Never enumerate the owner's HID bus.
     from jrbar.application_composition import compose_status_bar_application
@@ -161,9 +184,10 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 ("coreHousekeepingTick_", "housekeeping"), ("_observe_refresh_state", "admission"),
                 ("ingest_transcript_fallback", "transcript_request")):
             measure(cls, name, label)
-        from jrbar import process_registry
+        from jrbar import core_server, hook_ingress, ipc, process_registry
         from jrbar.collector import AgentMonitor
         from jrbar.core_server import CoreServer
+        from jrbar.daemon_loop import application
         from jrbar.hook_ingress import AppOwnedHookIngressProcessor
         from jrbar.transcript_runtime import TranscriptFallbackService
 
@@ -173,6 +197,17 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         measure(AppOwnedHookIngressProcessor, "__call__", "hook_processing")
         measure(AgentMonitor, "_cached_transcript_records", "transcript_cache")
         measure(TranscriptFallbackService, "_scan", "transcript_scan")
+        for listener in (core_server, hook_ingress, ipc):
+            measure(listener, "_accept_one", "listener_select")
+        condition = application().condition
+        original_wait = condition.wait
+
+        def count_loop_wait(timeout=None):
+            notified = original_wait(timeout)
+            loop_waits["notified" if notified else "deadline"] += 1
+            return notified
+
+        condition.wait = count_loop_wait
     holder = []
     agents = []
 
@@ -206,23 +241,45 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         client.connect(str(sock))
         client.settimeout(0.2)
-        for index in range(sessions):
-            agent = subprocess.Popen([sys.executable, "-c", "import threading; threading.Event().wait(3600)"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            agents.append(agent)
-            record_agent_process("claude", session_identity(index),
-                ProcessEntry(agent.pid, os.getpid(), process_start_epoch(agent.pid), sys.executable),
-                cwd=str(root / "project"))
-            if mixed:
-                transcript = root / "home/.claude/projects/probe" / f"{session_identity(index)}.jsonl"
-                transcript.parent.mkdir(parents=True, exist_ok=True)
-                stamp = datetime.now(timezone.utc) - timedelta(hours=1)
-                with transcript.open("w") as stream:
-                    for turn in range(500):
-                        stream.write(json.dumps(transcript_row(index, -turn - 1, stamp, root / "project")) + "\n")
+
+        def seed_sessions():
+            for index in range(sessions):
+                # EOF also stops the stand-in if the benchmark hits its
+                # subprocess deadline before the daemon can clean up.
+                agent = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                agents.append(agent)
+                record_agent_process("claude", session_identity(index),
+                    ProcessEntry(agent.pid, os.getpid(), process_start_epoch(agent.pid), sys.executable),
+                    cwd=str(root / "project"))
+                if mixed or app_idle:
+                    transcript = root / "home/.claude/projects/probe" / f"{session_identity(index)}.jsonl"
+                    transcript.parent.mkdir(parents=True, exist_ok=True)
+                    stamp = datetime.now(timezone.utc) - timedelta(hours=1)
+                    with transcript.open("w") as stream:
+                        for turn in range(500):
+                            stream.write(json.dumps(transcript_row(index, -turn - 1, stamp, root / "project")) + "\n")
+
+        def send(name, args):
+            body = {"t": "command", "v": 1, "id": "probe-" + name, "name": name, "args": args}
+            client.sendall(json.dumps(body).encode() + b"\n")
+
+        def submit(event, index):
+            identity = session_identity(index)
+            transcript = root / "home/.claude/projects/probe" / f"{identity}.jsonl"
+            payload = json.dumps({"hook_event_name": event, "session_id": identity,
+                                  "cwd": str(root / "project"), "tool_name": "Read",
+                                  **({"transcript_path": str(transcript)} if mixed or app_idle else {})})
+            disposition = submit_hook_ingress(HookIngressRequest("claude", str(default_state_dir() / "claude.jsonl"), payload))
+            admissions[str(disposition)] += 1
+        if not app_idle:
+            seed_sessions()
         messages = collections.Counter()
         sizes = collections.Counter()
         pending = b""
+        first_state_seconds = None
+        app_replies = set()
+        provider_usage_requested = False
         rss = []
         latency = []
         heap = []
@@ -243,7 +300,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         errors = []
         resource_start = process_resources()
         resource_samples = []
-        transcript_rows = sessions * 500 if mixed else 0
+        transcript_rows = sessions * 500 if mixed or app_idle else 0
         worker_hooks = 0
         warmup = 30
         end = start + warmup + seconds
@@ -256,6 +313,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             if census and measured and not census_started:
                 census_seconds.clear()
                 census_calls.clear()
+                loop_waits.clear()
                 census_started = True
                 census_thread_start = thread_cpu()
             if now >= next_hook:
@@ -269,11 +327,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                         with transcript.open("a") as stream:
                             stream.write(json.dumps(row) + "\n")
                         transcript_rows += 1
-                    payload = json.dumps({"hook_event_name": event, "session_id": session_id,
-                                          "cwd": str(root / "project"), "tool_name": "Read",
-                                          **({"transcript_path": str(transcript)} if mixed else {})})
-                    disposition = submit_hook_ingress(HookIngressRequest("claude", str(default_state_dir() / "claude.jsonl"), payload))
-                    admissions[str(disposition)] += 1
+                    submit(event, index)
                     if mixed:
                         payload = json.dumps({"hook_event_name": "SubagentStop" if round_number % 4 == 3 else "SubagentStart",
                                               "session_id": session_id, "agent_id": f"worker-{index}",
@@ -327,14 +381,32 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                     line, pending = pending.split(b"\n", 1)
                     frame = json.loads(line)
                     if frame.get("t") == "hello" and "state_slices" in frame.get("capabilities", []):
-                        client.sendall(b'{"t":"command","v":1,"id":"probe-subscribe","name":"subscribe","args":{"state_slices":true}}\n')
+                        send("subscribe", {"state_slices": True})
+                        if app_idle:
+                            send("auth", {"proof": auth_proof(secret, frame["auth"]["nonce"])})
+                            send("environment", {"event": "snapshot", "display_asleep": False,
+                                 "session_active": True, "accessibility": {
+                                     field: False for field in AccessibilityDisplayPreferences.__dataclass_fields__
+                                 }})
                     if frame.get("t") == "state":
+                        if first_state_seconds is None:
+                            first_state_seconds = time.monotonic() - startup_at
+                            if app_idle:
+                                seed_sessions()
+                                for event in ("UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"):
+                                    for index in range(sessions):
+                                        submit(event, index)
                         session_counts.append(len(frame.get("sessions", [])))
                     elif frame.get("t") == "state_delta" and "sessions" in frame.get("slices", {}):
                         roster = frame["slices"]["sessions"]
                         session_counts.append(len(roster.get("order", roster.get("value") or [])))
                     if frame.get("t") == "reply" and frame.get("ok") is False:
                         errors.append(frame.get("error"))
+                    elif frame.get("t") == "reply" and app_idle:
+                        app_replies.add(frame.get("id"))
+                        if "probe-environment" in app_replies and not provider_usage_requested:
+                            provider_usage_requested = True
+                            send("refresh_usage", {"providers": ["claude"]})
                     if frame.get("t") == "log" and "failed" in str(frame.get("message", "")).lower():
                         errors.append(str(frame.get("message"))[:200])
                     if measured:
@@ -356,6 +428,21 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         dyld._dyld_get_image_name.restype = ctypes.c_char_p
         framework_images = [dyld._dyld_get_image_name(index).decode() for index in range(dyld._dyld_image_count())
             if any(name in (dyld._dyld_get_image_name(index) or b"") for name in (b"/AppKit.framework/", b"/WebKit.framework/"))]
+        maximum_sessions = max(session_counts, default=0)
+        if app_idle:
+            workload_valid = (
+                {"probe-auth", "probe-environment", "probe-refresh_usage"} <= app_replies
+                and first_state_seconds is not None and maximum_sessions >= sessions
+                and admissions == {"HookIngressDisposition.ACCEPTED": sessions * 4}
+            )
+        elif idle:
+            workload_valid = not admissions
+        else:
+            workload_valid = (
+                maximum_sessions >= sessions * (2 if mixed else 1)
+                and set(admissions) == {"HookIngressDisposition.ACCEPTED"}
+                and (not mixed or transcript_records > 0)
+            )
         report = {"duration_seconds": seconds, "sessions": sessions, "tracing": trace,
                   "profiling": profile or profile_main,
                   "cpu_percent": 100 * cpu_seconds / seconds, "cpu_seconds": cpu_seconds,
@@ -363,32 +450,33 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                   "wakeups_per_minute": {key: (resource_end[key] - resource_start[key]) * 60 / seconds
                       for key in ("idle_wakeups", "interrupt_wakeups")},
                   "footprint_max_mb": max((row["footprint_bytes"] for row in resource_samples), default=0) / 1048576,
-                  "workload": "idle" if idle else ("transcripts-and-workers" if mixed else "hooks"),
+                  "workload": "app-idle" if app_idle else ("idle" if idle else ("transcripts-and-workers" if mixed else "hooks")),
                   "transcript_rows_written": transcript_rows, "worker_hooks": worker_hooks,
                   "transcript_records_cached": transcript_records,
                   "rss_mean_mb": sum(x for x in rss if x) / len(rss) / 1048576,
                   "rss_max_mb": max(x for x in rss if x) / 1048576,
+                  "rss_process_peak_mib": cpu_end.ru_maxrss / 1048576,
                   "heap_max_mb": max(heap) / 1048576 if heap else None,
                   "peak_allocations": peak_allocations,
                   "messages_per_minute": {key: value * 60 / seconds for key, value in messages.items()},
                   "bytes_per_minute": {key: value * 60 / seconds for key, value in sizes.items()},
                   "loop_max_ms": max(latency, default=None), "loop_samples": len(latency),
                   "loop_over_250ms": sum(x > 250 for x in latency), "framework_modules": loaded,
-                  "hook_admissions": dict(admissions), "max_visible_sessions": max(session_counts, default=0),
+                  "hook_admissions": dict(admissions), "max_visible_sessions": maximum_sessions,
                   "errors": errors, "source_sha256": (root / "source-sha256.txt").read_text().strip(),
                   "spawn_counts": dict(spawns - spawn_start), "framework_images": framework_images,
                   "blocked_probe_attempts": dict(blocked_spawns - blocked_start),
                   "startup_ready_seconds": holder[0]._core_ready_at - startup_at,
+                  "first_state_seconds": first_state_seconds,
+                  "app_replies": sorted(app_replies),
+                  "loop_waits": dict(loop_waits) if census else None,
                   "performance": holder[0]._core_performance_document(),
                   "cpu_census": {key: {"seconds": value, "calls": census_calls[key]}
                     for key, value in census_seconds.items()} if census else None,
                   "cpu_threads": [{"name": value["name"], "seconds": value["seconds"] - census_thread_start.get(key, {}).get("seconds", 0)}
                     for key, value in thread_cpu().items()] if census else None,
                   "source_commit": (root / "revision.txt").read_text().strip(),
-                  "workload_valid": (not errors and (not admissions if idle else
-                      max(session_counts, default=0) >= sessions * (2 if mixed else 1) and bool(admissions)
-                      and set(admissions) == {"HookIngressDisposition.ACCEPTED"}
-                      and (not mixed or transcript_records > 0)))}
+                  "workload_valid": not errors and workload_valid}
         (root / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         client.close()
         os.kill(os.getpid(), signal.SIGTERM)
@@ -412,7 +500,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             main_profiler.disable()
             main_profiler.dump_stats(str(root / "main-profile.pstats"))
         for agent in agents:
-            agent.terminate()
+            agent.stdin.close()
         for agent in agents:
             agent.wait(timeout=3)
         if profile:
@@ -434,15 +522,19 @@ def main():
     parser.add_argument("--census", action="store_true", help="record thread CPU per controller job")
     parser.add_argument("--profile-main", action="store_true", help="separate main-thread cProfile run")
     parser.add_argument("--mixed", action="store_true", help="append transcripts and run one worker per session")
-    parser.add_argument("--idle", action="store_true", help="leave the daemon idle after startup")
+    workload = parser.add_mutually_exclusive_group()
+    workload.add_argument("--idle", action="store_true", help="leave the daemon idle after startup")
+    workload.add_argument("--app-idle", action="store_true", help="seed sessions and report workspace facts once, then idle")
     parser.add_argument("--check-budget", action="store_true", help="check the synthetic CPU, memory, wakeup and stall limits")
     parser.add_argument("--source", type=Path, help="replay a frozen src directory from an earlier run")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.app_idle and args.mixed:
+        parser.error("--app-idle and --mixed are separate workloads")
     root = args.output.resolve()
     if args.child:
         child(root, args.seconds, args.sessions, args.trace, args.profile, args.census,
-              args.mixed, args.idle, args.profile_main)
+              args.mixed, args.idle or args.app_idle, args.profile_main, args.app_idle)
         return
     ingress = root / "state/jrbar/hook-ingress.sock"
     if len(os.fsencode(ingress)) >= 104:
@@ -474,7 +566,8 @@ def main():
         command.append("--profile")
     if args.census:
         command.append("--census")
-    for enabled, flag in ((args.mixed, "--mixed"), (args.idle, "--idle"), (args.profile_main, "--profile-main")):
+    for enabled, flag in ((args.mixed, "--mixed"), (args.idle, "--idle"), (args.app_idle, "--app-idle"),
+                          (args.profile_main, "--profile-main")):
         if enabled:
             command.append(flag)
     with (root / "stdout.log").open("w") as out, (root / "importtime.log").open("w") as err:

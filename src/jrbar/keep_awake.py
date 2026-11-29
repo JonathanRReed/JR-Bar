@@ -13,6 +13,7 @@ from pathlib import Path
 from . import firmware_hold
 from .device_writer import KNOWN_LED_FILE_NAMES
 from .models import AgentMode
+from .power_assertion import CaffeinateHold, PowerProcessStopError
 from .power_policy import configure_caffeinate_display_assertion, display_hold_wanted
 from .process_watch import (
     ProcessExitWatch,
@@ -814,6 +815,7 @@ class KeepAwakeController:
         status_read_async: bool = True,
         watch_current_process: bool = True,
         keep_display_awake: bool = False,
+        assertion: CaffeinateHold | None = None,
     ) -> None:
         self.enabled = enabled
         self.grace_seconds = grace_seconds
@@ -824,7 +826,7 @@ class KeepAwakeController:
         self.status_read_async = status_read_async
         self.watch_current_process = watch_current_process
         self.keep_display_awake = bool(keep_display_awake)
-        self.process = None
+        self._assertion = assertion if assertion is not None else CaffeinateHold()
         self.last_mode: AgentMode | None = None
         self.holding_requested = False
         self.grace_until_monotonic: float | None = None
@@ -863,7 +865,6 @@ class KeepAwakeController:
         self.agent_holding = False
         #: Why a demanded hold is yielding right now, or None.
         self.suspension: str | None = None
-        self._process_display: bool | None = None
         self._grace_epoch: tuple[float, float] | None = None
         # A ``process`` lease's exit watch. The watch thread only sets the
         # event and calls ``on_process_exit`` (the daemon hops to its main
@@ -906,11 +907,11 @@ class KeepAwakeController:
         if self.keep_display_awake == enabled:
             return
         self.keep_display_awake = enabled
-        was_running = self.process_running()
-        if was_running:
-            self._terminate_process()
+        if self.process_running():
             if self.holding_requested and (self.enabled or self.lease is not None):
                 self.ensure_awake()
+            else:
+                self.release()
 
     def update(
         self,
@@ -944,8 +945,6 @@ class KeepAwakeController:
             self.release()
             return False
 
-        if self.process_running() and self._process_display != self.effective_display():
-            self._terminate_process()
         self.ensure_awake()
         return self.process_running()
 
@@ -1215,7 +1214,7 @@ class KeepAwakeController:
             "state": state,
             "agents": self.working_count if state == HOLD_STATE_AGENTS else 0,
             "active": active,
-            "display": self._process_display if active else self.effective_display(),
+            "display": self._assertion.display_for("ordinary") if active else self.effective_display(),
             "release_failed": self.release_failed,
             "grace_until": grace_until,
             "lease": None if self.lease is None else self.lease.to_dict(),
@@ -1245,63 +1244,40 @@ class KeepAwakeController:
         return now < self.grace_until_monotonic
 
     def ensure_awake(self) -> None:
-        if self.process_running():
-            if self.release_failed and self._process_display == self.effective_display():
-                self.release_failed = False
-                self.last_error = None
-            return
-
         self.release_failed = False
         try:
-            self.process = self.process_factory(
-                self.caffeinate_command(),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+            display = self.effective_display()
+            self._assertion.request(
+                "ordinary", self.caffeinate_command(), self.process_factory, display=display,
             )
-            self._process_display = self.effective_display()
             self.last_error = None
-            self.release_failed = False
+        except PowerProcessStopError as exc:
+            self._record_release_failure(exc)
         except Exception as exc:
-            self.process = None
             self.last_error = str(exc)
 
     def release(self) -> None:
-        self._terminate_process()
-
-    def _terminate_process(self) -> None:
-        process = self.process
-        if process is None:
-            return
-
-        failure = None
         try:
-            if process.poll() is None:
-                process.terminate()
-                process.wait(timeout=1)
+            self._assertion.release("ordinary")
+        except PowerProcessStopError as exc:
+            self._record_release_failure(exc)
         except Exception as exc:
-            failure = exc
-            try:
-                process.kill()
-                process.wait(timeout=1)
-            except Exception as exc:
-                failure = exc
-        try:
-            exited = process.poll() is not None
-        except Exception as exc:
-            exited = False
-            failure = exc
-        if exited:
-            self.process = None
-            self._process_display = None
+            self.last_error = str(exc)
+        else:
             self.last_error = None
             self.release_failed = False
-        else:
-            detail = str(failure) if failure is not None else "process is still running"
-            self.last_error = f"Could not release Keep Awake: {detail}"
-            self.release_failed = True
+
+    def _record_release_failure(self, error: PowerProcessStopError) -> None:
+        self.last_error = f"Could not release Keep Awake: {error}"
+        self.release_failed = True
+
+    @property
+    def process(self):
+        return self._assertion.process_for("ordinary")
 
     def process_running(self) -> bool:
-        return self.process is not None and self.process.poll() is None
+        process = self.process
+        return process is not None and process.poll() is None
 
     def poke_status_file(self, target: Path | None, *, now: float | None = None) -> Path | None:
         if target is None:

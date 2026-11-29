@@ -48,6 +48,42 @@ def test_socket_fanout_sends_deltas_only_to_subscribers_and_preserves_full_clien
     assert modern[-1]["slices"] == {"asks": {"generation": 2, "value": [{"id": "ask"}]}}
 
 
+def test_a_state_is_decoded_once_for_the_live_clients(monkeypatch):
+    frames = [[], [], [], []]
+    loads = json.loads
+    decoded = []
+
+    def count_decode(frame):
+        decoded.append(frame)
+        return loads(frame)
+
+    monkeypatch.setattr(json, "loads", count_decode)
+    server = CoreServer(dispatch=lambda *_: {}, initial_documents=lambda: [])
+    clients = [
+        _Client(SimpleNamespace(sendall=outbox.append), index)
+        for index, outbox in enumerate(frames)
+    ]
+    server._clients = clients
+    for client in clients:
+        client.finish_priming()
+    for client in clients[::2]:
+        client.state_slices = True
+
+    first = encode_frame({"t": "state", "v": 1, "generation": 1, "usage": {"value": float("nan")}})
+    second = encode_frame({"t": "state", "v": 1, "generation": 2, "usage": {"value": 1}})
+    server._fan_out(first)
+    server._fan_out(second)
+    assert decoded == [first, second]
+    for index, outbox in enumerate(frames):
+        initial, updated = map(loads, outbox)
+        assert initial["usage"]["value"] is None
+        if clients[index].state_slices:
+            assert updated["base_generation"] == 1
+            assert updated["slices"]["usage"]["value"] == {"value": 1}
+        else:
+            assert updated["usage"]["value"] == 1
+
+
 def test_delayed_greeting_and_other_clients_never_supply_a_delta_baseline():
     frames = []
     client = _Client(SimpleNamespace(sendall=lambda value: frames.append(json.loads(value))), 1)

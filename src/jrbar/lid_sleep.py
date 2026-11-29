@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .power_assertion import CaffeinateHold, stop_power_process
 from .power_policy import configure_caffeinate_display_assertion, display_hold_wanted
 from .settings import (
     CLOSED_LID_AWAKE_AGENTS,
@@ -526,6 +527,7 @@ class ClosedLidAwakeController:
         renewal_path: Path | None = None,
         watchdog_pid_path: Path | None = None,
         keep_display_awake: bool = False,
+        assertion: CaffeinateHold | None = None,
     ) -> None:
         self.command = tuple(command)
         self.process_factory = process_factory or subprocess.Popen
@@ -534,8 +536,7 @@ class ClosedLidAwakeController:
         self.watch_current_process = watch_current_process
         self.use_system_disable = use_system_disable
         self.keep_display_awake = bool(keep_display_awake)
-        self.process = None
-        self._process_display: bool | None = None
+        self._assertion = assertion if assertion is not None else CaffeinateHold()
         self.changed_system_disable = False
         self.system_disable_attempted = False
         self.orphan_reclaim_attempted = False
@@ -613,7 +614,11 @@ class ClosedLidAwakeController:
         self.system_disable_attempted = False
         self.orphan_reclaim_attempted = False
         if not enabled:
-            self.release_system_disable()
+            errors: list[str] = []
+            self.release_system_disable(errors=errors)
+            if not self.changed_system_disable:
+                self._retire_failsafe(errors)
+            self.last_error = "; ".join(errors) if errors else None
 
     def set_keep_display_awake(self, enabled: bool) -> None:
         enabled = bool(enabled)
@@ -787,10 +792,9 @@ class ClosedLidAwakeController:
         # system can always fall back asleep on its own. Without it,
         # `disablesleep` stays off: a daemon that dies afterwards would
         # leave a shut laptop awake with nothing to turn it back.
-        failsafe_ready = self._renew_heartbeat(errors)
+        failsafe_ready = self.use_system_disable and self._renew_heartbeat(errors)
         if (
             failsafe_ready
-            and self.use_system_disable
             and not self.changed_system_disable
             and not self.system_disable_attempted
         ):
@@ -804,19 +808,12 @@ class ClosedLidAwakeController:
                 errors.append(f"disablesleep: {exc}")
 
         display = self.display_wanted()
-        if self.process_running() and self._process_display != display:
-            self._terminate_caffeinate(errors)
-        if not self.process_running():
-            try:
-                self.process = self.process_factory(
-                    self.caffeinate_command(display=display),
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                self._process_display = display
-            except Exception as exc:
-                self.process = None
-                errors.append(f"caffeinate: {exc}")
+        try:
+            self._assertion.request(
+                "closed_lid", self.caffeinate_command(display=display), self.process_factory, display=display,
+            )
+        except Exception as exc:
+            errors.append(f"caffeinate: {exc}")
 
         self.last_error = "; ".join(errors) if errors else None
 
@@ -831,6 +828,10 @@ class ClosedLidAwakeController:
             # goes stale, and the next release retries.
             self.last_error = "; ".join(errors) if errors else None
             return
+        self._retire_failsafe(errors)
+        self.last_error = "; ".join(errors) if errors else None
+
+    def _retire_failsafe(self, errors: list[str]) -> None:
         # Clean release retires the heartbeat and the watchdog pidfile;
         # any watchdog still looping exits on its next poll (marker gone
         # or pidfile no longer naming it) without touching anything.
@@ -839,8 +840,6 @@ class ClosedLidAwakeController:
         except OSError:
             pass
         self._retire_watchdog(errors)
-
-        self.last_error = "; ".join(errors) if errors else None
 
     def _retire_watchdog(self, errors: list[str]) -> None:
         """A normal release leaves no watchdog behind: unlink the pidfile
@@ -860,35 +859,19 @@ class ClosedLidAwakeController:
             self._watchdog_retiring = False
 
     def _terminate_caffeinate(self, errors: list[str]) -> None:
-        process = self.process
-        if process is None:
-            return
-        if self._stop_process(process, "caffeinate", errors):
-            self.process = None
-            self._process_display = None
+        try:
+            self._assertion.release("closed_lid")
+        except Exception as exc:
+            errors.append(f"caffeinate: could not release: {exc}")
 
     @staticmethod
     def _stop_process(process: object, name: str, errors: list[str]) -> bool:
-        failure = None
         try:
-            if process.poll() is None:
-                process.terminate()
-                process.wait(timeout=1)
+            stop_power_process(process)
         except Exception as exc:
-            failure = exc
-            try:
-                process.kill()
-                process.wait(timeout=1)
-            except Exception as exc:
-                failure = exc
-        try:
-            if process.poll() is not None:
-                return True
-        except Exception as exc:
-            failure = exc
-        detail = str(failure) if failure is not None else "process is still running"
-        errors.append(f"{name}: could not stop: {detail}")
-        return False
+            errors.append(f"{name}: could not stop: {exc}")
+            return False
+        return True
 
     def release_system_disable(self, *, errors: list[str] | None = None) -> None:
         active_errors = errors if errors is not None else []
@@ -926,8 +909,13 @@ class ClosedLidAwakeController:
     def active(self) -> bool:
         return self.process_running() or self.changed_system_disable
 
+    @property
+    def process(self):
+        return self._assertion.process_for("closed_lid")
+
     def process_running(self) -> bool:
-        return self.process is not None and self.process.poll() is None
+        process = self.process
+        return process is not None and process.poll() is None
 
     def caffeinate_command(self, *, display: bool | None = None) -> list[str]:
         command = list(

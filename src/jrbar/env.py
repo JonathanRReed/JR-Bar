@@ -13,6 +13,7 @@ from collections.abc import Mapping
 
 ENV_PREFIX = "JRBAR_"
 LEGACY_ENV_PREFIX = "SIDEPULSE_"
+SERVE_ACCESS_TOKEN_ENV = "JRBAR_SERVE_ACCESS_TOKEN"
 
 
 def legacy_env_name(name: str) -> str:

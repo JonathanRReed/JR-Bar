@@ -43,7 +43,7 @@ def validate_daemon_probe(document: Mapping[str, object]) -> tuple[str, ...]:
         raise ValueError("missing wakeups_per_minute")
     if _number(wakeups, "interrupt_wakeups") > 10_000:
         failures.append("interrupt wakeups exceed 10000 per minute")
-    if document.get("workload") == "idle":
+    if document.get("workload") in {"idle", "app-idle"}:
         messages = document.get("messages_per_minute")
         if not isinstance(messages, Mapping):
             raise ValueError("missing messages_per_minute")

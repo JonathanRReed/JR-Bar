@@ -1121,8 +1121,11 @@ class TokenHistoryIndex:
                 FROM hours WHERE provider IN ({marks}) AND bucket>=? AND records>0 ORDER BY bucket,model,session"""
             # Coalesce quarters into local hours without changing the database.
             grouped = {}
+            last_bucket = None
             for p, session, model, bucket, inp, cached, created, out, count, long, positive in db.execute(query, (*ids, int(since_epoch // 900))):
-                hour = datetime.fromtimestamp(bucket * 900).replace(minute=0, second=0, microsecond=0).timestamp()
+                if bucket != last_bucket:
+                    hour = datetime.fromtimestamp(bucket * 900).replace(minute=0, second=0, microsecond=0).timestamp()
+                    last_bucket = bucket
                 key = (p, session, model, hour, long)
                 values = grouped.setdefault(key, [0, 0, 0, 0, 0, 0])
                 for i, value in enumerate((inp, cached, created, out, count, positive)):

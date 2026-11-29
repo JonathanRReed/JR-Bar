@@ -216,6 +216,8 @@ def usage_history_document(
     unpriced_records = 0
     unpriced_models: list[str] = []
     model_rows: dict[str, dict[str, Any]] = {}
+    last_epoch = None
+    day_bucket = hour_bucket = None
     for record in records:
         try:
             record_provider, _session, model, epoch, inp, cached_in, cache_create, out, dedupe = record
@@ -224,11 +226,15 @@ def usage_history_document(
         if record_provider != provider or dedupe in seen:
             continue
         seen.add(dedupe)
-        try:
-            stamp = datetime.fromtimestamp(float(epoch))
-        except (OverflowError, OSError, TypeError, ValueError):
-            continue
-        day_bucket = days.get(stamp.date().isoformat())
+        # The index returns many session/model subtotals for the same hour.
+        if epoch != last_epoch:
+            try:
+                stamp = datetime.fromtimestamp(float(epoch))
+            except (OverflowError, OSError, TypeError, ValueError):
+                continue
+            last_epoch = epoch
+            day_bucket = days.get(stamp.date().isoformat())
+            hour_bucket = hours.get(stamp.strftime("%Y-%m-%dT%H:00"))
         if day_bucket is None:
             continue
         model_name = str(model)
@@ -275,7 +281,7 @@ def usage_history_document(
         model_split["cost_usd"] += cost
         if not companion:
             model_split["records"] += getattr(record, "record_count", 1)
-        for bucket in (day_bucket, hours.get(stamp.strftime("%Y-%m-%dT%H:00"))):
+        for bucket in (day_bucket, hour_bucket):
             if bucket is None:
                 continue
             bucket["tokens_in"] += int(inp) + int(cache_create)
