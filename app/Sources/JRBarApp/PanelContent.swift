@@ -360,8 +360,9 @@ struct PanelProviderSection: View {
                     .buttonStyle(.plain).foregroundStyle(JRBarTokens.Ink.secondary)
                     .help("Refresh usage (⌘R)").accessibilityLabel("Refresh usage")
                 }
-                Button(store.editingProviders ? "Done" : "Edit") { store.editingProviders.toggle(); editPage = 0 }
+                Button(store.editingProviders ? "Done" : "Choose…") { store.editingProviders.toggle(); editPage = 0 }
                     .buttonStyle(.plain).font(JRBarTokens.TypeStyle.caption.font)
+                    .help("Choose which providers show here")
             }
             .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.sectionHeight)
             if store.editingProviders { editor }

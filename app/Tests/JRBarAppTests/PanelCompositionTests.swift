@@ -403,9 +403,9 @@ struct PanelCompositionTests {
         let store = Self.store()
         #expect(store.usageUpdatedText == nil)
         store.core.apply(.state(CoreState(generation: 2, usage: CoreUsage(refreshedAt: Self.time - 150, providers: [Self.usage()]))))
-        #expect(store.usageUpdatedText == "Updated 2m ago")
+        #expect(store.usageUpdatedText == nil)
         store.core.apply(.state(CoreState(generation: 3, usage: CoreUsage(refreshedAt: Self.time - 10, providers: [Self.usage()]))))
-        #expect(store.usageUpdatedText == "Updated just now")
+        #expect(store.usageUpdatedText == nil)
         let requests = TestEvents<[String]>()
         store.requestUsageRefresh = { providers in
             requests.send(providers)

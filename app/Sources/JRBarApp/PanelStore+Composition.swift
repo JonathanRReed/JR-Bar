@@ -199,7 +199,7 @@ extension PanelStore {
     var usageUpdatedText: String? {
         guard isLive, let at = core.state?.usage?.refreshedAt else { return nil }
         let date = Date(timeIntervalSince1970: at)
-        guard now.timeIntervalSince(date) >= 60, let age = Self.elapsed(since: date, now: now) else { return "Updated just now" }
+        guard now.timeIntervalSince(date) > 300, let age = Self.elapsed(since: date, now: now) else { return nil }
         return "Updated \(age) ago"
     }
 
