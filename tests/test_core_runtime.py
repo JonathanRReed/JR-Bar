@@ -1012,21 +1012,21 @@ def test_reset_settings_reaches_per_device_leaves__and_1_more(headless) -> None:
     controller.applicationDidFinishLaunching_(None)
     server = controller._core
     document = next(payload for kind, payload in server.published if kind == "settings")["document"]
-    assert document["menu_bar_icon_style"] == "agents"
+    assert document["menu_bar_icon_style"] == "mark"
     assert document["quota_alert_thresholds"] == [90.0, 95.0]
     assert document["cloud_ingest_token_path"] == str(default_token_path())
 
     reply = controller._core_dispatch("set_setting", {"path": "menu_bar_icon_style", "value": "glyph_ring"})
-    assert reply["value"] == "glyph_ring" and controller.settings.menu_bar_icon_style == "glyph_ring"
-    # The compact readout is a first-class style too.
+    assert reply["value"] == "mark" and controller.settings.menu_bar_icon_style == "mark"
+    # Older percentages decode to Mark and numbers.
     reply = controller._core_dispatch("set_setting", {"path": "menu_bar_icon_style", "value": "compact_percent"})
-    assert reply["value"] == "compact_percent" and controller.settings.menu_bar_icon_style == "compact_percent"
-    # So is the no-icon mode — a style only the app renders, but the
-    # document must carry it or a sync would normalize it away.
+    assert reply["value"] == "mark_numbers" and controller.settings.menu_bar_icon_style == "mark_numbers"
+    # No icon now decodes to the Mark.
     reply = controller._core_dispatch("set_setting", {"path": "menu_bar_icon_style", "value": "hidden"})
-    assert reply["value"] == "hidden" and controller.settings.menu_bar_icon_style == "hidden"
-    # An unknown style falls back to the default (agents) rather than failing.
-    assert controller._core_dispatch("set_setting", {"path": "menu_bar_icon_style", "value": "neon"})["value"] == "agents"
+    assert reply["value"] == "mark" and controller.settings.menu_bar_icon_style == "mark"
+    # An unknown style decodes to the default.
+    assert controller._core_dispatch("set_setting", {"path": "menu_bar_icon_style", "value": "neon"})["value"] == "mark"
+    assert controller._core_dispatch("set_setting", {"path": "menu_bar_icon_style", "value": "meters"})["value"] == "meters"
     reply = controller._core_dispatch("set_setting", {"path": "quota_alert_thresholds", "value": [95, 80.5, 95]})
     assert reply["value"] == [80.5, 95.0] and controller.settings.quota_alert_thresholds == (80.5, 95.0)
     assert controller._core_dispatch("set_setting", {"path": "quota_alert_thresholds", "value": []})["value"] == [90.0, 95.0]

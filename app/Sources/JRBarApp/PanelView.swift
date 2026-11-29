@@ -1088,6 +1088,10 @@ struct PanelMoreMenuItems: View {
 
     var body: some View {
         let sections = AppMenuCatalog.sections(creatorMicro: store.hasCreatorMicro)
+        if store.canShowHiddenMenuBarItems {
+            Button(StatusMarkWords.showHiddenItems, action: store.showHiddenMenuBarItems)
+            Divider()
+        }
         ForEach(Array(sections.enumerated()), id: \.offset) { index, verbs in
             if index > 0 { Divider() }
             ForEach(verbs) { verb in

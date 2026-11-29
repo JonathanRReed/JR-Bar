@@ -23,6 +23,7 @@ public struct AppState: Codable, Equatable, Sendable {
     /// for the moments before the first frame. nil means the app's
     /// default.
     public var menuBarIconStyle: String?
+    public var menuBarMarkMigrated = false
     public var menuBarProviders: MenuBarProviderPreferences
     /// The Toys page's state (docs/TOYS.md): everything it persists lives
     /// here because the daemon's document is not the toys' to write in.
@@ -44,7 +45,7 @@ public struct AppState: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case bundledHooksInstalledFor, loginItemRegistered, showScreenBar, menuBarIconStyle, menuBarProviders, toys, utilities
+        case bundledHooksInstalledFor, loginItemRegistered, showScreenBar, menuBarIconStyle, menuBarMarkMigrated, menuBarProviders, toys, utilities
     }
 
     /// Missing or wrongly typed keys read as the defaults; unknown keys are
@@ -55,6 +56,7 @@ public struct AppState: Codable, Equatable, Sendable {
         loginItemRegistered = (try? container.decodeIfPresent(Bool.self, forKey: .loginItemRegistered)) ?? false
         showScreenBar = (try? container.decodeIfPresent(Bool.self, forKey: .showScreenBar)) ?? true
         menuBarIconStyle = (try? container.decodeIfPresent(String.self, forKey: .menuBarIconStyle)) ?? nil
+        menuBarMarkMigrated = (try? container.decodeIfPresent(Bool.self, forKey: .menuBarMarkMigrated)) ?? false
         menuBarProviders = (try? container.decodeIfPresent(MenuBarProviderPreferences.self, forKey: .menuBarProviders)) ?? .init()
         toys = (try? container.decodeIfPresent(ToysState.self, forKey: .toys)) ?? ToysState()
         utilities = (try? container.decodeIfPresent(UtilitiesState.self, forKey: .utilities)) ?? UtilitiesState()

@@ -158,10 +158,10 @@ struct MenuBarStylePicker: View {
 
     private var labelText: String? {
         guard store.isLive, let aggregate = store.core.state?.aggregate else {
-            return StatusIconRenderer.label(active: 2, needsYou: 1, ready: 0)
+            return StatusMarkState(working: 2, asks: 1).face(for: .markNumbers).label
         }
-        return StatusIconRenderer.label(active: aggregate.active, needsYou: aggregate.needsYou, ready: aggregate.ready)
-            ?? "quiet"
+        return StatusMarkState(working: aggregate.active, asks: aggregate.needsYou,
+                               failed: aggregate.failed).face(for: .markNumbers).label
     }
 }
 
@@ -182,21 +182,13 @@ struct MenuBarPreview: View {
     /// every row's text starts at the same x and none of them truncates.
     static let width: CGFloat = 152
 
-    /// The ring reads the leading meter the way the bar's own does: a
-    /// stale or unread lead draws no ring rather than a made-up figure.
-    private var ringFraction: Double? {
-        guard let lead = meters.first else { return 0.42 }
-        return lead.stale ? nil : lead.fraction
-    }
-
     private var spec: StatusIconSpec {
         StatusIconSpec(style: style,
-                       ringFraction: ringFraction,
-                       tintHex: "#00E5FF",
-                       meters: style.isMeters || style == .compactPercent ? meters : [],
+                       tintHex: style.isMeters ? "#00E5FF" : nil,
+                       meters: style.isMeters ? meters : [],
                        overflow: style.isMeters ? overflow : 0,
                        dot: style.isMeters ? .working : .idle,
-                       sessions: style == .agents || style == .orbit ? sessions : [],
+                       sessions: style == .agents ? sessions : [],
                        phase: 0.5)
     }
 
@@ -204,19 +196,11 @@ struct MenuBarPreview: View {
         let image = StatusIconRenderer.shared.image(for: spec)
         let size = StatusIconRenderer.size(for: spec)
         HStack(spacing: 5) {
-            if style == .hidden {
-                // Nothing stands in the bar; a struck eye says so instead
-                // of an empty strip that reads as a preview still loading.
-                Image(systemName: "eye.slash")
-                    .font(JRBarTokens.TypeStyle.callout.font.weight(.medium))
-                    .foregroundStyle(.tertiary)
-            } else {
-                Image(nsImage: image)
-                    .renderingMode(image.isTemplate ? .template : .original)
-                    .foregroundStyle(image.isTemplate && !style.isMeters && style != .agents ? Color(nsColor: NSColor(hex: "#00E5FF") ?? .labelColor) : .primary)
-                    .frame(width: size.width, height: size.height)
-            }
-            if style == .glyphLabel, let label {
+            Image(nsImage: image)
+                .renderingMode(image.isTemplate ? .template : .original)
+                .foregroundStyle(.primary)
+                .frame(width: size.width, height: size.height)
+            if style == .markNumbers, let label {
                 Text(label).font(JRBarTokens.TypeStyle.caption.font.weight(.medium)).monospacedDigit()
             }
         }

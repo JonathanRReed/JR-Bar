@@ -55,7 +55,7 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > the icon's menu or in the palette is answered with the one gesture that
 > does it (`MenuBarPositionCopy.guide`), and a pick to bring one back opens
 > the reveal first so the item is drawn and can be dragged. Revealing
-> (the ‹ and the blank bar left of the icon, a hover, a scroll, the
+> (the blank bar left of the icon, a hover, a scroll, or the
 > hotkey) draws the hidden items on the bar for the rehide delay; what the
 > run right of the notch cannot hold at once waits in the Item Bar, which
 > opens by itself when a reveal leaves items parked. Research and sources:
@@ -70,8 +70,8 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > settings file that still names another engine reads as the divider.
 >
 > A newcomer is where macOS puts it (left of the icon it is hidden, right
-> of it shown). The real icon's ‹ and the blank bar left of it reveal, while
-> a click on the glyph itself still opens the panel. The log
+> of it shown). Click the blank bar to reveal hidden items. Click the
+> mark to open the panel. The log
 > (`devin.jrbar:menubar`) names the engine start (`engine:`), every drag
 > (`drag:`) and the positional record it wrote (`record:`).
 >
@@ -117,8 +117,7 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > per-event table is in [TOP-OF-SCREEN.md](TOP-OF-SCREEN.md).
 >
 > **The divider.** Drag items across JR-Bar's icon while holding Command.
-> A chevron marks the reveal area when macOS's own overflow cannot show
-> the hidden run, or when the icon style is "No icon."
+> The blank stretch to the left of the mark leaves room to drop items.
 >
 > **How hiding works — verified live on macOS 26 (2026-09-15).** macOS
 > packs the status region right-to-left and *parks* whatever no longer
@@ -145,11 +144,10 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > bar can reveal items. Hover has separate entry and exit delays,
 > defaulting to 180 ms and 250 ms. Under "After a delay", clicks and
 > scrolls keep their own timer; open menus keep the items visible.
-> The icon's right-click menu carries a "Hidden
-> Menu Bar Items" submenu. The click answers in the Item Bar, not the
-> row: macOS only un-parks what fits, so a ‹ or › click toggles the
-> Item Bar open or closed (the run follows), and an empty run pops
-> the hidden-items menu with a teach row — a click is never dead. There is exactly one
+> **Show Hidden Items** appears first in the icon's right-click menu
+> and the panel's More menu when items are tucked away. The action
+> follows the Menu Bar reveal style. The in-bar style opens the Item Bar
+> for items that still do not fit. There is exactly one
 > status item of ours on purpose: a second one (the old always-hidden
 > control, `···`) swapped places with the boundary on every reflow —
 > a length write re-sorts the bar, and two of our keys straddled the
@@ -161,13 +159,12 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > write, except after a reveal or a hide, which write on the spot. A
 > control found parked (its spacer did not fit under a wide app menu)
 > lowers a learned cap and collapses; caps reset on screen changes and
-> when the frontmost app changes. A separate chevron item remains only
-> as the fallback when no host is wired (tests).
+> when the frontmost app changes.
 >
 > Foreign items are never moved by the utility: the person ⌘-drags items
 > across the controls to choose sections, exactly as with Bartender. The
 > section map is *overrides only* — an item marked Cover/Always by hand
-> while it sits right of the chevron is covered in place by a borderless
+> while it sits right of the mark is covered in place by a borderless
 > `.menu`-material panel at `statusBar + 1` (a hole, and honest about
 > it). Files from the cover era, whose map assigned every item hidden,
 > are cleared once on first apply (`layoutModel` 0 → 2). The controls
@@ -188,10 +185,10 @@ section that is an override, since a second status item of ours swaps sides
 on every reflow). The card opens with "Your bar": the model in one
 sentence, a live diagram of the bar (Hidden, the icon, Shown), the
 engine, the old list as suggestions while any are left, and what JR-Bar
-sees. Hidden apps wait in the Item Bar, which opens from the
-icon's ‹, a hover or click on the blank bar, or the ⌘⌥B hotkey, and by
-itself when a reveal leaves items parked; Always-hidden ones open only from
-the Item Bar's tiles or the reveal-always-hidden hotkey. Nothing is hidden
+sees. To show hidden items, use **Show Hidden Items**, hover or click on
+the blank bar, or use ⌘⌥B. The Item Bar opens when a reveal leaves items
+parked. Always-hidden items open from the Item Bar's tiles or the
+reveal-always-hidden hotkey. Nothing is hidden
 until the person drags it, and an app that launches later is shown where
 macOS puts it.
 

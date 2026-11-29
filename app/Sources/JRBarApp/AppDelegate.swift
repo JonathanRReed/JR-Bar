@@ -189,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         self.settingsWindow = settingsWindow
         // The menu bar style is the app's own: seed the picker from
         // `app-state.json` and write every choice straight back to it.
-        settingsStore.menuBarIconStyle = appState.menuBarIconStyle ?? StatusIconStyle.agents.rawValue
+        settingsStore.menuBarIconStyle = StatusIconStyle(setting: appState.menuBarIconStyle).rawValue
         settingsStore.onSetMenuBarIconStyle = { [weak self] value in
             guard let self else { return }
             self.appState.menuBarIconStyle = value
@@ -250,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // The app's own status item is the Menu Bar utility's boundary:
         // everything left of it is the hidden run.
         utilitiesStore.menuBar.host = statusItem
+        store.statusMenuBar = utilitiesStore.menuBar
         // The Item Bar's photographed glyphs — the app's own; tests never
         // get a camera, so no test captures the screen or writes the cache.
         if isolatedPreview == nil {
@@ -869,7 +870,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             setup.store.model.screenBarShown = { [weak self] in self?.appState.showScreenBar ?? true }
             setup.store.model.setScreenBar = { [weak self] shown in self?.setScreenBar(shown: shown) }
             setup.store.model.iconStyle = { [weak settingsStore] in
-                settingsStore?.menuBarIconStyle ?? StatusIconStyle.agents.rawValue
+                settingsStore?.menuBarIconStyle ?? StatusIconStyle.mark.rawValue
             }
             setup.store.model.setIconStyle = { [weak settingsStore] in settingsStore?.menuBarIconStyle = $0 }
             setup.store.onOpenToys = { [weak settingsWindow] in settingsWindow?.show(chapter: .toys) }
@@ -1024,13 +1025,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func startStatusIconWatchdog(_ statusItem: StatusItemController) {
         let log = Logger(subsystem: "devin.jrbar", category: "status-item")
         let watchdog = StatusIconWatchdog(
-            proof: { [weak self, weak statusItem] in
+            proof: { [weak statusItem] in
                 guard let statusItem else { return StatusIconProof() }
-                let utility = self?.utilitiesStore?.menuBar
                 return StatusIconProof(
                     itemVisibleFlag: statusItem.isFlaggedVisible,
-                    itemOnRow: statusItem.isOnBarRow,
-                    styleDrawsIcon: statusItem.anchorWantsVisibleSeat)
+                    itemOnRow: statusItem.isOnBarRow)
             },
             act: { [weak self, weak statusItem] action in
                 switch action {
@@ -1346,6 +1345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let defaults = UserDefaults.standard
         let loaded = appStateFile.loadChecked()
         appState = loaded.state
+        if Self.migrateSavedMenuBarStyle(&appState) { persistAppState() }
         if case .unreadable(let why) = loaded.outcome {
             tellAppStateWasUnreadable(why)
         }
@@ -1382,6 +1382,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             actionTitle: "Show") {
                 DesktopServices.automatic.reveal([stateFile])
             })
+    }
+
+    /// Migrate the launch-time copy with its marker in the same file.
+    static func migrateSavedMenuBarStyle(_ state: inout AppState) -> Bool {
+        guard !state.menuBarMarkMigrated else { return false }
+        state.menuBarMarkMigrated = true
+        guard StatusIconStyle(setting: state.menuBarIconStyle) == .meters else { return false }
+        state.menuBarIconStyle = StatusIconStyle.mark.rawValue
+        return true
     }
 
     private func persistAppState() {
@@ -1790,34 +1799,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         statusItem.setSnoozed(store.rows.filter { $0.isSnoozed(now: now) }.count)
     }
 
-    /// `menu_bar_icon_style` plus what each style shows: the meters (one
-    /// per provider shown in the panel, in that order), the ring's primary
-    /// window and the label's aggregate counts.
     private func refreshIconStyle() {
         guard let core, let statusItem, let store else { return }
         let document = core.settings.map { SettingsDocument($0.document) }
-        // App state supplies the launch-time style before the first core frame.
-        statusItem.iconStyle = StatusIconStyle(setting: appState.menuBarIconStyle)
+        let style = StatusIconStyle(setting: appState.menuBarIconStyle)
         let preferred = document?.strings("usage_graph_providers") ?? []
         let usage = core.isLive ? core.usage : []
-        let iconUsage = store.providerList.arranged(
-            Self.meteredProviders(preferred: preferred, usage: usage), provider: { $0.id }, surface: .menuBar)
-        let primary = iconUsage.first
-        let window = primary?.windows.first { $0.name.lowercased() == "5h" } ?? primary?.windows.first
-        // A window with no reading draws no ring at all: an empty ring is
-        // a ring at zero, and this window was never measured. A stale or
-        // lapsed reading is not a reading of the window running now, and
-        // the ring has no faint form, so it draws no ring either.
-        let ring = primary.map { Self.meterReading(of: $0, window: window, now: Date().timeIntervalSince1970) }
-        statusItem.ringFraction = ring?.stale == true ? nil : ring?.fraction
-        refreshMeters(preferred: preferred, usage: usage)
-        refreshSessionDots()
-        if core.isLive, let aggregate = core.state?.aggregate {
-            let failed = core.sessions.filter { $0.signalsFailure(at: Date().timeIntervalSince1970) }.count
-            statusItem.labelText = StatusIconRenderer.label(active: aggregate.active, needsYou: aggregate.needsYou, ready: aggregate.ready, failed: failed)
-        } else {
-            statusItem.labelText = nil
+        let now = Date()
+        var mark = StatusMarkState()
+        if core.isLive, let state = core.state, style == .mark || style == .markNumbers {
+            let threshold = document?.array("quota_alert_thresholds")?.compactMap(\.doubleValue).min() ?? 90
+            mark = StatusMarkState(working: state.aggregate.active, asks: state.aggregate.needsYou,
+                                   failed: core.sessions.filter { $0.signalsFailure(at: now.timeIntervalSince1970) }.count,
+                                   quota: StatusMenuLines.tightestQuota(usage, core: core, threshold: threshold, now: now))
         }
+        statusItem.setIconStyle(style, mark: mark)
+        refreshMeters(preferred: preferred, usage: usage)
+        if style == .agents { refreshSessionDots() }
         // The state is the source of truth for the stage-2 pulse (an app
         // launched mid-escalation never saw the event).
         if core.isLive, let state = core.state {
@@ -1843,10 +1841,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             Self.meteredProviders(preferred: preferred, usage: usage), provider: { $0.id }, surface: .menuBar)
         let cap = StatusIconRenderer.maxMeters
         let now = Date().timeIntervalSince1970
-        statusItem.meters = shown.prefix(cap).map { provider in
-            Self.statusMeter(for: provider, core: store.core, document: document, now: now)
+        if statusItem.iconStyle.isMeters {
+            statusItem.meters = shown.prefix(cap).map { provider in
+                Self.statusMeter(for: provider, core: store.core, document: document, now: now)
+            }
+            statusItem.meterOverflow = max(0, shown.count - cap)
+            statusItem.dotState = dotState()
         }
-        statusItem.meterOverflow = max(0, shown.count - cap)
         let menuCandidates = Self.usageMenuProviders(metered: shown, usage: usage)
         let menuProviders = store.providerList.arranged(menuCandidates, provider: { $0.id }, surface: .menuBar)
         let lines = StatusMenuLines.usage(menuProviders, live: store.isLive, now: now)
@@ -1855,7 +1856,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return nil
         }
         statusItem.setUsageLines(lines, providers: menuActions)
-        statusItem.dotState = dotState()
     }
 
     static func statusMeter(for provider: CoreProviderUsage, core: CoreModel,
@@ -1867,7 +1867,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         var meter = StatusItemController.meter(for: provider.id, fraction: reading.fraction,
                                                approximate: provider.isDerived, document: document,
-                                               resetsAt: window?.resetsAt,
                                                verdict: reading.current ? forecast?.verdict : nil)
         meter.stale = reading.stale
         return meter

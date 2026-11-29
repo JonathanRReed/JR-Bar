@@ -68,8 +68,8 @@ it, work down this list.
    Opening the app while it runs brings up Settings, so you never need the
    icon to get in. Opening it right after quitting waits up to ten seconds for
    the old copy to let go of `~/.local/state/jrbar/app.lock`.
-2. **Check the icon style.** In **Settings > General > Menu bar > Menu bar
-   icon**, the **No icon** style draws nothing on purpose. Pick another.
+2. **Check the macOS overflow menu.** On a crowded bar, click « to find
+   items macOS has tucked away.
 3. **Go to the Menu Bar card.** The link `jrbar://settings/utilities` opens
    Settings on the Utilities page (`open jrbar://settings/utilities` from a
    shell, or `jrbar open settings/utilities`). The card's first line says

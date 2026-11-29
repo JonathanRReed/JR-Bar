@@ -52,8 +52,7 @@ struct StatusMeterStalenessTests {
         let usage = Self.claude(state: "stale", used: 19, resetsIn: -37 * 60)
         let got = Self.reading(usage)
         #expect(got == AppDelegate.MeterReading(fraction: nil, stale: true, current: false))
-        var meter = StatusItemController.meter(for: "claude", fraction: got.fraction, approximate: false,
-                                               resetsAt: usage.windows.first?.resetsAt)
+        var meter = StatusItemController.meter(for: "claude", fraction: got.fraction, approximate: false)
         meter.stale = got.stale
         #expect(meter.isUnknown)
         #expect(meter.readout == "Claude no reading (stale)")
@@ -66,36 +65,6 @@ struct StatusMeterStalenessTests {
         #expect(unmeasured == AppDelegate.MeterReading(fraction: nil, stale: false, current: true))
         let windowless = AppDelegate.meterReading(of: Self.claude(), window: nil, now: Self.now)
         #expect(windowless == AppDelegate.MeterReading(fraction: nil, stale: false, current: true))
-    }
-
-    // MARK: The ring
-
-    /// A stale meter at 90 % with its window still open: the ring styles
-    /// get no ring from it, since the ring has no faint form.
-    static func staleLead() -> StatusMeter {
-        var lead = StatusItemController.meter(for: "claude", fraction: 0.9, approximate: false)
-        lead.stale = true
-        return lead
-    }
-
-    @Test func aStaleLeadDrawsNoRing() {
-        for style in [StatusIconStyle.glyphRing, .orbit] {
-            let plan = StatusItemController.plan(style: style, ringFraction: nil, meters: [Self.staleLead()])
-            #expect(plan.spec.ringFraction == nil, "\(style.rawValue)")
-            #expect(plan.spec.ringWarning == .none, "\(style.rawValue)")
-        }
-        let orbit = StatusItemController.plan(style: .orbit, ringFraction: nil, meters: [Self.staleLead()])
-        #expect(!StatusIconRenderer.accessibilityLabel(orbit.spec).contains("used"))
-    }
-
-    @Test func aFreshLeadStillFillsTheRing() {
-        let fresh = StatusItemController.meter(for: "claude", fraction: 0.9, approximate: false)
-        let plan = StatusItemController.plan(style: .glyphRing, ringFraction: 0.3, meters: [fresh])
-        #expect(plan.spec.ringFraction == 0.9)
-        #expect(plan.spec.ringWarning == .amber)
-        // A stale lead leaves a ring the caller measured alone.
-        let kept = StatusItemController.plan(style: .glyphRing, ringFraction: 0.3, meters: [Self.staleLead()])
-        #expect(kept.spec.ringFraction == 0.3)
     }
 
     // MARK: The previews
@@ -158,7 +127,7 @@ struct StatusMeterStalenessTests {
                 return meter
             }
             for (stage, meters) in [("before", before), ("after", after)] {
-                for style in [StatusIconStyle.meters, .metersPercent] {
+                for style in [StatusIconStyle.meters] {
                     let spec = StatusIconSpec(style: style, meters: meters)
                     for dark in [false, true] {
                         let file = "\(name)-\(style.rawValue)-\(stage)-\(dark ? "dark" : "light").png"

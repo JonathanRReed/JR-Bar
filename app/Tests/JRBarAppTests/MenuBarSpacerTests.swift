@@ -721,42 +721,42 @@ struct MenuBarSpacerTests {
         }
     }
 
-    @Test("native spacer clicks stop strictly before the chevron seat")
-    func nativeSpacerClickExcludesChevronAndIcon() {
+    @Test("native spacer clicks stop at the icon")
+    func nativeSpacerClickExcludesIcon() {
         let bounds = NSRect(x: 0, y: 0, width: 174, height: 24)
         let blank = StatusItemController.boundaryRevealBounds(bounds, spacer: 150)
-        #expect(blank.contains(NSPoint(x: 129, y: 12)))
-        for x in [CGFloat(130), CGFloat(140), CGFloat(149), CGFloat(150), CGFloat(162)] {
+        #expect(blank.contains(NSPoint(x: 149, y: 12)))
+        for x in [CGFloat(150), CGFloat(162)] {
             #expect(!blank.contains(NSPoint(x: x, y: 12)))
         }
         #expect(!blank.contains(NSPoint(x: -1, y: 12)))
     }
 
-    @Test("hoverable blank space ends before the chevron across native reflow widths")
-    func blankHoverBoundsExcludeChevronDuringReflow() {
+    @Test("hoverable blank space ends before the icon across native reflow widths")
+    func blankHoverBoundsExcludeIconDuringReflow() {
         let settled = NSRect(x: 0, y: 0, width: 174, height: 24)
         let blank = StatusItemController.boundaryRevealBounds(settled, spacer: 150)
-        #expect(blank.maxX == 130)
-        #expect(blank.contains(NSPoint(x: 129, y: 12)))
-        for x in [CGFloat(130), CGFloat(140), CGFloat(149), CGFloat(150), CGFloat(162)] {
+        #expect(blank.maxX == 150)
+        #expect(blank.contains(NSPoint(x: 149, y: 12)))
+        for x in [CGFloat(150), CGFloat(162)] {
             #expect(!blank.contains(NSPoint(x: x, y: 12)))
         }
         let partial = NSRect(x: 0, y: 0, width: 100, height: 24)
-        #expect(StatusItemController.boundaryRevealBounds(partial, spacer: 150).maxX <= 56)
+        #expect(StatusItemController.boundaryRevealBounds(partial, spacer: 150).maxX == 76)
         let shifted = NSRect(x: 10, y: 4, width: 174, height: 24)
         let shiftedBlank = StatusItemController.boundaryRevealBounds(shifted, spacer: 150)
         #expect(shiftedBlank.minX == 10)
-        #expect(shiftedBlank.maxX == 140)
+        #expect(shiftedBlank.maxX == 160)
     }
 
     @Test("shared blank bounds leave controls clear even when the requested spacer is oversized")
     func hoverBoundsMatchNativeSpacerClicks() {
         let bounds = NSRect(x: 0, y: 0, width: 174, height: 24)
         let blank = StatusItemController.boundaryRevealBounds(bounds, spacer: 150)
-        #expect(blank.contains(NSPoint(x: 129, y: 12)))
-        #expect(!blank.contains(NSPoint(x: 130, y: 12)))
+        #expect(blank.contains(NSPoint(x: 149, y: 12)))
+        #expect(!blank.contains(NSPoint(x: 150, y: 12)))
         #expect(StatusItemController.boundaryRevealBounds(bounds, spacer: 0).isEmpty)
-        #expect(StatusItemController.boundaryRevealBounds(bounds, spacer: 500).width == 130)
+        #expect(StatusItemController.boundaryRevealBounds(bounds, spacer: 500).width == 150)
     }
 
     @Test("owned source width and title padding stay outside the blank seat")
@@ -764,8 +764,8 @@ struct MenuBarSpacerTests {
         let bounds = NSRect(x: 10, y: 4, width: 260, height: 24)
         let blank = StatusItemController.boundaryRevealBounds(bounds, spacer: 150,
                                                               glyphWidth: 108, trailingWidth: 48)
-        #expect(blank == NSRect(x: 10, y: 4, width: 84, height: 24))
-        for x in [CGFloat(94), CGFloat(100), CGFloat(120), CGFloat(180), CGFloat(269)] {
+        #expect(blank == NSRect(x: 10, y: 4, width: 104, height: 24))
+        for x in [CGFloat(114), CGFloat(120), CGFloat(180), CGFloat(269)] {
             #expect(!blank.contains(NSPoint(x: x, y: 12)))
         }
         let compressed = NSRect(x: 0, y: 0, width: 24, height: 24)
@@ -786,28 +786,15 @@ struct MenuBarSpacerTests {
                 var paintedFrames: [CGRect] = []
                 var pixelWidths: [CGFloat] = []
                 for spacer in [CGFloat(150), CGFloat(0)] {
-                    let image = spacer > 0
-                        ? StatusItemController.folded(source, spacer: spacer, chevron: true, hintTint: .white)
-                        : source
-                    let title = StatusItemController.labelTitle(label)
                     let contentWidth = StatusItemController.paintedLength(imageWidth: glyphWidth,
                                                                           label: label.isEmpty ? nil : label)
-                    let length = StatusItemController.itemLength(spacer: spacer, contentWidth: contentWidth)
-                    let width: CGFloat
-                    if length == NSStatusItem.variableLength {
-                        width = image.size.width + title.size().width + 8
-                    } else if length == NSStatusItem.squareLength {
-                        width = 24
-                    } else {
-                        width = length
-                    }
+                    let width = StatusItemController.itemLength(spacer: spacer, contentWidth: contentWidth)
+                    let image = StatusItemController.folded(source, spacer: spacer, trailing: contentWidth - glyphWidth)
                     let button = NSButton(frame: NSRect(x: 0, y: 0, width: width, height: 24))
                     button.isBordered = false
                     button.image = image
-                    button.imageScaling = spacer > 0 ? .scaleNone : .scaleProportionallyDown
-                    button.imagePosition = label.isEmpty ? .imageOnly : .imageLeading
-                    button.imageHugsTitle = true
-                    button.attributedTitle = title
+                    button.imageScaling = .scaleNone
+                    button.imagePosition = .imageOnly
                     let bitmap = try #require(button.bitmapImageRepForCachingDisplay(in: button.bounds))
                     button.cacheDisplay(in: button.bounds, to: bitmap)
                     let scaleX = CGFloat(bitmap.pixelsWide) / width
@@ -827,7 +814,7 @@ struct MenuBarSpacerTests {
                     paintedFrames.append(try #require(painted))
                     pixelWidths.append(1 / scaleX)
                     let blank = StatusItemController.boundaryRevealBounds(for: button, spacer: spacer,
-                                                                           glyphWidth: glyphWidth)
+                                                                           glyphWidth: contentWidth)
                     if spacer == 0 { #expect(blank.isEmpty) }
                     if ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" {
                         let path = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"] ?? "/tmp/jrbar-audit"
@@ -857,18 +844,17 @@ struct MenuBarSpacerTests {
                     rect.insetBy(dx: 2, dy: 2).fill()
                     return true
                 }
-                let folded = StatusItemController.folded(icon, spacer: 150, chevron: true, hintTint: .white)
-                let title = StatusItemController.labelTitle(label)
-                let width = folded.size.width + (label.isEmpty ? 0 : title.size().width + 8)
+                let contentWidth = StatusItemController.paintedLength(imageWidth: glyphWidth,
+                                                                       label: label.isEmpty ? nil : label)
+                let folded = StatusItemController.folded(icon, spacer: 150, trailing: contentWidth - glyphWidth)
+                let width = folded.size.width
                 let button = NSButton(frame: NSRect(x: 0, y: 0, width: width, height: 24))
                 let cell = GeometryReportingButtonCell()
                 button.cell = cell
                 button.isBordered = false
                 button.image = folded
                 button.imageScaling = .scaleNone
-                button.imagePosition = label.isEmpty ? .imageOnly : .imageLeading
-                button.imageHugsTitle = true
-                button.attributedTitle = title
+                button.imagePosition = .imageOnly
                 let bitmap = try #require(button.bitmapImageRepForCachingDisplay(in: button.bounds))
                 button.cacheDisplay(in: button.bounds, to: bitmap)
                 // Reporting changes after drawing model cells whose public geometry
@@ -878,10 +864,10 @@ struct MenuBarSpacerTests {
                     cell.reportedImageFrame = report
                     if let report { #expect(cell.imageRect(forBounds: button.bounds) == report) }
                     let blank = StatusItemController.boundaryRevealBounds(for: button, spacer: 150,
-                                                                           glyphWidth: glyphWidth)
-                    #expect(abs(blank.width - 130) < 0.01)
+                                                                           glyphWidth: contentWidth)
+                    #expect(abs(blank.width - 150) < 0.01)
                     #expect(blank.contains(NSPoint(x: 30, y: 12)))
-                    for x in [CGFloat(130), CGFloat(140), CGFloat(160), width - 1] {
+                    for x in [CGFloat(150), CGFloat(160), width - 1] {
                         #expect(!blank.contains(NSPoint(x: x, y: 12)))
                     }
                 }
@@ -905,9 +891,9 @@ struct MenuBarSpacerTests {
         let source = NSImage(size: NSSize(width: 24, height: 18))
         button.image = source
         #expect(StatusItemController.boundaryRevealBounds(for: button, spacer: 150, glyphWidth: 24).isEmpty)
-        button.image = StatusItemController.folded(source, spacer: 120, chevron: true)
+        button.image = StatusItemController.folded(source, spacer: 120)
         #expect(StatusItemController.boundaryRevealBounds(for: button, spacer: 150, glyphWidth: 24).isEmpty)
-        button.image = StatusItemController.folded(source, spacer: 150, chevron: true)
+        button.image = StatusItemController.folded(source, spacer: 150)
         #expect(StatusItemController.boundaryRevealBounds(for: button, spacer: 0, glyphWidth: 24).isEmpty)
         button.frame.size.width = 24
         #expect(StatusItemController.boundaryRevealBounds(for: button, spacer: 150, glyphWidth: 24).isEmpty)
@@ -919,9 +905,9 @@ struct MenuBarSpacerTests {
             let bounds = NSRect(x: origin, y: 0, width: 93, height: 24)
             let blank = StatusItemController.boundaryRevealBounds(bounds, spacer: 150,
                 glyphWidth: 24)
-            #expect(blank.width == 49)
+            #expect(blank.width == 69)
             #expect(blank.contains(NSPoint(x: origin + 30, y: 12)))
-            for x in [CGFloat(49), CGFloat(60), CGFloat(70), CGFloat(92), CGFloat(120)] {
+            for x in [CGFloat(69), CGFloat(70), CGFloat(92), CGFloat(120)] {
                 #expect(!blank.contains(NSPoint(x: origin + x, y: 12)))
             }
         }
@@ -931,7 +917,7 @@ struct MenuBarSpacerTests {
         let titled = NSRect(x: 0, y: 0, width: 193, height: 24)
         let titleBlank = StatusItemController.boundaryRevealBounds(titled, spacer: 150,
             glyphWidth: 24, trailingWidth: 100)
-        #expect(titleBlank.width == 49)
+        #expect(titleBlank.width == 69)
         #expect(!titleBlank.contains(NSPoint(x: 140, y: 12)))
     }
 
@@ -947,13 +933,13 @@ struct MenuBarSpacerTests {
         #expect(!collapsedBlank.contains(NSPoint(x: 12, y: 12)))
         #expect(partialBlank.maxX <= 76)
         #expect(!partialBlank.contains(NSPoint(x: 88, y: 12)))
-        #expect(settledBlank.width == 130)
+        #expect(settledBlank.width == 150)
         #expect(!settledBlank.contains(NSPoint(x: 162, y: 12)))
         let wideIconBlank = StatusItemController.boundaryRevealBounds(partial, spacer: 150, glyphWidth: 39)
-        #expect(wideIconBlank.maxX == 41)
+        #expect(wideIconBlank.maxX == 61)
         let normalWideIcon = NSRect(x: 0, y: 0, width: 189, height: 24)
         #expect(StatusItemController.boundaryRevealBounds(normalWideIcon, spacer: 150,
-                                                         glyphWidth: 39).width == 130)
+                                                         glyphWidth: 39).width == 150)
     }
 
     @MainActor
@@ -1079,24 +1065,22 @@ struct MenuBarSpacerTests {
         #expect(!removed.contains { $0.hasSuffix(".status-item") }, "the icon's own slot stays")
     }
 
-    @Test("the host folds the icon at the right end of its spacer, ‹ mark drawn inside it")
+    @Test("the host folds the icon at the right end of a blank spacer")
     func hostFold() {
         let icon = NSImage(size: NSSize(width: 39, height: 18), flipped: false) { _ in true }
         icon.isTemplate = true
-        let plain = StatusItemController.folded(icon, spacer: 120, chevron: false)
+        let plain = StatusItemController.folded(icon, spacer: 120)
         #expect(plain.size.width == 159)
         #expect(plain.isTemplate)
-        let hinted = StatusItemController.folded(icon, spacer: 120, chevron: true, hintTint: .white)
-        #expect(hinted.size.width == 159)
         let bounds = NSRect(x: 0, y: 0, width: 159, height: 24)
         let blank = StatusItemController.boundaryRevealBounds(bounds, spacer: 120, glyphWidth: 39)
         #expect(blank.contains(NSPoint(x: 30, y: 12)))
-        #expect(!blank.contains(NSPoint(x: 100, y: 12)))
+        #expect(blank.contains(NSPoint(x: 119, y: 12)))
         #expect(!blank.contains(NSPoint(x: 130, y: 12)))
         #expect(StatusItemController.boundaryRevealBounds(bounds, spacer: 0).isEmpty)
     }
 
-    @Test("the boundary's glyph share follows the host's icon, not the chevron constant")
+    @Test("the boundary's glyph share follows the host's icon")
     func hostGlyphShare() {
         let wide = MenuBarControlFrames(hidden: CGRect(x: 1084, y: 0, width: 39, height: 24),
                                         hiddenGlyph: 39)

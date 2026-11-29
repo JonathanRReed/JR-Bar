@@ -427,7 +427,7 @@ final class SettingsStore {
     /// this field and round-trips it in the document, but the document
     /// only exists after connect — so the app still keeps a launch-time
     /// copy in `app-state.json` for the moments before the first frame.
-    var menuBarIconStyle: String = StatusIconStyle.agents.rawValue {
+    var menuBarIconStyle: String = StatusIconStyle.mark.rawValue {
         didSet {
             guard menuBarIconStyle != oldValue else { return }
             onSetMenuBarIconStyle?(menuBarIconStyle)
@@ -1902,9 +1902,10 @@ final class SettingsStore {
                 problems.append("monitor settings need the monitor running")
             }
             if categories.contains(.monitor), self.core.isLive {
-                let plan = bundle.monitorWrites(against: self.core.settings?.document)
-                let style = bundle.monitor["menu_bar_icon_style"]?.stringValue
-                let importedStyle = style.flatMap { StatusIconStyle(rawValue: $0) }
+                var normalized = bundle
+                let importedStyle = StatusIconStyle(knownSetting: bundle.monitor["menu_bar_icon_style"]?.stringValue)
+                if let importedStyle { normalized.monitor["menu_bar_icon_style"] = .string(importedStyle.rawValue) }
+                let plan = normalized.monitorWrites(against: self.core.settings?.document)
                 var styleLanded = importedStyle.map {
                     self.core.settings?.document["menu_bar_icon_style"] == .string($0.rawValue)
                 } ?? false
@@ -2102,7 +2103,7 @@ final class SettingsStore {
                     // The icon style has a copy in the app that the picker and
                     // the status item read; the monitor's reset does not reach it.
                     if page == .general {
-                        self.menuBarIconStyle = StatusIconStyle.agents.rawValue
+                        self.menuBarIconStyle = StatusIconStyle.mark.rawValue
                     }
                     if page == .agents {
                         try await self.providerList.resetPresentationAndTracking(resetDisplay: document.contains("provider_display"))

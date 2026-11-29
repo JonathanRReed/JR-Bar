@@ -2388,6 +2388,15 @@ final class PanelStore {
 
     /// ⌘K in the panel, and the first item in More: the panel folds and
     /// the palette opens in its place.
+    @ObservationIgnored weak var statusMenuBar: MenuBarUtility?
+
+    var canShowHiddenMenuBarItems: Bool { statusMenuBar?.canShowHiddenItems == true }
+
+    func showHiddenMenuBarItems() {
+        onClose?()
+        statusMenuBar?.showHiddenItems()
+    }
+
     func openCommandPalette() {
         onClose?()
         onOpenPalette?()

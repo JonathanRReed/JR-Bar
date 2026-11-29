@@ -1,6 +1,21 @@
 import Foundation
 
 /// Foundation-only wording shared by daemon facts and every app view.
+public enum StatusMarkWords {
+    public static let showHiddenItems = "Show Hidden Items"
+
+    public static func asks(_ count: Int) -> String {
+        count == 1 ? "1 ask" : "\(count) asks"
+    }
+
+    public static func working(_ count: Int) -> String { "\(count) working" }
+    public static func failed(_ count: Int) -> String { "\(count) failed" }
+
+    public static func quota(provider: String, used: Double, estimated: Bool) -> String {
+        "\(provider) \(estimated ? "~" : "")\(UsageNumber.percent(used))"
+    }
+}
+
 public enum UsageNumber {
     public static func percent(_ used: Double?, showUnit: Bool = true) -> String {
         guard let used else { return "—" }

@@ -7,12 +7,8 @@ struct StatusIconProof: Equatable {
     var itemVisibleFlag = true
     /// The real item's window stands on a bar row.
     var itemOnRow = false
-    /// The configured style draws an icon at all.
-    var styleDrawsIcon = true
-
     /// An icon the person can click right now, by what we can tell.
     var proven: Bool {
-        if !styleDrawsIcon { return true }
         return itemOnRow
     }
 }

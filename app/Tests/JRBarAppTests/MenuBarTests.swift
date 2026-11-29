@@ -465,9 +465,9 @@ struct MenuBarTests {
     }
 
     @MainActor
-    @Test("the shared native blank geometry never admits chevron or icon hover")
-    func chevronAndIconHoverNeverReveal() {
-        for x in [CGFloat(580), CGFloat(590), CGFloat(600), CGFloat(610), CGFloat(650)] {
+    @Test("the shared native blank geometry never admits icon hover")
+    func iconHoverNeverReveals() {
+        for x in [CGFloat(600), CGFloat(610), CGFloat(650)] {
             let h = RevealHarness()
             let bounds = NSRect(x: 0, y: 0, width: 174, height: 24)
             let blank = StatusItemController.boundaryRevealBounds(bounds, spacer: 150)
@@ -485,10 +485,10 @@ struct MenuBarTests {
     }
 
     @MainActor
-    @Test("click, scroll and direct hover reject the chevron and everything to its right")
+    @Test("click, scroll and direct hover reject the icon and everything to its right")
     func strictBlankZoneGatesScrollAndDirectHover() {
-        let blank = NSRect(x: 450, y: 958, width: 130, height: 24)
-        for x in [CGFloat(580), CGFloat(590), CGFloat(600), CGFloat(610), CGFloat(650)] {
+        let blank = NSRect(x: 450, y: 958, width: 150, height: 24)
+        for x in [CGFloat(600), CGFloat(610), CGFloat(650)] {
             for gesture in 0..<3 {
                 let h = RevealHarness()
                 h.reveal.revealZone = { blank }
@@ -530,19 +530,19 @@ struct MenuBarTests {
                 case 1: h.reveal.scrolled(at: point)
                 default: h.reveal.pointerEnteredRow(at: point)
                 }
-                #expect(h.reveals == (x < 499 ? 1 : 0))
+                #expect(h.reveals == (x < 519 ? 1 : 0))
             }
         }
     }
 
     @MainActor
-    @Test("moving onto the chevron cancels a blank-space hover dwell")
-    func chevronEntryCancelsBlankDwell() {
+    @Test("moving onto the icon cancels a blank-space hover dwell")
+    func iconEntryCancelsBlankDwell() {
         let h = boundaryHoverHarness()
         h.point = NSPoint(x: 570, y: 965)
         h.reveal.pollHover()
         h.time += 0.1
-        h.point.x = 590
+        h.point.x = 610
         h.reveal.pollHover()
         h.time += 1
         h.reveal.pollHover()

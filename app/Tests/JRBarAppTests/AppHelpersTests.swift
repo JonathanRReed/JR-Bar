@@ -103,109 +103,23 @@ import JRBarUI
     }
 }
 
-/// The status item's pure redraw plan: which spec each style draws,
-/// which style may carry a label, and who owns the item's width.
 @Suite(.renderProofAppearance) struct StatusItemPlanTests {
-    static let meters = [StatusMeter(id: "claude", name: "Claude", glyph: .logo("claude"), fraction: 0.8)]
-    static let dots = [SessionDot(id: "a", state: .working), SessionDot(id: "b", state: .ask)]
-
-    @Test func agentsStyleIsAStripCarryingTheSessionDots() {
-        let plan = StatusItemController.plan(style: .agents, sessionDots: Self.dots)
-        #expect(plan.spec.sessions == Self.dots)
-        #expect(plan.isStrip)
-        // 2 + 14 + 4 + 2×6 + 3 + 2 = 47 → ceil; the renderer's own number.
-        #expect(plan.stripWidth == StatusIconRenderer.size(for: plan.spec).width)
-        #expect(plan.stripWidth! > StatusIconRenderer.size.width)
-        #expect(plan.label == nil)
+    @Test func stripStylesCarryTheirOwnData() {
+        let dots = [SessionDot(id: "working", state: .working)]
+        let meters = [StatusMeter(id: "claude", name: "Claude", fraction: 0.8)]
+        let agents = StatusItemController.faceSpec(style: .agents, meters: meters, sessions: dots)
+        #expect(agents.sessions == dots && agents.meters.isEmpty)
+        let strip = StatusItemController.faceSpec(style: .meters, meters: meters, dot: .working, sessions: dots)
+        #expect(strip.meters == meters && strip.sessions.isEmpty && strip.dot == .working)
+        let mark = StatusItemController.faceSpec(style: .mark, meters: meters, sessions: dots)
+        #expect(mark.meters.isEmpty && mark.sessions.isEmpty)
     }
 
-    @Test func anEmptyAgentsStripStillOwnsItsWidth() {
-        // The last session ending must shrink the item back — even an
-        // empty strip gets its (square) width.
-        let plan = StatusItemController.plan(style: .agents)
-        #expect(plan.isStrip)
-        #expect(plan.stripWidth == StatusIconRenderer.size.width)
-    }
-
-    @Test func metersStyleCarriesTheMetersAndTheStateDot() {
-        let plan = StatusItemController.plan(style: .meters, meters: Self.meters, dotState: .working)
-        #expect(plan.spec.meters == Self.meters)
-        #expect(plan.spec.dot == .working)
-        let compact = StatusItemController.plan(style: .compactPercent, meters: Self.meters, dotState: .working)
-        #expect(compact.spec.meters == Self.meters, "the compact readout needs the meters to pick its tightest")
-        #expect(compact.spec.dot == .idle, "the figure is the signal; no state dot rides along")
-        #expect(plan.isStrip)
-    }
-
-    @Test func thePulseTurnsTheDotAmberButNeverAFailure() {
-        let pulsing = StatusItemController.plan(style: .meters, isPulsing: true, dotState: .working)
-        #expect(pulsing.spec.dot == .ask)
-        let failed = StatusItemController.plan(style: .meters, isPulsing: true, dotState: .error)
-        #expect(failed.spec.dot == .error)
-    }
-
-    @Test func squareStylesOwnNoWidthAndCarryNoStrip() {
-        let plan = StatusItemController.plan(style: .glyph, meters: Self.meters, meterOverflow: 2,
-                                             dotState: .error, sessionDots: Self.dots, labelText: "2 working")
-        #expect(!plan.isStrip)
-        #expect(plan.stripWidth == nil)
-        #expect(plan.spec.meters.isEmpty)
-        #expect(plan.spec.sessions.isEmpty)
-        #expect(plan.spec.overflow == 0)
-        #expect(plan.spec.dot == .idle)
-        #expect(plan.label == nil)
-    }
-
-    @Test func onlyTheRingStyleTakesTheRingFraction() {
-        #expect(StatusItemController.plan(style: .glyphRing, ringFraction: 0.42).spec.ringFraction == 0.42)
-        #expect(StatusItemController.plan(style: .glyph, ringFraction: 0.42).spec.ringFraction == nil)
-        #expect(StatusItemController.plan(style: .agents, ringFraction: 0.42).spec.ringFraction == nil)
-    }
-
-    @Test func theRingFollowsTheLeadingMetersMostExhaustedWindow() {
-        // The ring's own figure still arrives as the 5h window's, but the
-        // leading meter uses the provider's most-used window. Its exact
-        // fraction remains visible after the brief exhaustion notice.
-        let exhausted = [StatusMeter(id: "claude", name: "Claude", glyph: .logo("claude"), fraction: 1.0)]
-        let ring = StatusItemController.plan(style: .glyphRing, ringFraction: 0.4, meters: exhausted)
-        #expect(ring.spec.ringFraction == 1.0)
-        #expect(ring.spec.ringWarning == .none,
-                "spent quota keeps its reading without a standing alarm")
-        let orbit = StatusItemController.plan(style: .orbit, ringFraction: 0.4, meters: exhausted)
-        #expect(orbit.spec.ringFraction == 1.0)
-        // A calmer leading window never lowers the ring, and non-ring
-        // styles never take the meter's figure.
-        let calm = [StatusMeter(id: "claude", name: "Claude", glyph: .logo("claude"), fraction: 0.2)]
-        #expect(StatusItemController.plan(style: .glyphRing, ringFraction: 0.4, meters: calm).spec.ringFraction == 0.4)
-        #expect(StatusItemController.plan(style: .glyph, ringFraction: 0.4, meters: exhausted).spec.ringFraction == nil)
-        // No ring figure at all: the leading meter's constraint still fills it.
-        #expect(StatusItemController.plan(style: .glyphRing, meters: exhausted).spec.ringFraction == 1.0)
-    }
-
-    @Test func onlyTheLabelStyleShowsALabel() {
-        #expect(StatusItemController.plan(style: .glyphLabel, labelText: "2 working").label == "2 working")
-        #expect(StatusItemController.plan(style: .agents, labelText: "2 working").label == nil)
-        #expect(StatusItemController.plan(style: .glyphLabel).label == nil)
-    }
-
-    @Test func theTintReachesTheSpecAsHex() {
-        let plan = StatusItemController.plan(style: .glyph, tint: .systemOrange)
-        #expect(plan.spec.tintHex != nil)
-        #expect(StatusItemController.plan(style: .glyph).spec.tintHex == nil)
-    }
-
-    @Test func theOrbitStyleCarriesTheRingAndTheWorkingDots() {
-        let dots = [SessionDot(id: "a", state: .working), SessionDot(id: "b", state: .ask)]
-        let orbit = StatusItemController.plan(style: .orbit, ringFraction: 0.42, sessionDots: dots)
-        #expect(orbit.isStrip, "the roundel owns its own width")
-        #expect(orbit.spec.ringFraction == 0.42)
-        #expect(orbit.spec.sessions == dots)
-        #expect(orbit.stripWidth == StatusIconRenderer.orbitSize.width)
-        #expect(orbit.label == nil)
-        // Other styles never take them — a ring or a session dot on the
-        // wrong style is data the picture can't show.
-        #expect(StatusItemController.plan(style: .glyph, ringFraction: 0.42).spec.ringFraction == nil)
-        #expect(StatusItemController.plan(style: .glyph, sessionDots: dots).spec.sessions.isEmpty)
+    @Test func escalationTurnsTheMeterDotAmberAndLeavesFailureRed() {
+        let pulsing = StatusItemController.faceSpec(style: .meters, dot: .working, escalating: true)
+        #expect(pulsing.dot == .ask)
+        let failed = StatusItemController.faceSpec(style: .meters, dot: .error, escalating: true)
+        #expect(failed.dot == .error)
     }
 }
 
