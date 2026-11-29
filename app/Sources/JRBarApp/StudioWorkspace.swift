@@ -38,7 +38,7 @@ struct StudioWorkspace: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
             Text(SurfaceWords.studio).jrbarType(.heading).padding(JRBarTokens.Space.md)
-            ForEach(EffectStudioStore.Mode.allCases) { mode in
+            ForEach([EffectStudioStore.Mode.providers, .effects, .scenes, .devices, .program]) { mode in
                 Button { store.mode = mode } label: {
                     Label {
                         Text(mode.label)
@@ -62,7 +62,11 @@ struct StudioWorkspace: View {
     @ViewBuilder private var page: some View {
         switch store.mode {
         case .mix: StudioMixPage(store: store)
-        case .providers: StudioProvidersPage(store: store)
+        case .providers:
+            TabView {
+                StudioProvidersPage(store: store).tabItem { Text("Providers") }
+                StudioStateColours(settings: lights.settings).tabItem { Text("States") }
+            }
         case .moments: StudioCuesPage(store: store)
         case .colours: StudioStateColours(settings: lights.settings)
         case .profiles:
@@ -72,9 +76,21 @@ struct StudioWorkspace: View {
                     .padding(JRBarTokens.Space.lg)
             }
         case .assignments: EffectAssignmentsPane(store: store)
-        case .scenes: StudioScenesPage(store: store)
-        case .devices: StudioDevicesPage(store: store)
-        case .effects: storeView.effectsRoom
+        case .scenes:
+            TabView {
+                StudioScenesPage(store: store).tabItem { Text("Scenes") }
+                StudioCuesPage(store: store).tabItem { Text("Cues") }
+            }
+        case .devices:
+            TabView {
+                StudioDevicesPage(store: store).tabItem { Text("Devices") }
+                StudioMixPage(store: store).tabItem { Text("Mix") }
+            }
+        case .effects:
+            TabView {
+                storeView.effectsRoom.tabItem { Text("Library") }
+                EffectAssignmentsPane(store: store).tabItem { Text("Assignments") }
+            }
         case .program: LEDSStudioView(store: store, model: store.ledsStudio)
         }
     }

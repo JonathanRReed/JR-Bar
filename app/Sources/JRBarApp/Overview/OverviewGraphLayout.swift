@@ -66,8 +66,8 @@ struct OverviewGraphLayout: Equatable {
         var id: Self { self }
         var displayTitle: String {
             switch self {
-            case .map: return "Cabinet"
-            case .network: return "Radial"
+            case .map: return "List"
+            case .network: return "Map"
             }
         }
     }

@@ -421,7 +421,11 @@ struct PaletteTagView: View {
     let tag: PaletteTag
 
     var body: some View {
-        StatusBadge(tag.text, tint: tag.tone.color)
+        if tag.text.hasPrefix("Quiet ") {
+            Text(tag.text).jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+        } else {
+            StatusBadge(tag.text, tint: tag.tone.color)
+        }
     }
 }
 

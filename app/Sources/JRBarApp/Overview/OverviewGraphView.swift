@@ -96,7 +96,7 @@ private struct GraphHeader: View {
                     ForEach(OverviewGraphLayout.Presentation.allCases) { Text($0.displayTitle).tag($0) }
                 }
                 .pickerStyle(.menu).labelsHidden().fixedSize()
-                .help("Cabinet groups sessions by project. Radial shows provider and parent-worker links.")
+                .help("List groups sessions by project. Map shows provider and worker links.")
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
@@ -105,12 +105,11 @@ private struct GraphHeader: View {
                     chips(counts, words: false)
                 }
                 Spacer(minLength: 0)
-                ViewThatFits(in: .horizontal) {
-                    Text("Scroll to pan · pinch to zoom · double-click to open")
-                        .jrbarType(.caption).foregroundStyle(.tertiary).fixedSize()
-                    Color.clear.frame(width: 0, height: 0)
-                }
-                .layoutPriority(-1)
+                Image(systemName: "info.circle")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .help("Scroll to pan · pinch to zoom · double-click to open")
+                    .accessibilityLabel("Map controls")
+
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)

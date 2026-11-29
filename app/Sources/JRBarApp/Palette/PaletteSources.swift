@@ -720,7 +720,7 @@ enum ControlCenterPaletteRows {
                 id: "system.\(toggle.rawValue)", title: title(of: toggle), subtitle: subtitle(of: toggle),
                 keywords: keywords(of: toggle),
                 icon: .symbol(toggle.symbol, tint(of: toggle)), tags: tags,
-                kind: SurfaceWords.creatorMicro, section: .controlCenter,
+                kind: "Mac", section: .controlCenter,
                 actions: [PaletteAction(id: "apply", title: verb, symbol: toggle.symbol) {
                     apply(toggle)
                     return confirmation(for: toggle, wasOn: on)

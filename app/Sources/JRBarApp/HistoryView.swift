@@ -22,10 +22,10 @@ struct HistoryView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("View", selection: $store.mode) {
-                    ForEach(HistoryStore.Mode.allCases) { Text($0.rawValue).tag($0) } // jrbar-token-exception: Mode raw values are the Activity and Events display titles
+                    ForEach(HistoryStore.Mode.allCases) { Text($0 == .activity ? "Sessions" : "Events").tag($0) } // jrbar-token-exception: Mode raw values are the Activity and Events display titles
                 }
                 .pickerStyle(.segmented)
-                .help("Activity: what happened to sessions · Events: the background service's event journal for this run")
+                .help("Sessions: what happened · Events: the background service's event journal for this run")
             }
         }
     }

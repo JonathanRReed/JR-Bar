@@ -702,14 +702,14 @@ final class EffectStudioStore {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .providers: return "Providers"
+            case .providers: return "Colours"
             case .mix: return "Mix"
             case .colours: return "State colours"
             case .profiles: return "Profiles"
             case .assignments: return "Assignments"
             case .scenes: return "Scenes"
             case .devices: return "Devices"
-            case .effects: return "Library"
+            case .effects: return "Effects"
             case .program: return "Program"
             case .moments: return "Cues"
             }

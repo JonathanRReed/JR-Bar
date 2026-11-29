@@ -31,7 +31,7 @@ struct UsageOverviewTable: View {
                             Text("Provider")
                             UsageOverviewHeader(windowNames: windows)
                         }.frame(width: quotaWidth)
-                        Text("Today's tokens incl. cache reads")
+                        Text("Tokens today").help("Includes tokens read from cache.")
                         if showCost { Text("Estimated cost") }
                     }.font(JRBarTokens.TypeStyle.section.font).foregroundStyle(JRBarTokens.Ink.secondary)
                     Divider().gridCellUnsizedAxes(.horizontal)
@@ -55,7 +55,7 @@ struct UsageOverviewTable: View {
             }.fixedSize(horizontal: false, vertical: true)
             if store.providers.isEmpty { Text("No provider readings yet").foregroundStyle(JRBarTokens.Ink.secondary) }
             Divider()
-            SectionHeader("30-day tokens incl. cache reads")
+            SectionHeader("Tokens, last 30 days").help("Includes tokens read from cache.")
             if store.tokenHistoryOff {
                 StatusBanner("Token history is off") { Button("Turn on") { store.enableTokenHistory() } }
             } else if let graph = store.overviewGraph {
@@ -157,12 +157,7 @@ struct UsageOverviewHeader: View {
     let windowNames: [String]
 
     static func titleLines(for name: String) -> [String] {
-        let title = "\(UsageWindowLabel.column(name)) used"
-        let words = title.split(separator: " ")
-        guard words.count > 1 else { return [title] }
-        return (1..<words.count).map { cut in
-            [words[..<cut].joined(separator: " "), words[cut...].joined(separator: " ")]
-        }.min { width(of: $0) < width(of: $1) } ?? [title]
+        [name == "5h" ? "5-hour" : name == "7d" ? "7-day" : UsageWindowLabel.column(name)]
     }
 
     private static func width(of lines: [String]) -> CGFloat {
@@ -182,8 +177,8 @@ struct UsageOverviewHeader: View {
                 Text(Self.titleLines(for: name).joined(separator: "\n")).font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
                     .multilineTextAlignment(.trailing)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .frame(width: columnWidth, alignment: .trailing)
                     .help("\(name) used")
                     .accessibilityLabel("\(name) used")
@@ -200,6 +195,15 @@ struct UsageOverviewChart: View {
     @ViewState private var selected: Int?
     var states: [String: String] = [:]
     var cache = UsageChartCache()
+
+    static func dayLabel(_ raw: String) -> String {
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone(secondsFromGMT: 0)
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let date = parser.date(from: raw) else { return raw }
+        return date.formatted(.dateTime.month(.abbreviated).day().timeZone(TimeZone(secondsFromGMT: 0)!))
+    }
 
     private func stale(_ provider: String) -> Bool { !["ready", "building"].contains(states[provider] ?? "unknown") }
     private func color(_ provider: String, index: Int) -> Color {
@@ -235,10 +239,10 @@ struct UsageOverviewChart: View {
             Chart {
                 ForEach(points, id: \.self) { point in
                     AreaMark(x: .value("Day", point.day), y: .value("Tokens", point.value), stacking: .unstacked)
-                        .foregroundStyle(by: .value("Run", point.seriesId)).opacity(0.08).interpolationMethod(.monotone)
+                        .foregroundStyle(by: .value("Run", point.seriesId)).opacity(0.08).interpolationMethod(.linear)
                     let index = providers.firstIndex(of: point.providerId) ?? 0
                     LineMark(x: .value("Day", point.day), y: .value("Tokens", point.value), series: .value("Run", point.seriesId))
-                        .interpolationMethod(.monotone).foregroundStyle(color(point.providerId, index: index))
+                        .interpolationMethod(.linear).foregroundStyle(color(point.providerId, index: index))
                         .lineStyle(StrokeStyle(lineWidth: 2, dash: stale(point.providerId) ? [CGFloat(index + 2), 3] : []))
                 }
                 if let selected { RuleMark(x: .value("Selected", selected)).foregroundStyle(JRBarTokens.Ink.tertiary) }
@@ -254,7 +258,7 @@ struct UsageOverviewChart: View {
             } }
             .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { value in
                 AxisValueLabel {
-                    if let day = value.as(Int.self), graph.labels.indices.contains(day) { Text(graph.labels[day]) }
+                    if let day = value.as(Int.self), graph.labels.indices.contains(day) { Text(Self.dayLabel(graph.labels[day])) }
                 }.font(JRBarTokens.TypeStyle.caption.font)
             } }
             .chartOverlay { proxy in

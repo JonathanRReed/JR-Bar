@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 struct ControlCenterView: View {
     @Bindable var store: DeckStore
 
-    static let minSize = CGSize(width: 960, height: 720)
+    static let minSize = CGSize(width: 720, height: 560)
 
     var body: some View {
         Group {
@@ -42,7 +42,9 @@ struct ControlCenterView: View {
                 ConflictBanner(store: store)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-            HStack(spacing: 0) {
+            GeometryReader { geometry in
+                let layout = geometry.size.width < 900 ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+                layout {
                 VStack(spacing: 16) {
                     controls
                     DeckDeviceChip(store: store)
@@ -62,7 +64,8 @@ struct ControlCenterView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
                 SessionSidebar(store: store)
-                    .frame(width: 250)
+                    .frame(width: geometry.size.width < 900 ? nil : 250, height: geometry.size.width < 900 ? 180 : nil)
+                }
             }
         }
         .animation(PanelMotion.contents(reduced: store.reduceMotion), value: store.hasConflict)
