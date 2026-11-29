@@ -9392,16 +9392,23 @@ class StatusBarController(NSObject):
                 request.relay_elapsed_seconds,
             )
 
+    def _lid_observation_has_power_demand(self) -> bool:
+        if self.settings.closed_lid_awake_policy != CLOSED_LID_AWAKE_NEVER:
+            return True
+        hold = self.keep_awake
+        return bool(
+            getattr(hold, "holding_requested", False)
+            and (getattr(self.settings, "agent_keep_awake_enabled", True)
+                 or getattr(hold, "lease", None) is not None)
+        )
+
     def _lid_observation_interval(self) -> float:
         # The 1s cadence exists to catch the lid edge promptly when the
         # state drives real behavior -- the caffeinate hold answering an
         # ask while the lid is shut. An animation-only arming tolerates a
         # slower cadence: the cue lands on hardware seconds later, and a
         # 1Hz ioreg fork buys nothing between edges.
-        if (
-            self.settings.closed_lid_awake_policy != CLOSED_LID_AWAKE_NEVER
-            or bool(getattr(self.keep_awake, "holding_requested", False))
-        ):
+        if self._lid_observation_has_power_demand():
             return LID_POLL_SECONDS
         return LID_OBSERVATION_ANIMATION_SECONDS
 
@@ -9418,9 +9425,7 @@ class StatusBarController(NSObject):
         return STATUS_BAR_DEVICE_IDLE_POLL_SECONDS
 
     def _lid_observation_relevant(self) -> bool:
-        if self.settings.closed_lid_awake_policy != CLOSED_LID_AWAKE_NEVER:
-            return True
-        if bool(getattr(self.keep_awake, "holding_requested", False)):
+        if self._lid_observation_has_power_demand():
             return True
         lights_wanted = self.settings.virtual_status_device_enabled or any(
             device.enabled for device in self.settings.devices if device.device_id != VIRTUAL_DEVICE_ID
