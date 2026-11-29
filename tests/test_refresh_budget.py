@@ -172,6 +172,7 @@ def test_refresh_kicks_the_worker_when_its_sweep_is_stale_or_absent(headless) ->
     # One interval late is the worker's own timer to answer, not a kick.
     assert reaps == [] and not controller._liveness_sweep_running
     controller._liveness_worker_sweep_at = time.monotonic() - legacy.LIVENESS_STALE_SECONDS - 1.0
+    controller._core_liveness_due = time.monotonic() - 1.0
     real_thread = legacy.threading.Thread
     legacy.threading.Thread = lambda target, name, daemon: SimpleNamespace(
         start=lambda: started.append((name, target)), is_alive=lambda: True,

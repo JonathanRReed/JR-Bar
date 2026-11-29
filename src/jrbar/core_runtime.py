@@ -5299,6 +5299,10 @@ def build_headless_controller_class() -> type:
             self._core_supervision_timer = None
             self._core_supervisor_watch = None
             self._core_supervisor_pid = None
+            self._core_liveness_due = None
+            self._core_liveness_watch = None
+            self._core_liveness_watch_closed = False
+            self._core_liveness_watch_lock = threading.Lock()
             self._core_last_stage_event = 0
             # Linked Pro + Dot: the Dot request riding on the Pro's worker
             # command, the Dot result waiting for the main thread, and the
@@ -5449,7 +5453,7 @@ def build_headless_controller_class() -> type:
             self._core_sync_serve_server()
             self.refresh_(None)
             self.timer = _schedule_timer(legacy.STATUS_BAR_REFRESH_SECONDS, self, "refresh:", True)
-            self.liveness_timer = _schedule_timer(legacy.LIVENESS_POLL_SECONDS, self, "pollLiveness:", True)
+            self._core_reconcile_liveness_deadline()
             self.start_remote_peer_timer()
             # The Screen Bar is the app's; the daemon only computes its program.
             self.virtual_status_device.hide()
@@ -5676,10 +5680,52 @@ def build_headless_controller_class() -> type:
             if os.getppid() != self._core_supervisor_pid:
                 self.coreSupervisorExited_(None)
 
-        def pollLiveness_(self, _timer):
+        def _core_liveness_interval(self) -> float:
+            from .liveness_sweep import claude_turn_may_end_on_idle
+            from .process_registry import SWEEP_MIN_INTERVAL_SECONDS
+
+            snapshot = getattr(self, "last_snapshot", None)
+            rows = getattr(snapshot, "statuses", ())
+            if any(getattr(row, "is_hard_ask", False) or claude_turn_may_end_on_idle(row) for row in rows):
+                return legacy.LIVENESS_POLL_SECONDS
+            return SWEEP_MIN_INTERVAL_SECONDS
+
+        def _core_reconcile_liveness_deadline(self) -> None:
+            now = self._runtime_worker_monotonic()
+            interval = self._core_liveness_interval()
+            previous = getattr(self, "liveness_timer", None)
+            if previous is not None and self._core_liveness_due is not None and self._core_liveness_due <= now + interval:
+                return
+            if previous is not None:
+                previous.invalidate()
+            self._core_liveness_due = now + interval
+            self.liveness_timer = _schedule_timer(interval, self, "pollLiveness:", False)
+
+        def pollLiveness_(self, timer):
             if getattr(self, "_runtime_termination_started", False):
                 return
-            from .runtime_scheduler import LatestWinsWorker, RuntimeWorkCommand, RuntimeWorkerDomain
+            if timer is not None:
+                if timer is not self.liveness_timer:
+                    return
+                self.liveness_timer = None
+                self._core_liveness_due = None
+            elif (self._liveness_worker_sweep_at is not None
+                  and self._core_liveness_due is not None
+                  and self._runtime_worker_monotonic() < self._core_liveness_due):
+                return
+            # An earlier exit-driven read can reset the process table's
+            # cache just before the slow deadline. Recovery still checks
+            # the live table now, even when a watch refused one PID.
+            fresh = timer is not None and self._core_liveness_interval() != legacy.LIVENESS_POLL_SECONDS
+            self._core_submit_liveness(fresh=fresh)
+            self._core_reconcile_liveness_deadline()
+
+        def coreLivenessExited_(self, _payload) -> None:
+            if self._core is not None and not getattr(self, "_runtime_termination_started", False):
+                self._core_submit_liveness(fresh=True)
+
+        def _core_submit_liveness(self, *, fresh: bool) -> None:
+            from .runtime_scheduler import LatestWinsWorker, RuntimeWorkCommand, RuntimeWorkerDomain, RuntimeWorkPriority
 
             worker = getattr(self, "_core_liveness_worker", None)
             clock = self._runtime_worker_monotonic
@@ -5694,15 +5740,39 @@ def build_headless_controller_class() -> type:
             self._liveness_worker_sweep_at = now
             worker.submit(RuntimeWorkCommand(
                 RuntimeWorkerDomain.LIVENESS, "liveness", 1, now + legacy.LIVENESS_POLL_SECONDS,
-                None,
+                fresh, priority=RuntimeWorkPriority.URGENT if fresh else RuntimeWorkPriority.COALESCIBLE,
             ))
 
-        def _core_run_liveness(self, _command) -> None:
+        def _core_run_liveness(self, command) -> None:
+            sweeper = getattr(self, "_process_sweeper", None)
+            if getattr(command, "payload", False) and sweeper is not None:
+                sweeper.refresh_before_next_sweep()
             try:
                 if self.reap_dead_agent_processes():
                     self.schedule_event_refresh(urgent=True)
+                sweeper = getattr(self, "_process_sweeper", None)
+                if sweeper is not None:
+                    self._core_update_liveness_watches(sweeper.exit_watch_identities)
             finally:
                 self._liveness_worker_sweep_at = self._runtime_worker_monotonic()
+
+        def _core_update_liveness_watches(self, identities) -> None:
+            from .process_watch import ProcessExitSet
+
+            with self._core_liveness_watch_lock:
+                if self._core_liveness_watch_closed:
+                    return
+                watch = self._core_liveness_watch
+                if watch is None and identities:
+                    try:
+                        watch = ProcessExitSet(lambda: self.performSelectorOnMainThread_withObject_waitUntilDone_(
+                            "coreLivenessExited:", None, False,
+                        ))
+                    except (AttributeError, OSError, RuntimeError):
+                        return  # The discovery deadline still covers this platform.
+                    self._core_liveness_watch = watch
+            if watch is not None:
+                watch.update(identities)
 
         def coreWorkspaceFallback_(self, _timer):
             previous = self._core_workspace_retry_timer
@@ -5941,6 +6011,7 @@ def build_headless_controller_class() -> type:
                 self._core_in_refresh = False
             if getattr(self, "_core", None) is None:
                 return result
+            self._core_reconcile_liveness_deadline()
             asks = {
                 status.agent_id: (status, _ask_event_identity(status))
                 for status in self._core_ask_statuses()
@@ -7799,6 +7870,11 @@ def build_headless_controller_class() -> type:
             self._core_supervisor_watch = None
             if supervisor is not None:
                 supervisor.cancel()
+            with self._core_liveness_watch_lock:
+                self._core_liveness_watch_closed = True
+                liveness_watch, self._core_liveness_watch = self._core_liveness_watch, None
+            if liveness_watch is not None:
+                liveness_watch.close()
             drainer = self._core_pending_drainer
             self._core_pending_drainer = None
             if drainer is not None:

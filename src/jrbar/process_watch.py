@@ -18,11 +18,12 @@ import ctypes
 import os
 import select
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 #: The longest name a surface shows for the process.
 MAX_PROCESS_LABEL_LENGTH = 32
+MAX_SESSION_EXIT_WATCHES = 256
 _PROC_PIDTBSDINFO = 3
 
 
@@ -240,9 +241,111 @@ class ProcessExitWatch:
                     pass
 
 
+class ProcessExitSet:
+    """One blocking kqueue reports exits for the daemon's proven PIDs."""
+
+    def __init__(self, on_exit: Callable[[], None], *, identity_reader=read_identity) -> None:
+        self._queue = select.kqueue()
+        self._lock = threading.Lock()
+        self._closed = False
+        self._watches: dict[int, int] = {}
+        self._read_identity = identity_reader
+        self._on_exit = on_exit
+        descriptors = ()
+        try:
+            descriptors = os.pipe()
+            self._read, self._write = descriptors
+            wake = select.kevent(self._read, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD)
+            self._queue.control([wake], 0, 0)
+            self._thread = threading.Thread(target=self._run, name="JRBarSessionExitWatch", daemon=True)
+            self._thread.start()
+        except BaseException:
+            self._queue.close()
+            for descriptor in descriptors:
+                os.close(descriptor)
+            raise
+
+    def _remove(self, pid: int) -> None:
+        event = select.kevent(pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_DELETE)
+        try:
+            self._queue.control([event], 0, 0)
+        except OSError:
+            pass  # A delivered one-shot event has already removed its entry.
+        self._watches.pop(pid, None)
+
+    def update(self, processes: Mapping[int, int]) -> None:
+        """Watch exact start identities. An unwatchable PID keeps discovery."""
+        desired = dict(sorted(processes.items())[:MAX_SESSION_EXIT_WATCHES])
+        disappeared = False
+        with self._lock:
+            if self._closed:
+                return
+            for pid, started in tuple(self._watches.items()):
+                if desired.get(pid) != started:
+                    self._remove(pid)
+            for pid, started in desired.items():
+                if pid in self._watches:
+                    continue
+                event = select.kevent(
+                    pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                    fflags=select.KQ_NOTE_EXIT, udata=started,
+                )
+                try:
+                    self._queue.control([event], 0, 0)
+                except ProcessLookupError:
+                    disappeared = True
+                    continue
+                except OSError:
+                    continue
+                identity = self._read_identity(pid)
+                if identity is None or identity.started != started:
+                    self._remove(pid)
+                    disappeared = disappeared or identity is not None
+                    continue
+                self._watches[pid] = started
+        if disappeared:
+            self._on_exit()
+
+    def _consume(self, events) -> bool:
+        changed = False
+        with self._lock:
+            if self._closed:
+                return False
+            for event in events:
+                if (event.filter == select.KQ_FILTER_PROC and event.ident in self._watches
+                        and self._watches[event.ident] == event.udata):
+                    self._watches.pop(event.ident)
+                    changed = True
+        return changed
+
+    def _run(self) -> None:
+        try:
+            while True:
+                events = self._queue.control(None, MAX_SESSION_EXIT_WATCHES + 1, None)
+                if any(event.filter == select.KQ_FILTER_READ for event in events):
+                    return
+                if self._consume(events):
+                    self._on_exit()
+        except OSError:
+            pass
+        finally:
+            with self._lock:
+                self._closed = True
+                self._queue.close()
+                os.close(self._read)
+                os.close(self._write)
+
+    def close(self) -> None:
+        with self._lock:
+            if not self._closed:
+                self._closed = True
+                os.write(self._write, b"x")
+
+
 __all__ = [
     "MAX_PROCESS_LABEL_LENGTH",
     "ProcessExitWatch",
+    "ProcessExitSet",
     "ProcessIdentity",
     "process_label",
     "read_identity",

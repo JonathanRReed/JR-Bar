@@ -273,6 +273,15 @@ def _waits_on_background_work(status: AgentStatus, now: float) -> bool:
     return _is_background_stop(status) and now - status.updated_at.timestamp() <= BACKGROUND_WAIT_MAX_SECONDS
 
 
+def claude_turn_may_end_on_idle(status: AgentStatus) -> bool:
+    return bool(
+        status.provider == "claude"
+        and status.mode in _WORKING_SHAPED
+        and status.session_id
+        and _subagent_worker_id(status) is None
+    )
+
+
 def _idle_claude_turns(
     rows: Iterable[AgentStatus],
     live: Iterable[tuple[str, str]],
@@ -285,10 +294,7 @@ def _idle_claude_turns(
     candidates = [
         status
         for status in rows
-        if status.provider == "claude"
-        and status.mode in _WORKING_SHAPED
-        and status.session_id
-        and _subagent_worker_id(status) is None
+        if claude_turn_may_end_on_idle(status)
         and not _waits_on_background_work(status, moment)
     ]
     live = frozenset(live)
@@ -317,6 +323,7 @@ def _idle_claude_turns(
 __all__ = [
     "LIVE_MODES",
     "SweepResult",
+    "claude_turn_may_end_on_idle",
     "expired_ask_payloads",
     "reap_dead_agents",
     "synthetic_end_payloads",

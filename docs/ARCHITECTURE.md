@@ -68,12 +68,12 @@ roster. Fresh results are reused; other providers start when requested.
 
 Session truth is the daemon's, built from four sources that agree or
 disagree in the open: hook events (with the hook's `ppid` and process
-start time), the process registry and a liveness sweep (a 5 s tick that
-re-reads the process table at most every 15 s, so a dead pid ends its
-session within about 20 s), Claude's `~/.claude/sessions/<pid>.json`
+start time), the process registry and liveness (one shared macOS process-exit
+watch for proven PIDs, with a 15 s discovery deadline for missed or refused
+watches), Claude's `~/.claude/sessions/<pid>.json`
 status files, and transcript tails for providers whose hooks say too
 little (Codex rollouts, pi and Gemini session logs). A session the daemon
-cannot confirm is `stale`, shown as such, never silently dropped.
+cannot confirm is `stale`, shown as such, never silently dropped. Pending asks and Claude turns that can end on an idle file keep the 5 s check.
 
 ## Data on disk
 
