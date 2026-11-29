@@ -1107,6 +1107,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return .terminateLater
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard isolatedPreview == nil, core != nil else { return }
+        events?.notifications.invalidateAuthorization()
+        SetupWindowController.shared.reviewPermissionHealth { [weak self] in
+            self?.core?.appendLocalLog(level: "setup", $0)
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         Self.shutdownLog.notice("cleanup.begin")
         // First word: this instance is on its way out. A relaunch inside
