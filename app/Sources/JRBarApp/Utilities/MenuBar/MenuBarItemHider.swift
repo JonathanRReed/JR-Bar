@@ -289,7 +289,7 @@ final class MenuBarItemHider {
     private var learningAfter: Date = .distantPast
     private var missingSince: Date?
     private var missingRight: CGFloat?
-    private var temporarySeat: (length: CGFloat, right: CGFloat?)?
+    private var temporarySeat: (length: CGFloat, right: CGFloat?, revealed: Bool)?
     private var stableSince: Date?
     private var probedAtRest = false
     private var retrySeat: CGFloat?
@@ -1108,6 +1108,11 @@ final class MenuBarItemHider {
         let atRest = right.flatMap { current in restMaxX.map { abs(current - $0) <= Self.anchorSlack } } ?? false
         let fresh = generation > floor && (!scanned || hasFreshControlListing || (!isRunning && atRest))
         let time = now()
+        if !revealed, temporarySeat?.revealed == true {
+            temporarySeat = nil
+            overflowStreak = 0
+            missingSince = nil
+        }
 
         if !missing {
             missingSince = nil
@@ -1194,7 +1199,7 @@ final class MenuBarItemHider {
         // Every safety fold has a cap until the reservation can be seated
         // again. Only at-rest evidence survives as a fit correction.
         if !canLearn || !atRest || measuredFitEdge == nil || trialLength != nil || revealed {
-            temporarySeat = (shorter, right)
+            temporarySeat = (shorter, right, revealed)
         }
         Self.log.notice("boundary parked at \(asked, privacy: .public)pt; shortening to \(shorter, privacy: .public)pt")
         if !reportedParked {
