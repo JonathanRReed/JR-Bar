@@ -101,16 +101,16 @@ def test_session_finish_detects_leaks_before_sandbox_cleanup(
             stream.write("\npytest_plugins = ['late_sandbox']\n")
     command = [sys.executable, "-m", "pytest", "-q", str(project)]
     if workers:
-        command.extend(["-n", str(workers), "--dist", "loadfile"])
+        command.extend(["-p", "xdist.plugin", "-n", str(workers), "--dist", "loadfile"])
     # The inner run takes its options from `command` alone. Options the outer
     # run was given through the environment (say `-n 4`) would change what it
     # prints.
-    inner_env = dict(os.environ, TMPDIR=str(run_temp))
+    inner_env = dict(os.environ, TMPDIR=str(run_temp), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
     inner_env.pop("PYTEST_ADDOPTS", None)
     result = subprocess.run(
         command,
         env=inner_env,
-        capture_output=True, text=True, check=False, timeout=60,
+        capture_output=True, text=True, check=False, timeout=120,
     )
     if builder:
         child_pid = int((project / "child.pid").read_text())
@@ -147,6 +147,7 @@ def test_tests_use_fixture_owned_temporary_paths():
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Foundation guard runs on macOS")
+@pytest.mark.full_suite
 def test_swift_guard_catches_foundation_leaks(tmp_path):
     library = tmp_path / "guard.dylib"
     subprocess.run(

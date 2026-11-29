@@ -14,7 +14,7 @@ REPO = Path(__file__).resolve().parents[1]
 def build_sampler(directory, *, sources=None):
     executable = Path(directory) / "light-audit-sampler"
     production = REPO / "app/Sources/JRBarLEDS"
-    subprocess.run(["swiftc", "-O", *map(str, sources or sorted(production.glob("*.swift"))),
+    subprocess.run(["swiftc", "-O", "-whole-module-optimization", *map(str, sources or sorted(production.glob("*.swift"))),
                     str(REPO / "tests/fixtures/LightAuditSampler.swift"), "-o", str(executable)],
                    check=True, capture_output=True, text=True)
     return executable

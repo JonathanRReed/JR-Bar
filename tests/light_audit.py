@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from functools import lru_cache
+from functools import cache, lru_cache
 from itertools import pairwise, product
 
 from jrbar.animation import (
@@ -70,6 +70,7 @@ class Variant:
         return json.loads(self.parameters_json)
 
 
+@cache
 def catalogue():
     """Defaults, joint slider extremes, and synthetic saved Studio presets."""
     result = []

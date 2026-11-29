@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.full_suite
+
 MODULE_PATH = Path(__file__).parents[1] / "packaging" / "build_input_manifest.py"
 spec = importlib.util.spec_from_file_location("build_input_manifest", MODULE_PATH)
 assert spec is not None and spec.loader is not None

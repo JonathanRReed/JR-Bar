@@ -1,4 +1,4 @@
-.PHONY: bootstrap fast fast-fix final-test format lint test test-serial test-portable swift-test proofs-smoke package package-python clean-install install-pkg verify verify-portable release release-check clean
+.PHONY: bootstrap fast fast-fix final-test format lint test test-full test-serial test-portable swift-test proofs-smoke package package-python clean-install install-pkg verify verify-portable release release-check clean
 
 # The packaged app: build/macos-pkg/app/JR-Bar.app plus dist/JR-Bar-<version>.pkg,
 # dist/JR-Bar-<version>.zip and, with the Sparkle key in the keychain,
@@ -27,11 +27,15 @@ format:
 lint:
 	"$(PYTHON)" -m ruff check src tests packaging scripts
 
-# One worker per core, each taking whole files: a file's tests share its
-# fixtures and module state, and the conftest sandbox is per process.
-# test-serial is the one-process run, for a failure that only shows there.
+# The developer run keeps representative cases and skips the marked scale,
+# exhaustive parameter extremes and native-tool checks. CI and release use
+# unfiltered pytest, as do test-full and test-serial.
+JRBAR_PYTEST_WORKERS ?= 8
 test:
-	"$(PYTHON)" -m pytest tests -q -n auto --dist loadfile
+	"$(PYTHON)" -m pytest tests -q -n "$(JRBAR_PYTEST_WORKERS)" --dist loadfile -m "not full_suite"
+
+test-full:
+	"$(PYTHON)" -m pytest tests -q -n "$(JRBAR_PYTEST_WORKERS)" --dist loadfile
 
 test-serial:
 	"$(PYTHON)" -m pytest tests -q

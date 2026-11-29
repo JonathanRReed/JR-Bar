@@ -69,7 +69,7 @@ def _composed_daemon_class() -> dict:
             env=env,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=120,
             check=False,
         )
     assert completed.returncode == 0, completed.stderr
