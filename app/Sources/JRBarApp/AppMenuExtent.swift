@@ -9,107 +9,139 @@ import ApplicationServices
 /// with the item limits (`ScreenBarGeometry.earLimits`), so an ear with
 /// no room collapses instead.
 ///
-/// Read only when the menu bar changes hands: on
-/// `didActivateApplicationNotification`, plus one re-read a beat later,
-/// because an app that just activated can still be building its menus.
-/// Never polled. AX scans on a timer were the 2026-09-16 energy
-/// regression. The read runs off the main thread under a messaging
-/// timeout, so an app that never answers cannot stall the bar.
+/// One settled read after an owner change, wake or display change.
+/// The divider and the Screen Bar share the result.
 @MainActor
 final class AppMenuExtent {
-    /// The menu titles' frames in AppKit screen coordinates. Empty
-    /// while stopped, unread, or refused (no Accessibility).
-    private(set) var titles: [CGRect] = []
-    /// Called when `titles` changes: the band re-sizes its ears.
+    enum Client: Hashable { case divider, screenBar }
+    static let shared = AppMenuExtent()
+
+    private var clients: Set<Client> = []
+    private var geometry: [CGRect] = []
+    private var appKitTitles: [CGRect] = []
+    var titles: [CGRect] { clients.contains(.screenBar) ? appKitTitles : [] }
+    private(set) var rightEdge: CGFloat?
     var onChange: (@MainActor () -> Void)?
 
-    /// How long after an activation the titles are read again.
     static let settleDelay: TimeInterval = 0.6
-    /// How long the owning app may take to answer one AX query.
     nonisolated static let messagingTimeout: Float = 0.5
 
-    private var observer: NSObjectProtocol?
-    private var settleWork: DispatchWorkItem?
-    /// Bumped per read and on stop, so a slow read that lands after a
-    /// newer one, or after `stop`, is dropped.
-    private var generation = 0
-
-    func start() {
-        guard observer == nil else { return }
-        observer = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.menuBarChangedHands() }
-        }
-        menuBarChangedHands()
+    var owningPID: @MainActor () -> pid_t? = { MenuBarItemLister.menuBarOwnerApp()?.processIdentifier }
+    var trusted: @MainActor () -> Bool = { MenuBarItemLister.axTrusted() }
+    var desktopTop: @MainActor () -> CGFloat? = { NSScreen.screens.first?.frame.maxY }
+    var readFrames: @MainActor (pid_t) async -> [CGRect] = { pid in
+        await Task.detached(priority: .utility) { AppMenuExtent.titleFrames(pid: pid) }.value
+    }
+    var schedule: (TimeInterval, DispatchWorkItem) -> Void = { delay, work in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    func stop() {
-        guard let observer else { return }
-        NSWorkspace.shared.notificationCenter.removeObserver(observer)
-        self.observer = nil
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var displayObserver: NSObjectProtocol?
+    private var displayLayout: MenuBarDisplayLayout?
+    private var settleWork: DispatchWorkItem?
+    private var generation = 0
+    private var requestedOwner: pid_t?
+    private var inFlight = false
+    private var readAgain = false
+
+    func start(_ client: Client) {
+        let wasIdle = clients.isEmpty
+        clients.insert(client)
+        guard wasIdle else { return }
+        displayLayout = .current()
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didWakeNotification] {
+            let force = name == NSWorkspace.didWakeNotification
+            workspaceObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated { self?.requestRead(force: force) }
+            })
+        }
+        displayObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                let layout = MenuBarDisplayLayout.current()
+                guard let self, self.displayLayout != layout else { return }
+                self.displayLayout = layout
+                self.requestRead(force: true)
+            }
+        }
+        requestRead(force: true)
+    }
+
+    func stop(_ client: Client) {
+        guard clients.remove(client) != nil, clients.isEmpty else { return }
+        for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        workspaceObservers.removeAll()
+        if let displayObserver { NotificationCenter.default.removeObserver(displayObserver) }
+        displayObserver = nil
         settleWork?.cancel()
         settleWork = nil
+        requestedOwner = nil
+        readAgain = false
         generation += 1
-        publish([])
+        geometry = []
+        appKitTitles = []
+        rightEdge = nil
     }
 
-    /// A one-off re-read while running, for when the screens changed and
-    /// the titles moved with them.
-    func refresh() {
-        guard observer != nil else { return }
-        read()
-    }
-
-    private func menuBarChangedHands() {
-        read()
+    func requestRead(force: Bool = false) {
+        guard !clients.isEmpty else { return }
+        let pid = owningPID()
+        guard force || requestedOwner != pid else { return }
+        requestedOwner = pid
+        generation += 1
         settleWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.read() }
         }
         settleWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay, execute: work)
+        schedule(Self.settleDelay, work)
     }
 
     private func read() {
-        generation += 1
+        settleWork = nil
+        guard !clients.isEmpty else { return }
+        guard !inFlight else { readAgain = true; return }
+        guard trusted(), let pid = requestedOwner else { publish([]); return }
         let token = generation
-        // The same owner the menu-bar utility reads, so the ears and the
-        // icon's seat can never disagree about whose menus are on screen.
-        guard AXIsProcessTrusted(), let app = MenuBarItemLister.menuBarOwnerApp() else {
-            publish([])
-            return
+        inFlight = true
+        Task { [weak self] in
+            guard let self else { return }
+            let frames = await readFrames(pid)
+            inFlight = false
+            if token == generation { publish(frames) }
+            if readAgain {
+                readAgain = false
+                if settleWork == nil { read() }
+            }
         }
-        let pid = app.processIdentifier
-        Task.detached(priority: .utility) { [weak self] in
-            let frames = AppMenuExtent.titleFrames(pid: pid)
-            await self?.landed(frames, token: token)
-        }
-    }
-
-    private func landed(_ quartzFrames: [CGRect], token: Int) {
-        guard token == generation else { return }
-        publish(Self.appKitFrames(quartzFrames))
     }
 
     private func publish(_ frames: [CGRect]) {
-        guard frames != titles else { return }
-        titles = frames
-        onChange?()
+        let converted = appKitFrames(frames)
+        guard frames != geometry || converted != appKitTitles else { return }
+        geometry = frames
+        appKitTitles = converted
+        rightEdge = frames.map(\.maxX).max()
+        if clients.contains(.screenBar) { onChange?() }
+        if clients.contains(.divider) { MenuBarItemLister.noteBarActivity() }
     }
 
     /// AX answers in Quartz points (origin at the menu-bar screen's top
     /// left, y down); the band works in AppKit's (bottom left, y up).
     /// The x axis is shared.
-    private static func appKitFrames(_ quartz: [CGRect]) -> [CGRect] {
-        guard let primary = NSScreen.screens.first?.frame else { return [] }
-        return quartz.map { CGRect(x: $0.minX, y: primary.maxY - $0.maxY, width: $0.width, height: $0.height) }
+    private func appKitFrames(_ quartz: [CGRect]) -> [CGRect] {
+        guard let top = desktopTop() else { return [] }
+        return quartz.map { CGRect(x: $0.minX, y: top - $0.maxY, width: $0.width, height: $0.height) }
     }
 
     /// The `AXMenuBarItem` children of `pid`'s `AXMenuBar` (the Apple
     /// menu, the app's name, File, …) in Quartz points. The status items
     /// live on `AXExtrasMenuBar` instead and are not read here.
-    nonisolated static func titleFrames(pid: pid_t) -> [CGRect] {
+    private nonisolated static func titleFrames(pid: pid_t) -> [CGRect] {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, messagingTimeout)
         guard let bar = element(app, kAXMenuBarAttribute),
