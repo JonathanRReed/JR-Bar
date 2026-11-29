@@ -565,20 +565,26 @@ class UsageHistoryService:
         stale = entry.inflight is not None
         return self._finish(entry.document, account, state, pending=False, stale=stale, scanned_at=entry.scanned_at)
 
-    def warm(self, providers: Iterable[str] = SCANNED_PROVIDERS, range_name: str = WARM_RANGE) -> None:
-        """Start the scans a first request would need, without waiting."""
+    def warm(self, providers: Iterable[str] = SCANNED_PROVIDERS, range_name: str = WARM_RANGE, *,
+             force: bool = False) -> frozenset[str]:
+        """Start available scans and return the providers that took the work."""
         days = range_days(range_name)
-        if days is None:
-            return
+        if days is None or self.stopping.is_set() or not self._enabled():
+            return frozenset()
         now = self._clock()
+        started = set()
         with self._state_lock:
             for provider in providers:
                 if provider in HISTORY_PROVIDERS:
                     key = (provider, days)
                     entry = self._entries.setdefault(key, _Entry())
-                    if entry.document is not None and entry.error is None and entry.scanned_at is not None and now - entry.scanned_at < self._fresh:
+                    if entry.inflight is not None:
+                        continue
+                    if not force and entry.document is not None and entry.error is None and entry.scanned_at is not None and now - entry.scanned_at < self._fresh:
                         continue
                     self._start_locked(key, entry, now)
+                    started.add(provider)
+        return frozenset(started)
 
     def is_scanning(self) -> bool:
         with self._state_lock:

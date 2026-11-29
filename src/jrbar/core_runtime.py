@@ -2578,19 +2578,33 @@ def _usage_history_warm_later(self) -> None:
         # wake during interpreter shutdown.
         if service.stopping.wait(USAGE_WARM_DELAY_SECONDS):
             return
+        from .core_usage_history import HISTORY_PROVIDERS
+        from .history_warm_schedule import HistoryWarmSchedule
+        from .token_history_index import history_roots
+
+        schedule = HistoryWarmSchedule()
         try:
             while self.settings.token_history_enabled and not service.stopping.is_set():
-                from .core_usage_history import HISTORY_PROVIDERS
-
-                selected = set(self.settings.usage_graph_providers)
+                settings = self.settings
+                selected = set(settings.usage_graph_providers)
                 snapshot = getattr(self, "last_snapshot", None)
                 if snapshot is not None:
                     selected.update(status.provider for status in snapshot.statuses)
-                service.warm(provider for provider in HISTORY_PROVIDERS if provider in selected)
+                roots = history_roots(
+                    (provider for provider in HISTORY_PROVIDERS if provider in selected),
+                    extras=getattr(settings, "provider_extra_homes", None),
+                )
+                if "codex" in roots:
+                    roots["codex"] += (Path.home() / ".codex" / "config.toml",)
+                local = time.localtime()
+                hour = (local.tm_year, local.tm_yday, local.tm_hour, local.tm_gmtoff, local.tm_zone)
+                schedule.tick(roots, hour=hour, warm=service.warm)
                 if service.stopping.wait(60.0):
                     return
         except Exception as error:
             self._core_log(f"core: usage history warm-up failed: {error.__class__.__name__}")
+        finally:
+            schedule.close()
 
     threading.Thread(target=warm, name="JRBarUsageWarm", daemon=True).start()
 
