@@ -92,7 +92,6 @@ def test_the_daemon_launch_schedules_no_foreign_notification_poll() -> None:
         "refresh:",
         "pollLiveness:",
         "coreHousekeepingTick:",
-        "coreSupervisionTick:",
     ]
     # The peer timer is the only thing that fetches other Macs; it arms
     # itself rather than riding the refresh tick.

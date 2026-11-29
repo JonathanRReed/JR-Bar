@@ -5284,6 +5284,8 @@ def build_headless_controller_class() -> type:
             self._core_housekeeping_timer = None
             self._core_event_refresh_timer = None
             self._core_supervision_timer = None
+            self._core_supervisor_watch = None
+            self._core_supervisor_pid = None
             self._core_last_stage_event = 0
             # Linked Pro + Dot: the Dot request riding on the Pro's worker
             # command, the Dot result waiting for the main thread, and the
@@ -5450,7 +5452,7 @@ def build_headless_controller_class() -> type:
             self._core_housekeeping_timer = _schedule_timer(HOUSEKEEPING_SECONDS, self, "coreHousekeepingTick:", True)
             self._core_start_watchdog()
             if os.environ.get("JRBAR_SUPERVISED") == "1":
-                self._core_supervision_timer = _schedule_timer(SUPERVISION_SECONDS, self, "coreSupervisionTick:", True)
+                self._core_watch_supervisor()
             _usage_history_warm_later(self)
             self._core_ready_at = time.monotonic()
             legacy.log_status_bar(f"core: ready pid={os.getpid()} socket={self._core.socket_path}")
@@ -5614,10 +5616,47 @@ def build_headless_controller_class() -> type:
         def coreQuit_(self, _sender):
             self.quit_(None)
 
-        def coreSupervisionTick_(self, _timer):
-            if os.getppid() == 1:
+        def _core_watch_supervisor(self) -> None:
+            from .process_watch import ProcessExitWatch, read_identity
+
+            pid = os.getppid()
+            self._core_supervisor_pid = pid
+
+            def post(selector: str) -> None:
+                self.performSelectorOnMainThread_withObject_waitUntilDone_(selector, None, False)
+
+            identity = read_identity(pid)
+            if os.getppid() != pid or pid == 1:
+                post("coreSupervisorExited:")
+                return
+            if identity is not None:
+                try:
+                    self._core_supervisor_watch = ProcessExitWatch(
+                        pid, lambda: post("coreSupervisorExited:"),
+                        expected_started=identity.started,
+                        on_unavailable=lambda: post("coreSupervisionFallback:"),
+                    )
+                    return
+                except (OSError, RuntimeError):
+                    pass
+            post("coreSupervisionFallback:")
+
+        def coreSupervisorExited_(self, _payload) -> None:
+            if not getattr(self, "_runtime_termination_started", False):
                 legacy.log_status_bar("core: supervisor vanished; exiting")
                 self.quit_(None)
+
+        def coreSupervisionFallback_(self, _payload) -> None:
+            if getattr(self, "_runtime_termination_started", False) or self._core_supervision_timer is not None:
+                return
+            if os.getppid() != self._core_supervisor_pid:
+                self.coreSupervisorExited_(None)
+                return
+            self._core_supervision_timer = _schedule_timer(SUPERVISION_SECONDS, self, "coreSupervisionTick:", True)
+
+        def coreSupervisionTick_(self, _timer) -> None:
+            if os.getppid() != self._core_supervisor_pid:
+                self.coreSupervisorExited_(None)
 
         def coreHousekeepingTick_(self, _timer):
             now = time.monotonic()
@@ -7646,6 +7685,10 @@ def build_headless_controller_class() -> type:
             if watchdog is not None:
                 _application().watchdog = None
                 watchdog.stop()
+            supervisor = getattr(self, "_core_supervisor_watch", None)
+            self._core_supervisor_watch = None
+            if supervisor is not None:
+                supervisor.cancel()
             drainer = self._core_pending_drainer
             self._core_pending_drainer = None
             if drainer is not None:
