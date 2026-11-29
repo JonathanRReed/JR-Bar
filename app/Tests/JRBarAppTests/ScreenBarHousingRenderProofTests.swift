@@ -18,6 +18,7 @@ struct ScreenBarHousingRenderProofTests {
         case dark = "Dark"
         case dim = "Dim"
         case bright = "Ask"
+        case breath = "Working / breathing low point"
 
         var colors: [RGB] {
             switch self {
@@ -26,6 +27,8 @@ struct ScreenBarHousingRenderProofTests {
             case .dim:
                 let working = RGB(r: 0.20, g: 0.103, b: 0.073)
                 return Array(repeating: working, count: 3) + Array(repeating: .black, count: 5)
+            case .breath:
+                return Array(repeating: RGB(r: 0.085, g: 0.041, b: 0.012), count: 8)
             case .bright:
                 return Array(repeating: RGB(r: 1, g: 0.54, b: 0.04), count: 8)
             }
@@ -60,20 +63,66 @@ struct ScreenBarHousingRenderProofTests {
         try renderRows()
     }
 
-    @Test func dimBackingUsesTheSameOpacityInFramesAndPlans() throws {
+    @Test func dimFramesKeepHueAndReachTheDisplayFloor() throws {
+        let dim = RGB8(r: 51, g: 26, b: 19)
+        let floor = 0.50
+        let plan = LEDSKeyframePlan(lead: nil, loop: nil, loopStartMs: 0, finalCodes: [dim])
+        let prepared = ScreenBarGradientFrames.build(plan: plan, width: 185, reduced: true, displayFloor: floor)
+        let color = try #require(prepared.rest.first?.components)
+        #expect(abs(color[0] - floor) < 1e-5)
+        #expect(abs(color[1] / color[0] - 26.0 / 51) < 0.004)
+        #expect(abs(color[2] / color[0] - 19.0 / 51) < 0.004)
+        #expect(prepared.restingOpacity == 1)
+        #expect(ScreenBarBlend.restingVisibility(peak: dim.rgb.maxChannel) == 1)
+        let unlifted = ScreenBarBlend.stops(colors: [dim.rgb], bandWidth: 185,
+                                            alphaScale: ScreenBarBlend.coreAlpha)
+        let raw = try #require(unlifted.first)
+        #expect(abs(raw.r - dim.rgb.r) < 0.001)
+    }
+
+    @Test func aCosineBreathKeepsItsBackingThroughoutTheLitLoop() throws {
+        let text = "#BC6929 700ms cosine\n#160B04 700ms cosine\nrepeat"
+        let sampler = LEDSSampler(program: try LEDSProgram.parse(text, ledCount: 8))
+        let plan = try #require(LEDSKeyframePlan.render(sampler: sampler))
+        let track = try #require(plan.loop)
+        let frames = ScreenBarGradientFrames.build(plan: plan, width: 185, reduced: false)
+        let loop = try #require(frames.loop)
+        var litFrames = 0
+        for ms in 0..<track.durationMs {
+            let sample = sampler.codes(atMilliseconds: plan.loopStartMs + ms)
+            if sample.contains(where: { $0 != .black }) {
+                litFrames += 1
+                let time = Double(ms) / Double(track.durationMs)
+                #expect(opacity(in: loop, at: time) > 0)
+            }
+        }
+        #expect(litFrames == track.durationMs)
+    }
+
+    @Test func aBlackBeatClearsAndFadesOnBothSides() throws {
         let black = RGB8.black
-        let tooDim = RGB8(r: 51, g: 26, b: 19)
-        let bright = RGB8(r: 255, g: 140, b: 10)
-        let track = LEDSKeyframeTrack(offsetsMs: [0, 240, 480, 720],
-                                      frames: [[bright], [tooDim], [black], [bright]])
-        let plan = LEDSKeyframePlan(lead: nil, loop: track, loopStartMs: 180, finalCodes: [black])
-        let prepared = ScreenBarGradientFrames.build(plan: plan, width: 185, reduced: false)
-        let loop = try #require(prepared.loop)
-        #expect(loop.opacities.map(\.floatValue) == [1, 0, 0, 1])
-        #expect(loop.opacityTimes.map(\.doubleValue) == track.keyTimes)
-        #expect(ScreenBarBlend.restingVisibility(peak: tooDim.rgb.maxChannel) == 0)
-        let still = ScreenBarGradientFrames.build(plan: plan, width: 185, reduced: true)
-        #expect(still.loop == nil && still.restingOpacity == 1)
+        let bright = RGB8(r: 153, g: 82, b: 32)
+        let durations = [0, 600, 900, 1500]
+        let track = LEDSKeyframeTrack(offsetsMs: durations, frames: [[bright], [black], [black], [bright]])
+        let plan = LEDSKeyframePlan(lead: nil, loop: track, loopStartMs: 0, finalCodes: [black])
+        let frames = ScreenBarGradientFrames.build(plan: plan, width: 185, reduced: false)
+        let loop = try #require(frames.loop)
+        #expect(loop.opacities.map(\.floatValue) == [1, 1, 0, 0, 1, 1])
+        #expect(opacity(in: loop, at: 0.5) == 0)
+        #expect(opacity(in: loop, at: 0.39) == 1)
+        #expect(opacity(in: loop, at: 0.61) == 1)
+        #expect(abs(opacity(in: loop, at: 0.398) - 0.255) < 0.002)
+        #expect(abs(opacity(in: loop, at: 0.602) - 0.255) < 0.002)
+    }
+
+    private func opacity(in track: ScreenBarGradientFrames.Track, at time: Double) -> Double {
+        let times = track.opacityTimes.map(\.doubleValue)
+        let values = track.opacities.map(\.doubleValue)
+        let high = times.firstIndex { $0 >= time } ?? times.count - 1
+        guard high > 0 else { return values[0] }
+        let low = high - 1
+        let t = (time - times[low]) / (times[high] - times[low])
+        return values[low] + (values[high] - values[low]) * t
     }
 
     private func renderRows() throws {
@@ -96,13 +145,20 @@ struct ScreenBarHousingRenderProofTests {
                 bar.display(colors: state.light.colors)
                 let bitmap = try ProofRender.render(desktop(dark: dark, bar: bar),
                     size: Self.size, dark: dark, scale: Self.scale, settle: 0.03)
-                if state.light != .bright {
+                if state.light == .dark {
                     let center = Int(Self.size.width * Self.scale / 2)
                     let floor = Int(Self.depth * Self.scale)
                     let drop = Int(ScreenBarGeometry.restingLipDepth * Self.scale)
                     #expect((floor..<(floor + drop)).allSatisfy { y in
                         bitmap.colorAt(x: center, y: y) == wallpaperOnly.colorAt(x: center, y: y)
-                    }, "Dark and below-floor light leave the wallpaper untouched")
+                    }, "True black leaves the wallpaper untouched")
+                }
+                if state.light == .dim || state.light == .breath {
+                    let x = Int(((Self.size.width - Self.notchWidth) / 2 + 29) * Self.scale)
+                    let y = Int((Self.depth + 1) * Self.scale)
+                    let color = try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+                    #expect(color.redComponent > 0.43)
+                    #expect(color.redComponent > color.greenComponent && color.greenComponent > color.blueComponent)
                 }
                 let label = "\(title) · \(state.light.rawValue) / \(state.ears.rawValue)"
                 let crop = CGRect(x: (Self.size.width - 312) / 2, y: 0, width: 312, height: Self.size.height)
@@ -117,7 +173,7 @@ struct ScreenBarHousingRenderProofTests {
             let wallpaper = dark ? "dark" : "light"
             try ProofContactSheet.write(sheet, columns: State.all.count,
                 title: "Screen Bar · \(wallpaper) desktop · 3×", name: "\(name)-\(wallpaper)")
-            try ProofContactSheet.write(zoom, columns: 2,
+            try ProofContactSheet.write(zoom, columns: 3,
                 title: "Screen Bar · \(wallpaper) desktop · 6× detail", name: "\(name)-\(wallpaper)-zoom")
         }
     }

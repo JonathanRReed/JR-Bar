@@ -53,11 +53,14 @@ Each occupied ear fits its mark and stops at the clearance available on
 its own flank. A flank without a mark has no ear. On a crowded row the
 nearest measured menu title or status item can close an ear.
 
-The resting band fades to clear as its peak display channel falls from
-30% to 20%. The light and backing use the same opacity and the same Core
-Animation clock as the gradient. A still program change fades over 100 ms
-and cuts under Reduce Motion. The display fade leaves the LED program,
-channel calibration and playback anchor intact.
+Minimum glow sets a floor for lit display colors as a percentage of
+linear light. The default 25% corresponds to a 54% peak sRGB channel.
+The bar lifts all channels by the same factor to keep their hue. At zero,
+the control leaves dim colors as they are. The band and its backing
+fade through the lowest three display codes and clear at black. Both use
+the gradient’s Core Animation clock. A still program change fades over
+100 ms and cuts under Reduce Motion. The LED program, channel calibration
+and playback anchor use the same inputs as before.
 
 A gap under `minimumCutoutWidth` (16 pt) is a screen changing shape, not a
 camera. `NotchHardwareTests` and `ScreenBarGeometryTests` run the island, the

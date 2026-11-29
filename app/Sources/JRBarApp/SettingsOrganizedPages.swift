@@ -211,7 +211,7 @@ struct ScreenBarMotionSettings: View {
             SettingSlider(store, "Phase nudge", subtitle: "Shift the band's timing relative to the hardware strip.", path: "screen_bar_phase_offset_ms", in: -500...500,
                           step: 10, default: 0) { "\(Int($0)) ms" }
                 .disabled(!(store.values.bool("link_screen_bar_to_hardware") ?? true))
-            SettingSlider(store, "Minimum glow", subtitle: "Set the band's brightness floor.", path: "screen_bar_min_glow", in: 0...1,
+            SettingSlider(store, "Minimum glow", subtitle: "Set the minimum brightness of lit colors.", path: "screen_bar_min_glow", in: 0...1,
                           default: 0.25, format: SettingsStore.percent)
             SettingsRow("Hold still on camera", subtitle: ScreenBarCameraHold.subtitle(
                 cameraReadable: ScreenBarLiveStatus.shared.cameraReadable)) {

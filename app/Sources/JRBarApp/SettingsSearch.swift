@@ -265,7 +265,7 @@ enum SettingsSearch {
         .init(.devices, "Screen Bar", "Wing length", subtitle: "How far the band's wings run beside the notch.",
               keywords: ["geometry", "notch"]),
         .init(.devices, "Screen Bar", "Phase nudge", subtitle: "Shift the bar against the strip if the two are visibly out of step. Positive holds the bar back."),
-        .init(.devices, "Screen Bar", "Minimum glow", subtitle: "The band's dim floor; zero is pitch black."),
+        .init(.devices, "Screen Bar", "Minimum glow", subtitle: "Minimum brightness for lit colors. Zero leaves dim colors as they are."),
         .init(.lighting, "Provider colours", "Provider colours", subtitle: "Each provider's colour, beside its working light.",
               keywords: ["accent", "color", "swatch", "hue"]),
         .init(.lighting, "State colours", "State colours", subtitle: "The colour of idle, working, done, ask and error.",

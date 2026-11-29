@@ -1745,7 +1745,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         alcove.enabled = wanted && appState.showScreenBar
     }
 
-    /// `screen_bar_min_glow` — the housing rim's dial, live from the
+    /// `screen_bar_min_glow` — the lit display floor, live from the
     /// settings document.
     private func refreshScreenBarGlow() {
         let document = core?.settings.map { SettingsDocument($0.document) }

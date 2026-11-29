@@ -9060,8 +9060,8 @@ def build_headless_controller_class() -> type:
             # backlight again: dimmed twice, the band measured Y~0.058,
             # brown beside full-bright UI (2026-09-22). The bar's ambient
             # plan (``bar_code``) keeps every user-intent dim (idle, sleep,
-            # DND, night) and its ``screen_bar_min_glow`` floor, and the
-            # bar's own auto brightness is off unless the owner turns it on.
+            # DND, night). The app applies its display color floor after
+            # sampling. The bar's own auto brightness is off by default.
             # N scales the whole program: timing, phase and ``off`` beats
             # are untouched, so a dark beat stays dark.
             if virtual_device is not None:
