@@ -150,7 +150,7 @@ public struct UsageGaugeRow: View {
     public static let columnWidth: CGFloat = 76
     public static let compactRowHeight: CGFloat = 36
     fileprivate static let compactIdentityWidth: CGFloat = 100
-    fileprivate static let compactPercentWidth: CGFloat = 40
+    fileprivate static let compactPercentWidth: CGFloat = 66
     private static let panelCellHeight: CGFloat = 32
     private static let panelPoolLabelHeight: CGFloat = 14
     public let provider: CoreProviderUsage
@@ -552,15 +552,23 @@ private struct CompactUsageGaugeColumn: View {
     let reading: UsageGaugeReading
     let accent: Color
 
+    private func quotaColor(_ used: Double) -> Color {
+        switch UsageNumber.quotaTone(used) {
+        case .normal: accent
+        case .attention: Tone.warning.color
+        case .failure: Tone.failure.color
+        }
+    }
+
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
             if let used = reading.percentUsed {
                 HStack(spacing: JRBarTokens.Space.xs) {
-                    Text(UsageNumber.percent(used))
+                    Text(UsageNumber.used(used))
                         .font(JRBarTokens.TypeStyle.headline.font).monospacedDigit()
                         .foregroundStyle(reading.stale ? neutralInk.stale : neutralInk.label)
                         .frame(width: UsageGaugeRow.compactPercentWidth, alignment: .trailing)
-                    JRBarGauge(value: used, tint: accent, stale: reading.stale, height: 4)
+                    JRBarGauge(value: used, tint: quotaColor(used), stale: reading.stale, height: 4)
                 }
             } else {
                 Text(reading.elapsed ? UsageStatus.reset.word : UsageWindowLabel.unknownPercent)
@@ -607,6 +615,14 @@ private struct UsageGaugeColumn: View {
     let compact: Bool
     let pace: Double?
 
+    private func quotaColor(_ used: Double) -> Color {
+        switch UsageNumber.quotaTone(used) {
+        case .normal: accent
+        case .attention: Tone.warning.color
+        case .failure: Tone.failure.color
+        }
+    }
+
     var body: some View {
         VStack(alignment: compact ? .trailing : .leading, spacing: 4) {
             if !compact {
@@ -614,10 +630,10 @@ private struct UsageGaugeColumn: View {
                     .foregroundStyle(neutralInk.secondary).lineLimit(1)
             }
             if let used = reading.percentUsed {
-                Text(UsageNumber.percent(used))
+                Text(UsageNumber.used(used))
                     .font((compact ? JRBarTokens.TypeStyle.headline : .title1).font).monospacedDigit()
                     .foregroundStyle(reading.stale ? neutralInk.stale : neutralInk.label)
-                JRBarGauge(value: used, tint: accent, stale: reading.stale, height: compact ? 4 : 6, pace: compact ? nil : pace)
+                JRBarGauge(value: used, tint: quotaColor(used), stale: reading.stale, height: compact ? 4 : 6, pace: compact ? nil : pace)
             } else {
                 Text(reading.elapsed ? UsageStatus.reset.word : UsageStatus.noReading.word)
                     .font((reading.elapsed ? JRBarTokens.TypeStyle.headline : .caption).font).lineLimit(1)

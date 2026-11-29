@@ -12,7 +12,7 @@ public enum StatusMarkWords {
     public static func failed(_ count: Int) -> String { "\(count) failed" }
 
     public static func quota(provider: String, used: Double, estimated: Bool) -> String {
-        "\(provider) \(estimated ? "~" : "")\(UsageNumber.percent(used))"
+        "\(provider) \(estimated ? "~" : "")\(UsageNumber.used(used))"
     }
 }
 
@@ -21,6 +21,20 @@ public enum UsageNumber {
         guard let used else { return "—" }
         let number = String(UsageWindowLabel.wholeUsed(used))
         return number + (showUnit ? "%" : "")
+    }
+
+    /// Quota percentages always describe the amount used.
+    public static func used(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "No reading" }
+        return percent(value) + " used"
+    }
+
+    public enum QuotaTone: Equatable, Sendable { case normal, attention, failure }
+
+    public static func quotaTone(_ value: Double?, threshold: Double = 90) -> QuotaTone {
+        guard let value, value.isFinite else { return .normal }
+        if value >= 100 { return .failure }
+        return value >= threshold ? .attention : .normal
     }
 
     public static func rate(_ value: Double, approximate: Bool = false) -> String {

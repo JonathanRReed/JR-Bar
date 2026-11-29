@@ -845,7 +845,7 @@ enum UsagePaletteRows {
             if let account = provider.instance, !account.isEmpty { subtitle += " · \(account)" }
             var tags: [PaletteTag] = []
             if let pct = window.usedPct {
-                tags.append(PaletteTag(text: UsageWindowLabel.percent(pct),
+                tags.append(PaletteTag(text: UsageNumber.used(pct),
                                        tone: pct >= 99.95 ? .alert : pct >= 75 ? .warning : .neutral))
             }
             if provider.incident?.isEmpty == false {

@@ -11,7 +11,7 @@ struct StatusMarkState: Equatable {
         var alerts = false
 
         var percent: String { StatusMarkWords.quota(provider: provider, used: used, estimated: estimated) }
-        var spokenPercent: String { percent + " used" }
+        var spokenPercent: String { percent }
     }
 
     var working = 0

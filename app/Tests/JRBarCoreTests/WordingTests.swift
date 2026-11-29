@@ -18,6 +18,16 @@ struct WordingTests {
         #expect(UsageTime.eventStamp(.nan, now: now) == "")
     }
 
+    @Test func quotaNumbersNameTheirDirectionAndThreshold() {
+        #expect(UsageNumber.used(42) == "42% used")
+        #expect(UsageNumber.used(nil) == "No reading")
+        #expect(UsageNumber.quotaTone(18) == .normal)
+        #expect(UsageNumber.quotaTone(90) == .attention)
+        #expect(UsageNumber.quotaTone(99) == .attention)
+        #expect(UsageNumber.quotaTone(100) == .failure)
+        #expect(UsageNumber.quotaTone(80, threshold: 80) == .attention)
+    }
+
     @Test func numbers() {
         #expect(UsageNumber.percent(nil) == "—")
         #expect(UsageNumber.percent(99.6) == "99%")
