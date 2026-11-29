@@ -60,7 +60,7 @@ def test_unchanged_minute_launches_no_scans_and_only_the_dirty_provider_warms(tm
     assert scans[-1] == ("claude",)
 
     # Quiet recovery still runs even when a change generated no hint.
-    now[0] = 600
+    now[0] = 900
     schedule.tick(roots, hour="current hour", warm=warm)
     assert watches[0].closed
     assert scans[-1] == ("claude", "codex")

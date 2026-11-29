@@ -357,6 +357,11 @@ class ScanPass:
     reading_files: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class ProjectedScan:
+    document: dict[str, Any]
+
+
 def scan_provider_pass(
     provider: str,
     *,
@@ -451,7 +456,7 @@ class UsageHistoryService:
 
     def __init__(
         self,
-        scan: Callable[[str, int], list[tuple]],
+        scan: Callable[[str, int], list[tuple] | ScanPass | ProjectedScan],
         publish: Callable[..., None] | None = None,
         *,
         budget: float = REPLY_BUDGET_SECONDS,
@@ -644,13 +649,17 @@ class UsageHistoryService:
                         self._entries[key].inflight = None
                     event.set()
                     return
-                records = outcome.records if isinstance(outcome, ScanPass) else outcome
-                reading = outcome.reading_files if isinstance(outcome, ScanPass) else 0
-                document = usage_history_document(
-                    records, provider=provider, range_name=range_name, now=self._wall_clock(),
-                    codex_default_model=self._codex_default_model(),
-                )
-                document["reading_files"] = reading
+                if isinstance(outcome, ProjectedScan):
+                    document = outcome.document
+                    reading = document["reading_files"]
+                else:
+                    records = outcome.records if isinstance(outcome, ScanPass) else outcome
+                    reading = outcome.reading_files if isinstance(outcome, ScanPass) else 0
+                    document = usage_history_document(
+                        records, provider=provider, range_name=range_name, now=self._wall_clock(),
+                        codex_default_model=self._codex_default_model(),
+                    )
+                    document["reading_files"] = reading
             except Exception as exc:  # the scan must never take the daemon down
                 error = exc.__class__.__name__
             finished = self._clock()

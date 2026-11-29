@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .file_tree_watch import FileTreeWatch
 
-HISTORY_RECONCILE_SECONDS = 600.0
+HISTORY_RECONCILE_SECONDS = 900.0
 
 
 def _existing_directory(path: Path) -> Path:

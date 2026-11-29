@@ -4730,6 +4730,7 @@ def test_usage_graph_command_routes_and_validates(headless, monkeypatch) -> None
     silently substituted range."""
     from jrbar import usage_graph_worker
 
+    monkeypatch.setenv("JRBAR_USAGE_INDEX_IN_PROCESS", "1")
     controller = headless
     controller.applicationDidFinishLaunching_(None)
 
@@ -4773,6 +4774,7 @@ def test_graph_uses_the_shared_token_index_and_stops_it_at_quit(headless, monkey
     from collections import OrderedDict
 
     from jrbar import token_history_index, usage_graph_worker
+    monkeypatch.setenv("JRBAR_USAGE_INDEX_IN_PROCESS", "1")
     monkeypatch.setattr(token_history_index, "_INDEXES", OrderedDict())
     monkeypatch.setattr(token_history_index, "_ENABLED", True)
     owners = []

@@ -722,7 +722,7 @@ class TokenHistoryIndex:
                     result = self._background_pass(roots, since_epoch, source_bindings)
                 if result is not None:
                     return result
-            if isinstance(budget, usage.ScanBudget):
+            if isinstance(budget, usage.ScanBudget) and self.parent_pid is None:
                 budget = usage.ScanBudget(min(budget._seconds, INCREMENTAL_CPU_SECONDS), time.thread_time)
             return self._incremental_pass(roots, since_epoch=since_epoch, budget=budget, source_bindings=source_bindings)
         except _RebuildRequired:
@@ -1158,6 +1158,7 @@ class TokenHistoryIndex:
 
 _INDEXES = OrderedDict()
 _INDEX_LOCK = threading.Lock()
+worker_parent_pid = None
 
 
 def shared_index(path):
@@ -1166,7 +1167,9 @@ def shared_index(path):
         key = str(path)
         index = _INDEXES.get(key)
         if index is None or index.stopping.is_set():
-            index = TokenHistoryIndex(Path(path), background_build=True)
+            index = TokenHistoryIndex(
+                Path(path), background_build=worker_parent_pid is None, parent_pid=worker_parent_pid,
+            )
             _INDEXES[key] = index
         while len(_INDEXES) > 4:
             _, old = _INDEXES.popitem(last=False)

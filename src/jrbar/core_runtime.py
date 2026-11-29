@@ -2521,8 +2521,15 @@ def _usage_history_service(self):
 
     service = getattr(self, "_core_usage_history_service", None)
     if service is None:
+        from .usage_index_worker import history_document, in_process
+
+        def scan(provider, days):
+            if in_process():
+                return core_usage_history.scan_provider_pass(provider, days=days)
+            return core_usage_history.ProjectedScan(history_document(self.settings, provider, days))
+
         service = core_usage_history.UsageHistoryService(
-            lambda provider, days: core_usage_history.scan_provider_pass(provider, days=days),
+            scan,
             self._core_publish_event,
             log=self._core_log,
             enabled=lambda: self.settings.token_history_enabled,
@@ -2665,7 +2672,7 @@ def _cmd_usage_graph(self, args):
     work runs in a Utility child; this worker reads the shared index.
     """
     from .t3_compat import T3ReadOnlyPolicy
-    from .usage_graph_worker import usage_graph_document
+    from .usage_index_worker import UsageIndexUnavailable, graph_document, in_process
 
     if not self.settings.token_history_enabled:
         raise CommandError("disabled", "Token history is off.")
@@ -2673,16 +2680,17 @@ def _cmd_usage_graph(self, args):
     if type(t3_policy) is not T3ReadOnlyPolicy:
         t3_policy = None
     try:
-        return usage_graph_document(
-            self.settings,
-            days=args.get("days"),
-            metric=args.get("metric"),
-            provider_ids=args.get("providers"),
-            t3_policy=t3_policy,
-            indexed_only=True,
-        )
+        options = {"days": args.get("days"), "metric": args.get("metric"),
+                   "provider_ids": args.get("providers"), "t3_policy": t3_policy}
+        if in_process():
+            from .usage_graph_worker import usage_graph_document
+
+            return usage_graph_document(self.settings, indexed_only=True, **options)
+        return graph_document(self.settings, **options)
     except ValueError as error:
         raise CommandError("invalid_args", str(error)) from error
+    except UsageIndexUnavailable:
+        raise CommandError("unavailable", "The local usage graph could not be read. Try again.") from None
 
 
 @command("refresh_usage")
