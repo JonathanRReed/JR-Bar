@@ -2,7 +2,7 @@ import JRBarCore
 import JRBarUI
 import SwiftUI
 
-struct SettingsFeatureHeadingValue: Equatable {
+struct SettingsFeatureHeadingValue: Equatable, Sendable {
     let title: String
     let purpose: String
     let status: String
