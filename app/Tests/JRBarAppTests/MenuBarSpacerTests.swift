@@ -397,7 +397,8 @@ struct MenuBarSpacerTests {
     @Test("two off-row samples shorten the spacer and keep it short when the icon returns")
     func parkedBoundaryLearnsCap() {
         @Captured var frames = controls
-        let (hider, writes) = makeHider(controls: { frames })
+        let witness = item("Clock", x: 1040)
+        let (hider, writes) = makeHider(controls: { frames }, items: [witness])
         hider.listingIsScanned = { false }
         settle(hider)
         #expect(writes().map(\.1) == [122])

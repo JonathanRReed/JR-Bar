@@ -42,10 +42,11 @@ struct MenuBarFitEdgeRecoveryTests {
 
     // Round review R2 modeled both places macOS puts its overflow button.
     // Every write below actually repacks the pill frames before the next read.
-    private func pack(length: CGFloat, widths: [CGFloat], overflowFirst: Bool)
+    private func pack(length: CGFloat, widths: [CGFloat], overflowFirst: Bool,
+                      right: CGFloat = 1121, leftLimit: CGFloat = 862.5)
         -> (items: [MenuBarItem], visibleApps: Int) {
         for keep in [2, 1, 0] {
-            var edge = CGFloat(1121) - length
+            var edge = right - length
             var items: [MenuBarItem] = []
             func append(_ id: String, _ width: CGFloat, pill: Bool = false, overflow: Bool = false) {
                 edge -= 14 + width
@@ -55,9 +56,9 @@ struct MenuBarFitEdgeRecoveryTests {
             if keep < 2, !overflowFirst { append("Overflow", 26, overflow: true) }
             for (n, width) in widths.enumerated() { append("Pill \(n)", width, pill: true) }
             if keep < 2, overflowFirst { append("Overflow", 26, overflow: true) }
-            if edge >= 862.5 { return (items, keep) }
+            if edge >= leftLimit { return (items, keep) }
         }
-        var x: CGFloat = 862.5
+        var x = leftLimit
         let chrome = widths.enumerated().map { n, width in
             defer { x += width + 14 }
             return item("Pill \(n)", x, width, pill: true)
@@ -144,6 +145,111 @@ struct MenuBarFitEdgeRecoveryTests {
         for _ in 0..<15 { clock += 1.1; hider.reconcile() }
         #expect(writes.count == 6)
         #expect(parkedEpisodes == 1)
+    }
+
+    @Test("three recording captures leave the resting reservation and correction intact",
+          arguments: [false, true], [false, true])
+    func repeatedRecordingShift(overflowFirst: Bool, confirmedShortfall: Bool) {
+        let hider = MenuBarItemHider()
+        var clock = Date(timeIntervalSinceReferenceDate: 1000)
+        var length: CGFloat = 84
+        var shift: CGFloat = 0
+        let shortfall: CGFloat = confirmedShortfall ? 40 : 0
+        let widths: [CGFloat] = [49]
+        func packed() -> (items: [MenuBarItem], visibleApps: Int) {
+            pack(length: length, widths: widths, overflowFirst: overflowFirst,
+                 right: 1121 - shift, leftLimit: 862.5 + shortfall)
+        }
+        hider.rowRect = { row }
+        hider.guessedFitEdge = { 902.5 }
+        hider.listItems = {
+            packed().items + [item("Clock", 1136 - shift, 31)]
+        }
+        hider.controlFrames = {
+            let right = 1121 - shift
+            let y: CGFloat = packed().visibleApps == -1 ? 970 : 4.5
+            return .init(hidden: CGRect(x: right - length, y: y, width: length, height: 24), hiddenGlyph: 17)
+        }
+        hider.setControlLength = { _, next in length = next }
+        hider.now = { clock }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.shuttersSuppressed = true
+        hider.spacerCeiling = { .infinity }
+        hider.listingIsScanned = { false }
+        func ticks(_ seconds: Int) {
+            for _ in 0..<seconds { clock += 1; hider.reconcile() }
+        }
+        ticks(20)
+        let restingLength = length
+        let learnedEdge = hider.fitEdge
+        #expect(restingLength == (confirmedShortfall ? 115 : 155))
+        for _ in 0..<3 {
+            shift = 56
+            ticks(5)
+            #expect(hider.fitEdge == learnedEdge)
+            shift = 0
+            ticks(15)
+            #expect(length == restingLength)
+            #expect(hider.fitEdge == learnedEdge)
+            #expect(packed().visibleApps == 0)
+        }
+    }
+
+    @Test("restored room retires a correction only after the full seat is drawn")
+    func decayAfterProvedSeat() {
+        let hider = MenuBarItemHider()
+        var clock = Date(timeIntervalSinceReferenceDate: 1000)
+        var length: CGFloat = 43
+        var trueRoom: CGFloat = 179
+        hider.rowRect = { row }
+        hider.guessedFitEdge = { 902 }
+        hider.controlFrames = {
+            .init(hidden: CGRect(x: 1121 - length, y: length > trueRoom ? 970 : 4.5,
+                                width: length, height: 24), hiddenGlyph: 17)
+        }
+        hider.listItems = { [item("Clock", 1136, 31)] }
+        hider.setControlLength = { _, next in length = next }
+        hider.now = { clock }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.shuttersSuppressed = true
+        hider.spacerCeiling = { .infinity }
+        hider.listingIsScanned = { false }
+        for _ in 0..<30 { clock += 1; hider.reconcile() }
+        #expect(length == 179)
+        #expect(hider.fitEdgeLearned)
+        trueRoom = 219
+        for _ in 0..<70 { clock += 1; hider.reconcile() }
+        #expect(length == 219)
+        #expect(!hider.fitEdgeLearned)
+    }
+
+    @Test("a crowded labelled divider recovers all the way to its mark", arguments: [false, true])
+    func labelledRecovery(revealed: Bool) {
+        let hider = MenuBarItemHider()
+        var clock = Date(timeIntervalSinceReferenceDate: 1000)
+        var length: CGFloat = 17
+        hider.rowRect = { row }
+        hider.guessedFitEdge = { 902 }
+        hider.controlFrames = {
+            .init(hidden: CGRect(x: 1121 - length, y: length > 18 ? 970 : 4.5,
+                                width: length, height: 24),
+                  hiddenGlyph: length < 100 ? 17 : 100, minimumGlyph: 17)
+        }
+        hider.listItems = { [item("Clock", 1136, 31)] }
+        hider.setControlLength = { _, next in length = next }
+        hider.now = { clock }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.shuttersSuppressed = true
+        hider.spacerCeiling = { .infinity }
+        hider.listingIsScanned = { false }
+        hider.glyphWidthChanged(to: 104)
+        if revealed { hider.reveal([.hidden]) }
+        for _ in 0..<60 { clock += 1; hider.reconcile() }
+        #expect(length == 17)
+        if revealed { #expect(!hider.fitEdgeLearned) }
     }
 
     @Test("pills resize, appear and disappear once per stable layout", arguments: [false, true])
