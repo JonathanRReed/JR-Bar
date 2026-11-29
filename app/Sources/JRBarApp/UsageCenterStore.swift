@@ -200,7 +200,7 @@ final class UsageCenterStore {
                 } catch {
                     guard !Task.isCancelled, self.overviewRequestID == request, !self.tokenHistoryOff else { return }
                     if self.overviewFollowUp { continue }
-                    self.overviewGraphError = Self.describe(error)
+                    self.overviewGraphError = UsageSourceReading.graphFailureLine(error)
                 }
             } while self.overviewFollowUp && self.isOpen && self.core.isLive && !self.tokenHistoryOff
         }

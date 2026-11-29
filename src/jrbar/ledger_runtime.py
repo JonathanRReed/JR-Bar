@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .remote_peers import RemotePeerSettings, publication_settings
+from .remote_peer_model import RemotePeerSettings, publication_settings
 
 LEDGER_PUBLISH_REASON_FAILED = "remote_ledger_publish_failed"
 LEDGER_PUBLISH_REASON_REVOKED = "remote_ledger_publish_revoked"

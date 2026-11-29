@@ -14,7 +14,7 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -80,9 +80,11 @@ def range_days(range_name: object) -> int | None:
 
 def default_codex_model(home: Path | None = None) -> str | None:
     """The ``model`` the Codex CLI is configured to use, or None."""
-    base = Path(home) if home is not None else Path.home()
+    from .provider_homes import primary_codex_home
+
+    config = primary_codex_home() if home is None else Path(home) / ".codex"
     try:
-        with (base / ".codex" / "config.toml").open("rb") as handle:
+        with (config / "config.toml").open("rb") as handle:
             document = tomllib.load(handle)
     except (OSError, ValueError, tomllib.TOMLDecodeError):
         return None
@@ -427,6 +429,7 @@ class _Entry:
     #: True once a request was answered pending or stale for the running
     #: scan: that client is owed a ``usage_history_ready`` event.
     owed: bool = False
+    interactive: threading.Event = field(default_factory=threading.Event)
     error: str | None = None
 
 
@@ -469,8 +472,10 @@ class UsageHistoryService:
         pass_pause: float = PASS_PAUSE_SECONDS,
         wall_clock: Callable[[], float] | None = None,
         enabled: Callable[[], bool] = lambda: True,
+        prioritized_scan: Callable[[str, int, Callable[[], bool]], ProjectedScan] | None = None,
     ) -> None:
         self._scan = scan
+        self._prioritized_scan = prioritized_scan
         self._enabled = enabled
         #: "Today" for the day and hour buckets; ``clock`` only dates scans.
         self._wall_clock = wall_clock if wall_clock is not None else (lambda: time.time())
@@ -527,7 +532,7 @@ class UsageHistoryService:
                 and entry.document["hours"][-1]["hour"] == datetime.fromtimestamp(self._wall_clock()).strftime("%Y-%m-%dT%H:00")
             ):
                 return self._finish(entry.document, account, state, pending=False, stale=False, scanned_at=entry.scanned_at)
-            event = self._start_locked(key, entry, now)
+            event = self._start_locked(key, entry, interactive=True)
         wait = self._budget if budget is None else float(budget)
         event.wait(max(0.0, wait))
         with self._state_lock:
@@ -587,7 +592,7 @@ class UsageHistoryService:
                         continue
                     if not force and entry.document is not None and entry.error is None and entry.scanned_at is not None and now - entry.scanned_at < self._fresh:
                         continue
-                    self._start_locked(key, entry, now)
+                    self._start_locked(key, entry)
                     started.add(provider)
         return frozenset(started)
 
@@ -600,9 +605,13 @@ class UsageHistoryService:
         """Start nothing further; a scan already running finishes on its own."""
         self.stopping.set()
 
-    def _start_locked(self, key: tuple[str, int], entry: _Entry, _now: float) -> threading.Event:
+    def _start_locked(self, key: tuple[str, int], entry: _Entry, *, interactive: bool = False) -> threading.Event:
+        if interactive:
+            entry.interactive.set()
         if entry.inflight is not None:
             return entry.inflight
+        if not interactive:
+            entry.interactive.clear()
         event = threading.Event()
         if self.stopping.is_set() or not self._enabled():
             event.set()
@@ -643,7 +652,12 @@ class UsageHistoryService:
                             self._entries[key].inflight = None
                         event.set()
                         return
-                    outcome = self._scan(provider, days)
+                    if self._prioritized_scan is None:
+                        outcome = self._scan(provider, days)
+                    else:
+                        with self._state_lock:
+                            interactive = self._entries[key].interactive.is_set
+                        outcome = self._prioritized_scan(provider, days, interactive)
                 if self.stopping.is_set() or not self._enabled():
                     with self._state_lock:
                         self._entries[key].inflight = None

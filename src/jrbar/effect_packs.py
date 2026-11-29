@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlparse
 
-from .effect_registry import EffectDefinition, EffectRegistry, EffectRegistryError
+from .effect_registry import PACK_EFFECT_METADATA_KEYS, EffectDefinition, EffectRegistry, EffectRegistryError
 
 CURRENT_PACK_VERSION = 2
 MAX_PACK_BYTES = 256_000
@@ -45,18 +45,7 @@ _CODE_MARKERS = (
 )
 _IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
 _SPDX_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+-]*\Z")
-_EFFECT_METADATA_KEYS = frozenset(
-    {
-        "id",
-        "label",
-        "description",
-        "meaning",
-        "surfaces",
-        "safety",
-        "energy",
-        "reduce_motion_fallback",
-    }
-)
+
 
 
 class EffectPackError(ValueError):
@@ -320,7 +309,7 @@ def effect_definitions_from_pack(
             for surface in surfaces_value
         )
         parameters = tuple(
-            sorted(str(key) for key in effect if key not in _EFFECT_METADATA_KEYS)
+            sorted(str(key) for key in effect if key not in PACK_EFFECT_METADATA_KEYS)
         )
         identifier = f"pack:{pack.pack_id}:{effect_id}"
         try:

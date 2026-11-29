@@ -154,7 +154,6 @@ else:
             return project_current_why_light_context(
                 self,
                 screen_bar_feature_enabled=_legacy.SCREEN_BAR_FEATURE_ENABLED,
-                focus_observation_ttl_seconds=_legacy.BRIGHTNESS_WATCH_SECONDS + 1.0,
                 source_age=health.source_freshness_seconds,
                 renderer_sample_count=(timing.count if timing is not None else 0),
                 renderer_latest_ms=(timing.latest_ms if timing is not None else 0.0),
@@ -267,6 +266,13 @@ else:
                 ),
                 callback=self._transcript_batch_ready,
             )
+            retry = getattr(self, "_transcript_replay_retry", None)
+            if retry is not None and retry.source is monitor:
+                # Keep the original cutoff and record position. A fresh scan
+                # alone could skip an unapplied row tied with the watermark.
+                self.performSelector_withObject_afterDelay_("applyTranscriptReplayChunk:", retry, 0.0)
+                self._transcript_replay = retry
+            self._transcript_replay_retry = None
 
         def _transcript_batch_ready(self, batch: TranscriptFallbackBatch) -> None:
             try:
@@ -288,7 +294,7 @@ else:
             revision = (batch.monitor_identity, batch.generation)
             if previous is not None and previous[0] == revision[0] and previous[1] >= revision[1]:
                 return
-            active = getattr(self, "_transcript_replay", None)
+            active = getattr(self, "_transcript_replay", None) or getattr(self, "_transcript_replay_retry", None)
             if active is not None and active.source is monitor:
                 pending = getattr(self, "_transcript_pending_batch", None)
                 if pending is None or pending.generation < batch.generation:
@@ -296,6 +302,7 @@ else:
                 return
             self._transcript_pending_batch = None
             self._transcript_replay = None
+            self._transcript_replay_retry = None
             self._transcript_applied_revision = revision
             if not batch.accepted:
                 _legacy.log_status_bar(
@@ -317,6 +324,19 @@ else:
                 self._transcript_replay = None
                 self._transcript_pending_batch = None
                 return
+            start = replay.index
+            try:
+                self._apply_transcript_replay_chunk(replay)
+            except BaseException as error:
+                self._transcript_replay = None
+                replay.index = start
+                self._transcript_replay_retry = replay
+                if not replay.failure_logged:
+                    replay.failure_logged = True
+                    _legacy.log_status_bar(f"transcript fallback replay interrupted: {type(error).__name__}")
+                raise
+
+        def _apply_transcript_replay_chunk(self, replay: TranscriptReplay) -> None:
             newest = getattr(self, "transcript_watermark", None)
             accepted = 0
             edge = self._event_refresh_edge()
@@ -346,19 +366,20 @@ else:
                     newest = logged_at
             if accepted:
                 self.monitor.statuses_by_key = self.monitor.current_statuses_by_key()
-                self.transcript_watermark = newest
             if accepted and getattr(self, "_runtime_started", False):
                 self.schedule_event_refresh(urgent=edge != self._event_refresh_edge())
             if replay.index < len(records):
                 # A timer yields to queued commands and already due hook refreshes.
                 self.performSelector_withObject_afterDelay_("applyTranscriptReplayChunk:", replay, 0.0)
-                return
-            self.transcript_fallback_signature = replay.batch.signature
-            self._transcript_replay = None
-            pending = self._transcript_pending_batch
-            self._transcript_pending_batch = None
-            if pending is not None:
-                self.performSelector_withObject_afterDelay_("applyTranscriptFallbackBatch:", pending, 0.0)
+            else:
+                pending = self._transcript_pending_batch
+                if pending is not None:
+                    self.performSelector_withObject_afterDelay_("applyTranscriptFallbackBatch:", pending, 0.0)
+                self.transcript_fallback_signature = replay.batch.signature
+                self._transcript_replay = None
+                self._transcript_pending_batch = None
+            if accepted:
+                self.transcript_watermark = newest
 
         def _intake_service(self) -> IntakeProbeService:
             service = getattr(self, "_production_intake_service", None)
@@ -430,8 +451,10 @@ else:
         def _ledger_publisher(self) -> RemoteLedgerPublisher:
             publisher = getattr(self, "_production_ledger_publisher", None)
             if publisher is None:
+                from .remote_peers import publish_local_ledger
+
                 publisher = RemoteLedgerPublisher(
-                    _legacy.publish_local_ledger,
+                    publish_local_ledger,
                     settings_supplier=lambda: self.settings.remote_peers,
                 )
                 self._production_ledger_publisher = publisher
@@ -662,15 +685,24 @@ else:
 
         def _observe_refresh_state(self) -> StateDelta:
             monitor = getattr(self, "monitor", None)
+            settings = self.settings
+            watermark = getattr(self, "transcript_watermark", None)
+            monitor_revision = getattr(monitor, "revision", None)
+            settings_revision = getattr(self, "_core_settings_generation", 0)
+            revisions = {}
+            if type(monitor_revision) is int and type(monitor) is _legacy.LiveAgentMonitor:
+                revisions[CoreDomain.AGENTS] = (monitor, monitor_revision, watermark)
+            if type(settings_revision) is int and settings_revision > 0:
+                revisions[CoreDomain.SETTINGS] = settings_revision
             attention = getattr(self, "current_attention_projection", None)
             values = {
                 # The monitor's revision counts every change a snapshot could
                 # show; without it a hook that only moved the operator state
                 # read as "nothing changed" and waited for the heartbeat.
                 CoreDomain.AGENTS: (
-                    getattr(monitor, "revision", None),
+                    monitor_revision,
                     getattr(monitor, "statuses_by_key", None),
-                    getattr(self, "transcript_watermark", None),
+                    watermark,
                 ),
                 CoreDomain.OPERATOR: (
                     getattr(self, "canonical_operator_state", None),
@@ -688,7 +720,7 @@ else:
                     "_production_battery_observation",
                     None,
                 ),
-                CoreDomain.SETTINGS: self.settings,
+                CoreDomain.SETTINGS: settings,
                 CoreDomain.REMOTE: (
                     getattr(self, "_remote_refresh", None),
                     getattr(self, "current_merged_ledger", None),
@@ -699,7 +731,7 @@ else:
                     getattr(self, "completion_sweep", None),
                 ),
                 CoreDomain.DEVICES: (
-                    self.settings.devices,
+                    settings.devices,
                     getattr(self, "connected_devices", None),
                 ),
                 CoreDomain.USAGE: (
@@ -723,6 +755,7 @@ else:
             )
             return self._core_state_store().observe(
                 values,
+                revisions=revisions,
                 urgent_domains=(
                     frozenset({CoreDomain.ATTENTION}) if urgent else frozenset()
                 ),

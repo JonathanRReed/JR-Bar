@@ -27,11 +27,14 @@ def ensure_deck_board(target) -> DeckSessionBoard:
                 finally:
                     target._deck_board_ready = True
 
-            threading.Thread(target=load, name="JRBarDeckSlotRestore", daemon=True).start()
+            if target._deck_board_store.path.exists() or target._deck_board_store.path.is_symlink():
+                threading.Thread(target=load, name="JRBarDeckSlotRestore", daemon=True).start()
+            else:
+                target._deck_board_ready = True
         return board
 
 
-def refresh_deck_board(target, *, statuses=None):
+def refresh_deck_board(target, *, statuses=None, persist=True):
     """Update the deck's session slots. ``statuses`` is the caller's own
     list of rows when it has one (the daemon passes the snapshot its state
     document was built from); otherwise the monitor is asked."""
@@ -60,7 +63,8 @@ def refresh_deck_board(target, *, statuses=None):
         if resolution.kind is NavigationResolutionKind.READY:
             navigable.add(session_identity(status))
     board.update(statuses, navigation_keys=navigable)
-    target._deck_board_store.submit(board)
+    if persist:
+        target._deck_board_store.submit(board)
     return board.snapshot()
 
 

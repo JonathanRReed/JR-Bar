@@ -2081,3 +2081,29 @@ def test_interrupted_run_is_ended_even_if_its_last_mode_was_error(event):
     assert row['lifecycle'] == 'ended'
     assert row['mode'] == 'ended_unconfirmed'
     assert row['failure_signal_until'] is None
+
+
+def test_static_input_revisions_reuse_device_and_focus_projection_without_changing_wire_bytes(monkeypatch):
+    from jrbar import core_projection
+    from jrbar.core_server import encode_frame
+
+    facts = fixture_inputs()
+    facts["dnd_projection"] = None
+    expected = encode_frame(build_state_document(**facts))
+    count = {"device": 0, "focus": 0}
+
+    def watch(name, function):
+        def call(*args, **kwargs):
+            count[name] += 1
+            return function(*args, **kwargs)
+        return call
+
+    monkeypatch.setattr(core_projection, "device_document", watch("device", core_projection.device_document))
+    monkeypatch.setattr(core_projection, "focus_document", watch("focus", core_projection.focus_document))
+    memo = core_projection.StateProjectionMemo()
+    first = build_state_document(**facts, projection_memo=memo)
+    assert encode_frame(first) == expected
+    first["devices"][0]["write_health"] = {"writes": 4}
+    first["focus"]["mode"] = "invalid fixture mutation"
+    assert encode_frame(build_state_document(**facts, projection_memo=memo)) == expected
+    assert count == {"device": len(facts["devices"]), "focus": 1}

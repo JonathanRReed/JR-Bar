@@ -5,6 +5,13 @@ import SwiftUI
 
 /// Source readings never contribute a second copy to provider totals.
 enum UsageSourceReading {
+    nonisolated static func graphFailureLine(_ error: Error) -> String {
+        if let reply = error as? CoreReplyError {
+            return reply.code == "unavailable" ? "Could not load local usage. Try again." : reply.sentence
+        }
+        return MonitorWords.reason(error)
+    }
+
     nonisolated static func providerGraph(_ document: CoreUsageGraph) -> CoreUsageGraph {
         var graph = document
         graph.providers.removeAll { $0 == "t3code" }

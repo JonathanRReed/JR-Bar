@@ -20,7 +20,6 @@ import pytest
 
 from jrbar import core_runtime, status_bar
 from jrbar.core_runtime import (
-    HeadlessNotificationClient,
     command_names,
     device_transitions,
     get_path,
@@ -30,6 +29,7 @@ from jrbar.core_runtime import (
     settings_from_document,
 )
 from jrbar.core_server import CommandError
+from jrbar.notification_arbitration import HeadlessNotificationClient
 
 REQUIRED_COMMANDS = {
     "open_session", "answer_ask", "snooze", "clear_completed", "undo_clear", "set_setting",
@@ -286,8 +286,6 @@ def test_headless_notification_client_never_delivers() -> None:
     client = HeadlessNotificationClient()
     assert client.deliver("id", "title", "body", {}) is False
     assert client.set_delegate(object()) is False
-    assert client.request_authorization(lambda *_: None) is False
-    assert client.authorization_state().value == "unavailable"
 
 
 class _TimerAPI:
@@ -565,6 +563,7 @@ def test_ready_comes_before_the_pad_the_agents_and_the_peers(headless, monkeypat
     )
     controller = headless
     controller._core_deck_probe_now = MagicMock(name="_core_deck_probe_now")
+    controller._core_deck_integration = lambda: (True, "synthetic-pad")
     controller.applicationDidFinishLaunching_(None)
     assert any(line.startswith("core: ready") for line in lines)
     assert (0.0, "coreLaunchDeferred:", False) in _TimerAPI.calls
@@ -1325,13 +1324,13 @@ class _PackReads:
 def _effects_daemon(headless, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """The headless daemon over a temporary pack store and assignment file.
     Returns the controller and the store's root."""
-    from jrbar import core_effects, effect_assignment_store, effect_pack_store
+    from jrbar import core_effects, effect_assignment_store
     from jrbar.effect_assignment_store import EffectAssignmentCache
     from jrbar.effect_registry import EFFECT_REGISTRY
 
     root = tmp_path / "packs"
     monkeypatch.setattr(effect_assignment_store, "default_effect_assignment_path", lambda home=None: tmp_path / "assignments.json")
-    monkeypatch.setattr(effect_pack_store, "default_effect_pack_store_path", lambda home=None: root)
+    monkeypatch.setattr("jrbar.state_paths.default_effect_pack_store_path", lambda home=None: root)
     monkeypatch.setattr(core_effects, "default_state_dir", lambda *_: tmp_path)
     controller = headless
     controller.applicationDidFinishLaunching_(None)
@@ -1414,12 +1413,12 @@ def test_the_state_build_reads_an_unchanged_pack_store_once__and_5_more(
 
     other = tmp_path / "other-packs"
     assert EffectPackStore(other).install(_effect_pack_payload("elsewhere-pack", "Elsewhere")).accepted
-    monkeypatch.setattr(effect_pack_store, "default_effect_pack_store_path", lambda home=None: other)
+    monkeypatch.setattr("jrbar.state_paths.default_effect_pack_store_path", lambda home=None: other)
     listed = {pack["id"] for pack in controller._core_dispatch("list_effects", {})["packs"]}
     assert listed == {"elsewhere-pack"}
 
     # --- scenario: a_change_between_the_stamp_and_the_read_is_not_kept
-    monkeypatch.setattr(effect_pack_store, "default_effect_pack_store_path", lambda home=None: root)
+    monkeypatch.setattr("jrbar.state_paths.default_effect_pack_store_path", lambda home=None: root)
     controller._core_effect_packs_cache = None
     real_list = effect_pack_store.EffectPackStore.list
     raced = {"done": False}
@@ -1560,12 +1559,12 @@ def test_effect_commands_read_and_write_the_real_stores__and_2_more(headless, mo
     # --- scenario: effect_commands_read_and_write_the_real_stores
     import json
 
-    from jrbar import core_effects, effect_assignment_store, effect_pack_store
+    from jrbar import core_effects, effect_assignment_store
     from jrbar.effect_assignment_store import EffectAssignmentCache
     from jrbar.effect_registry import EFFECT_REGISTRY
 
     monkeypatch.setattr(effect_assignment_store, "default_effect_assignment_path", lambda home=None: tmp_path / "assignments.json")
-    monkeypatch.setattr(effect_pack_store, "default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
+    monkeypatch.setattr("jrbar.state_paths.default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
     monkeypatch.setattr(core_effects, "default_state_dir", lambda *_: tmp_path)
     controller = headless
     controller.applicationDidFinishLaunching_(None)
@@ -1640,12 +1639,12 @@ def test_effect_commands_read_and_write_the_real_stores__and_2_more(headless, mo
     would be a write-only promise. The Studio picker stopped offering
     them; the socket refuses them too.
     """
-    from jrbar import core_effects, effect_assignment_store, effect_pack_store
+    from jrbar import core_effects, effect_assignment_store
     from jrbar.effect_assignment_store import EffectAssignmentCache
     from jrbar.effect_registry import EFFECT_REGISTRY
 
     monkeypatch.setattr(effect_assignment_store, "default_effect_assignment_path", lambda home=None: tmp_path / "assignments.json")
-    monkeypatch.setattr(effect_pack_store, "default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
+    monkeypatch.setattr("jrbar.state_paths.default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
     monkeypatch.setattr(core_effects, "default_state_dir", lambda *_: tmp_path)
     controller = headless
     controller.applicationDidFinishLaunching_(None)
@@ -1667,12 +1666,12 @@ def test_effect_commands_read_and_write_the_real_stores__and_2_more(headless, mo
     renderers read; recording the row alone was the dead write the
     assignment picker implied but never delivered.
     """
-    from jrbar import core_effects, effect_assignment_store, effect_pack_store
+    from jrbar import core_effects, effect_assignment_store
     from jrbar.effect_assignment_store import EffectAssignmentCache
     from jrbar.effect_registry import EFFECT_REGISTRY
 
     monkeypatch.setattr(effect_assignment_store, "default_effect_assignment_path", lambda home=None: tmp_path / "assignments.json")
-    monkeypatch.setattr(effect_pack_store, "default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
+    monkeypatch.setattr("jrbar.state_paths.default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
     monkeypatch.setattr(core_effects, "default_state_dir", lambda *_: tmp_path)
     controller = headless
     controller.applicationDidFinishLaunching_(None)
@@ -1695,7 +1694,7 @@ def test_effect_commands_read_and_write_the_real_stores__and_2_more(headless, mo
 
 @pytest.fixture
 def provider_motion_assignment(headless, monkeypatch, tmp_path):
-    from jrbar import core_effects, effect_assignment_store, effect_pack_store
+    from jrbar import core_effects, effect_assignment_store
     from jrbar import daemon_controller as legacy
     from jrbar.effect_assignment_store import EffectAssignmentCache
     from jrbar.effect_registry import EFFECT_REGISTRY
@@ -1703,7 +1702,7 @@ def provider_motion_assignment(headless, monkeypatch, tmp_path):
 
     target = tmp_path / "motion-settings.json"
     monkeypatch.setattr(effect_assignment_store, "default_effect_assignment_path", lambda home=None: tmp_path / "assignments.json")
-    monkeypatch.setattr(effect_pack_store, "default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
+    monkeypatch.setattr("jrbar.state_paths.default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
     monkeypatch.setattr(core_effects, "default_state_dir", lambda *_: tmp_path)
     monkeypatch.setattr(legacy, "save_settings", lambda settings: save_settings(settings, target))
     controller = headless
@@ -1812,12 +1811,12 @@ def test_remove_effect_pack_uninstalls__and_1_more(headless, monkeypatch: pytest
     # --- scenario: remove_effect_pack_uninstalls
     """The Studio calls ``remove_effect_pack``; a missing handler used to
     answer unknown_command forever."""
-    from jrbar import core_effects, effect_assignment_store, effect_pack_store
+    from jrbar import core_effects, effect_assignment_store
     from jrbar.effect_assignment_store import EffectAssignmentCache
     from jrbar.effect_registry import EFFECT_REGISTRY
 
     monkeypatch.setattr(effect_assignment_store, "default_effect_assignment_path", lambda home=None: tmp_path / "assignments.json")
-    monkeypatch.setattr(effect_pack_store, "default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
+    monkeypatch.setattr("jrbar.state_paths.default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
     monkeypatch.setattr(core_effects, "default_state_dir", lambda *_: tmp_path)
     controller = headless
     controller.applicationDidFinishLaunching_(None)
@@ -1841,12 +1840,12 @@ def test_remove_effect_pack_uninstalls__and_1_more(headless, monkeypatch: pytest
     monkeypatch.undo()
     """A project target is the session's origin label ("Claude in VS
     Code"); rejecting spaces made every real target unwritable."""
-    from jrbar import core_effects, effect_assignment_store, effect_pack_store
+    from jrbar import core_effects, effect_assignment_store
     from jrbar.effect_assignment_store import EffectAssignmentCache
     from jrbar.effect_registry import EFFECT_REGISTRY
 
     monkeypatch.setattr(effect_assignment_store, "default_effect_assignment_path", lambda home=None: tmp_path / "assignments.json")
-    monkeypatch.setattr(effect_pack_store, "default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
+    monkeypatch.setattr("jrbar.state_paths.default_effect_pack_store_path", lambda home=None: tmp_path / "packs")
     monkeypatch.setattr(core_effects, "default_state_dir", lambda *_: tmp_path)
     controller = headless
     controller.applicationDidFinishLaunching_(None)
@@ -2162,6 +2161,33 @@ def test_extra_lookups_serve_new_sessions_before_refreshing_expired_ones() -> No
     assert plan_extra_lookups(ids, cached, now=60.0, ttl=30.0, budget=10) == ["d", "e", "a", "b"]
     assert plan_extra_lookups(ids, cached, now=60.0, ttl=30.0, budget=0) == []
     assert plan_extra_lookups([], cached, now=60.0, ttl=30.0, budget=3) == []
+
+
+def test_linked_dot_stops_extrapolating_phase_when_the_lid_closes(headless, monkeypatch) -> None:
+    from jrbar import core_power
+
+    controller = headless
+    controller._core = _FakeServer()
+    lid = [False]
+    link = controller._core_linked
+    link.epoch = object()
+    link.phase_error_ms = 12.0
+    monkeypatch.setattr(core_power, "lid_closed", lambda _: lid[0])
+    monkeypatch.setattr(controller, "_core_build_lights", lambda: {
+        "t": "lights", "dot_link": {"role": "extend", "state": "linked", "tolerance_ms": 40,
+                                   "phase_error_ms": link.phase_error_ms},
+    })
+
+    controller._core_publish_lights()
+    assert controller._core_linked_sync_timer is not None
+    assert controller._core.published[-1][1]["dot_link"]["phase_error_ms"] == 12.0
+    lid[0] = True
+    controller._core_publish_lights()
+    assert controller._core_linked_sync_timer is None
+    assert link.current_error(1000) is None
+    assert controller._core.published[-1][1]["dot_link"]["phase_error_ms"] is None
+    controller._core_publish_lights()
+    assert len(controller._core.published) == 2
 
 
 def test_linked_dot_replays_the_strip_for_ambient_and_plain_writes(headless) -> None:
@@ -4454,13 +4480,53 @@ def test_the_run_loop_watchdog_starts_with_the_daemon_and_sees_the_command(headl
     assert loop.watchdog is None
 
 
+def test_core_shutdown_closes_history_watch_before_teardown(headless, tmp_path) -> None:
+    from jrbar.core_usage_history import UsageHistoryService
+    from jrbar.history_warm_schedule import HistoryWarmSchedule
+
+    stopped = []
+    callbacks = []
+    service = UsageHistoryService(lambda provider, days: [])
+
+    def watch_factory(paths, callback):
+        callbacks.append(callback)
+
+        def close():
+            assert service.stopping.is_set()
+            callback(None)
+            stopped.append(tuple(paths))
+
+        return SimpleNamespace(close=close)
+
+    schedule = HistoryWarmSchedule(watch_factory=watch_factory)
+    roots = {"claude": (tmp_path,)}
+    warms = []
+
+    def warm(providers, *, force):
+        warms.append(providers)
+        return providers
+
+    schedule.tick(roots, hour=1, warm=warm)
+    headless._core_usage_history_service = service
+    headless._core_usage_warm_schedule = schedule
+    headless._core_stop_server()
+
+    assert stopped == [(tmp_path.resolve(),)]
+    assert headless._core_usage_warm_schedule is None
+    callbacks[0](None)
+    schedule.tick(roots, hour=2, warm=warm)
+    assert warms == [("claude",)]
+    assert len(callbacks) == 1
+
+
 def test_the_daemon_doctor_has_no_alcove_line(headless) -> None:
     """Alcove following and its Screen Recording permission are the app's, so
     the daemon's doctor does not list a line for them."""
     controller = headless
     controller.applicationDidFinishLaunching_(None)
-    names = {check["name"] for check in controller._core_doctor_document()["checks"]}
-    assert "alcove_follow_state" not in names
+    checks = {check["name"]: check["detail"] for check in controller._core_doctor_document()["checks"]}
+    assert "alcove_follow_state" not in checks
+    assert "long individual callbacks" in checks["run loop watchdog"]
 
 
 def test_every_hid_probe_runs_on_the_same_thread(headless, monkeypatch: pytest.MonkeyPatch) -> None:

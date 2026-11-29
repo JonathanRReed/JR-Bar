@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import selectors
+import signal
 import subprocess
 import sys
+import time
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,9 +16,10 @@ from types import SimpleNamespace
 from .env import env_value
 
 IN_PROCESS_ENV = "JRBAR_USAGE_INDEX_IN_PROCESS"
-WORKER_TIMEOUT_SECONDS = 30.0
+WORKER_STALL_SECONDS = 30.0
 MAX_REQUEST_BYTES = 128 * 1024
 MAX_REPLY_BYTES = 4 * 1024 * 1024
+_PROGRESS = b"\x1e"
 
 
 class UsageIndexUnavailable(RuntimeError):
@@ -26,13 +30,70 @@ def in_process() -> bool:
     return env_value(IN_PROCESS_ENV) == "1"
 
 
-def _run(job, settings) -> dict:
+class _WorkerStalled(UsageIndexUnavailable):
+    pass
+
+
+def _read_worker(child, request: bytes, promote, *, clock=time.monotonic) -> bytes:
+    """Exchange a bounded request and reply, with a deadline renewed by work."""
+    reply = bytearray()
+    deadline = clock() + WORKER_STALL_SECONDS
+    with selectors.DefaultSelector() as selector:
+        for pipe, event in ((child.stdin, selectors.EVENT_WRITE), (child.stdout, selectors.EVENT_READ),
+                            (child.stderr, selectors.EVENT_READ)):
+            os.set_blocking(pipe.fileno(), False)
+            selector.register(pipe, event)
+        while selector.get_map():
+            remaining = deadline - clock()
+            if remaining <= 0:
+                raise _WorkerStalled("Usage index worker stopped making progress")
+            for key, _ in selector.select(remaining):
+                pipe = key.fileobj
+                try:
+                    if pipe is child.stdin:
+                        request = request[os.write(key.fd, request):]
+                        if not request:
+                            selector.unregister(pipe)
+                            pipe.close()
+                        continue
+                    payload = os.read(key.fd, 65_536)
+                except BlockingIOError:
+                    continue
+                if not payload:
+                    selector.unregister(pipe)
+                elif pipe is child.stdout:
+                    reply.extend(payload)
+                    if len(reply) > MAX_REPLY_BYTES:
+                        raise UsageIndexUnavailable("Usage index worker exceeded its reply budget")
+                    deadline = clock() + WORKER_STALL_SECONDS
+                elif _PROGRESS in payload:
+                    deadline = clock() + WORKER_STALL_SECONDS
+                    if promote is not None and promote():
+                        child.send_signal(signal.SIGUSR2)
+                        promote = None
+    try:
+        if child.wait(timeout=max(0.0, deadline - clock())) != 0:
+            raise UsageIndexUnavailable("Usage index worker failed")
+    except subprocess.TimeoutExpired as error:
+        raise _WorkerStalled("Usage index worker did not exit") from error
+    return bytes(reply)
+
+
+def _worker_attempt(command, environment, request: bytes, promote) -> bytes:
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, env=environment) as child:
+        try:
+            return _read_worker(child, request, promote)
+        finally:
+            if child.poll() is None:
+                child.kill()
+            child.wait()
+
+
+def _run(job, settings, *, interactive=lambda: True) -> dict:
     from .provider_homes import configured_extra_homes
 
     document = {**job, "parent": os.getpid(), "extra_homes": configured_extra_homes(settings)}
-    request = json.dumps(document, allow_nan=False).encode()
-    if len(request) > MAX_REQUEST_BYTES:
-        raise ValueError("usage index request is too large")
     command = [sys.executable]
     environment = os.environ.copy()
     if not getattr(sys, "frozen", False):
@@ -40,13 +101,20 @@ def _run(job, settings) -> dict:
         environment["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent) + os.pathsep + environment.get("PYTHONPATH", "")
     command.append("usage-index")
     try:
-        result = subprocess.run(
-            command, input=request, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=WORKER_TIMEOUT_SECONDS, check=False, env=environment,
-        )
-        if result.returncode != 0 or len(result.stdout) > MAX_REPLY_BYTES:
-            raise UsageIndexUnavailable("Usage index worker failed")
-        reply = json.loads(result.stdout)
+        # A replacement opens the same incremental index. Committed rows and
+        # file offsets survive, and SQLite rolls back only the unfinished write.
+        for attempt in range(2):
+            foreground = interactive()
+            request = json.dumps({**document, "interactive": foreground}, allow_nan=False).encode()
+            if len(request) > MAX_REQUEST_BYTES:
+                raise ValueError("usage index request is too large")
+            try:
+                payload = _worker_attempt(command, environment, request, None if foreground else interactive)
+                break
+            except _WorkerStalled:
+                if attempt == 1:
+                    raise
+        reply = json.loads(payload)
     except (OSError, subprocess.SubprocessError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise UsageIndexUnavailable("Usage index worker unavailable") from error
     if not isinstance(reply, dict):
@@ -58,8 +126,9 @@ def _run(job, settings) -> dict:
     return reply["document"]
 
 
-def history_document(settings, provider, days, *, now=None) -> dict:
-    return _run({"job": "history", "provider": provider, "days": days, "now": now}, settings)
+def history_document(settings, provider, days, *, now=None, interactive=lambda: True) -> dict:
+    return _run({"job": "history", "provider": provider, "days": days, "now": now}, settings,
+                interactive=interactive)
 
 
 def graph_document(settings, *, days, metric, provider_ids, t3_policy) -> dict:
@@ -105,7 +174,7 @@ def _work(request: dict) -> dict:
 def main() -> int:
     from . import token_history_index
     from .provider_homes import normalized_extra_homes, scan_extra_homes
-    from .token_history_build import utility_qos
+    from .token_history_build import history_worker_qos
 
     incoming = sys.stdin if sys.stdin is not None else os.fdopen(0, encoding="utf-8", closefd=False)
     outgoing = sys.stdout if sys.stdout is not None else os.fdopen(1, "w", encoding="utf-8", closefd=False)
@@ -117,7 +186,21 @@ def main() -> int:
         return 2
     token_history_index.worker_parent_pid = request["parent"]
     scan_extra_homes.set(normalized_extra_homes(request.get("extra_homes")))
-    utility_qos()
+    foreground = request.get("interactive") is True
+    history_worker_qos(interactive=foreground)
+    if not foreground:
+        signal.signal(signal.SIGUSR2, lambda *_: history_worker_qos(interactive=True))
+    reported_at = float("-inf")
+
+    def progress(_row=None):
+        nonlocal reported_at
+        now = time.monotonic()
+        if now - reported_at >= 1:
+            os.write(2, _PROGRESS)
+            reported_at = now
+
+    progress()
+    token_history_index.worker_progress = progress
     try:
         reply = {"document": _work(request)}
     except ValueError as error:

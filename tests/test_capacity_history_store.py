@@ -175,6 +175,19 @@ def test_load_rejects_forbidden_and_undeclared_sample_keys(
     assert not target.exists()
 
 
+@pytest.mark.parametrize("raw", [
+    '{"version":2,"version":1,"capacity_samples":[],"activity_samples":[]}',
+    '{"version":1,"capacity_samples":[NaN],"activity_samples":[]}',
+])
+def test_strict_json_rejects_invalid_documents(tmp_path: Path, raw: str) -> None:
+    target = tmp_path / "state" / "capacity-history.json"
+    target.parent.mkdir(mode=0o700)
+    target.write_text(raw)
+    target.chmod(0o600)
+    assert load_capacity_history(target).health is CapacityHistoryRestoreHealth.CORRUPT
+    assert not target.exists()
+
+
 def test_load_rejects_undeclared_local_activity_keys(tmp_path: Path) -> None:
     """The separate activity aggregate gets the same fail-closed schema boundary."""
     target = tmp_path / "state" / "capacity-history.json"

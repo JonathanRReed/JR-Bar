@@ -371,33 +371,6 @@ else:
                     settings = project_presentation_settings(durable)
             return settings if type(settings) is ProviderPresentationSettings else None
 
-        def set_status(self, state, *, ask_count: int = 0, done_badge: bool = False) -> None:
-            _BaseStatusBarController.set_status(self, state, ask_count=ask_count, done_badge=done_badge)
-            self._append_quota_guarded()
-
-        def _apply_status_accessibility_text(self, glance, finite_cues) -> None:
-            # This base call rewrites the button title BARE, and it also
-            # fires outside set_status on every finite-cue advance --
-            # which wiped the quota percent for seconds at a time exactly
-            # while cues were animating. Re-append after every rewrite
-            # (the substring dedup makes it idempotent).
-            _BaseStatusBarController._apply_status_accessibility_text(self, glance, finite_cues)
-            self._append_quota_guarded()
-
-        def _append_quota_guarded(self, *, wall_clock: Callable[[], float] = time.time) -> None:
-            try:
-                self._append_quota_to_status_title(wall_clock=wall_clock)
-            except Exception as exc:
-                # The status title is agent truth first; a quota suffix
-                # failure must never take the tick down with it -- but a
-                # PERSISTENT failure must not be silent either.
-                if not getattr(self, "_quota_suffix_error_logged", False):
-                    self._quota_suffix_error_logged = True
-                    try:
-                        _legacy.log_status_bar(f"menu-bar quota suffix: {exc}")
-                    except Exception:
-                        pass
-
         def screen_bar_quota_ember_level(self) -> float:
             """The base's 0.0 answered with the real reading: how far
             the tightest visible lane has sunk below its provider's
@@ -545,11 +518,6 @@ else:
             from .provider_usage_status_projection import active_usage_providers
 
             return active_usage_providers(self, _legacy)
-
-        def _append_quota_to_status_title(self, *, wall_clock: Callable[[], float] = time.time) -> None:
-            from .provider_usage_status_projection import append_quota_to_status_title
-
-            append_quota_to_status_title(self, wall_clock=wall_clock)
 
         def open_session(self, status, action: str | None, *, remember: bool) -> None:
             _BaseStatusBarController.open_session(

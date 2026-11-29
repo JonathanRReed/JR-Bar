@@ -19,18 +19,12 @@ import os
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from . import colors as colors_module
-from .effect_packs import (
-    EffectPack,
-    EffectPackError,
-    export_pack,
-    registry_with_pack,
-    validate_pack,
-)
 from .effect_registry import (
     EFFECT_REGISTRY,
+    PACK_EFFECT_METADATA_KEYS,
     SAFE_BLINK_CADENCES,
     BlinkCadence,
     EffectDefinition,
@@ -41,6 +35,9 @@ from .effect_registry import (
 from .led_status import ERROR_RED
 from .presentation_compiler import compile_presentation_program
 from .state_paths import default_state_dir
+
+if TYPE_CHECKING:
+    from .effect_packs import EffectPack
 
 PARAMETERS_SIDECAR_NAME: Final = "effect-assignment-parameters.json"
 MAX_PARAMETERS_SIDECAR_BYTES: Final = 256_000
@@ -147,11 +144,10 @@ def _pack_parameters(pack_effect: Mapping[str, Any] | None) -> list[dict[str, An
     Studio's controls know what to draw."""
     if not pack_effect:
         return []
-    from .effect_packs import _EFFECT_METADATA_KEYS
 
     documents: list[dict[str, Any]] = []
     motion_ids = sorted(colors_module.PROVIDER_ANIMATION_CHOICES)
-    for name in sorted(str(key) for key in pack_effect if key not in _EFFECT_METADATA_KEYS):
+    for name in sorted(str(key) for key in pack_effect if key not in PACK_EFFECT_METADATA_KEYS):
         value = pack_effect[name]
         # No invented prose: the pack's own value is the default, and the
         # Studio already renders the name. "(pack value)" taught nothing.
@@ -267,6 +263,8 @@ def pack_effect_for(packs: Iterable[EffectPack], identifier: str) -> Mapping[str
 def registry_with_packs(packs: Iterable[EffectPack], base: EffectRegistry = EFFECT_REGISTRY) -> EffectRegistry:
     registry = base
     for pack in packs:
+        from .effect_packs import EffectPackError, registry_with_pack
+
         try:
             registry = registry_with_pack(registry, pack)
         except EffectPackError:
@@ -776,6 +774,8 @@ def build_export_pack(
         "accessibility": {"reduced_motion": True, "high_contrast": True},
         "effects": effects,
     }
+    from .effect_packs import export_pack, validate_pack
+
     validated = validate_pack(payload)
     return payload, export_pack(validated)
 

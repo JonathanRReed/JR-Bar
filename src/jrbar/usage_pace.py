@@ -172,6 +172,8 @@ def critical_pace_transitions(
         found: dict[str, str] = {}
         for snapshot in snapshots:
             for lane in getattr(snapshot, "lanes", ()):
+                if getattr(lane, "bindable", True) is False:
+                    continue
                 pace = lane_pace(
                     remaining_percent=lane.remaining_percent,
                     reset_at=lane.reset_at,
@@ -192,6 +194,8 @@ def critical_pace_transitions(
         if getattr(getattr(snapshot, "state", None), "value", "ready") != "ready":
             continue
         for lane in getattr(snapshot, "lanes", ()):
+            if getattr(lane, "bindable", True) is False:
+                continue
             pace = lane_pace(
                 remaining_percent=lane.remaining_percent,
                 reset_at=lane.reset_at,

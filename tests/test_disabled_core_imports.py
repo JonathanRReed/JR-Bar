@@ -10,12 +10,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_disabled_cloud_phone_webhook_and_eventkit_stay_unloaded(tmp_path):
+def test_disabled_optional_services_stay_unloaded(tmp_path):
     script = """
 import json
+import os
 import sys
 import threading
-from jrbar import _status_bar_production, core_runtime, daemon_controller, device_inventory
+from pathlib import Path
+
+settings = Path(os.environ["XDG_CONFIG_HOME"]) / "jrbar" / "settings.json"
+settings.parent.mkdir(parents=True)
+settings.write_text('{"agent_keep_awake_enabled":false,"closed_lid_awake_policy":"never"}')
+
+def refuse_power(event, args):
+    if event == "subprocess.Popen" and Path(os.fsdecode(args[0])).name in {"caffeinate", "pmset", "sudo"}:
+        raise OSError("power changes are outside the boot fixture")
+
+sys.addaudithook(refuse_power)
+
+from jrbar import _status_bar_production, core_power, core_runtime, daemon_controller, device_inventory
 from jrbar.application_composition import compose_status_bar_application
 from jrbar.battery import BatterySnapshot
 from jrbar.battery_runtime import BatteryObservationService
@@ -32,14 +45,19 @@ deferred = controller.coreLaunchDeferred_
 def witness(self, timer):
     deferred(self, timer)
     assert self._core is not None
+    core_power.set_presence(self, {})
     expected_off = {
       "jrbar.cloud_ingest", "jrbar.serve", "jrbar.ntfy_alert", "jrbar.webhook_delivery",
       "jrbar.calendar_watch", "jrbar.reminders_watch", "jrbar.native_eventkit", "jrbar.firmware_update",
+      "jrbar.remote_peers", "jrbar.effect_pack_store", "jrbar.effect_packs",
+      "jrbar.creator_micro_hidapi", "jrbar.optional_integration_runtime",
     }
     owned_threads = [thread.name for thread in threading.enumerate()]
     unexpected = sorted(expected_off & sys.modules.keys())
     unexpected_threads = [name for name in owned_threads if any(
-        word in name.lower() for word in ("cloudingest", "webhook", "phonealert", "eventkit", "firmware"))]
+        word in name.lower() for word in ("cloudingest", "webhook", "phonealert", "eventkit", "firmware",
+                                         "remotepeer", "ledgerpublish", "optionalintegration", "deckprobe",
+                                         "creatormicro", "deckslot"))]
     print("disabled-import-receipt", json.dumps([unexpected, unexpected_threads]), flush=True)
     self.coreQuit_(None)
 

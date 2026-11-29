@@ -284,7 +284,7 @@ def test_operator_history_migration_and_malformed_values_fail_closed__and_2_more
     The quota webhooks still cannot load -- nothing consumes an
     authorised threshold crossing over a webhook. quota_alert_thresholds
     left this set on 2026-09-10: the native Settings window edits the two
-    steppers and track_quota_thresholds consumes the tuple, so a sane
+    steppers and the activity ledger uses the tuple, so a sane
     stored list loads (normalised: sorted, deduplicated, 0 < x <= 100).
     The runway LED left this set on 2026-08-26: the JR usage plane's
     gated lanes feed quota_runway_state now, so the choice persists and
@@ -365,7 +365,7 @@ def test_settings_migration_programmatic_legacy_quota_controls_fail_closed(
     dataclass. The runway display gained its producer on 2026-08-26 (the
     JR usage plane's gated lanes), and the thresholds gained theirs on
     2026-09-10 (the native Settings steppers feeding
-    track_quota_thresholds), so their mutators and persistence are honest
+    the activity ledger), so their mutators and persistence are honest
     preferences now.
     """
     settings = (

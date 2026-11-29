@@ -155,6 +155,13 @@ def reconfigure_deck_runtime(target, *, runtime_factory=None) -> threading.Threa
                     or getattr(target, "_deck_runtime_stopping", False)
                 ):
                     return
+                if runtime_factory is None:
+                    from .integration_settings import load_integration_settings
+
+                    settings = load_integration_settings().settings
+                    if not (settings.creator_micro_enabled and settings.creator_micro_device_serial):
+                        target._jrbar_optional_integration_runtime = None
+                        return
                 target._jrbar_optional_integration_runtime = factory(target)
 
     thread = threading.Thread(target=restart, name="JRBarDeckReconfigure", daemon=True)

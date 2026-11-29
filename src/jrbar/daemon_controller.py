@@ -300,7 +300,6 @@ from .local_triage import (
     apply_local_triage_mutation,
     reconcile_local_triage,
 )
-from .macos_notifications import MacOSNotificationClient
 from .mailbox import (
     AgentMailboxProjection,
     MailboxSectionKind,
@@ -333,6 +332,7 @@ from .navigation_policy import (
     build_operator_actions,
 )
 from .notification_arbitration import (
+    HeadlessNotificationClient,
     plan_semantic_notification,
     prune_notification_action_bindings,
     resolve_notification_work_key,
@@ -413,16 +413,14 @@ from .refresh_policy import (
     plan_menu_open_refresh,
     retain_attempted_boundary_keys,
 )
-from .remote_peers import (
+from .remote_peer_model import (
     LedgerRow,
     MergedLedger,
     PeerRefreshResult,
-    collect_remote_ledgers,
     default_remote_ledger_path,
     interrupt_eligible_statuses,
     local_machine_name,
     merge_ledger,
-    publish_local_ledger,
     quiet_ticks_to_skip,
 )
 from .render_policy import runtime_render_environment
@@ -1612,7 +1610,7 @@ class StatusBarController(NSObject):
             on_projection=self._dnd_projection_changed,
             named_focus_reader=focus_sync.active_focus_mode_identifiers,
         )
-        self.notification_client = None
+        self.notification_client = HeadlessNotificationClient()
         self._notification_action_bindings: dict[
             str,
             tuple[ActionTokenBinding, SemanticEventKey],
@@ -1748,7 +1746,6 @@ class StatusBarController(NSObject):
         self.last_power_connected = None
         self.battery_preview_until = 0.0
         self.quota_blink_until = 0.0
-        self.quota_last_percents: dict[str, float] = {}
         # Calendar glow: monotonic deadline of the next event's start
         # (0.0 = no upcoming event inside the lead window).
         self.calendar_glow_until = 0.0
@@ -2229,11 +2226,7 @@ class StatusBarController(NSObject):
         return True
 
     def _notification_client_for_use(self):
-        client = self.notification_client
-        if client is None:
-            client = MacOSNotificationClient()
-            self.notification_client = client
-        return client
+        return self.notification_client
 
     def failureSignalExpired_(self, _timer):
         self.failure_signal_timer = None
@@ -2824,6 +2817,8 @@ class StatusBarController(NSObject):
         """
         if not self.settings.remote_peers.enabled:
             return PeerRefreshResult()
+        from .remote_peers import collect_remote_ledgers
+
         breakers = self._remote_refresh.breakers
         try:
             return collect_remote_ledgers(
@@ -2975,6 +2970,8 @@ class StatusBarController(NSObject):
         ):
             return None
         try:
+            from .remote_peers import publish_local_ledger
+
             written = publish_local_ledger(
                 statuses,
                 generated_at=generated_at,
@@ -4346,18 +4343,6 @@ class StatusBarController(NSObject):
             log_status_bar(f"removed {removed} orphaned state file(s)")
         return trimmed
 
-    def track_quota_thresholds(self, percents: dict) -> None:
-        """Retain the legacy call shape while raw-percent effects stay disabled.
-
-        Raw provider percentages must never drive a user-visible effect: the
-        capacity authority layer exists to refuse stale, model-inapplicable and
-        unknown-source readings, and bypassing it is how a false 95% ends up
-        blinking the hardware. See tests/test_capacity_consumer_authority.py.
-        """
-        del percents
-        self.quota_last_percents = {}
-        self.quota_blink_until = 0.0
-
     def _finish_dnd_change(
         self,
         result: DndChangeResult,
@@ -4849,12 +4834,8 @@ class StatusBarController(NSObject):
     ) -> tuple[ActivityEntry, ...]:
         """Record ceilings the owner crossed while he was away.
 
-        Fed from `AuthorisedCapacity`, never from raw provider percentages:
-        `track_quota_thresholds` refuses those precisely because a drifted
-        payload rendered a 97%-used `Spark` allowance as the 5-hour ceiling.
-        Lanes the authority layer only FORGAVE (stale, last-known-good) are
-        skipped too -- an edge computed against a number the source can no
-        longer stand behind is not an edge.
+        The caller supplies `AuthorisedCapacity`. Fresh, applicable lanes
+        record crossings. A last-known-good reading cannot start a crossing.
 
         This is a fact, not an alert. It lights nothing, sounds nothing, and
         posts nothing; `quota_alerts_enabled` still gates every outbound
@@ -5846,7 +5827,6 @@ class StatusBarController(NSObject):
         return project_current_why_light_context(
             self,
             screen_bar_feature_enabled=SCREEN_BAR_FEATURE_ENABLED,
-            focus_observation_ttl_seconds=BRIGHTNESS_WATCH_SECONDS + 1.0,
             source_age=source_age_seconds,
             renderer_sample_count=renderer_sample_count,
             renderer_latest_ms=renderer_latest_ms,
@@ -9390,16 +9370,23 @@ class StatusBarController(NSObject):
                 request.relay_elapsed_seconds,
             )
 
+    def _lid_observation_has_power_demand(self) -> bool:
+        if self.settings.closed_lid_awake_policy != CLOSED_LID_AWAKE_NEVER:
+            return True
+        hold = self.keep_awake
+        return bool(
+            getattr(hold, "holding_requested", False)
+            and (getattr(self.settings, "agent_keep_awake_enabled", True)
+                 or getattr(hold, "lease", None) is not None)
+        )
+
     def _lid_observation_interval(self) -> float:
         # The 1s cadence exists to catch the lid edge promptly when the
         # state drives real behavior -- the caffeinate hold answering an
         # ask while the lid is shut. An animation-only arming tolerates a
         # slower cadence: the cue lands on hardware seconds later, and a
         # 1Hz ioreg fork buys nothing between edges.
-        if (
-            self.settings.closed_lid_awake_policy != CLOSED_LID_AWAKE_NEVER
-            or bool(getattr(self.keep_awake, "holding_requested", False))
-        ):
+        if self._lid_observation_has_power_demand():
             return LID_POLL_SECONDS
         return LID_OBSERVATION_ANIMATION_SECONDS
 
@@ -9416,9 +9403,7 @@ class StatusBarController(NSObject):
         return STATUS_BAR_DEVICE_IDLE_POLL_SECONDS
 
     def _lid_observation_relevant(self) -> bool:
-        if self.settings.closed_lid_awake_policy != CLOSED_LID_AWAKE_NEVER:
-            return True
-        if bool(getattr(self.keep_awake, "holding_requested", False)):
+        if self._lid_observation_has_power_demand():
             return True
         lights_wanted = self.settings.virtual_status_device_enabled or any(
             device.enabled for device in self.settings.devices if device.device_id != VIRTUAL_DEVICE_ID

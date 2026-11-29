@@ -13,6 +13,19 @@ from dataclasses import dataclass
 
 from . import colors as colors_module
 
+PACK_EFFECT_METADATA_KEYS = frozenset(
+    {
+        "id",
+        "label",
+        "description",
+        "meaning",
+        "surfaces",
+        "safety",
+        "energy",
+        "reduce_motion_fallback",
+    }
+)
+
 
 class EffectRegistryError(ValueError):
     """Raised when an effect catalog contains an invalid or conflicting entry."""

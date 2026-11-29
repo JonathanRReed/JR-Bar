@@ -12690,13 +12690,6 @@ class QuotaRunwayTests(unittest.TestCase):
         lit = [seg for seg in program.split(";") if "#000000" not in seg]
         self.assertEqual(len(lit), 4)
 
-    def test_runway_state_refuses_legacy_raw_percentages(self) -> None:
-        self.controller.quota_last_percents = {
-            "Claude weekly": 30.0,
-            "Codex weekly": 80.0,
-        }
-        self.assertIsNone(self.controller.quota_runway_state())
-
     def test_runway_display_falls_back_to_agent_while_authority_is_withheld(self) -> None:
         # 2026-08-26: the provider-usage facade now overrides
         # quota_runway_state with the JR plane's gated lanes
@@ -13039,23 +13032,6 @@ class WebhookBridgeTests(unittest.TestCase):
     def test_quota_threshold_cannot_be_enabled_as_a_webhook_event(self) -> None:
         with self.assertRaises(ValueError):
             self.controller.settings.with_webhook_event("quota_threshold", True)
-        self.controller.settings = dataclass_replace(
-            self.controller.settings,
-            quota_alerts_enabled=True,
-            escalation_webhook_url="https://example.invalid/hook",
-            webhook_events=("quota_threshold",),
-        )
-        self.controller.track_quota_thresholds({"Codex weekly": 70.0})
-        self.controller.track_quota_thresholds({"Codex weekly": 95.0})
-        self.assertEqual(self.posted, [])
-
-    def test_quota_threshold_stays_quiet_without_opt_in(self) -> None:
-        self.controller.settings = self.controller.settings.with_quota_alerts_enabled(True).with_escalation_webhook_url(
-            "https://example.invalid/hook"
-        )
-        self.controller.track_quota_thresholds({"Codex weekly": 70.0})
-        self.controller.track_quota_thresholds({"Codex weekly": 95.0})
-        self.assertEqual(self.posted, [])
 
 
 class DeviceSignalPolicyTests(unittest.TestCase):
@@ -14091,16 +14067,6 @@ class FocusSignalPolicyTests(unittest.TestCase):
         self.assertFalse(grant.audible)
         self.assertFalse(grant.webhook_allowed)
 
-        # --- scenario: policy_holds_quota_blink
-        self.setUp()  # fresh isolated controller per scenario
-        self.controller.settings = self.controller.settings.with_quota_alerts_enabled(True).with_focus_signal_policy(
-            "focus-work", "asks_only"
-        )
-        self.controller._focus_ids_cache = (float("inf"), ["focus-work"])
-        self.controller.track_quota_thresholds({"Codex weekly": 70.0})
-        self.controller.track_quota_thresholds({"Codex weekly": 95.0})
-        self.assertEqual(self.controller.quota_blink_until, 0.0)
-
         # --- scenario: setting_all_removes_the_key
         self.setUp()  # fresh isolated controller per scenario
         settings = AgentMonitorSettings().with_focus_signal_policy("x", "silent")
@@ -14131,40 +14097,6 @@ class QuotaAlertTests(unittest.TestCase):
             quota_crossings({"Codex weekly": 60.0}, {"Codex weekly": 95.0}, thresholds),
             [("Codex weekly", 75.0), ("Codex weekly", 90.0)],
         )
-
-    def test_track_quota_thresholds_stays_dormant_when_legacy_enable_is_requested(
-        self,
-    ) -> None:
-        self.controller.settings = self.controller.settings.with_quota_alerts_enabled(True)
-        # The flag is real now (2026-08-26) -- but the LEGACY raw-percent
-        # tracker below stays a stub regardless: raw percentages never
-        # drive effects; the JR plane's edge detectors do.
-        self.assertTrue(self.controller.settings.quota_alerts_enabled)
-        self.controller.track_quota_thresholds({"Codex weekly": 70.0})
-        self.assertEqual(self.controller.quota_blink_until, 0.0)
-        with patch.object(self.controller, "refresh_") as refresh:
-            self.controller.track_quota_thresholds({"Codex weekly": 91.0})
-        self.assertEqual(self.controller.quota_blink_until, 0.0)
-        refresh.assert_not_called()
-
-    def test_disabled_or_quiet_never_blinks(self) -> None:
-        self.controller.track_quota_thresholds({"Codex weekly": 70.0})
-        self.controller.track_quota_thresholds({"Codex weekly": 95.0})
-        self.assertEqual(self.controller.quota_blink_until, 0.0)
-        self.controller.settings = self.controller.settings.with_quota_alerts_enabled(True)
-        self.controller.quiet_until_monotonic = time.monotonic() + 3600.0
-        self.controller.track_quota_thresholds({"Codex weekly": 60.0})
-        self.controller.track_quota_thresholds({"Codex weekly": 95.0})
-        self.assertEqual(self.controller.quota_blink_until, 0.0)
-
-    def test_sunrise_consumer_stays_dormant(self) -> None:
-        self.controller.settings = self.controller.settings.with_quota_alerts_enabled(True)
-        self.controller.track_quota_thresholds({"Codex weekly": 83.0})
-        with patch.object(self.controller, "refresh_") as refresh:
-            self.controller.track_quota_thresholds({"Codex weekly": 1.0})
-        self.assertIsNone(self.controller.completion_sweep_color)
-        self.assertEqual(self.controller.completion_sweep_until, 0.0)
-        refresh.assert_not_called()
 
     def test_threshold_settings_normalise_and_round_trip(self) -> None:
         from jrbar.settings import AgentMonitorSettings, load_settings, save_settings

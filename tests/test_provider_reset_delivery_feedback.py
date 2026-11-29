@@ -14,7 +14,6 @@ def test_quiet_visuals_do_not_block_notification_fallback__and_1_more() -> None:
         quiet_active=lambda: True,
         settings=SimpleNamespace(virtual_status_device_enabled=True),
         has_connected_physical_device=lambda: True,
-        # MacOSNotificationClient.deliver says whether it posted.
         _notification_client_for_use=lambda: SimpleNamespace(
             deliver=lambda *args: delivered.append(args) or True
         ),
@@ -69,7 +68,7 @@ def test_a_client_that_posts_nothing_is_not_recorded_as_posted__and_1_more() -> 
     claim a banner the daemon never showed. It can never post, so the
     channel is done after one pass rather than retried every 15 s for the
     whole delivery window."""
-    from jrbar.core_runtime import HeadlessNotificationClient
+    from jrbar.notification_arbitration import HeadlessNotificationClient
     from jrbar.provider_reset_events import (
         ResetDeliverySettings,
         ResetDeliveryState,
