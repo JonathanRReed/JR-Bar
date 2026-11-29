@@ -229,12 +229,12 @@ struct OverviewGraphCanvas: View {
                            motion: !reduceMotion && scene.hasMovingMarks,
                            running: store.windowOpen && store.pane == .graph && onScreen,
                            frozenTime: frozenTime)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovered)
+                    .animation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: hovered)
                     // Someone new waiting on a map too big to show whole:
                     // the opening view glides to them rather than jumping.
                     .animation(reduceMotion ? nil : .smooth(duration: 0.6), value: focus)
                 hoverCard(current, camera: view, size: size)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hover)
+                    .animation(reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: hover)
                 GraphZoomControls(scale: view.scale, whole: view == whole,
                                   zoom: { factor in
                                       zoom(by: factor, about: CGPoint(x: size.width / 2, y: size.height / 2), from: view,

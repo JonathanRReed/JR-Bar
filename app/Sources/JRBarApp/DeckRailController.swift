@@ -485,7 +485,7 @@ struct RailSlotCell: View {
         .contentShape(Rectangle())
         .onHover { store.railHoveredCell = $0 ? cell : (store.railHoveredCell == cell ? nil : store.railHoveredCell) }
         .onTapGesture { if slot.navigable { store.press(index: slot.index) } }
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.15), value: lit)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: lit)
         .help("\(slot.title): \(subtitle)")
         .accessibilityLabel("Key \(slot.index + 1), \(slot.title), \(subtitle)")
         .accessibilityAddTraits(slot.navigable ? .isButton : [])

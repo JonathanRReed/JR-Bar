@@ -33,7 +33,7 @@ struct ControlCenterView: View {
         .onChange(of: store.sheet) { _, sheet in
             if sheet == nil { store.closeSheet() }
         }
-        .animation(store.reduceMotion ? nil : .easeInOut(duration: 0.15), value: store.status == nil && store.lastError == nil)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: store.status == nil && store.lastError == nil)
     }
 
     private var content: some View {
@@ -429,9 +429,9 @@ struct KeyCap: View {
         } isTargeted: { over in
             store.dropTarget = over ? slot.index : (store.dropTarget == slot.index ? nil : store.dropTarget)
         }
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.12), value: pressed)
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.15), value: targeted)
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.2), value: lit)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: pressed)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: targeted)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: lit)
         .help("\(slot.title) · \(subtitle)" + (slot.pinned ? " · pinned" : ""))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
@@ -535,7 +535,7 @@ struct KeyCap: View {
             Spacer()
         }
         .padding(7)
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: hovered)
     }
 }
 
@@ -650,7 +650,7 @@ struct DialControl: View {
         .padding(.horizontal, 12)
         .background(RoundedRectangle(cornerRadius: JRBarTokens.Radius.panel, style: .continuous).fill(cardFill))
         .overlay(RoundedRectangle(cornerRadius: JRBarTokens.Radius.panel, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.2), value: lit)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: lit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
     }
@@ -698,7 +698,7 @@ struct JoystickControl: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(8)
         }
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.2), value: lit)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: lit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Joystick: " + sectors.map { "\($0.label) \($0.mappingLabel ?? "not configured")" }.joined(separator: ", "))
     }
@@ -728,7 +728,7 @@ struct BankPager: View {
                         .frame(width: index == banks.index ? 7 : 6, height: index == banks.index ? 7 : 6)
                 }
             }
-            .animation(store.reduceMotion ? nil : .easeOut(duration: 0.15), value: banks.index)
+            .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: banks.index)
             Button { store.bank(delta: 1) } label: {
                 Image(systemName: "chevron.right").font(JRBarTokens.TypeStyle.caption.font.weight(.semibold))
             }

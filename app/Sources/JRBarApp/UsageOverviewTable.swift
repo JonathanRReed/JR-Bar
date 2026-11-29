@@ -202,7 +202,7 @@ struct UsageOverviewChart: View {
         parser.timeZone = TimeZone(secondsFromGMT: 0)
         parser.dateFormat = "yyyy-MM-dd"
         guard let date = parser.date(from: raw) else { return raw }
-        return date.formatted(.dateTime.month(.abbreviated).day().timeZone(TimeZone(secondsFromGMT: 0)!))
+        return date.formatted(Date.FormatStyle().month(.abbreviated).day())
     }
 
     private func stale(_ provider: String) -> Bool { !["ready", "building"].contains(states[provider] ?? "unknown") }

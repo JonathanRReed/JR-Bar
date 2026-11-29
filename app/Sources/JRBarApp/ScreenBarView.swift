@@ -598,7 +598,7 @@ final class ScreenBarView: NSView {
             if self.wingsModel.rightEar != rightRect { self.wingsModel.rightEar = rightRect }
         }
         if animateContent {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.75), mutate)
+            withAnimation(JRBarTokens.Motion.rowChange.animation(reduceMotion: reduced), mutate)
         } else {
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true
@@ -694,7 +694,7 @@ final class ScreenBarView: NSView {
             if side == .left { wingsModel.leftPull = eased } else { wingsModel.rightPull = eased }
         }
         if springBack, !Self.reduceMotion {
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.65), write)
+            withAnimation(JRBarTokens.Motion.notchClose.animation(reduceMotion: Self.reduceMotion), write)
         } else {
             write()
         }
@@ -705,15 +705,8 @@ final class ScreenBarView: NSView {
     /// debounce decides whether the hover meant the card. A nil side
     /// settles both.
     func setWingHover(_ side: ScreenBarWingSide?) {
-        let write = { [wingsModel] in
-            wingsModel.leftSwell = side == .left
-            wingsModel.rightSwell = side == .right
-        }
-        if Self.reduceMotion {
-            write()
-        } else {
-            withAnimation(.spring(response: 0.2, dampingFraction: 0.65), write)
-        }
+        wingsModel.leftSwell = false
+        wingsModel.rightSwell = false
     }
 
     // MARK: Keyframes (Core Animation owns the motion)
