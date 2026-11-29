@@ -99,8 +99,8 @@ extension AquariumView {
                     }
             }
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: toy?.notice?.id)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: toy?.toast?.text)
+        .animation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: toy?.notice?.id)
+        .animation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: toy?.toast?.text)
     }
 
     /// How a HUD card arrives: sliding in from its edge, or, under

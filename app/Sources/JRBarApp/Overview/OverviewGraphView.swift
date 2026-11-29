@@ -232,7 +232,7 @@ struct OverviewGraphCanvas: View {
                     .animation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: hovered)
                     // Someone new waiting on a map too big to show whole:
                     // the opening view glides to them rather than jumping.
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.6), value: focus)
+                    .animation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: focus)
                 hoverCard(current, camera: view, size: size)
                     .animation(reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: hover)
                 GraphZoomControls(scale: view.scale, whole: view == whole,
@@ -439,7 +439,7 @@ struct OverviewGraphCanvas: View {
             return
         }
         let next = generation + 1
-        withAnimation(.smooth(duration: 0.6)) {
+        withAnimation(JRBarTokens.Motion.rowChange.animation) {
             previous = from
             shown = new
             generation = next
@@ -449,7 +449,7 @@ struct OverviewGraphCanvas: View {
     }
 
     private func animate(_ change: () -> Void) {
-        if reduceMotion { change() } else { withAnimation(.smooth(duration: 0.4), change) }
+        if reduceMotion { change() } else { withAnimation(JRBarTokens.Motion.rowChange.animation, change) }
     }
 
     private func zoom(by factor: CGFloat, about point: CGPoint, from drawn: GraphCamera, in current: Shown,

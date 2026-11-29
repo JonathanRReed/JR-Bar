@@ -728,7 +728,7 @@ struct RailHoldRing: View {
                 .trim(from: 0, to: fraction)
                 .stroke(SessionActivity.waiting.tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(animated ? .linear(duration: 1) : nil, value: fraction)
+                .animation(animated ? JRBarTokens.Motion.countdown : nil, value: fraction)
         }
         .frame(width: 13, height: 13)
         .padding(.leading, 2)

@@ -182,7 +182,7 @@ struct ToyCard: View {
     }
 
     private func setExpanded(_ open: Bool) {
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) {
+        withAnimation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation) {
             if let settings { settings.setCard(toy.id, expanded: open) } else { localExpanded = open }
         }
     }

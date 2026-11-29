@@ -241,7 +241,7 @@ private struct SettingsDisclosure: View {
         let open = configuration.isExpanded
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                withAnimation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation) {
                     configuration.isExpanded.toggle()
                 }
             } label: {
