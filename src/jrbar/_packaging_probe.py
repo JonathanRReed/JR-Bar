@@ -6,6 +6,7 @@ import os
 import socket
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .runtime_images import loaded_images
@@ -34,8 +35,17 @@ def run(root: Path) -> int:
         if Path(os.environ.get(variable, "/")).resolve() != root / leaf:
             raise RuntimeError("packaging probe requires isolated XDG directories")
 
+    worker_probe_active = False
+    worker_command = [sys.executable, "usage-index"] if getattr(sys, "frozen", False) else [
+        sys.executable, "-m", "jrbar", "usage-index",
+    ]
+
     def guard(event, args):
         if event == "subprocess.Popen":
+            environment = args[3]
+            if (worker_probe_active and args[0] == sys.executable and args[1] == worker_command
+                    and isinstance(environment, dict) and environment.get("HOME") == os.environ.get("HOME")):
+                return
             raise OSError("packaging probe refuses external commands")
         if event == "socket.connect":
             if args[0].family != socket.AF_UNIX or not Path(os.fsdecode(args[1])).resolve().is_relative_to(root):
@@ -52,6 +62,20 @@ def run(root: Path) -> int:
     from .cli_entry import jrbar_main
     from .daemon_loop import Timer, application
     from .memory_probe import resident_bytes
+    from .settings import default_settings_path
+
+    # Only the explicit re-exec below exercises the worker. Seed one known
+    # local bucket so importing the module alone cannot pass the receipt.
+    settings_file = default_settings_path()
+    settings_file.parent.mkdir(parents=True, exist_ok=True)
+    settings_file.write_text('{"token_history_enabled":false}')
+    transcript = root / ".claude" / "projects" / "synthetic" / "session.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text(json.dumps({
+        "type": "assistant", "timestamp": datetime.now(timezone.utc).isoformat(),
+        "sessionId": "synthetic", "message": {"id": "synthetic", "model": "claude-sonnet-4-5",
+                                             "usage": {"input_tokens": 100, "output_tokens": 20}},
+    }) + "\n")
 
     daemon_controller.discover_devices = lambda **_: []
     build = core_runtime.build_headless_controller_class
@@ -68,6 +92,7 @@ def run(root: Path) -> int:
 
     class Observer:
         def sample_(self, timer):
+            nonlocal worker_probe_active
             controller = application().delegate
             fallback = controller._core_environment_fallback
             samples.append({"rss_bytes": resident_bytes(), "elapsed_seconds": time.monotonic() - started,
@@ -78,8 +103,20 @@ def run(root: Path) -> int:
             from ._packaging_native import exercise
 
             steps = exercise(inventory)
+            from .usage_index_worker import history_document
+
+            worker_probe_active = True
+            try:
+                document = history_document(controller.settings, "claude", 30)
+                worker = {"records": document["records"], "reading_files": document["reading_files"],
+                          "input_tokens": sum(day["tokens_in"] for day in document["days"])}
+            except Exception as error:
+                worker = {"error": type(error).__name__}
+            finally:
+                worker_probe_active = False
             receipt = inventory()
             receipt.update(schema=2, native_steps=steps,
+                           usage_index_worker=worker,
                            doctor_appkit_loaded=controller._core_doctor_document()["appkit_loaded"],
                            frozen=bool(getattr(sys, "frozen", False)), pid=os.getpid(), samples=samples,
                            socket_ready=controller._core is not None and controller._core.socket_path == root / "core.sock"

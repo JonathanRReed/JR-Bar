@@ -47,6 +47,7 @@ class RuntimeFeature(str, Enum):
 
 class RuntimeWorkerDomain(str, Enum):
     OS_POLL = "os_poll"
+    LIVENESS = "liveness"
     HARDWARE_WRITE = "hardware_write"
     SCREEN_BAR_SAMPLER = "screen_bar_sampler"
 

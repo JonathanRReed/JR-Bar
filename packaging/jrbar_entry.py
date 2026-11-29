@@ -4,6 +4,7 @@ PyInstaller freezes this file into ``JR-Bar.app/Contents/Helpers/jrbar-core``.
 The one binary serves every command the Swift app and the owner need:
 
     jrbar-core core                        # the daemon the app supervises
+    jrbar-core usage-index                 # one private request over stdin
     jrbar-core agent-monitor install all   # every provider's hooks -> the bundled shim
     jrbar-core hooks doctor
     jrbar-core doctor

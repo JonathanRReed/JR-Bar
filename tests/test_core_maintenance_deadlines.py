@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from jrbar import core_runtime
+from jrbar.core_environment import EnvironmentFallback
+
+
+def rig(monkeypatch):
+    clock = [100.0]
+    timers = []
+
+    def schedule(delay, _owner, selector, repeat):
+        timer = SimpleNamespace(delay=delay, selector=selector, repeat=repeat, cancelled=False)
+        timer.invalidate = lambda: setattr(timer, "cancelled", True)
+        timers.append(timer)
+        return timer
+
+    controller = core_runtime.build_headless_controller_class()()
+    monkeypatch.setattr(core_runtime, "_schedule_timer", schedule)
+    monkeypatch.setattr(core_runtime, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    return controller, clock, timers
+
+
+def test_idle_visual_state_arms_no_timer_and_expiry_tracks_the_earliest_change(monkeypatch):
+    controller, clock, timers = rig(monkeypatch)
+    controller._core_previews = {}
+    controller._core_finite_cue_end = {}
+    controller._core_visual_expiry_at = None
+    controller._core_visual_expiry_timer = None
+    device = SimpleNamespace(last_program_identity="old program", last_attempt_monotonic=90)
+    controller.agent_led_controllers_by_device = {"strip": device}
+    calls = []
+    controller.refresh_ = lambda _: calls.append("refresh")
+    controller._core_publish_lights = lambda: calls.append("publish")
+    controller._core_arm_visual_expiry()
+    assert timers == []
+
+    controller._core_previews["screen"] = core_runtime._Preview("off", 103.0, 0, ())
+    controller._core_arm_visual_expiry()
+    assert [(row.selector, row.delay, row.repeat) for row in timers] == [("coreVisualExpiry:", 3.0, False)]
+    controller._core_finite_cue_end["strip"] = 102.0
+    controller._core_arm_visual_expiry()
+    assert timers[0].cancelled and timers[-1].delay == 2.0
+    clock[0] = 102.0
+    controller.coreVisualExpiry_(timers[-1])
+    assert device.last_program_identity is None
+    assert timers[-1].delay == 1.0
+    clock[0] = 103.0
+    controller.coreVisualExpiry_(timers[-1])
+    assert not controller._core_previews and controller._core_visual_expiry_timer is None
+    assert calls == ["refresh", "publish", "refresh", "publish"]
+
+
+def test_workspace_deadline_is_cancelled_for_an_app_reporter(monkeypatch):
+    controller, clock, timers = rig(monkeypatch)
+    controller._core_workspace_retry_timer = None
+    controller._core = SimpleNamespace(environment_reporter_connected=False)
+    fallback = EnvironmentFallback(controller, clock=lambda: clock[0], grace=2.0)
+    controller._core_environment_fallback = fallback
+    controller.coreWorkspaceFallback_(None)
+    assert timers[0].delay == 2.0 and not timers[0].repeat
+    fallback.app_reported()
+    controller._core.environment_reporter_connected = True
+    controller.coreWorkspaceFallback_(None)
+    assert timers[0].cancelled and len(timers) == 1
+
+
+def test_linked_timer_runs_only_while_a_pair_needs_correction(monkeypatch):
+    controller, _, timers = rig(monkeypatch)
+    controller._core_linked = SimpleNamespace(epoch=object())
+    controller._core_linked_sync_timer = None
+    controller._core_settings_value = SimpleNamespace(linked_dot_clock_correction=True)
+    controller._core_arm_linked_sync({"state": "no_dot", "role": None})
+    assert timers == []
+    controller._core_arm_linked_sync({"state": "linked", "role": "extend"})
+    assert [(row.selector, row.delay, row.repeat) for row in timers] == [("coreLinkedSyncTick:", 1.0, True)]
+    controller._core_arm_linked_sync({"state": "off", "role": None})
+    assert timers[0].cancelled

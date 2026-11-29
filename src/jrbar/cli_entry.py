@@ -11,6 +11,10 @@ def jrbar_main(argv: list[str] | None = None) -> int:
         from .core_runtime import run_core
 
         return run_core(args[1:])
+    if args == ["usage-index"]:
+        from .usage_index_worker import main as usage_index_main
+
+        return usage_index_main()
     if args[:1] == ["integrations"]:
         from .integration_cli import main as integration_main
 

@@ -722,7 +722,7 @@ class TokenHistoryIndex:
                     result = self._background_pass(roots, since_epoch, source_bindings)
                 if result is not None:
                     return result
-            if isinstance(budget, usage.ScanBudget):
+            if isinstance(budget, usage.ScanBudget) and self.parent_pid is None:
                 budget = usage.ScanBudget(min(budget._seconds, INCREMENTAL_CPU_SECONDS), time.thread_time)
             return self._incremental_pass(roots, since_epoch=since_epoch, budget=budget, source_bindings=source_bindings)
         except _RebuildRequired:
@@ -763,12 +763,13 @@ class TokenHistoryIndex:
         if not refresh:
             candidates = []
             for candidate in cached.sources[0].candidates:
-                if candidate.info.st_mtime >= time.time() - 86400:
-                    try:
-                        candidate = replace(candidate, info=candidate.path.lstat())
-                    except OSError:
-                        refresh = True
-                        break
+                # An append to an older file changes its stat but does not
+                # change the directory. Every admitted scan must see it.
+                try:
+                    candidate = replace(candidate, info=candidate.path.lstat())
+                except OSError:
+                    refresh = True
+                    break
                 candidates.append(candidate)
             if not refresh:
                 return replace(cached, sources=(replace(cached.sources[0], candidates=tuple(candidates)),))
@@ -1157,6 +1158,7 @@ class TokenHistoryIndex:
 
 _INDEXES = OrderedDict()
 _INDEX_LOCK = threading.Lock()
+worker_parent_pid = None
 
 
 def shared_index(path):
@@ -1165,7 +1167,9 @@ def shared_index(path):
         key = str(path)
         index = _INDEXES.get(key)
         if index is None or index.stopping.is_set():
-            index = TokenHistoryIndex(Path(path), background_build=True)
+            index = TokenHistoryIndex(
+                Path(path), background_build=worker_parent_pid is None, parent_pid=worker_parent_pid,
+            )
             _INDEXES[key] = index
         while len(_INDEXES) > 4:
             _, old = _INDEXES.popitem(last=False)
@@ -1173,12 +1177,21 @@ def shared_index(path):
         return index
 
 
+def history_roots(provider_ids, *, home=None, env=None, extras=None):
+    from .provider_homes import home_scan_roots
+
+    providers = tuple(provider_ids)
+    roots = home_scan_roots(providers, home=home, env=env, extras=extras)
+    places = local.roots(home=home, env=env)
+    roots.update({provider: (places[provider],) for provider in providers if provider in places})
+    return roots
+
+
 def scan_history(
     *, home=None, provider_ids=("claude", "codex"), since_epoch=0.0, budget=None, env=None, extras=None
 ):
     if not _ENABLED:
         return usage.UsageTotals()
-    from .provider_homes import home_scan_roots
     from .state_paths import default_state_dir
 
     allowed = {
@@ -1186,12 +1199,10 @@ def scan_history(
         for s in usage.negotiated_provider_sources()
         if s.source_key.capability_id == "transcript_usage" and s.observation_invocation_allowed
     }
-    roots = home_scan_roots([p for p in provider_ids if p in allowed], home=home, env=env, extras=extras)
-    places = local.roots(home=home, env=env)
     for provider in provider_ids:
         if provider in local.LOCAL_HISTORY_PROVIDERS:
-            roots[provider] = (places[provider],)
             allowed[provider] = {"provider_id": provider, "parser_version": local.PARSER_VERSION}
+    roots = history_roots((p for p in provider_ids if p in allowed), home=home, env=env, extras=extras)
     if not roots:
         return usage.UsageTotals()
     return shared_index(

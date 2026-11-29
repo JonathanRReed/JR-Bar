@@ -84,6 +84,63 @@ def test_a_state_is_decoded_once_for_the_live_clients(monkeypatch):
             assert updated["usage"]["value"] == 1
 
 
+def test_shared_baseline_replay_matches_unshared_wire_bytes(monkeypatch):
+    from jrbar import core_server
+
+    def clients(outboxes):
+        result = []
+        for index, outbox in enumerate(outboxes):
+            client = _Client(SimpleNamespace(sendall=outbox.append), index)
+            client.finish_priming()
+            client.state_slices = index != 3
+            result.append(client)
+        return result
+
+    expected = [[], [], [], []]
+    direct = clients(expected)
+    observed = [[], [], [], []]
+    server = CoreServer(dispatch=lambda *_: {}, initial_documents=lambda: [])
+    server._clients = clients(observed)
+    computes, encodes = [], []
+    advance = StateSlices.advance
+    encode = core_server.encode_frame
+
+    def count_delta(slices, current):
+        computes.append(current["generation"])
+        return advance(slices, current)
+
+    def count_encode(document):
+        encodes.append(document["generation"])
+        return encode(document)
+
+    monkeypatch.setattr(StateSlices, "advance", count_delta)
+    monkeypatch.setattr(core_server, "encode_frame", count_encode)
+    frames = [
+        encode_frame({"t": "state", "v": 1, "generation": generation, "now": generation,
+                      "sessions": [{"id": "synthetic", "mode": mode}],
+                      "devices": [{"id": "fake", "write_health": {"writes": generation}}],
+                      "usage": {"values": [10, 20], "age_seconds": generation}})
+        for generation, mode in ((1, "working"), (2, "idle"), (3, "working"), (4, "working"))
+    ]
+    # One peer has a different history even after it shares generation 3.
+    # Its per-slice versions should stay distinct until they actually match.
+    direct[0].send(frames[1])
+    server._clients[0].send(frames[1])
+    computes.clear()
+    encodes.clear()
+    for frame in frames:
+        for client in direct:
+            assert client.send(frame)
+    assert len(computes) == 14 and len(encodes) == 8
+    computes.clear()
+    encodes.clear()
+    for frame in frames:
+        server._fan_out(frame)
+    assert observed == expected
+    assert computes == [1, 2, 3, 3, 4, 4]
+    assert encodes == [2, 3, 3, 4, 4]
+
+
 def test_delayed_greeting_and_other_clients_never_supply_a_delta_baseline():
     frames = []
     client = _Client(SimpleNamespace(sendall=lambda value: frames.append(json.loads(value))), 1)

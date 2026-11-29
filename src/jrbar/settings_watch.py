@@ -11,9 +11,11 @@ SAFETY_POLL_SECONDS = 30.0
 
 
 class SettingsWatcher:
-    def __init__(self, paths, *, clock=time.monotonic, start=True):
+    def __init__(self, paths, *, clock=time.monotonic, start=True, on_change=None):
         self.paths = tuple(Path(path) for path in paths)
         self._clock = clock
+        self._on_change = on_change
+        self._change_lock = threading.Lock()
         self._dirty = threading.Event()
         self._dirty.set()
         self._stop = threading.Event()
@@ -27,11 +29,19 @@ class SettingsWatcher:
 
     def changed(self, *, now=None):
         at = self._clock() if now is None else now
-        if not self._dirty.is_set() and at < self._next_poll:
-            return False
-        self._dirty.clear()
-        self._next_poll = at + SAFETY_POLL_SECONDS
-        return True
+        with self._change_lock:
+            if not self._dirty.is_set() and at < self._next_poll:
+                return False
+            self._dirty.clear()
+            self._next_poll = at + SAFETY_POLL_SECONDS
+            return True
+
+    def _mark_dirty(self):
+        with self._change_lock:
+            already_dirty = self._dirty.is_set()
+            self._dirty.set()
+        if not already_dirty and not self._stop.is_set() and self._on_change is not None:
+            self._on_change()
 
     def close(self):
         self._stop.set()
@@ -74,14 +84,14 @@ class SettingsWatcher:
                 self._ready.set()
                 events = queue.control(None, max(1, len(descriptors)), SAFETY_POLL_SECONDS)
                 if events:
-                    self._dirty.set()
+                    self._mark_dirty()
                     for event in events:
                         if event.fflags & (select.KQ_NOTE_RENAME | select.KQ_NOTE_DELETE):
                             for parent, fd in list(descriptors.items()):
                                 if fd == event.ident:
                                     os.close(descriptors.pop(parent))
         except (OSError, ValueError):
-            self._dirty.set()  # the slow poll still recovers a lost watch
+            self._mark_dirty()  # the slow poll still recovers a lost watch
         finally:
             self._queue = None
             for fd in descriptors.values():

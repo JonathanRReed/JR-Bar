@@ -357,6 +357,11 @@ class ScanPass:
     reading_files: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class ProjectedScan:
+    document: dict[str, Any]
+
+
 def scan_provider_pass(
     provider: str,
     *,
@@ -451,7 +456,7 @@ class UsageHistoryService:
 
     def __init__(
         self,
-        scan: Callable[[str, int], list[tuple]],
+        scan: Callable[[str, int], list[tuple] | ScanPass | ProjectedScan],
         publish: Callable[..., None] | None = None,
         *,
         budget: float = REPLY_BUDGET_SECONDS,
@@ -565,20 +570,26 @@ class UsageHistoryService:
         stale = entry.inflight is not None
         return self._finish(entry.document, account, state, pending=False, stale=stale, scanned_at=entry.scanned_at)
 
-    def warm(self, providers: Iterable[str] = SCANNED_PROVIDERS, range_name: str = WARM_RANGE) -> None:
-        """Start the scans a first request would need, without waiting."""
+    def warm(self, providers: Iterable[str] = SCANNED_PROVIDERS, range_name: str = WARM_RANGE, *,
+             force: bool = False) -> frozenset[str]:
+        """Start available scans and return the providers that took the work."""
         days = range_days(range_name)
-        if days is None:
-            return
+        if days is None or self.stopping.is_set() or not self._enabled():
+            return frozenset()
         now = self._clock()
+        started = set()
         with self._state_lock:
             for provider in providers:
                 if provider in HISTORY_PROVIDERS:
                     key = (provider, days)
                     entry = self._entries.setdefault(key, _Entry())
-                    if entry.document is not None and entry.error is None and entry.scanned_at is not None and now - entry.scanned_at < self._fresh:
+                    if entry.inflight is not None:
+                        continue
+                    if not force and entry.document is not None and entry.error is None and entry.scanned_at is not None and now - entry.scanned_at < self._fresh:
                         continue
                     self._start_locked(key, entry, now)
+                    started.add(provider)
+        return frozenset(started)
 
     def is_scanning(self) -> bool:
         with self._state_lock:
@@ -638,13 +649,17 @@ class UsageHistoryService:
                         self._entries[key].inflight = None
                     event.set()
                     return
-                records = outcome.records if isinstance(outcome, ScanPass) else outcome
-                reading = outcome.reading_files if isinstance(outcome, ScanPass) else 0
-                document = usage_history_document(
-                    records, provider=provider, range_name=range_name, now=self._wall_clock(),
-                    codex_default_model=self._codex_default_model(),
-                )
-                document["reading_files"] = reading
+                if isinstance(outcome, ProjectedScan):
+                    document = outcome.document
+                    reading = document["reading_files"]
+                else:
+                    records = outcome.records if isinstance(outcome, ScanPass) else outcome
+                    reading = outcome.reading_files if isinstance(outcome, ScanPass) else 0
+                    document = usage_history_document(
+                        records, provider=provider, range_name=range_name, now=self._wall_clock(),
+                        codex_default_model=self._codex_default_model(),
+                    )
+                    document["reading_files"] = reading
             except Exception as exc:  # the scan must never take the daemon down
                 error = exc.__class__.__name__
             finished = self._clock()

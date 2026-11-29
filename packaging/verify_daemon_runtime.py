@@ -21,6 +21,8 @@ def check_receipt(receipt):
         errors.append("frozen daemon did not open its isolated core socket")
     if receipt.get("doctor_appkit_loaded") is not False:
         errors.append("doctor did not confirm AppKit is absent")
+    if receipt.get("usage_index_worker") != {"records": 1, "reading_files": 0, "input_tokens": 100}:
+        errors.append("the helper did not re-exec and project the synthetic usage bucket")
     samples = receipt.get("samples")
     if not isinstance(samples, list) or len(samples) != 4 or any(
         not isinstance(sample, dict) or sample.get("fallback_active") is not True

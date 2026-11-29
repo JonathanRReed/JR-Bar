@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable, Mapping
+from contextvars import ContextVar
 from pathlib import Path
 
 #: Providers that accept extra homes in ``provider_extra_homes``.
@@ -230,9 +231,15 @@ def extra_scan_roots(
     return tuple(root for root in roots if os.path.realpath(root) != primary_real)
 
 
+scan_extra_homes = ContextVar("scan_extra_homes", default=None)
+
+
 def configured_extra_homes(settings: object = None) -> dict[str, tuple[str, ...]]:
     """``provider_extra_homes`` from the saved settings, empty when unreadable."""
     if settings is None:
+        supplied = scan_extra_homes.get()
+        if supplied is not None:
+            return supplied
         try:
             from .settings import load_settings
 

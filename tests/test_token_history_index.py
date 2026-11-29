@@ -93,6 +93,25 @@ def test_rewrite_rotation_duplicates_and_append(tmp_path, monkeypatch):
     TokenHistoryIndex(index.path).scan(roots)
 
 
+def test_warm_inventory_reads_a_changed_file_older_than_yesterday(tmp_path):
+    import os
+    import time
+
+    root = tmp_path / "transcripts"
+    root.mkdir()
+    transcript = root / "old.jsonl"
+    transcript.write_text("seed\n")
+    past = time.time() - 3 * 86400
+    os.utime(transcript, (past, past))
+    index = Index(tmp_path / "history.sqlite3", background_build=True)
+    before = index._scan_inventory("claude", root).sources[0].candidates[0].info
+    with transcript.open("a") as stream:
+        stream.write("new data\n")
+    after = index._scan_inventory("claude", root).sources[0].candidates[0].info
+    assert after.st_size > before.st_size
+    index.close()
+
+
 def test_codex_forks_copies_late_ancestor_and_tail(tmp_path):
     from tests.test_codex_usage_lineage import _meta, _tokens, _write
 
@@ -388,9 +407,11 @@ def test_disable_closes_the_maintenance_loop(tmp_path, monkeypatch):
     class Service:
         stopping = stop
 
-        def warm(self, providers):
+        def warm(self, providers, *, force=False):
             assert tuple(providers) == ("claude", "codex", "grok")
+            assert force
             calls.append("warm")
+            return frozenset(providers)
 
         def close(self):
             stop.stopped = True

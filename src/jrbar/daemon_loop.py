@@ -82,6 +82,7 @@ class DaemonLoop:
         self.sequence = itertools.count()
         self.stopping = False
         self.delegate = None
+        self.watchdog = None
 
     def setDelegate_(self, delegate):
         self.delegate = delegate
@@ -169,10 +170,16 @@ class DaemonLoop:
                         delay = max(0.0, self.timers[0][0] - now) if self.timers else None
                         self.condition.wait(delay)
                         continue
+                watchdog = self.watchdog
+                if watchdog is not None:
+                    watchdog.arm()
                 try:
                     callback()
                 except Exception:
                     traceback.print_exc()
+                finally:
+                    if watchdog is not None:
+                        watchdog.finish()
         finally:
             self.stopping = True
             if self.delegate is not None:

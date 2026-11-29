@@ -126,9 +126,15 @@ class ProcessExitWatch:
         on_exit: Callable[[], None],
         *,
         start: bool = True,
+        expected_started: int | None = None,
+        identity_reader: Callable[[int], ProcessIdentity | None] = read_identity,
+        on_unavailable: Callable[[], None] | None = None,
     ) -> None:
         self.pid = pid
         self._on_exit = on_exit
+        self._expected_started = expected_started
+        self._identity_reader = identity_reader
+        self._on_unavailable = on_unavailable
         self._cancelled = threading.Event()
         self._fired = threading.Event()
         self._wake_read, self._wake_write = os.pipe()
@@ -139,7 +145,11 @@ class ProcessExitWatch:
         self._thread = threading.Thread(target=self._run, name="JRBarProcessExitWatch", daemon=True)
         self._started = start
         if start:
-            self._thread.start()
+            try:
+                self._thread.start()
+            except BaseException:
+                self._close_pipe()
+                raise
 
     @property
     def fired(self) -> bool:
@@ -195,14 +205,23 @@ class ProcessExitWatch:
                 self._fire()
                 return
             queue.control([wake], 0, 0)
+            if self._expected_started is not None:
+                identity = self._identity_reader(self.pid)
+                if identity is None:
+                    raise OSError("Process identity unavailable after arming exit watch")
+                if identity.started != self._expected_started:
+                    self._fire()
+                    return
             while not self._cancelled.is_set():
                 events = queue.control(None, 2, None)
                 if any(event.filter == select.KQ_FILTER_PROC for event in events):
                     self._fire()
                     return
-        except OSError:
+        except (OSError, AttributeError, ValueError):
             # A watch the kernel refused is not an exit; the hold keeps its
             # own 24-hour bound.
+            if self._on_unavailable is not None and not self._cancelled.is_set():
+                self._on_unavailable()
             return
         finally:
             if queue is not None:
