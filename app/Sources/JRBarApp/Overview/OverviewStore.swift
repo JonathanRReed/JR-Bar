@@ -1789,7 +1789,7 @@ final class OverviewStore {
                     graph = nil
                 }
                 graphNextScanAt = nil
-                graphError = Self.describe(error)
+                graphError = UsageSourceReading.graphFailureLine(error)
             }
         } while graphFollowUp
     }
