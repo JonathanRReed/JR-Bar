@@ -67,7 +67,8 @@ def process_resources() -> dict[str, int]:
 
 def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool = False,
           census: bool = False, mixed: bool = False, idle: bool = False, profile_main: bool = False,
-          app_idle: bool = False) -> None:
+          app_idle: bool = False, no_devices: bool = False, history_rows: int = 0,
+          quiet_counters: bool = False) -> None:
     sys.path.insert(0, str(root / "src"))
     if trace:
         tracemalloc.start(1)
@@ -79,7 +80,17 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     spawns = collections.Counter()
     blocked_spawns = collections.Counter()
     loop_waits = collections.Counter()
+    thread_starts = collections.Counter()
     startup_at = time.monotonic()
+
+    original_thread_start = threading.Thread.start
+
+    def counted_thread_start(thread):
+        result = original_thread_start(thread)
+        thread_starts[thread.name.split(" ", 1)[-1]] += 1
+        return result
+
+    threading.Thread.start = counted_thread_start
 
     def guarded_popen(args, *rest, **kwargs):
         executable = Path(args[0] if isinstance(args, (list, tuple)) else args).name
@@ -101,6 +112,10 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     from jrbar.accessibility_display import AccessibilityDisplayPreferences
     from jrbar.cli_entry import jrbar_main
     from jrbar.core_auth import CoreAuthority, auth_proof
+
+    if history_rows:
+        # The explicit 30-day request is the only history job in this run.
+        core_runtime._usage_history_warm_later = lambda _controller: None
 
     controller_name = "daemon_controller" if (root / "src/jrbar/daemon_controller.py").exists() else "status_bar_legacy"
     controller_module = importlib.import_module("jrbar." + controller_name)
@@ -128,12 +143,15 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         settings_path.write_text(json.dumps(settings))
 
     volumes = root / "Volumes"
-    for name, count in (("SidePulsePro", 8), ("SidePulseDot", 2)):
+    volumes.mkdir()
+    devices = () if no_devices else (("SidePulsePro", 8), ("SidePulseDot", 2))
+    for name, count in devices:
         volume = volumes / name
         volume.mkdir(parents=True)
         (volume / "LEDS.LED").write_text("off\n")
         (volume / "STATUS.TXT").write_text(f"led_count={count}\n")
     controller_module.discover_devices = lambda **_: discover_devices(mount_root=volumes)
+    controller_module.MOUNT_ROOT = volumes
     controller_module.sleep_helper_installed = lambda: False
     controller_module.refresh_accessibility_display_preferences = lambda *_: AccessibilityDisplayPreferences()
     # The pad is outside this workload. Never enumerate the owner's HID bus.
@@ -182,8 +200,13 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         for name, label in (("refresh_", "refresh"), ("_execute_hardware_write_command", "hardware"),
                 ("_core_build_state", "state_projection"), ("_core_build_lights", "lights_projection"),
                 ("coreHousekeepingTick_", "housekeeping"), ("_observe_refresh_state", "admission"),
-                ("ingest_transcript_fallback", "transcript_request")):
-            measure(cls, name, label)
+                ("coreVisualExpiry_", "visual_expiry"), ("coreLinkedSyncTick_", "linked_tick"),
+                ("coreSettingsRecovery_", "settings_recovery"), ("coreDeckProbeTick_", "deck_probe"),
+                ("ingest_transcript_fallback", "transcript_request"),
+                ("applyTranscriptFallbackBatch_", "transcript_initial_replay"),
+                ("applyTranscriptReplayChunk_", "transcript_chunk")):
+            if hasattr(cls, name):
+                measure(cls, name, label)
         from jrbar import core_server, hook_ingress, ipc, process_registry
         from jrbar.collector import AgentMonitor
         from jrbar.core_server import CoreServer
@@ -257,8 +280,9 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                     transcript.parent.mkdir(parents=True, exist_ok=True)
                     stamp = datetime.now(timezone.utc) - timedelta(hours=1)
                     with transcript.open("w") as stream:
-                        for turn in range(500):
-                            stream.write(json.dumps(transcript_row(index, -turn - 1, stamp, root / "project")) + "\n")
+                        for turn in range(history_rows or 500):
+                            at = stamp - timedelta(minutes=4 * turn) if history_rows else stamp
+                            stream.write(json.dumps(transcript_row(index, -turn - 1, at, root / "project")) + "\n")
 
         def send(name, args):
             body = {"t": "command", "v": 1, "id": "probe-" + name, "name": name, "args": args}
@@ -280,6 +304,16 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         first_state_seconds = None
         app_replies = set()
         provider_usage_requested = False
+        history_requested = False
+        history_records = None
+
+        def save_vmmap(label):
+            path = root / f"forced-history-{label}.vmmap"
+            with path.open("w") as output:
+                subprocess.run(
+                    ["/usr/bin/vmmap", "--summary", str(os.getpid())], stdout=output,
+                    stderr=subprocess.STDOUT, timeout=20, check=True,
+                )
         rss = []
         latency = []
         heap = []
@@ -295,18 +329,33 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         census_thread_start = {}
         spawn_start = spawns.copy()
         blocked_start = blocked_spawns.copy()
+        threads_start = thread_starts.copy()
         admissions = collections.Counter()
         session_counts = []
         errors = []
         resource_start = process_resources()
         resource_samples = []
-        transcript_rows = sessions * 500 if mixed or app_idle else 0
+        transcript_rows = sessions * (history_rows or 500) if mixed or app_idle else 0
         worker_hooks = 0
         warmup = 30
         end = start + warmup + seconds
+        quiet_started = None
         while time.monotonic() < end:
             now = time.monotonic()
             measured = now >= start + warmup
+            if quiet_counters and measured:
+                # During the measured minute the sampling client wakes
+                # only for a daemon frame or the end of the window.
+                if quiet_started is None:
+                    quiet_started = now
+                    cpu_start = resource.getrusage(resource.RUSAGE_SELF)
+                    resource_start = process_resources()
+                    rss.append(resident_bytes())
+                    resource_samples.append(resource_start)
+                    spawn_start = spawns.copy()
+                    blocked_start = blocked_spawns.copy()
+                    threads_start = thread_starts.copy()
+                client.settimeout(max(0.001, end - now))
             if profile and measured and not profiling_started:
                 yappi.start(builtins=True, profile_threads=True)
                 profiling_started = True
@@ -337,7 +386,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                         worker_hooks += 1
                 round_number += 1
                 next_hook = now + 5
-            if now >= next_probe:
+            if now >= next_probe and not (quiet_counters and measured):
                 if measured:
                     resource_samples.append(process_resources())
                     reading = resident_bytes()
@@ -375,6 +424,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 cpu_start = resource.getrusage(resource.RUSAGE_SELF)
                 spawn_start = spawns.copy()
                 blocked_start = blocked_spawns.copy()
+                threads_start = thread_starts.copy()
             try:
                 pending += client.recv(1024 * 1024)
                 while b"\n" in pending:
@@ -407,6 +457,18 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                         if "probe-environment" in app_replies and not provider_usage_requested:
                             provider_usage_requested = True
                             send("refresh_usage", {"providers": ["claude"]})
+                        if history_rows and frame.get("id") == "probe-refresh_usage" and not history_requested:
+                            history_requested = True
+                            save_vmmap("before")
+                            send("usage_history", {"provider": "claude", "range": "30d"})
+                        if frame.get("id") == "probe-usage_history" and history_records is None:
+                            document = frame.get("result") or {}
+                            if not document.get("pending") and not document.get("partial") and not document.get("stale"):
+                                history_records = document.get("records")
+                                save_vmmap("after")
+                    if (history_rows and history_records is None and frame.get("t") == "event"
+                            and frame.get("kind") == "usage_history_ready"):
+                        send("usage_history", {"provider": "claude", "range": "30d", "observe": True})
                     if frame.get("t") == "log" and "failed" in str(frame.get("message", "")).lower():
                         errors.append(str(frame.get("message"))[:200])
                     if measured:
@@ -417,6 +479,10 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 pass
         cpu_end = resource.getrusage(resource.RUSAGE_SELF)
         resource_end = process_resources()
+        if quiet_started is not None:
+            rss.append(resident_bytes())
+            resource_samples.append(resource_end)
+        measured_seconds = seconds if quiet_started is None else time.monotonic() - quiet_started
         transcript_monitor = getattr(holder[0], "transcript_monitor", None)
         transcript_records = sum(len(entry.records) for entry in
             getattr(transcript_monitor, "_transcript_records_cache", {}).values())
@@ -444,10 +510,15 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 and (not mixed or transcript_records > 0)
             )
         report = {"duration_seconds": seconds, "sessions": sessions, "tracing": trace,
-                  "profiling": profile or profile_main,
-                  "cpu_percent": 100 * cpu_seconds / seconds, "cpu_seconds": cpu_seconds,
-                  "cpu_seconds_per_minute": cpu_seconds * 60 / seconds,
-                  "wakeups_per_minute": {key: (resource_end[key] - resource_start[key]) * 60 / seconds
+                  "profiling": profile or profile_main or bool(history_rows),
+                  "quiet_counters": quiet_counters, "measured_seconds": measured_seconds,
+                  "forced_history_records": history_records,
+                  "thread_creations_per_minute": sum((thread_starts - threads_start).values()) * 60 / measured_seconds,
+                  "thread_creations": dict(thread_starts - threads_start),
+                  "native_threads_at_end": len(thread_cpu()),
+                  "cpu_percent": 100 * cpu_seconds / measured_seconds, "cpu_seconds": cpu_seconds,
+                  "cpu_seconds_per_minute": cpu_seconds * 60 / measured_seconds,
+                  "wakeups_per_minute": {key: (resource_end[key] - resource_start[key]) * 60 / measured_seconds
                       for key in ("idle_wakeups", "interrupt_wakeups")},
                   "footprint_max_mb": max((row["footprint_bytes"] for row in resource_samples), default=0) / 1048576,
                   "workload": "app-idle" if app_idle else ("idle" if idle else ("transcripts-and-workers" if mixed else "hooks")),
@@ -458,8 +529,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                   "rss_process_peak_mib": cpu_end.ru_maxrss / 1048576,
                   "heap_max_mb": max(heap) / 1048576 if heap else None,
                   "peak_allocations": peak_allocations,
-                  "messages_per_minute": {key: value * 60 / seconds for key, value in messages.items()},
-                  "bytes_per_minute": {key: value * 60 / seconds for key, value in sizes.items()},
+                  "messages_per_minute": {key: value * 60 / measured_seconds for key, value in messages.items()},
+                  "bytes_per_minute": {key: value * 60 / measured_seconds for key, value in sizes.items()},
                   "loop_max_ms": max(latency, default=None), "loop_samples": len(latency),
                   "loop_over_250ms": sum(x > 250 for x in latency), "framework_modules": loaded,
                   "hook_admissions": dict(admissions), "max_visible_sessions": maximum_sessions,
@@ -476,7 +547,9 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                   "cpu_threads": [{"name": value["name"], "seconds": value["seconds"] - census_thread_start.get(key, {}).get("seconds", 0)}
                     for key, value in thread_cpu().items()] if census else None,
                   "source_commit": (root / "revision.txt").read_text().strip(),
-                  "workload_valid": not errors and workload_valid}
+                  "workload_valid": not errors and workload_valid and (
+                      history_rows == 0 or history_records == history_rows * sessions
+                  )}
         (root / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         client.close()
         os.kill(os.getpid(), signal.SIGTERM)
@@ -525,16 +598,25 @@ def main():
     workload = parser.add_mutually_exclusive_group()
     workload.add_argument("--idle", action="store_true", help="leave the daemon idle after startup")
     workload.add_argument("--app-idle", action="store_true", help="seed sessions and report workspace facts once, then idle")
+    parser.add_argument("--no-devices", action="store_true", help="leave both synthetic LED devices disconnected")
+    parser.add_argument("--history-rows", type=int, default=0, help="force a 30-day scan with this many rows per session")
+    parser.add_argument("--in-process-history", action="store_true", help="use the daemon's history rollback setting")
+    parser.add_argument("--quiet-counters", action="store_true", help="sample counters at the idle window boundaries")
     parser.add_argument("--check-budget", action="store_true", help="check the synthetic CPU, memory, wakeup and stall limits")
     parser.add_argument("--source", type=Path, help="replay a frozen src directory from an earlier run")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.app_idle and args.mixed:
         parser.error("--app-idle and --mixed are separate workloads")
+    if args.history_rows < 0 or (args.history_rows and not args.app_idle):
+        parser.error("--history-rows requires --app-idle and a positive count")
+    if args.quiet_counters and (not args.app_idle or args.history_rows or args.trace or args.check_budget):
+        parser.error("--quiet-counters measures app idle alone without a timed ping budget")
     root = args.output.resolve()
     if args.child:
         child(root, args.seconds, args.sessions, args.trace, args.profile, args.census,
-              args.mixed, args.idle or args.app_idle, args.profile_main, args.app_idle)
+              args.mixed, args.idle or args.app_idle, args.profile_main, args.app_idle,
+              args.no_devices, args.history_rows, args.quiet_counters)
         return
     ingress = root / "state/jrbar/hook-ingress.sock"
     if len(os.fsencode(ingress)) >= 104:
@@ -558,6 +640,8 @@ def main():
         (root / directory).mkdir()
         env[key] = str(root / directory)
     env.update(JRBAR_TESTING="1", JRBAR_STATE_DIR=str(root / "state"), PYTHONPATH=str(root / "src"))
+    if args.in_process_history:
+        env["JRBAR_USAGE_INDEX_IN_PROCESS"] = "1"
     shutil.copyfile(__file__, root / "probe.py")
     command = [sys.executable, "-X", "importtime", str(root / "probe.py"), str(root), "--child", "--seconds", str(args.seconds), "--sessions", str(args.sessions)]
     if args.trace:
@@ -567,9 +651,12 @@ def main():
     if args.census:
         command.append("--census")
     for enabled, flag in ((args.mixed, "--mixed"), (args.idle, "--idle"), (args.app_idle, "--app-idle"),
-                          (args.profile_main, "--profile-main")):
+                          (args.profile_main, "--profile-main"), (args.no_devices, "--no-devices"),
+                          (args.quiet_counters, "--quiet-counters")):
         if enabled:
             command.append(flag)
+    if args.history_rows:
+        command.extend(("--history-rows", str(args.history_rows)))
     with (root / "stdout.log").open("w") as out, (root / "importtime.log").open("w") as err:
         result = subprocess.run(command, env=env, stdout=out, stderr=err, timeout=args.seconds + 180, check=False)
     if result.returncode != 0 or not (root / "report.json").exists():
