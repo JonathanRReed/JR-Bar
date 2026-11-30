@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 /// Runs the core daemon as a child process and keeps it alive.
 ///
@@ -58,7 +59,7 @@ public final class CoreSupervisor: @unchecked Sendable {
     private let lock = NSLock()
     private var process: Process?
     private var retiringProcesses: [Process] = []
-    private var _state: State = .idle
+    private let stateSnapshot = Mutex(State.idle)
     private var exits: [Date] = []
     private var restartTimer: DispatchWorkItem?
     private var restartEscalation: DispatchWorkItem?
@@ -108,8 +109,7 @@ public final class CoreSupervisor: @unchecked Sendable {
     deinit { stop(gracePeriod: 0, waitForExit: false) }
 
     public var state: State {
-        lock.lock(); defer { lock.unlock() }
-        return _state
+        stateSnapshot.withLock { $0 }
     }
 
     public var isRunning: Bool {
@@ -291,8 +291,7 @@ public final class CoreSupervisor: @unchecked Sendable {
         let pid = process.processIdentifier
         authSecret?.setDaemonPID(pid)
         let newState = State.running(pid: pid)
-        let changed = _state != newState
-        _state = newState
+        let changed = replaceState(newState)
         lock.unlock()
         onOutput?("supervisor", "core started (pid \(pid))")
         // The state was committed under the lock; only announce it if a
@@ -341,8 +340,7 @@ public final class CoreSupervisor: @unchecked Sendable {
         let failures = recent.count
         if failures >= maxFailures {
             let newState = State.crashed(failures: failures)
-            let changed = _state != newState
-            _state = newState
+            let changed = replaceState(newState)
             lock.unlock()
             onOutput?("supervisor", "core crashed \(failures) times in \(Int(failureWindow)) s; giving up")
             if changed, state == newState { onStateChange?(newState) }
@@ -361,8 +359,7 @@ public final class CoreSupervisor: @unchecked Sendable {
         restartTimer?.cancel()
         restartTimer = work
         let newState = State.backingOff(failures: failures, delay: delay)
-        let changed = _state != newState
-        _state = newState
+        let changed = replaceState(newState)
         lock.unlock()
         if changed, state == newState { onStateChange?(newState) }
         queue.asyncAfter(deadline: .now() + delay, execute: work)
@@ -376,10 +373,19 @@ public final class CoreSupervisor: @unchecked Sendable {
     private func setState(_ new: State, generation expectedGeneration: Int) {
         lock.lock()
         guard generation == expectedGeneration else { lock.unlock(); return }
-        let changed = _state != new
-        _state = new
+        let changed = replaceState(new)
         lock.unlock()
         if changed, state == new { onStateChange?(new) }
+    }
+
+    /// The process lock orders state changes. Readers need only the snapshot,
+    /// even while the process lock is held across a launch.
+    private func replaceState(_ new: State) -> Bool {
+        stateSnapshot.withLock { state in
+            guard state != new else { return false }
+            state = new
+            return true
+        }
     }
 
     // MARK: Secret hand-off
