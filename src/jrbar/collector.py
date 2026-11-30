@@ -106,6 +106,7 @@ from .provider_facts import (
     SourceHealth,
     WatermarkBasis,
     WatermarkOrder,
+    WorkIdentifier,
     WorkKey,
     WorkLifecycle,
     compare_watermarks,
@@ -682,29 +683,66 @@ class _CanonicalProjection:
         supplemental: tuple[AgentStatus, ...],
         now: datetime,
         horizon: float,
-    ) -> tuple[CanonicalWorkTruth, ...]:
+    ) -> tuple[tuple[CanonicalWorkTruth, ...], tuple[AgentStatus, ...]]:
         if state.works is not self.indexed:
             self._rebuild(state.works)
+        sources = {canonical_provider_id(source.provider_id): source for source in self.sources}
         if (
-            supplemental
-            or self.complex
-            or len({canonical_provider_id(source.provider_id) for source in self.sources}) != len(self.sources)
+            self.complex
+            or len(sources) != len(self.sources)
             or any(overlay.status.parent_links or overlay.status.started_at for overlay in overlays.values())
+            or any(
+                status.is_subagent or status.started_at or status.provider in {"grok", "hermes", "openclaw"}
+                for status in supplemental
+            )
         ):
             # A hidden row can settle a merge, name a worker, or vouch for
             # a live parent. Keep the complete roster for those inputs.
-            return state.works
+            return state.works, supplemental
+
+        def expired_completion(status: AgentStatus) -> bool:
+            return (
+                status.mode is AgentMode.COMPLETED
+                and status.updated_at.utcoffset() is not None
+                and bounded_age_seconds(now, status.updated_at) > horizon
+            )
+
         first_recent = bisect_left(
             self.finished, -horizon, key=lambda row: -(now - row[0]).total_seconds(),
         )
         selected = dict(self.unfiltered)
         selected.update((work.key, work) for _, work in self.finished[first_recent:])
         # Overlay modes and timestamps can make an old row visible again.
-        for key in overlays:
+        for key, overlay in overlays.items():
+            if expired_completion(overlay.status):
+                continue
             work = state.works_by_key.get(key)
             if work is not None:
                 selected[key] = work
-        return tuple(selected.values())
+        if not supplemental:
+            return tuple(selected.values()), supplemental
+
+        visible_ids = {_canonical_agent_id(work) for work in selected.values()}
+        # Keep every observation for a potentially visible ID, including an
+        # old canonical completion that blocks an even older working row.
+        # When all observations for an independent ID are expired
+        # completions, none can add a row or metadata to the live roster.
+        supplemental_ids = {
+            status.agent_id for status in supplemental if not expired_completion(status)
+        }
+        for agent_id in supplemental_ids - visible_ids:
+            parts = agent_id.split(":", 2)
+            if len(parts) != 3 or parts[1] != "session" or (source := sources.get(parts[0])) is None:
+                continue
+            try:
+                key = WorkKey(source, WorkIdentifier(parts[2]))
+            except ValueError:
+                continue
+            work = state.works_by_key.get(key)
+            if work is not None:
+                selected[key] = work
+        visible_ids.update(supplemental_ids)
+        return tuple(selected.values()), tuple(status for status in supplemental if status.agent_id in visible_ids)
 
     def project(
         self,
@@ -2080,7 +2118,7 @@ class LiveAgentMonitor(LiveSessionMemory):
     def _snapshot_inputs_locked(self, state: CanonicalOperatorState, now: datetime):
         overlays = MappingProxyType(dict(self._status_overlays_by_work_key))
         supplemental = self._supplemental_statuses_locked(state)
-        works = self._canonical_projection.select(
+        works, supplemental = self._canonical_projection.select(
             state, overlays, supplemental, now,
             max(PRESENCE_HORIZON_SECONDS, float(self.stale_after_seconds or 0.0)),
         )
