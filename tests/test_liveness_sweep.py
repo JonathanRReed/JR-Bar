@@ -38,26 +38,32 @@ def test_session_end_survives_an_active_delegation_and_one_delivery(tmp_path):
 
     entry = pr.ProcessEntry(301, 1, 5.0, "claude")
     old = pr.record_agent_process("claude", "main", entry, state_dir=tmp_path)
-    pr.write_record(replace(old, ended_at_epoch=960.0, end_reason="hook"), state_dir=tmp_path)
-    sent = []
-    clock = [1000.0]
     # A restored compatibility row may still carry the obsolete active mode.
-    ghost = replace(parent, mode=AgentMode.WORKING)
-    for _ in range(12):
-        # Restarts must not reset delivery information.
-        sweeper = pr.ProcessSweeper(
-            state_dir=tmp_path, table_loader=lambda: _launchd_table(), claude_index_loader=dict,
-            clock=lambda: clock[0],
-        )
-        reap_dead_agents(
-            [ghost], sweeper=sweeper, refresh_hint_handler=None,
-            process_payload=lambda _p, _path, payload, **_k: sent.append(json.loads(payload)),
-            log_path_for=lambda _p: tmp_path / "hooks.jsonl", now=clock[0],
-        )
-        clock[0] += 900
-    assert [(event["hook_event_name"], event["occurred_at_epoch"]) for event in sent] == [
-        ("SessionEnd", 960.0),
-    ]
+    ghost = replace(parent, mode=AgentMode.WORKING, updated_at=datetime.fromtimestamp(950, timezone.utc))
+
+    def sweep_for_three_hours(end_reason):
+        pr.write_record(replace(old, ended_at_epoch=960.0, end_reason=end_reason), state_dir=tmp_path)
+        sent = []
+        clock = [1000.0]
+        for _ in range(12):
+            # Restarts must not reset delivery information.
+            sweeper = pr.ProcessSweeper(
+                state_dir=tmp_path, table_loader=lambda: _launchd_table(), claude_index_loader=dict,
+                clock=lambda: clock[0],
+            )
+            reap_dead_agents(
+                [ghost], sweeper=sweeper, refresh_hint_handler=None,
+                process_payload=lambda _p, _path, payload, **_k: sent.append(json.loads(payload)),
+                log_path_for=lambda _p: tmp_path / "hooks.jsonl", now=clock[0],
+            )
+            clock[0] += 900
+        return [(event["hook_event_name"], event["occurred_at_epoch"]) for event in sent]
+
+    # The provider's own end went through the hook pipeline: never said again,
+    # even by a record written before ``end_delivered`` existed.
+    assert sweep_for_three_hours("hook") == []
+    # An end the sweep wrote and never delivered is said once, then settled.
+    assert sweep_for_three_hours("process_exited") == [("SessionEnd", 960.0)]
 
 
 def _launchd_table():
@@ -148,7 +154,8 @@ def test_reap_only_sweeps_live_rows_and_routes_through_hook_pipeline__and_2_more
             raise RuntimeError("disk wedged")
         sent.append(json.loads(payload))
 
-    statuses = [_status("codex", "codex:session:dead", "dead")]
+    statuses = [replace(_status("codex", "codex:session:dead", "dead"),
+                        updated_at=datetime.fromtimestamp(900, timezone.utc))]
     first = reap_dead_agents(
         statuses,
         sweeper=sweeper,
