@@ -69,7 +69,7 @@ def process_resources() -> dict[str, int]:
 def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool = False,
           census: bool = False, mixed: bool = False, idle: bool = False, profile_main: bool = False,
           app_idle: bool = False, no_devices: bool = False, history_rows: int = 0,
-          quiet_counters: bool = False, memory_timeline: bool = False) -> None:
+          quiet_counters: bool = False, memory_timeline: bool = False, hook_bursts: bool = False) -> None:
     sys.path.insert(0, str(root / "src"))
     if trace:
         tracemalloc.start(1)
@@ -165,6 +165,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     cls._core_deck_probe_now = lambda self: None
     census_seconds = collections.Counter()
     census_calls = collections.Counter()
+    live_thread_names = []
 
     def thread_cpu():
         class Info(ctypes.Structure):
@@ -214,12 +215,13 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         from jrbar.collector import AgentMonitor
         from jrbar.core_server import CoreServer
         from jrbar.daemon_loop import application
-        from jrbar.hook_ingress import AppOwnedHookIngressProcessor
+        from jrbar.hook_ingress import AppOwnedHookIngressProcessor, HookIngressService
         from jrbar.transcript_runtime import TranscriptFallbackService
 
         measure(process_registry, "_list_processes_uncached", "process_table")
         measure(CoreServer, "_encode", "server_encoding")
         measure(CoreServer, "_fan_out", "server_delivery")
+        measure(HookIngressService, "_handle_connection", "hook_connection")
         measure(AppOwnedHookIngressProcessor, "__call__", "hook_processing")
         measure(AgentMonitor, "_cached_transcript_records", "transcript_cache")
         measure(TranscriptFallbackService, "_scan", "transcript_scan")
@@ -360,6 +362,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         blocked_start = blocked_spawns.copy()
         threads_start = thread_starts.copy()
         admissions = collections.Counter()
+        measured_admissions = collections.Counter()
         session_counts = []
         errors = []
         resource_start = process_resources()
@@ -371,6 +374,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         if memory_timeline:
             end += 120.0
         quiet_started = None
+        pending_post_tool_at = None
         while time.monotonic() < end:
             now = time.monotonic()
             measured = now >= start + warmup
@@ -398,12 +402,20 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 timer_registrations.clear()
                 census_started = True
                 census_thread_start = thread_cpu()
-            if now >= next_hook:
+            if now >= next_hook and (not hook_bursts or (
+                first_state_seconds is not None and now < end - 0.4
+            )):
                 timeline_traffic = (
                     memory_timeline and traffic_started is not None
                     and not history_requested and now - traffic_started < seconds
                 )
-                for index in range(sessions if timeline_traffic or not idle else 0):
+                for index in range(sessions if hook_bursts or timeline_traffic or not idle else 0):
+                    if hook_bursts:
+                        before = admissions.copy()
+                        submit("PreToolUse", index)
+                        if measured:
+                            measured_admissions.update(admissions - before)
+                        continue
                     event = ("UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")[round_number % 4]
                     session_id = session_identity(index)
                     transcript = root / "home/.claude/projects/probe" / f"{session_id}.jsonl"
@@ -422,7 +434,16 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                         admissions[str(disposition)] += 1
                         worker_hooks += 1
                 round_number += 1
-                next_hook = now + 5
+                next_hook = now + (1 if hook_bursts else 5)
+                if hook_bursts:
+                    pending_post_tool_at = time.monotonic() + 0.080
+            if pending_post_tool_at is not None and now >= pending_post_tool_at:
+                pending_post_tool_at = None
+                before = admissions.copy()
+                for index in range(sessions):
+                    submit("PostToolUse", index)
+                if measured:
+                    measured_admissions.update(admissions - before)
             if (memory_timeline and not history_requested and traffic_started is not None
                     and now - traffic_started >= seconds):
                 service = getattr(holder[0], "_core_usage_history_service", None)
@@ -474,6 +495,10 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 spawn_start = spawns.copy()
                 blocked_start = blocked_spawns.copy()
                 threads_start = thread_starts.copy()
+            if pending_post_tool_at is not None:
+                client.settimeout(max(0.001, pending_post_tool_at - time.monotonic()))
+            elif hook_bursts:
+                client.settimeout(0.2)
             try:
                 pending += client.recv(1024 * 1024)
                 while b"\n" in pending:
@@ -567,10 +592,10 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             workload_valid = (
                 {"probe-auth", "probe-environment", "probe-refresh_usage"} <= app_replies
                 and first_state_seconds is not None and maximum_sessions >= sessions
-                and admissions == {"HookIngressDisposition.ACCEPTED": (
+                and admissions == ({"HookIngressDisposition.ACCEPTED": (
                     sessions * 4 + transcript_rows - sessions * history_rows
-                    if memory_timeline else sessions * 4
-                )}
+                    if memory_timeline else sessions * (4 + round_number * 2 if hook_bursts else 4)
+                )} if sessions else {})
             )
         elif idle:
             workload_valid = not admissions
@@ -580,6 +605,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 and set(admissions) == {"HookIngressDisposition.ACCEPTED"}
                 and (not mixed or transcript_records > 0)
             )
+        if census:
+            live_thread_names[:] = sorted(thread.name for thread in threading.enumerate())
         report = {"duration_seconds": seconds, "sessions": sessions, "tracing": trace,
                   "profiling": profile or profile_main or bool(history_rows),
                   "quiet_counters": quiet_counters, "measured_seconds": measured_seconds,
@@ -594,7 +621,9 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                   "wakeups_per_minute": {key: (resource_end[key] - resource_start[key]) * 60 / measured_seconds
                       for key in ("idle_wakeups", "interrupt_wakeups")},
                   "footprint_max_mb": max((row["footprint_bytes"] for row in resource_samples), default=0) / 1048576,
-                  "workload": "app-idle" if app_idle else ("idle" if idle else ("transcripts-and-workers" if mixed else "hooks")),
+                  "workload": "hook-bursts" if hook_bursts else (
+                      "app-idle" if app_idle else ("idle" if idle else ("transcripts-and-workers" if mixed else "hooks"))
+                  ),
                   "transcript_rows_written": transcript_rows, "worker_hooks": worker_hooks,
                   "transcript_records_cached": transcript_records,
                   "rss_mean_mb": sum(x for x in rss if x) / len(rss) / 1048576,
@@ -607,6 +636,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                   "loop_max_ms": max(latency, default=None), "loop_samples": len(latency),
                   "loop_over_250ms": sum(x > 250 for x in latency), "framework_modules": loaded,
                   "hook_admissions": dict(admissions), "max_visible_sessions": maximum_sessions,
+                  "measured_hook_admissions": dict(measured_admissions),
+                  "python_threads_at_end": live_thread_names,
                   "errors": errors, "source_sha256": (root / "source-sha256.txt").read_text().strip(),
                   "spawn_counts": dict(spawns - spawn_start), "framework_images": framework_images,
                   "blocked_probe_attempts": dict(blocked_spawns - blocked_start),
@@ -664,7 +695,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--seconds", type=float, default=600)
-    parser.add_argument("--sessions", type=int, choices=range(3, 7), default=3)
+    parser.add_argument("--sessions", type=int, choices=(0, 3, 4, 5, 6), default=3)
     parser.add_argument("--trace", action="store_true")
     parser.add_argument("--profile", action="store_true", help="separate CPU profile run; not a timing receipt")
     parser.add_argument("--census", action="store_true", help="record thread CPU per controller job")
@@ -678,6 +709,7 @@ def main():
     parser.add_argument("--in-process-history", action="store_true", help="use the daemon's history rollback setting")
     parser.add_argument("--quiet-counters", action="store_true", help="sample counters at the idle window boundaries")
     parser.add_argument("--memory-timeline", action="store_true", help="measure start, working memory, and a final history request")
+    parser.add_argument("--hook-bursts", action="store_true", help="send a synthetic tool pair per second and session")
     parser.add_argument("--check-budget", action="store_true", help="check the synthetic CPU, memory, wakeup and stall limits")
     parser.add_argument("--source", type=Path, help="replay a frozen src directory from an earlier run")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
@@ -690,11 +722,13 @@ def main():
         parser.error("--quiet-counters measures app idle alone without a timed ping budget")
     if args.memory_timeline and (not args.app_idle or not args.history_rows or args.check_budget or args.seconds < 30):
         parser.error("--memory-timeline needs app-idle, seeded history rows and at least 30 seconds")
+    if args.hook_bursts and (not args.app_idle or not args.sessions or args.quiet_counters or args.memory_timeline):
+        parser.error("--hook-bursts needs the app workload with regular counter sampling")
     root = args.output.resolve()
     if args.child:
         child(root, args.seconds, args.sessions, args.trace, args.profile, args.census,
               args.mixed, args.idle or args.app_idle, args.profile_main, args.app_idle,
-              args.no_devices, args.history_rows, args.quiet_counters, args.memory_timeline)
+              args.no_devices, args.history_rows, args.quiet_counters, args.memory_timeline, args.hook_bursts)
         return
     ingress = root / "state/jrbar/hook-ingress.sock"
     if len(os.fsencode(ingress)) >= 104:
@@ -735,6 +769,8 @@ def main():
             command.append(flag)
     if args.history_rows:
         command.extend(("--history-rows", str(args.history_rows)))
+    if args.hook_bursts:
+        command.append("--hook-bursts")
     with (root / "stdout.log").open("w") as out, (root / "importtime.log").open("w") as err:
         result = subprocess.run(command, env=env, stdout=out, stderr=err,
                                 timeout=args.seconds + (300 if args.memory_timeline else 180), check=False)

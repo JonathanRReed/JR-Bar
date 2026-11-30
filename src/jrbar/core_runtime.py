@@ -78,7 +78,8 @@ from .state_paths import default_state_dir
 
 CORE_VERSION: Final = __version__
 LINKED_SYNC_TICK_SECONDS: Final = 1.0
-HOOK_BATCH_SECONDS: Final = 0.04
+HOOK_BATCH_SECONDS: Final = 0.12
+URGENT_HOOK_BATCH_SECONDS: Final = 0.04
 SUPERVISION_SECONDS: Final = 2.0
 EXTRAS_TTL_SECONDS: Final = 30.0
 # How long after a session's last event the daemon keeps re-reading a
@@ -5123,9 +5124,10 @@ def build_headless_controller_class() -> type:
         headless = True
 
         def schedule_event_refresh(self, *, urgent: bool = False) -> None:
+            promote = urgent and not self._event_refresh_urgent
             if urgent:
                 self._event_refresh_urgent = True
-            if self.event_refresh_pending or getattr(self, "_runtime_termination_started", False):
+            if (self.event_refresh_pending and not promote) or getattr(self, "_runtime_termination_started", False):
                 return
             self.event_refresh_pending = True
             try:
@@ -5134,14 +5136,26 @@ def build_headless_controller_class() -> type:
                 self.event_refresh_pending = False
 
         def coreArmEventRefresh_(self, _payload):
-            if self._core_event_refresh_timer is None:
-                try:
-                    self._core_event_refresh_timer = _schedule_timer(HOOK_BATCH_SECONDS, self, "coreFlushEventRefresh:", False)
-                except Exception:
-                    self.event_refresh_pending = False
-                    raise
+            if not self.event_refresh_pending:
+                return
+            interval = URGENT_HOOK_BATCH_SECONDS if self._event_refresh_urgent else HOOK_BATCH_SECONDS
+            deadline = time.monotonic() + interval
+            timer = self._core_event_refresh_timer
+            if timer is not None:
+                if deadline >= self._core_event_refresh_deadline:
+                    return
+                timer.invalidate()
+                self._core_event_refresh_timer = None
+            try:
+                self._core_event_refresh_timer = _schedule_timer(interval, self, "coreFlushEventRefresh:", False)
+                self._core_event_refresh_deadline = deadline
+            except Exception:
+                self.event_refresh_pending = False
+                raise
 
         def coreFlushEventRefresh_(self, _timer):
+            if _timer is not self._core_event_refresh_timer:
+                return
             self._core_event_refresh_timer = None
             if self.event_refresh_pending:
                 self.refreshFromEvent_(None)
@@ -5158,6 +5172,64 @@ def build_headless_controller_class() -> type:
             if fallback is not None:
                 fallback.close()
             super()._remove_dnd_environment_observers()
+
+        def _set_calendar_observation_active(self, active, *, now=None) -> None:
+            super()._set_calendar_observation_active(active, now=now)
+            if not (self._calendar_observation_active or self._reminders_observation_active):
+                self._core_close_eventkit_watch()
+
+        def _set_reminders_observation_active(self, active, *, now=None) -> None:
+            super()._set_reminders_observation_active(active, now=now)
+            if not (self._calendar_observation_active or self._reminders_observation_active):
+                self._core_close_eventkit_watch()
+
+        def _core_ensure_eventkit_watch(self) -> None:
+            if self._core_eventkit_watch is not None:
+                return
+            if not (self._calendar_observation_active or self._reminders_observation_active):
+                return
+            from .native_eventkit import EKEntityTypeEvent, EKEntityTypeReminder, EKEventStore, StoreChangeWatch
+            from .native_run_loop import WakeSource
+
+            try:
+                permitted = (
+                    (self._calendar_observation_active
+                     and EKEventStore.authorizationStatusForEntityType_(EKEntityTypeEvent) == 3)
+                    or (self._reminders_observation_active
+                        and EKEventStore.authorizationStatusForEntityType_(EKEntityTypeReminder) == 3)
+                )
+                if not permitted:
+                    return
+                waiter = WakeSource()
+                try:
+                    watch = StoreChangeWatch(self._core_eventkit_changed)
+                except BaseException:
+                    waiter.close()
+                    raise
+            except (AttributeError, OSError, RuntimeError, ValueError):
+                return  # The ordinary observation deadline remains valid.
+            self._core_eventkit_watch = watch
+            _application().set_native_wait(waiter)
+
+        def _core_eventkit_changed(self) -> None:
+            super()._calendar_observation_timer_fired()
+            super()._reminders_observation_timer_fired()
+
+        def _calendar_observation_timer_fired(self) -> None:
+            self._core_ensure_eventkit_watch()
+            super()._calendar_observation_timer_fired()
+
+        def _reminders_observation_timer_fired(self) -> None:
+            self._core_ensure_eventkit_watch()
+            super()._reminders_observation_timer_fired()
+
+        def _core_close_eventkit_watch(self) -> None:
+            watch, self._core_eventkit_watch = self._core_eventkit_watch, None
+            if watch is not None:
+                try:
+                    watch.close()
+                finally:
+                    _application().set_native_wait(None)
 
         def _install_accessibility_display_observer(self):
             self._apply_accessibility_display_preferences(
@@ -5305,6 +5377,7 @@ def build_headless_controller_class() -> type:
             self._core_settings_timer = None
             self._core_deck_timer = None
             self._core_event_refresh_timer = None
+            self._core_event_refresh_deadline = 0.0
             self._core_supervision_timer = None
             self._core_supervisor_watch = None
             self._core_supervisor_pid = None
@@ -5770,22 +5843,56 @@ def build_headless_controller_class() -> type:
                 self._liveness_worker_sweep_at = self._runtime_worker_monotonic()
 
         def _core_update_liveness_watches(self, identities) -> None:
-            from .process_watch import ProcessExitSet
-
             with self._core_liveness_watch_lock:
-                if self._core_liveness_watch_closed:
-                    return
                 watch = self._core_liveness_watch
                 if watch is None and identities:
-                    try:
-                        watch = ProcessExitSet(lambda: self.performSelectorOnMainThread_withObject_waitUntilDone_(
-                            "coreLivenessExited:", None, False,
-                        ))
-                    except (AttributeError, OSError, RuntimeError):
-                        return  # The discovery deadline still covers this platform.
-                    self._core_liveness_watch = watch
+                    watch = self._core_start_kernel_watch()
             if watch is not None:
                 watch.update(identities)
+
+        def _core_start_kernel_watch(self):
+            """Create the shared watch while holding the lifecycle lock."""
+            from .process_watch import ProcessExitSet
+
+            if self._core_liveness_watch_closed:
+                return None
+            try:
+                watch = ProcessExitSet(lambda: self.performSelectorOnMainThread_withObject_waitUntilDone_(
+                    "coreLivenessExited:", None, False,
+                ))
+            except (AttributeError, OSError, RuntimeError):
+                return None
+            self._core_liveness_watch = watch
+            return watch
+
+        def _set_device_inventory_active(self, active, *, now=None) -> None:
+            if active != self._device_inventory_active:
+                with self._core_liveness_watch_lock:
+                    watch = self._core_liveness_watch
+                    if watch is None and active:
+                        watch = self._core_start_kernel_watch()
+                    if watch is not None:
+                        watch.watch_mounts(self._core_mount_changed if active else None)
+            super()._set_device_inventory_active(active, now=now)
+
+        def _device_inventory_interval(self) -> float:
+            watch = self._core_liveness_watch
+            if watch is None or not watch.watching_mounts:
+                return super()._device_inventory_interval()
+            if self._device_inventory_stable_polls < 2:
+                return legacy.STATUS_BAR_DEVICE_POLL_SECONDS
+            return 30.0
+
+        def _core_mount_changed(self) -> None:
+            self.performSelectorOnMainThread_withObject_waitUntilDone_("coreMountChanged:", None, False)
+
+        def coreMountChanged_(self, _payload) -> None:
+            if not self._device_inventory_active or self._runtime_termination_started:
+                return
+            self._device_inventory_stable_polls = 0
+            self._device_inventory_fire_at = self._presentation_monotonic() + legacy.STATUS_BAR_DEVICE_POLL_SECONDS
+            self.reconcile_lid_observation()
+            self._device_inventory_timer_fired()
 
         def coreWorkspaceFallback_(self, _timer):
             previous = self._core_workspace_retry_timer
@@ -5994,6 +6101,32 @@ def build_headless_controller_class() -> type:
             self.refresh_(None)
 
         # -- emission seams ----------------------------------------------------
+
+        def _core_recover_quiet_inputs(self) -> bool:
+            """Refresh independent inputs when the full projection has no clock edge."""
+            snapshot = self.last_snapshot
+            usage = getattr(self, "provider_usage_state", None)
+            if (
+                snapshot is None
+                or snapshot.statuses
+                or snapshot.stale_statuses
+                or self._lid_observation_has_power_demand()
+                or self.closed_lid_awake.active()
+                or self._core_time_driven_state_live()
+                or self.settings.remote_peers.publish_enabled
+                or self.settings.rainstick_idle_enabled
+                or self.settings.milestone_odometer_enabled
+                or any(row.lanes for row in getattr(usage, "snapshots", ()))
+            ):
+                return False
+            prior_intake = self.current_intake_report
+            prior_dnd = self.current_dnd_projection()
+            self.ingest_transcript_fallback()
+            self._request_t3_snapshot()
+            self.read_battery_snapshot()
+            self._refresh_dnd_environment("handle_environment_refresh")
+            intake = self.refresh_intake_report()
+            return intake == prior_intake and self.current_dnd_projection() == prior_dnd
 
         def refresh_(self, sender):
             if scene_leases.leases(self).expire():
@@ -7890,6 +8023,7 @@ def build_headless_controller_class() -> type:
 
         def _core_stop_server(self) -> None:
             _stop_usage_history(self)
+            self._core_close_eventkit_watch()
             watcher = getattr(self, "_core_settings_watcher", None)
             self._core_settings_watcher = None
             if watcher is not None:

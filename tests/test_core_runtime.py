@@ -450,17 +450,25 @@ def test_parallel_hook_hints_share_one_bounded_refresh_and_keep_urgency(headless
     observed = []
     monkeypatch.setattr(controller, "performSelectorOnMainThread_withObject_waitUntilDone_",
         lambda selector, payload, wait: getattr(controller, selector.replace(":", "_"))(payload))
-    monkeypatch.setattr(core_runtime, "_schedule_timer", lambda delay, target, selector, repeats: arms.append(
-        (delay, target, selector, repeats)) or object())
+    def arm(delay, target, selector, repeats):
+        timer = SimpleNamespace(cancelled=False)
+        timer.invalidate = lambda: setattr(timer, "cancelled", True)
+        arms.append((delay, target, selector, repeats, timer))
+        return timer
+
+    monkeypatch.setattr(core_runtime, "_schedule_timer", arm)
     controller.event_refresh_pending = False
     controller._core_event_refresh_timer = None
     controller.refreshFromEvent_ = lambda _: observed.append(controller._event_refresh_urgent)
     controller.schedule_event_refresh()
     controller.schedule_event_refresh(urgent=True)
     controller.schedule_event_refresh()
-    assert len(arms) == 1 and arms[0][0] <= 0.05 and arms[0][3] is False
+    assert len(arms) == 2 and arms[0][4].cancelled
+    assert arms[1][0] <= 0.05 and arms[1][3] is False
     assert observed == []
-    controller.coreFlushEventRefresh_(None)
+    controller.coreFlushEventRefresh_(arms[0][4])
+    assert observed == []
+    controller.coreFlushEventRefresh_(arms[1][4])
     assert observed == [True]
     assert controller._core_event_refresh_timer is None
     controller.event_refresh_pending = False

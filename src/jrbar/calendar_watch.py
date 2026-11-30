@@ -24,6 +24,7 @@ class CalendarUnavailableError(RuntimeError):
 
 
 _store = None
+_event_window = None
 
 
 def _eventkit():
@@ -146,6 +147,7 @@ def next_event_start(within_minutes: float):
     aware (UTC). The app's recent reading wins over EventKit here."""
     import time
 
+    global _event_window
     try:
         window_seconds = max(0.0, float(within_minutes)) * 60.0
         if not isfinite(float(within_minutes)) or not isfinite(window_seconds):
@@ -158,17 +160,31 @@ def next_event_start(within_minutes: float):
     if authorization_status() != AUTH_AUTHORIZED:
         raise CalendarUnavailableError("calendar access not granted")
     try:
+        from .native_eventkit import (
+            MAX_WINDOW_FACTS,
+            RECOVERY_SECONDS,
+            ObservationWindow,
+            change_revision,
+        )
         from .native_eventkit import Date as NSDate
 
         store = _shared_store()
         now = NSDate.date()
         now_timestamp = float(now.timeIntervalSince1970())
         window_end_timestamp = now_timestamp + window_seconds
-        window_end = NSDate.dateWithTimeIntervalSince1970_(window_end_timestamp)
-        predicate = store.predicateForEventsWithStartDate_endDate_calendars_(
-            now, window_end, None
-        )
-        events = store.eventsMatchingPredicate_(predicate) or []
+        revision = change_revision()
+        saved = _event_window
+        if revision is not None and saved is not None and saved.covers(
+            revision, now_timestamp, now_timestamp, window_end_timestamp,
+        ):
+            events = saved.facts
+        else:
+            query_end = window_end_timestamp + (RECOVERY_SECONDS if revision is not None else 0)
+            window_end = NSDate.dateWithTimeIntervalSince1970_(query_end)
+            predicate = store.predicateForEventsWithStartDate_endDate_calendars_(now, window_end, None)
+            events = _event_facts(store.eventsMatchingPredicate_(predicate) or [], include_end=revision is not None)
+            if revision is not None and len(events) <= MAX_WINDOW_FACTS and revision == change_revision():
+                _event_window = ObservationWindow(revision, now_timestamp, now_timestamp, query_end, events)
     except Exception as exc:
         raise CalendarUnavailableError(str(exc)) from exc
 
@@ -178,7 +194,18 @@ def next_event_start(within_minutes: float):
     if authorization_status() != AUTH_AUTHORIZED:
         raise CalendarUnavailableError("calendar access not granted")
 
-    best = None
+    eligible = (
+        (start, title) for start, end, title in events
+        if now_timestamp - 30.0 <= start <= window_end_timestamp and (end is None or end > now_timestamp)
+    )
+    best = min(eligible, key=lambda row: row[0], default=None)
+    if best is None:
+        return None
+    return best[1], datetime.fromtimestamp(best[0], tz=timezone.utc)
+
+
+def _event_facts(events, *, include_end):
+    facts = []
     for event in events:
         try:
             if event.isAllDay():
@@ -187,16 +214,12 @@ def next_event_start(within_minutes: float):
             if start is None:
                 continue
             start_timestamp = float(start.timeIntervalSince1970())
-            # The predicate also returns events already in progress;
-            # the glow is a WARNING, so only future starts count.
-            if not isfinite(start_timestamp) or not now_timestamp - 30.0 <= start_timestamp <= window_end_timestamp:
+            if not isfinite(start_timestamp):
                 continue
-            starts_at = datetime.fromtimestamp(start_timestamp, tz=timezone.utc)
+            end = event.endDate() if include_end else None
+            end_timestamp = float(end.timeIntervalSince1970()) if end is not None else None
             title = str(event.title() or "Event")
         except Exception:
             continue
-        if best is None or start_timestamp < best[1]:
-            best = (title, start_timestamp, starts_at)
-    if best is None:
-        return None
-    return best[0], best[2]
+        facts.append((start_timestamp, end_timestamp, title))
+    return tuple(facts)

@@ -59,6 +59,27 @@ def test_exit_note_for_reused_pid_cannot_end_the_new_session():
     assert not watch._watches
 
 
+@pytest.mark.skipif(not hasattr(select, "kqueue"), reason="Darwin filesystem events")
+def test_mount_notes_share_the_kernel_watch_and_filter_unrelated_events():
+    watch = ProcessExitSet(lambda: None)
+    mounts = []
+    try:
+        assert watch.watch_mounts(lambda: mounts.append(True))
+        assert watch.watching_mounts
+        assert watch._mount_callback([SimpleNamespace(filter=-9, fflags=0x20)]) is None
+        for flag in (0x08, 0x10):
+            callback = watch._mount_callback([SimpleNamespace(filter=-9, fflags=flag)])
+            assert callback is not None
+            callback()
+        assert mounts == [True, True]
+        watch.watch_mounts(None)
+        assert not watch.watching_mounts
+        assert watch._mount_callback([SimpleNamespace(filter=-9, fflags=0x08)]) is None
+    finally:
+        watch.close()
+        watch._thread.join(timeout=3)
+
+
 def test_quiet_liveness_uses_slow_discovery_and_time_bound_facts_keep_their_deadline(monkeypatch):
     controller = core_runtime.build_headless_controller_class()()
     controller._runtime_worker_monotonic = lambda: 100.0
@@ -91,3 +112,22 @@ def test_explicit_exit_asks_worker_for_a_fresh_table():
     controller._core_submit_liveness = lambda *, fresh: requested.append(fresh)
     controller.coreLivenessExited_(None)
     assert requested == [True]
+
+
+def test_mount_edge_requests_an_inventory_read_and_keeps_a_slow_recovery():
+    controller = core_runtime.build_headless_controller_class()()
+    controller._core_liveness_watch = SimpleNamespace(watching_mounts=True)
+    controller._device_inventory_active = True
+    controller._runtime_termination_started = False
+    controller._device_inventory_stable_polls = 20
+    controller._presentation_monotonic = lambda: 100.0
+    reads = []
+    controller.reconcile_lid_observation = lambda: None
+    controller._device_inventory_timer_fired = lambda: reads.append(True)
+    assert controller._device_inventory_interval() == 30.0
+    controller.coreMountChanged_(None)
+    assert reads == [True] and controller._device_inventory_interval() == 2.0
+    assert controller._device_inventory_fire_at == 102.0
+    controller._core_liveness_watch.watching_mounts = False
+    controller._device_inventory_stable_polls = 20
+    assert controller._device_inventory_interval() == 10.0

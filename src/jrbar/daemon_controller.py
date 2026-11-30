@@ -2643,14 +2643,7 @@ class StatusBarController(NSObject):
             if last_sweep is None or time.monotonic() - last_sweep >= LIVENESS_STALE_SECONDS:
                 self.pollLiveness_(None)
             _t_liveness = time.monotonic()
-            try:
-                from .integration_settings import load_integration_settings
-                from .t3_compat import update_t3_snapshot_runtime
-
-                integration_settings = load_integration_settings().settings
-                update_t3_snapshot_runtime(self, integration_settings)
-            except Exception as _t3_exc:
-                log_status_bar(f"t3 snapshot error: {_t3_exc}")
+            self._request_t3_snapshot()
             from .lineage_adapters import update_lineage_runtime
 
             update_lineage_runtime(self)
@@ -2789,6 +2782,15 @@ class StatusBarController(NSObject):
             )
 
     # --- The second Mac -------------------------------------------------
+
+    def _request_t3_snapshot(self) -> None:
+        try:
+            from .integration_settings import load_integration_settings
+            from .t3_compat import update_t3_snapshot_runtime
+
+            update_t3_snapshot_runtime(self, load_integration_settings().settings)
+        except Exception as exc:
+            log_status_bar(f"t3 snapshot error: {exc}")
 
     def merged_ledger_for(self, snapshot) -> MergedLedger:
         """This desk's rows and every peer's, in one ordered ledger.
@@ -9076,19 +9078,15 @@ class StatusBarController(NSObject):
         )
         signature = device_connection_signature(list(devices))
         stable = same_candidates and signature == self.last_connected_device_signature
-        was_backed_off = (
-            self._device_inventory_stable_polls
-            >= DEVICE_INVENTORY_STABLE_POLLS_BEFORE_BACKOFF
-        )
+        previous_interval = self._device_inventory_interval()
         self._device_inventory_stable_polls = (
             self._device_inventory_stable_polls + 1 if stable else 0
         )
-        if (
-            self._device_inventory_stable_polls
-            >= DEVICE_INVENTORY_STABLE_POLLS_BEFORE_BACKOFF
-        ) != was_backed_off:
+        interval = self._device_inventory_interval()
+        if interval != previous_interval:
             # The cadence tier flipped -- the interval comparison in the
             # scheduler reconcile sees it and rebuilds the intent.
+            self._device_inventory_fire_at = self._presentation_monotonic() + interval
             self.reconcile_lid_observation()
         if stable:
             return

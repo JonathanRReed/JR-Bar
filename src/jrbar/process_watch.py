@@ -26,6 +26,9 @@ from .native_libproc import read_bsd_info
 #: The longest name a surface shows for the process.
 MAX_PROCESS_LABEL_LENGTH = 32
 MAX_SESSION_EXIT_WATCHES = 256
+# Darwin sys/event.h and sys/mount.h. Python's select omits these names.
+_EVFILT_FS = -9
+_MOUNT_CHANGES = 0x0008 | 0x0010
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +210,7 @@ class ProcessExitWatch:
 
 
 class ProcessExitSet:
-    """One blocking kqueue reports exits for the daemon's proven PIDs."""
+    """One blocking kqueue for session exits and volume mount edges."""
 
     def __init__(self, on_exit: Callable[[], None], *, identity_reader=read_identity) -> None:
         self._queue = select.kqueue()
@@ -216,6 +219,7 @@ class ProcessExitSet:
         self._watches: dict[int, int] = {}
         self._read_identity = identity_reader
         self._on_exit = on_exit
+        self._on_mount = None
         descriptors = ()
         try:
             descriptors = os.pipe()
@@ -283,6 +287,33 @@ class ProcessExitSet:
                     changed = True
         return changed
 
+    @property
+    def watching_mounts(self) -> bool:
+        with self._lock:
+            return not self._closed and self._on_mount is not None
+
+    def watch_mounts(self, callback: Callable[[], None] | None) -> bool:
+        with self._lock:
+            if self._closed:
+                return False
+            if callback is None and self._on_mount is None:
+                return False
+            flags = select.KQ_EV_DELETE if callback is None else select.KQ_EV_ADD | select.KQ_EV_CLEAR
+            try:
+                event = select.kevent(0, filter=_EVFILT_FS, flags=flags, fflags=_MOUNT_CHANGES)
+                self._queue.control([event], 0, 0)
+            except OSError:
+                self._on_mount = None
+                return False
+            self._on_mount = callback
+            return callback is not None
+
+    def _mount_callback(self, events):
+        if not any(event.filter == _EVFILT_FS and event.fflags & _MOUNT_CHANGES for event in events):
+            return None
+        with self._lock:
+            return self._on_mount if not self._closed else None
+
     def _run(self) -> None:
         try:
             while True:
@@ -291,8 +322,15 @@ class ProcessExitSet:
                     return
                 if self._consume(events):
                     self._on_exit()
+                callback = self._mount_callback(events)
+                if callback is not None:
+                    callback()
         except OSError:
-            pass
+            with self._lock:
+                callback = self._on_mount if not self._closed else None
+                self._on_mount = None
+            if callback is not None:
+                callback()
         finally:
             with self._lock:
                 self._closed = True

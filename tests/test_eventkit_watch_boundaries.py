@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -21,7 +22,7 @@ class FakeDate:
 
     @classmethod
     def date(cls):
-        return cls(NOW)
+        return cls(time.time())
 
     @classmethod
     def dateWithTimeIntervalSince1970_(cls, timestamp):
@@ -43,11 +44,15 @@ class FakeEvent:
     def title(self):
         return self.name
 
+    def endDate(self):
+        return FakeDate(self.start + 3600)
+
 
 class FakeReminder:
-    def __init__(self, identifier, completed=False):
+    def __init__(self, identifier, completed=False, due=None):
         self.identifier = identifier
         self.completed = completed
+        self.due = due
 
     def isCompleted(self):
         return self.completed
@@ -58,14 +63,20 @@ class FakeReminder:
     def title(self):
         return "Reminder"
 
+    def due_epoch(self):
+        return self.due
+
 
 class FakeStore:
     def __init__(self):
         self.events = []
         self.bounds = None
         self.callback = None
+        self.calendar_queries = 0
+        self.reminder_queries = 0
 
     def predicateForEventsWithStartDate_endDate_calendars_(self, start, end, calendars):
+        self.calendar_queries += 1
         self.bounds = (start.timestamp, end.timestamp, calendars)
         return "events"
 
@@ -74,6 +85,7 @@ class FakeStore:
         return self.events
 
     def predicateForIncompleteRemindersWithDueDateStarting_ending_calendars_(self, start, end, calendars):
+        self.reminder_queries += 1
         self.bounds = (start.timestamp, end.timestamp, calendars)
         return "reminders"
 
@@ -99,9 +111,62 @@ def fake_eventkit(monkeypatch):
     monkeypatch.setattr(reminders_watch, "_shared_store", lambda: store)
     monkeypatch.setattr("jrbar.native_eventkit.Date", FakeDate)
     monkeypatch.setattr("time.time", lambda: NOW)
+    monkeypatch.setattr(calendar_watch, "_event_window", None)
+    monkeypatch.setattr(reminders_watch, "_reminder_window", None)
     yield store, status
     calendar_watch.forget_app_calendar_facts()
     reminders_watch.forget_app_reminders()
+
+
+def test_calendar_queries_on_store_change_and_recovery_while_lead_time_moves(fake_eventkit, monkeypatch):
+    store, _ = fake_eventkit
+    clock, revision = [NOW], [1]
+    monkeypatch.setattr("jrbar.native_eventkit.change_revision", lambda: revision[0])
+    monkeypatch.setattr("time.time", lambda: clock[0])
+    store.events = [FakeEvent(NOW + 360, "Fixture")]
+
+    assert calendar_watch.next_event_start(5) is None
+    clock[0] += 60
+    assert calendar_watch.next_event_start(5)[0] == "Fixture"
+    assert store.calendar_queries == 1
+    revision[0] += 1
+    store.events = []
+    assert calendar_watch.next_event_start(5) is None
+    assert store.calendar_queries == 2
+    clock[0] += 900
+    calendar_watch.next_event_start(5)
+    assert store.calendar_queries == 3
+
+
+def test_reminders_cross_due_time_without_a_second_predicate(fake_eventkit, monkeypatch):
+    store, _ = fake_eventkit
+    clock, revision = [NOW], [1]
+    monkeypatch.setattr("jrbar.native_eventkit.change_revision", lambda: revision[0])
+    monkeypatch.setattr("time.time", lambda: clock[0])
+    seen = []
+    reminders_watch.fetch_due(120, seen.append)
+    store.callback([FakeReminder("fixture", due=NOW + 60)])
+    clock[0] += 60
+    reminders_watch.fetch_due(120, seen.append)
+    assert seen == [[], [("fixture", "Reminder")]]
+    assert store.reminder_queries == 1
+    revision[0] += 1
+    reminders_watch.fetch_due(120, seen.append)
+    store.callback([])
+    assert seen[-1] == []
+    assert store.reminder_queries == 2
+
+
+def test_unconvertible_reminder_uses_the_narrow_predicate(fake_eventkit, monkeypatch):
+    store, _ = fake_eventkit
+    monkeypatch.setattr("jrbar.native_eventkit.change_revision", lambda: 1)
+    seen = []
+    reminders_watch.fetch_due(120, seen.append)
+    assert store.bounds == (NOW - 120, NOW + 900, None)
+    store.callback([FakeReminder("fixture")])
+    assert store.bounds == (NOW - 120, NOW, None)
+    store.callback([FakeReminder("fixture")])
+    assert seen == [[("fixture", "Reminder")]]
 
 
 @pytest.mark.parametrize("watch", [calendar_watch, reminders_watch])

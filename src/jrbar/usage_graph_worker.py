@@ -1152,9 +1152,10 @@ def _corpus_fingerprint(
         if "antigravity" in providers:
             fingerprint["gemini"] = _tree_fingerprint(Path.home() / ".gemini")
     if snapshot.usage_display_mode == "percent":
-        fingerprint["percent"] = _file_fingerprint(
-            usage_percent_history.default_percent_history_path()
-        )
+        percent_path = usage_percent_history.default_percent_history_path()
+        fingerprint["percent"] = _file_fingerprint(percent_path)
+        if percent_path.suffix == ".sqlite3":
+            fingerprint["percent_legacy"] = _file_fingerprint(percent_path.with_suffix(".jsonl"))
     return fingerprint
 
 

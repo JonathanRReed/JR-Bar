@@ -530,6 +530,7 @@ else:
         def refresh_(self, sender):
             self._deliver_pending_reset_events()
             self._request_provider_usage(force=False)
+            previous_snapshot = getattr(self, "last_snapshot", None)
             result = _BaseStatusBarController.refresh_(self, sender)
             self._note_provider_usage_activity(self._provider_usage_service())
             runtime = getattr(self, "_jrbar_optional_integration_runtime", None)
@@ -543,6 +544,10 @@ else:
                 runtime.publish_creator_output(
                     self.display_aggregate_mode(snapshot),
                     signal=signal,
+                    statuses=(
+                        (*snapshot.statuses, *snapshot.stale_statuses)
+                        if snapshot is not previous_snapshot else None
+                    ),
                 )
             return result
 

@@ -89,6 +89,7 @@ cannot confirm is `stale`, shown as such, never silently dropped. Pending asks a
 | `~/.local/state/jrbar/<provider>.pending.jsonl` | shim | hook payloads queued while no daemon listened |
 | `~/.local/state/jrbar/latest.json` | daemon | the last projected state (the app's offline fallback for the icon) |
 | `~/.local/state/jrbar/usage-samples.json` | daemon | `(at, used_pct)` samples per provider window for the forecast |
+| `~/.local/state/jrbar/usage-percent-history.sqlite3` | daemon | Per-instance quota observations. Migrates the earlier JSONL after a successful transaction. Retention deletes matching rows. |
 | `~/.local/state/jrbar/app-state.json` | app | hooks-installed stamp, login-item marker, Screen Bar flag, icon style, and the Toys and Utilities state |
 | `~/.local/state/jrbar/<provider>.jsonl`, `hook-ingress-rejections.jsonl`, `*.log` | daemon | the per-provider hook event ledgers, rejected hook frames, and logs |
 | `~/.local/state/jrbar/cloud-ingest.token` | daemon | bearer token for the loopback ingest listener |
@@ -114,8 +115,8 @@ Config settings publish last so an interrupted copy does not block its own retry
 | Login | `SMAppService` launches `JR-Bar.app` (registered on first launch; Settings › General turns it off). |
 | App launch | The app reads `app-state.json`, spawns the daemon, shows the status item, restores the Screen Bar if it was on. On the first launch it records the build and registers the login item; it installs no provider hooks by itself (Settings › Agents & Usage does). On the first launch of an upgraded build it refreshes only the hooks the detector proves are JR-Bar's. |
 | Daemon start | Loads settings, migrates from SidePulse if needed, drains pending hook files, starts the hook ingress listener, the process registry, the usage refresh worker, device discovery (volumes named `SidePulse` / `PulseDot`, the Creator Micro 2 over HID every 10 s), the keep-awake and DND controllers, remote peers, cloud ingest, then the core socket. |
-| A hook fires | provider → shim → ingress → collector → canonical operator state → projection → `state` and `lights` frames within one refresh. |
-| Every 15 s | A controller refresh: liveness sweep, transcript tails, usage staleness, device writes if the program changed. |
+| A hook fires | The ingress applies the event in order. Ordinary updates share a 120 ms batch and lifecycle or ask edges can bring it forward to 40 ms. |
+| Every 15 s | Check recovery inputs. An empty roster with unchanged inputs and no live clock skips the presentation rebuild. |
 | Usage | Provider usage refresh on its own worker (Claude OAuth usage endpoint when consented, Codex, Gemini, Devin, Grok, Antigravity, OpenCode, Cursor, OpenAI API where configured); one sample per window into `usage-samples.json` when the percentage moves or five minutes pass. |
 | Light change | The presentation compiler clamps every program (2 Hz, 1 Hz for saturated red), the safety compiler and firmware parser validate it, the hardware worker writes `LEDS.LED` atomically to the Pro and Dot in one command when linked, and the Screen Bar receives the same program with its anchor so the band is phase-locked to the strip. |
 | App quit | The app sends SIGTERM to the daemon; the daemon releases power holds, saves samples and history, and writes `off` to every strip. |

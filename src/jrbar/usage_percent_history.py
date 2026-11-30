@@ -4,7 +4,7 @@ The token/cost/sessions graph can only show claude and codex because only
 they leave local transcript records. Every other provider answers a single
 point-in-time question -- "what percent is left right now" -- so the only
 way to chart them is to remember those answers. This module is that memory:
-a private JSONL of (provider, source instance, lane, remaining_percent,
+a private index of (provider, source instance, lane, remaining_percent,
 observed_at) samples, deduplicated at the exact account source so an all-day
 session adds dozens of points, not thousands, plus the projection that turns
 the file into the same graph-model shape the settings chart already draws.
@@ -31,11 +31,12 @@ from .private_io import (
     atomic_private_write,
     read_private_bytes_with_identity,
     read_private_text,
+    unlink_private_file_if_unchanged,
 )
 from .provider_feature_settings import ProviderInstanceRetentionProjection
 from .providers import default_state_dir
 
-PERCENT_HISTORY_FILE_NAME = "usage-percent-history.jsonl"
+PERCENT_HISTORY_FILE_NAME = "usage-percent-history.sqlite3"
 #: A lane's sample is worth writing when its value moved at least this
 #: much, or this much time passed -- whichever comes first.
 PERCENT_RECORD_MIN_DELTA = 1.0
@@ -189,6 +190,11 @@ def append_percent_observations(
     prune_existing: bool = True,
 ) -> int:
     """Persist pre-filtered records and enforce exact-instance retention."""
+    if path.suffix == ".sqlite3":
+        return _append_indexed_observations(
+            path, records, retention_projection=retention_projection, now_epoch=now_epoch,
+            prune_existing=prune_existing,
+        )
     if retention_projection is None:
         if not records:
             return 0
@@ -247,6 +253,47 @@ def append_percent_observations(
     )
 
 
+def _append_indexed_observations(path, records, *, retention_projection, now_epoch, prune_existing) -> int:
+    from .percent_history_store import write_rows
+
+    legacy = path.with_suffix(".jsonl")
+    try:
+        old_stat = legacy.lstat()
+        payload, old_identity = read_private_bytes_with_identity(
+            legacy, max_bytes=2 * audit.TRIM_THRESHOLD_BYTES,
+        )
+    except FileNotFoundError:
+        payload, old_identity, old_stat = b"", None, None
+    now = time.time() if now_epoch is None else float(now_epoch)
+    cutoffs = None if retention_projection is None else {
+        identity: now - retention_days * 86_400.0
+        for identity, retention_days in _retention_by_identity(retention_projection).items()
+        if retention_days > 0
+    }
+
+    def eligible(text):
+        return [row for row in _parse_history_lines(text)
+                if cutoffs is None or (row[:2] in cutoffs and row[4] >= cutoffs[row[:2]])]
+
+    fresh = eligible(_serialize_history(records))
+    migrated = eligible(payload.decode("utf-8", errors="replace"))
+    if not fresh and old_identity is None and not path.exists():
+        return 0
+    write_rows(
+        path, migrated + fresh,
+        cutoffs=cutoffs if prune_existing else None,
+        cap=audit.TRIM_THRESHOLD_BYTES // 80,
+    )
+    if old_identity is not None:
+        try:
+            current = legacy.lstat()
+            if (current.st_size, current.st_mtime_ns) == (old_stat.st_size, old_stat.st_mtime_ns):
+                unlink_private_file_if_unchanged(legacy, expected_identity=old_identity)
+        except FileNotFoundError:
+            pass  # Another completed migration already removed this source.
+    return len(fresh)
+
+
 def _parse_history_lines(text: str) -> list[tuple[str, str, str, float, float]]:
     parsed: list[tuple[str, str, str, float, float]] = []
     for line in text.splitlines():
@@ -302,6 +349,12 @@ def percent_graph_model(
     the previous known value forward so the line stays readable; days before
     the first sample remain gaps.
     """
+    return _percent_graph_rows(
+        _parse_history_lines(history_text), days=days, provider_ids=provider_ids, now=now, period_label=period_label,
+    )
+
+
+def _percent_graph_rows(rows, *, days, provider_ids, now, period_label):
     current = now or datetime.now()
     day_keys = [
         (current - timedelta(days=offset)).date().isoformat()
@@ -313,9 +366,7 @@ def percent_graph_model(
         for index, day in enumerate(day_keys)
     )
     worst_by_identity_day: dict[tuple[str, str], dict[str, float]] = {}
-    for provider_id, source_instance_id, _lane_id, percent, epoch in _parse_history_lines(
-        history_text
-    ):
+    for provider_id, source_instance_id, _lane_id, percent, epoch in rows:
         if provider_id not in provider_ids:
             continue
         try:
@@ -604,13 +655,22 @@ def shared_percent_graph_model(
     ("claude", "codex") is exactly why the chart looked like a
     two-provider app. Providers with no history contribute no line.
     """
-    from .private_io import read_private_text
     from .provider_usage_platform import provider_descriptors
 
     path = default_percent_history_path()
-    history_text = read_private_text(path) if path.exists() else ""
-    return percent_graph_model(
-        history_text,
+    rows = None
+    if path.suffix == ".sqlite3":
+        from .percent_history_store import read_rows
+
+        rows = read_rows(path)
+        path = path.with_suffix(".jsonl")
+    if rows is None:
+        try:
+            rows = _parse_history_lines(read_private_text(path, tighten=False))
+        except FileNotFoundError:
+            rows = []
+    return _percent_graph_rows(
+        rows,
         days=days,
         provider_ids=tuple(
             descriptor.provider_id for descriptor in provider_descriptors()

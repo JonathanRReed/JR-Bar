@@ -71,7 +71,7 @@ class DaemonObject:
             for _, _, timer in loop.timers:
                 if timer.target is target and timer.selector == selector and timer.userInfo() == payload:
                     timer.invalidate()
-            loop.condition.notify_all()
+            loop._notify_waiter()
 
 
 class DaemonLoop:
@@ -83,6 +83,7 @@ class DaemonLoop:
         self.stopping = False
         self.delegate = None
         self.watchdog = None
+        self._native_wait = None
 
     def setDelegate_(self, delegate):
         self.delegate = delegate
@@ -93,7 +94,19 @@ class DaemonLoop:
     def terminate_(self, _sender):
         with self.condition:
             self.stopping = True
-            self.condition.notify_all()
+            self._notify_waiter()
+
+    def _notify_waiter(self):
+        self.condition.notify_all()
+        if self._native_wait is not None:
+            self._native_wait.wake()
+
+    def set_native_wait(self, waiter):
+        """Swap the wait source from the loop's thread."""
+        with self.condition:
+            previous, self._native_wait = self._native_wait, waiter
+        if previous is not None:
+            previous.close()
 
     def post(self, callback, *, wait=False):
         done = threading.Event() if wait else None
@@ -116,7 +129,7 @@ class DaemonLoop:
                     raise RuntimeError("daemon loop stopped")
                 return None
             self.queue.append(run)
-            self.condition.notify_all()
+            self._notify_waiter()
         if done is not None:
             # A stopped loop cannot strand a command reader during shutdown.
             while not done.wait(0.1):
@@ -133,7 +146,7 @@ class DaemonLoop:
                 return
             timer.registered = True
             heapq.heappush(self.timers, (timer.deadline, next(self.sequence), timer))
-            self.condition.notify_all()
+            self._notify_waiter()
 
     def addTimer_forMode_(self, timer, _mode):
         self.add_timer(timer)
@@ -150,6 +163,7 @@ class DaemonLoop:
         try:
             self.delegate.applicationDidFinishLaunching_(None)
             while not self.stopping:
+                waiter = None
                 with self.condition:
                     while self.timers and not self.timers[0][2].valid:
                         heapq.heappop(self.timers)
@@ -168,8 +182,13 @@ class DaemonLoop:
                             self.add_timer(timer)
                     else:
                         delay = max(0.0, self.timers[0][0] - now) if self.timers else None
-                        self.condition.wait(delay)
-                        continue
+                        waiter = self._native_wait
+                        if waiter is None:
+                            self.condition.wait(delay)
+                            continue
+                if waiter is not None:
+                    waiter.wait(delay)
+                    continue
                 watchdog = self.watchdog
                 if watchdog is not None:
                     watchdog.arm()
@@ -182,13 +201,16 @@ class DaemonLoop:
                         watchdog.finish()
         finally:
             self.stopping = True
-            if self.delegate is not None:
-                self.delegate.applicationWillTerminate_(None)
-            with self.condition:
-                for _, _, timer in self.timers:
-                    timer.invalidate()
-                self.timers.clear()
-                self.queue.clear()
+            try:
+                if self.delegate is not None:
+                    self.delegate.applicationWillTerminate_(None)
+            finally:
+                self.set_native_wait(None)
+                with self.condition:
+                    for _, _, timer in self.timers:
+                        timer.invalidate()
+                    self.timers.clear()
+                    self.queue.clear()
 
 
 _application = None

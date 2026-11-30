@@ -54,10 +54,10 @@ HOOK_INGRESS_READ_TIMEOUT_SECONDS: Final = 0.25
 # the byte stream just barely alive still dies at this deadline instead
 # of holding a worker slot for hours.
 HOOK_INGRESS_CONNECTION_DEADLINE_SECONDS: Final = 5.0
-# Bound on simultaneous inbound connections, each served by its own
-# worker thread (one wedged or trickling peer can no longer serialize
-# every hook behind it).
+# Bound on simultaneous inbound readers. A trickling peer cannot serialize
+# every hook behind it. Readers are reused and the surplus retire when idle.
 MAX_HOOK_INGRESS_CONNECTIONS: Final = 8
+HOOK_INGRESS_READER_IDLE_SECONDS: Final = 15.0
 HOOK_INGRESS_LISTEN_BACKLOG: Final = 32
 # A parked ``--decide`` connection hands its worker slot back before it
 # waits (answer_decisions.py bounds how many wait at once), so a burst of
@@ -465,11 +465,12 @@ class HookIngressService:
         self._server_thread: threading.Thread | None = None
         self._server_running = False
         self._accept_wakeup: _AcceptWakeup | None = None
-        self._connection_slots = threading.BoundedSemaphore(
-            MAX_HOOK_INGRESS_CONNECTIONS
-        )
+        self._readers_ready = threading.Condition(self._server_lock)
+        self._pending_connections: deque[socket.socket] = deque()
+        self._busy_readers = 0
         self._connections: set[socket.socket] = set()
         self._connection_workers: set[threading.Thread] = set()
+        self._decision_workers: set[threading.Thread] = set()
         self._path_guard: _SocketPathGuard | None = None
         self._bound_identity: tuple[int, int] | None = None
 
@@ -508,9 +509,6 @@ class HookIngressService:
                 guard.chmod_socket(bound_identity, 0o600)
                 server.listen(HOOK_INGRESS_LISTEN_BACKLOG)
                 guard.assert_socket_identity(bound_identity)
-                self._connection_slots = threading.BoundedSemaphore(
-                    MAX_HOOK_INGRESS_CONNECTIONS
-                )
                 self._connections.clear()
                 self._connection_workers.clear()
                 self._accept_wakeup = _AcceptWakeup()
@@ -846,21 +844,63 @@ class HookIngressService:
                 if not self._server_running or self._server_socket is not server:
                     connection.close()
                     return
-                slot = self._connection_slots.acquire(blocking=False)
-                if slot:
-                    worker = threading.Thread(
-                        target=self._serve_connection,
-                        args=(connection,),
-                        name="JRBarHookIngressConn",
-                        daemon=True,
-                    )
-                    self._connections.add(connection)
-                    self._connection_workers.add(worker)
-            if not slot:
+                admitted = self._queue_connection_locked(connection)
+            if not admitted:
                 # Outside the server lock: the refusal takes the queue's.
                 self._refuse_without_a_slot(connection)
                 continue
-            worker.start()
+
+    def _queue_connection_locked(self, connection: socket.socket) -> bool:
+        load = len(self._pending_connections) + self._busy_readers
+        if load >= MAX_HOOK_INGRESS_CONNECTIONS:
+            return False
+        if load >= len(self._connection_workers):
+            worker = threading.Thread(target=self._read_connections, name="JRBarHookIngressReader", daemon=True)
+            self._connection_workers.add(worker)
+            try:
+                worker.start()
+            except RuntimeError:
+                self._connection_workers.discard(worker)
+                return False
+        self._connections.add(connection)
+        self._pending_connections.append(connection)
+        self._readers_ready.notify()
+        return True
+
+    def _read_connections(self) -> None:
+        current = threading.current_thread()
+        while True:
+            with self._readers_ready:
+                idle_until = time.monotonic() + HOOK_INGRESS_READER_IDLE_SECONDS
+                while self._server_running and not self._pending_connections:
+                    remaining = idle_until - time.monotonic()
+                    if len(self._connection_workers) == 1:
+                        self._readers_ready.wait()
+                    elif remaining <= 0.0:
+                        self._connection_workers.discard(current)
+                        return
+                    else:
+                        self._readers_ready.wait(remaining)
+                if not self._server_running:
+                    self._connection_workers.discard(current)
+                    return
+                connection = self._pending_connections.popleft()
+                self._busy_readers += 1
+            handed_off = False
+            try:
+                parked = self._handle_connection(connection)
+                if parked is not None:
+                    handed_off = self._hand_off_decision(connection, parked)
+                    if not handed_off:
+                        self._unpark(parked)
+            except Exception:
+                self._send_response(connection, HookIngressDisposition.REFUSED_FULL)
+                self._expect_spooled_event()
+            finally:
+                if not handed_off:
+                    self._close_connection(connection)
+                with self._readers_ready:
+                    self._busy_readers -= 1
 
     def _refuse_without_a_slot(self, connection: socket.socket) -> None:
         """Every worker slot is held: answer refused_full, then close.
@@ -890,24 +930,35 @@ class HookIngressService:
         finally:
             connection.close()
 
-    def _serve_connection(self, connection: socket.socket) -> None:
-        parked = None
+    def _hand_off_decision(self, connection: socket.socket, parked) -> bool:
+        with self._server_lock:
+            if not self._server_running:
+                return False
+            worker = threading.Thread(target=self._serve_decision, args=(connection, parked),
+                                      name="JRBarHookDecision", daemon=True)
+            self._decision_workers.add(worker)
+            try:
+                worker.start()
+            except RuntimeError:
+                self._decision_workers.discard(worker)
+                return False
+        return True
+
+    def _serve_decision(self, connection: socket.socket, parked) -> None:
         try:
-            try:
-                parked = self._handle_connection(connection)
-            finally:
-                # A parked decision waits outside the worker slots.
-                self._connection_slots.release()
-            if parked is not None:
-                self._await_decision(connection, parked)
+            self._await_decision(connection, parked)
         finally:
-            try:
-                connection.close()
-            except OSError:
-                pass
+            self._close_connection(connection)
             with self._server_lock:
-                self._connections.discard(connection)
-                self._connection_workers.discard(threading.current_thread())
+                self._decision_workers.discard(threading.current_thread())
+
+    def _close_connection(self, connection: socket.socket) -> None:
+        try:
+            connection.close()
+        except OSError:
+            pass
+        with self._server_lock:
+            self._connections.discard(connection)
 
     def _broker(self):
         if self._decision_broker is None:
@@ -1120,6 +1171,8 @@ class HookIngressService:
 
     def _stop_server(self, deadline: float) -> bool:
         with self._server_lock:
+            self._server_running = False
+            self._readers_ready.notify_all()
             parked = tuple(self._parked)
             self._parked.clear()
         # Parked hooks fall through to the agents' own prompts before their
@@ -1130,11 +1183,12 @@ class HookIngressService:
             except Exception:
                 pass
         with self._server_lock:
-            self._server_running = False
             server = self._server_socket
             self._server_socket = None
             connections = tuple(self._connections)
-            workers = tuple(self._connection_workers)
+            self._connections.clear()
+            workers = (*self._connection_workers, *self._decision_workers)
+            self._pending_connections.clear()
             thread = self._server_thread
             wakeup = self._accept_wakeup
             if wakeup is not None:
@@ -1160,10 +1214,7 @@ class HookIngressService:
             except OSError:
                 pass
         for worker in workers:
-            # A worker still between "added to the set" and ".start()" was
-            # never started: join() on it raises, and its already-closed
-            # connection makes it exit on its own anyway.
-            if worker is current or worker.ident is None:
+            if worker is current:
                 continue
             remaining = deadline - self._now()
             if remaining <= 0.0:

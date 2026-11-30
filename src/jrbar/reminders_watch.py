@@ -24,6 +24,7 @@ class RemindersUnavailableError(RuntimeError):
 
 
 _store = None
+_reminder_window = None
 
 
 def _eventkit():
@@ -130,7 +131,7 @@ def app_due_reminders(*, now: float):
     return [(identifier, "Reminder") for identifier in facts[1]]
 
 
-def fetch_due(lookback_seconds: float, completion) -> None:
+def fetch_due(lookback_seconds: float, completion, *, _prefetch: bool = True) -> None:
     """Async: ``completion(items)`` where items is a list of
     (calendar_item_identifier, title) for INCOMPLETE reminders whose due
     date fell inside [now - lookback, now]. Called on an EventKit queue;
@@ -140,6 +141,7 @@ def fetch_due(lookback_seconds: float, completion) -> None:
     while an EventKit fetch is pending."""
     import time
 
+    global _reminder_window
     try:
         lookback = max(0.0, float(lookback_seconds))
         if not isfinite(float(lookback_seconds)):
@@ -156,21 +158,30 @@ def fetch_due(lookback_seconds: float, completion) -> None:
     if authorization_status() != AUTH_AUTHORIZED:
         raise RemindersUnavailableError("reminders access not granted")
 
+    from .native_eventkit import MAX_WINDOW_FACTS, RECOVERY_SECONDS, ObservationWindow, change_revision
+    from .native_eventkit import Date as NSDate
+
+    revision = change_revision() if _prefetch else None
+    now = time.time()
+    saved = _reminder_window
+    if revision is not None and saved is not None and saved.covers(revision, now, now - lookback, now):
+        reported = app_due_reminders(now=now)
+        _deliver_due(completion, _due_in_window(saved.facts, now, lookback) if reported is ... else reported)
+        return
+    query_end = now + RECOVERY_SECONDS if revision is not None else now
+
     def _handler(reminders):
+        global _reminder_window
         reported = app_due_reminders(now=time.time())
         if reported is not ...:
-            try:
-                completion(reported)
-            except Exception:
-                pass
+            _deliver_due(completion, reported)
             return
         try:
             if reminders is None or authorization_status() != AUTH_AUTHORIZED:
                 return
         except RemindersUnavailableError:
             return
-        items: list[tuple[str, str]] = []
-        seen: set[str] = set()
+        facts = []
         for reminder in reminders or []:
             try:
                 if reminder.isCompleted():
@@ -179,23 +190,52 @@ def fetch_due(lookback_seconds: float, completion) -> None:
                 title = str(reminder.title() or "Reminder")
             except Exception:
                 continue
-            if identifier and identifier not in seen:
-                seen.add(identifier)
-                items.append((identifier, title))
-        try:
-            completion(items)
-        except Exception:
-            pass
+            if not identifier:
+                continue
+            if revision is None:
+                facts.append((identifier, title, now))
+                continue
+            try:
+                due = reminder.due_epoch()
+                known = due is not None and isfinite(due)
+            except Exception:
+                known = False
+            if not known:
+                # EventKit's own narrow predicate remains authoritative
+                # for records whose floating or calendar-specific date
+                # cannot be converted into an epoch.
+                try:
+                    fetch_due(lookback, completion, _prefetch=False)
+                except RemindersUnavailableError:
+                    pass
+                return
+            facts.append((identifier, title, due))
+        if revision is not None and len(facts) <= MAX_WINDOW_FACTS and revision == change_revision():
+            _reminder_window = ObservationWindow(revision, now, now - lookback, query_end, tuple(facts))
+        _deliver_due(completion, _due_in_window(facts, now, lookback))
 
     try:
-        from .native_eventkit import Date as NSDate
-
         store = _shared_store()
-        end = NSDate.date()
-        start = NSDate.dateWithTimeIntervalSince1970_(float(end.timeIntervalSince1970()) - lookback)
+        end = NSDate.dateWithTimeIntervalSince1970_(query_end)
+        start = NSDate.dateWithTimeIntervalSince1970_(now - lookback)
         predicate = store.predicateForIncompleteRemindersWithDueDateStarting_ending_calendars_(
             start, end, None
         )
         store.fetchRemindersMatchingPredicate_completion_(predicate, _handler)
     except Exception as exc:
         raise RemindersUnavailableError(str(exc)) from exc
+
+
+def _due_in_window(facts, now, lookback):
+    items = {}
+    for identity, title, due in facts:
+        if now - lookback <= due <= now:
+            items.setdefault(identity, title)
+    return list(items.items())
+
+
+def _deliver_due(completion, items):
+    try:
+        completion(items)
+    except Exception:
+        pass

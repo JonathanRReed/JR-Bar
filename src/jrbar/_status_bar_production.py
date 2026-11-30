@@ -24,6 +24,7 @@ from .battery_runtime import BatteryObservation, BatteryObservationService
 from .core_state import CoreDomain, CoreStateStore, StateDelta
 from .device_projection import light_rows_for_provider, projection_for_provider
 from .intake_runtime import IntakeProbeResult, IntakeProbeService
+from .keep_awake import fresh_battery_snapshot
 from .ledger_runtime import LedgerPublishResult, RemoteLedgerPublisher
 from .local_health import LocalHealthMonitor, LocalHealthSnapshot, format_local_health
 from .performance_metrics import PerformanceRegistry, PerformanceSnapshot
@@ -45,6 +46,12 @@ TRANSCRIPT_CHUNK_RECORDS = 32
 TRANSCRIPT_CHUNK_CPU_SECONDS = 0.005
 
 _LegacyStatusBarController = _legacy._DaemonController
+
+
+def _battery_refresh_facts(observation, *, now):
+    if not isinstance(observation, BatteryObservation):
+        return observation
+    return observation.snapshot, observation.reason, fresh_battery_snapshot(observation, now=now) is not None
 
 
 def _terminate_controller(controller, notification, *, legacy_terminate=None):
@@ -239,7 +246,10 @@ else:
                 return
             previous = getattr(self, "_production_battery_observation", None)
             self._production_battery_observation = observation
-            if getattr(self, "_runtime_started", False) and observation != previous:
+            now = time.monotonic()
+            if getattr(self, "_runtime_started", False) and (
+                _battery_refresh_facts(previous, now=now) != _battery_refresh_facts(observation, now=now)
+            ):
                 self.schedule_event_refresh()
 
         def _transcript_service(self) -> TranscriptFallbackService:
@@ -715,10 +725,9 @@ else:
                     getattr(self, "current_calendar_alert", None),
                     getattr(self, "current_reminder_alert", None),
                 ),
-                CoreDomain.BATTERY: getattr(
-                    self,
-                    "_production_battery_observation",
-                    None,
+                CoreDomain.BATTERY: _battery_refresh_facts(
+                    getattr(self, "_production_battery_observation", None),
+                    now=time.monotonic(),
                 ),
                 CoreDomain.SETTINGS: settings,
                 CoreDomain.REMOTE: (
@@ -787,14 +796,21 @@ else:
 
             store = self._core_state_store()
             first_observation = not store.snapshot.fingerprints
-            delta = self._observe_refresh_state()
             now = time.monotonic()
             heartbeat_due = (
-                now - float(getattr(self, "_production_last_full_refresh", 0.0))
+                now - max(float(getattr(self, "_production_last_full_refresh", 0.0)),
+                          float(getattr(self, "_production_last_recovery_at", 0.0)))
                 >= FULL_REFRESH_HEARTBEAT_SECONDS
             )
             forced = bool(getattr(self, "_production_force_refresh", False))
             self._production_force_refresh = False
+            if heartbeat_due and not first_observation and not forced:
+                recover = getattr(self, "_core_recover_quiet_inputs", None)
+                if callable(recover) and recover():
+                    heartbeat_due = False
+                    self._production_last_recovery_at = now
+                    self._performance().record("refresh_recovery", 0.0, outcome="inputs_checked")
+            delta = self._observe_refresh_state()
             admission: RefreshAdmission = admit_refresh(
                 delta,
                 first_observation=first_observation,
