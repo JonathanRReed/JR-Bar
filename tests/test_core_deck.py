@@ -619,6 +619,27 @@ def deck_live(headless, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
     return controller
 
 
+def _pad_handed_back(controller) -> bool:
+    """Whether the newest runtime is the one the controller holds.
+
+    The setup path hands the pad back on its worker: the runtime is started
+    (which notifies the fixture's condition) and then stored on the
+    controller. Wait on that condition, in short bounded turns, until both
+    have happened; five seconds is the ceiling, not the wait.
+    """
+
+    def held() -> bool:
+        runtimes = controller._deck_test_runtimes
+        return bool(runtimes) and runtimes[-1] is controller._jrbar_optional_integration_runtime
+
+    changed = controller._deck_test_runtime_changed
+    with changed:
+        for _ in range(250):
+            if changed.wait_for(held, timeout=0.02):
+                return True
+    return held()
+
+
 def test_plan_apply_and_restore_run_the_setup_path_without_alerts(deck_live) -> None:
     controller = deck_live
     device = controller._deck_test_devices[SERIAL]
@@ -634,7 +655,7 @@ def test_plan_apply_and_restore_run_the_setup_path_without_alerts(deck_live) -> 
     assert plan["changes"][0].startswith("Key 0: KC_A -> KV_OAI_AG00;")
     assert plan["preview"].startswith("Selected profile 1, layer 1:")
     assert device.writes == []  # inspection only reads
-    assert controller._deck_test_runtimes[-1] is controller._jrbar_optional_integration_runtime  # the pad was handed back
+    assert _pad_handed_back(controller)  # the pad was handed back
     state = controller._core_build_state()["deck"]
     assert state["keymap"]["layers"] == [
         {"profile": 0, "layer": 0, "label": "Profile 1 / Layer 1: Layer 1", "scope": "automatic", "owner": "jrbar"}
