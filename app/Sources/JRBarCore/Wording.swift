@@ -217,6 +217,20 @@ public enum UsageTime {
         }
     }
 
+    /// The day alone of a reset after today: "Wed", or "Oct 11" a week or more
+    /// out. The shortest reset wording a narrow cell can still show.
+    public static func resetDay(_ epoch: Double?, now: Double, locale: Locale = .autoupdatingCurrent,
+                                timeZone: TimeZone = .current) -> String? {
+        guard let epoch, epoch.isFinite, now.isFinite, epoch - now >= 3600 else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let date = Date(timeIntervalSince1970: epoch)
+        if calendar.isDate(date, inSameDayAs: Date(timeIntervalSince1970: now)) { return nil }
+        let template = epoch - now < 7 * 86400 ? "EEE" : "MMM d"
+        return UsageDateFormatters.shared.withFormatter(locale: locale, timeZone: timeZone,
+                                                        format: .template(template)) { $0.string(from: date) }
+    }
+
     public static func runsOut(at epoch: Double, now: Double, locale: Locale = .autoupdatingCurrent,
                                timeZone: TimeZone = .current, style: UsageRunOutStyle = .timeLeft, captionStyle: QuotaCaptionStyle = .named) -> String {
         runOutForms(at: epoch, now: now, locale: locale, timeZone: timeZone, style: style, captionStyle: captionStyle)[0]

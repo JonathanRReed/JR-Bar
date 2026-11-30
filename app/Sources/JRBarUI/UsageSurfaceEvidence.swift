@@ -27,3 +27,26 @@ public struct UsageForecastEvidence: PreferenceKey {
         value.merge(nextValue(), uniquingKeysWith: { _, last in last })
     }
 }
+
+/// The form a panel usage row chose: "named" ("42% used"), "bare" ("42%"),
+/// either with " compact" when its reset captions went short, or "overflow".
+public struct UsagePanelFormEvidence: PreferenceKey {
+    public static let defaultValue: [String: String] = [:]
+    public static func reduce(value: inout [String: String], nextValue: () -> [String: String]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, last in last })
+    }
+}
+
+/// The caption wording a panel usage cell showed, and whether it had to truncate.
+public struct UsagePanelCaptionFit: Equatable, Sendable {
+    public let text: String
+    public let form: Int
+    public let truncated: Bool
+}
+
+public struct UsagePanelCaptionEvidence: PreferenceKey {
+    public static let defaultValue: [String: UsagePanelCaptionFit] = [:]
+    public static func reduce(value: inout [String: UsagePanelCaptionFit], nextValue: () -> [String: UsagePanelCaptionFit]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, last in last })
+    }
+}

@@ -36,6 +36,36 @@ public struct UsageGaugeReading: Equatable, Sendable {
         return UsageTime.runOutForms(at: at, now: timestamp, locale: locale,
                                     timeZone: timeZone, style: forecast?.runOutStyle ?? .timeLeft, captionStyle: captionStyle)
     }
+    /// True when the caption is a reset time, the one wording that windows
+    /// sharing a row keep in step ("Resets in 40m" beside "Resets Tue 9:13 AM",
+    /// or "in 40m" beside "Tue 9:13 AM"). A warning or a stale age stands alone.
+    public var captionIsReset: Bool { !stale && footnote == resetFootnote }
+
+    /// The caption from its fullest wording to its shortest. A reset caption
+    /// gives its named form, or with `compact` its short forms; any other
+    /// caption gives every form it has either way.
+    public func captionForms(compact: Bool) -> [String] {
+        var forms: [String]
+        if stale {
+            forms = [readingAge, readingAge == "Reading age unknown" ? "Age unknown" : readingAge]
+        } else if case .runsOut(let at) = forecast?.verdict {
+            let style = forecast?.runOutStyle ?? .timeLeft
+            forms = footnoteForms + UsageTime.runOutForms(at: at, now: timestamp, locale: locale,
+                                                          timeZone: timeZone, style: style, captionStyle: .compact)
+        } else if !captionIsReset || !compact {
+            forms = [footnote]
+        } else if let resetAt {
+            let short = UsageTime.resetLine(resetAt, now: timestamp, locale: locale, timeZone: timeZone, captionStyle: .compact)
+            forms = [short]
+            if short.hasPrefix("Reset ") { forms.append(String(short.dropFirst("Reset ".count))) }
+            if let day = UsageTime.resetDay(resetAt, now: timestamp, locale: locale, timeZone: timeZone) { forms.append(day) }
+        } else {
+            forms = footnote == "Waiting for a new reading" ? ["Awaiting reading", "Waiting"] : [footnote]
+        }
+        var unique: [String] = []
+        for form in forms where !form.isEmpty && !unique.contains(form) { unique.append(form) }
+        return unique
+    }
     public var forecastHelp: String {
         [forecast?.headline(now: Date(timeIntervalSince1970: timestamp), timeZone: timeZone, locale: locale),
          forecast.flatMap { SessionAwarePace.roomText($0, now: timestamp) },
@@ -155,8 +185,6 @@ public struct UsageGaugeRow: View {
     public static let compactRowHeight: CGFloat = 36
     fileprivate static let compactIdentityWidth: CGFloat = 116
     fileprivate static let compactPercentWidth: CGFloat = 66
-    private static let panelCellHeight: CGFloat = 32
-    private static let panelPoolLabelHeight: CGFloat = 14
     public let provider: CoreProviderUsage
     public let includeAbsent: Bool
     public let name: String
@@ -348,27 +376,36 @@ public struct UsageGaugeRow: View {
     }
 
     /// Inline window labels keep both single-window and paired rows self-contained.
+    /// The cells give way by rule rather than overflow: each caption takes its
+    /// longest wording that fits, and when a bar would drop under its minimum the
+    /// word "used" moves from the numbers up into the window labels.
     private var panelWindows: some View {
         HStack(alignment: .top, spacing: 10) {
             ProviderLogoTile(provider: provider.id, accent: tileAccent)
             compactIdentity.frame(width: Self.compactIdentityWidth - 30)
+            ViewThatFits(in: .horizontal) {
+                panelCells(.named, compactCaptions: false)
+                panelCells(.named, compactCaptions: true)
+                panelCells(.bare, compactCaptions: false)
+                panelCells(.bare, compactCaptions: true)
+                panelCells(.bare, compactCaptions: true, overflow: true)
+            }
+        }
+    }
+
+    private func panelCells(_ form: PanelUsageCell.NumberForm, compactCaptions: Bool, overflow: Bool = false) -> some View {
+        PanelEqualColumns(spacing: 10) {
             ForEach(provider.panelColumns, id: \.rawValue) { column in
                 if let window = provider.panelWindow(in: column) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(UsageWindowLabel.column(window.name))
-                            .font(JRBarTokens.TypeStyle.caption.font)
-                            .foregroundStyle(neutralInk.secondary).lineLimit(1)
-                            .frame(height: Self.panelPoolLabelHeight, alignment: .leading)
-                            .help(accessibilityValue)
-                        compactGauge(window)
-                            .frame(height: Self.panelCellHeight)
-                    }
-                    .frame(minWidth: compactColumnWidth, maxWidth: .infinity)
-                    .preference(key: UsageGaugeCellEvidence.self,
-                                value: [column.rawValue: cellState(window)])
+                    PanelUsageCell(reading: reading(for: window), title: UsageWindowLabel.column(window.name),
+                                   accent: accent, form: form, compactCaption: compactCaptions,
+                                   overflow: overflow, help: accessibilityValue)
+                        .preference(key: UsageGaugeCellEvidence.self, value: [column.rawValue: cellState(window)])
                 }
             }
         }
+        .preference(key: UsagePanelFormEvidence.self,
+                    value: [provider.identity: overflow ? "overflow" : form.rawValue + (compactCaptions ? " compact" : "")])
     }
 
     public static func compactWidth(windowCount: Int, columnWidth: CGFloat) -> CGFloat {
@@ -378,7 +415,7 @@ public struct UsageGaugeRow: View {
     public static func panelAdditionalHeight(_ provider: CoreProviderUsage) -> CGFloat {
         guard provider.quotaSource, !provider.usageIsOff, !provider.windows.isEmpty,
               !["absent", "not_found"].contains(provider.availability) else { return 0 }
-        return panelPoolLabelHeight + 2
+        return PanelUsageCell.labelHeight + 2
     }
 
     @ViewBuilder private var compactWindows: some View {
@@ -571,6 +608,166 @@ public struct UsageGaugeRow: View {
                 .frame(height: 0)
                 .accessibilityHidden(true)
                 .preference(key: UsageGaugeCellEvidence.self, value: [name: .empty])
+        }
+    }
+}
+
+/// One window in a panel usage row: its label, its number beside a bar, and a
+/// caption. A row offers its cells a few forms in order and keeps the first
+/// in which every cell fits whole: the bar never drops under
+/// `minimumBarWidth`, a caption shows its longest wording that fits, and no
+/// text is cut. `overflow` is the last resort for strings nobody planned for;
+/// tests prove no real reading reaches it.
+struct PanelUsageCell: View {
+    enum NumberForm: String, Sendable { case named, bare }
+    static let minimumBarWidth: CGFloat = 28
+    static let labelHeight: CGFloat = 14
+    private static let cellHeight: CGFloat = 32
+
+    @Environment(\.jrbarInk) private var neutralInk
+    @Environment(\.quotaAlertThreshold) private var quotaAlertThreshold
+    let reading: UsageGaugeReading
+    let title: String
+    let accent: Color
+    let form: NumberForm
+    let compactCaption: Bool
+    var overflow = false
+    let help: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            FittingText(forms: labelForms, alignment: .leading, truncates: overflow)
+                .font(JRBarTokens.TypeStyle.caption.font)
+                .foregroundStyle(neutralInk.secondary)
+                .frame(height: Self.labelHeight, alignment: .leading)
+                .help(help)
+            VStack(alignment: .trailing, spacing: 0) {
+                amount
+                FittingText(forms: reading.captionForms(compact: compactCaption), alignment: .trailing,
+                            truncates: overflow, evidence: reading.id)
+                    .font(JRBarTokens.TypeStyle.caption.font)
+                    .foregroundStyle(captionColor)
+                    .preference(key: UsageGaugeEvidence.self, value: [reading.id: reading])
+            }
+            .frame(height: Self.cellHeight)
+            .help(reading.forecastHelp)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(reading.accessibilityLabel)
+        }
+    }
+
+    /// A bare number carries "used" in its label; a long label lets it go.
+    private var labelForms: [String] {
+        form == .bare && reading.percentUsed != nil ? ["\(title) used", title] : [title]
+    }
+
+    private func quotaColor(_ used: Double) -> Color {
+        switch UsageNumber.quotaTone(used, threshold: quotaAlertThreshold) {
+        case .normal: accent
+        case .attention: Tone.warning.color
+        case .failure: Tone.failure.color
+        }
+    }
+
+    @ViewBuilder private var amount: some View {
+        if let used = reading.percentUsed {
+            let normal = UsageNumber.quotaTone(used, threshold: quotaAlertThreshold) == .normal
+            let words = form == .named ? UsageNumber.used(used) : UsageNumber.percent(used)
+            HStack(spacing: JRBarTokens.Space.xs) {
+                Text(words)
+                    .font((normal ? JRBarTokens.TypeStyle.body : .headline).font).monospacedDigit()
+                    .foregroundStyle(reading.stale ? neutralInk.stale : neutralInk.label)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: !overflow, vertical: false)
+                JRBarGauge(value: used, tint: quotaColor(used), stale: reading.stale, height: 4)
+                    .frame(minWidth: overflow ? 0 : Self.minimumBarWidth, idealWidth: Self.minimumBarWidth, maxWidth: .infinity)
+            }
+        } else {
+            Text(reading.elapsed ? UsageStatus.reset.word : UsageWindowLabel.unknownPercent)
+                .font((reading.elapsed ? JRBarTokens.TypeStyle.headline : .body).font)
+                .foregroundStyle(reading.elapsed ? JRBarTokens.Ink.reset : neutralInk.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: !overflow, vertical: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var captionColor: Color {
+        switch reading.captionTone {
+        case .secondary: neutralInk.secondary
+        case .attention: Tone.warning.color
+        case .failure: Tone.failure.color
+        }
+    }
+}
+
+/// Text that asks for the width of its shortest wording and shows the longest
+/// wording that fits the width it is given. With `truncates` it shows the
+/// shortest wording and lets it truncate.
+struct FittingText: View {
+    let forms: [String]
+    let alignment: Alignment
+    var truncates = false
+    var evidence: String?
+
+    var body: some View {
+        let shortest = forms.last ?? ""
+        if truncates {
+            Text(shortest).lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: alignment)
+                .preference(key: UsagePanelCaptionEvidence.self, value: fit(shortest, form: forms.count, truncated: true))
+        } else {
+            ZStack(alignment: alignment) {
+                Text(shortest).fixedSize().hidden().accessibilityHidden(true)
+                ViewThatFits(in: .horizontal) {
+                    ForEach(Array(forms.enumerated()), id: \.offset) { index, form in
+                        Text(form).fixedSize()
+                            .preference(key: UsagePanelCaptionEvidence.self, value: fit(form, form: index, truncated: false))
+                    }
+                }
+                .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: alignment)
+            }
+            .frame(maxWidth: .infinity, alignment: alignment)
+        }
+    }
+
+    private func fit(_ text: String, form: Int, truncated: Bool) -> [String: UsagePanelCaptionFit] {
+        guard let evidence else { return [:] }
+        return [evidence: UsagePanelCaptionFit(text: text, form: form, truncated: truncated)]
+    }
+}
+
+/// Columns of one width that report the width their widest member needs, so
+/// a row only takes a form when every column fits in an equal share.
+struct PanelEqualColumns: Layout {
+    var spacing: CGFloat
+
+    private func columnWidth(_ total: CGFloat, count: Int) -> CGFloat {
+        max(0, (total - spacing * CGFloat(count - 1)) / CGFloat(count))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let count = subviews.count
+        let total: CGFloat
+        if let width = proposal.width, width.isFinite {
+            total = width
+        } else {
+            let widest = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+            total = widest * CGFloat(count) + spacing * CGFloat(count - 1)
+        }
+        let column = ProposedViewSize(width: columnWidth(total, count: count), height: proposal.height)
+        let height = subviews.map { $0.sizeThatFits(column).height }.max() ?? 0
+        return CGSize(width: total, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let width = columnWidth(bounds.width, count: subviews.count)
+        for (index, subview) in subviews.enumerated() {
+            let x = bounds.minX + CGFloat(index) * (width + spacing)
+            subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: width, height: bounds.height))
         }
     }
 }
