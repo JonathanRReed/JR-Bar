@@ -124,6 +124,8 @@ def native_eventkit():
     value.pointer = None
     event.isAllDay()
     event.startDate()
+    event.endDate()
+    event.title()
     value = call(_class("EKReminder"), "reminderWithEventStore:", arguments=(c.c_void_p,),
                  values=(store.pointer,), object_result=True)
     reminder = native.Reminder(value.pointer)
@@ -131,6 +133,15 @@ def native_eventkit():
     reminder.isCompleted()
     reminder.calendarItemIdentifier()
     reminder.title()
+    reminder.due_epoch()
+    observed = []
+    watch = native.StoreChangeWatch(lambda: observed.append(True))
+    try:
+        call(watch.center.pointer, "postNotificationName:object:", None,
+             (c.c_void_p, c.c_void_p), (watch.name, None))
+        assert observed == [True]
+    finally:
+        watch.close()
 
 
 def native_sound():
@@ -145,13 +156,19 @@ def native_sound():
 
 
 def native_run_loop():
-    from .native_run_loop import Pump
+    from .native_run_loop import Pump, WakeSource
 
     pump = Pump()
     try:
         pump.run(0)
     finally:
         pump.close()
+    source = WakeSource()
+    try:
+        source.wake()
+        source.wait(1)
+    finally:
+        source.close()
 
 
 def native_blocks():
@@ -233,6 +250,18 @@ def file_tree_watch():
     watch.close()
 
 
+def process_watch():
+    from .process_watch import ProcessExitSet
+
+    watcher = ProcessExitSet(lambda: None)
+    try:
+        assert watcher.watch_mounts(lambda: None)
+    finally:
+        watcher.close()
+        watcher._thread.join(timeout=2)
+    assert not watcher._thread.is_alive()
+
+
 def hid():
     import hid
 
@@ -250,18 +279,6 @@ def exercise(snapshot):
     for name in NATIVE_STEPS:
         error = None
         try:
-def process_watch():
-    from .process_watch import ProcessExitSet
-
-    watcher = ProcessExitSet(lambda: None)
-    try:
-        assert watcher.watch_mounts(lambda: None)
-    finally:
-        watcher.close()
-        watcher._thread.join(timeout=2)
-    assert not watcher._thread.is_alive()
-
-
             globals()[name]()
         except Exception as failure:
             error = type(failure).__name__

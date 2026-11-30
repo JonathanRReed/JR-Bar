@@ -5164,6 +5164,64 @@ def build_headless_controller_class() -> type:
                 fallback.close()
             super()._remove_dnd_environment_observers()
 
+        def _set_calendar_observation_active(self, active, *, now=None) -> None:
+            super()._set_calendar_observation_active(active, now=now)
+            if not (self._calendar_observation_active or self._reminders_observation_active):
+                self._core_close_eventkit_watch()
+
+        def _set_reminders_observation_active(self, active, *, now=None) -> None:
+            super()._set_reminders_observation_active(active, now=now)
+            if not (self._calendar_observation_active or self._reminders_observation_active):
+                self._core_close_eventkit_watch()
+
+        def _core_ensure_eventkit_watch(self) -> None:
+            if self._core_eventkit_watch is not None:
+                return
+            if not (self._calendar_observation_active or self._reminders_observation_active):
+                return
+            from .native_eventkit import EKEntityTypeEvent, EKEntityTypeReminder, EKEventStore, StoreChangeWatch
+            from .native_run_loop import WakeSource
+
+            try:
+                permitted = (
+                    (self._calendar_observation_active
+                     and EKEventStore.authorizationStatusForEntityType_(EKEntityTypeEvent) == 3)
+                    or (self._reminders_observation_active
+                        and EKEventStore.authorizationStatusForEntityType_(EKEntityTypeReminder) == 3)
+                )
+                if not permitted:
+                    return
+                waiter = WakeSource()
+                try:
+                    watch = StoreChangeWatch(self._core_eventkit_changed)
+                except BaseException:
+                    waiter.close()
+                    raise
+            except (AttributeError, OSError, RuntimeError, ValueError):
+                return  # The ordinary observation deadline remains valid.
+            self._core_eventkit_watch = watch
+            _application().set_native_wait(waiter)
+
+        def _core_eventkit_changed(self) -> None:
+            super()._calendar_observation_timer_fired()
+            super()._reminders_observation_timer_fired()
+
+        def _calendar_observation_timer_fired(self) -> None:
+            self._core_ensure_eventkit_watch()
+            super()._calendar_observation_timer_fired()
+
+        def _reminders_observation_timer_fired(self) -> None:
+            self._core_ensure_eventkit_watch()
+            super()._reminders_observation_timer_fired()
+
+        def _core_close_eventkit_watch(self) -> None:
+            watch, self._core_eventkit_watch = self._core_eventkit_watch, None
+            if watch is not None:
+                try:
+                    watch.close()
+                finally:
+                    _application().set_native_wait(None)
+
         def _install_accessibility_display_observer(self):
             self._apply_accessibility_display_preferences(
                 legacy.refresh_accessibility_display_preferences(self._accessibility_display_preferences)
@@ -5783,6 +5841,50 @@ def build_headless_controller_class() -> type:
             if watch is not None:
                 watch.update(identities)
 
+        def _core_start_kernel_watch(self):
+            """Create the shared watch while holding the lifecycle lock."""
+            from .process_watch import ProcessExitSet
+
+            if self._core_liveness_watch_closed:
+                return None
+            try:
+                watch = ProcessExitSet(lambda: self.performSelectorOnMainThread_withObject_waitUntilDone_(
+                    "coreLivenessExited:", None, False,
+                ))
+            except (AttributeError, OSError, RuntimeError):
+                return None
+            self._core_liveness_watch = watch
+            return watch
+
+        def _set_device_inventory_active(self, active, *, now=None) -> None:
+            if active != self._device_inventory_active:
+                with self._core_liveness_watch_lock:
+                    watch = self._core_liveness_watch
+                    if watch is None and active:
+                        watch = self._core_start_kernel_watch()
+                    if watch is not None:
+                        watch.watch_mounts(self._core_mount_changed if active else None)
+            super()._set_device_inventory_active(active, now=now)
+
+        def _device_inventory_interval(self) -> float:
+            watch = self._core_liveness_watch
+            if watch is None or not watch.watching_mounts:
+                return super()._device_inventory_interval()
+            if self._device_inventory_stable_polls < 2:
+                return legacy.STATUS_BAR_DEVICE_POLL_SECONDS
+            return 30.0
+
+        def _core_mount_changed(self) -> None:
+            self.performSelectorOnMainThread_withObject_waitUntilDone_("coreMountChanged:", None, False)
+
+        def coreMountChanged_(self, _payload) -> None:
+            if not self._device_inventory_active or self._runtime_termination_started:
+                return
+            self._device_inventory_stable_polls = 0
+            self._device_inventory_fire_at = self._presentation_monotonic() + legacy.STATUS_BAR_DEVICE_POLL_SECONDS
+            self.reconcile_lid_observation()
+            self._device_inventory_timer_fired()
+
         def coreWorkspaceFallback_(self, _timer):
             previous = self._core_workspace_retry_timer
             self._core_workspace_retry_timer = None
@@ -5841,50 +5943,6 @@ def build_headless_controller_class() -> type:
                 and link.get("state") in {"linked", "failed"}
                 and self._core_linked.epoch is not None
                 and core_power.lid_closed(self) is not True
-        def _core_start_kernel_watch(self):
-            """Create the shared watch while holding the lifecycle lock."""
-            from .process_watch import ProcessExitSet
-
-            if self._core_liveness_watch_closed:
-                return None
-            try:
-                watch = ProcessExitSet(lambda: self.performSelectorOnMainThread_withObject_waitUntilDone_(
-                    "coreLivenessExited:", None, False,
-                ))
-            except (AttributeError, OSError, RuntimeError):
-                return None
-            self._core_liveness_watch = watch
-            return watch
-
-        def _set_device_inventory_active(self, active, *, now=None) -> None:
-            if active != self._device_inventory_active:
-                with self._core_liveness_watch_lock:
-                    watch = self._core_liveness_watch
-                    if watch is None and active:
-                        watch = self._core_start_kernel_watch()
-                    if watch is not None:
-                        watch.watch_mounts(self._core_mount_changed if active else None)
-            super()._set_device_inventory_active(active, now=now)
-
-        def _device_inventory_interval(self) -> float:
-            watch = self._core_liveness_watch
-            if watch is None or not watch.watching_mounts:
-                return super()._device_inventory_interval()
-            if self._device_inventory_stable_polls < 2:
-                return legacy.STATUS_BAR_DEVICE_POLL_SECONDS
-            return 30.0
-
-        def _core_mount_changed(self) -> None:
-            self.performSelectorOnMainThread_withObject_waitUntilDone_("coreMountChanged:", None, False)
-
-        def coreMountChanged_(self, _payload) -> None:
-            if not self._device_inventory_active or self._runtime_termination_started:
-                return
-            self._device_inventory_stable_polls = 0
-            self._device_inventory_fire_at = self._presentation_monotonic() + legacy.STATUS_BAR_DEVICE_POLL_SECONDS
-            self.reconcile_lid_observation()
-            self._device_inventory_timer_fired()
-
                 and bool(getattr(self.settings, "linked_dot_clock_correction", True))
             )
             if active and self._core_linked_sync_timer is None:
@@ -7930,6 +7988,7 @@ def build_headless_controller_class() -> type:
 
         def _core_stop_server(self) -> None:
             _stop_usage_history(self)
+            self._core_close_eventkit_watch()
             watcher = getattr(self, "_core_settings_watcher", None)
             self._core_settings_watcher = None
             if watcher is not None:
