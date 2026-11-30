@@ -54,7 +54,6 @@ struct UtilitySettingsRenderProofTests {
 
             let alerts = NotificationsPage(store: store)
                 .toggleStyle(CardToggleStyle())
-                .environment(\.adaptiveSettingsRows, true)
                 .padding(JRBarTokens.Space.xl)
                 .environment(store)
             try await U5Proof.render(alerts, name: "alerts-follow-focus", width: 610, dark: dark)
@@ -110,7 +109,9 @@ struct UtilitySettingsRenderProofTests {
                     let toy = try #require(fixture.settings.cardToy(id))
                     fixture.settings.openFeature(id)
                     let page = SettingsSheetContent(store: fixture.settings, sheet: .feature(id))
-                    try write(page, name: "\(id)-\(size.name)-viewport", size: size, dark: dark)
+                    // A sheet never gets narrower than its own minimum.
+                    let sheetSize = (size.name, max(size.width, SettingsSheetContent.minimumWidth), size.height)
+                    try write(page, name: "\(id)-\(size.name)-viewport", size: sheetSize, dark: dark)
                     let previousFolds = fixture.settings.openFolds
                     fixture.settings.openFolds.insert(SettingsFeatureOptions.fold(id))
                     for section in SettingsFeatureOptions.sectionTitles[id] ?? [] {

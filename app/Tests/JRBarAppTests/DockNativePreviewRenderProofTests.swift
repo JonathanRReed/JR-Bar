@@ -22,6 +22,8 @@ struct DockNativePreviewRenderProofTests {
             calendarColor: .init(red: 0.25, green: 0.5, blue: 0.9), location: location)
     }
 
+    /// A whole preview: the fixed-size medium widget inside the preview's own padding.
+    static var sceneWidth: CGFloat { DockPreviewSize.medium.widgetSize.width + 2 * DockPreviewSize.medium.outerPadding }
     static let calendarModes = ["none", "all-day", "ongoing", "many", "long-title", "no-access", "loading"]
     static func state(_ mode: String) -> DockCalendarPreview.State {
         switch mode {
@@ -67,7 +69,9 @@ struct DockNativePreviewRenderProofTests {
                                             calendar: Self.utc, actions: actions)
                     .padding(14)
                     .background(dark ? Color(nsColor: .windowBackgroundColor) : Color.white)
-                try ProofRender.write(card, size: CGSize(width: 348, height: 110),
+                // The card is the medium widget, a fixed size, plus the padding above.
+                let widget = DockPreviewSize.medium.widgetSize
+                try ProofRender.write(card, size: CGSize(width: widget.width + 28, height: widget.height + 28),
                     name: "dock-calendar-\(mode)-\(theme)", dark: dark, settle: 0)
             }
             for mode in ["playing", "paused", "no-artwork", "nothing-playing", "loading"] {
@@ -86,7 +90,7 @@ struct DockNativePreviewRenderProofTests {
                 }
                 let scene = DockPreviewView(content: content, actions: DockPreviewActions(content: content))
                     .background(dark ? Color(nsColor: .windowBackgroundColor) : Color.white)
-                try ProofRender.write(scene, size: CGSize(width: 370, height: 180),
+                try ProofRender.write(scene, size: CGSize(width: Self.sceneWidth, height: 300),
                     name: "dock-media-\(mode)-\(theme)", dark: dark, settle: 0)
             }
             let expandedMedia = DockPreviewSamples.music()
@@ -94,7 +98,7 @@ struct DockNativePreviewRenderProofTests {
             let expandedScene = DockPreviewView(content: expandedMedia, actions: DockPreviewActions(content: expandedMedia))
                 .background(dark ? Color(nsColor: .windowBackgroundColor) : Color.white)
             try ProofRender.write(expandedScene,
-                size: CGSize(width: 370, height: 220), name: "dock-media-windows-\(theme)", dark: dark, settle: 0)
+                size: CGSize(width: Self.sceneWidth, height: 440), name: "dock-media-windows-\(theme)", dark: dark, settle: 0)
             let full = DockPreviewSamples.music()
             full.media = nil
             full.appName = "Calendar"
@@ -108,7 +112,7 @@ struct DockNativePreviewRenderProofTests {
                 full.nativeWindowsExpanded = windows
                 let scene = DockPreviewView(content: full, actions: DockPreviewActions(content: full))
                     .background(dark ? Color(nsColor: .windowBackgroundColor) : Color.white)
-                try ProofRender.write(scene, size: CGSize(width: 370, height: 220),
+                try ProofRender.write(scene, size: CGSize(width: Self.sceneWidth, height: 440),
                     name: "dock-calendar-windows-\(windows)-\(theme)", dark: dark, settle: 0)
             }
         }

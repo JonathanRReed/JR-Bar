@@ -1,4 +1,5 @@
 import AppKit
+import JRBarCore
 import JRBarTestSupport
 import SwiftUI
 import Testing
@@ -45,6 +46,9 @@ struct DockNativeAppCardRenderProofTests {
         }
     }
 
+    /// The medium widget is a fixed size; a narrower proof cut it at both sides.
+    static var width: CGFloat { DockPreviewSize.medium.widgetSize.width + 2 * DockPreviewSize.medium.outerPadding + 16 }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
     func cards() throws {
         for dark in [false, true] {
@@ -59,7 +63,7 @@ struct DockNativeAppCardRenderProofTests {
             let adding = DockRemindersCard(state: .items(Self.entries()), now: Self.now,
                 actions: DockPreviewActions(content: DockPreviewContent()), adding: true, draft: "Water the plants")
                 .padding(16).background(dark ? Color(nsColor: .windowBackgroundColor) : .white)
-            try ProofRender.write(adding, size: CGSize(width: 360, height: 300),
+            try ProofRender.write(adding, size: CGSize(width: Self.width, height: 300),
                                   name: "u2-reminders-new-\(theme)", dark: dark, settle: 0)
             for mode in Self.shortcutModes {
                 let content = base("Shortcuts", bundle: "com.apple.shortcuts", symbol: "square.stack.3d.up.fill")
@@ -102,7 +106,7 @@ struct DockNativeAppCardRenderProofTests {
         let host = NSHostingView(rootView: scene)
         host.layoutSubtreeIfNeeded()
         let height = max(120, host.fittingSize.height)
-        try ProofRender.write(scene, size: CGSize(width: 360, height: height),
+        try ProofRender.write(scene, size: CGSize(width: Self.width, height: height),
                               name: "u2-\(name)", dark: dark, settle: 0)
     }
 }

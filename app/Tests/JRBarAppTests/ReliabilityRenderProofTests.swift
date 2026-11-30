@@ -22,26 +22,15 @@ struct ReliabilityRenderProofTests {
         usage.readResetStatus = { _ in CoreReply(id: "fixture", ok: true, result: .object([
             "persistence": .object(["dirty": .bool(true), "error": .string("refused_full")])])) }
         await usage.loadResetStatus().value
-        let directory = URL(fileURLWithPath: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"] ?? "/tmp/jrbar-l7-proof")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for dark in [false, true] {
             let content = VStack(spacing: 20) {
                 StreamDeckCard(store: settings)
                 if usage.resetSaveFailure != nil { ResetSaveNotice {} }
             }
             .padding(24)
-            .frame(width: 760)
-            .background(dark ? Color(white: 0.12) : Color(white: 0.97))
-            .environment(\.colorScheme, dark ? .dark : .light)
-            .environment(\.renderSnapshot, true)
             .environment(settings)
-            let renderer = ImageRenderer(content: content)
-            renderer.scale = 2
-            let image = try #require(renderer.nsImage)
-            let tiff = try #require(image.tiffRepresentation)
-            let bitmap = try #require(NSBitmapImageRep(data: tiff))
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: directory.appendingPathComponent("consent-and-reset-save-\(dark ? "dark" : "light").png"))
+            // A window capture: ImageRenderer cannot draw native switches.
+            try await U5Proof.render(content, name: "consent-and-reset-save", width: 760, dark: dark)
         }
     }
 }
