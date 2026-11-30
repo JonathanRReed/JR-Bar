@@ -18,29 +18,37 @@ This round makes JR-Bar calmer and lighter: the menu bar icon is one small mark 
 - An ear shrinks to the room an app's menus leave it. It used to close when a menu title reached it.
 - Settings is six pages: General, Agents, Alerts, Lights, Notch & Tools and Toys, with one Advanced sheet for everything else and a sheet for each light under Lights. Nothing was removed, and search finds every control where it now lives, including inside Advanced.
 - The Menu Bar, Dock, Notch, Keep Awake, Confetti and other cards show their everyday controls first and keep the rest under More options. The Menu Bar card was 3,152 points tall; closed it is 722.
+- More options on the Menu Bar, Dock and Notch cards is five folded sections, each saying what is set inside it. The floating list of hidden items has one name everywhere, the Hidden Items List, and changing item spacing asks before it quits and reopens the apps it names.
 - While the background service is down, each window says so once, in a banner with Restart. Settings used to repeat "Reconnect to change this setting." under every row.
 - The panel keeps one order: Needs you, Agents, Usage. Agents and Usage used to swap places depending on whether anything was running. An empty section is one quiet line.
 - A quota says what its number is: "42% used". A bar near its limit takes the alert colour and one at its limit the failure colour, with the number always beside it.
+- A time beside a quota says which time it is: "Resets in 40m", or "Runs out in about 2h" when the forecast is sooner than the reset. The notch card keeps the short forms it has always drawn.
 - Each window has one name. The Agents window was called Overview in some places and Control Center in others; the Usage Center's first tab is Summary; the background process is "the background service" wherever a person reads it. The old names still find things in the palette and in jrbar:// links.
 - A Claude Code row says what Claude reports about itself: the task it is on ("task 4 of 5"), the model after a switch, and when a teammate has gone idle.
 - When three Claude sessions fail on a server error within five minutes, the Usage block says Claude looks unwell, for a while. Nothing is fetched to learn it.
 - OpenCode 2 loads JR-Bar's plugin (version 1 still does), and an OpenCode 2 permission ask can be answered from JR-Bar: Approve, Deny, and Always allow where OpenCode offers it.
+- An OpenCode ask that arrives while the background service is restarting is kept for it, briefly, instead of being lost. The new Claude Code hooks are installed only when the installed Claude Code is new enough to know them.
 - Setup asks for one permission, Notifications, where it listed thirteen. Watching agents and answering them needs none. Every other permission is asked by the feature that needs it, when you turn that feature on.
 - Follow Focus reads whether a Focus is on without Full Disk Access. Rules for a Focus by name still need it, as their own choice.
 - A Wi-Fi rule that names a network asks for Location itself; a rule for any Wi-Fi change works without it.
 - Tab reaches the panel's controls, and the controls that only answered a click or a drag on the panel and the notch card have keyboard and VoiceOver actions.
 - Fold gives back its memory when the lid has been still for a few seconds. It kept three full-screen pictures ready, about 69 MB, for as long as the app ran, and reads the lid less often while it is not moving.
 - Closing the Agents window, the Usage Center, Studio, History or Settings releases what the window held. A toy or utility that is switched off builds nothing at launch.
-- The app does its reading of the background service's updates off the main thread, and the notch, the playing bars and the status mark animate without the app redrawing them.
+- The app does its reading of the background service's updates off the main thread.
+- The status mark breathes in ten steps a second, the notch's working face changes fifteen times a second and the playing bars about eleven, instead of on every frame the display draws. A smooth animation in the menu bar made macOS redraw the whole bar at the display's rate; measured on a working Mac, what JR-Bar costs the system's window server fell from about three points of a processor core to about one.
+- A long Screen Bar light program is handed to the system in small steps. Installing one used to hold the app for about 80 milliseconds at a time, long enough to feel in the notch.
 - Keep Awake and the closed-lid hold share one helper. There were two, each holding the same assertion.
 - The background service reads the battery itself instead of starting a helper each time, and no longer walks the whole token history every minute: it reads a provider's history when that provider's files change, in a short-lived helper whose memory goes back to the Mac when it finishes.
 - A long first read of old transcripts no longer freezes the background service. It could stop answering for twelve seconds; the read is taken in pieces with everything else served in between.
+- A session that has just started is no longer marked finished a few seconds later. The background service judged it against a list of processes read before the session existed, and sent a finished notice for an agent that was still working.
+- A session that has ended is ended once. Two old Claude sessions were being ended again every minute for hours, with their rows lighting up in between.
+- A burst of tool events from one agent step is one update to the app, where each event was its own. An ask is never held back for this.
 - A quiet background service wakes less than once a second. It notices a finished session and a quit app when they happen instead of checking every few seconds.
 - A feature that is off loads nothing in the background service: the status server, the phone alert, webhooks, remote Macs, calendar and reminders.
 - The download is 30 MB, from 37, and the installed app 60 MB, from 99. The app no longer ships a table of symbol names that only a debugger reads.
 - The Shelf no longer crashes when a file's picture finishes loading while the tray is being drawn.
 - Creator Micro keeps its board when a session in the list has no project.
-- `make test` runs the everyday tests and `make test-full` all of them. The whole Python suite takes about three minutes where it took far longer, and the Swift suite about a minute.
+- `make test` runs the everyday tests and `make test-full` all of them. The whole Python suite takes about two minutes where it took far longer, and the Swift suite about a minute. Render proofs run by themselves with `make proofs-smoke`.
 
 ## 0.10.3
 
