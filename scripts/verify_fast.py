@@ -77,7 +77,7 @@ FOCUSED_TESTS: Final = (
     "tests/test_presentation_safety_compiler.py",
     "tests/test_hook_client.py",
     "tests/test_hook_ingress.py",
-    "tests/test_macos_notifications.py",
+    "tests/test_provider_reset_delivery_feedback.py",
     "tests/test_provider_usage_sync_service.py",
     "tests/test_provider_usage_controller_actions.py",
     "tests/test_provider_feature_settings.py",

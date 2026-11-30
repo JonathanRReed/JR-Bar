@@ -110,7 +110,7 @@ final class WhatsNewWindowController: NSObject, NSWindowDelegate {
     /// Waits for the launch's moment (`WhatsNewGate.isRight`) and shows
     /// the window once. The delegate arms it only when the gate says
     /// this launch owes it. Every fact the moment depends on wakes the
-    /// wait: the monitor going live, an unlock, a Space or app change.
+    /// wait: the background service going live, an unlock, a Space or app change.
     func arm(core: CoreModel) {
         guard !isArmed else { return }
         isArmed = true

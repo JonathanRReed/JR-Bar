@@ -94,7 +94,7 @@ final class AgentUtility: Toy {
 
     var controls: AnyView { AnyView(AgentUtilityControls(utility: self)) }
 
-    /// What the card costs: it reads the monitor's feed and keeps no
+    /// What the card costs: it reads the background service's feed and keeps no
     /// timer, counted where its snapshot actually changes.
     func cost(at now: TimeInterval) -> String? {
         guard isOn else { return UtilityCost.off }

@@ -27,10 +27,10 @@ struct AgentsAdvanced: View {
 
     var body: some View {
         SettingGroup("Ask lifetime") {
-            SettingNumberField(store, "May be stale after", subtitle: AskLifetimeCopy.staleSubtitle,
-                               path: "ask_stale_after_hours", in: 0.25...168, default: 6, unit: "h")
-            SettingNumberField(store, "Expire unanswered after", subtitle: AskLifetimeCopy.expireSubtitle,
-                               path: "ask_expire_after_days", in: 1...90, default: 7, unit: "days")
+            SettingNumberField(store, SettingsFormRows.mayBeStaleAfter.title, subtitle: AskLifetimeCopy.staleSubtitle,
+                               path: SettingsFormRows.mayBeStaleAfter.path, in: 0.25...168, default: 6, unit: "h")
+            SettingNumberField(store, SettingsFormRows.expireUnansweredAfter.title, subtitle: AskLifetimeCopy.expireSubtitle,
+                               path: SettingsFormRows.expireUnansweredAfter.path, in: 1...90, default: 7, unit: "days")
         }
     }
 }
@@ -200,17 +200,17 @@ struct SettingsAgentsPage: View {
     var body: some View {
         SettingsProvidersPage(store: store)
         SettingGroup("Asks") {
-            SettingToggle(store, "Alert me for sub-agent asks", subtitle: SubagentAsksCopy.subtitle,
-                          path: "subagent_asks_alert")
-            SettingsRow("Demo ask") {
+            SettingToggle(store, SettingsFormRows.alertMeForSubAgentAsks.title, subtitle: SubagentAsksCopy.subtitle,
+                          path: SettingsFormRows.alertMeForSubAgentAsks.path)
+            SettingsRow(SettingsFormRows.demoAsk.title) {
                 Button("Try a Demo Ask") { DemoAskStore.shared.tryIt() }
             }
         }
         SettingGroup("Usage") {
             ClaudePlanLimitsRow(store: store)
-            SettingToggle(store, "Keep token history", path: "token_history_enabled", default: true)
-            SettingToggle(store, "Check for agent updates", subtitle: ProviderUpdateChecksCopy.subtitle,
-                          path: "provider_update_checks_enabled")
+            SettingToggle(store, SettingsFormRows.keepTokenHistory.title, path: SettingsFormRows.keepTokenHistory.path, default: true)
+            SettingToggle(store, SettingsFormRows.checkForAgentUpdates.title, subtitle: ProviderUpdateChecksCopy.subtitle,
+                          path: SettingsFormRows.checkForAgentUpdates.path)
         }
         .onChange(of: store.values.bool("provider_update_checks_enabled") ?? false) { _, on in
             if on { store.core.checkProviderUpdates() }
@@ -222,18 +222,18 @@ struct SettingsUsageOptions: View {
     let store: SettingsStore
     var body: some View {
         SettingGroup("Usage") {
-            SettingsNavigationRow(SurfaceWords.usageCenter) { store.onOpenUsageCenter?() }
-            SettingPicker(store, "Lead with", path: "usage_display_mode", options: [
+            SettingsNavigationRow(SettingsFormRows.usageCenter.title) { store.onOpenUsageCenter?() }
+            SettingPicker(store, SettingsFormRows.leadWith.title, path: SettingsFormRows.leadWith.path, options: [
                 ("tokens", "Tokens"), ("cost", "Cost"),
             ], default: "tokens", segmented: true)
-            SettingPicker(store, "Run-out time", path: "usage_run_out_style", options: [
+            SettingPicker(store, SettingsFormRows.runOutTime.title, path: SettingsFormRows.runOutTime.path, options: [
                 ("time_left", "Time left"), ("clock", "Clock time"),
             ], default: "time_left", segmented: true)
             Provided(store, "usage_graph_providers") {
-                MultiSelectMenu(store, "Graph providers", path: "usage_graph_providers",
+                MultiSelectMenu(store, SettingsFormRows.graphProviders.title, path: "usage_graph_providers",
                                 options: SettingsKey.providers.map { ($0, ProviderStyle.style(for: $0).name) })
             }
-            SettingIntPicker(store, "Graph range", path: "usage_graph_days", options: [
+            SettingIntPicker(store, SettingsFormRows.graphRange.title, path: SettingsFormRows.graphRange.path, options: [
                 (7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "A year"),
             ], default: 7)
         }
@@ -244,8 +244,8 @@ struct ClaudePlanLimitsRow: View {
     let store: SettingsStore
     var body: some View {
         Provided(store, "claude_plan_limits_enabled") {
-            SettingsRow("Read Claude's plan limits", subtitle: "Reads official quota windows from Anthropic after you turn it on.") {
-                Toggle("Read Claude's plan limits", isOn: Binding(
+            SettingsRow(SettingsFormRows.claudePlanLimits.title, subtitle: "Reads official quota windows from Anthropic after you turn it on.") {
+                Toggle(SettingsFormRows.claudePlanLimits.title, isOn: Binding(
                     get: { store.values.bool("claude_plan_limits_enabled") ?? false },
                     set: { store.setClaudePlanLimits($0) }
                 )).labelsHidden().toggleStyle(.switch)

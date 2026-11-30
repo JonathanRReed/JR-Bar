@@ -823,6 +823,7 @@ struct SettingLabel: View {
     let title: String
     var subtitle: String? = nil
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.featureRowAnchors) private var featureRowAnchors
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -840,6 +841,7 @@ struct SettingLabel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .modifier(FeatureRowAnchor(title: title, enabled: featureRowAnchors))
     }
 }
 
@@ -1163,15 +1165,23 @@ extension SettingsStore {
 }
 
 
+struct ServiceStoppedBanner: View {
+    let restart: @MainActor () -> Void
+
+    var body: some View {
+        StatusBanner(SettingsWords.serviceOffline) {
+            Button(SettingsWords.restart, action: restart)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct SettingsConnectionBanner: View {
     let store: SettingsStore
 
     var body: some View {
         if !store.isLive {
-            StatusBanner(SettingsWords.serviceOffline) {
-                Button(SettingsWords.restart) { store.onRestartService?() }
-            }
-            .fixedSize(horizontal: false, vertical: true)
+            ServiceStoppedBanner { store.onRestartService?() }
         } else if !store.hasDocument {
             StatusBanner(SettingsWords.settingsLoading)
                 .fixedSize(horizontal: false, vertical: true)

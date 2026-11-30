@@ -4,9 +4,8 @@ from types import SimpleNamespace
 
 from jrbar.creator_micro_adapter import Receipt
 from jrbar.creator_micro_keymap import KeymapPlan
-from jrbar.creator_micro_setup_controller import (
+from jrbar.creator_micro_setup_runtime import (
     SetupPreview,
-    apply_creator_micro_setup_result,
     begin_creator_micro_apply,
     begin_creator_micro_inspection,
     begin_creator_micro_restore,
@@ -176,29 +175,6 @@ def test_superseded_or_terminating_work_does_not_dispatch_success__and_1_more(tm
 
 
 
-def test_stale_deck_generation_callback_only_clears_busy_state():
-    calls = []
-    target = _target(calls)
-    target.reconfigureDeckRuntime_ = lambda sender: calls.append("restart")
-    target.beginCreatorMicroSetupApply_ = lambda preview: calls.append("apply")
-    generation = object()
-    target._creator_micro_setup_generation = generation
-    target._deck_runtime_generation = object()
-    target._creator_micro_setup_busy = True
-    result = SimpleNamespace(
-        generation=generation,
-        code="inspection_ready",
-        preview=SetupPreview("device", _plan()),
-        operation="inspect",
-        runtime_was_stopped=True,
-    )
-
-    apply_creator_micro_setup_result(target, result)
-
-    assert target._creator_micro_setup_busy is False
-    assert calls == []
-
-
 def test_apply_consent_check_observes_settings_revocation_before_flash(tmp_path):
     calls = []
     loaded = [_loaded()]
@@ -217,27 +193,6 @@ def test_apply_consent_check_observes_settings_revocation_before_flash(tmp_path)
             super().__init__(calls)
             self.is_current = kwargs["is_current"]
 
-    thread = begin_creator_micro_inspection(
-        target,
-        settings_loader=lambda: loaded[0],
-        adapter_factory=lambda serial: _Adapter(calls),
-        setup_factory=lambda adapter, serial, backup, **kwargs: _Setup(calls),
-        backup_root=tmp_path,
-    )
-    thread.join(1)
-    inspected = calls[-1][1]
-    apply_creator_micro_setup_result(
-        target,
-        inspected,
-        alert_factory=lambda: SimpleNamespace(
-            setMessageText_=lambda value: None,
-            setInformativeText_=lambda value: None,
-            addButtonWithTitle_=lambda value: None,
-            runModal=lambda: 1001,
-        ),
-    )
-    calls.clear()
-    loaded[0] = _loaded()
     thread = begin_creator_micro_apply(
         target,
         SetupPreview("approved", plan),
@@ -248,52 +203,6 @@ def test_apply_consent_check_observes_settings_revocation_before_flash(tmp_path)
     )
     thread.join(1)
     assert "cancelled-before-write" in calls
-
-
-def test_preview_text_names_exact_changes_and_apply_dispatches_bound_preview__and_1_more() -> None:
-    # --- scenario: preview_text_names_exact_changes_and_apply_dispatches_bound_preview
-    calls = []
-    target = _target(calls)
-    target.reconfigureDeckRuntime_ = lambda sender: calls.append("restart")
-    preview = SetupPreview("bound-device", _plan())
-    result = SimpleNamespace(generation=object(), code="inspection_ready", preview=preview, operation="inspect", runtime_was_stopped=True)
-    target._creator_micro_setup_generation = result.generation
-    target._deck_runtime_generation = result.generation
-
-    class Alert:
-        def setMessageText_(self, value): calls.append(("message", value))
-        def setInformativeText_(self, value): calls.append(("info", value))
-        def addButtonWithTitle_(self, value): calls.append(("button", value))
-        def runModal(self): return 1000
-
-    target.beginCreatorMicroSetupApply_ = lambda value: calls.append(("apply", value))
-    apply_creator_micro_setup_result(target, result, alert_factory=Alert)
-
-    info = next(item[1] for item in calls if isinstance(item, tuple) and item[0] == "info")
-    assert "Key 0: KC_A -> KV_OAI_AG00" in info
-    assert "normal keystrokes" in info
-    assert "Dial and joystick mappings stay unchanged." in info
-    assert ("apply", preview) in calls
-    assert "restart" not in calls
-    assert target._creator_micro_setup_runtime_needs_restart is True
-
-    # --- scenario: cancelled_preview_does_not_start_apply
-    calls = []
-    target = _target(calls)
-    result = SimpleNamespace(generation=object(), code="inspection_ready", preview=SetupPreview("device", _plan()), operation="inspect")
-    target._creator_micro_setup_generation = result.generation
-    target._deck_runtime_generation = result.generation
-
-    class Alert:
-        def setMessageText_(self, value): pass
-        def setInformativeText_(self, value): pass
-        def addButtonWithTitle_(self, value): pass
-        def runModal(self): return 1001
-
-    target.beginCreatorMicroSetupApply_ = lambda value: calls.append("apply")
-    apply_creator_micro_setup_result(target, result, alert_factory=Alert)
-    assert "apply" not in calls
-
 
 
 def test_restore_requires_confirmation_before_starting_background_work__and_2_more(tmp_path) -> None:

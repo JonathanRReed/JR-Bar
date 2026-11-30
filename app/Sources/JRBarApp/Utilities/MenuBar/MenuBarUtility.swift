@@ -250,16 +250,11 @@ final class MenuBarUtility: Toy {
             host?.onBoundaryWidthChange = { [weak self] in
                 guard let self, self.settings().enabled, self.settings().provider == .jrbar,
                       let host = self.host else { return }
-                self.hider.glyphWidthChanged(to: host.boundaryGlyphLength)
-                self.installBoundary()
+                self.hider.glyphWidthChanged(to: host.desiredBoundaryGlyphLength)
                 self.hider.reconcile()
             }
-            host?.onBoundaryStyleChange = { [weak self] in
-                guard let self, self.hider.isRunning, self.settings().enabled,
-                      self.settings().provider == .jrbar else { return }
-                self.hider.noteBarReformed("the icon style changed")
-            }
             host?.canShowHiddenItems = { [weak self] in self?.canShowHiddenItems == true }
+            host?.boundaryRoomNotice = { [weak self] in self?.dividerRoomHelp }
             host?.showHiddenItemsAction = { [weak self] in self?.showHiddenItems() }
             if running { hider.controlsReinstalled(); installBoundary() }
         }
@@ -298,7 +293,10 @@ final class MenuBarUtility: Toy {
                 guard let self else { return }
                 self.notePositions(in: plan)
                 self.noticeUpdates(in: self.lastPlan)
-                self.pruneUninstalledConcealedApps()
+                if plan.dividerDrawn, self.hider.dividerSeatNow() == .drawn,
+                   !self.hider.wake.isOpen, self.hider.listingIsScanned() {
+                    self.pruneUninstalledConcealedApps()
+                }
                 self.noticeNewcomers()
                 self.refreshEarFeed()
             }
@@ -347,7 +345,9 @@ final class MenuBarUtility: Toy {
         }
         hider.onParkedLesson = { [weak self] in
             guard let self else { return }
+            let before = self.dividerRoom.room
             self.dividerRoom.noteParkedLesson(now: self.engineClock())
+            self.publishDividerRoomChange(from: before)
         }
         reveal.settings = { [weak self] in self?.settings() ?? MenuBarSettings() }
         // The reveal zone is the row minus the *visible* items — the
@@ -955,14 +955,51 @@ final class MenuBarUtility: Toy {
 
     // MARK: Trigger rules
 
+    @ObservationIgnored var requestWiFiRuleAccess: () async -> SetupPermissionStatus = { await SetupModel.requestLocation() }
+    private(set) var requestingWiFiRuleAccess = false
+    private(set) var wifiRuleAccessMessage: String?
+
+    private func changeWiFiRule(requiresName: Bool, apply: @escaping @MainActor () -> Void) {
+        guard requiresName else { apply(); return }
+        guard !requestingWiFiRuleAccess else { return }
+        requestingWiFiRuleAccess = true
+        wifiRuleAccessMessage = nil
+        _ = Task { [weak self] in
+            guard let self else { return }
+            defer { self.requestingWiFiRuleAccess = false }
+            if await self.requestWiFiRuleAccess() == .granted {
+                apply()
+                self.systemTriggerSource.pollNow()
+            } else {
+                self.wifiRuleAccessMessage = "Allow Location in System Settings to use this Wi-Fi rule."
+            }
+        }
+    }
+
+    func useCurrentWiFiName(_ use: @escaping @MainActor (String) -> Void) {
+        changeWiFiRule(requiresName: true) { [weak self] in
+            guard let self else { return }
+            if let name = self.systemTriggerSource.wifiName() {
+                use(name)
+            } else {
+                self.wifiRuleAccessMessage = "No Wi-Fi name is available."
+            }
+        }
+    }
+
     func addTriggerRule(trigger: MenuBarTrigger, action: MenuBarTriggerAction) {
-        update { $0.triggerRules.append(MenuBarTriggerRule(trigger: trigger, action: action)) }
+        changeWiFiRule(requiresName: trigger.readsWiFiName) { [weak self] in
+            self?.update { $0.triggerRules.append(MenuBarTriggerRule(trigger: trigger, action: action)) }
+        }
     }
 
     func setTriggerRule(id: String, enabled: Bool) {
-        update { draft in
-            guard let i = draft.triggerRules.firstIndex(where: { $0.id == id }) else { return }
-            draft.triggerRules[i].enabled = enabled
+        guard let rule = settings().triggerRules.first(where: { $0.id == id }) else { return }
+        changeWiFiRule(requiresName: enabled && rule.trigger.readsWiFiName) { [weak self] in
+            self?.update { draft in
+                guard let i = draft.triggerRules.firstIndex(where: { $0.id == id }) else { return }
+                draft.triggerRules[i].enabled = enabled
+            }
         }
     }
 
@@ -973,13 +1010,18 @@ final class MenuBarUtility: Toy {
     // MARK: "While" rules
 
     func addStateRule(_ rule: MenuBarStateRule) {
-        update { $0.curation.stateRules.append(rule) }
+        changeWiFiRule(requiresName: rule.enabled && rule.condition.readsWiFiName) { [weak self] in
+            self?.update { $0.curation.stateRules.append(rule) }
+        }
     }
 
     func setStateRule(id: String, enabled: Bool) {
-        update { draft in
-            guard let i = draft.curation.stateRules.firstIndex(where: { $0.id == id }) else { return }
-            draft.curation.stateRules[i].enabled = enabled
+        guard let rule = settings().curation.stateRules.first(where: { $0.id == id }) else { return }
+        changeWiFiRule(requiresName: enabled && rule.condition.readsWiFiName) { [weak self] in
+            self?.update { draft in
+                guard let i = draft.curation.stateRules.firstIndex(where: { $0.id == id }) else { return }
+                draft.curation.stateRules[i].enabled = enabled
+            }
         }
     }
 
@@ -1417,7 +1459,9 @@ final class MenuBarUtility: Toy {
             actions.hotkeys.bindings = resolved
             actions.hotkeys.apply()
         }
-        let whileRulesOn = settings().curation.stateRules.contains(where: \.enabled)
+        let current = settings()
+        systemTriggerSource.setDemand(MenuBarRuleDemand(settings: current))
+        let whileRulesOn = current.curation.stateRules.contains(where: \.enabled)
         if whileRulesOn, !stateRulesSeeded {
             // The levels no sample carries yet: the running apps, the
             // front one, the lock, the displays, the lid — and the
@@ -1436,7 +1480,7 @@ final class MenuBarUtility: Toy {
             stateRulesSeeded = false
             stateRules.stop()
         }
-        if settings().triggerRules.contains(where: \.enabled) || whileRulesOn {
+        if current.triggerRules.contains(where: \.enabled) || whileRulesOn {
             systemTriggerSource.start()
         } else {
             systemTriggerSource.stop()

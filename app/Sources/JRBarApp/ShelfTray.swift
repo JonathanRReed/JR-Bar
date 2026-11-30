@@ -779,9 +779,11 @@ final class ShelfTrayModel {
     /// screenshot in Finder livery, not a generic `doc`. Previewable
     /// files then upgrade to a real thumbnail when Quick Look answers
     /// off-actor; the generic face shows until it lands.
-    private var icons: [String: NSImage] = [:]
-    private var pendingThumbs: [String: UUID] = [:]
-    private var requestedThumbs: Set<String> = []
+    @ObservationIgnored private var icons: [String: NSImage] = [:]
+    /// Publish completed thumbnails without observing cache fills during drawing.
+    private var thumbnailRevision = 0
+    @ObservationIgnored private var pendingThumbs: [String: UUID] = [:]
+    @ObservationIgnored private var requestedThumbs: Set<String> = []
     @ObservationIgnored var loadThumbnail: @MainActor (
         String, @escaping @MainActor @Sendable (NSImage?) -> Void
     ) -> Void = { path, completion in
@@ -803,6 +805,7 @@ final class ShelfTrayModel {
     }
 
     func icon(for entry: Entry) -> NSImage {
+        _ = thumbnailRevision
         let snapshot = fileMetadata.snapshot(entry.url)
         if let cached = icons[entry.path] { return cached }
         let completed = fileMetadata.cachedIcon(entry.url)?.copy() as? NSImage
@@ -830,6 +833,7 @@ final class ShelfTrayModel {
             guard let image else { return }
             image.size = NSSize(width: 11, height: 11)
             self.icons[path] = image
+            self.thumbnailRevision &+= 1
         }
     }
 

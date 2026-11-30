@@ -53,7 +53,7 @@ struct HistoryView: View {
                 .padding(.bottom, 6)
             }
             if let notice = store.notice {
-                // Resume's or Open's outcome, in the monitor's words.
+                // Resume's or Open's outcome, in the background service's words.
                 WindowNoticeRow(symbol: notice.isError ? "exclamationmark.triangle.fill" : "arrow.uturn.forward.circle.fill",
                                 tint: notice.isError ? Tone.failure.color : .accentColor, text: notice.text)
                     .padding(.horizontal, 12)
@@ -902,7 +902,7 @@ struct HistoryEmptyState: View {
 
 /// The Events tab's words: what the journal holds, in counts a person reads.
 enum EventLogWords {
-    /// "Events since the monitor started · 120 kept · 3 dropped"; an
+    /// "Events since the background service started · 120 kept · 3 dropped"; an
     /// incomplete journal says so instead of "resync required".
     static func banner(kept: Int, dropped: Int, incomplete: Bool) -> String {
         var parts = ["Events since the background service started", "\(kept) kept"]

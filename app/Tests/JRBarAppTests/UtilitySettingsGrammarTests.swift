@@ -17,7 +17,7 @@ struct UtilitySettingsGrammarTests {
         KeepAwakeUtility.shared.proofHolders = []
         defer { KeepAwakeUtility.shared.proofHolders = previousHolders }
         for id in UtilitySettingsRenderProofTests.cards {
-            let toy = try #require(fixture.settings.cardToy(id))
+            let toy = try #require(fixture.settings.cardToy(id) ?? (id == "fold" ? fixture.toys.fold : nil))
             let values = await headings(SettingsFeatureDetail(toy: toy).environment(fixture.settings))
             try requireHeading(values, name: id)
         }
@@ -79,27 +79,7 @@ struct UtilitySettingsGrammarTests {
     }
 
     private func headings<V: View>(_ view: V) async -> [SettingsFeatureHeadingValue] {
-        var values: [SettingsFeatureHeadingValue] = []
-        let root = view.onPreferenceChange(SettingsFeatureHeadings.self) { values = $0 }
-            .environment(\.renderSnapshot, true).environment(\.ledPreviewsHeld, true)
-        let host = NSHostingView(rootView: root)
-        let size = NSSize(width: 610, height: 4000)
-        let window = NSWindow(
-            contentRect: NSRect(origin: CGPoint(x: -20000, y: -20000), size: size),
-            styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        host.frame = NSRect(origin: .zero, size: size)
-        defer {
-            window.contentView = nil
-            window.close()
-        }
-        for _ in 0..<8 {
-            host.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-            await drainMainQueue()
-        }
-        return values
+        await SettingsRenderProofTests.settingsPreference(SettingsFeatureHeadings.self, in: view)
     }
 }
 

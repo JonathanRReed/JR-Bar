@@ -53,62 +53,6 @@ def active_usage_providers(controller, legacy) -> frozenset[str]:
     return frozenset(status.provider for status in snapshot.statuses if not status.is_subagent and status.mode in busy)
 
 
-def append_quota_to_status_title(controller, *, wall_clock=time.time) -> None:
-    from .provider_usage_menu import menu_bar_quota_glance
-
-    settings = controller._usage_menu_settings()
-    if settings is None or not settings.menu_display.show_menu_bar_percent:
-        return
-    item = getattr(controller, "status_item", None)
-    button = item.button() if item is not None else None
-    if button is None:
-        return
-    glance = menu_bar_quota_glance(
-        controller.provider_usage_state,
-        hidden_providers=settings.hidden_menu_providers(),
-        hidden_instances=settings.hidden_menu_instances(),
-        active_providers=controller._active_usage_providers(),
-        now=float(wall_clock()),
-    )
-    if glance is None:
-        return
-    title = str(button.title() or "")
-    if glance.text in title:
-        return
-    prefix = f"{title} · " if title.strip() else " "
-    full = f"{prefix}{glance.text}"
-    button.setTitle_(full)
-    color_name = {
-        "fast": "systemOrangeColor",
-        "critical": "systemRedColor",
-    }.get(glance.verdict or "")
-    if color_name is None:
-        return
-    try:
-        from AppKit import (
-            NSColor,
-            NSFontAttributeName,
-            NSForegroundColorAttributeName,
-            NSMutableAttributedString,
-        )
-
-        styled = NSMutableAttributedString.alloc().initWithString_attributes_(
-            full,
-            {
-                NSForegroundColorAttributeName: NSColor.labelColor(),
-                NSFontAttributeName: button.font(),
-            },
-        )
-        styled.addAttribute_value_range_(
-            NSForegroundColorAttributeName,
-            getattr(NSColor, color_name)(),
-            (len(prefix), len(glance.text)),
-        )
-        button.setAttributedTitle_(styled)
-    except Exception:
-        pass
-
-
 def provider_usage_why_panel_body(controller, body: str, *, wall_clock=time.time) -> str:
     from .provider_usage_menu import project_usage_menu
 
@@ -131,7 +75,6 @@ def provider_usage_why_panel_body(controller, body: str, *, wall_clock=time.time
 
 __all__ = [
     "active_usage_providers",
-    "append_quota_to_status_title",
     "provider_usage_why_panel_body",
     "screen_bar_quota_ember_level",
 ]

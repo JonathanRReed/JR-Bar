@@ -1,5 +1,6 @@
 import Foundation
 import JRBarCore
+import JRBarUI
 import Testing
 
 @testable import JRBarApp
@@ -12,12 +13,17 @@ struct DockSettingsGrammarTests {
         defer { fixture.toys.shutdown() }
         let before = fixture.utilities.state.dock
         let entries = fixture.settings.searchEntries.filter { $0.card == "dock" }
-        #expect(entries.count == ToySearchCatalog.rows["dock"]!.count + 1)
+        let expected = Set(ToySearchCatalog.rows["dock"]!.map(\.title)).union([
+            SettingsWords.dockPreviews, SettingsFormRows.dockAccessibility.title,
+            SettingsFormRows.dockScreenRecording.title,
+        ])
+        #expect(Set(entries.map(\.title)) == expected)
+        #expect(entries.count == expected.count)
         for entry in entries {
             fixture.settings.openFolds.removeAll()
             fixture.settings.reveal(entry)
             #expect(fixture.settings.page == .notch)
-            let hasOptions = entry.title != fixture.utilities.dock.name
+            let hasOptions = entry.title != SettingsWords.dockPreviews
             #expect(fixture.settings.sheet == (hasOptions ? .feature("dock") : nil))
             #expect(fixture.settings.searchHit == entry)
             #expect(fixture.settings.isFoldOpen(SettingsFeatureOptions.fold("dock"))

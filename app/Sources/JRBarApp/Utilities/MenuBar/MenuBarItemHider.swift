@@ -20,6 +20,8 @@ struct MenuBarControlFrames: Equatable, Sendable {
     /// session dots is wider than a chevron), or `glyphLength` when no
     /// host reports one.
     var hiddenGlyph: CGFloat = MenuBarControlFrames.glyphLength
+    var minimumGlyph: CGFloat
+    var hasHost: Bool
 
     /// The glyph's share of a control — the part that is not spacer.
     /// A collapsed control is exactly this wide; an expanded one keeps
@@ -27,9 +29,12 @@ struct MenuBarControlFrames: Equatable, Sendable {
     /// row.
     nonisolated static let glyphLength: CGFloat = 24
 
-    init(hidden: CGRect? = nil, hiddenGlyph: CGFloat = MenuBarControlFrames.glyphLength) {
+    init(hidden: CGRect? = nil, hiddenGlyph: CGFloat = MenuBarControlFrames.glyphLength,
+         minimumGlyph: CGFloat? = nil, hasHost: Bool? = nil) {
         self.hidden = hidden
         self.hiddenGlyph = hiddenGlyph
+        self.minimumGlyph = minimumGlyph ?? hiddenGlyph
+        self.hasHost = hasHost ?? (hidden != nil)
     }
 }
 
@@ -45,6 +50,10 @@ struct MenuBarSpacerCaps: Equatable, Sendable {
     }
 }
 
+enum MenuBarDividerSeat: Equatable, Sendable {
+    case unknown, drawn, parked, parkAtMinimum
+}
+
 /// What `reconcile` decided: every item's section, the spacer length
 /// each control should claim, and the covers the explicit overrides
 /// still need.
@@ -58,6 +67,7 @@ struct MenuBarSpacerCaps: Equatable, Sendable {
 /// stretch left of the boundary takes the hidden items off the row
 /// without moving a single one. Revealing is the spacer collapsing.
 struct MenuBarHidePlan: Equatable, Sendable {
+    var dividerDrawn = false
     /// Items on the row, uncovered — everything right of the boundary
     /// without an override, plus protected owners wherever they sit.
     var shown: [MenuBarItem] = []
@@ -169,6 +179,9 @@ final class MenuBarItemHider {
     /// on a notched display. nil means unknown: the controls stay
     /// collapsed.
     var guessedFitEdge: @MainActor () -> CGFloat? = { MenuBarItemHider.currentGuessedFitEdge() }
+    var holdsMenuRoom: @MainActor () -> Bool = {
+        MenuBarItemLister.managedScreen?.auxiliaryTopRightArea == nil
+    }
     /// The screen that owns the last usable concealed length.
     var edgeKey: @MainActor () -> String = { MenuBarItemHider.currentEdgeKey() }
     var protectedFrames: @MainActor () -> [CGRect] = { [] }
@@ -242,8 +255,8 @@ final class MenuBarItemHider {
     private(set) var lastPlan = MenuBarHidePlan()
     /// The section membership the plan log last named.
     private var loggedSections: [MenuBarItemSection: Set<String>]?
-    /// The parked caps learned this geometry.
-    private(set) var caps = MenuBarSpacerCaps()
+    /// A recovery fold can limit this reservation without teaching a fit edge.
+    var caps: MenuBarSpacerCaps { MenuBarSpacerCaps(hidden: temporarySeat?.length ?? .infinity) }
     /// The lengths last handed to `setControlLength`, so a parked
     /// control's cap can be derived from what it was asked to claim.
     private(set) var assignedLengths: [MenuBarItemSection: CGFloat] = [:]
@@ -262,6 +275,7 @@ final class MenuBarItemHider {
     /// An overflow lesson needs two fresh listings after the last write.
     private var overflowStreak = 0
     private var overflowSeenAtGeneration = -1
+    private var reportedParked = false
     /// The length the last pass wanted but did not write yet — a write
     /// needs two passes in a row to agree (see `request`).
     private(set) var pendingLength: CGFloat?
@@ -272,20 +286,28 @@ final class MenuBarItemHider {
     private var writeAtOnce = false
     /// Test seam for the cooldown clock.
     var now: @MainActor () -> Date = { Date() }
-    /// The boundary's right edge the current length was computed from —
-    /// the pack anchors there. A right edge that moved with the length
-    /// unchanged is the whole bar shifting (macOS's recording indicator
-    /// appearing beside the clock, a wider battery or weather readout,
-    /// the clock ticking to a wider time), not a change in what the
-    /// spacer should reach — and an overflow read under a shift is the
-    /// shift's doing, never the edge's.
-    private var restMaxX: CGFloat?
-    /// The right edge the pass now planning read — `assign` keeps it as
-    /// `restMaxX` when the length goes out.
+    private struct RestingSeat {
+        let right: CGFloat
+        let neighbors: [MenuBarItem]
+    }
+    private var restingSeat: RestingSeat?
+    private var restMaxX: CGFloat? { restingSeat?.right }
     private var planningMaxX: CGFloat?
+    private var learningAfter: Date = .distantPast
+    private var missingSince: Date?
+    private var missingRight: CGFloat?
+    private var temporarySeat: (length: CGFloat, right: CGFloat?, revealed: Bool)?
+    private var stableSince: Date?
+    private var probedAtRest = false
+    private var retrySeat: CGFloat?
+    nonisolated static let anchorSlack: CGFloat = 2
+    nonisolated static let correctionProbeDelay: TimeInterval = 60
+
     /// Since when a shorter length has been wanted.
     private var shrinkWantedSince: Date?
     private var measuredFitEdge: CGFloat?
+    private var measuredPillRoom: CGFloat?
+    private var measuredBaseEdge: CGFloat?
     private var fitCorrection: CGFloat = 0
     var fitEdge: CGFloat? { (measuredFitEdge ?? guessedFitEdge()).map { $0 + fitCorrection } }
     var fitEdgeLearned: Bool { fitCorrection != 0 }
@@ -321,19 +343,24 @@ final class MenuBarItemHider {
     /// One self-opened check per real event: a width that never matches
     /// (a system clamp) is reported, not chased.
     private var selfCheckSpent = false
-    /// The icon's own width as the last pass read it, and as it was when
-    /// the standing length was written: the spacer is the length less it.
-    private var seenGlyph = MenuBarControlFrames.glyphLength
-    private var writtenGlyph = MenuBarControlFrames.glyphLength
+    private var desiredFaceWidth: CGFloat?
 
-    /// The host keeps the assigned total length while its painted part changes.
-    /// Account for that before judging a frame against the last spacer write.
     func glyphWidthChanged(to width: CGFloat) {
-        seenGlyph = width
-        writtenGlyph = width
-        pendingLength = nil
-        shrinkWantedSince = nil
-        if effectiveRevealedSections.contains(.hidden) { assign(.hidden, length: width) }
+        guard width != desiredFaceWidth else { return }
+        desiredFaceWidth = width
+        // A standing divider can repaint its face inside the same seat.
+        // Only the revealed, glyph-only seat needs a new native length.
+        if effectiveRevealedSections.contains(.hidden) {
+            pendingLength = nil
+            scheduleSettle()
+        }
+    }
+
+    private func revealedLength(controls: MenuBarControlFrames) -> CGFloat {
+        let desired = desiredFaceWidth ?? controls.hiddenGlyph
+        let naturalRoom = planningMaxX.flatMap { right in fitEdge.map { (right - $0).rounded(.down) } }
+        let room = min(naturalRoom ?? desired, temporarySeat?.length ?? .infinity)
+        return max(controls.minimumGlyph, min(desired, room))
     }
 
     /// The AX listing's refresh cadence driver.
@@ -361,8 +388,11 @@ final class MenuBarItemHider {
             MenuBarItemLister.invalidateGeometry()
             self.lastConcealedLength = nil
             self.measuredFitEdge = nil
+            self.measuredPillRoom = nil
+            self.measuredBaseEdge = nil
+            self.temporarySeat = nil
             self.fitCorrection = 0
-            self.resetCaps()
+            self.resetRecoveryEvidence()
             self.noteBarReformed("the displays changed")
             self.onDisplayChange?()
             self.reconcile()
@@ -386,8 +416,6 @@ final class MenuBarItemHider {
     /// (2026-09-15): 54 pt held, 46 pt overflowed. A screen that needs
     /// more learns it in `overflowStep`s.
     nonisolated static let fitInset: CGFloat = 54
-    /// How much a cap drops each time a control is found parked.
-    nonisolated static let capStep: CGFloat = 40
     /// How far right the fit edge moves each time the « lands on the
     /// boundary's glyph.
     nonisolated static let overflowStep: CGFloat = 8
@@ -414,6 +442,7 @@ final class MenuBarItemHider {
     func start() {
         guard timer == nil else { return }
         displayLayout = readDisplayLayout()
+        learningAfter = now().addingTimeInterval(MenuBarUtility.startSettle)
         noteBarReformed("the divider started")
         let timer = Timer(timeInterval: 1.0, repeats: true,
                           block: { [weak self] _ in
@@ -453,7 +482,7 @@ final class MenuBarItemHider {
                     }
                     MenuBarItemLister.invalidateGeometry()
                     if let presence { MenuBarItemLister.notePresence(presence) }
-                    self?.resetCaps()
+                    self?.resetRecoveryEvidence()
                     if reforms == true {
                         self?.noteBarReformed(name.rawValue)
                     } else if reforms == false {
@@ -481,13 +510,7 @@ final class MenuBarItemHider {
                 }
             })
         }
-        // Another app's menus can take more of the row. Refresh the
-        // listing once the new owner has had time to draw them.
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.menuBarChangedHands() }
-        })
+        AppMenuExtent.shared.start(.divider)
         // A launch or a quit changes who owns items: the next scan asks
         // the launched app, and a few later ones do too, for the extra
         // that draws late; a quit app is nobody's owner. The running-app
@@ -567,9 +590,10 @@ final class MenuBarItemHider {
 
     func timerTick() {
         guard barIsVisible() else { return }
-        let frame = controlFrames().hidden
+        let controls = controlFrames()
+        let frame = controls.hidden
         if listingIsScanned() {
-            guard frame != nil else { return }
+            guard controls.hasHost else { return }
             if !settleNeedsFreshListing, let frame, let inventoryFrame,
                abs(frame.maxX - inventoryFrame.maxX) > 2
                 || frame.intersects(rowRect()) != inventoryFrame.intersects(rowRect()) {
@@ -583,12 +607,14 @@ final class MenuBarItemHider {
     /// Stops reconciling, collapses the spacers, lifts the covers and
     /// cancels the refresh loop.
     func stop() {
+        let wasRunning = isRunning
         timer?.invalidate()
         timer = nil
         listingTask?.cancel()
         listingTask = nil
         listingWait.signal()
         inventoryObserver.stop()
+        if wasRunning { AppMenuExtent.shared.stop(.divider) }
         inventoryFrame = nil
         displayChangeWork?.cancel()
         displayChangeWork = nil
@@ -620,6 +646,7 @@ final class MenuBarItemHider {
     }
 
     isolated deinit {
+        if isRunning { AppMenuExtent.shared.stop(.divider) }
         timer?.invalidate()
         listingTask?.cancel()
         listingWait.signal()
@@ -647,16 +674,15 @@ final class MenuBarItemHider {
         hiddenShutter.orderOut()
         alwaysHiddenShutter.orderOut()
         pendingLength = nil
-        assign(.hidden, length: MenuBarControlFrames.glyphLength)
+        assign(.hidden, length: desiredFaceWidth ?? controlFrames().hiddenGlyph)
         lastPlan = MenuBarHidePlan()
         loggedSections = nil
         onPlan?(lastPlan)
     }
 
-    /// Forget the parked caps — the geometry they were learned under
-    /// is gone.
-    func resetCaps() {
-        caps = MenuBarSpacerCaps()
+    /// A fresh geometry reading needs its own recovery proofs.
+    private func resetRecoveryEvidence() {
+        missingSince = nil
         overflowStreak = 0
         overflowSeenAtGeneration = -1
         pendingLength = nil
@@ -667,23 +693,49 @@ final class MenuBarItemHider {
     /// the lengths handed to the old items mean nothing to the new ones.
     func controlsReinstalled() {
         assignedLengths = [:]
+        temporarySeat = nil
+        desiredFaceWidth = nil
+        reportedParked = false
         lastConcealedLength = nil
         lastConcealedEdgeKey = nil
         writtenHiddenRevealed = nil
         pendingLength = nil
         lastWriteAt = .distantPast
-        resetCaps()
+        resetRecoveryEvidence()
         noteBarReformed("the divider host changed")
         scheduleSettle()
     }
 
-    private func measureFitEdge(items: [MenuBarItem], row: CGRect) {
-        let edge = Self.liveFitEdge(base: guessedFitEdge(), items: items, row: row)
-        if let edge, let previous = measuredFitEdge, abs(edge - previous) < 2 { return }
+    private func measureFitEdge(naturalEdge: CGFloat?, base: CGFloat?, pillRoom: CGFloat,
+                                missing: Bool, remeasure: Bool) {
+        var edge = naturalEdge
+        if let previous = measuredFitEdge {
+            // A parked run can omit a pill. Accept extra chrome while recovering.
+            if missing, (edge ?? -.infinity) < previous { return }
+            if let natural = edge, !missing, !remeasure, !writeAtOnce, holdsMenuRoom(),
+               measuredPillRoom == pillRoom, let right = restMaxX, let length = assignedLengths[.hidden] {
+                let standing = right - length
+                if natural <= standing + Self.anchorSlack {
+                    edge = max(natural, min(previous, standing - fitCorrection))
+                }
+            }
+            if let edge, abs(edge - previous) < Self.anchorSlack { return }
+        }
         guard edge != measuredFitEdge else { return }
+        let sameBase = base.flatMap { value in
+            measuredBaseEdge.map { abs($0 - value) < Self.anchorSlack }
+        } ?? false
+        if !sameBase {
+            fitCorrection = 0
+            temporarySeat = nil
+        }
         measuredFitEdge = edge
-        fitCorrection = 0
-        resetCaps()
+        measuredBaseEdge = base
+        measuredPillRoom = pillRoom
+        stableSince = nil
+        probedAtRest = false
+        retrySeat = nil
+        resetRecoveryEvidence()
     }
 
     /// A gesture asks for these sections back for a while; `hide`
@@ -742,16 +794,18 @@ final class MenuBarItemHider {
         }
     }
 
-    private func menuBarChangedHands() {
-        MenuBarItemLister.invalidateMenuEdge(keepLast: true)
-    }
-
     /// A reconcile asked for while the pointer holds the bar still is
     /// not run: one task waits for the gate to let go and runs a single
     /// reconcile then, however many were asked for in between.
     private func deferForPointer() -> Bool {
         guard pointerHolds() else { return false }
         guard pointerTask == nil else { return true }
+        restingSeat = nil
+        stableSince = nil
+        missingSince = nil
+        overflowStreak = 0
+        retrySeat = nil
+        temporarySeat = nil
         pointerTask = Task { [weak self] in
             var polls = 0
             while let self, !Task.isCancelled, self.pointerHolds(), polls < 400 {
@@ -784,13 +838,12 @@ final class MenuBarItemHider {
                 lastForced = forced
                 writeAtOnce = true
             }
-            if writeAtOnce {
+            if writeAtOnce || effectiveRevealedSections.contains(.hidden) {
                 let row = rowRect()
                 let controls = controlFrames()
-                seenGlyph = controls.hiddenGlyph
                 planningMaxX = controls.hidden.flatMap { $0.intersects(row) ? $0.maxX : nil }
                 if effectiveRevealedSections.contains(.hidden) {
-                    assign(.hidden, length: controls.hiddenGlyph)
+                    request(revealedLength(controls: controls), holdShrink: false)
                 } else if barIsVisible(), barShowing(), planningMaxX != nil,
                           lastConcealedEdgeKey == edgeKey(), let length = lastConcealedLength {
                     assign(.hidden, length: max(controls.hiddenGlyph, min(length, spacerCeiling())))
@@ -802,24 +855,36 @@ final class MenuBarItemHider {
         let controls = controlFrames()
         let items = listItems()
         passes += 1
-        seenGlyph = controls.hiddenGlyph
         let clock = wakeClock
         // The bar just re-formed (wake, displays, session, Space): leave
         // it alone until it has settled, learn nothing from frames read
         // mid-move, and read clean afterwards.
-        if wake.takeRemeasure(now: clock) {
-            resetCaps()
+        let remeasure = wake.takeRemeasure(now: clock)
+        if remeasure {
+            resetRecoveryEvidence()
             Self.log.notice("bar: settled after a change — measuring it again")
         }
         let settling = wake.isQuiet(now: clock)
         let showing = barShowing()
+        let missing = Self.dividerMissing(controls: controls, row: row, items: items)
+        planningMaxX = controls.hidden.flatMap { $0.intersects(row) ? $0.maxX : nil }
+        let canRecover = !settling && showing && barIsVisible()
+        let openForRecovery = planRevealed.contains(.hidden)
+        let base = guessedFitEdge()
+        let pillRoom = Self.pillReservation(items: items, row: row)
+        let naturalEdge = base.map { $0 + pillRoom }
         if !settling, showing {
-            measureFitEdge(items: items, row: row)
-            learnCaps(controls: controls, row: row)
-            learnOverflow(controls: controls, row: row, items: items)
+            measureFitEdge(naturalEdge: naturalEdge, base: base, pillRoom: pillRoom,
+                           missing: missing, remeasure: remeasure)
+        }
+        if canRecover, controls.hasHost {
+            let canLearn = !openForRecovery && !wake.isOpen && now() >= learningAfter
+            reconcileSeat(controls: controls, row: row, items: items, missing: missing,
+                          canLearn: canLearn, revealed: openForRecovery)
+        } else {
+            stableSince = nil
         }
         let edge = fitEdge
-        planningMaxX = controls.hidden.flatMap { $0.intersects(row) ? $0.maxX : nil }
         let forced = forcedReveal()
         if forced != lastForced {
             lastForced = forced
@@ -830,37 +895,35 @@ final class MenuBarItemHider {
             && (open.contains(.hidden) || barCoveringShown)
         var cappedAt = caps
         cappedAt.hidden = min(caps.hidden, spacerCeiling())
-        let plan = Self.plan(items: items,
+        var planControls = controls
+        planControls.hiddenGlyph = max(controls.minimumGlyph, min(controls.hiddenGlyph, cappedAt.hidden))
+        var plan = Self.plan(items: items,
                              sections: settings().sections, row: row,
                              otherRows: MenuBarItemLister.menuBarRows().filter { $0 != row },
-                             controls: controls, fitEdge: edge,
+                             controls: planControls, fitEdge: edge,
+                             coverageEdge: naturalEdge.map { $0 + fitCorrection },
                              revealed: open, caps: cappedAt,
                              protectedFrames: protectedFrames(),
                              obscuredFrames: obscuredFrames(),
-                             coverShown: coverShown,
-                             reserveWithoutHiddenItems: !isRunning || !listingIsScanned())
+                             coverShown: coverShown)
+        if open.contains(.hidden), plan.hiddenControlLength != nil {
+            plan.hiddenControlLength = revealedLength(controls: controls)
+        }
         lastPlan = plan
         if !open.contains(.hidden), let length = plan.hiddenControlLength {
             lastConcealedLength = length
             lastConcealedEdgeKey = edgeKey()
         }
-        if let length = plan.hiddenControlLength, !settling || writeAtOnce {
-            // A shifted reservation may put our own icon in native overflow.
-            // Keep damping ordinary shifts, but restore an obscured icon from
-            // a post-write listing without teaching a permanent fit edge.
-            if !settling, showing, barIsVisible(), hasFreshControlListing,
-               !open.contains(.hidden), let hidden = controls.hidden,
-               hidden.intersects(row), let restMaxX, hidden.maxX < restMaxX - 2,
-               let standing = assignedLengths[.hidden], length.rounded() < standing,
-               Self.controlOverflowed(controlFrame: hidden, items: items, row: row,
-                                      glyph: controls.hiddenGlyph) {
-                writeAtOnce = true
-            }
-            request(length)
+        let recovering = canRecover && missing && (assignedLengths[.hidden] ?? .infinity) > controls.minimumGlyph
+        if let length = plan.hiddenControlLength, !recovering, retrySeat == nil,
+           (!missing || writeAtOnce), !settling || writeAtOnce {
+            request(length, holdShrink: !open.contains(.hidden))
         }
         onPlan?(plan)
         updateShutters(plan: plan, row: row, open: open)
-        checkIcon(controls: controls, row: row, items: items, showing: showing)
+        if !recovering {
+            checkIcon(controls: controls, row: row, items: items, showing: showing, missing: missing)
+        }
         // Debug, and only when an item changes section: on every plan
         // difference, the clock's x jitter and minute title alone made
         // ~150 persisted lines an hour. The plan named is the one that
@@ -886,6 +949,10 @@ final class MenuBarItemHider {
     /// back one at a time. Leave it alone, then measure again and check the
     /// icon once (`MenuBarWakeRecovery`).
     func noteBarReformed(_ why: String, light: Bool = false) {
+        restingSeat = nil
+        stableSince = nil
+        retrySeat = nil
+        probedAtRest = false
         wake.noteEvent(now: wakeClock, light: light)
         wakeGenerationFloor = listingGeneration()
         wakePassFloor = passes
@@ -941,16 +1008,20 @@ final class MenuBarItemHider {
     /// (once per event) when the width has been wrong for three passes in
     /// a row, and acts on the episode's verdict: re-seat once.
     private func checkIcon(controls: MenuBarControlFrames, row: CGRect,
-                           items: [MenuBarItem], showing: Bool) {
+                           items: [MenuBarItem], showing: Bool, missing: Bool) {
+        if missing, (assignedLengths[.hidden] ?? .infinity) <= controls.minimumGlyph,
+           showing, barIsVisible(), !wake.isQuiet(now: wakeClock) {
+            if wake.isOpen { wake.noteDark() }
+            return
+        }
         guard let frame = controls.hidden else {
             expireWakeCheck()
             return
         }
-        let onRow = frame.intersects(row)
+        let onRow = !missing
         let scanned = listingIsScanned()
         let stands = !onRow || MenuBarWakeRecovery.widthStands(
-            frame: frame, written: assignedLengths[.hidden], writtenGlyph: writtenGlyph,
-            glyph: controls.hiddenGlyph)
+            frame: frame, written: assignedLengths[.hidden])
         if !wake.isOpen, !selfCheckSpent, onRow, showing, !pointerHolds() {
             standingStrikes = stands ? 0 : standingStrikes + 1
             if stands { standingSince = nil } else if standingSince == nil { standingSince = wakeClock }
@@ -982,7 +1053,8 @@ final class MenuBarItemHider {
                 : max(lengthWrittenAtPass, wakePassFloor),
             judgeable: showing && barIsVisible() && !pointerHolds() && assignedLengths[.hidden] != nil,
             health: health)
-        if action == .reseat, let trouble = health.trouble {
+        if action == .reseat, let trouble = health.trouble,
+           !missing || (assignedLengths[.hidden] ?? 0) > controls.minimumGlyph {
             reseat(because: trouble, glyph: controls.hiddenGlyph)
         } else if case .stuck(let trouble) = wake.verdict {
             Self.log.notice("bar: the icon is still wrong after one re-seat (\(String(describing: trouble), privacy: .public)) — leaving it")
@@ -993,7 +1065,7 @@ final class MenuBarItemHider {
     /// sort the row afresh. Caps and lessons are forgotten with it.
     private func reseat(because trouble: MenuBarWakeRecovery.Trouble, glyph: CGFloat) {
         Self.log.notice("bar: re-seating the icon once (\(String(describing: trouble), privacy: .public))")
-        resetCaps()
+        resetRecoveryEvidence()
         let floor = glyph + MenuBarUtility.boundaryAffordance
         // Fold to the floor; when the item already wears it, a hair more,
         // so the write is a change the bar can feel.
@@ -1012,22 +1084,20 @@ final class MenuBarItemHider {
         return screen.frame.maxY - screen.visibleFrame.maxY > 1
     }
 
-    /// A control that should stand on the row but is off it was parked
-    /// by macOS because its spacer did not fit: lower its cap below
-    /// what it was asked to claim and collapse it, so the next pass
-    /// measures it on the row and grows it again — under the cap.
-    private func learnCaps(controls: MenuBarControlFrames, row: CGRect) {
-        let glyph = controls.hiddenGlyph
-        let hiddenOnRow = controls.hidden.map { $0.intersects(row) } ?? true
-        if controls.hidden != nil, !hiddenOnRow {
-            let asked = assignedLengths[.hidden] ?? glyph
-            if asked > glyph + 1 {
-                caps.hidden = max(glyph, asked - Self.capStep)
-                Self.log.notice("boundary parked at \(asked, privacy: .public)pt; cap now \(self.caps.hidden, privacy: .public)")
-                onParkedLesson()
-                assign(.hidden, length: glyph)
-            }
-        }
+    func dividerSeatNow() -> MenuBarDividerSeat {
+        let controls = controlFrames()
+        guard controls.hasHost, barIsVisible(), barShowing(),
+              listingIsComplete(), !isRunning || hasFreshControlListing else { return .unknown }
+        if !Self.dividerMissing(controls: controls, row: rowRect(), items: listItems()) { return .drawn }
+        if let written = assignedLengths[.hidden], written <= controls.minimumGlyph { return .parkAtMinimum }
+        return .parked
+    }
+
+    private nonisolated static func dividerMissing(controls: MenuBarControlFrames,
+                                                    row: CGRect, items: [MenuBarItem]) -> Bool {
+        guard controls.hasHost else { return false }
+        guard let frame = controls.hidden, frame.intersects(row) else { return true }
+        return controlOverflowed(controlFrame: frame, items: items, row: row, glyph: controls.hiddenGlyph)
     }
 
     /// macOS's own overflow control sits at the left end of the visible
@@ -1043,40 +1113,151 @@ final class MenuBarItemHider {
         return overflow.bounds.minX >= controlFrame.maxX - glyph - 4
     }
 
-    /// Two post-write listings can shorten the spacer to recover a
-    /// parked icon. The correction belongs to the current measured edge.
-    private func learnOverflow(controls: MenuBarControlFrames, row: CGRect, items: [MenuBarItem]) {
-        let generation = listingGeneration()
-        guard generation > lengthWrittenAtGeneration else { return }
-        guard let hidden = controls.hidden, hidden.intersects(row),
-              !planRevealed.contains(.hidden),
-              let asked = assignedLengths[.hidden],
-              asked > controls.hiddenGlyph + 1 else { return }
-        guard Self.controlOverflowed(controlFrame: hidden, items: items, row: row,
-                                     glyph: controls.hiddenGlyph) else {
+    /// Use right-hand neighbors only while AppKit cannot place the icon.
+    /// A neighbor's current x revalidates the old anchor on this listing.
+    private func observedRight(items: [MenuBarItem], row: CGRect) -> CGFloat? {
+        guard let seat = restingSeat else { return planningMaxX }
+        let deltas = seat.neighbors.compactMap { old -> CGFloat? in
+            guard let item = items.first(where: { $0.id == old.id && $0.ownerPID == old.ownerPID }),
+                  item.bounds.intersects(row), abs(item.bounds.width - old.bounds.width) <= Self.anchorSlack
+            else { return nil }
+            return item.bounds.minX - old.bounds.minX
+        }
+        guard let delta = deltas.first else { return planningMaxX }
+        guard deltas.allSatisfy({ abs($0 - delta) <= Self.anchorSlack }) else { return nil }
+        let neighborRight = seat.right + delta
+        // AppKit can still report the last visible frame while overflow is drawn.
+        if let planningMaxX {
+            if abs(planningMaxX - neighborRight) <= Self.anchorSlack { return planningMaxX }
+            // Conflicting frames may justify a safety fold. They cannot
+            // establish that the divider is at its unshifted position.
+            if abs(delta) <= Self.anchorSlack { return nil }
+        }
+        return neighborRight
+    }
+
+    private func reconcileSeat(controls: MenuBarControlFrames, row: CGRect, items: [MenuBarItem],
+                               missing: Bool, canLearn: Bool, revealed: Bool) {
+        let scanned = listingIsScanned()
+        let generation = scanned ? listingGeneration() : passes
+        let floor = scanned ? lengthWrittenAtGeneration : lengthWrittenAtPass
+        let right = observedRight(items: items, row: row)
+        let atRest = right.flatMap { current in restMaxX.map { abs(current - $0) <= Self.anchorSlack } } ?? false
+        let fresh = generation > floor && (!scanned || hasFreshControlListing || (!isRunning && atRest))
+        let time = now()
+        if !revealed, temporarySeat?.revealed == true {
+            temporarySeat = nil
             overflowStreak = 0
+            missingSince = nil
+        }
+
+        if !missing {
+            missingSince = nil
+            overflowStreak = 0
+            reportedParked = false
+            guard fresh, let frame = controls.hidden,
+                  MenuBarWakeRecovery.widthStands(frame: frame, written: assignedLengths[.hidden]) else { return }
+            if let cappedRight = temporarySeat?.right, abs(frame.maxX - cappedRight) > Self.anchorSlack {
+                temporarySeat = nil
+            } else if temporarySeat?.right == nil {
+                temporarySeat?.right = frame.maxX
+            }
+            let drawnAtRest = restMaxX.map { abs(frame.maxX - $0) <= Self.anchorSlack } ?? false
+            if !revealed && (restingSeat == nil || (atRest && drawnAtRest)) {
+                let neighbors = items.filter {
+                    !$0.isNativeOverflowControl && !$0.isLiveActivity && $0.bounds.intersects(row)
+                        && $0.bounds.minX >= frame.maxX - 1 && $0.ownerPID != ourPID
+                }.sorted { $0.bounds.minX < $1.bounds.minX }
+                restingSeat = RestingSeat(right: frame.maxX, neighbors: Array(neighbors.prefix(3)))
+            }
+            guard canLearn, atRest, drawnAtRest else {
+                stableSince = nil
+                if retrySeat != nil { retrySeat = nil }
+                return
+            }
+            if retrySeat != nil {
+                fitCorrection = 0
+                temporarySeat = nil
+                retrySeat = nil
+                return
+            }
+            let since = stableSince ?? time
+            stableSince = since
+            guard !probedAtRest, fitCorrection > 0 || temporarySeat != nil,
+                  time.timeIntervalSince(since) >= Self.correctionProbeDelay,
+                  let edge = measuredFitEdge, let standing = assignedLengths[.hidden] else { return }
+            let trial = Self.spacerLength(controlFrame: frame, fitEdge: edge, cap: spacerCeiling(),
+                                          glyph: controls.minimumGlyph)
+            guard trial > standing else { return }
+            probedAtRest = true
+            retrySeat = standing
+            assign(.hidden, length: trial)
             return
         }
-        // Overflowed because the whole bar moved under the same length:
-        // the edge is where it was; the shift will pass. A drift
-        // counts as a clean listing — the streak restarts so the next
-        // real overflow still needs two fresh listings in a row.
-        if let restMaxX, abs(hidden.maxX - restMaxX) > 2 {
-            overflowStreak = 0
-            overflowSeenAtGeneration = -1
-            return
+
+        stableSince = nil
+        guard fresh else { return }
+        let minimum = controls.minimumGlyph
+        let initialPark = assignedLengths[.hidden] == nil
+        let asked = assignedLengths[.hidden] ?? (minimum + MenuBarUtility.boundaryAffordance)
+        guard asked > minimum else { return }
+        if missingRight != right {
+            if missingRight == nil || right == nil || abs((missingRight ?? 0) - (right ?? 0)) > Self.anchorSlack {
+                overflowStreak = 0
+                missingSince = nil
+            }
+            missingRight = right
         }
-        guard generation != overflowSeenAtGeneration else { return }
-        overflowSeenAtGeneration = generation
-        overflowStreak += 1
-        guard overflowStreak >= 2 else { return }
+        let since = missingSince ?? time
+        missingSince = since
+        if generation != overflowSeenAtGeneration {
+            overflowSeenAtGeneration = generation
+            overflowStreak = min(overflowStreak + 1, 2)
+            if overflowStreak == 1, isRunning, scanned, settleTask == nil {
+                scheduleSettle(refreshListing: true)
+            }
+        }
+        guard overflowStreak == 2, time.timeIntervalSince(lastWriteAt) >= Self.writeCooldown else { return }
+        // The old coordinate can bound a fold for newly measured chrome.
+        // It still cannot prove that the bar is at rest.
+        let available = (right ?? restMaxX).flatMap { anchor in
+            measuredFitEdge.map { max(minimum, (anchor - $0 - fitCorrection).rounded(.down)) }
+        }
+        let measuredShrink = available.map { $0 < asked } ?? false
+        // Without a current seat or neighbor, a short-lived park provides no
+        // way to distinguish a shifted bar from one that needs less spacer.
+        if right == nil, !initialPark, !measuredShrink, retrySeat == nil,
+           time.timeIntervalSince(since) < Self.shrinkHold { return }
         overflowStreak = 0
-        let correction = min(2 * Self.overflowStep, fitCorrection + Self.overflowStep)
-        guard correction != fitCorrection else { return }
-        fitCorrection = correction
-        lengthWrittenAtGeneration = generation
-        writeAtOnce = true
-        Self.log.notice("boundary overflowed at \(asked, privacy: .public)pt; fit edge correction \(correction, privacy: .public)pt")
+        if initialPark {
+            Self.log.notice("divider: starting seat is parked; trying the mark")
+            assign(.hidden, length: minimum)
+            return
+        }
+        var shorter = max(minimum, asked - Self.overflowStep)
+        let trialLength = retrySeat
+        retrySeat = nil
+        if let trialLength { shorter = max(minimum, trialLength) }
+        if let available, measuredShrink {
+            shorter = min(available, trialLength ?? available)
+        } else if let right, let measuredFitEdge, canLearn, atRest, trialLength == nil {
+            fitCorrection = max(fitCorrection, right - measuredFitEdge - shorter)
+        }
+        // A chrome-derived width is already in the planner. Unknown extra
+        // shortening is temporary until we can place the divider again.
+        if right == nil, measuredShrink, trialLength == nil {
+            temporarySeat = nil
+        } else if !canLearn || !atRest || measuredFitEdge == nil || trialLength != nil || revealed {
+            temporarySeat = (shorter, right, revealed)
+        }
+        Self.log.notice("boundary parked at \(asked, privacy: .public)pt; shortening to \(shorter, privacy: .public)pt")
+        if !reportedParked {
+            reportedParked = true
+            onParkedLesson()
+        }
+        pendingLength = nil
+        shrinkWantedSince = nil
+        assign(.hidden, length: shorter)
     }
 
     /// The plan's length for the boundary, damped: it goes out when two
@@ -1085,7 +1266,7 @@ final class MenuBarItemHider {
     /// spot because a person is waiting on them. A length that flips
     /// between passes never goes out at all: that is the reflow being
     /// read mid-way, and writing it would keep the bar reflowing.
-    private func request(_ length: CGFloat) {
+    private func request(_ length: CGFloat, holdShrink: Bool) {
         let rounded = length.rounded()
         if let current = assignedLengths[.hidden], abs(current - rounded) < 1,
            writtenHiddenRevealed == effectiveRevealedSections.contains(.hidden) {
@@ -1099,7 +1280,7 @@ final class MenuBarItemHider {
             assign(.hidden, length: rounded)
             return
         }
-        if let current = assignedLengths[.hidden], rounded < current {
+        if holdShrink, let current = assignedLengths[.hidden], rounded < current {
             // A shorter spacer waits out `shrinkHold` — see there.
             let since = shrinkWantedSince ?? now()
             shrinkWantedSince = since
@@ -1124,17 +1305,18 @@ final class MenuBarItemHider {
         let hiddenRevealed = effectiveRevealedSections.contains(.hidden)
         if let current = assignedLengths[section], abs(current - rounded) < 1,
            section != .hidden || writtenHiddenRevealed == hiddenRevealed { return }
+        let widthChanged = assignedLengths[section] != rounded
         assignedLengths[section] = rounded
         if section == .hidden { writtenHiddenRevealed = hiddenRevealed }
         controlWriteRevision += 1
         lastControlRefreshAttempt = nil
-        writtenGlyph = seenGlyph
         lengthWrittenAtGeneration = listingGeneration()
         lengthWrittenAtPass = passes
         lastWriteAt = now()
-        restMaxX = planningMaxX
         setControlLength(section, rounded)
-        Self.log.debug("divider length: \(rounded, privacy: .public)pt")
+        if widthChanged {
+            Self.log.debug("divider length: \(rounded, privacy: .public)pt")
+        }
         scheduleSettle(refreshListing: true)
     }
 
@@ -1212,18 +1394,19 @@ final class MenuBarItemHider {
     }
 
     nonisolated static func baseFitEdge(screen: CGRect, notchRight: CGFloat?, menuRight: CGFloat?) -> CGFloat {
-        let left = max(notchRight ?? screen.minX, menuRight ?? screen.minX)
-        return left > screen.minX ? left + fitInset : screen.midX
+        if let notchRight { return max(notchRight, menuRight ?? notchRight) + fitInset }
+        return menuRight.map { $0 + fitInset } ?? screen.midX
     }
 
-    /// The overflow button follows packing, so only its width informs the
-    /// clearance. Its x position would make the divider follow its own write.
+    /// The system packs the pills and overflow button beside the divider.
+    /// Only their widths and the gaps describe room independently of packing.
     nonisolated static func liveFitEdge(base: CGFloat?, items: [MenuBarItem], row: CGRect) -> CGFloat? {
-        let chrome = items.filter { $0.bounds.intersects(row) }
-        guard let pillEnd = chrome.filter(\.isLiveActivity).map(\.bounds.maxX).max() else { return base }
-        let overflowWidth = chrome.first { $0.isNativeOverflowControl && !$0.isLiveActivity }?.bounds.width
-        let clearance = max(fitInset, min(32, overflowWidth ?? 26) + 28)
-        return max(base ?? row.minX, pillEnd + clearance)
+        base.map { $0 + pillReservation(items: items, row: row) }
+    }
+
+    nonisolated static func pillReservation(items: [MenuBarItem], row: CGRect) -> CGFloat {
+        items.filter { $0.isLiveActivity && $0.bounds.intersects(row) }
+            .reduce(0) { $0 + $1.bounds.width + 14 }
     }
 
     /// Half the main screen's width less the item's own chrome: the
@@ -1256,7 +1439,7 @@ final class MenuBarItemHider {
     nonisolated static func spacerLength(controlFrame: CGRect, fitEdge: CGFloat,
                                          cap: CGFloat = .infinity,
                                          glyph: CGFloat = MenuBarControlFrames.glyphLength) -> CGFloat {
-        max(glyph, min(cap, controlFrame.maxX - fitEdge))
+        max(glyph, min(cap, controlFrame.maxX - fitEdge).rounded(.down))
     }
 
     /// The layout for a candidate list: an item's section is its
@@ -1289,12 +1472,12 @@ final class MenuBarItemHider {
                                  otherRows: [CGRect] = [],
                                  controls: MenuBarControlFrames = MenuBarControlFrames(),
                                  fitEdge: CGFloat? = nil,
+                                 coverageEdge: CGFloat? = nil,
                                  revealed: Set<MenuBarItemSection> = [],
                                  caps: MenuBarSpacerCaps = MenuBarSpacerCaps(),
                                  protectedFrames: [CGRect] = [],
                                  obscuredFrames: [CGRect] = [],
-                                 coverShown: Bool = false,
-                                 reserveWithoutHiddenItems: Bool = true) -> MenuBarHidePlan {
+                                 coverShown: Bool = false) -> MenuBarHidePlan {
         var plan = MenuBarHidePlan()
         // A stable order: two overflowed items macOS stacks on one
         // position would otherwise trade places between listings and
@@ -1305,6 +1488,7 @@ final class MenuBarItemHider {
         let hiddenControl = controls.hidden.flatMap { $0.intersects(row) ? $0 : nil }
         // The boundary is the glyph's left edge: an item under the
         // spacer part of the control has been pushed, not shown.
+        plan.dividerDrawn = hiddenControl != nil && !dividerMissing(controls: controls, row: row, items: items)
         let hiddenBoundary = hiddenControl.map { $0.maxX - controls.hiddenGlyph }
         let overflowFrames = sorted.filter { $0.isNativeOverflowControl && !$0.isLiveActivity && $0.bounds.intersects(row) }
             .map(\.bounds)
@@ -1317,11 +1501,11 @@ final class MenuBarItemHider {
         // covered in place, the honest fallback, until the spacer reaches.
         var shortBy: CGFloat = 0
         if let hiddenControl, !revealed.contains(.hidden), let fitEdge {
-            let reach = { (cap: CGFloat) in
-                spacerLength(controlFrame: hiddenControl, fitEdge: fitEdge, cap: cap,
-                             glyph: controls.hiddenGlyph)
-            }
-            shortBy = reach(.infinity) - reach(caps.hidden)
+            let desired = spacerLength(controlFrame: hiddenControl, fitEdge: coverageEdge ?? fitEdge,
+                                       glyph: controls.hiddenGlyph)
+            let assigned = spacerLength(controlFrame: hiddenControl, fitEdge: fitEdge, cap: caps.hidden,
+                                        glyph: controls.hiddenGlyph)
+            shortBy = max(0, desired - assigned)
         }
         let spacerShort = shortBy >= spacerShortSlack
 
@@ -1428,8 +1612,7 @@ final class MenuBarItemHider {
         // Revealing collapses the native boundary to its painted glyph.
         // A wider spacer would push the requested items farther off the row.
         if let hiddenControl {
-            let hasHiddenApps = (plan.hidden + plan.alwaysHidden).contains { !MenuBarItemLister.isProtected($0) }
-            if revealed.contains(.hidden) || fitEdge == nil || (!reserveWithoutHiddenItems && !hasHiddenApps) {
+            if revealed.contains(.hidden) || fitEdge == nil {
                 plan.hiddenControlLength = controls.hiddenGlyph
             } else if let fitEdge {
                 plan.hiddenControlLength = spacerLength(

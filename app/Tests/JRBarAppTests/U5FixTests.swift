@@ -165,14 +165,6 @@ import Testing
         }
     }
 
-    @Test func setupPreviewHasFixedPowerAndEmptyShelf() {
-        let preview = SetupAsksStep.makePreview()
-        #expect(preview.tray.items.isEmpty)
-        #expect(preview.timers.entries.isEmpty)
-        #expect(preview.utility.power.percent == 100)
-        #expect(preview.utility.power.onAC)
-    }
-
     @Test func appSurfacesAcceptOneSessionUsageStore() {
         let core = CoreModel()
         let sessions = SessionUsageStore(core: core)

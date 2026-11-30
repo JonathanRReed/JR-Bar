@@ -317,6 +317,9 @@ struct OverviewView: View {
             } else if let error = store.error, store.roster.isEmpty {
                 OverviewEmptyState(symbol: "exclamationmark.triangle", title: "Couldn't load the roster",
                                    text: error, tint: Tone.failure.color)
+            } else if store.loading && store.roster.isEmpty {
+                ProgressView("Loading agents")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if store.nobodyWaiting {
                 // The default view with nothing to answer is good news,
                 // not a filter that failed.
@@ -327,11 +330,12 @@ struct OverviewView: View {
                                    actionTitle: working > 0 ? "Show \(working) working" : nil,
                                    action: { store.showWorking() })
             } else if store.rows.isEmpty {
-                OverviewEmptyState(symbol: store.roster.isEmpty ? "tray" : "line.3.horizontal.decrease.circle",
-                                   title: store.roster.isEmpty ? "Nothing on record" : "Nothing matches",
-                                   text: store.roster.isEmpty
-                                       ? "The background service has no sessions on record yet."
-                                       : "No row fits this view. Try another preset or clear the search.")
+                if store.roster.isEmpty {
+                    FirstAgentEmptyState()
+                } else {
+                    OverviewEmptyState(symbol: "line.3.horizontal.decrease.circle", title: "Nothing matches",
+                                       text: "No row fits this view. Try another preset or clear the search.")
+                }
             } else {
                 rosterTable
             }
@@ -851,6 +855,13 @@ struct CompareRunsSheet: View {
 
 /// The Overview's empty states — the roster's, the graph's and the usage
 /// pane's (and the Event Replay's) — in the windows' shared look.
+struct FirstAgentEmptyState: View {
+    var body: some View {
+        OverviewEmptyState(symbol: "tray", title: "No agents seen yet",
+                           text: "Install your provider's hooks in Settings, then start an agent session.")
+    }
+}
+
 struct OverviewEmptyState: View {
     let symbol: String
     let title: String

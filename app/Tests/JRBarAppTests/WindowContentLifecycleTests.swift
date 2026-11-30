@@ -129,7 +129,7 @@ struct WindowContentLifecycleTests {
         let contentSize = window.contentRect(forFrameRect: frame).size
         let log = ResizeLog()
         log.watch(window)
-        let host = WindowContentLifecycle.attach(to: window, title: "Overview", subtitle: "JR-Bar") {
+        let host = WindowContentLifecycle.attach(to: window, title: "Sample window", subtitle: "JR-Bar") {
             WindowContentLifecycle.hosting(Text("overview").frame(maxWidth: .infinity, maxHeight: .infinity))
         }
         log.stop()
@@ -140,7 +140,7 @@ struct WindowContentLifecycleTests {
         #expect(window.contentView?.frame.size == contentSize)
         #expect(log.sizes.isEmpty, "the window never changes size on the way: \(log.sizes)")
         #expect(window.frame == frame)
-        #expect(window.title == "Overview")
+        #expect(window.title == "Sample window")
         #expect(window.subtitle == "JR-Bar")
     }
 
@@ -163,7 +163,7 @@ struct WindowContentLifecycleTests {
         #expect(window.minSize.width == minimum.width)
         #expect(window.minSize.height >= minimum.height)
         #expect(window.toolbarStyle == .unified)
-        #expect(window.title == "Overview")
+        #expect(window.title == "Agents")
         #expect(window.subtitle == "JR-Bar")
         let contentSize = window.contentRect(forFrameRect: window.frame).size
         #expect(window.contentViewController?.view.frame.size == contentSize)

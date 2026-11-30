@@ -813,6 +813,13 @@ describes those events. OpenCode is MIT licensed. Version 1.19.3 points to
 commit [`e3c4eb242585dcd77be1a867391b7c25fd47ce52`](https://github.com/anomalyco/opencode/tree/e3c4eb242585dcd77be1a867391b7c25fd47ce52).
 No source code was copied.
 
+OpenCode's [plugin migration guide](https://opencode.ai/docs/build/plugins/migrate-v1)
+and [server plugin API](https://opencode.ai/docs/build/plugins/server), read
+2026-11-29, document the V1 `server` and V2 `setup` entry points and the
+V2 permission reply. JR-Bar checked the MIT-licensed OpenCode 2.4.3 CLI and
+the matching published plugin, client and schema packages. The package
+metadata did not identify a source commit.
+
 OpenClaw 2026.3.2's installed hook and session declarations document
 `event.sessionKey`, `context` and `SessionEntry.spawnedBy`. The
 [nesting reference](https://docs.openclaw.ai/tools/subagents/nesting), checked
@@ -1143,3 +1150,7 @@ tank never rewards keeping agents busy are JR-Bar's own. The fish's
 "lit, not inked" look was worked out against published stills of Abzû
 and Alto's Odyssey as references for rim light and depth fog; nothing
 was traced or copied.
+
+## App Shortcuts metadata
+
+Swift Build's [App Intents extractor spec](https://github.com/swiftlang/swift-build/blob/151f484/Sources/SWBApplePlatform/Specs/AppIntentsMetadata.xcspec) at `151f484` is Apache 2.0 with the LLVM runtime exception. JR-Bar uses its documented tool arguments to pass the Swift module name, compiled binary, SDK, and constant-value files to the extractor.

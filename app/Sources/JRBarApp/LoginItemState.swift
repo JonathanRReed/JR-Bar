@@ -33,12 +33,12 @@ struct LoginItemRow: View {
 
     var body: some View {
         if store.launchAtLoginBusy {
-            SettingRow("Open at login") {
+            SettingRow(SettingsFormRows.openAtLogin.title) {
                 ProgressView().controlSize(.small)
             }
         } else {
             Toggle(isOn: Binding(get: { store.loginItemState.isRequested }, set: { store.setLaunchAtLogin($0) })) {
-                SettingLabel(title: "Open at login",
+                SettingLabel(title: SettingsFormRows.openAtLogin.title,
                              subtitle: store.loginItemState == .requiresApproval ? store.launchAtLoginSubtitle : nil)
             }
             .settingRowStyle()

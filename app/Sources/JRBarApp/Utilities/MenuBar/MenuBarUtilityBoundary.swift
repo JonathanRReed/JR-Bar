@@ -17,20 +17,12 @@ extension MenuBarUtility {
     /// frames into the hot zones, the cover blockers and the ear limits).
     /// Safe to call any time.
     func installBoundary() {
-        host?.setBoundarySpacer(spacerToStand())
-    }
-
-    /// The spacer the host's item should wear right now: the length the
-    /// hider last wrote (the floor before it has written any), never just
-    /// the floor: every settings write re-applies the utility and lands
-    /// here, and a floor written over a standing spacer folded the divider
-    /// while the hider still believed its length stood, so nothing wrote it
-    /// again and every item left of the icon was drawn (seen live,
-    /// 2026-10-08, 24 s after launch, at the first positional record).
-    func spacerToStand() -> CGFloat {
-        Self.standingSpacer(assigned: hider.assignedLengths[.hidden],
-                            glyph: host?.boundaryGlyphLength ?? MenuBarControlFrames.glyphLength,
-                            revealed: hider.effectiveRevealedSections.contains(.hidden))
+        guard let host else { return }
+        let revealed = hider.effectiveRevealedSections.contains(.hidden)
+        let glyph = host.minimumBoundaryGlyphLength
+        let standing = hider.assignedLengths[.hidden] ?? (glyph + (revealed ? 0 : Self.boundaryAffordance))
+        host.setBoundaryLength(standing, revealed: revealed)
+        hider.glyphWidthChanged(to: host.desiredBoundaryGlyphLength)
     }
 
     /// The host's spacer for a hider length: the length less the icon's
@@ -332,8 +324,7 @@ extension MenuBarUtility {
         switch section {
         case .hidden:
             guard let host else { return }
-            host.setBoundarySpacer(Self.standingSpacer(assigned: length, glyph: host.boundaryGlyphLength,
-                revealed: hider.effectiveRevealedSections.contains(.hidden)))
+            host.setBoundaryLength(length, revealed: hider.effectiveRevealedSections.contains(.hidden))
         case .alwaysHidden, .shown:
             return
         }
@@ -343,7 +334,8 @@ extension MenuBarUtility {
     /// boundary's glyph share — none without a host.
     func controlFrames() -> MenuBarControlFrames {
         MenuBarControlFrames(hidden: host?.boundaryFrame,
-            hiddenGlyph: host?.boundaryGlyphLength ?? MenuBarControlFrames.glyphLength)
+            hiddenGlyph: host?.boundaryGlyphLength ?? MenuBarControlFrames.glyphLength,
+            minimumGlyph: host?.minimumBoundaryGlyphLength, hasHost: host != nil)
     }
 
     /// The nearest on-row item edge on each notch flank — the x each ear
@@ -553,6 +545,9 @@ protocol MenuBarBoundaryHost: AnyObject {
     var boundaryOccupiedFrame: CGRect? { get }
     /// The icon's own width — the part that is not spacer.
     var boundaryGlyphLength: CGFloat { get }
+    var desiredBoundaryGlyphLength: CGFloat { get }
+    var minimumBoundaryGlyphLength: CGFloat { get }
+    func setBoundaryLength(_ length: CGFloat, revealed: Bool)
     /// Claim `length` points of blank bar left of the icon (0 folds).
     func setBoundarySpacer(_ length: CGFloat)
     /// The menu bar's appearance, read off the real button: a template
@@ -560,8 +555,8 @@ protocol MenuBarBoundaryHost: AnyObject {
     var barAppearance: NSAppearance? { get }
     var onBoundaryClick: (@MainActor () -> Void)? { get set }
     var onBoundaryWidthChange: (@MainActor () -> Void)? { get set }
-    var onBoundaryStyleChange: (@MainActor () -> Void)? { get set }
     var canShowHiddenItems: (@MainActor () -> Bool)? { get set }
+    var boundaryRoomNotice: (@MainActor () -> String?)? { get set }
     var showHiddenItemsAction: (@MainActor () -> Void)? { get set }
     var hiddenCount: Int { get set }
 }
@@ -571,13 +566,19 @@ extension MenuBarBoundaryHost {
         get { nil }
         set {}
     }
+    var boundaryRoomNotice: (@MainActor () -> String?)? {
+        get { nil }
+        set {}
+    }
     var showHiddenItemsAction: (@MainActor () -> Void)? {
         get { nil }
         set {}
     }
-    var onBoundaryStyleChange: (@MainActor () -> Void)? {
-        get { nil }
-        set {}
+    var desiredBoundaryGlyphLength: CGFloat { boundaryGlyphLength }
+    var minimumBoundaryGlyphLength: CGFloat { boundaryGlyphLength }
+    func setBoundaryLength(_ length: CGFloat, revealed: Bool) {
+        setBoundarySpacer(MenuBarUtility.standingSpacer(assigned: length, glyph: boundaryGlyphLength,
+                                                        revealed: revealed))
     }
     var onBoundaryWidthChange: (@MainActor () -> Void)? {
         get { nil }

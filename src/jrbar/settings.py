@@ -61,7 +61,7 @@ from .private_io import (
 from .product_identity import PRODUCT_DISPLAY_NAME
 from .provider_display import load_provider_display
 from .providers import PROVIDER_REGISTRY
-from .remote_peers import RemotePeerSettings
+from .remote_peer_model import RemotePeerSettings
 from .scenes import (
     DEFAULT_SCENE,
     ScenePolicy,
@@ -560,6 +560,7 @@ class AgentMonitorSettings:
     # Access to (see focus_sync.py); silently defaulting this on would
     # look "broken" (no visible effect) for anyone who hasn't done that.
     focus_sync_enabled: bool = False
+    focus_named_rules_enabled: bool = False
     presence_enabled: bool = True
     # Settings > Remote's "serve status on loopback" switch: when on, the
     # core daemon runs `jrbar serve` (serve.py: port 8737, bearer token in
@@ -1345,8 +1346,8 @@ class AgentMonitorSettings:
 
     def with_quota_alert_thresholds(self, thresholds) -> AgentMonitorSettings:
         # Honoured since 2026-09-10: the native Settings window edits the
-        # two steppers over the socket, and the crossing detector
-        # (daemon_controller.track_quota_thresholds) consumes the tuple.
+        # two steppers over the socket. The activity ledger uses the tuple
+        # to record crossings of authorised capacity readings.
         # normalize_quota_thresholds keeps the values sane (0 < x <= 100,
         # sorted, deduplicated, at most four) and falls back to 90/95 for
         # anything unusable, including an empty list.
@@ -1935,6 +1936,7 @@ class AgentMonitorSettings:
             "idle_auto_off_enabled": self.idle_auto_off_enabled,
             "idle_auto_off_after_minutes": self.idle_auto_off_after_minutes,
             "focus_sync_enabled": self.focus_sync_enabled,
+            "focus_named_rules_enabled": self.focus_named_rules_enabled,
             "presence_enabled": self.presence_enabled,
             "serve_enabled": self.serve_enabled,
             "serve_answer_enabled": self.serve_answer_enabled,
@@ -2385,6 +2387,7 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
             default=DEFAULT_IDLE_AUTO_OFF_AFTER_MINUTES,
         ),
         focus_sync_enabled=_bool_setting(data.get("focus_sync_enabled"), False),
+        focus_named_rules_enabled=_bool_setting(data.get("focus_named_rules_enabled"), False),
         presence_enabled=_bool_setting(data.get("presence_enabled"), True),
         serve_enabled=_bool_setting(data.get("serve_enabled"), False),
         serve_answer_enabled=_bool_setting(data.get("serve_answer_enabled"), False),

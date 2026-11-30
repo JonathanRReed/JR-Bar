@@ -362,6 +362,29 @@ def test_presence_quiets_a_call_and_holds_the_ladder_at_the_light(powered, monke
     )
 
 
+def test_apps_public_focus_mutes_a_real_escalation_without_named_access(powered, monkeypatch):
+    from jrbar.dnd_policy import DndMode
+    from jrbar.focus_status import FocusActivity, FocusAuthorization, FocusStatusObservation
+    from jrbar.signals import INTERRUPT_ESCALATION
+
+    controller = powered
+    controller.settings = controller.settings.with_focus_sync_enabled(True).with_dnd_focus_mode(DndMode.MUTE)
+    monkeypatch.setattr(controller.dnd_controller._focus_client, "observe", lambda: FocusStatusObservation(
+        FocusAuthorization.UNAVAILABLE, FocusActivity.UNAVAILABLE,
+    ))
+    reads = []
+    controller.dnd_controller._named_focus_reader = lambda: reads.append(True) or ()
+    assert controller.dnd_controller.start().applied
+    assert controller.interrupt_grant(INTERRUPT_ESCALATION).audible
+    core_runtime._cmd_presence(controller, {"focus": True})
+    assert not controller.interrupt_grant(INTERRUPT_ESCALATION).audible
+    assert controller.may_interrupt(INTERRUPT_ESCALATION)
+    assert controller._core_build_state()["focus"]["observed_active"] is True
+    assert reads == []
+    core_runtime._cmd_presence(controller, {"focus": False})
+    assert controller.interrupt_grant(INTERRUPT_ESCALATION).audible
+
+
 def test_the_apps_focus_reading_expires_with_its_report(powered, monkeypatch) -> None:
     from jrbar import presence as presence_module
     from tests.test_core_runtime import _TimerAPI
@@ -408,12 +431,15 @@ def test_an_early_expiry_waits_out_the_rest_of_the_report(powered, monkeypatch) 
 
 def test_the_focus_document_says_whether_the_helper_can_read_focus(powered) -> None:
     controller = powered
+    controller.settings = replace(controller.settings, focus_named_rules_enabled=True)
     controller._focus_observation_available = None
     assert controller._core_build_state()["focus"]["named_readable"] is None
     controller._focus_observation_available = False
     assert controller._core_build_state()["focus"]["named_readable"] is False
     controller._focus_observation_available = True
     assert controller._core_build_state()["focus"]["named_readable"] is True
+    controller.settings = replace(controller.settings, focus_named_rules_enabled=False)
+    assert controller._core_build_state()["focus"]["named_readable"] is None
 
 
 def test_presence_refuses_a_malformed_report(powered) -> None:
@@ -439,6 +465,7 @@ def test_observed_focus_is_independent_of_quiet_policy(powered) -> None:
     from jrbar.focus_status import FocusActivity, FocusAuthorization, FocusStatusObservation
 
     controller = powered
+    controller.settings = replace(controller.settings, focus_named_rules_enabled=True)
     controller.settings = controller.settings.with_focus_sync_enabled(False)
     controller.dnd_controller._focus_observation = FocusStatusObservation(
         FocusAuthorization.AUTHORIZED, FocusActivity.ACTIVE,
@@ -465,6 +492,7 @@ def test_expired_named_focus_is_not_published_as_a_current_observation(powered) 
     from jrbar.focus_status import FocusActivity, FocusAuthorization, FocusStatusObservation
 
     controller = powered
+    controller.settings = replace(controller.settings, focus_named_rules_enabled=True)
     controller.dnd_controller._focus_observation = FocusStatusObservation(
         FocusAuthorization.UNAVAILABLE, FocusActivity.UNAVAILABLE,
     )

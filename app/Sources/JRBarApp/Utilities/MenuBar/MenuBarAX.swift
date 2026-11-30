@@ -331,17 +331,6 @@ enum MenuBarAX {
         return Scan(items: items, timedOut: box.timedOut, incomplete: box.incomplete, watches: box.watches)
     }
 
-    /// The front app's menu extras' right edge — where its menus stop
-    /// in Quartz points. `AXMenuBar`'s `AXMenuBarItem` children are
-    /// the menus (Apple, app name, File…); the extras live on
-    /// `AXExtrasMenuBar` instead, so the rightmost menu item is the
-    /// far edge of the zone where a status item draws under menu text.
-    /// nil when the front app answers no AXMenuBar or Accessibility is
-    /// refused.
-    nonisolated static func frontMenuRightEdge(pid: pid_t) -> CGFloat? {
-        AppMenuExtent.titleFrames(pid: pid).map(\.maxX).max()
-    }
-
     nonisolated static func shortcutInventory(of pid: pid_t) -> MenuBarItemShortcutNative.Inventory {
         let answer = extrasElements(of: pid)
         return shortcutInventory(elements: answer.elements, status: answer.status)

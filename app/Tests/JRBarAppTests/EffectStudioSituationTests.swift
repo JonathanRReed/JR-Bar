@@ -89,7 +89,7 @@ struct EffectStudioSituationTests {
         """.utf8)
         let daemon = try JSONDecoder().decode(ResolvedEffectReply.self, from: reply).outcome
         let mirror = EffectSituationResolver.resolve(Self.situation(.completion, "night", "codex", device: "pro-1"), in: Self.document)
-        #expect(daemon == mirror, "the monitor and the mirror tell the same story")
+        #expect(daemon == mirror, "the background service and the mirror tell the same story")
 
         let urgent = Data(#"{"semantic": "ask", "scene": "calm", "urgent": true, "winner": null, "ladder": []}"#.utf8)
         #expect(try JSONDecoder().decode(ResolvedEffectReply.self, from: urgent).outcome.reserved)
@@ -111,6 +111,6 @@ struct EffectStudioSituationTests {
         #expect(EffectSituationPanel.sentence(winner: hide, effect: nil, where: "Night") == "Nothing plays — Scene · Night decides.")
         let gone = EffectAssignment(effectID: "pack:old:glow", scope: .global)
         #expect(EffectSituationPanel.sentence(winner: gone, effect: nil, where: "Everywhere")
-                == "The Everywhere row decides, but its effect is not installed, so the monitor's default plays.")
+                == "The Everywhere row decides, but its effect is not installed, so the background service's default plays.")
     }
 }

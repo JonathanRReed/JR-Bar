@@ -34,12 +34,12 @@ enum SettingsHome: String, CaseIterable, Sendable {
     /// The row the link lands on, by the title the search index lists.
     var title: String {
         switch self {
-        case .hotkeys: return "Show the panel"
-        case .meters: return "Show in menu bar"
-        case .brightness: return "Brightness"
-        case .localTools: return "Share status with local tools"
+        case .hotkeys: return SettingsFormRows.showThePanel.title
+        case .meters: return SettingsFormRows.showInMenuBar.title
+        case .brightness: return SettingsFormRows.brightness.title
+        case .localTools: return SettingsFormRows.shareStatusWithLocalTools.title
         case .keepAwakeDisplay: return "Keep the display on"
-        case .followAlcove: return "Follow Alcove"
+        case .followAlcove: return SettingsFormRows.followAlcove.title
         }
     }
 

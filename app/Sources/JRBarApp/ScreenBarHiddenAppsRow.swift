@@ -32,7 +32,7 @@ struct ScreenBarHiddenAppsRow: View {
                     .controlSize(.small)
                     .fixedSize()
                 } label: {
-                    SettingLabel(title: "Hide over these apps",
+                    SettingLabel(title: SettingsFormRows.hideOverTheseApps.title,
                                  subtitle: apps.isEmpty
                                     ? "The band steps aside while one of them is in front, as it does over a full-screen video."
                                     : "The band steps aside while one of these is in front.")

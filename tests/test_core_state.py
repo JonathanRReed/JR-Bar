@@ -68,3 +68,31 @@ def test_long_private_text_is_hashed_not_retained() -> None:
 
     assert len(digest) == 64
     assert "PRIVATE" not in digest
+
+
+def test_unchanged_input_revisions_skip_hashing_without_changing_admission(monkeypatch):
+    from jrbar import core_state
+
+    counted = []
+    digest = core_state.stable_digest
+
+    def count(value):
+        counted.append(value)
+        return digest(value)
+
+    monkeypatch.setattr(core_state, "stable_digest", count)
+    stamped, reference = CoreStateStore(), CoreStateStore()
+    revisions = {CoreDomain.AGENTS: 1, CoreDomain.SETTINGS: 1}
+    facts = {CoreDomain.AGENTS: ("active",), CoreDomain.SETTINGS: ("quiet",), CoreDomain.BATTERY: (80,)}
+    assert stamped.observe(facts, revisions=revisions) == reference.observe(facts)
+
+    facts[CoreDomain.BATTERY] = (40,)
+    counted.clear()
+    actual = stamped.observe(facts, revisions=revisions)
+    assert counted == [(40,)]
+    assert actual == reference.observe(facts)
+
+    facts[CoreDomain.AGENTS] = ("complete",)
+    revisions[CoreDomain.AGENTS] += 1
+    assert stamped.observe(facts, revisions=revisions) == reference.observe(facts)
+    assert stamped.snapshot == reference.snapshot

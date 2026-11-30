@@ -131,7 +131,6 @@
     "reason-code-words: reason.replacingOccurrences(of: \"_\"": 1
   },
   "app/Sources/JRBarApp/Setup/SetupView.swift": {
-    "radius: cornerRadius: 14": 2,
     "radius: cornerRadius: 8": 1
   },
   "app/Sources/JRBarApp/ShortcutRecorder.swift": {
@@ -665,8 +664,8 @@
     "semantic-font: .font(.caption": 1
   },
   "app/Sources/JRBarApp/Utilities/MenuBar/MenuBarUtilityCard.swift": {
-    "semantic-font: .font(.callout": 10,
-    "semantic-font: .font(.caption": 5,
+    "semantic-font: .font(.callout": 9,
+    "semantic-font: .font(.caption": 4,
     "semantic-font: .font(.subheadline": 1
   },
   "app/Sources/JRBarApp/WindowChrome.swift": {

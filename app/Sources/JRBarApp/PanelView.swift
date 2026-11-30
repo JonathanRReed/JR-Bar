@@ -13,9 +13,8 @@ struct PanelView: View {
         VStack(spacing: 0) {
             PanelTitleBar(store: store)
             if store.coreCrashed {
-                StatusBanner("Background service stopped", kind: .failure, detail: store.coreCrashDetail) {
-                    Button("Restart") { store.restartCore() }
-                }.padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
+                ServiceStoppedBanner { store.restartCore() }
+                    .padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
             } else if !store.isLive {
                 StatusBanner(store.connectionTitle, detail: store.connectionDescription)
                     .padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
@@ -606,6 +605,7 @@ struct AskRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(accessibilityHint)
+        .keyboardActivation(!isDemo) { store.open(row) }
     }
 
     /// What VoiceOver reads for the row: who asks, what, the command it
@@ -1011,6 +1011,10 @@ struct PanelDevicesRow: View {
                                 // Pro and Dot chips open their page.
                                 store.openSettings(page: .devices)
                             }
+                        }
+                        .keyboardActivation {
+                            if chip.id == "screen_bar" { store.toggleScreenBar() }
+                            else { store.openSettings(page: .devices) }
                         }
                 }
                 Spacer()

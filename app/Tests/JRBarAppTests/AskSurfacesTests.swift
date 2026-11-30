@@ -672,7 +672,6 @@ struct AskSurfacesTests {
     func confirmedDenialSkips() {
         let confirmed = NotificationBridge.gate(for: .denied, rechecked: true)
         #expect(confirmed == NotificationBridge.AuthorizationGate.skip)
-        #expect(confirmed != NotificationBridge.AuthorizationGate.askSystem)
     }
 
     @Test("a re-read that finds the grant sends")
@@ -683,12 +682,12 @@ struct AskSurfacesTests {
         #expect(provisional == NotificationBridge.AuthorizationGate.send)
     }
 
-    @Test("an undecided status still goes to the lazy system prompt")
-    func undecidedStillPrompts() {
+    @Test("an undecided notification grant never prompts on delivery")
+    func undecidedDoesNotPrompt() {
         let first = NotificationBridge.gate(for: .notDetermined, rechecked: false)
-        #expect(first == NotificationBridge.AuthorizationGate.askSystem)
+        #expect(first == NotificationBridge.AuthorizationGate.recheck)
         let again = NotificationBridge.gate(for: .notDetermined, rechecked: true)
-        #expect(again == NotificationBridge.AuthorizationGate.askSystem)
+        #expect(again == NotificationBridge.AuthorizationGate.skip)
     }
 
     @Test("the daemon going away shrinks a takeover card back to its capsule")

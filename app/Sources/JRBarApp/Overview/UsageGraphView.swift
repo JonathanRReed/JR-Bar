@@ -651,7 +651,7 @@ struct UsageGraphView: View {
         metric == "percent" ? "no quota history" : "no local history"
     }
 
-    /// Why the chart is empty. Quota history is the monitor's own record of
+    /// Why the chart is empty. Quota history is the background service's own record of
     /// each provider's remaining quota; every other metric is a scan of
     /// on-disk transcripts.
     nonisolated static func emptyExplanation(metric: String) -> String {

@@ -464,7 +464,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // island over the bar's ears.
         toysStore.notch.screenBarShown = { [weak store] in store?.screenBarShown ?? false }
         // One call fact: the notch's mic and camera reading goes to the
-        // daemon as `presence` and comes back for the toys. The monitor
+        // daemon as `presence` and comes back for the toys. The background service
         // runs for that report while the daemon is there, and for the
         // ears while they can draw the dots — with the island off too.
         // What moves those answers re-syncs it: the daemon coming or
@@ -590,9 +590,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onOpenSettings = { [weak settingsWindow] page in settingsWindow?.show(page: page) }
         statusItem.onOpenSettings = { [weak settingsWindow] in settingsWindow?.show() }
 
+        let restartService: @MainActor () -> Void = { [weak store] in store?.onRestartCore?() }
+
         // History window (⌘Y).
         let historyStore = HistoryStore(core: core)
-        let historyWindow = HistoryWindowController(store: historyStore)
+        let historyWindow = HistoryWindowController(store: historyStore, restart: restartService)
         self.historyStore = historyStore
         self.historyWindow = historyWindow
         store.onOpenHistory = { [weak historyWindow] in historyWindow?.show() }
@@ -603,7 +605,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let overviewStore = OverviewStore(core: core, sessionUsage: store.sessionUsage)
         // The Usage heatmap's day click, one window over.
         overviewStore.onOpenHistoryDay = { [weak historyWindow] day in historyWindow?.show(day: day) }
-        let overviewWindow = OverviewWindowController(store: overviewStore)
+        let overviewWindow = OverviewWindowController(store: overviewStore, restart: restartService)
         self.overviewWindow = overviewWindow
         store.onOpenOverview = { [weak overviewWindow] in overviewWindow?.show() }
         statusItem.onOpenOverview = { [weak overviewWindow] in overviewWindow?.show() }
@@ -631,7 +633,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         // Usage Center (⌘U) and Studio windows.
         let usageStore = UsageCenterStore(core: core, sessionUsage: store.sessionUsage)
-        let usageWindow = UsageCenterWindowController(store: usageStore)
+        let usageWindow = UsageCenterWindowController(store: usageStore, restart: restartService)
         self.usageStore = usageStore
         self.usageWindow = usageWindow
         store.onOpenUsageCenter = { [weak usageWindow] provider in
@@ -646,7 +648,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let studioSettings: SettingsStore? = settingsStore
         let makeStudio: (CoreModel, UserDefaults, SettingsStore?) -> EffectStudioStore = EffectStudioStore.init
         let effectsStore = makeStudio(core, studioDefaults, studioSettings)
-        let effectsWindow = EffectStudioWindowController(store: effectsStore)
+        let effectsWindow = EffectStudioWindowController(store: effectsStore, restart: restartService)
         self.effectsStore = effectsStore
         self.effectsWindow = effectsWindow
         AppMemoryPressure.shared.registerCacheTrimmer { [weak overviewStore, weak usageStore, weak settingsStore, weak effectsStore] in
@@ -666,7 +668,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menuBarRules.quietLease.connect(to: core)
 
         let deckStore = DeckStore(core: core)
-        let controlCenterWindow = ControlCenterWindowController(store: deckStore)
+        let controlCenterWindow = ControlCenterWindowController(store: deckStore, restart: restartService)
         let rail = DeckRailController(store: deckStore)
         self.deckStore = deckStore
         self.controlCenterWindow = controlCenterWindow
@@ -864,12 +866,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return SetupPermissionPlan.features(toys: toys, utilities: utilities,
                                                     document: document, followsAlcove: followsAlcove)
             }
-            setup.store.model.screenBarShown = { [weak self] in self?.appState.showScreenBar ?? true }
-            setup.store.model.setScreenBar = { [weak self] shown in self?.setScreenBar(shown: shown) }
-            setup.store.model.iconStyle = { [weak settingsStore] in
-                settingsStore?.menuBarIconStyle ?? StatusIconStyle.mark.rawValue
-            }
-            setup.store.model.setIconStyle = { [weak settingsStore] in settingsStore?.menuBarIconStyle = $0 }
             setup.store.onOpenToys = { [weak settingsWindow] in settingsWindow?.show(chapter: .toys) }
             let setupShown = setup.store.shouldPresentOnLaunch
             if setupShown { setup.showOnLaunch() }
@@ -1106,6 +1102,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
         return .terminateLater
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard isolatedPreview == nil, core != nil else { return }
+        events?.notifications.invalidateAuthorization()
+        SetupWindowController.shared.reviewPermissionHealth { [weak self] in
+            self?.core?.appendLocalLog(level: "setup", $0)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -1641,13 +1645,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Bar card's camera hold row reads.
     private func observeSensorDots() {
         guard let notch = toysStore?.notch else { return }
-        // The monitor may read for the presence report with the dots
+        // The background service may read for the presence report with the dots
         // switched off; the ears draw — and the camera hold holds on —
         // only what the switch allows.
         let indicatorsOn = notch.sensorIndicatorsEnabled
         screenBar?.sensors = indicatorsOn ? notch.sensorState : NotchSensorState()
         rearmAskAgeTick()
-        // A reading exists while the monitor runs, for the island, the
+        // A reading exists while the background service runs, for the island, the
         // ears or the presence report alike — not only under the island.
         let readable = ScreenBarCameraHold.readable(monitorReading: notch.sensorsReading,
                                                     indicatorsOn: indicatorsOn)
@@ -2284,6 +2288,11 @@ extension AppDelegate {
             }
             return nil
         }
+        router.waitingAgentNames = { [weak self] in
+            guard let core = self?.core, core.isLive else { return nil }
+            let waiting = Set(core.asks.compactMap(\.session))
+            return core.sessions.filter { waiting.contains($0.id) }.map(\.displayLabel)
+        }
         router.revealAsk = { [weak self] in
             guard let core = self?.core, core.isLive else { return MonitorWords.sentence }
             guard !core.asks.isEmpty else { return "No agent is waiting on you." }
@@ -2302,6 +2311,11 @@ extension AppDelegate {
             guard let notch = self?.toysStore?.notch else { return "JR-Bar is still starting." }
             return notch.useShelfKeyboard()
         }
+        #if canImport(AppIntents)
+        if #available(macOS 26.0, *), isolatedPreview == nil {
+            JRBarShortcuts.registerIfPackaged()
+        }
+        #endif
     }
 
     /// Re-armed on every settings document until the daemon's retired

@@ -112,7 +112,7 @@ struct WindowEmptyState: View {
     let symbol: String
     let title: String
     let text: String
-    /// Grey for "nothing yet"; amber when something is wrong (the monitor
+    /// Grey for "nothing yet"; amber when something is wrong (the background service
     /// is away), green for good news.
     var tint: Color = .secondary
     var actionTitle: String? = nil

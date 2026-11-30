@@ -16,9 +16,9 @@ struct EventLogWordsTests {
     }
 
     @Test func theEventsBannerCountsInPlainWords() {
-        #expect(EventLogWords.banner(kept: 120, dropped: 0, incomplete: false) == "Events since the monitor started · 120 kept")
+        #expect(EventLogWords.banner(kept: 120, dropped: 0, incomplete: false) == "Events since the background service started · 120 kept")
         let full = EventLogWords.banner(kept: 120, dropped: 3, incomplete: true)
-        #expect(full == "Events since the monitor started · 120 kept · 3 dropped · some may be missing; Refresh reloads them")
+        #expect(full == "Events since the background service started · 120 kept · 3 dropped · some may be missing; Refresh reloads them")
         #expect(!full.contains("retained") && !full.contains("resync") && !full.contains("journal"))
     }
 

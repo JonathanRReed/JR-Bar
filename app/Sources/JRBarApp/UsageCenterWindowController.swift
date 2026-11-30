@@ -9,8 +9,11 @@ final class UsageCenterWindowController: NSObject, NSWindowDelegate {
     private let store: UsageCenterStore
     private var window: NSWindow?
 
-    init(store: UsageCenterStore) {
+    private let restart: (@MainActor () -> Void)?
+
+    init(store: UsageCenterStore, restart: (@MainActor () -> Void)? = nil) {
         self.store = store
+        self.restart = restart
         super.init()
     }
 
@@ -36,7 +39,7 @@ final class UsageCenterWindowController: NSObject, NSWindowDelegate {
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
         WindowContentLifecycle.attach(to: window, title: SurfaceWords.usageCenter, subtitle: "JR-Bar") {
-            WindowContentLifecycle.hosting(UsageCenterView(store: store))
+            WindowContentLifecycle.hosting(UsageCenterView(store: store), core: store.core, restart: restart)
         }
     }
 

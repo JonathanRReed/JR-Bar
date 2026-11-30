@@ -52,10 +52,11 @@ struct SettingsRootView: View {
         .frame(minWidth: 640, minHeight: 420)
         // A covered, minimised or far-Space window holds every preview.
         .environment(\.ledPreviewsHeld, heldAbove || store.windowCovered)
-        .sheet(item: Binding(get: { store.sheet }, set: {
+        .sheet(item: WindowPresenter.presentation(Binding(get: { store.sheet }, set: {
             if let sheet = $0 { store.sheet = sheet } else { store.closeSettingsSheet() }
-        })) { destination in
+        }))) { destination in
             SettingsSheetContent(store: store, sheet: destination)
+                .background(NonblockingSheetWindow().frame(width: 0, height: 0).allowsHitTesting(false))
         }
         .settingsChildSheets(store: store, active: store.sheet == nil)
         .confirmationDialog(

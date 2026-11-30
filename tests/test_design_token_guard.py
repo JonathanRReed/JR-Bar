@@ -363,9 +363,6 @@ def test_owned_ui_copy_uses_plain_words():
     root = Path(__file__).resolve().parents[1]
     failures = []
     for path in (root / "app/Sources").rglob("*.swift"):
-        # Other active round lanes own Setup, menu-bar utilities and the status controller.
-        if "/Setup/" in str(path) or "/Utilities/MenuBar/" in str(path) or path.name == "StatusItemController.swift":
-            continue
         failures += [f"{path.relative_to(root)}: {words}" for words in product_wording(path.read_text())]
     assert not failures, "\n".join(failures)
 

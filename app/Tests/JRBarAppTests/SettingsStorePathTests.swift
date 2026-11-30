@@ -404,7 +404,7 @@ struct SettingsStorePathTests {
         let (core, store) = Self.store()
         let cases: [(String, String)] = [
             ("Gap width", SettingsFold.screenBarAdvanced),
-            ("Wing length", SettingsFold.screenBarAdvanced),
+            ("Mark width", SettingsFold.screenBarAdvanced),
             ("Keep in step", SettingsFold.dotClock),
             ("Sync tolerance", SettingsFold.dotClock),
         ]

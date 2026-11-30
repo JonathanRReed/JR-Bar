@@ -12,8 +12,11 @@ final class ControlCenterWindowController: NSObject, NSWindowDelegate {
     private let store: DeckStore
     private var window: NSWindow?
 
-    init(store: DeckStore) {
+    private let restart: (@MainActor () -> Void)?
+
+    init(store: DeckStore, restart: (@MainActor () -> Void)? = nil) {
         self.store = store
+        self.restart = restart
         super.init()
     }
 
@@ -31,7 +34,7 @@ final class ControlCenterWindowController: NSObject, NSWindowDelegate {
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
         WindowContentLifecycle.attach(to: window, title: Self.title) {
-            WindowContentLifecycle.hosting(ControlCenterView(store: store))
+            WindowContentLifecycle.hosting(ControlCenterView(store: store), core: store.core, restart: restart)
         }
     }
 

@@ -85,17 +85,12 @@ struct DockUtilityControls: View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
             notices
             SettingGroup("Previews") {
-                previewControls
+                hoverPreviewToggle
                 DockPreviewSizePicker(selection: previewSize)
-                DockSettingsWidgetSample(size: utility.enhance.preferences.previewSize)
+                previewProvider
             }
-            SettingGroup("App widgets") { nativePreviews }
-            SettingGroup("Switchers") { switcherControls }
-            SettingGroup("Folders") {
-                SettingLabel(title: "Folder pops",
-                             subtitle: "Uses Hover previews. Hover a Dock folder to browse its files. Click a subfolder to browse inside, or Command-click to open it in Finder.")
-            }
-            SettingGroup("Exclusions") {
+            SettingGroup("Switching and exclusions") {
+                windowSwitcherToggle
                 SettingLabel(title: "Never preview",
                              subtitle: Self.exclusionSummary(exclusions.wrappedValue.map(appName(for:))))
                 exclusionList
@@ -104,27 +99,50 @@ struct DockUtilityControls: View {
                 exclusionList(switcherExclusions, restore: "Show in the switcher again")
                     .disabled(!ownSwitcher)
             }
-            SettingsFeatureMoreOptions(id: "dock", subtitle: "Providers, gestures, capture limits, display filters and Dock placement.") {
-                VStack(alignment: .leading, spacing: 0) {
-                    CardSectionHeader("Preview provider")
-                    previewProvider
-                    CardSectionHeader("Preview behavior")
+            SettingsFeatureMoreOptions(id: utility.id) {
+                SettingGroup("Preview behavior") {
+                    previewControls
                     previewOptions
-                    CardSectionHeader("Placement")
+                }
+                SettingGroup("Placement") {
+                    DockSettingsWidgetSample(size: utility.enhance.preferences.previewSize)
                     appearance
-                    CardSectionHeader("Switcher options")
+                }
+                SettingGroup("Switching windows and apps") {
+                    switcherControls
                     switcherOptions
+                }
+                SettingGroup("App widgets") { nativePreviews }
+                SettingGroup("Folders") {
+                    SettingLabel(title: "Folder pops",
+                                 subtitle: "Hover a Dock folder to browse its files. Command-click to open it in Finder.")
                 }
             }
         }
         .onAppear {
-            guard !renderSnapshot else { return }
+            guard !renderSnapshot, utility.settings().previewsWanted else { return }
             utility.enhance.refreshPermissions(force: true)
         }
         .task {
             guard !renderSnapshot else { return }
             installed = await DockInstalledApps.load()
         }
+    }
+
+    private var hoverPreviewToggle: some View {
+        Toggle(isOn: hoverPreviews) {
+            SettingLabel(title: "Hover previews",
+                         subtitle: "Hover a Dock icon to see its windows or widget. Click a window to bring it forward.")
+        }
+        .help("Browse folders in place. If a read fails, Retry reads the same folder again without closing the preview.")
+    }
+
+    private var windowSwitcherToggle: some View {
+        Toggle(isOn: switcher) {
+            SettingLabel(title: "⌥⇥ window switcher",
+                         subtitle: "Option-Tab switches windows, with waiting agents first. Type to search; ! finds waiting agents and ` filters by app.")
+        }
+        .disabled(!ownSwitcher)
     }
 
     private var previewProvider: some View {
@@ -139,7 +157,7 @@ struct DockUtilityControls: View {
                     .pickerStyle(.menu)
                     .fixedSize()
             } label: {
-                SettingLabel(title: "Render with",
+                SettingLabel(title: "Use another app",
                              subtitle: "Preview provider. Choosing DockDoor or ActiveDock pauses JR-Bar previews. The app switcher has a separate provider.")
             }
             if let note = utility.providerNote {
@@ -154,11 +172,6 @@ struct DockUtilityControls: View {
 
     private var previewControls: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Toggle(isOn: hoverPreviews) {
-                SettingLabel(title: "Hover previews",
-                             subtitle: "Hover a Dock icon to see its windows or widget. Click a window to bring it forward.")
-            }
-            .help("Browse folders in place. If a read fails, Retry reads the same folder again without closing the preview.")
             LabeledContent {
                 Picker(selection: previewTrigger) {
                     Text("Hover").tag(DockPreviewTrigger.hover)
@@ -213,11 +226,6 @@ struct DockUtilityControls: View {
                 providerNote(note, symbol: "exclamationmark.arrow.triangle.2.circlepath",
                              open: utility.switcherExternalURL == nil ? nil : { utility.openSwitcherExternal() })
             }
-            Toggle(isOn: switcher) {
-                SettingLabel(title: "⌥⇥ window switcher",
-                             subtitle: "Option-Tab switches windows, with waiting agents first. Type to search; ! finds waiting agents and ` filters by app.")
-            }
-            .disabled(!ownSwitcher)
             Toggle(isOn: appSwitcher) {
                 SettingLabel(title: "⌘⇥ app switcher",
                              subtitle: "Command-Tab opens JR-Bar's app strip. Off keeps the system app switcher.")
@@ -291,14 +299,14 @@ struct DockUtilityControls: View {
     /// status chip names, and a Dock hold an unclean quit left behind.
     @ViewBuilder
     private var notices: some View {
-        if utility.isOn && !utility.enhance.accessibilityTrusted {
-            permissionNote("Hover previews need Accessibility so JR-Bar can see which Dock icon the pointer rests on.") {
+        if utility.settings().previewsWanted {
+            permissionNote(SettingsFormRows.dockAccessibility) {
                 utility.openAccessibilitySettings()
             }
-        } else if utility.isOn && utility.enhance.preferences.showThumbnails
-                    && !utility.enhance.screenCaptureGranted {
-            permissionNote("Thumbnails need Screen Recording — window titles, raising, closing and minimizing work without it.") {
-                utility.openScreenCaptureSettings()
+            if utility.enhance.preferences.showThumbnails && !utility.enhance.screenCaptureGranted {
+                permissionNote(SettingsFormRows.dockScreenRecording) {
+                    utility.openScreenCaptureSettings()
+                }
             }
         }
         if let note = utility.recoveredHoldNote {
@@ -485,14 +493,15 @@ struct DockUtilityControls: View {
         }
     }
 
-    private func permissionNote(_ text: String, open: @escaping () -> Void) -> some View {
+    private func permissionNote(_ row: SettingsSearchEntry, open: @escaping () -> Void) -> some View {
         HStack(spacing: SettingsMetrics.s) {
-            CardNote(text, symbol: "exclamationmark.triangle.fill", tint: Tone.neutral.color)
+            CardNote(row.subtitle ?? "", symbol: "exclamationmark.triangle.fill", tint: Tone.neutral.color)
             Spacer(minLength: SettingsMetrics.s)
-            Button("Open \(SurfaceWords.settings)", action: open)
+            Button(row.title, action: open)
                 .controlSize(.small)
         }
         .padding(.bottom, SettingsMetrics.xs)
+        .id(SettingsStore.rowAnchor(row.title))
     }
 
     /// Whether JR-Bar answers ⌥⇥ and ⌘⇥ — the switcher rows only act then.

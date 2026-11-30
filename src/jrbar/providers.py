@@ -72,6 +72,10 @@ CLAUDE_EVENTS = (
     # the session's worker count is exact while they run.
     "SubagentStart",
     "SubagentStop",
+    "TaskCreated",
+    "TaskCompleted",
+    "PostModelSwitch",
+    "TeammateIdle",
     "Stop",
     # Runs INSTEAD of Stop when the turn ends on an API error, with the
     # error type (rate_limit, overloaded, authentication_failed, ...) and
@@ -181,21 +185,17 @@ OPENCODE_EVENTS = (
     "PostCompact",
     "Stop",
     "StopFailure",
+    "Interrupt",
     "SessionEnd",
 )
 
 # Antigravity's OWN hooks.json event keys -- the three we register, verbatim
 # from the lifecycle-hooks specification shipped inside its language_server
-# binary (the same binary that parses hooks.json). Its full documented set is
-# PreToolUse, PostToolUse, PreInvocation, PostInvocation and Stop; the two we
-# do not register are refused deliberately, not for want of evidence:
+# binary (the same binary that parses hooks.json). The hook docs also describe
+# SessionStart, PreToolUse and PostInvocation.
 #
-#   PreToolUse   -- its stdout contract makes `decision` REQUIRED, one of
-#                   allow/deny/ask/force_ask, with no documented "no opinion"
-#                   value. Every value JR-Bar could emit would override the
-#                   user's own permission policy ("allow" auto-approves every
-#                   tool call). A status bar must never decide what an agent is
-#                   allowed to do, so this event stays uninstalled.
+#   PreToolUse   -- the hook sees every proposed tool call before policy runs.
+#                   It carries no fact that a permission prompt is due.
 #   PostInvocation -- yields the identical lifecycle fact as PreInvocation (the
 #                   work is still ACTIVE) while adding a second hook to a loop
 #                   Antigravity documents as synchronous and blocking. Paying
@@ -311,8 +311,9 @@ ANTIGRAVITY_ENVELOPE_KEY = "antigravity"
 # next hook refresh or a reinstall replaces it. Ownership is an exact
 # comparison against the text of the generation the file's marker names,
 # never marker plus arguments: an edited or forged file is still refused.
-# v1 is frozen below.
-OPENCODE_PLUGIN_MARKER = "jrbar-opencode-plugin-v2"
+# Earlier generators stay frozen for the ownership check.
+OPENCODE_PLUGIN_MARKER = "jrbar-opencode-plugin-v3"
+_OPENCODE_PLUGIN_V2_MARKER = "jrbar-opencode-plugin-v2"
 _OPENCODE_PLUGIN_V1_MARKER = "jrbar-opencode-plugin-v1"
 LEGACY_OPENCODE_PLUGIN_MARKER = "sidepulse-opencode-plugin-v1"
 _OPENCODE_PLUGIN_MAX_SOURCE_BYTES = 32 * 1024
@@ -448,13 +449,13 @@ def _valid_opencode_hook_arguments(
     return tuple(arguments)
 
 
-def opencode_plugin_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
-    """Build the dependency-free, content-free OpenCode event bridge."""
+def _opencode_plugin_v2_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
+    """The generation-2 bridge, frozen for the ownership check."""
     arguments = _valid_opencode_hook_arguments(list(hook_arguments))
     if arguments is None:
         raise ValueError("invalid OpenCode hook arguments")
     encoded_arguments = json.dumps(arguments, separators=(",", ":"))
-    return f'''// {OPENCODE_PLUGIN_MARKER}
+    return f'''// {_OPENCODE_PLUGIN_V2_MARKER}
 const JRBAR_HOOK_ARGS = Object.freeze({encoded_arguments});
 const JRBAR_MAX_ID_LENGTH = 128;
 const JRBAR_MAX_PAYLOAD_BYTES = 1024;
@@ -642,6 +643,144 @@ export default JRBarPlugin;
 '''
 
 
+def opencode_plugin_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
+    """Build one local plugin with the V1 server and V2 setup entry points."""
+    source = _opencode_plugin_v2_source_for_arguments(hook_arguments)
+    bridge = source.removesuffix("export default JRBarPlugin;\n")
+    bridge = bridge.replace(_OPENCODE_PLUGIN_V2_MARKER, OPENCODE_PLUGIN_MARKER, 1)
+    return bridge + r'''
+const V2_EVENTS = [
+  "session.created", "session.deleted",
+  "session.execution.started", "session.execution.succeeded",
+  "session.execution.failed", "session.execution.interrupted",
+  "permission.asked", "permission.replied",
+  "form.created", "form.replied", "form.cancelled",
+];
+const V2_EVENT_NAMES = {
+  "session.execution.started": "session.status",
+  "session.execution.succeeded": "session.idle",
+  "session.execution.failed": "session.error",
+  "session.execution.interrupted": "session.idle",
+  "session.deleted": "session.idle",
+  "form.created": "question.asked",
+  "form.replied": "question.replied",
+  "form.cancelled": "question.rejected",
+};
+
+function v2Event(event) {
+  const data = event.data;
+  if (!data || typeof data !== "object") return undefined;
+  const sessionID = data.form?.sessionID ?? data.sessionID;
+  if (!opaqueIdentifier(sessionID) || sessionID === "global") return undefined;
+  const type = V2_EVENT_NAMES[event.type] ?? event.type;
+  const properties = { sessionID };
+  if (type === "session.created") {
+    properties.info = { id: sessionID, parentID: data.parentID };
+  }
+  if (type === "session.status") properties.status = { type: "busy" };
+  if (type === "question.asked" || type === "permission.asked") properties.id = data.form?.id ?? data.id;
+  if (type === "question.replied" || type === "question.rejected") properties.requestID = data.id;
+  if (type === "permission.replied") properties.requestID = data.requestID;
+  return { type, properties };
+}
+
+let deciding = 0;
+
+async function offerPermission(ctx, data, payload, signal) {
+  deciding += 1;
+  try {
+    const proc = Bun.spawn([...JRBAR_HOOK_ARGS, "--decide"], {
+      stdin: "pipe", stdout: "pipe", stderr: "ignore",
+    });
+    proc.stdin.write(JSON.stringify(payload));
+    proc.stdin.end();
+    const output = await new Response(proc.stdout).text();
+    if (await proc.exited !== 0 || !output || signal.aborted) return;
+    const verdict = JSON.parse(output)?.hookSpecificOutput;
+    const decision = verdict?.decision?.behavior;
+    if (verdict?.hookEventName !== "PermissionRequest" || !["allow", "deny", "always"].includes(decision)) return;
+    const reply = { allow: "once", deny: "reject", always: "always" }[decision];
+    if (reply === "always" && !payload.opencode_can_remember) return;
+    await ctx.permission.reply({ sessionID: data.sessionID, requestID: data.id, decision: reply });
+  } catch {
+    // The native prompt can settle before the hook's reply reaches the server.
+  } finally {
+    deciding -= 1;
+  }
+}
+
+function permissionPreview(data) {
+  if (!opaqueIdentifier(data.action) || !Array.isArray(data.resources)
+      || data.resources.length !== 1 || typeof data.resources[0] !== "string"
+      || !data.resources[0].trim() || data.resources[0].length > 2000) return undefined;
+  return data.resources[0];
+}
+
+async function observeV2(ctx, event, signal) {
+  const translated = v2Event(event);
+  if (!translated) return;
+  if (event.type === "permission.asked" && deciding < 16 && JRBAR_HOOK_ARGS[0].endsWith("/jrbar-hook")) {
+    const data = event.data;
+    const resource = permissionPreview(data);
+    if (resource && opaqueIdentifier(data.id)) {
+      // A restarted plugin may have missed session.created for this worker.
+      const session = await ctx.session.get({ sessionID: data.sessionID }).catch(() => undefined);
+      if (session) {
+        const parent = opaqueIdentifier(session.parentID);
+        if (parent) rememberSessionLink(data.sessionID, parent);
+        const encoded = payloadFor(translated);
+        if (encoded) {
+          const payload = {
+            ...JSON.parse(encoded),
+            tool_name: data.action,
+            tool_input: data.action === "bash" ? { command: resource } : { path: resource },
+            opencode_can_remember: Array.isArray(data.save) && data.save.length > 0,
+          };
+          if (!signal.aborted) void offerPermission(ctx, data, payload, signal);
+          return;
+        }
+      }
+    }
+  }
+  const encoded = payloadFor(translated);
+  if (!encoded) return;
+  if (event.type === "session.deleted") {
+    sessionParents.delete(translated.properties.sessionID);
+    await forward(JSON.stringify({ ...JSON.parse(encoded), hook_event_name: "SessionEnd" }));
+  } else if (event.type === "session.execution.interrupted") {
+    await forward(JSON.stringify({ ...JSON.parse(encoded), hook_event_name: "Interrupt" }));
+  } else {
+    await forward(encoded);
+  }
+}
+
+export default {
+  id: "jrbar",
+  async server() {
+    return {
+      event: ({ event }) => {
+        if (event.type === "session.created" && event.properties?.info?.id) {
+          event = { ...event, properties: { ...event.properties, sessionID: event.properties.info.id } };
+        }
+        return JRBarPlugin.event({ event });
+      },
+    };
+  },
+  setup(ctx) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      for await (const event of ctx.event.subscribe({ types: V2_EVENTS, signal })) {
+        if (signal.aborted) break;
+        await observeV2(ctx, event, signal);
+      }
+    })().catch(() => {});
+    return () => controller.abort();
+  },
+};
+'''
+
+
 def _opencode_plugin_v1_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
     """The generation-1 OpenCode plugin exactly as it shipped, frozen.
 
@@ -771,6 +910,10 @@ def _opencode_plugin_generations() -> tuple[tuple[str, Callable[[tuple[str, ...]
         (
             f"// {OPENCODE_PLUGIN_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
             opencode_plugin_source_for_arguments,
+        ),
+        (
+            f"// {_OPENCODE_PLUGIN_V2_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
+            _opencode_plugin_v2_source_for_arguments,
         ),
         (
             f"// {_OPENCODE_PLUGIN_V1_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
@@ -2168,6 +2311,7 @@ KNOWN_EVENTS = tuple(
         for events in (
             CODEX_EVENTS,
             CLAUDE_EVENTS,
+            ("ClaudeActivity",),
             GROK_EVENTS,
             DEVIN_EVENTS,
             OPENCLAW_EVENTS,

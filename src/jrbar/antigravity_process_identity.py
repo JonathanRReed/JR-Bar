@@ -7,6 +7,8 @@ import os
 import stat
 from pathlib import Path
 
+from .native_libproc import read_bsd_info
+
 ANTIGRAVITY_BUNDLE_ID = "com.google.antigravity"
 ANTIGRAVITY_TEAM_ID = "EQHXZ8M8AV"
 ANTIGRAVITY_APP = Path("/Applications/Antigravity.app")
@@ -16,7 +18,6 @@ ANTIGRAVITY_LANGUAGE_SERVER = Path(
 
 AntigravityProcessIdentity = tuple[int, str, int, int, int]
 
-_PROC_PIDTBSDINFO = 3
 _PROC_PIDPATHINFO_MAXSIZE = 4096
 _PROCESS_REQUIREMENT = (
     'identifier "language_server" and anchor apple generic '
@@ -26,33 +27,6 @@ _PROCESS_REQUIREMENT = (
 )
 
 
-class _ProcBsdInfo(ctypes.Structure):
-    _fields_ = [
-        ("pbi_flags", ctypes.c_uint32),
-        ("pbi_status", ctypes.c_uint32),
-        ("pbi_xstatus", ctypes.c_int32),
-        ("pbi_pid", ctypes.c_uint32),
-        ("pbi_ppid", ctypes.c_uint32),
-        ("pbi_uid", ctypes.c_uint32),
-        ("pbi_gid", ctypes.c_uint32),
-        ("pbi_ruid", ctypes.c_uint32),
-        ("pbi_rgid", ctypes.c_uint32),
-        ("pbi_svuid", ctypes.c_uint32),
-        ("pbi_svgid", ctypes.c_uint32),
-        ("rfu_1", ctypes.c_uint32),
-        ("pbi_comm", ctypes.c_char * 16),
-        ("pbi_name", ctypes.c_char * 32),
-        ("pbi_nfiles", ctypes.c_uint32),
-        ("pbi_pgid", ctypes.c_uint32),
-        ("pbi_pjobc", ctypes.c_uint32),
-        ("e_tdev", ctypes.c_uint32),
-        ("e_tpgid", ctypes.c_uint32),
-        ("pbi_nice", ctypes.c_int32),
-        ("pbi_start_tvsec", ctypes.c_uint64),
-        ("pbi_start_tvusec", ctypes.c_uint64),
-    ]
-
-
 def _process_facts(pid: int) -> tuple[str, int, int, int] | None:
     if type(pid) is not int or pid <= 0:
         return None
@@ -60,20 +34,11 @@ def _process_facts(pid: int) -> tuple[str, int, int, int] | None:
         libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
         libproc.proc_pidpath.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
         libproc.proc_pidpath.restype = ctypes.c_int
-        libproc.proc_pidinfo.argtypes = [
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_uint64,
-            ctypes.c_void_p,
-            ctypes.c_int,
-        ]
-        libproc.proc_pidinfo.restype = ctypes.c_int
         path_buffer = ctypes.create_string_buffer(_PROC_PIDPATHINFO_MAXSIZE)
         if libproc.proc_pidpath(pid, path_buffer, len(path_buffer)) <= 0:
             return None
-        info = _ProcBsdInfo()
-        size = ctypes.sizeof(info)
-        if libproc.proc_pidinfo(pid, _PROC_PIDTBSDINFO, 0, ctypes.byref(info), size) != size:
+        info = read_bsd_info(libproc, pid)
+        if info is None:
             return None
         path = os.fsdecode(path_buffer.value)
         return (

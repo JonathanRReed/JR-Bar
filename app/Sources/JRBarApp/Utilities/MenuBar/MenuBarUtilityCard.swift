@@ -26,229 +26,249 @@ struct DockUtilityCard: View {
     }
 }
 
-/// The card's disclosure body: who renders, what is hidden right now
-/// and how to change it, the reveal gestures, then Extras, Overrides
-/// and Advanced behind disclosures. Every row writes
-/// `UtilitiesStore.state.menuBar` through the utility's
-/// `bind`/`setSection`, which persists and re-applies.
+/// Hiding status, everyday controls and one disclosure for the remaining options.
 struct MenuBarUtilityControls: View {
     let utility: MenuBarUtility
     @Environment(\.renderSnapshot) private var renderSnapshot
-    @ViewState private var showAdvanced = false
-    @ViewState private var showOverrides = false
-    @ViewState private var showExtras = false
-    @ViewState private var showDetails = false
+    let showAdvanced: Bool
 
     /// The card body, Advanced folded; a render proof opens it.
     init(utility: MenuBarUtility, showAdvanced: Bool = false) {
         self.utility = utility
-        _showAdvanced = ViewState(initialValue: showAdvanced)
+        self.showAdvanced = showAdvanced
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
-            SettingGroup("Your menu bar") {
-                MenuBarHidingBanner(status: utility.hidingStatus) { utility.perform($0) }
-                    .padding(.bottom, SettingsMetrics.xs)
-
+            SettingGroup("Your bar") {
+                hidingBanner
                 yourBar
-
             }
-            SettingGroup("Reveal hidden items") {
-                Toggle(isOn: utility.bind(\.revealOnHover)) {
-                    SettingLabel(title: "Hover the blank stretch",
-                        subtitle: "Rest the pointer on the empty bar left of the icon to draw the hidden items.")
-                }
-                if utility.settings().revealOnHover {
-                    MenuBarHoverTimingControls(utility: utility)
-                }
-                Toggle(isOn: utility.bind(\.revealOnClick)) {
-                    SettingLabel(title: "Click the blank stretch",
-                        subtitle: "A click on the empty bar left of the icon, or on the icon's edge.")
-                }
-                Toggle(isOn: utility.bind(\.revealOnScroll)) {
-                    SettingLabel(title: "Scroll over the bar",
-                        subtitle: "A swipe or a scroll wheel anywhere on the menu bar.")
-                }
-                Picker(selection: utility.bind(\.rehideMode)) {
-                    Text("Delay").tag(MenuBarSettings.RehideMode.timed)
-                    Text("Click away").tag(MenuBarSettings.RehideMode.untilClick)
-                    Text("Switch apps").tag(MenuBarSettings.RehideMode.focusChange)
-                } label: {
-                    SettingLabel(title: "Tuck away",
-                        subtitle: "Choose when revealed items hide again.")
-                }
-                .pickerStyle(.segmented)
-                .padding(.vertical, SettingsMetrics.rowPadding)
-                if utility.settings().rehideMode == .timed {
-                    LabeledContent {
-                        HStack(spacing: 10) {
-                            Slider(value: utility.bind(\.rehideSeconds), in: MenuBarSettings.rehideRange)
-                                .frame(width: 160)
-                            ValueText(text: SettingsStore.seconds(utility.settings().rehideSeconds))
-                        }
-                    } label: {
-                        SettingLabel(title: "Click and scroll delay",
-                            subtitle: "Deliberate reveals use this timer. Hover has its own delay.")
-                    }
-                }
-                Picker(selection: utility.bind(\.revealStyle)) {
-                    Text("On the bar").tag(MenuBarSettings.RevealStyle.inline)
-                    Text("Item Bar").tag(MenuBarSettings.RevealStyle.bar)
-                } label: {
-                    SettingLabel(title: "Reveal style",
-                        subtitle:
-                            "Reveal items in place, or in a separate row below the menu bar. Items that do not fit always use the Item Bar."
-                    )
-                }
-                .pickerStyle(.segmented)
-                .padding(.vertical, SettingsMetrics.rowPadding)
-                Toggle(isOn: utility.bind(\.hideShownWhileRevealing)) {
-                    SettingLabel(title: "Hide shown items while revealing",
-                        subtitle: "Show only hidden items while a reveal is open.")
-                }
-                Toggle(isOn: utility.bind(\.showForUpdates)) {
-                    SettingLabel(title: "Show for updates",
-                        subtitle: showForUpdatesNote)
-                }
-                LabeledContent {
-                    Button("Show Item Bar") { utility.bar.toggle() }
-                        .controlSize(.small)
-                        .help(
-                            "For keyboard search, choose Item Bar under Reveal style and use the Toggle hidden items shortcut. Escape clears the filter."
-                        )
-                } label: {
-                    SettingLabel(title: "Hidden items as tiles",
-                        subtitle: "Open hidden menu bar items from a row of tiles.")
-                }
-                MenuBarItemBarAnchorRow(utility: utility)
-                if utility.glyphsNeedScreenRecording {
-                    CardNote(
-                        "Tiles show app icons because Screen Recording is off. With it, each tile is the item's own glyph, photographed while it was still drawn.",
-                        symbol: "photo")
-                }
-
-                if utility.hidingStatus.fix != .openAccessibility {
-                    if !utility.accessibilityGranted {
-                        HStack(spacing: SettingsMetrics.s) {
-                            CardNote(
-                                "Allow Accessibility to list menu bar items and open them from the Item Bar.",
-                                symbol: "exclamationmark.triangle.fill", tint: .orange)
-                            Spacer(minLength: SettingsMetrics.s)
-                            Button("Open Settings") { utility.openAccessibilitySettings() }
-                                .controlSize(.small)
-                        }
-                        .padding(.top, SettingsMetrics.s)
-                    }
-                }
-
+            SettingGroup("Hidden items") {
+                revealBasics
+                itemSpacing
+                providerPicker
             }
-            SettingsFeatureMoreOptions(
-                id: utility.id, subtitle: "Display rules, cover appearance, profiles and automation.",
-                initiallyExpanded: showAdvanced
-            ) {
-                DisclosureGroup(isExpanded: $showExtras) {
-                    Toggle(isOn: utility.bind(\.hideUnderNotch)) {
-                        SettingLabel(title: "Keep items out of the notch",
-                            subtitle:
-                                "Move items covered by the notch into the hidden section so you can reach them in the Item Bar."
-                        )
-                    }
-                    Toggle(isOn: utility.bind(\.hideOnMenuOverlap)) {
-                        SettingLabel(title: "Hide items under app menus",
-                            subtitle: "Hide items covered by the front app's menus. They remain available in the Item Bar.")
-                    }
-                    Toggle(isOn: utility.bind(\.barUnderlay)) {
-                        SettingLabel(title: "Tint the whole bar",
-                            subtitle: "The cover's material and tint drawn under the full menu bar row, on every display.")
-                    }
-                    deskProfileEditor
-                    displayProfileEditor
-                } label: {
-                    SettingLabel(title: "Display rules",
-                        subtitle: "The bar underlay, profiles per desk and per display, and what the notch and menus cover.")
-                }
-
-                DisclosureGroup(isExpanded: $showOverrides) {
-                    if hideable.isEmpty {
-                        CardNote("No items to customize yet. Allow Accessibility to list your menu bar apps.")
-                    }
-                    SettingLabel(title: "Cover in place",
-                        subtitle: "Cover and Always mask an item where it sits. Auto follows its position in the menu bar."
-                    )
-                    .padding(.vertical, SettingsMetrics.xs)
-                    ForEach(hideable, id: \.id) { item in
-                        overrideRow(item)
-                    }
-                    appearanceControls
-                        .cardHeading()
-                } label: {
-                    SettingLabel(title: "Cover appearance",
-                        subtitle: "Hide an item without moving it, and the look of its cover.")
-                }
-
-                DisclosureGroup(isExpanded: $showAdvanced) {
-                    managerControls
-                    LabeledContent {
-                        Picker(selection: utility.bind(\.itemSpacing)) {
-                            Text("System").tag(0)
-                            Text("Roomy").tag(14)
-                            Text("Compact").tag(8)
-                            Text("Tight").tag(4)
-                        } label: {
-                            EmptyView()
-                        }
-                        .labelsHidden().pickerStyle(.segmented)
-                        .fixedSize()
-                    } label: {
-                        SettingLabel(title: "Item spacing",
-                            subtitle: "A tighter gap between every app's items, system-wide. Items pick it up as they relaunch.")
-                    }
-                    LabeledContent {
-                        HStack(spacing: 10) {
-                            Slider(
-                                value: utility.itemSpacingBinding,
-                                in: MenuBarSettings.itemSpacingRange, step: 1
-                            )
-                            .frame(width: 160)
-                            ValueText(
-                                text: utility.settings().itemSpacing > 0
-                                    ? "\(utility.settings().itemSpacing) pt" : "System")
-                        }
-                    } label: {
-                        SettingLabel(title: "Custom spacing",
-                            subtitle: "Set an exact gap between menu bar items, in points.")
-                    }
-                    if let error = utility.spacingError {
-                        MenuBarSpacingFailureRow(message: error, retry: utility.retrySpacing)
-                    }
-                    MenuBarSpacingRelaunchRow(utility: utility)
-                    MenuBarProfilesControls(utility: utility)
-                    MenuBarAutomationControls(utility: utility)
-                } label: {
-                    SettingLabel(title: "Spacing and automation",
-                        subtitle: "Item spacing, profiles, the ⌘⇧K command bar, hotkeys and rules.")
-                }
+            SettingsFeatureMoreOptions(id: utility.id, initiallyExpanded: showAdvanced) {
+                SettingGroup("Showing hidden items") { revealOptions }
+                SettingGroup("Display rules") { displayRules }
+                SettingGroup("Cover appearance") { covers }
+                SettingGroup("Custom spacing") { customSpacing }
+                SettingGroup("Temporary changes") { managerControls }
+                MenuBarProfilesControls(utility: utility)
+                MenuBarAutomationControls(utility: utility)
+                SettingGroup("What JR-Bar sees") { diagnostics }
             }
-            .disclosureGroupStyle(SettingsDisclosureStyle(flattened: true))
         }
         .onAppear {
             if !renderSnapshot { utility.refreshListing() }
         }
     }
 
-    /// The model in one place: position is the setting. The JR-Bar icon is
-    /// the divider; what is left of it is hidden and what is right of it
-    /// stays. The card shows the bar as it sits, says which engine is
-    /// hiding and why, offers the old saved list as suggestions, and
-    /// lists what JR-Bar believes about the bar right now.
-    @ViewBuilder
+    private var hidingBanner: some View {
+        let inputs = utility.hidingStatusInputs
+        let status = MenuBarHidingStatus.assess(inputs)
+        return MenuBarHidingBanner(status: status, summary: MenuBarCardCopy.status(inputs)) { utility.perform($0) }
+            .help(inputs.noRoom ? status.detail : "")
+    }
+
     private var yourBar: some View {
-        Text("Items left of JR-Bar's icon stay hidden. Hold Command and drag an item across the icon to show or hide it.")
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.bottom, SettingsMetrics.xs)
+        let content = utility.positionContent
+        return VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
+            MenuBarPositionDiagram(content: content) { entry, section in
+                utility.setSection(section, for: entry.item.id)
+            }
+            Text(SettingsWords.menuBarDragHelp)
+                .jrbarType(.caption)
+                .foregroundStyle(.secondary)
+            if content.parked > 0 {
+                CardNote(MenuBarPositionCopy.remainder(count: content.parked), symbol: "tray.full")
+            }
+        }
+    }
+
+    @ViewBuilder private var revealBasics: some View {
+        Toggle(isOn: utility.bind(\.revealOnHover)) {
+            SettingLabel(title: "Show on hover",
+                subtitle: "Hover over the empty part to the left of the JR-Bar icon.")
+        }
+        Toggle(isOn: utility.bind(\.revealOnClick)) {
+            SettingLabel(title: "Show on click",
+                subtitle: "Click the empty part to the left of the JR-Bar icon.")
+        }
+        MenuBarRehidePicker(utility: utility)
+    }
+
+    private var itemSpacing: some View {
+        LabeledContent {
+            Picker(selection: utility.bind(\.itemSpacing)) {
+                Text("System").tag(0)
+                Text("Roomy").tag(14)
+                Text("Compact").tag(8)
+                Text("Tight").tag(4)
+            } label: {
+                EmptyView()
+            }
+            .labelsHidden().pickerStyle(.segmented)
+            .fixedSize()
+        } label: {
+            SettingLabel(title: "Item spacing",
+                subtitle: "Applies to all menu bar items as their apps reopen.")
+        }
+    }
+
+    @ViewBuilder private var providerPicker: some View {
+        Picker(selection: utility.providerBinding) {
+            Text("JR-Bar").tag(MenuBarProvider.jrbar)
+            ExternalProviderOption(name: "Bartender", value: MenuBarProvider.bartender, installed: ExternalProviders.bartender.installed)
+            ExternalProviderOption(name: "Ice", value: MenuBarProvider.ice, installed: ExternalProviders.ice.installed)
+            ExternalProviderOption(name: "Hidden Bar", value: MenuBarProvider.hiddenBar, installed: ExternalProviders.hiddenBar.installed)
+        } label: {
+            SettingLabel(title: "Use another app",
+                         subtitle: "Choosing another app opens it and pauses JR-Bar’s hiding.")
+        }
+        .pickerStyle(.menu)
+        .padding(.vertical, SettingsMetrics.rowPadding)
+        if let note = utility.providerNote {
+            HStack(spacing: SettingsMetrics.s) {
+                CardNote(note, symbol: "arrow.triangle.2.circlepath")
+                if utility.externalURL != nil {
+                    Spacer(minLength: SettingsMetrics.s)
+                    Button("Open") { utility.openExternal() }
+                        .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var revealOptions: some View {
+        if utility.settings().rehideMode == .timed {
+            LabeledContent {
+                HStack(spacing: 10) {
+                    Slider(value: utility.bind(\.rehideSeconds), in: MenuBarSettings.rehideRange)
+                        .frame(width: 160)
+                    ValueText(text: SettingsStore.seconds(utility.settings().rehideSeconds))
+                }
+            } label: {
+                SettingLabel(title: "Click and scroll delay",
+                    subtitle: "Deliberate reveals use this timer. Hover has its own delay.")
+            }
+        }
+        if utility.settings().revealOnHover {
+            MenuBarHoverTimingControls(utility: utility)
+        }
+        Toggle(isOn: utility.bind(\.revealOnScroll)) {
+            SettingLabel(title: "Scroll over the bar",
+                subtitle: "A swipe or a scroll wheel anywhere on the menu bar.")
+        }
+        Picker(selection: utility.bind(\.revealStyle)) {
+            Text("On the bar").tag(MenuBarSettings.RevealStyle.inline)
+            Text("Item Bar").tag(MenuBarSettings.RevealStyle.bar)
+        } label: {
+            SettingLabel(title: "Reveal style",
+                subtitle:
+                    "Reveal items in place, or in a separate row below the menu bar. Items that do not fit always use the Item Bar."
+            )
+        }
+        .pickerStyle(.segmented)
+        .padding(.vertical, SettingsMetrics.rowPadding)
+        Toggle(isOn: utility.bind(\.hideShownWhileRevealing)) {
+            SettingLabel(title: "Hide shown items while revealing",
+                subtitle: "Show only hidden items while a reveal is open.")
+        }
+        Toggle(isOn: utility.bind(\.showForUpdates)) {
+            SettingLabel(title: "Show for updates",
+                subtitle: showForUpdatesNote)
+        }
+        LabeledContent {
+            Button("Show Item Bar") { utility.bar.toggle() }
+                .controlSize(.small)
+                .help(
+                    "For keyboard search, choose Item Bar under Reveal style and use the Toggle hidden items shortcut. Escape clears the filter."
+                )
+        } label: {
+            SettingLabel(title: "Hidden items as tiles",
+                subtitle: "Open hidden menu bar items from a row of tiles.")
+        }
+        MenuBarItemBarAnchorRow(utility: utility)
+        if utility.glyphsNeedScreenRecording {
+            CardNote(
+                "Tiles show app icons because Screen Recording is off. With it, each tile is the item's own glyph, photographed while it was still drawn.",
+                symbol: "photo")
+        }
+
+        if utility.hidingStatus.fix != .openAccessibility {
+            if !utility.accessibilityGranted {
+                HStack(spacing: SettingsMetrics.s) {
+                    CardNote(
+                        "Allow Accessibility to list menu bar items and open them from the Item Bar.",
+                        symbol: "exclamationmark.triangle.fill", tint: .orange)
+                    Spacer(minLength: SettingsMetrics.s)
+                    Button("Open Settings") { utility.openAccessibilitySettings() }
+                        .controlSize(.small)
+                }
+                .padding(.top, SettingsMetrics.s)
+            }
+        }
+    }
+
+    @ViewBuilder private var displayRules: some View {
+        Toggle(isOn: utility.bind(\.hideUnderNotch)) {
+            SettingLabel(title: "Keep items out of the notch",
+                subtitle:
+                    "Move items covered by the notch into the hidden section so you can reach them in the Item Bar."
+            )
+        }
+        Toggle(isOn: utility.bind(\.hideOnMenuOverlap)) {
+            SettingLabel(title: "Hide items under app menus",
+                subtitle: "Hide items covered by the front app's menus. They remain available in the Item Bar.")
+        }
+        Toggle(isOn: utility.bind(\.barUnderlay)) {
+            SettingLabel(title: "Tint the whole bar",
+                subtitle: "The cover's material and tint drawn under the full menu bar row, on every display.")
+        }
+        deskProfileEditor
+        displayProfileEditor
+    }
+
+    @ViewBuilder private var covers: some View {
+        if hideable.isEmpty {
+            CardNote("No items to customize yet. Allow Accessibility to list your menu bar apps.")
+        }
+        SettingLabel(title: "Cover in place",
+            subtitle: "Cover and Always mask an item where it sits. Auto follows its position in the menu bar."
+        )
+        .padding(.vertical, SettingsMetrics.xs)
+        ForEach(hideable, id: \.id) { item in
+            overrideRow(item)
+        }
+        appearanceControls
+            .cardHeading()
+    }
+
+    @ViewBuilder private var customSpacing: some View {
+        LabeledContent {
+            HStack(spacing: 10) {
+                Slider(
+                    value: utility.itemSpacingBinding,
+                    in: MenuBarSettings.itemSpacingRange, step: 1
+                )
+                .frame(width: 160)
+                ValueText(
+                    text: utility.settings().itemSpacing > 0
+                        ? "\(utility.settings().itemSpacing) pt" : "System")
+            }
+        } label: {
+            SettingLabel(title: "Custom spacing",
+                subtitle: "Set an exact gap between menu bar items, in points.")
+        }
+        if let error = utility.spacingError {
+            MenuBarSpacingFailureRow(message: error, retry: utility.retrySpacing)
+        }
+        MenuBarSpacingRelaunchRow(utility: utility)
+    }
+
+    @ViewBuilder private var diagnostics: some View {
         if utility.dividerHintShown {
             MenuBarDividerHint { utility.dismissDividerHint() }
                 .padding(.bottom, SettingsMetrics.xs)
@@ -262,40 +282,9 @@ struct MenuBarUtilityControls: View {
                                     })
                 .padding(.bottom, SettingsMetrics.xs)
         }
-        let content = utility.positionContent
         MenuBarInventoryNotice(state: utility.inventoryState)
-            .padding(.bottom, SettingsMetrics.xs)
-        if content.isEmpty {
-            CardNote(utility.inventoryState == .complete
-                     ? "No menu bar items were found in the completed scan."
-                     : "Nothing listed yet. Apps with a menu bar item appear here once Accessibility can read the bar.",
-                     symbol: "menubar.rectangle")
-        } else {
-            MenuBarPositionDiagram(content: content) { entry, section in
-                utility.setSection(section, for: entry.item.id)
-            }
-            if content.parked > 0 {
-                CardNote(MenuBarPositionCopy.remainder(count: content.parked), symbol: "tray.full")
-                    .padding(.top, SettingsMetrics.xs)
-            }
-            HStack(spacing: SettingsMetrics.s) {
-                Button("Show hidden items") { utility.toggleHiddenSection() }
-                    .controlSize(.small)
-                    .help("Draw the hidden items on the bar so you can hold ⌘ and drag one right of the icon")
-                Text(MenuBarPositionCopy.cannotMove)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.top, SettingsMetrics.xs)
-        }
         if utility.running {
-            DisclosureGroup("Details", isExpanded: $showDetails) {
-                MenuBarDividerReadoutView(readout: utility.dividerReadout)
-            }
-            // Settings flattens other card groups; diagnostics stay optional.
-            .disclosureGroupStyle(SettingsDisclosureStyle())
-            .padding(.vertical, SettingsMetrics.xs)
+            MenuBarDividerReadoutView(readout: utility.dividerReadout)
         }
     }
 
@@ -311,29 +300,6 @@ struct MenuBarUtilityControls: View {
         } label: {
             SettingLabel(title: "Hiding items", subtitle: "What is hiding menu bar items right now.")
         }
-        Picker(selection: utility.providerBinding) {
-            Text("JR-Bar").tag(MenuBarProvider.jrbar)
-            ExternalProviderOption(name: "Bartender", value: MenuBarProvider.bartender, installed: ExternalProviders.bartender.installed)
-            ExternalProviderOption(name: "Ice", value: MenuBarProvider.ice, installed: ExternalProviders.ice.installed)
-            ExternalProviderOption(name: "Hidden Bar", value: MenuBarProvider.hiddenBar, installed: ExternalProviders.hiddenBar.installed)
-        } label: {
-            SettingLabel(title: "Render with",
-                         subtitle: "Choosing another app opens it and parks JR-Bar's hiding.")
-        }
-        .pickerStyle(.menu)
-        .padding(.vertical, SettingsMetrics.rowPadding)
-        if let note = utility.providerNote {
-            HStack(spacing: SettingsMetrics.s) {
-                CardNote(note, symbol: "arrow.triangle.2.circlepath")
-                if utility.externalURL != nil {
-                    Spacer(minLength: SettingsMetrics.s)
-                    Button("Open") { utility.openExternal() }
-                        .controlSize(.small)
-                }
-            }
-        }
-        CardNote("Everything left of the JR-Bar icon is tucked away. ⌘-drag an item across the icon, or drag its tile below, to hide or show it.")
-            .padding(.vertical, SettingsMetrics.xs)
         if !utility.runningRivals.isEmpty {
             rivalsGuard
         }
@@ -433,7 +399,7 @@ struct MenuBarUtilityControls: View {
                         .truncationMode(.tail)
                 }
             }
-            LabeledContent("Search name") {
+            LabeledContent {
                 TextField("Optional", text: Binding(
                     get: { utility.listedItems.first { $0.id == item.id }?.searchName ?? "" },
                     set: { utility.setSearchName($0, for: item) }))
@@ -441,6 +407,8 @@ struct MenuBarUtilityControls: View {
                     .accessibilityLabel("Search name for " +
                         (item.title.map { "\(item.displayName) · \($0)" } ?? item.displayName))
                     .disabled(utility.searchNameKey(for: item) == nil)
+            } label: {
+                SettingLabel(title: "Search name", subtitle: "Find this item by that name in the Item Bar.")
             }
             if utility.searchNameKey(for: item) == nil {
                 Text("This item does not expose a unique stable identity.")
@@ -591,6 +559,55 @@ struct MenuBarUtilityControls: View {
 /// editor for what it changes. A profile is a delta over your bar plus
 /// a look: switching swaps the layer, so nothing you picked for your
 /// bar is ever rewritten.
+private struct MenuBarRehidePicker: View {
+    let utility: MenuBarUtility
+
+    private enum Choice: Hashable {
+        case seconds(Double), clickAway, switchApps
+    }
+
+    private var choice: Choice {
+        let settings = utility.settings()
+        switch settings.rehideMode {
+        case .timed: return .seconds(settings.rehideSeconds)
+        case .untilClick: return .clickAway
+        case .focusChange: return .switchApps
+        }
+    }
+
+    var body: some View {
+        let seconds = utility.settings().rehideSeconds
+        let durations = Set([3, 10, seconds]).sorted()
+        let selection = Binding(get: { choice }, set: select)
+        LabeledContent {
+            Picker("Hide again after", selection: selection) {
+                ForEach(durations, id: \.self) { value in
+                    Text(SettingsStore.seconds(value)).tag(Choice.seconds(value))
+                }
+                Text("When I click away").tag(Choice.clickAway)
+                Text("When I switch apps").tag(Choice.switchApps)
+            }
+            .labelsHidden().pickerStyle(.menu)
+        } label: {
+            SettingLabel(title: "Hide again after", subtitle: "Applies when you click or scroll to show items.")
+        }
+    }
+
+    private func select(_ choice: Choice) {
+        utility.update {
+            switch choice {
+            case .seconds(let seconds):
+                $0.rehideMode = .timed
+                $0.rehideSeconds = seconds
+            case .clickAway:
+                $0.rehideMode = .untilClick
+            case .switchApps:
+                $0.rehideMode = .focusChange
+            }
+        }
+    }
+}
+
 private struct MenuBarProfilesControls: View {
     let utility: MenuBarUtility
     /// The save/rename field.
@@ -834,10 +851,10 @@ private struct MenuBarWhileRulesControls: View {
                     TextField("network name", text: $ssid)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 110)
-                    if let current = MenuBarSystemTriggerSource.currentSSID() {
-                        Button("Use “\(current)”") { ssid = current }
-                            .controlSize(.small)
-                    }
+
+                    Button("Use current network") { utility.useCurrentWiFiName { ssid = $0 } }
+                        .controlSize(.small)
+                        .disabled(utility.requestingWiFiRuleAccess)
                 }
                 if conditionKind == "battLow" || conditionKind == "quota" {
                     Stepper("\(percent)%", value: $percent, in: 1...100)
@@ -880,10 +897,13 @@ private struct MenuBarWhileRulesControls: View {
                 Toggle("Quiet agents", isOn: $quietAgents)
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .help("The daemon's quiet hours while the rule holds, ended after")
+                    .help("The background service's quiet hours while the rule holds, ended after")
                 Button("Add") { addRule() }
                     .controlSize(.small)
-                    .disabled(!draftValid)
+                    .disabled(!draftValid || (conditionKind == "wifi" && utility.requestingWiFiRuleAccess))
+            }
+            if conditionKind == "wifi" || (utility.wifiRuleAccessMessage != nil && rules.contains(where: { $0.condition.readsWiFiName })) {
+                MenuBarWiFiRuleAccessNote(message: utility.wifiRuleAccessMessage)
             }
         }
         .padding(SettingsMetrics.s + 2)
@@ -1144,14 +1164,17 @@ private struct MenuBarAutomationControls: View {
                 }
                 Button("Add rule") { addRule() }
                     .controlSize(.small)
-                    .disabled(!ruleDraftValid)
+                    .disabled(!ruleDraftValid || (needsWiFiName && utility.requestingWiFiRuleAccess))
             }
+            if needsWiFiName { MenuBarWiFiRuleAccessNote(message: utility.wifiRuleAccessMessage) }
         }
         .padding(SettingsMetrics.s + 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(InsetPanel())
         .padding(.top, SettingsMetrics.xs)
     }
+
+    private var needsWiFiName: Bool { triggerKind == "wifiJoin" || triggerKind == "wifiLeft" }
 
     /// The trigger kinds that name an app by bundle id.
     private static let appTriggerKinds: Set<String> = ["app", "appLaunch", "appQuit"]
@@ -1242,6 +1265,17 @@ private struct MenuBarAutomationControls: View {
     @ViewBuilder
     private var orderNote: some View {
         SettingLabel(title: "Order", subtitle: "⌘-drag items to order them.")
+    }
+}
+
+struct MenuBarWiFiRuleAccessNote: View {
+    let message: String?
+
+    var body: some View {
+        Text(message ??
+             "Location lets this rule read Wi-Fi names, and rules for any Wi-Fi change work without it.")
+            .jrbarType(.caption)
+            .foregroundStyle(.secondary)
     }
 }
 

@@ -8,13 +8,13 @@ import SwiftUI
 /// itself has no room to give: its buttons already need all of the
 /// panel's fixed 360 pt. Laid over the header, the line never moves a
 /// row or changes the panel's computed height (`PanelLayout`), and the
-/// header's trailing slot is empty while the monitor is live — the only
+/// header's trailing slot is empty while the background service is live — the only
 /// time there is a hold to name. A countdown steps on its own; nothing
 /// else needs a clock. A battery or charger that will not carry the run
 /// takes the line, the grace names the time it lets go, a recent release
 /// says when and why, and the tooltip lists every power fact.
 struct KeepAwakeFooter: View {
-    /// `state.power` while the monitor is live; nil otherwise.
+    /// `state.power` while the background service is live; nil otherwise.
     let power: CorePower?
 
     var body: some View {

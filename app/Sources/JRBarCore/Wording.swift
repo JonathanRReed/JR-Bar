@@ -320,3 +320,37 @@ public enum UsageFormat {
         groupingFormatter.string(from: NSNumber(value: value)) ?? String(format: "%.0f", value)
     }
 }
+
+/// Words for observed agent facts, shared by the visible row and VoiceOver.
+public enum SessionFactWords {
+    public static func detail(_ activity: CoreClaudeActivity?) -> String? {
+        guard let activity else { return nil }
+        var parts: [String] = []
+        if let tasks = activity.tasks, tasks.observedTotal > 0, tasks.observedTotal <= 256,
+           tasks.completed >= 0, tasks.completed <= tasks.observedTotal {
+            parts.append("\(tasks.completed) of \(tasks.observedTotal) observed tasks complete")
+        }
+        if let model = activity.model?.trimmingCharacters(in: .whitespacesAndNewlines), !model.isEmpty,
+           model.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+            parts.append("Model \(String(model.prefix(96)))")
+        }
+        if let idle = activity.idleTeammates, idle > 0, idle <= 256 {
+            parts.append(idle == 1 ? "1 teammate reported idle" : "\(idle) teammates reported idle")
+        }
+        switch activity.quotaAutoResume {
+        case "fired": parts.append("Resumed")
+        case "stale": parts.append("Press Enter to resume")
+        case "disabled": parts.append("Automatic resume ended")
+        default: break
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    public static func providerHealth(_ health: JSONValue?, provider: String, now: Double) -> String? {
+        guard provider == "claude", let notice = health?["provider_local"]?["claude"],
+              notice["reason"]?.stringValue == "server_error",
+              let count = notice["sessions"]?.intValue, count >= 3,
+              let expiry = notice["expires_at"]?.doubleValue, expiry.isFinite, expiry > now else { return nil }
+        return "Claude looks unwell here · server errors in \(count) sessions"
+    }
+}

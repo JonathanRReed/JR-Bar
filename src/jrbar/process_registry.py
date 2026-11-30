@@ -775,15 +775,22 @@ class ProcessSweeper:
         self._clock = clock
         self._last_sweep_at = 0.0
         self._table: dict[int, ProcessEntry] = {}
+        self._needs_fresh_table = False
+        self.exit_watch_identities: dict[int, int] = {}
         # When a recorded death was last said again, and how many times.
         self._reemitted_at: dict[tuple[str, str], tuple[float, int]] = {}
 
     def _refresh_table(self) -> dict[int, ProcessEntry]:
         now = self._clock()
-        if now - self._last_sweep_at >= SWEEP_MIN_INTERVAL_SECONDS or not self._table:
-            self._table = dict(self._table_loader())
+        force = self._needs_fresh_table
+        self._needs_fresh_table = False
+        if force or now - self._last_sweep_at >= SWEEP_MIN_INTERVAL_SECONDS or not self._table:
+            self._table = dict(list_processes(fresh=True) if force and self._table_loader is list_processes else self._table_loader())
             self._last_sweep_at = now
         return self._table
+
+    def refresh_before_next_sweep(self) -> None:
+        self._needs_fresh_table = True
 
     def sweep(self, sessions: Iterable[tuple[str, str]]) -> list[DeadAgentProcess]:
         return self.classify(sessions)[0]
@@ -802,6 +809,7 @@ class ProcessSweeper:
         treat membership as "still running" and absence as "no idea".
         """
 
+        self.exit_watch_identities.clear()
         wanted = [(p, s) for p, s in dict.fromkeys(sessions) if p and s]
         if not wanted:
             return [], frozenset()
@@ -852,6 +860,10 @@ class ProcessSweeper:
             alive, reason = process_is_live(record, table)
             if alive:
                 live.add((provider, session_id))
+                entry = table.get(record.pid)
+                started = entry.started_at_epoch if entry is not None else None
+                if started is not None:
+                    self.exit_watch_identities[record.pid] = round(started * 1_000_000)
                 continue
             ended = replace(record, ended_at_epoch=self._clock(), end_reason=reason)
             write_record(ended, state_dir=self.state_dir)

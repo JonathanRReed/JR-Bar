@@ -112,7 +112,7 @@ final class ScreenBarView: NSView {
     }
 
     static let markMinWidth: CGFloat = 22
-    /// The tray's bottom corner — the notch profile's resolution
+    /// The bar's bottom corner — the notch profile's resolution
     /// (`screen_bar_notch_profile` + `screen_bar_notch_corner`), pushed
     /// by the controller so the wrap's silhouette is the bezel's own.
     var notchCornerRadius: CGFloat = NotchProfile.standardCornerRadius {

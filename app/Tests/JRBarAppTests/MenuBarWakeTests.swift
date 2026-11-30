@@ -143,11 +143,12 @@ struct MenuBarWakeTests {
     }
 
     @MainActor
-    @Test("an equal-width style change checks fresh geometry and updates the diagnostic")
-    func styleChangeChecks() {
+    @Test("an equal-width style change leaves the native seat and wake verdict alone")
+    func styleChangeKeepsSeat() {
         let rig = makeRig()
         defer { rig.hider.stop() }
         let controller = StatusItemController(desktop: DesktopServices())
+        defer { controller.tearDown() }
         controller.setIconStyle(.mark, mark: .init())
         rig.utility.host = controller
         // The controller is inert in tests; supply the measured boundary.
@@ -166,17 +167,15 @@ struct MenuBarWakeTests {
         rig.fresh(after: 2)
         #expect(rig.hider.wake.verdict == .clear)
         let version = rig.utility.engineVersion
+        let writes = rig.host.spacers
         let glyphWidth = controller.boundaryGlyphLength
         controller.setIconStyle(.agents, mark: .init())
         #expect(controller.boundaryGlyphLength == glyphWidth)
-        #expect(rig.hider.wake.verdict == .settling)
-        rig.seconds += MenuBarWakeRecovery.quiet + 0.1
-        rig.pass()
-        #expect(rig.hider.wake.verdict == .settling, "a cached scan from before the style change is not evidence")
-        rig.fresh(after: 0.1)
+        for _ in 0..<3 { rig.fresh(after: 2) }
         #expect(rig.hider.wake.verdict == .clear)
         #expect(rig.utility.hidingStatusInputs.recovery == .clear)
-        #expect(rig.utility.engineVersion > version)
+        #expect(rig.utility.engineVersion == version)
+        #expect(rig.host.spacers == writes)
     }
 
     @MainActor
@@ -390,21 +389,14 @@ struct MenuBarWakeTests {
             items: [parked[0], offRowOverflow], ourPID: 1) == ["ParkedA"])
     }
 
-    @Test("the width that stands is the icon now plus the spacer written")
+    @Test("a new face does not change the expected native width")
     func widthRule() {
         let frame = { (w: CGFloat) in CGRect(x: 900, y: 4, width: w, height: 24) }
-        func stands(_ w: CGFloat, written: CGFloat?, writtenGlyph: CGFloat = 39, glyph: CGFloat = 39) -> Bool {
-            MenuBarWakeRecovery.widthStands(frame: frame(w), written: written, writtenGlyph: writtenGlyph,
-                                            glyph: glyph)
-        }
-        #expect(stands(221, written: 221))
-        #expect(!stands(69, written: 221), "a folded item that should be 221 wide")
-        #expect(stands(39, written: 39), "a folded spacer has no extra floor")
-        #expect(!stands(69, written: 39))
-        #expect(stands(69, written: nil))
-        // The session dots widen the icon by 10 pt: the spacer written with it is the same.
-        #expect(stands(231, written: 221, glyph: 49))
-        #expect(!stands(221, written: 221, glyph: 49), "the icon grew but the item did not: the spacer was lost")
+        #expect(MenuBarWakeRecovery.widthStands(frame: frame(221), written: 221))
+        #expect(!MenuBarWakeRecovery.widthStands(frame: frame(69), written: 221))
+        #expect(MenuBarWakeRecovery.widthStands(frame: frame(39), written: 39))
+        #expect(!MenuBarWakeRecovery.widthStands(frame: frame(69), written: 39))
+        #expect(MenuBarWakeRecovery.widthStands(frame: frame(69), written: nil))
     }
 
     @Test("which notices re-form the bar, which take it away, and which are nothing")
@@ -488,35 +480,44 @@ struct MenuBarWakeTests {
     }
 
     @MainActor
-    @Test("a full-screen app hiding the bar teaches nothing either")
+    @Test("full-screen samples cannot teach a spacer correction")
     func fullScreenTeachesNothing() {
         let rig = makeRig([item("Left", x: 1000), item("Right", x: 1130, w: 12)])
+        rig.scanned = false
         settle(rig)
+        let writes = rig.host.spacers
         rig.showing = false
         rig.host.manualFrame = CGRect(x: 1084, y: -40, width: 39, height: 24)
         rig.fresh(after: 2)
         rig.fresh(after: 2)
-        #expect(rig.hider.caps.hidden == .infinity, "the bar leaving is not a spacer too long")
-        // Without the guard the same frames cap the spacer.
-        let rig2 = makeRig([item("Left", x: 1000), item("Right", x: 1130, w: 12)])
-        settle(rig2)
-        rig2.host.manualFrame = CGRect(x: 1084, y: -40, width: 39, height: 24)
-        rig2.fresh(after: 2)
-        #expect(rig2.hider.caps.hidden < .infinity)
+        #expect(!rig.hider.fitEdgeLearned)
+        #expect(rig.host.spacers == writes)
+
+        rig.showing = true
+        rig.fresh(after: 2)
+        #expect(rig.host.spacers == writes, "the dark samples did not count toward recovery")
+        rig.fresh(after: 2)
+        #expect(rig.hider.fitEdge == 910)
+        #expect(rig.host.spacers == writes + [174])
     }
 
     @MainActor
-    @Test("what was learned before the wake is forgotten once the bar has settled")
-    func remeasureForgetsLessons() {
+    @Test("wake keeps the fit correction for the same geometry")
+    func remeasureKeepsCorrection() {
         let rig = makeRig([item("Left", x: 1000), item("Right", x: 1130, w: 12)])
+        rig.scanned = false
         settle(rig)
         rig.host.manualFrame = CGRect(x: 1084, y: -40, width: 39, height: 24)
         rig.fresh(after: 2)
-        #expect(rig.hider.caps.hidden < .infinity)
+        rig.fresh(after: 2)
+        #expect(rig.hider.fitEdge == 910)
+        let writes = rig.host.spacers
         rig.host.manualFrame = nil
         rig.hider.noteBarReformed("test wake")
         rig.fresh(after: 3)
-        #expect(rig.hider.caps.hidden == .infinity)
+        rig.fresh(after: 2)
+        #expect(rig.hider.fitEdge == 910)
+        #expect(rig.host.spacers == writes)
     }
 
     @MainActor

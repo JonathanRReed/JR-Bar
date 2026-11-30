@@ -298,7 +298,7 @@ final class NotchCardModel {
             }
             return
         }
-        // The monitor already says what is live: the line is right at
+        // The background service already says what is live: the line is right at
         // once, with the names last seen, and the height it takes is
         // settled before the card grows.
         setPrivacyLine(known.privacyLine(microphoneApps: known.microphoneInUse ? lastMicrophoneNames : []))
@@ -1237,11 +1237,7 @@ struct NotchCardView: View {
         .help(opens ? "Open \(row.label)" : "")
         .accessibilityElement(children: .contain)
         .accessibilityLabel(isDemo ? "Demo, not a real ask, \(row.activity.word)" : "\(row.label), \(row.activity.word)")
-        .accessibilityActions {
-            if opens {
-                Button("Open \(row.label)") { model.onOpenRow?(row.id) }
-            }
-        }
+        .keyboardActivation(opens) { model.onOpenRow?(row.id) }
     }
 
     func meterRows(_ meters: [NotchIslandMeter], now: Date = Date(), firstStep: Int = 0) -> some View {
@@ -2293,9 +2289,7 @@ struct ShelfTrayRow: View {
         .accessibilityValue(item.missing ? "File moved or unavailable" : "")
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(item.missing ? "" : "Preview file")
-        .accessibilityAction {
-            if !item.missing { _ = Task { await tray.quickLook(entry) } }
-        }
+        .keyboardActivation(!item.missing) { _ = Task { await tray.quickLook(entry) } }
     }
 
     /// The system's own share menu for the pick's files; a canceled
@@ -2371,7 +2365,7 @@ private struct ShelfStackChip: View {
         .accessibilityValue("\(stack.items.count) files")
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Open stack")
-        .accessibilityAction { open = true }
+        .keyboardActivation { open = true }
         .popover(isPresented: WindowPresenter.presentation($open), arrowEdge: .bottom) {
             grid
         }
@@ -2418,6 +2412,10 @@ private struct ShelfStackChip: View {
                             _ = Task { await tray.quickLook(.item(item)) }
                         }
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(item.name)
+                    .accessibilityValue(item.missing ? "File moved or unavailable" : "")
+                    .keyboardActivation(!item.missing) { _ = Task { await tray.quickLook(.item(item)) } }
                     .contextMenu {
                         if !item.missing {
                             Button("Quick Look") {

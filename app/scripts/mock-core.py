@@ -1203,6 +1203,7 @@ def default_settings_document() -> dict:
         "focus_profile_rules": {},
         "focus_signal_policy": {},
         "focus_sync_enabled": False,
+        "focus_named_rules_enabled": False,
         "presence_enabled": True,
         "global_action_shortcuts": {},
         "global_brightness_scale": 1.0,

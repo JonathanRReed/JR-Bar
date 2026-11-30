@@ -41,7 +41,7 @@ struct ClaudeStatusLineSection: View {
         SettingGroup("Claude Code status line", note: Self.note) {
             Provided(store, "claude_statusline_source") {
                 Toggle(isOn: Binding(get: { on }, set: { wanted in change(wanted) })) {
-                    SettingLabel(title: "Read Claude Code's status line", subtitle: Self.subtitle)
+                    SettingLabel(title: SettingsFormRows.readStatusLine.title, subtitle: Self.subtitle)
                 }
                 .disabled(busy || !store.core.isLive)
             }
@@ -64,7 +64,7 @@ struct ClaudeStatusLineSection: View {
                     .jrbarType(.caption)
                     .foregroundStyle(Tone.neutral.color)
             }
-            SettingToggle(store, "Show JR-Bar's line", subtitle: "\"JR-Bar · 2 working · 5h 42% used\" in Claude Code. Off keeps only the reading.",
+            SettingToggle(store, SettingsFormRows.showStatusLine.title, subtitle: "\"JR-Bar · 2 working · 5h 42% used\" in Claude Code. Off keeps only the reading.",
                           path: "statusline_text_enabled", default: true)
                 .disabled(!on)
         }

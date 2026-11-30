@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 
 /// Shake to summon: a shake during any drag opens the card under the
-/// notch as a drop target. The monitors and samples live on `NotchToy`.
+/// notch as a drop target. The background services and samples live on `NotchToy`.
 extension NotchToy {
     /// Whether the shake's monitors should stand: the island drawn and
     /// up, the utility, the shelf and the gesture on — and no shelf app
@@ -47,7 +47,7 @@ extension NotchToy {
         return rivals
     }
 
-    /// Shake-summon rides the island's own lifecycle: the monitors
+    /// Shake-summon rides the island's own lifecycle: the background services
     /// stand while the island is drawn, visible, enabled, and the
     /// setting is on — and die the moment any of those go, or a shelf
     /// app that owns the shake launches. A launch or a quit re-runs

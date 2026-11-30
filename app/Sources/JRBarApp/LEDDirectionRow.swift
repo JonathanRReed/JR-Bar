@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A device card's "Strip direction" row: which way round the strip is
 /// mounted, and a sweep that starts from LED 0 so you can match it to the
-/// strip on your desk. Reversed mirrors every agent light the monitor
+/// strip on your desk. Reversed mirrors every agent light the background service
 /// draws for this device, and Studio's Play on strip, so a comet
 /// that ran left to right still does after the strip is turned round
 /// (`devices.N.led_direction`). Only the Pro and the Dot have one (the
@@ -33,20 +33,20 @@ struct LEDDirectionRow: View {
         return Self.subtitle(reversed: reversed)
     }
 
-    /// The devices whose own strip the monitor draws for.
+    /// The devices whose own strip the background service draws for.
     static func applies(to kind: String) -> Bool { kind == "pro" || kind == "dot" }
 
     var body: some View {
         if Self.applies(to: device.kind) {
             Provided(store, path) {
-                SettingRow("Strip direction", subtitle: subtitle) {
+                SettingRow(SettingsFormRows.stripDirection.title, subtitle: subtitle) {
                     HStack(spacing: 10) {
                         LEDStripPreview(program: Self.sweep(reversed: reversed, ledCount: ledCount),
                                         ledCount: ledCount, style: .dots, dotSize: 6, spacing: 4)
                             .frame(width: ledCount == 2 ? 44 : 96)
                             .opacity(followsPro ? 0.4 : 1)
                             .accessibilityLabel(reversed ? "A sweep starting at the right" : "A sweep starting at the left")
-                        Picker("Strip direction", selection: store.string(path, default: "forward")) {
+                        Picker(SettingsFormRows.stripDirection.title, selection: store.string(path, default: "forward")) {
                             ForEach(Self.choices, id: \.value) { Text($0.label).tag($0.value) }
                         }
                         .labelsHidden()
@@ -65,7 +65,7 @@ struct LEDDirectionRow: View {
             : "The sweep starts where LED 0 is. Turn the strip round? Pick LED 0 right."
     }
 
-    /// A comet leaving LED 0: the monitor's own shape (a head-and-tail
+    /// A comet leaving LED 0: the background service's own shape (a head-and-tail
     /// profile rolled round the strip), turned for a strip whose LED 0 is
     /// on the right.
     static func sweep(reversed: Bool, ledCount: Int) -> String {

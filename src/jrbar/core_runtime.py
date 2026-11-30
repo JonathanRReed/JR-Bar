@@ -51,6 +51,7 @@ from .core_projection import (
     LightFacts,
     PowerFacts,
     SessionExtras,
+    StateProjectionMemo,
     SurfaceFacts,
     build_lights_document,
     build_settings_document,
@@ -506,33 +507,6 @@ def settings_from_document(document: dict[str, Any], *, scratch_dir: Path | None
     from .settings import settings_from_mapping
 
     return settings_from_mapping(json.loads(json.dumps(document)))
-
-
-class HeadlessNotificationClient:
-    """Stands in for ``MacOSNotificationClient``: the app delivers banners."""
-
-    available = False
-    last_diagnostic = "headless"
-
-    def authorization_state(self):
-        from .macos_notifications import NotificationAuthorizationState
-
-        return NotificationAuthorizationState.UNAVAILABLE
-
-    def set_delegate(self, _delegate) -> bool:
-        return False
-
-    def request_authorization(self, _completed) -> bool:
-        return False
-
-    def deliver(self, _identifier, _title, _body, _user_info) -> bool:
-        return False
-
-    def wait_idle(self, *, timeout_seconds: float) -> bool:
-        return True
-
-    def close(self, *, timeout_seconds: float) -> bool:
-        return True
 
 
 class CoreCommandBox:
@@ -1893,6 +1867,11 @@ def _effect_packs(self) -> tuple:
     never cached. A file that is not a pack (``.DS_Store``, a scratch file an
     interrupted write left) is skipped by the store and does not count.
     """
+    from .state_paths import effect_pack_store_in_use
+
+    if not effect_pack_store_in_use():
+        self._core_effect_packs_cache = None
+        return ()
     from .effect_pack_store import EffectPackStore, EffectPackStoreError
 
     store = EffectPackStore()
@@ -2524,28 +2503,40 @@ def _usage_history_service(self):
         from .usage_index_worker import history_document, in_process
 
         def scan(provider, days):
-            if in_process():
-                return core_usage_history.scan_provider_pass(provider, days=days)
-            return core_usage_history.ProjectedScan(history_document(self.settings, provider, days))
+            return core_usage_history.scan_provider_pass(provider, days=days)
+
+        def scan_in_child(provider, days, interactive):
+            return core_usage_history.ProjectedScan(
+                history_document(self.settings, provider, days, interactive=interactive),
+            )
 
         service = core_usage_history.UsageHistoryService(
             scan,
             self._core_publish_event,
             log=self._core_log,
             enabled=lambda: self.settings.token_history_enabled,
+            prioritized_scan=None if in_process() else scan_in_child,
         )
         self._core_usage_history_service = service
     return service
+
+
+def _stop_usage_history(self) -> None:
+    service = getattr(self, "_core_usage_history_service", None)
+    if service is not None:
+        service.close()
+        self._core_usage_history_service = None
+    schedule = getattr(self, "_core_usage_warm_schedule", None)
+    if schedule is not None:
+        schedule.close()
+        self._core_usage_warm_schedule = None
 
 
 def _sync_token_history(self):
     from .token_history_index import set_enabled
 
     set_enabled(self.settings.token_history_enabled)
-    service = getattr(self, "_core_usage_history_service", None)
-    if service is not None:
-        service.close()
-        self._core_usage_history_service = None
+    _stop_usage_history(self)
     reuse = getattr(self, "_core_native_graph_reuse", None)
     if reuse is not None:
         reuse.close()
@@ -2577,7 +2568,13 @@ def _usage_history_warm_later(self) -> None:
     set_enabled(self.settings.token_history_enabled)
     if not self.settings.token_history_enabled:
         return
+    if getattr(self, "_core_usage_warm_schedule", None) is not None:
+        return
+    from .history_warm_schedule import HistoryWarmSchedule
+
     service = _usage_history_service(self)
+    schedule = HistoryWarmSchedule()
+    self._core_usage_warm_schedule = schedule
 
     def warm() -> None:
         # Waiting on the service's own stopping flag, not sleeping: a quit
@@ -2586,10 +2583,9 @@ def _usage_history_warm_later(self) -> None:
         if service.stopping.wait(USAGE_WARM_DELAY_SECONDS):
             return
         from .core_usage_history import HISTORY_PROVIDERS
-        from .history_warm_schedule import HistoryWarmSchedule
+        from .provider_homes import primary_codex_home
         from .token_history_index import history_roots
 
-        schedule = HistoryWarmSchedule()
         try:
             while self.settings.token_history_enabled and not service.stopping.is_set():
                 settings = self.settings
@@ -2602,7 +2598,7 @@ def _usage_history_warm_later(self) -> None:
                     extras=getattr(settings, "provider_extra_homes", None),
                 )
                 if "codex" in roots:
-                    roots["codex"] += (Path.home() / ".codex" / "config.toml",)
+                    roots["codex"] += (primary_codex_home() / "config.toml",)
                 local = time.localtime()
                 hour = (local.tm_year, local.tm_yday, local.tm_hour, local.tm_gmtoff, local.tm_zone)
                 schedule.tick(roots, hour=hour, warm=service.warm)
@@ -2668,8 +2664,8 @@ def _cmd_usage_history(self, args):
 def _cmd_usage_graph(self, args):
     """The shared-axis usage chart -- the Overview's Usage pane.
 
-    Days, metric and providers are per-request overrides. Cold transcript
-    work runs in a Utility child; this worker reads the shared index.
+    Days, metric and providers are per-request overrides. The requested
+    graph runs in a disposable user-initiated worker.
     """
     from .t3_compat import T3ReadOnlyPolicy
     from .usage_index_worker import UsageIndexUnavailable, graph_document, in_process
@@ -5196,6 +5192,10 @@ def build_headless_controller_class() -> type:
                     facts = core_power.presence_facts(self)
                     if facts is not None:
                         core_power._apply_presence(self, facts)
+                if previous.focus_named_rules_enabled and not value.focus_named_rules_enabled:
+                    self.last_active_focus_ids.clear()
+                    self._focus_ids_cache = None
+                    self._focus_observation_available = None
                 old_devices = {device.device_id: device.enabled for device in previous.devices}
                 new_devices = {device.device_id: device.enabled for device in value.devices}
                 writer = self._hardware_write_worker
@@ -5226,7 +5226,6 @@ def build_headless_controller_class() -> type:
             self = super().init()
             if self is None:
                 return None
-            self.notification_client = HeadlessNotificationClient()
             self._core = None
             self._core_socket_path = None
             # Closed to privileged commands until ``run_core`` sets the one the
@@ -5238,6 +5237,7 @@ def build_headless_controller_class() -> type:
             # must not share the answer surface's single completion event.
             self._core_answer_ask_lock = threading.Lock()
             self._core_documents: dict[str, dict[str, Any]] = {}
+            self._core_projection_memo = StateProjectionMemo()
             self._core_state_generation = 0
             self._core_lights_generation = 0
             # Set for the duration of the legacy refresh: publishes requested
@@ -5308,6 +5308,10 @@ def build_headless_controller_class() -> type:
             self._core_supervision_timer = None
             self._core_supervisor_watch = None
             self._core_supervisor_pid = None
+            self._core_liveness_due = None
+            self._core_liveness_watch = None
+            self._core_liveness_watch_closed = False
+            self._core_liveness_watch_lock = threading.Lock()
             self._core_last_stage_event = 0
             # Linked Pro + Dot: the Dot request riding on the Pro's worker
             # command, the Dot result waiting for the main thread, and the
@@ -5458,7 +5462,7 @@ def build_headless_controller_class() -> type:
             self._core_sync_serve_server()
             self.refresh_(None)
             self.timer = _schedule_timer(legacy.STATUS_BAR_REFRESH_SECONDS, self, "refresh:", True)
-            self.liveness_timer = _schedule_timer(legacy.LIVENESS_POLL_SECONDS, self, "pollLiveness:", True)
+            self._core_reconcile_liveness_deadline()
             self.start_remote_peer_timer()
             # The Screen Bar is the app's; the daemon only computes its program.
             self.virtual_status_device.hide()
@@ -5475,7 +5479,6 @@ def build_headless_controller_class() -> type:
                     "coreSettingsChanged:", None, False))
             self.performSelectorOnMainThread_withObject_waitUntilDone_("coreSettingsChanged:", None, False)
             self._core_settings_timer = _schedule_timer(SAFETY_POLL_SECONDS, self, "coreSettingsRecovery:", True)
-            self._core_deck_timer = _schedule_timer(DECK_PROBE_SECONDS, self, "coreDeckProbeTick:", False)
             self.coreWorkspaceFallback_(None)
             self._core_start_watchdog()
             if os.environ.get("JRBAR_SUPERVISED") == "1":
@@ -5514,6 +5517,8 @@ def build_headless_controller_class() -> type:
             started = time.monotonic()
 
             def start_deck() -> None:
+                if not self._core_deck_integration()[0]:
+                    return
                 # The Creator Micro 2 output service and deck input, exactly
                 # as the menu-bar app started them (provider_usage_status_bar).
                 from .deck_controller import _lifecycle_lock
@@ -5593,9 +5598,7 @@ def build_headless_controller_class() -> type:
             from .token_history_index import set_enabled
 
             set_enabled(False)
-            service = getattr(self, "_core_usage_history_service", None)
-            if service is not None:
-                service.close()
+            _stop_usage_history(self)
             native_reuse = getattr(self, "_core_native_graph_reuse", None)
             if native_reuse is not None:
                 native_reuse.close()
@@ -5685,10 +5688,57 @@ def build_headless_controller_class() -> type:
             if os.getppid() != self._core_supervisor_pid:
                 self.coreSupervisorExited_(None)
 
-        def pollLiveness_(self, _timer):
+        def _core_liveness_interval(self) -> float:
+            from .liveness_sweep import claude_turn_may_end_on_idle
+            from .process_registry import SWEEP_MIN_INTERVAL_SECONDS
+
+            snapshot = getattr(self, "last_snapshot", None)
+            rows = getattr(snapshot, "statuses", ())
+            if any(getattr(row, "is_hard_ask", False) or claude_turn_may_end_on_idle(row) for row in rows):
+                return legacy.LIVENESS_POLL_SECONDS
+            return SWEEP_MIN_INTERVAL_SECONDS
+
+        def _core_reconcile_liveness_deadline(self) -> None:
+            now = self._runtime_worker_monotonic()
+            interval = self._core_liveness_interval()
+            previous = getattr(self, "liveness_timer", None)
+            if previous is not None and self._core_liveness_due is not None and self._core_liveness_due <= now + interval:
+                return
+            if previous is not None:
+                previous.invalidate()
+            self._core_liveness_due = now + interval
+            self.liveness_timer = _schedule_timer(interval, self, "pollLiveness:", False)
+
+        def pollLiveness_(self, timer):
             if getattr(self, "_runtime_termination_started", False):
                 return
-            from .runtime_scheduler import LatestWinsWorker, RuntimeWorkCommand, RuntimeWorkerDomain
+            if timer is not None:
+                if timer is not self.liveness_timer:
+                    return
+                self.liveness_timer = None
+                self._core_liveness_due = None
+            elif (self._liveness_worker_sweep_at is not None
+                  and self._core_liveness_due is not None
+                  and self._runtime_worker_monotonic() < self._core_liveness_due):
+                return
+            # An earlier exit-driven read can reset the process table's
+            # cache just before the slow deadline. Recovery still checks
+            # the live table now, even when a watch refused one PID.
+            fresh = timer is not None and self._core_liveness_interval() != legacy.LIVENESS_POLL_SECONDS
+            self._core_submit_liveness(fresh=fresh)
+            self._core_reconcile_liveness_deadline()
+
+        def coreLivenessExited_(self, _payload) -> None:
+            if self._core is not None and not getattr(self, "_runtime_termination_started", False):
+                self._core_submit_liveness(fresh=True)
+
+        def _core_submit_liveness(self, *, fresh: bool) -> None:
+            from .runtime_scheduler import (
+                LatestWinsWorker,
+                RuntimeWorkCommand,
+                RuntimeWorkerDomain,
+                RuntimeWorkPriority,
+            )
 
             worker = getattr(self, "_core_liveness_worker", None)
             clock = self._runtime_worker_monotonic
@@ -5703,15 +5753,39 @@ def build_headless_controller_class() -> type:
             self._liveness_worker_sweep_at = now
             worker.submit(RuntimeWorkCommand(
                 RuntimeWorkerDomain.LIVENESS, "liveness", 1, now + legacy.LIVENESS_POLL_SECONDS,
-                None,
+                fresh, priority=RuntimeWorkPriority.URGENT if fresh else RuntimeWorkPriority.COALESCIBLE,
             ))
 
-        def _core_run_liveness(self, _command) -> None:
+        def _core_run_liveness(self, command) -> None:
+            sweeper = getattr(self, "_process_sweeper", None)
+            if getattr(command, "payload", False) and sweeper is not None:
+                sweeper.refresh_before_next_sweep()
             try:
                 if self.reap_dead_agent_processes():
                     self.schedule_event_refresh(urgent=True)
+                sweeper = getattr(self, "_process_sweeper", None)
+                if sweeper is not None:
+                    self._core_update_liveness_watches(sweeper.exit_watch_identities)
             finally:
                 self._liveness_worker_sweep_at = self._runtime_worker_monotonic()
+
+        def _core_update_liveness_watches(self, identities) -> None:
+            from .process_watch import ProcessExitSet
+
+            with self._core_liveness_watch_lock:
+                if self._core_liveness_watch_closed:
+                    return
+                watch = self._core_liveness_watch
+                if watch is None and identities:
+                    try:
+                        watch = ProcessExitSet(lambda: self.performSelectorOnMainThread_withObject_waitUntilDone_(
+                            "coreLivenessExited:", None, False,
+                        ))
+                    except (AttributeError, OSError, RuntimeError):
+                        return  # The discovery deadline still covers this platform.
+                    self._core_liveness_watch = watch
+            if watch is not None:
+                watch.update(identities)
 
         def coreWorkspaceFallback_(self, _timer):
             previous = self._core_workspace_retry_timer
@@ -5756,12 +5830,14 @@ def build_headless_controller_class() -> type:
                 self._core_previews.pop(name, None)
             if self._core_repaint_finished_cues(now):
                 expired.append("finite-cue")
-            if expired:
-                self.refresh_(None)
-                self._core_publish_lights()
-            self._core_arm_visual_expiry()
+            try:
+                if expired:
+                    self.refresh_(None)
+                    self._core_publish_lights()
+            finally:
+                self._core_arm_visual_expiry()
 
-        def _core_arm_linked_sync(self, link) -> None:
+        def _core_arm_linked_sync(self, link) -> bool:
             from . import core_power
 
             active = (
@@ -5775,9 +5851,16 @@ def build_headless_controller_class() -> type:
                 self._core_linked_sync_timer = _schedule_timer(
                     LINKED_SYNC_TICK_SECONDS, self, "coreLinkedSyncTick:", True,
                 )
-            elif not active and self._core_linked_sync_timer is not None:
+            if active:
+                return False
+            if self._core_linked_sync_timer is not None:
                 self._core_linked_sync_timer.invalidate()
                 self._core_linked_sync_timer = None
+            had_reading = self._core_linked.phase_error_ms is not None
+            self._core_linked.phase_error_ms = None
+            if "phase_error_ms" in link:
+                link["phase_error_ms"] = None
+            return had_reading
 
         def coreLinkedSyncTick_(self, _timer):
             try:
@@ -5786,13 +5869,18 @@ def build_headless_controller_class() -> type:
                 legacy.log_status_bar(f"core: linked sync tick failed: {traceback.format_exc(limit=3)}")
 
         def coreDeckProbeTick_(self, _timer):
+            self._core_deck_timer = None
+            if not self._core_deck_integration()[0]:
+                return
             now = time.monotonic()
-            if now - self._core_deck_probe_at >= DECK_PROBE_SECONDS:
-                self._core_deck_probe_now()
-            remaining = self._core_deck_probe_at + DECK_PROBE_SECONDS - now
-            self._core_deck_timer = _schedule_timer(
-                remaining if remaining > 0 else DECK_PROBE_SECONDS, self, "coreDeckProbeTick:", False,
-            )
+            try:
+                if now - self._core_deck_probe_at >= DECK_PROBE_SECONDS:
+                    self._core_deck_probe_now()
+            finally:
+                remaining = self._core_deck_probe_at + DECK_PROBE_SECONDS - now
+                self._core_deck_timer = _schedule_timer(
+                    remaining if remaining > 0 else DECK_PROBE_SECONDS, self, "coreDeckProbeTick:", False,
+                )
 
         def coreSettingsChanged_(self, _payload):
             watcher = self._core_settings_watcher
@@ -5950,6 +6038,7 @@ def build_headless_controller_class() -> type:
                 self._core_in_refresh = False
             if getattr(self, "_core", None) is None:
                 return result
+            self._core_reconcile_liveness_deadline()
             asks = {
                 status.agent_id: (status, _ask_event_identity(status))
                 for status in self._core_ask_statuses()
@@ -7591,9 +7680,15 @@ def build_headless_controller_class() -> type:
             from .deck_control_center import refresh_deck_board
             from .deck_session_board import session_identity
 
+            enabled, approved_serial = self._core_deck_integration()
+            if enabled and self._core_deck_timer is None:
+                self._core_deck_timer = _schedule_timer(DECK_PROBE_SECONDS, self, "coreDeckProbeTick:", False)
+            elif not enabled and self._core_deck_timer is not None:
+                self._core_deck_timer.invalidate()
+                self._core_deck_timer = None
             deck_statuses = self._core_deck_statuses()
             try:
-                snapshot = refresh_deck_board(self, statuses=deck_statuses)
+                snapshot = refresh_deck_board(self, statuses=deck_statuses, persist=enabled)
             except Exception as exc:
                 legacy.log_status_bar(f"core: deck board unavailable: {exc.__class__.__name__}")
                 snapshot = self._core_deck_board().snapshot()
@@ -7601,7 +7696,6 @@ def build_headless_controller_class() -> type:
             effective = controls.effective_bindings() if controls is not None else ()
             bindings = {index: action.kind for index, action in effective}
             control_labels = dict(getattr(self, "_deck_control_labels", ()) or ())
-            enabled, approved_serial = self._core_deck_integration()
             rows = self._core_deck_probe_rows()
             receipt = getattr(self, "_creator_micro_output_receipt", None)
             reason = str(getattr(receipt, "reason", "") or "")
@@ -7795,6 +7889,7 @@ def build_headless_controller_class() -> type:
             )
 
         def _core_stop_server(self) -> None:
+            _stop_usage_history(self)
             watcher = getattr(self, "_core_settings_watcher", None)
             self._core_settings_watcher = None
             if watcher is not None:
@@ -7808,6 +7903,11 @@ def build_headless_controller_class() -> type:
             self._core_supervisor_watch = None
             if supervisor is not None:
                 supervisor.cancel()
+            with self._core_liveness_watch_lock:
+                self._core_liveness_watch_closed = True
+                liveness_watch, self._core_liveness_watch = self._core_liveness_watch, None
+            if liveness_watch is not None:
+                liveness_watch.close()
             drainer = self._core_pending_drainer
             self._core_pending_drainer = None
             if drainer is not None:
@@ -7966,7 +8066,7 @@ def build_headless_controller_class() -> type:
                 legacy.log_status_bar(f"core: lights projection failed: {traceback.format_exc(limit=6)}")
                 return
             link = document.get("dot_link") or {}
-            self._core_arm_linked_sync(link)
+            force = self._core_arm_linked_sync(link) or force
             with self._core_lock:
                 previous = self._core_documents.get("lights")
                 if not force and previous is not None and doc_significant_equal("lights", previous, document):
@@ -8934,6 +9034,7 @@ def build_headless_controller_class() -> type:
                 provider_updates=provider_updates,
                 quiet_worker_ids=_quiet_worker_ids(self, all_statuses),
                 ask_stale_after_seconds=stale_after_seconds_for(self.settings),
+                projection_memo=self._core_projection_memo,
             )
             firmware = getattr(self, "_jrbar_firmware", None)
             if firmware is not None:
@@ -9525,6 +9626,11 @@ def build_headless_controller_class() -> type:
                 "ok": not pending and not orphaned,
                 "detail": detail,
             })
+            checks.append({
+                "name": "run loop watchdog",
+                "ok": True,
+                "detail": "Counts long individual callbacks. Earlier monitors counted time spent waiting in the queue.",
+            })
             try:
                 performance = self._core_performance_document()
             except Exception:
@@ -9800,7 +9906,6 @@ def run_core(argv: list[str] | None = None) -> int:
 __all__ = [
     "CORE_VERSION",
     "CoreCommandBox",
-    "HeadlessNotificationClient",
     "anchored_since",
     "build_headless_controller_class",
     "command_names",

@@ -36,6 +36,7 @@ struct MenuBarLevels: Equatable, Sendable {
         case .batteryPercent(let percent): batteryPercent = percent
         case .wifiChanged: break
         case .wifiSSID(let ssid): self.ssid = .some(ssid)
+        case .wifiNameUnavailable: ssid = nil
         case .micInUse(let live): micLive = live
         case .focusOn(let on): focusOn = on
         case .agentState(let state): agent = state

@@ -65,7 +65,7 @@ struct SettingsTransferStoreTests {
         #expect(store.menuBarIconStyle == "mark")
         #expect(copied.isEmpty)
         #expect(writes == 0)
-        #expect(store.lastError?.contains("need the monitor running") == true)
+        #expect(store.lastError?.contains("need the background service running") == true)
         #expect(!store.importing)
     }
 
@@ -93,7 +93,7 @@ struct SettingsTransferStoreTests {
         await task.value
         #expect(written == ["active_scene"])
         #expect(store.lastError == nil)
-        #expect(store.status == "Imported 1 monitor settings")
+        #expect(store.status == "Imported 1 background service settings")
         #expect(!store.importing)
     }
 
@@ -134,7 +134,7 @@ struct SettingsTransferStoreTests {
         #expect(writes == ["menu_bar_icon_style"])
         #expect(store.flush("menu_bar_icon_style") == nil, "copying the accepted value does not queue another write")
         #expect(store.lastError == nil)
-        #expect(store.status == "Imported 1 monitor settings")
+        #expect(store.status == "Imported 1 background service settings")
     }
 
     @Test("a live document already carrying the icon style needs no write")

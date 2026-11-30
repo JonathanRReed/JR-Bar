@@ -462,7 +462,7 @@ final class FoldToy: Toy {
             break
         }
         if !settings.enabled {
-            return sensor.available ? .off : .unavailable("No lid-angle sensor on this Mac")
+            return LidAngleSensor.isPresent ? .off : .unavailable("No lid-angle sensor on this Mac")
         }
         if rendererFailed { return .unavailable("Fold can't start its renderer") }
         if !sensor.available && !simulating {
@@ -2085,7 +2085,7 @@ private struct FoldControlsView: View {
             SettingGroup("Preview") { hero }
             SettingGroup("Folding") { foldingRows }
                 .disabled(toy.settings.provider != .jrbar)
-            SettingsFeatureMoreOptions(id: toy.id, subtitle: "Appearance, timing, sound, simulation and renderer choices.") {
+            SettingsFeatureMoreOptions(id: toy.id) {
                 VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
                     SettingGroup("Appearance") { appearanceRows }
                     SettingGroup("Timing") { timingRows }
@@ -2307,13 +2307,16 @@ private struct FoldControlsView: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5))
             VStack(alignment: .leading, spacing: 6) {
-                SettingLabel(title: "Lid angle", subtitle: "Live, from the hinge sensor.")
-                FoldLiveAngle(toy: toy)
-                Text(toy.isOn ? toy.cardDetail.replacingOccurrences(of: " \u{2014} ", with: ". ") : "Turn Fold on to try the effect.")
-                    .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("Fold state: \(toy.cardDetail)")
+                SettingLabel(title: "Lid angle",
+                             subtitle: toy.isOn ? "Live from the hinge sensor." : "Turn on Fold to read the hinge or try the effect.")
+                if toy.isOn {
+                    FoldLiveAngle(toy: toy)
+                    Text(toy.cardDetail.replacingOccurrences(of: " \u{2014} ", with: ". "))
+                        .jrbarType(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("Fold state: \(toy.cardDetail)")
+                }
                 Button(toy.tryingIt ? "Folding…" : "Try it") { toy.tryIt() }
                     .controlSize(.regular)
                     .disabled(toy.tryingIt || !toy.isOn || toy.settings.provider != .jrbar)

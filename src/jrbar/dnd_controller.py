@@ -115,6 +115,7 @@ class DndController:
         on_projection: Callable[[DndProjection], None],
         focus_client: _FocusClient | None = None,
         named_focus_reader: Callable[[], Iterable[str]] | None = None,
+        observes_focus: Callable[[], bool] = lambda: True,
         wall_clock: Callable[[], float] = time.time,
         timezone_getter: Callable[[float], object] = system_local_timezone,
         timer_factory: Callable[[float, Callable[[], None]], _TimerLike]
@@ -127,6 +128,7 @@ class DndController:
             settings_setter,
             settings_saver,
             on_projection,
+            observes_focus,
             wall_clock,
             timezone_getter,
         )
@@ -157,6 +159,7 @@ class DndController:
         self._settings_saver = settings_saver
         self._on_projection = on_projection
         self._focus_client = effective_focus
+        self._observes_focus = observes_focus
         self._named_focus_reader = named_focus_reader
         self._wall_clock = wall_clock
         self._timezone_getter = timezone_getter
@@ -363,22 +366,22 @@ class DndController:
             self._refresh_deferred = True
             return self._result(False, DndChangeFailure.SAVE_IN_PROGRESS)
         generation = self._generation
-        try:
-            observation = self._focus_client.observe()
-        except Exception:
-            observation = FocusStatusObservation(
-                FocusAuthorization.UNAVAILABLE,
-                FocusActivity.UNAVAILABLE,
-            )
-        if type(observation) is not FocusStatusObservation:
-            observation = FocusStatusObservation(
-                FocusAuthorization.UNAVAILABLE,
-                FocusActivity.UNAVAILABLE,
-            )
+        observation = FocusStatusObservation(
+            FocusAuthorization.UNAVAILABLE, FocusActivity.UNAVAILABLE
+        )
+        if self._observes_focus():
+            try:
+                reading = self._focus_client.observe()
+            except Exception:
+                pass
+            else:
+                if type(reading) is FocusStatusObservation:
+                    observation = reading
         self._sync_override()
         settings = self._settings_getter()
         named = ()
-        if self._public_focus_active(settings, observation, self._finite_now()):
+        if (settings.focus_named_rules_enabled
+                and self._public_focus_active(settings, observation, self._finite_now())):
             named = self._read_named_focus_identifiers()
         if not self._accept_focus_observation(generation, observation, named):
             return self._result(False, DndChangeFailure.STALE_CALLBACK)
@@ -413,7 +416,7 @@ class DndController:
         now = self._finite_now()
         local_timezone = self._timezone_getter(now)
         public_active = self._public_focus_active(settings, observation, now)
-        if not public_active:
+        if not public_active or not settings.focus_named_rules_enabled:
             named = ()
         named_contribution = (
             self._named_focus_contribution(settings, named)
@@ -705,7 +708,7 @@ class DndController:
             observation = self._focus_observation
             named = self._named_focus_identifiers
             public_active = self._public_focus_active(settings, observation, now)
-            if not public_active:
+            if not public_active or not settings.focus_named_rules_enabled:
                 named = ()
             named_contribution = (
                 self._named_focus_contribution(settings, named)

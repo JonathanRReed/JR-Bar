@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import cProfile
 import ctypes
 import hashlib
@@ -68,7 +69,7 @@ def process_resources() -> dict[str, int]:
 def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool = False,
           census: bool = False, mixed: bool = False, idle: bool = False, profile_main: bool = False,
           app_idle: bool = False, no_devices: bool = False, history_rows: int = 0,
-          quiet_counters: bool = False) -> None:
+          quiet_counters: bool = False, memory_timeline: bool = False) -> None:
     sys.path.insert(0, str(root / "src"))
     if trace:
         tracemalloc.start(1)
@@ -80,6 +81,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     spawns = collections.Counter()
     blocked_spawns = collections.Counter()
     loop_waits = collections.Counter()
+    wait_sources = collections.Counter()
+    timer_registrations = collections.Counter()
     thread_starts = collections.Counter()
     startup_at = time.monotonic()
 
@@ -113,7 +116,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     from jrbar.cli_entry import jrbar_main
     from jrbar.core_auth import CoreAuthority, auth_proof
 
-    if history_rows:
+    if history_rows and not memory_timeline:
         # The explicit 30-day request is the only history job in this run.
         core_runtime._usage_history_warm_later = lambda _controller: None
 
@@ -224,6 +227,24 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             measure(listener, "_accept_one", "listener_select")
         condition = application().condition
         original_wait = condition.wait
+        original_condition_wait = threading.Condition.wait
+        add_timer = application().add_timer
+
+        def count_wait(condition, timeout=None):
+            notified = original_condition_wait(condition, timeout)
+            thread = threading.current_thread().name.split(" ", 1)[-1]
+            wait_sources[f"{thread} {'notified' if notified else 'timeout'}"] += 1
+            return notified
+
+        def count_timer(timer):
+            if timer.valid and not timer.registered:
+                feature = getattr(timer.userInfo(), "value", None)
+                label = timer.selector if feature is None else f"{timer.selector}{feature}"
+                timer_registrations[label] += 1
+            return add_timer(timer)
+
+        threading.Condition.wait = count_wait
+        application().add_timer = count_timer
 
         def count_loop_wait(timeout=None):
             notified = original_wait(timeout)
@@ -294,7 +315,11 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             payload = json.dumps({"hook_event_name": event, "session_id": identity,
                                   "cwd": str(root / "project"), "tool_name": "Read",
                                   **({"transcript_path": str(transcript)} if mixed or app_idle else {})})
-            disposition = submit_hook_ingress(HookIngressRequest("claude", str(default_state_dir() / "claude.jsonl"), payload))
+            request = HookIngressRequest("claude", str(default_state_dir() / "claude.jsonl"), payload)
+            disposition = (
+                submit_hook_ingress(request, timeout_seconds=1.0)
+                if memory_timeline else submit_hook_ingress(request)
+            )
             admissions[str(disposition)] += 1
         if not app_idle:
             seed_sessions()
@@ -306,9 +331,13 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         provider_usage_requested = False
         history_requested = False
         history_records = None
+        traffic_started = None
+        memory_stages = {}
 
         def save_vmmap(label):
             path = root / f"forced-history-{label}.vmmap"
+            memory_stages[label] = {"monotonic": time.monotonic(), **process_resources(),
+                                    "trace_overhead_bytes": tracemalloc.get_tracemalloc_memory() if trace else 0}
             with path.open("w") as output:
                 subprocess.run(
                     ["/usr/bin/vmmap", "--summary", str(os.getpid())], stdout=output,
@@ -339,6 +368,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         worker_hooks = 0
         warmup = 30
         end = start + warmup + seconds
+        if memory_timeline:
+            end += 120.0
         quiet_started = None
         while time.monotonic() < end:
             now = time.monotonic()
@@ -363,14 +394,20 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 census_seconds.clear()
                 census_calls.clear()
                 loop_waits.clear()
+                wait_sources.clear()
+                timer_registrations.clear()
                 census_started = True
                 census_thread_start = thread_cpu()
             if now >= next_hook:
-                for index in range(0 if idle else sessions):
+                timeline_traffic = (
+                    memory_timeline and traffic_started is not None
+                    and not history_requested and now - traffic_started < seconds
+                )
+                for index in range(sessions if timeline_traffic or not idle else 0):
                     event = ("UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")[round_number % 4]
                     session_id = session_identity(index)
                     transcript = root / "home/.claude/projects/probe" / f"{session_id}.jsonl"
-                    if mixed:
+                    if mixed or timeline_traffic:
                         transcript.parent.mkdir(parents=True, exist_ok=True)
                         row = transcript_row(index, round_number, datetime.now(timezone.utc), root / "project")
                         with transcript.open("a") as stream:
@@ -386,6 +423,18 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                         worker_hooks += 1
                 round_number += 1
                 next_hook = now + 5
+            if (memory_timeline and not history_requested and traffic_started is not None
+                    and now - traffic_started >= seconds):
+                service = getattr(holder[0], "_core_usage_history_service", None)
+                with service._state_lock if service is not None else contextlib.nullcontext():
+                    entry = service._entries.get(("claude", 30)) if service is not None else None
+                    if entry is None or entry.inflight is None:
+                        if entry is not None:
+                            del service._entries[("claude", 30)]
+                        history_requested = True
+                if history_requested:
+                    save_vmmap("working")
+                    send("usage_history", {"provider": "claude", "range": "30d"})
             if now >= next_probe and not (quiet_counters and measured):
                 if measured:
                     resource_samples.append(process_resources())
@@ -393,7 +442,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                     rss.append(reading)
                     if trace:
                         heap.append(tracemalloc.get_traced_memory()[0])
-                        if reading and reading > peak_rss:
+                        if not memory_timeline and reading and reading > peak_rss:
                             peak_rss = reading
                             snapshot = tracemalloc.take_snapshot()
                             snapshot.dump(str(root / "peak-tracemalloc.snapshot"))
@@ -442,10 +491,14 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                         if first_state_seconds is None:
                             first_state_seconds = time.monotonic() - startup_at
                             if app_idle:
+                                if memory_timeline:
+                                    save_vmmap("start")
                                 seed_sessions()
                                 for event in ("UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"):
                                     for index in range(sessions):
                                         submit(event, index)
+                                if memory_timeline:
+                                    traffic_started = time.monotonic()
                         session_counts.append(len(frame.get("sessions", [])))
                     elif frame.get("t") == "state_delta" and "sessions" in frame.get("slices", {}):
                         roster = frame["slices"]["sessions"]
@@ -457,7 +510,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                         if "probe-environment" in app_replies and not provider_usage_requested:
                             provider_usage_requested = True
                             send("refresh_usage", {"providers": ["claude"]})
-                        if history_rows and frame.get("id") == "probe-refresh_usage" and not history_requested:
+                        if (history_rows and not memory_timeline and frame.get("id") == "probe-refresh_usage"
+                                and not history_requested):
                             history_requested = True
                             save_vmmap("before")
                             send("usage_history", {"provider": "claude", "range": "30d"})
@@ -477,12 +531,26 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                         sizes[kind] += len(line) + 1
             except TimeoutError:
                 pass
+            if memory_timeline and history_records is not None:
+                break
         cpu_end = resource.getrusage(resource.RUSAGE_SELF)
         resource_end = process_resources()
         if quiet_started is not None:
             rss.append(resident_bytes())
             resource_samples.append(resource_end)
         measured_seconds = seconds if quiet_started is None else time.monotonic() - quiet_started
+        if memory_timeline:
+            measured_seconds = time.monotonic() - start - warmup
+            if trace:
+                snapshot = tracemalloc.take_snapshot()
+                peak_allocations = {
+                    "tracer_overhead_mb": tracemalloc.get_tracemalloc_memory() / 1048576,
+                    "top_lines": [
+                        {"location": str(stat.traceback[0]).replace(str(root), "<probe>"),
+                         "bytes": stat.size, "allocations": stat.count}
+                        for stat in snapshot.statistics("lineno")[:30]
+                    ],
+                }
         transcript_monitor = getattr(holder[0], "transcript_monitor", None)
         transcript_records = sum(len(entry.records) for entry in
             getattr(transcript_monitor, "_transcript_records_cache", {}).values())
@@ -499,7 +567,10 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             workload_valid = (
                 {"probe-auth", "probe-environment", "probe-refresh_usage"} <= app_replies
                 and first_state_seconds is not None and maximum_sessions >= sessions
-                and admissions == {"HookIngressDisposition.ACCEPTED": sessions * 4}
+                and admissions == {"HookIngressDisposition.ACCEPTED": (
+                    sessions * 4 + transcript_rows - sessions * history_rows
+                    if memory_timeline else sessions * 4
+                )}
             )
         elif idle:
             workload_valid = not admissions
@@ -512,6 +583,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         report = {"duration_seconds": seconds, "sessions": sessions, "tracing": trace,
                   "profiling": profile or profile_main or bool(history_rows),
                   "quiet_counters": quiet_counters, "measured_seconds": measured_seconds,
+                  "memory_timeline": memory_timeline,
+                  "memory_stages": memory_stages,
                   "forced_history_records": history_records,
                   "thread_creations_per_minute": sum((thread_starts - threads_start).values()) * 60 / measured_seconds,
                   "thread_creations": dict(thread_starts - threads_start),
@@ -541,6 +614,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                   "first_state_seconds": first_state_seconds,
                   "app_replies": sorted(app_replies),
                   "loop_waits": dict(loop_waits) if census else None,
+                  "thread_waits": dict(wait_sources) if census else None,
+                  "timer_registrations": dict(timer_registrations) if census else None,
                   "performance": holder[0]._core_performance_document(),
                   "cpu_census": {key: {"seconds": value, "calls": census_calls[key]}
                     for key, value in census_seconds.items()} if census else None,
@@ -548,7 +623,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                     for key, value in thread_cpu().items()] if census else None,
                   "source_commit": (root / "revision.txt").read_text().strip(),
                   "workload_valid": not errors and workload_valid and (
-                      history_rows == 0 or history_records == history_rows * sessions
+                      history_rows == 0 or history_records == transcript_rows
                   )}
         (root / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         client.close()
@@ -602,6 +677,7 @@ def main():
     parser.add_argument("--history-rows", type=int, default=0, help="force a 30-day scan with this many rows per session")
     parser.add_argument("--in-process-history", action="store_true", help="use the daemon's history rollback setting")
     parser.add_argument("--quiet-counters", action="store_true", help="sample counters at the idle window boundaries")
+    parser.add_argument("--memory-timeline", action="store_true", help="measure start, working memory, and a final history request")
     parser.add_argument("--check-budget", action="store_true", help="check the synthetic CPU, memory, wakeup and stall limits")
     parser.add_argument("--source", type=Path, help="replay a frozen src directory from an earlier run")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
@@ -612,11 +688,13 @@ def main():
         parser.error("--history-rows requires --app-idle and a positive count")
     if args.quiet_counters and (not args.app_idle or args.history_rows or args.trace or args.check_budget):
         parser.error("--quiet-counters measures app idle alone without a timed ping budget")
+    if args.memory_timeline and (not args.app_idle or not args.history_rows or args.check_budget or args.seconds < 30):
+        parser.error("--memory-timeline needs app-idle, seeded history rows and at least 30 seconds")
     root = args.output.resolve()
     if args.child:
         child(root, args.seconds, args.sessions, args.trace, args.profile, args.census,
               args.mixed, args.idle or args.app_idle, args.profile_main, args.app_idle,
-              args.no_devices, args.history_rows, args.quiet_counters)
+              args.no_devices, args.history_rows, args.quiet_counters, args.memory_timeline)
         return
     ingress = root / "state/jrbar/hook-ingress.sock"
     if len(os.fsencode(ingress)) >= 104:
@@ -652,13 +730,14 @@ def main():
         command.append("--census")
     for enabled, flag in ((args.mixed, "--mixed"), (args.idle, "--idle"), (args.app_idle, "--app-idle"),
                           (args.profile_main, "--profile-main"), (args.no_devices, "--no-devices"),
-                          (args.quiet_counters, "--quiet-counters")):
+                          (args.quiet_counters, "--quiet-counters"), (args.memory_timeline, "--memory-timeline")):
         if enabled:
             command.append(flag)
     if args.history_rows:
         command.extend(("--history-rows", str(args.history_rows)))
     with (root / "stdout.log").open("w") as out, (root / "importtime.log").open("w") as err:
-        result = subprocess.run(command, env=env, stdout=out, stderr=err, timeout=args.seconds + 180, check=False)
+        result = subprocess.run(command, env=env, stdout=out, stderr=err,
+                                timeout=args.seconds + (300 if args.memory_timeline else 180), check=False)
     if result.returncode != 0 or not (root / "report.json").exists():
         raise SystemExit(f"probe failed ({result.returncode}); inspect {root}")
     report = (root / "report.json").read_text()

@@ -225,6 +225,9 @@ def test_notary_stops_after_three_consecutive_info_failures(tmp_path):
 
 
 def fake_notary(tmp_path, *, upload="crash", history="match", verdict="Accepted", info_failures=0):
+    # The stand-in dies by SIGKILL: the wrapper treats every signal death
+    # alike, and a SIGBUS made macOS write a crash report for each case
+    # into ~/Library/Logs/DiagnosticReports on every run of the suite.
     tool = tmp_path / "xcrun"
     log = tmp_path / "calls.jsonl"
     tool.write_text(
@@ -236,7 +239,7 @@ def fake_notary(tmp_path, *, upload="crash", history="match", verdict="Accepted"
         f"upload={upload!r}; history={history!r}\n"
         "if action=='submit':\n"
         " print('SECRET_TRANSPORT_CANARY',file=sys.stderr)\n"
-        " if upload=='crash': os.kill(os.getpid(),signal.SIGBUS)\n"
+        " if upload=='crash': os.kill(os.getpid(),signal.SIGKILL)\n"
         " if upload=='malformed': print('{')\n"
         " if upload=='missing_id': print('{}')\n"
         " sys.exit(0)\n"
@@ -252,7 +255,7 @@ def fake_notary(tmp_path, *, upload="crash", history="match", verdict="Accepted"
         " print(json.dumps({'history':rows})); sys.exit(0)\n"
         "calls=[json.loads(line) for line in open(log)]\n"
         "attempt=sum(call[1]=='info' for call in calls)\n"
-        f"if attempt <= {info_failures}: os.kill(os.getpid(),signal.SIGBUS)\n"
+        f"if attempt <= {info_failures}: os.kill(os.getpid(),signal.SIGKILL)\n"
         f"print(json.dumps({{'id':'recovered','status':{verdict!r}}}))\n"
     )
     tool.chmod(0o755)

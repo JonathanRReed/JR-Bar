@@ -171,7 +171,7 @@ struct DeckAbsentPad: View {
     }
 }
 
-/// The monitor is away: the board stays drawn, unlit and out of reach
+/// The background service is away: the board stays drawn, unlit and out of reach
 /// (nothing on it could reach the daemon), under the notice that says
 /// why and when it comes back.
 struct DeckOfflinePad: View {

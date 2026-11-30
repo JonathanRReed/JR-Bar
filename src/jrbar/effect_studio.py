@@ -14,19 +14,14 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 from itertools import islice
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .colors import ColorSettings, StudioPreviewSession
-from .effect_packs import (
-    EffectPack,
-    EffectPackError,
-    LicenseMetadata,
-    effect_definitions_from_pack,
-    export_pack,
-    validate_pack,
-)
 from .effect_registry import EFFECT_REGISTRY, EffectDefinition, EffectRegistry
 from .scenes import ScenePolicy, policy_for_scene, scene_from_value
+
+if TYPE_CHECKING:
+    from .effect_packs import EffectPack, LicenseMetadata
 
 MAX_SEARCH_CHARACTERS = 120
 MAX_SYNTHETIC_EVENTS = 32
@@ -294,6 +289,8 @@ class GalleryPackProjection:
     def license(self):
         if self.license_spdx_id is None or self.license_label is None:
             return None
+        from .effect_packs import LicenseMetadata
+
         return LicenseMetadata(
             spdx_id=self.license_spdx_id,
             label=self.license_label,
@@ -309,6 +306,7 @@ def project_gallery_pack(
     pack: EffectPack | Mapping[str, Any],
 ) -> GalleryPackProjection:
     """Project one data-only pack into bounded gallery index metadata."""
+    from .effect_packs import EffectPack, validate_pack
 
     if not isinstance(pack, (EffectPack, Mapping)):
         raise EffectStudioError("pack must be an object")
@@ -332,6 +330,7 @@ def build_gallery_index(
     packs: Iterable[EffectPack | Mapping[str, Any]],
 ) -> tuple[GalleryPackProjection, ...]:
     """Build a deterministic, read-only index from validated pack metadata."""
+    from .effect_packs import EffectPack
 
     if isinstance(packs, EffectPack):
         values = (packs,)
@@ -871,6 +870,8 @@ class PackExportPlan:
 
 
 def _validated_pack(pack: EffectPack | Mapping[str, Any]) -> tuple[EffectPack, bytes]:
+    from .effect_packs import EffectPack, EffectPackError, export_pack, validate_pack
+
     if not isinstance(pack, (EffectPack, Mapping)):
         raise EffectPackError("pack must be an object")
     payload = export_pack(pack)
@@ -888,6 +889,7 @@ def plan_pack_import(
     registry: EffectRegistry = EFFECT_REGISTRY,
 ) -> PackImportPlan:
     """Validate a pack and collisions without extending the registry."""
+    from .effect_packs import EffectPackError, effect_definitions_from_pack
 
     selected_registry = _registry(registry)
     validated, _payload = _validated_pack(pack)

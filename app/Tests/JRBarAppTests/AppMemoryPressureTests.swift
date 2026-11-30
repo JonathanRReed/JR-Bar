@@ -17,7 +17,7 @@ struct AppMemoryPressureTests {
             dock = DockMusicArtwork.cover(for: cover)?.image
         }
         try #require(notch != nil && thumb != nil && dock != nil)
-        try #require(LEDPreviewSamplers.sampler(for: SetupScreenBarPrimer.demoProgram, ledCount: 8) != nil)
+        try #require(LEDPreviewSamplers.sampler(for: "#020204\n#2B8FFF 2200ms pulse", ledCount: 8) != nil)
         #expect(LEDPreviewSamplers.retainedBytes > 0)
         #expect(NotchArtworkStore.shared.retainedBytes > 0)
 

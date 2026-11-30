@@ -1327,7 +1327,7 @@ final class EffectStudioStore {
             do {
                 let reply = try await self.core.importScenePack(path: url.path)
                 guard reply.ok else {
-                    self.fail("Scene pack import refused: \(reply.error?.sentence ?? "The monitor refused that.")")
+                    self.fail("Scene pack import refused: \(reply.error?.sentence ?? "The background service refused that.")")
                     return
                 }
                 await self.loadScenePacks()
@@ -1432,7 +1432,7 @@ final class EffectStudioStore {
     }
 
     /// Keeps `effect` with its tuned parameters as a new effect in Yours:
-    /// Yours and the source are exported by the monitor, the source's row
+    /// Yours and the source are exported by the background service, the source's row
     /// is copied under the new name with these values, and the pack goes
     /// back in (`update` when Yours already exists). Two exports, not one,
     /// so a source whose row id Yours already uses cannot collide.

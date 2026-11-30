@@ -174,7 +174,7 @@ final class MenuBarReveal {
         /// drag, another display's included (the drop gets its note).
         var barRows: [NSRect] = []
         /// A ⌘-press on a bar went to the main actor and its release has
-        /// not: the one mouse-up the monitor forwards.
+        /// not: the one mouse-up the background service forwards.
         var commandHeld = false
     }
     nonisolated private let gate = RowGate()
@@ -442,7 +442,7 @@ final class MenuBarReveal {
         }
     }
 
-    /// The monitor's cached rows, recomputed on start and when the
+    /// The background service's cached rows, recomputed on start and when the
     /// screens change.
     private func refreshRowCache() {
         let rect = row() ?? .zero
@@ -453,7 +453,7 @@ final class MenuBarReveal {
         gate.lock.unlock()
     }
 
-    /// Whether the monitor hands a left-button event to the ⌘-drag's
+    /// Whether the background service hands a left-button event to the ⌘-drag's
     /// fallback: a ⌘-press on a menu bar, then the one release that
     /// ends it. Every other press and release stays off the main actor,
     /// and a plain press while one is held means that release was lost —

@@ -16,7 +16,7 @@ struct PanelPresentationTests {
         withPanel(state) { store in
             store.isOpen = false
             store.now = reference.addingTimeInterval(-7200)
-            #expect(store.quietLabel == "Paused 30m")
+            #expect(store.quietLabel == "Quiet 30m")
             #expect(store.quietIsOurs)
         }
     }
@@ -29,7 +29,7 @@ struct PanelPresentationTests {
         withPanel(state) { store in
             store.isOpen = true
             store.now = reference.addingTimeInterval(300)
-            #expect(store.quietLabel == "Dimmed 25m")
+            #expect(store.quietLabel == "Lights dimmed 25m")
             #expect(!store.quietIsOurs)
         }
     }
@@ -42,7 +42,7 @@ struct PanelPresentationTests {
         withPanel(state) { store in
             store.isOpen = false
             store.now = reference.addingTimeInterval(-7200)
-            #expect(store.quietLabel == "Paused")
+            #expect(store.quietLabel == "Quiet")
             #expect(store.quiet?.mode == "pause")
             #expect(store.core.state?.focus == state.focus)
         }

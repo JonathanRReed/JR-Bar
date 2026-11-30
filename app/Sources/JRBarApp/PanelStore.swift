@@ -70,9 +70,12 @@ struct SessionRow: Identifiable, Equatable {
     /// (`session_usage`), once read; nil until then and for providers
     /// whose transcripts are not read.
     var usage: SessionUsage?
+    let claudeActivity: CoreClaudeActivity?
+    var observedFacts: String? { SessionFactWords.detail(claudeActivity) }
 
     init(session: CoreSession, pinnedAsk: CoreAsk?, document: SettingsDocument? = nil,
          style: ProviderStyle? = nil) {
+        claudeActivity = session.claudeActivity
         id = session.id
         self.style = style ?? ProviderStyle.style(for: session.provider, document: document)
         label = session.displayLabel
@@ -123,6 +126,7 @@ struct SessionRow: Identifiable, Equatable {
         let session = ask.session ?? ""
         let remote = CoreSession.isRemoteID(session)
         let provider = Self.orphanProvider(of: ask)
+        claudeActivity = nil
         id = session.isEmpty ? ask.id : session
         self.style = style ?? ProviderStyle.style(for: provider, document: document)
         label = SessionLabel.display(label: nil, shortId: nil, id: session, provider: provider)
@@ -152,6 +156,7 @@ struct SessionRow: Identifiable, Equatable {
     /// live-but-quiet working row has been silent.
     func help(now: Date) -> String? {
         var parts: [String] = [label]
+        if let observedFacts { parts.append(observedFacts) }
         if isRemote {
             parts.append(remoteMachine.map { "Runs on \($0) — a remote session; answer it there" }
                          ?? "A remote session — answer it on the machine it runs on")
@@ -635,8 +640,8 @@ final class PanelStore {
         return false
     }
 
-    /// The panel banner's title while the monitor is not live, in the
-    /// shared words: "Starting the monitor…", "Reconnecting…", "Not connected".
+    /// The panel banner's title while the background service is not live, in the
+    /// shared words: "Starting the background service…", "Reconnecting…", "Not connected".
     var connectionTitle: String {
         if case .backingOff = supervisorState { return MonitorWords.reconnecting }
         return MonitorWords.connection(core.connection, hasState: core.state != nil)
@@ -722,7 +727,7 @@ final class PanelStore {
         return Self.countLine(parts: parts, headerWord: SurfaceWords.agents, total: state.mainSessions.count)
     }
 
-    /// What the header and the status item's tooltip say while the monitor's
+    /// What the header and the status item's tooltip say while the background service's
     /// newest update could not be read.
     nonisolated static let stateRejectedDetail = "Can't read the background service's last update"
 
@@ -2555,5 +2560,12 @@ final class PanelStore {
         case nil, "": return nil
         default: return nil
         }
+    }
+}
+
+extension PanelStore {
+    func localProviderHealth(_ usage: CoreProviderUsage, at now: Double) -> String? {
+        guard panelUsage.first(where: { $0.id == usage.id })?.identity == usage.identity else { return nil }
+        return SessionFactWords.providerHealth(core.state?.health, provider: usage.id, now: now)
     }
 }

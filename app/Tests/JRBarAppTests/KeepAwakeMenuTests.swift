@@ -133,7 +133,7 @@ import Testing
         #expect(items.first { $0.choice == .untilAgentsFinish }?.enabled == false)
         KeepAwakeMenu.perform(.untilAgentsFinish, on: store)
         #expect(taken.count == 0, "no deadline is guessed")
-        #expect(store.caption?.contains("only the monitor") == true)
+        #expect(store.caption?.contains("only the background service") == true)
     }
 
     @Test func theListReadsTheHold() {

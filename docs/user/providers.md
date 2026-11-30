@@ -64,6 +64,21 @@ from the shell that has it. Other account homes you list under
 `provider_extra_homes` are read for usage only; JR-Bar installs no hooks into
 them.
 
+## Watch, answer, jump and usage
+
+| Agent | Watch | Answer | Jump | Usage |
+| --- | --- | --- | --- | --- |
+| Claude Code | Hooks and local session state. Model, task counts, teammate idle reports and quota auto-resume outcomes are available to the background service. New fields unverified live. | Held permission prompts support approve and deny, plus a native allow rule when offered. Pick options on supported AskUserQuestion prompts. | Exact tab or pane in supported terminals when JR-Bar can identify it. Claude Desktop uses the session link when available. | Local tokens, opt-in status line and consented account quota. |
+| Codex | CLI and desktop hook events and rollout tails. | Approve and deny when the hooked session supplies a held permission request. No Always allow. Desktop approvals without a hook remain in Codex. | Exact tab or pane when known. Codex Desktop uses its thread link. | Local tokens and account quota from Codex. |
+| Gemini CLI | Hooks and transcript tails, including ToolPermission notices. Unverified live. | Open Gemini's prompt to answer. | Exact tab or pane in a supported terminal when JR-Bar can identify it. | Local tokens and Code Assist quota where the account has a provisioned project. |
+| Cursor | Lifecycle and tool events. Unverified live. | Open Cursor's prompt to answer. | Raise the Cursor app or terminal. An exact Cursor chat jump is unavailable. | Cursor account usage when a configured sign-in source supplies it. |
+| OpenCode | V1 and V2 plugin events for sessions, permissions and questions or forms. Loader checked in both versions. Agent sessions unverified live. | V2 permissions with one displayable resource support approve and deny. Always allow appears when OpenCode offers a save pattern. Answer V1 asks and V2 forms in OpenCode. | Open a known terminal or app. Exact V2 session jump unverified live. | Local token totals. Go quota requires a Go subscription and key. |
+| Antigravity | Global lifecycle hooks for model invocation, finished tools and stops. Unverified live. | Open Antigravity to answer. | Raise the app or terminal that hosts the session. | Quota from the running agent's local quota service when available. |
+
+See [native provider details](../NATIVE-PROVIDERS.md) for the local and
+account usage sources. [Terminal jumps](../NATIVE-PROVIDERS.md#what-the-clis-actually-emit)
+depend on the terminal's ability to identify the session.
+
 ## Grok
 
 Grok runs each sub-agent in a session of its own. JR-Bar groups it under the
@@ -76,12 +91,12 @@ when JR-Bar started shows as a session of its own until it ends.
 ## OpenCode
 
 OpenCode reports through a small plugin in `~/.config/opencode/plugins/`,
-installed from **Settings > Agents**. It forwards session state and asks and
-nothing else: no prompts, file paths or tool output. A permission prompt or a
-question shows as Needs You and clears when you answer it. A plugin installed
-by an earlier version keeps working and is still recognised, but it cannot
-show a question as an ask. The app updates it the next time it refreshes its
-hooks after an upgrade, or you can reinstall it from Settings > Agents.
+installed from **Settings > Agents**. Session and question events carry only
+state and IDs. For a V2 permission JR-Bar can answer, the local hook carries
+the permission's resource to show what you are deciding. The preview stays
+out of the hook ledger and the offline queue. OpenCode displays its own
+prompt throughout. The app recognizes older JR-Bar plugins and replaces them
+when it refreshes hooks after an upgrade.
 
 OpenCode sub-agents group under their session, and their asks follow the
 Sub-agent asks setting. With it off, a sub-agent's approval raises no card,
@@ -89,9 +104,7 @@ light, sound or banner. Its session keeps reading Working and says "1 worker
 waiting" beside its workers, so a stuck sub-agent is not passed off as a busy
 one; the agent still shows its own prompt. With it on, the approval is an
 ordinary ask: it counts in the header and gets a row of its own in the panel.
-Approve and Deny are offered on a row only where JR-Bar can deliver the answer,
-which today means Claude and Codex. For every other agent (Gemini CLI, Devin,
-Grok, OpenCode and the rest) the row never draws Approve or Deny. It says
+When JR-Bar cannot deliver the answer, the row says
 "Answer this in Ghostty", naming the terminal or app the session runs in, and
 its button opens that app. When JR-Bar does not know the app the line says "Answer
 this in its own window" and the button reads "Open session". The same words

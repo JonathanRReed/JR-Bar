@@ -5,8 +5,8 @@ review. This drives the headless daemon with a scratch SidePulse Pro and a
 scratch Dot (real controllers, real write boundary, scratch volumes, no
 device I/O) and, for every setting the Devices page writes -- enumerated
 from the Swift sources, so a new control cannot skip the matrix -- asserts
-that changing it changes what the devices are written or what the Screen
-Bar is sent, or that the page disables it with a stated reason.
+that changing it changes the device output, or names the Swift proof for
+an app-drawn control.
 
 It also carries the page's other hardware receipts: the eject guard's real
 state, the foreign-write watch, and the Creator Micro 2 and Stream Deck
@@ -28,6 +28,7 @@ import pytest
 # The headless daemon fixture, shared with test_core_runtime; pytest
 # injects it by this name, which ruff reads as a redefinition (F811).
 from test_core_runtime import headless as headless_daemon  # noqa: F401
+from test_settings_duplicates import form_row_constants
 
 from jrbar import status_bar
 from jrbar.core_runtime import get_path, set_path, settings_from_document
@@ -71,7 +72,10 @@ def devices_page_paths() -> set[str]:
         if path.exists():
             sources.append(path.read_text(encoding="utf-8"))
     paths = set()
+    shared = form_row_constants()
     for source in sources:
+        for reference in re.findall(r'path: (SettingsFormRows\.\w+\.path)', source):
+            paths.add(shared[reference])
         for match in _PATH.finditer(source):
             paths.add(match.group(1).replace("\\(device.prefix)", "devices.N"))
     return paths
@@ -414,7 +418,17 @@ def check_screen_bar_min_glow(rig: Rig) -> None:
     ).with_device_brightness(daemon_controller.VIRTUAL_DEVICE_ID, 10)
     rig.controller.settings = settings
     rig.set("virtual_status_device_enabled", True)
-    _changes(rig, "screen_bar_min_glow", 0.8, field="bar", before=0.25)
+    # ScreenBarHousingRenderProofTests.minimumGlowChangesTheRenderedFloor
+    # measures this setting on the pixels. Here the device bytes and
+    # linked program are the invariant.
+    rig.set("screen_bar_min_glow", 0.25)
+    rig.plan()
+    before = rig.plan()
+    rig.set("screen_bar_min_glow", 0.8)
+    after = rig.plan()
+    assert before["pro_bytes"] and before["dot_bytes"]
+    for field in ("pro_bytes", "dot_bytes", "bar"):
+        assert after[field] == before[field], field
 
 
 #: Screen Bar geometry the app draws itself (``ScreenBarController``): none

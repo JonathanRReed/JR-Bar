@@ -86,14 +86,14 @@ struct KeepAwakeUtilityPolishTests {
         state.holdAwake(seconds: 0)
     }
 
-    @Test("a lease the app asks of the monitor holds the computer only by default")
+    @Test("a lease the app asks of the background service holds the computer only by default")
     func leaseDisplayDefault() async throws {
         let (defaults, suite) = try defaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let state = SystemTogglesStore.State(dockDriver: nil, defaults: defaults)
         let sent = Box<[CoreAwakeRequest?]>([])
         state.sendLease = { sent.value.append($0); return .taken }
-        state.takeAssertion = { _ in Issue.record("no assertion while the monitor holds"); return nil }
+        state.takeAssertion = { _ in Issue.record("no assertion while the background service holds"); return nil }
         state.noteDaemonHold(nil, live: true)
         state.holdAwake(seconds: 3600)
         await state.leaseTask?.value
@@ -229,7 +229,7 @@ struct KeepAwakeUtilityPolishTests {
         state.holdAwake(seconds: 0)
     }
 
-    @Test("+30 min re-asks the monitor's countdown with its later end")
+    @Test("+30 min re-asks the background service's countdown with its later end")
     func extendLease() async throws {
         let (defaults, suite) = try defaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -246,7 +246,7 @@ struct KeepAwakeUtilityPolishTests {
         #expect(request.display == false)
     }
 
-    @Test("Try again re-asks a lease the monitor could not hold, in the same shape")
+    @Test("Try again re-asks a lease the background service could not hold, in the same shape")
     func retryLease() async throws {
         let (defaults, suite) = try defaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -319,7 +319,7 @@ struct KeepAwakeUtilityPolishTests {
         #expect(KeepAwakeUtility.costLine(reading: held, appHolds: false, clockRunning: true,
                                           headsUpAt: Date(timeIntervalSince1970: 1_800_003_300),
                                           locale: Locale(identifier: "en_GB"), timeZone: zone)
-                == "One power assertion, the computer only, the display may sleep · held by the monitor · the countdown redraws every 20 s · one heads-up at 08:55")
+                == "One power assertion, the computer only, the display may sleep · held by the background service · the countdown redraws every 20 s · one heads-up at 08:55")
         let process = KeepAwakeReading(state: .lease(.whileRunning("swift")))
         #expect(KeepAwakeUtility.costLine(reading: process, appHolds: false, clockRunning: false, headsUpAt: nil)
                 .contains("hears the command exit; nothing polls"))
@@ -333,7 +333,7 @@ struct KeepAwakeUtilityPolishTests {
                 == "Watching the Dock through Accessibility · 3 previews, no captures in the last minute · one key tap for the switcher chords")
         #expect(MenuBarUtility.costLine(rechecking: true, conditionRules: true)
                 == "Rechecks the bar once a second · listens for display, Space and sleep changes · condition rules checked every 15 s")
-        #expect(AgentUtility.costLine(updates: 1) == "Reads the monitor's feed, no timers of its own · 1 card update in the last minute")
+        #expect(AgentUtility.costLine(updates: 1) == "Reads the background service's feed, no timers of its own · 1 card update in the last minute")
     }
 
     @Test("the event log counts the last minute only")

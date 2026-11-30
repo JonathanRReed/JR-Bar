@@ -110,11 +110,16 @@ extension NotchToy {
 /// island and open theirs.
 struct NotchControlsView: View {
     let toy: NotchToy
+    @ViewState private var bluetoothStatus = SetupPermissionStatus.unknown
+    @ViewState private var requestingBluetooth = false
+    @Environment(\.renderSnapshot) private var renderSnapshot
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            NotchRendererPicker(selection: toy.providerBinding, alcoveInstalled: toy.alcoveURL != nil,
-                                boringNotchInstalled: toy.boringNotchURL != nil)
+        VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
+            SettingsGroup {
+                NotchRendererPicker(selection: toy.providerBinding, alcoveInstalled: toy.alcoveURL != nil,
+                                    boringNotchInstalled: toy.boringNotchURL != nil)
+            }
             // Another island running beside ours: say so, offer the pick.
             RivalGuardView(role: .notch,
                            active: toy.settings.enabled && toy.settings.provider == .jrbar,
@@ -132,9 +137,11 @@ struct NotchControlsView: View {
     private var providerControls: some View {
         switch toy.settings.provider {
         case .jrbar:
-            SettingGroup("Island") { islandRows }
-            SettingGroup("Shelf") { shelfRows }
-            SettingsFeatureMoreOptions(id: toy.id, subtitle: "Gestures, notices, media, glances, shelf behavior and camera options.") {
+            SettingGroup("Notch and shelf") {
+                islandRows
+                shelfRows
+            }
+            SettingsFeatureMoreOptions(id: toy.id) {
                 SettingGroup("Gestures and display") { islandOptionsRows }
                 SettingGroup("Capsules and timers") { capsuleRows }
                 SettingGroup("Media") { mediaRows }
@@ -162,15 +169,17 @@ struct NotchControlsView: View {
 
     @ViewBuilder
     private var islandRows: some View {
+        Toggle(isOn: toy.bind(\.expandOnHover)) {
+            SettingLabel(title: "Open on hover", subtitle: "Rest the pointer on the notch to open its card.")
+        }
+    }
+
+    @ViewBuilder private var islandOptionsRows: some View {
         Toggle(isOn: toy.bind(\.islandEnabled)) {
             SettingLabel(title: "Show the island",
                          subtitle: toy.earsDrawn
                             ? "Show the panel below the notch. The Screen Bar supplies status on either side."
                             : "Show working agents, asks and the current track below the notch. Hover or click to open the card.")
-        }
-        Toggle(isOn: toy.bind(\.expandOnHover)) {
-            SettingLabel(title: "Card on hover",
-                         subtitle: "Rest the pointer on the notch or a mark and the card grows. Off, only a click or a pull opens it.")
         }
         if toy.settings.expandOnHover {
             CardSubrows {
@@ -199,10 +208,6 @@ struct NotchControlsView: View {
             SettingLabel(title: "Display",
                          subtitle: "Where the island and the Screen Bar live. Where the pointer is moves them when you change Space or plug in a screen, never as the pointer wanders.")
         }
-    }
-
-    @ViewBuilder
-    private var islandOptionsRows: some View {
         Toggle(isOn: toy.bind(\.simulateNotch)) {
             SettingLabel(title: "Simulate notch",
                          subtitle: "On a display without a notch, the island hugs the top edge instead of floating as a pill.")
@@ -253,6 +258,27 @@ struct NotchControlsView: View {
         Toggle(isOn: toy.bind(\.alerts)) {
             SettingLabel(title: "System alerts",
                          subtitle: "Focus changes, Bluetooth devices, Caps Lock and displays, spoken in the island one at a time. Headphones the Screen Bar's mark already names stay quiet here.")
+        }
+        if toy.settings.enabled && toy.settings.alerts {
+            let row = SettingsFormRows.bluetoothDeviceNotices
+            SettingsRow(row.title, subtitle: row.subtitle) {
+                if let action = SetupPermission.bluetooth.action(for: bluetoothStatus) {
+                    Button(action.title) {
+                        requestingBluetooth = true
+                        Task {
+                            defer { requestingBluetooth = false }
+                            await SetupModel.requestBluetooth()
+                            bluetoothStatus = SetupModel.bluetoothStatus()
+                        }
+                    }
+                    .disabled(requestingBluetooth)
+                    .accessibilityLabel("\(action.title) Bluetooth device notices")
+                }
+            }
+            .task {
+                guard !renderSnapshot else { return }
+                bluetoothStatus = SetupModel.bluetoothStatus()
+            }
         }
         Toggle(isOn: toy.bind(\.mediaHUD)) {
             SettingLabel(title: "Volume & brightness capsules",
@@ -314,7 +340,7 @@ struct NotchControlsView: View {
     private var glanceRows: some View {
         Toggle(isOn: toy.calendarBinding) {
             SettingLabel(title: "Calendar",
-                         subtitle: Self.accessNote(SetupModel.calendarStatus(), app: "Calendar",
+                         subtitle: Self.accessNote(toy.settings.calendar ? SetupModel.calendarStatus() : .granted, app: "Calendar",
                                                    granted: "The next three events in the card, the first with Join."))
         }
         if toy.settings.calendar {
@@ -327,7 +353,7 @@ struct NotchControlsView: View {
         }
         Toggle(isOn: toy.remindersBinding) {
             SettingLabel(title: "Reminders",
-                         subtitle: Self.accessNote(SetupModel.reminderStatus(), app: "Reminders",
+                         subtitle: Self.accessNote(toy.settings.reminders ? SetupModel.reminderStatus() : .granted, app: "Reminders",
                                                    granted: "What's due by tomorrow, with a check-off circle that writes back."))
         }
     }
@@ -346,15 +372,7 @@ struct NotchControlsView: View {
                          subtitle: "Keep files dropped on the notch on the card's second page. Off leaves the day, timers and switches available.")
         }
         if let settings = toy.store?.settings {
-            // The key itself is set on Shortcuts, its one home; this row
-            // says what it does and links there, beside the other way to
-            // summon the shelf.
-            LabeledContent {
-                Button("Open Shortcuts") { settings.revealHome(.hotkeys, titled: "Open the shelf") }
-                    .buttonStyle(.link)
-            } label: {
-                SettingLabel(title: "Shelf hotkey", subtitle: shelfHotkeyNote(settings) + " Change it on Shortcuts.")
-            }
+            SummonShortcutRow(store: settings, target: .shelf)
         }
     }
 
@@ -407,15 +425,6 @@ struct NotchControlsView: View {
             // or drawn by Alcove or Boring Notch, has no shake to step aside.
             RivalGuardView(role: .shelfGesture, active: shakeYieldLive)
         }
-    }
-
-    /// The hotkey's line: taken, or what it opens — the Paste chip only
-    /// while the shelf is on to hold what was copied.
-    private func shelfHotkeyNote(_ settings: SettingsStore) -> String {
-        if settings.shelfHotkeyRegistrationFailed { return "⌃⌥D is taken by another app." }
-        let opens = "⌃⌥D opens or folds the card from any app"
-        guard toy.settings.shelfEnabled else { return opens + "." }
-        return opens + "; anything you copied waits there as a Paste chip."
     }
 
     /// Whether the shake-yield note has anything to say: the Notch on and
@@ -510,7 +519,7 @@ struct NotchRendererPicker: View {
             ExternalProviderOption(name: "Alcove", value: NotchProvider.alcove, installed: alcoveInstalled)
             ExternalProviderOption(name: "Boring Notch", value: NotchProvider.boringNotch, installed: boringNotchInstalled)
         } label: {
-            SettingLabel(title: "Render with", subtitle: "Choosing another app opens it and parks JR-Bar's island.")
+            SettingLabel(title: "Use another app", subtitle: "Choosing another app opens it and pauses JR-Bar’s notch.")
         }
         .pickerStyle(.menu)
         .padding(.vertical, SettingsMetrics.rowPadding)

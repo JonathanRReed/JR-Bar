@@ -966,7 +966,7 @@ final class ScreenBarInteraction {
 
     /// The trackpad's two-finger swipe, read off scroll events the same
     /// way the island's hosting view reads them — the band is
-    /// click-through, so this runs on the monitor stream and only ever
+    /// click-through, so this runs on the background service stream and only ever
     /// counts a gesture that began inside the hit region.
     private var scrollAccumY: CGFloat = 0
     private var scrollAccumX: CGFloat = 0

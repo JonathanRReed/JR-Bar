@@ -95,7 +95,7 @@ extension EffectSituationResolver {
 }
 
 /// `resolve_effect`'s reply: the daemon's own walk of the ladder, which
-/// the panel prefers to the mirror whenever the monitor has the command —
+/// the panel prefers to the mirror whenever the background service has the command —
 /// one owner of the answer, with the mirror for a monitor that predates it.
 struct ResolvedEffectReply: Decodable {
     struct Rung: Decodable {
@@ -136,7 +136,7 @@ struct EffectSituationPanel: View {
     @ViewState private var situation = EffectSituation()
     @ViewState private var surface = "screen-bar"
     @ViewState private var seeded = false
-    /// The monitor's answer for `requestKey`, when it has `resolve_effect`.
+    /// The background service's answer for `requestKey`, when it has `resolve_effect`.
     @ViewState private var answer: (key: String, outcome: EffectSituationResolver.Outcome)?
 
     private static let events: [EffectSemantic] = [.completion, .notification, .asking, .failure]

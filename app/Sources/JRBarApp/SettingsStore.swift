@@ -361,7 +361,7 @@ final class SettingsStore {
 
     // MARK: Mirrors
     //
-    // What a page shows of the monitor, kept so that one change re-renders
+    // What a page shows of the background service, kept so that one change re-renders
     // only the rows that read it. The caches below are always what the
     // core holds now; the observable mirrors trail them by at most one
     // run-loop turn after a push, and only a mirror whose value really
@@ -371,7 +371,7 @@ final class SettingsStore {
 
     /// One cell per document path a view has read.
     @ObservationIgnored private var cells: [SettingsPath: SettingsPathCell] = [:]
-    /// The monitor's document as last read, and the same with the unsent
+    /// The background service's document as last read, and the same with the unsent
     /// or unechoed edits (`pending`) laid over it.
     @ObservationIgnored private var daemonDocument = SettingsDocument()
     @ObservationIgnored private var overlaidDocument = SettingsDocument()
@@ -386,7 +386,7 @@ final class SettingsStore {
     @ObservationIgnored private var daemonHasDocument = false
     @ObservationIgnored private var daemonGeneration = 0
     @ObservationIgnored private var daemonSchema: Int?
-    /// Counts changes to the monitor's own document (`settingsRevision`).
+    /// Counts changes to the background service's own document (`settingsRevision`).
     @ObservationIgnored private var daemonRevision = 0
     /// The overlaid document the last `documentVersion` bump stood for.
     @ObservationIgnored private var versionedDocument = SettingsDocument()
@@ -678,15 +678,21 @@ final class SettingsStore {
         if let toys {
             // The notch reads as a utility and sits on that page.
             if let notch = toys.notch { cards.append((.notch, notch)) }
-            cards += toys.toys.map { (.toys, $0) }
+            cards += toys.settingsToys.map { (.toys, $0) }
+            entries.append(SettingsFormRows.previewHoliday)
             entries += SeasonalHoliday.allCases.map { holiday in
                 SettingsSearchEntry(.toys, "Seasonal touches", holiday.displayName, subtitle: holiday.when,
-                                    keywords: ["holiday", "seasonal"])
+                                    keywords: ["holiday", "seasonal"], card: "seasonal")
             }
         }
         for (chapter, toy) in cards {
-            entries.append(SettingsSearchEntry(chapter, toy.name, toy.name, subtitle: toy.blurb,
-                                               keywords: toy.id == "agents" ? ["agent overview", "overview"] : [], card: toy.id))
+            let title = switch toy.id {
+            case "menuBar": SettingsWords.hideMenuBarItems
+            case "dock": SettingsWords.dockPreviews
+            default: toy.name
+            }
+            entries.append(SettingsSearchEntry(chapter, toy.name, title, subtitle: toy.blurb,
+                                                keywords: [toy.name] + (toy.id == "agents" ? ["agent overview", "overview"] : []), card: toy.id))
             entries += toy.searchRows.map {
                 SettingsSearchEntry(chapter, toy.name, $0.title, subtitle: $0.hint,
                                     keywords: $0.keywords, card: toy.id)
@@ -762,9 +768,10 @@ final class SettingsStore {
             selectedProvider = providerList.providers.first?.id
         }
         if entry.chapter == .sounds { openFolds.insert(SettingsFold.eventSounds) }
-        if entry.chapter == .toys, entry.group == "Seasonal touches", entry.title != "Holidays" {
+        if entry.card == "seasonal", entry.title != "Holidays" {
             sheet = .holidayOptions
         }
+        if entry.title == SettingsFormRows.openTheShelf.title { sheet = .feature("notch") }
         openFolds.formUnion(folds(holding: entry))
         if let card = entry.card, card.hasPrefix("provider:") {
             selectedProvider = String(card.dropFirst("provider:".count))
@@ -773,7 +780,9 @@ final class SettingsStore {
             expandedCards.insert(card)
             if card == "agents", entry.advancedGroup == nil {
                 openFolds.insert(SettingsFold.agentAlerts)
-            } else if card != "agents", card != "keepAwake", cardToy(card)?.name != entry.title {
+            } else if card != "agents", card != "keepAwake", card != "seasonal",
+                      entry.title != SettingsWords.hideMenuBarItems, entry.title != SettingsWords.dockPreviews,
+                      cardToy(card)?.name != entry.title {
                 sheet = .feature(card)
             }
             highlightedCard = card
@@ -869,7 +878,7 @@ final class SettingsStore {
     func folds(holding entry: SettingsSearchEntry) -> [String] {
         var folds = groupFolds(holding: entry)
         if SettingsFeatureOptions.contains(entry) {
-            folds.append(SettingsFeatureOptions.fold(entry.card ?? "seasonal"))
+            if let card = entry.card { folds.append(SettingsFeatureOptions.fold(card)) }
         }
         if entry.card == "agents", entry.title == "Alert rules", let utilities {
             folds += utilities.agents.alertProviders.map(SettingsFeatureOptions.agentProvider)
@@ -899,19 +908,15 @@ final class SettingsStore {
     /// Notifications page on appear: the banner toggle can read on while
     /// delivery is denied at the system level, and a silent denial is
     /// indistinguishable from a bug.
-    var notificationPermissionDenied = false
+    var notificationPermission = SetupPermissionStatus.unknown
 
     /// The settings seal: the Keychain key, the daemon's word on it and the
     /// banner above every page (SettingsSealViews.swift). Nil when the app
     /// is not supervising a daemon of its own.
     var seal: SettingsSealCoordinator?
 
-    func refreshNotificationPermission() {
-        guard Bundle.main.bundleIdentifier != nil else { return }
-        UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
-            let denied = settings.authorizationStatus == .denied
-            Task { @MainActor [weak self] in self?.notificationPermissionDenied = denied }
-        }
+    func refreshNotificationPermission() async {
+        notificationPermission = await SetupModel.notificationStatus()
     }
 
     /// The launch-at-login state is read by the General page when it
@@ -954,23 +959,23 @@ final class SettingsStore {
         return daemonGeneration
     }
 
-    /// Moves when the monitor's own document changes: not when it is sent
+    /// Moves when the background service's own document changes: not when it is sent
     /// again unchanged, and not with a local edit still in flight. For a
-    /// view that asks the monitor to render something from the document.
+    /// view that asks the background service to render something from the document.
     var settingsRevision: Int {
         refreshDocument()
         _ = revisionMirror.value
         return daemonRevision
     }
 
-    /// The schema the monitor's document says it speaks.
+    /// The schema the background service's document says it speaks.
     var settingsSchema: Int? {
         refreshDocument()
         _ = schemaMirror.value
         return daemonSchema
     }
 
-    /// Whether the monitor's own document carries `path` (JSON null
+    /// Whether the background service's own document carries `path` (JSON null
     /// counts); observed on that path alone.
     func isProvided(_ path: String) -> Bool { isProvided(SettingsPath(path)) }
 
@@ -1004,7 +1009,7 @@ final class SettingsStore {
         return cell
     }
 
-    /// The monitor's document with `pending` laid over it.
+    /// The background service's document with `pending` laid over it.
     private func overlay(_ document: SettingsDocument) -> SettingsDocument {
         var document = document
         for (path, value) in pending {
@@ -1354,7 +1359,7 @@ final class SettingsStore {
         if controlTitles[path] != title { controlTitles[path] = title }
     }
 
-    /// "Couldn't save Brightness. The monitor did not answer in time."
+    /// "Couldn't save Brightness. The background service did not answer in time."
     /// The control's title when one is known, never the key path.
     func saveFailure(_ path: String, _ reason: String) -> String {
         let name = controlTitles[path] ?? controlTitles[path.split(separator: ".").first.map(String.init) ?? path]
@@ -1535,7 +1540,7 @@ final class SettingsStore {
         return facts.devices[Self.factDeviceID(id)]
     }
 
-    /// When the monitor last wrote the device (epoch seconds). Not
+    /// When the background service last wrote the device (epoch seconds). Not
     /// observed: the card's "written N s ago" line reads it on its own
     /// 5 s clock.
     func deviceLastWrite(_ id: String) -> Double? {
@@ -1590,7 +1595,7 @@ final class SettingsStore {
         return facts.devices.values.contains { $0.kind == "pro" && $0.isPresent }
     }
 
-    /// `CoreModel.isLive`, observed on its own: it moves when the monitor
+    /// `CoreModel.isLive`, observed on its own: it moves when the background service
     /// connects or goes, not on every `state` push.
     var isLive: Bool {
         refreshFacts()
@@ -1870,7 +1875,7 @@ final class SettingsStore {
     var diagnosticsCopying = false
 
     /// Settings › General › Advanced › Copy diagnostics: the Doctor's reply (when
-    /// the monitor is up), every Setup permission read without prompting,
+    /// the background service is up), every Setup permission read without prompting,
     /// both builds and the log tail, redacted, onto the pasteboard.
     func copyDiagnostics() {
         guard !diagnosticsCopying else { return }
@@ -1888,7 +1893,7 @@ final class SettingsStore {
                     doctor = .object(["error": .string("\(error)")])
                 }
             }
-            var statuses = await SetupModel.probePermissions()
+            var statuses = await SetupModel.probePermissions(Set(SetupPermission.allCases))
             statuses[.lidHelper] = SetupModel.lidHelperStatus(
                 helperInstalled: self.core.isLive ? self.core.state?.power?.closedLid?.helperInstalled : nil)
             let bundle = Bundle.main
@@ -1914,11 +1919,11 @@ final class SettingsStore {
 
     /// An opened export waiting on its checklist.
     var pendingImport: SettingsBundle?
-    /// An import is writing (the monitor's keys go one `set_setting` each).
+    /// An import is writing (the background service's keys go one `set_setting` each).
     var importing = false
 
     /// Advanced › Transfer › Export: every category into one file the
-    /// person names. The monitor's part is whatever document is live; a
+    /// person names. The background service's part is whatever document is live; a
     /// monitor that is down exports the app's part alone.
     func exportSettings() {
         let bundle = SettingsBundle.make(
@@ -1963,7 +1968,7 @@ final class SettingsStore {
         }
     }
 
-    /// Applies the ticked categories. The monitor's keys go through
+    /// Applies the ticked categories. The background service's keys go through
     /// `set_setting` one at a time — the daemon validates each, and a
     /// refusal names its key instead of failing the rest; only keys this
     /// monitor knows and values that differ are written. The Utilities
@@ -2000,7 +2005,7 @@ final class SettingsStore {
                 }
                 if styleLanded, let importedStyle {
                     // This write already landed. Copy it to the picker and
-                    // status item without sending it to the monitor again.
+                    // status item without sending it to the background service again.
                     self.copyingImportedIconStyle = true
                     self.menuBarIconStyle = importedStyle.rawValue
                     self.copyingImportedIconStyle = false
@@ -2059,7 +2064,7 @@ final class SettingsStore {
         }
     }
 
-    /// One awaited `set_setting`; true when the monitor took it.
+    /// One awaited `set_setting`; true when the background service took it.
     private func write(_ key: String, _ value: JSONValue) async -> Bool {
         do {
             let reply = try await writeSetting(SettingsPath(key), value: value)
@@ -2136,7 +2141,7 @@ final class SettingsStore {
         return (applied, refused, malformed, needsYourOK)
     }
 
-    /// The monitor's connection for Copy diagnostics, raw reason included.
+    /// The background service's connection for Copy diagnostics, raw reason included.
     /// People read `MonitorWords` instead (the Advanced page's Connection row).
     var connectionDescription: String {
         switch core.connection {
@@ -2184,7 +2189,7 @@ final class SettingsStore {
                 let reply = try await self.pageResetter(paths)
                 if reply.ok {
                     // The icon style has a copy in the app that the picker and
-                    // the status item read; the monitor's reset does not reach it.
+                    // the status item read; the background service's reset does not reach it.
                     if page == .general {
                         self.menuBarIconStyle = StatusIconStyle.mark.rawValue
                     }
@@ -2364,7 +2369,7 @@ enum SettingsFold {
 
     /// Rows listed in search that live inside one of those disclosures.
     static let nested: [(chapter: SettingsStore.Chapter, group: String, titles: Set<String>, fold: String)] = [
-        (.devices, SurfaceWords.screenBar, ["Gap width", "Mark width", "Notch wings", "Notch shape", "Corner radius"], screenBarAdvanced),
+        (.devices, SurfaceWords.screenBar, ["Gap width", "Mark width", "Marks", "Notch shape", "Corner radius"], screenBarAdvanced),
         (.devices, "Pro & Dot", ["Keep in step", "Sync tolerance"], dotClock),
     ]
 }
@@ -2372,7 +2377,7 @@ enum SettingsFold {
 // MARK: - Path-by-path observation
 
 /// One path of the settings document, observed on its own: its value with
-/// the unsent edits laid over it, and whether the monitor's own document
+/// the unsent edits laid over it, and whether the background service's own document
 /// carries it. `SettingsStore` writes a cell only when its value moved,
 /// so an edit or a `settings` push re-renders the rows that read that
 /// path and no others.

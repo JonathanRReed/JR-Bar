@@ -86,7 +86,7 @@ enum HistoryPaletteRows {
 /// The source: a query-only list over rows fetched once per open.
 @MainActor
 final class HistoryPaletteSource: PaletteSource {
-    /// `list_history`; nil while the monitor is away — then History has
+    /// `list_history`; nil while the background service is away — then History has
     /// nothing to say, not even its search row.
     var load: @MainActor () async -> [CoreHistoryRow]?
     var verbs: HistoryPaletteVerbs

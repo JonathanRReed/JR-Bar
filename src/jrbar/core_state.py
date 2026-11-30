@@ -220,6 +220,7 @@ def stable_digest(value: object) -> str:
 class CoreStateStore:
     def __init__(self) -> None:
         self._snapshot = CoreSnapshot(1, 0, ())
+        self._revisions: dict[CoreDomain, object] = {}
 
     @property
     def snapshot(self) -> CoreSnapshot:
@@ -230,7 +231,9 @@ class CoreStateStore:
         values: Mapping[CoreDomain, object],
         *,
         urgent_domains: frozenset[CoreDomain] = frozenset(),
+        revisions: Mapping[CoreDomain, object] | None = None,
     ) -> StateDelta:
+        """A revision may stand in for hashing if the producer owns every change."""
         if not (
             isinstance(values, Mapping)
             and all(type(domain) is CoreDomain for domain in values)
@@ -239,10 +242,15 @@ class CoreStateStore:
         ):
             raise ValueError("invalid core observation")
         previous = self._snapshot
-        fingerprints = tuple(
-            DomainFingerprint(domain, stable_digest(values[domain]))
-            for domain in sorted(values, key=lambda item: item.value)
-        )
+        revisions = revisions or {}
+        fingerprints = []
+        for domain in sorted(values, key=lambda item: item.value):
+            digest = None
+            if domain in revisions and domain in self._revisions and self._revisions[domain] == revisions[domain]:
+                digest = previous.fingerprint(domain)
+            if digest is None:
+                digest = stable_digest(values[domain])
+            fingerprints.append(DomainFingerprint(domain, digest))
         changed = frozenset(
             item.domain
             for item in fingerprints
@@ -253,7 +261,8 @@ class CoreStateStore:
         )
         changed |= removed
         generation = previous.generation + 1 if changed else previous.generation
-        self._snapshot = CoreSnapshot(1, generation, fingerprints)
+        self._snapshot = CoreSnapshot(1, generation, tuple(fingerprints))
+        self._revisions = {domain: revision for domain, revision in revisions.items() if domain in values}
         return StateDelta(
             1,
             previous.generation,

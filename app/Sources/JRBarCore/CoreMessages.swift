@@ -424,6 +424,34 @@ public struct CoreSessionOpenTarget: Codable, Hashable, Sendable {
     public var reason: String
 }
 
+/// Optional local observations. Missing facts remain unknown.
+public struct CoreClaudeActivity: Codable, Hashable, Sendable {
+    public struct Tasks: Codable, Hashable, Sendable {
+        public var completed: Int
+        public var observedTotal: Int
+        public init(completed: Int, observedTotal: Int) {
+            self.completed = completed
+            self.observedTotal = observedTotal
+        }
+        enum CodingKeys: String, CodingKey { case completed; case observedTotal = "observed_total" }
+    }
+    public var model: String?
+    public var tasks: Tasks?
+    public var idleTeammates: Int?
+    public var quotaAutoResume: String?
+    public init(model: String? = nil, tasks: Tasks? = nil, idleTeammates: Int? = nil, quotaAutoResume: String? = nil) {
+        self.model = model
+        self.tasks = tasks
+        self.idleTeammates = idleTeammates
+        self.quotaAutoResume = quotaAutoResume
+    }
+    enum CodingKeys: String, CodingKey {
+        case model, tasks
+        case idleTeammates = "idle_teammates"
+        case quotaAutoResume = "quota_auto_resume"
+    }
+}
+
 public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var provider: String
@@ -490,6 +518,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
     public var unlinkedWorker: Bool
     /// False when working summarizes the group rather than this session.
     public var quotaWorking: Bool?
+    public var claudeActivity: CoreClaudeActivity?
 
     public init(id: String, provider: String, kind: String = "main", parent: String? = nil, label: String? = nil,
                 shortId: String? = nil, cwd: String? = nil, mode: String? = nil, lifecycle: String? = nil, nextActor: String? = nil,
@@ -499,7 +528,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
                 event: String? = nil, tool: String? = nil, message: String? = nil,
                 axes: CoreSessionAxes? = nil, sourceIntegration: String? = nil,
                 groupId: String? = nil, unlinkedWorker: Bool = false, failureSignalUntil: Double? = nil,
-                quotaWorking: Bool? = nil, project: String? = nil) {
+                quotaWorking: Bool? = nil, project: String? = nil, claudeActivity: CoreClaudeActivity? = nil) {
         self.id = id
         self.provider = ProviderID.canonical(provider)
         self.kind = kind
@@ -530,6 +559,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
         self.groupId = groupId
         self.unlinkedWorker = unlinkedWorker
         self.quotaWorking = quotaWorking
+        self.claudeActivity = claudeActivity
         self.sourceIntegration = sourceIntegration
     }
 
@@ -540,6 +570,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
         case groupId = "group_id"
         case unlinkedWorker = "unlinked_worker"
         case quotaWorking = "quota_working"
+        case claudeActivity = "claude_activity"
         case sourceIntegration = "source_integration"
         case openTarget = "open_target"
         case openTargetReason = "open_target_reason"
@@ -584,6 +615,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
         groupId = try? c.decodeIfPresent(String.self, forKey: .groupId)
         unlinkedWorker = (try? c.decodeIfPresent(Bool.self, forKey: .unlinkedWorker)) ?? false
         quotaWorking = try c.decodeIfPresent(Bool.self, forKey: .quotaWorking)
+        claudeActivity = try? c.decodeIfPresent(CoreClaudeActivity.self, forKey: .claudeActivity)
         sourceIntegration = try? c.decodeIfPresent(String.self, forKey: .sourceIntegration)
         openTarget = try? c.decodeIfPresent(CoreSessionOpenTarget.self, forKey: .openTarget)
         openTargetReason = try? c.decodeIfPresent(String.self, forKey: .openTargetReason)

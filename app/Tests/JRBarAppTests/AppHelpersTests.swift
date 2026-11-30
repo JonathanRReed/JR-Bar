@@ -376,7 +376,7 @@ import JRBarUI
 
     @Test func noTableKeepsTheOldSentence() {
         #expect(UsageCardCopy.pricingDisclosure(Self.history(pricing: nil))
-            .hasPrefix("Approximate: the monitor reported no price table"))
+            .hasPrefix("Approximate: the background service reported no price table"))
     }
 
     @Test func unpricedRecordsStillDisclose() {

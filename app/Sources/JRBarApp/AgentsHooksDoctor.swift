@@ -6,7 +6,7 @@ import SwiftUI
 
 /// `hooks_doctor` for Settings › Providers: one line per provider saying
 /// how its hooks stand — how many events are hooked, when one last
-/// reached the monitor, what is queued while it was away — and, where
+/// reached the background service, what is queued while it was away — and, where
 /// something is off, why and a Repair (`install_hooks`) beside it. The
 /// daemon's report is content-free (paths, shapes, counts and times),
 /// and nothing here writes anything until Repair is clicked.

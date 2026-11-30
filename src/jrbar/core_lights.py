@@ -651,6 +651,15 @@ def list_focuses(_controller: Any, _args: dict[str, Any]) -> dict[str, Any]:
     false says so rather than pretending the Mac has no Focuses."""
     from . import focus_sync
 
+    if not getattr(getattr(_controller, "settings", None), "focus_named_rules_enabled", False):
+        return {
+            "available": False,
+            "reason": "Named Focus rules are off",
+            "focuses": [],
+            "active": [],
+            "active_available": False,
+            "active_reason": "Named Focus rules are off",
+        }
     try:
         configured = focus_sync.configured_focus_modes()
     except focus_sync.FocusSyncUnavailableError as error:

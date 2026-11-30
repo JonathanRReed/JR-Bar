@@ -128,17 +128,16 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > separator**: items left of it are hidden, and hiding is the item's own
 > `length` growing a blank spacer, below.
 >
-> **The spacer.** JR-Bar's
-> own `length` grows a blank spacer left of its icon
-> (`StatusItemController.boundarySpacer`) that reaches the **fit edge**
-> — the screen x where a spacer's left edge may land and still be
-> drawn (macOS draws a status item only when it fits in the visible
-> run; one that reaches too far is overflowed with its glyph and hides
-> nothing visibly). Each listing measures the edge from the notch, app
-> menus and live activity pills. A small correction can shorten the
-> spacer after two fresh listings show native overflow over the icon.
-> The correction follows the current geometry. The old per-screen value
-> is ignored. The Screen Bar's right ear stops short of the native overflow.
+> **The spacer.** JR-Bar's status item reserves space left of its icon.
+> Its fit edge accounts for the notch or app menus, native overflow and
+> the widths of live activity pills. Moving a pill across the bar does
+> not resize the spacer. If macOS parks the icon, JR-Bar shortens the
+> spacer after two fresh readings. A recording-induced shift gets a
+> temporary length. The divider returns to its resting length when the
+> bar returns. The reservation catches new items added left of the icon even when
+> no hidden items have been listed yet. An alert can change the face
+> inside this space without moving its left edge. A crowded alert drops
+> its label, keeping the mark and the alert in the menu and VoiceOver.
 > Revealing collapses the spacer and the run packs back where it was;
 > a click on the blank stretch, a hover on it, or a scroll over the
 > bar can reveal items. Hover has separate entry and exit delays,

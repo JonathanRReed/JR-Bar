@@ -420,14 +420,13 @@ final class DockUtility {
 
     /// The card's "Open Settings" for the Accessibility row.
     func openAccessibilitySettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
-        DesktopServices.automatic.open(url)
+        AppleDockReader.forgetBlockedTargets()
+        Task { await SetupModel.act(on: .accessibility) }
     }
 
-    /// The card's "Open Settings" for the Screen Recording row.
     func openScreenCaptureSettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") else { return }
-        DesktopServices.automatic.open(url)
+        SetupModel.requestScreenRecording()
+        enhance.refreshPermissions(force: true)
     }
 
     // MARK: Card writes

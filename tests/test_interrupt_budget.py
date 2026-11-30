@@ -722,6 +722,7 @@ def test_a_signal_dialled_into_strobe_range_is_slowed_before_the_hardware__and_2
     _turn_on_a_focus(controller)
     assert controller.interrupt_grant(signals.INTERRUPT_ESCALATION).audible
 
+    controller.settings = replace(controller.settings, focus_named_rules_enabled=True)
     controller.settings = controller.settings.with_focus_signal_policy(
         "com.apple.donotdisturb.mode.default", signals.FOCUS_POLICY_SILENT
     )

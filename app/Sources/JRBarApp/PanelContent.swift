@@ -38,7 +38,9 @@ struct PanelComposition {
         let rows = store.editingProviders ? store.panelEditProviders.count : store.panelUsage.count
         let header: CGFloat = store.editingProviders ? 20 : 0
         let live = store.isLive
-        let usageHeights = store.panelUsage.map { Self.usageHeight($0, connected: live) }
+        let usageHeights = store.panelUsage.map {
+            Self.usageHeight($0, connected: live) + (store.localProviderHealth($0, at: store.now.timeIntervalSince1970) == nil ? 0 : JRBarTokens.Space.xl)
+        }
         let minimumUsage = store.editingProviders ? Self.rowHeight : usageHeights.first ?? Self.rowHeight
         let moreRoom: CGFloat = rows > 1 ? Self.sectionHeight : 0
         showsAgentHeading = !agents.isEmpty || earlier > 0
@@ -319,6 +321,7 @@ struct PanelAgentView: View {
                     in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.control))
         .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: store.expandedAgentGroups.contains(agent.id))
         .help(agent.row.help(now: store.now) ?? "")
+        .accessibilityValue(agent.row.observedFacts ?? "")
         .onHover { hovering = $0 }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contextFrame = $0 }
     }
@@ -384,8 +387,19 @@ struct PanelProviderSection: View {
             if store.editingProviders { editor }
             else {
                 ForEach(Array(store.panelUsage.prefix(composition.usageLimit)), id: \.identity) { usage in
-                    ClockedReadout(clock: store.readoutClock) { _ in gauge(usage) }
-                        .frame(height: PanelComposition.usageHeight(usage, connected: store.isLive))
+                    ClockedReadout(clock: store.readoutClock) { now in
+                        VStack(alignment: .leading, spacing: 0) {
+                            gauge(usage)
+                            if let health = store.localProviderHealth(usage, at: now.timeIntervalSince1970) {
+                                Text(health).font(JRBarTokens.TypeStyle.caption.font)
+                                    .foregroundStyle(JRBarTokens.Ink.failure).lineLimit(1).truncationMode(.tail)
+                                    .padding(.horizontal, JRBarTokens.Space.md)
+                                    .accessibilityLabel(health)
+                            }
+                        }
+                    }
+                        .frame(height: PanelComposition.usageHeight(usage, connected: store.isLive) +
+                            (store.localProviderHealth(usage, at: store.now.timeIntervalSince1970) == nil ? 0 : JRBarTokens.Space.xl))
                 }
                 let more = store.panelUsage.count - composition.usageLimit
                 if more > 0 {
@@ -395,7 +409,7 @@ struct PanelProviderSection: View {
                 }
             }
         }
-        .popover(isPresented: Binding(get: { accountToName != nil }, set: { if !$0 { accountToName = nil } })) { accountEditor }
+        .popover(isPresented: WindowPresenter.presentation(Binding(get: { accountToName != nil }, set: { if !$0 { accountToName = nil } }))) { accountEditor }
     }
 
 

@@ -35,6 +35,7 @@ class TranscriptReplay:
     source: object
     cutoff: datetime | None
     index: int = 0
+    failure_logged: bool = False
 
 
 @dataclass(frozen=True, slots=True)

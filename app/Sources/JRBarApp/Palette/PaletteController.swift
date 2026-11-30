@@ -22,20 +22,24 @@ final class PalettePanel: NSPanel {
     init<Content: View>(content: Content) {
         let frame = NSRect(x: 0, y: 0, width: Self.width, height: Self.height)
         let hosting = NSHostingView(rootView: content)
-        let glass = NSGlassEffectView(frame: frame)
-        glass.cornerRadius = Self.cornerRadius
-        glass.style = .regular
-        glass.contentView = hosting
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
-        contentView = GlassBackdrop.rounded(glass, cornerRadius: Self.cornerRadius)
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            hosting.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: glass.trailingAnchor),
-            hosting.topAnchor.constraint(equalTo: glass.topAnchor),
-            hosting.bottomAnchor.constraint(equalTo: glass.bottomAnchor),
-        ])
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            contentView = GlassBackdrop.opaque(around: hosting, frame: frame, cornerRadius: Self.cornerRadius)
+        } else {
+            let glass = NSGlassEffectView(frame: frame)
+            glass.cornerRadius = Self.cornerRadius
+            glass.style = .regular
+            glass.contentView = hosting
+            contentView = GlassBackdrop.rounded(glass, cornerRadius: Self.cornerRadius)
+            hosting.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                hosting.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
+                hosting.trailingAnchor.constraint(equalTo: glass.trailingAnchor),
+                hosting.topAnchor.constraint(equalTo: glass.topAnchor),
+                hosting.bottomAnchor.constraint(equalTo: glass.bottomAnchor),
+            ])
+        }
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
@@ -82,13 +86,17 @@ final class PaletteHUD {
         let hosting = NSHostingView(rootView: PaletteHUDView(text: text, symbol: symbol))
         let size = hosting.fittingSize
         let frame = NSRect(x: 0, y: 0, width: max(120, size.width), height: Self.height)
-        let glass = NSGlassEffectView(frame: frame)
-        glass.cornerRadius = Self.height / 2
-        glass.style = .regular
-        glass.contentView = hosting
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
-        panel.contentView = GlassBackdrop.rounded(glass, cornerRadius: Self.height / 2)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            panel.contentView = GlassBackdrop.opaque(around: hosting, frame: frame, cornerRadius: Self.height / 2)
+        } else {
+            let glass = NSGlassEffectView(frame: frame)
+            glass.cornerRadius = Self.height / 2
+            glass.style = .regular
+            glass.contentView = hosting
+            panel.contentView = GlassBackdrop.rounded(glass, cornerRadius: Self.height / 2)
+        }
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true

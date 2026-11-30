@@ -230,6 +230,76 @@ struct MenuBarListingLoopTests {
         await task.value
     }
 
+    @MainActor
+    @Test("a noisy app's window creations do not wake the inventory")
+    func appNoiseIsOutsideInventoryWatch() async {
+        let room = VirtualListing()
+        let app = AXUIElementCreateApplication(9_000)
+        let bar = AXUIElementCreateApplication(9_001)
+        let extra = AXUIElementCreateApplication(9_002)
+        let source = MenuBarInventoryObserver.Source(bar: bar, children: [extra], pills: [])
+        let watched = MenuBarInventoryObserver.registrations(for: source)[kAXCreatedNotification] ?? []
+        #expect(watched.count == 2)
+        let loop = MenuBarListingLoop(
+            visible: { true }, trusted: { true },
+            scan: { room.scans.append(room.time); return [] }, activity: { 0 }, afterScan: {},
+            sleep: { await room.wait.wait($0) }, needsFallbackScan: { false },
+            keepGoing: { room.running })
+        let task = Task { await loop.run() }
+        await room.settled()
+        await room.advance(to: 30)
+        for _ in 0..<100 where watched.contains(where: { CFEqual($0, app) }) {
+            room.wait.activityChanged()
+        }
+        await room.advance(to: 60)
+        #expect(room.scans == [0, 2])
+        for _ in 0..<100 where watched.contains(where: { CFEqual($0, bar) }) {
+            room.wait.activityChanged()
+        }
+        await room.advance(to: 61)
+        #expect(room.scans == [0, 2, 60.75])
+        room.running = false
+        room.wait.signal()
+        await task.value
+    }
+
+    @MainActor
+    @Test("the divider and Screen Bar share a settled title read")
+    func sharedMenuReader() async {
+        let extent = AppMenuExtent()
+        var owner: pid_t = 100
+        var reads: [pid_t] = []
+        var work: [DispatchWorkItem] = []
+        extent.owningPID = { owner }
+        extent.trusted = { true }
+        extent.desktopTop = { 982 }
+        extent.readFrames = { pid in
+            reads.append(pid)
+            return [CGRect(x: 0, y: 0, width: CGFloat(pid), height: 24)]
+        }
+        extent.schedule = { _, job in work.append(job) }
+        extent.start(.divider)
+        extent.start(.screenBar)
+        defer { extent.stop(.screenBar); extent.stop(.divider) }
+        extent.requestRead()
+        #expect(work.count == 1)
+        owner = 101
+        extent.requestRead()
+        owner = 102
+        extent.requestRead()
+        work.forEach { $0.perform() }
+        for _ in 0..<1000 {
+            if extent.rightEdge == 102 { break }
+            await Task.yield()
+        }
+        #expect(reads == [102])
+        #expect(extent.rightEdge == 102)
+        #expect(extent.titles.map(\.maxX) == [102])
+        extent.stop(.screenBar)
+        #expect(extent.titles.isEmpty)
+        #expect(extent.rightEdge == 102)
+    }
+
     @Test("inventory observes lifetime changes and replaces item registrations for an existing owner")
     func inventoryRegistrations() {
         let bar = AXUIElementCreateApplication(9_001)

@@ -3,7 +3,7 @@ import JRBarCore
 
 /// "Save as Effect…": tuned parameters kept as a named effect of your own
 /// in one local pack, Yours — Chroma Studio's and Nanoleaf's "make it and
-/// keep it", without the export-and-reimport round trip. The monitor stays
+/// keep it", without the export-and-reimport round trip. The background service stays
 /// the only pack store: the app asks it to export the pack and the tuned
 /// effect, adds one row, and hands the result back through
 /// `import_effect_pack`. These are the pure halves of that.
@@ -12,7 +12,7 @@ enum EffectStudioYours {
     static let packName = "Yours"
 
     enum Failure: Error, CustomStringConvertible {
-        /// The monitor's export had no effect row where one was asked for.
+        /// The background service's export had no effect row where one was asked for.
         case malformedExport
 
         var description: String { "the background service's export had no effect to copy" }
@@ -38,7 +38,7 @@ enum EffectStudioYours {
         effectID.hasPrefix("pack:") ? String(effectID.split(separator: ":").last ?? Substring(effectID)) : effectID
     }
 
-    /// A pack row id from a name: the monitor's data identifier
+    /// A pack row id from a name: the background service's data identifier
     /// (`[a-z0-9][a-z0-9._-]*`, at most 80), unique among `taken`.
     static func slug(_ name: String, taken: Set<String>) -> String {
         var slug = ""
@@ -99,7 +99,7 @@ enum EffectStudioYours {
         return .object(pack)
     }
 
-    /// The pack as JSON text, numbers spelled the way the monitor will
+    /// The pack as JSON text, numbers spelled the way the background service will
     /// read them back. It types a pack parameter by its literal, so a
     /// tuned 2.0 written as `2` would come back an integer slider;
     /// `floatKeys(rowID)` names each row's real-number parameters, which

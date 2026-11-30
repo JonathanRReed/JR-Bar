@@ -24,7 +24,7 @@ struct ColorVisionNote: View {
         let path: String
         let hex: String
 
-        /// The monitor's key for this colour (`check_palette`):
+        /// The background service's key for this colour (`check_palette`):
         /// `agent:<provider>` or `state:<mode>`.
         var paletteKey: String? {
             if path.hasPrefix("colors.agent_colors.") { return "agent:" + id }
@@ -40,7 +40,7 @@ struct ColorVisionNote: View {
     /// pair is named once.
     var others: [Entry] = []
 
-    /// `check_palette`'s reply for `checkKey`, while the monitor has it.
+    /// `check_palette`'s reply for `checkKey`, while the background service has it.
     @ViewState private var checked: (key: String, pairs: [PaletteCheck.Pair])?
     /// The pairs are behind one line until asked for.
     @ViewState private var expanded = false
@@ -61,7 +61,7 @@ struct ColorVisionNote: View {
         let nudge: (entry: Entry, color: String, help: String)?
     }
 
-    /// The monitor's pairs while it has answered for this palette, else
+    /// The background service's pairs while it has answered for this palette, else
     /// the local check's.
     private var noteRows: [NoteRow] {
         if let checked, checked.key == checkKey {
@@ -128,11 +128,11 @@ struct ColorVisionNote: View {
     }
 }
 
-/// `check_palette`: the monitor's colour-vision check of the whole
+/// `check_palette`: the background service's colour-vision check of the whole
 /// palette — every provider and state, the error colour as the lights
 /// paint it, and a nudge that clears the moved colour from every other
 /// light, not just its pair. The note prefers it to the local check
-/// whenever the monitor has it, so the page and the monitor never
+/// whenever the background service has it, so the page and the background service never
 /// disagree about which colours collide; the local check answers for a
 /// monitor that predates it.
 struct PaletteCheck: Decodable {
@@ -343,15 +343,15 @@ struct ScreenBarMotionSettings: View {
 
     var body: some View {
         SettingGroup("Screen Bar motion") {
-            SettingToggle(store, "Mirror hardware strip", subtitle: "Play the strip's program on the same clock.", path: "link_screen_bar_to_hardware", default: true)
-            SettingSlider(store, "Phase nudge", subtitle: "Shift the band's timing relative to the hardware strip.", path: "screen_bar_phase_offset_ms", in: -500...500,
+            SettingToggle(store, SettingsFormRows.mirrorHardwareStrip.title, subtitle: "Play the strip's program on the same clock.", path: SettingsFormRows.mirrorHardwareStrip.path, default: true)
+            SettingSlider(store, SettingsFormRows.phaseNudge.title, subtitle: "Shift the band's timing relative to the hardware strip.", path: SettingsFormRows.phaseNudge.path, in: -500...500,
                           step: 10, default: 0) { "\(Int($0)) ms" }
                 .disabled(!(store.values.bool("link_screen_bar_to_hardware") ?? true))
-            SettingSlider(store, "Minimum glow", subtitle: "Set the minimum brightness of lit colors.", path: "screen_bar_min_glow", in: 0...1,
+            SettingSlider(store, SettingsFormRows.minimumGlow.title, subtitle: SettingsFormRows.minimumGlow.search.subtitle, path: SettingsFormRows.minimumGlow.path, in: 0...1,
                           default: 0.25, format: SettingsStore.percent)
-            SettingsRow("Hold still on camera", subtitle: ScreenBarCameraHold.subtitle(
+            SettingsRow(SettingsFormRows.holdStillOnCamera.title, subtitle: ScreenBarCameraHold.subtitle(
                 cameraReadable: ScreenBarLiveStatus.shared.cameraReadable)) {
-                Toggle("Hold still on camera", isOn: $stillOnCamera).labelsHidden().toggleStyle(.switch)
+                Toggle(SettingsFormRows.holdStillOnCamera.title, isOn: $stillOnCamera).labelsHidden().toggleStyle(.switch)
                     .settingControl(ScreenBarController.stillOnCameraDefaultsKey)
                     .disabled(!ScreenBarLiveStatus.shared.cameraReadable)
             }

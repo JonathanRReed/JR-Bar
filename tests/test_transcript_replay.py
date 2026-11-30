@@ -99,3 +99,47 @@ def test_newer_batch_waits_and_provider_switch_discards_old_continuation(replay_
         queued.popleft()()
     assert ingested == [*before_switch, "replacement"]
     assert controller.transcript_fallback_signature == "replacement"
+
+
+@pytest.mark.parametrize("failure", ["snapshot", "queue-refresh"])
+def test_failed_chunk_leaves_last_watermark_and_later_scans_run(replay_rig, monkeypatch, failure):
+    controller, queued, ingested, _, _ = replay_rig
+    requests = []
+    log = []
+    monkeypatch.setattr(production._legacy, "log_status_bar", log.append)
+    monkeypatch.setattr(controller, "_transcript_service",
+                        lambda: SimpleNamespace(request=lambda *args, **kwargs: requests.append(kwargs)))
+
+    # The second chunk includes a row tied with the committed watermark
+    # and two newer rows. Cutting a rescan at 1 would skip the tied row.
+    records = tuple(SimpleNamespace(logged_at=1 if index < 4 else 2, value=index) for index in range(9))
+    controller.applyTranscriptFallbackBatch_(
+        TranscriptFallbackBatch(1, id(controller.transcript_monitor), "cold", records),
+    )
+    assert controller.transcript_watermark == 1
+    later = TranscriptFallbackBatch(2, id(controller.transcript_monitor), "newer",
+                                    (SimpleNamespace(logged_at=3, value="newer"),))
+    controller.applyTranscriptFallbackBatch_(later)
+    def fail(*args, **kwargs):
+        raise RuntimeError("transient reducer failure")
+
+    with monkeypatch.context() as transient:
+        if failure == "snapshot":
+            transient.setattr(controller.monitor, "current_statuses_by_key", fail)
+        else:
+            transient.setattr(controller, "schedule_event_refresh", fail)
+        with pytest.raises(RuntimeError, match="transient reducer failure"):
+            queued.popleft()()
+
+    assert controller._transcript_replay is None
+    assert controller.transcript_watermark == 1
+    assert controller.transcript_fallback_signature == "prior scan"
+    assert not queued
+    controller.ingest_transcript_fallback()
+    assert [request["known_signature"] for request in requests] == ["prior scan"]
+    while queued:
+        queued.popleft()()
+    assert ingested[-7:] == [3, 4, 5, 6, 7, 8, "newer"]
+    assert controller.transcript_watermark == 3
+    assert controller.transcript_fallback_signature == "newer"
+    assert log == ["transcript fallback replay interrupted: RuntimeError"]

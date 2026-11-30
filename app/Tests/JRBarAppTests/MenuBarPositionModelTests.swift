@@ -112,7 +112,7 @@ struct MenuBarPositionModelTests {
         #expect(crowded.headline == "The bar is too full for the JR-Bar icon")
         #expect(crowded.detail.contains("macOS is holding 5 items in its « overflow"))
         #expect(crowded.detail.contains("at least 1 menu bar item"))
-        #expect(crowded.detail.contains("Control Center"))
+        #expect(crowded.detail.contains("System Settings"))
         #expect(crowded.fix == nil)
         #expect(crowded.offersShowEverything)
         // Without a count it still says what to do.
@@ -349,7 +349,13 @@ struct MenuBarPositionModelTests {
         let (utility, box) = makeUtility(settings)
         var clock: TimeInterval = 1_000
         utility.engineClock = { clock }
-        var plan = MenuBarHidePlan()
+        var plan = MenuBarHidePlan(dividerDrawn: true)
+        utility.hider.rowRect = { row }
+        utility.hider.controlFrames = { .init(hidden: CGRect(x: 1000, y: 4, width: 80, height: 24)) }
+        utility.hider.listItems = { [] }
+        utility.hider.barShowing = { true }
+        utility.hider.barIsVisible = { true }
+        utility.hider.listingIsComplete = { true }
         plan.hidden = [item("A", x: 900)]
         plan.shown = [item("C", x: 1100)]
         utility.notePositions(in: plan)
@@ -382,7 +388,13 @@ struct MenuBarPositionModelTests {
         let (utility, box) = makeUtility(settings)
         var clock: TimeInterval = 1_000
         utility.engineClock = { clock }
-        var plan = MenuBarHidePlan()
+        var plan = MenuBarHidePlan(dividerDrawn: true)
+        utility.hider.rowRect = { row }
+        utility.hider.controlFrames = { .init(hidden: CGRect(x: 1000, y: 4, width: 80, height: 24)) }
+        utility.hider.listItems = { [] }
+        utility.hider.barShowing = { true }
+        utility.hider.barIsVisible = { true }
+        utility.hider.listingIsComplete = { true }
         plan.hidden = [item("A", x: 900)]
         box.settings.curation.overlay = MenuBarOverlay(kind: .showEverything)
         for _ in 0..<6 { clock += 2; utility.notePositions(in: plan) }
@@ -392,6 +404,73 @@ struct MenuBarPositionModelTests {
         utility.pointerGate.press(now: clock)
         for _ in 0..<6 { clock += 0.05; utility.notePositions(in: plan) }
         #expect(box.settings.concealedApps.isEmpty, "the bar is mid-move")
+    }
+
+    @MainActor
+    @Test("a stale drawn plan cannot rewrite the record while the icon is parked", arguments: [false, true])
+    func recordNeedsDrawnIcon(underOverflow: Bool) {
+        var settings = legacy()
+        settings.curation.positionModel = 1
+        settings.concealedApps = ["app.a": .hidden]
+        let (utility, box) = makeUtility(settings)
+        utility.hider.rowRect = { row }
+        utility.hider.barShowing = { true }
+        utility.hider.barIsVisible = { true }
+        utility.hider.listingIsComplete = { true }
+        var clock: TimeInterval = 1000
+        utility.engineClock = { clock }
+        var parked = true
+        utility.hider.controlFrames = {
+            let y: CGFloat = parked && !underOverflow ? 970 : 4
+            return .init(hidden: CGRect(x: 1000, y: y, width: 80, height: 24))
+        }
+        utility.hider.listItems = {
+            var overflow = item("Overflow", x: 1060, w: 17)
+            overflow.isNativeOverflowControl = true
+            return parked && underOverflow ? [overflow] : []
+        }
+        var plan = MenuBarHidePlan(dividerDrawn: true)
+        plan.shown = [item("A", x: 1120)]
+        for _ in 0..<5 { clock += 2; utility.notePositions(in: plan) }
+        #expect(box.settings.concealedApps == ["app.a": .hidden])
+        parked = false
+        utility.notePositions(in: plan)
+        #expect(box.settings.concealedApps == ["app.a": .hidden], "the old passes did not count")
+        for _ in 0..<3 { clock += 2; utility.notePositions(in: plan) }
+        #expect(box.settings.concealedApps.isEmpty)
+    }
+
+    @MainActor
+    @Test("native overflow over the bare mark reports no room once")
+    func coveredMinimumReportsRoom() {
+        let (utility, _) = makeUtility(legacy())
+        let hider = utility.hider
+        let frame = CGRect(x: 1104, y: 4, width: 17, height: 24)
+        var clock: TimeInterval = 1000
+        utility.engineClock = { clock }
+        hider.now = { Date(timeIntervalSinceReferenceDate: clock) }
+        hider.rowRect = { row }
+        hider.controlFrames = { .init(hidden: frame, hiddenGlyph: 17) }
+        hider.listingIsScanned = { false }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.shuttersSuppressed = true
+        hider.listItems = {
+            var native = item("Overflow", x: 1108, w: 26)
+            native.isNativeOverflowControl = true
+            return [native]
+        }
+        hider.reconcile()
+        clock += 2
+        hider.reconcile()
+        #expect(hider.dividerSeatNow() == .parkAtMinimum)
+        utility.notePositions(in: hider.lastPlan)
+        clock += MenuBarDividerRoomWatch.missingGrace
+        utility.notePositions(in: hider.lastPlan)
+        #expect(utility.dividerRoom.room == .noRoom)
+        let version = utility.engineVersion
+        for _ in 0..<3 { clock += 2; utility.notePositions(in: hider.lastPlan) }
+        #expect(utility.engineVersion == version)
     }
 
     // MARK: The way out

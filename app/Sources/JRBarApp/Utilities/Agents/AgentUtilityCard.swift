@@ -20,7 +20,6 @@ struct AgentUtilityCard: View {
 /// session and its verbs live.
 struct AgentUtilityControls: View {
     let utility: AgentUtility
-    var showsRules = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
@@ -32,26 +31,30 @@ struct AgentUtilityControls: View {
                 }
             }
 
-            if showsRules {
-                SettingGroup("Provider alerts") { AgentAlertRulesTable(utility: utility) }
-            }
+            SettingGroup("Per provider") { AgentAlertRulesTable(utility: utility) }
 
-            SettingGroup("While you watch") {
-                Toggle(isOn: utility.bind(\.quietWhenPaneFrontmost)) {
-                    SettingLabel(title: "Quiet while you watch",
-                        subtitle: "Mute ask sounds and escalation while the session's terminal pane is in front. Banners still appear.")
-                }
-            }
+            SettingsFeatureMoreOptions(id: utility.id) { options }
+        }
+        .cardBodyStyle()
+        .environment(\.featureRowAnchors, true)
+    }
 
-            if utility.onOpenOverview != nil {
-                SettingGroup("Sessions") {
-                    LabeledContent {
-                        Button("Open the \(SurfaceWords.agents) window") { utility.openFullOverview() }
-                            .controlSize(.small)
-                    } label: {
-                        SettingLabel(title: "Sessions",
-                            subtitle: "Session status and controls in the panel and \(SurfaceWords.agents).")
-                    }
+    @ViewBuilder private var options: some View {
+        SettingGroup("While you watch") {
+            Toggle(isOn: utility.bind(\.quietWhenPaneFrontmost)) {
+                SettingLabel(title: "Quiet while you watch",
+                    subtitle: "Mute ask sounds and escalation while the session's terminal pane is in front. Banners still appear.")
+            }
+        }
+
+        if utility.onOpenOverview != nil {
+            SettingGroup("Sessions") {
+                LabeledContent {
+                    Button("Open the \(SurfaceWords.agents) window") { utility.openFullOverview() }
+                        .controlSize(.small)
+                } label: {
+                    SettingLabel(title: "Sessions",
+                        subtitle: "Session status and controls in the panel and \(SurfaceWords.agents).")
                 }
             }
         }

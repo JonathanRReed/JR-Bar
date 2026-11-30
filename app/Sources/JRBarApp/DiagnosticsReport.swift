@@ -18,7 +18,7 @@ enum DiagnosticsReport {
         var bundlePath: String
         var connection: String
         var coreVersion: String?
-        /// The `doctor` reply, nil while the monitor is not connected.
+        /// The `doctor` reply, nil while the background service is not connected.
         var doctor: JSONValue?
         /// Setup's rows in their own order, title and status word.
         var permissions: [(title: String, status: String)]

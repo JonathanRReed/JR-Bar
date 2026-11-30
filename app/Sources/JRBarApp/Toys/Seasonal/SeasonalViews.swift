@@ -221,17 +221,18 @@ struct SeasonalSettingsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
             if showsHeading { SettingsFeatureHeading(
-                title: "Seasonal touches", symbol: "sparkles",
-                purpose: "Dress the notch, tank and buddy for holidays.", status: status
+                title: "Holidays", symbol: "sparkles",
+                purpose: "Dress the notch, tank and buddy for holidays.", status: status, compact: true
             ) {
                 Toggle(
-                    "Seasonal touches",
+                    "Holidays",
                     isOn: Binding(
                         get: { settings.enabled },
                         set: { toys.state.seasonal.enabled = $0 })
                 ).labelsHidden().toggleStyle(.switch)
             }
             }
+            FeatureCostText(line: settings.enabled ? toys.seasonal.sourceLine : UtilityCost.off)
             SettingGroup("Preview") {
                 LabeledContent {
                     Picker("Preview holiday", selection: $previewHoliday) {
@@ -240,18 +241,15 @@ struct SeasonalSettingsSection: View {
                         }
                     }.labelsHidden().pickerStyle(.menu).fixedSize()
                 } label: {
-                    SettingLabel(title: "Preview holiday", subtitle: "See a holiday's decorations without turning them on.")
+                    SettingLabel(title: SettingsFormRows.previewHoliday.title, subtitle: "See a holiday's decorations without turning them on.")
                 }
                 HStack(spacing: JRBarTokens.Space.md) {
                     SeasonalAccent(holiday: previewHoliday, size: 44)
                     Text(previewHoliday.when).jrbarType(.callout).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            SettingsFeatureMoreOptions(id: "seasonal", subtitle: "Choose holidays and the birthdays you celebrate.") {
+            SettingsFeatureMoreOptions(id: "seasonal") {
                 SettingGroup("Holidays") {
-                    Text(settings.enabled ? toys.seasonal.sourceLine : "No calendars are read while seasonal touches are off.")
-                        .jrbarType(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                     ForEach(SeasonalHoliday.allCases) { holiday in holidayRow(holiday) }
                 }
                 if settings.isOn(.birthday) {
@@ -260,6 +258,7 @@ struct SeasonalSettingsSection: View {
             }
         }
         .environment(\.adaptiveSettingsRows, true)
+        .environment(\.featureRowAnchors, true)
         .id(SettingsStore.groupAnchor("Seasonal touches"))
     }
 

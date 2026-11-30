@@ -467,7 +467,7 @@ final class MediaFeed {
     var isRunning: Bool { monitor.running }
     var readerCount: Int { readers.count }
 
-    /// Subscribe; the monitor starts with the first reader. The current
+    /// Subscribe; the background service starts with the first reader. The current
     /// media is delivered immediately so a late reader is never blank
     /// until the next change.
     @discardableResult
@@ -479,7 +479,7 @@ final class MediaFeed {
         return token
     }
 
-    /// Unsubscribe; the monitor stops with the last reader and the held
+    /// Unsubscribe; the background service stops with the last reader and the held
     /// media clears — nothing plays for nobody.
     func unsubscribe(_ token: UUID) {
         guard readers.removeValue(forKey: token) != nil else { return }

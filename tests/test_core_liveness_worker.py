@@ -24,7 +24,7 @@ def test_liveness_reuses_one_bounded_worker_for_all_twelve_polls():
     try:
         for _ in range(12):
             swept.clear()
-            controller.pollLiveness_(None)
+            controller._core_submit_liveness(fresh=False)
             assert swept.wait(2)
         assert len(workers) == 12 and len(set(workers)) == 1
         assert refreshes == [True]

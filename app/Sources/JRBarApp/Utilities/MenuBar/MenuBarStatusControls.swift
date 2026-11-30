@@ -113,3 +113,34 @@ enum MenuBarCombinedMenu {
             + profiles.map { ProfileRow(id: $0.id, title: $0.name, active: $0.id == active) }
     }
 }
+
+enum MenuBarCardCopy {
+    nonisolated static func status(_ input: MenuBarHidingStatus.Inputs) -> String {
+        if !input.enabled { return "JR-Bar is hiding no items." }
+        if let name = input.externalProvider {
+            return input.externalProviderRunning
+                ? "\(name) manages which items are hidden."
+                : "\(name) is closed, so it is hiding no items."
+        }
+        if input.overlay == .showEverything { return "All items are showing for now." }
+        if input.overlay == .hideEverything { return "JR-Bar is hiding every item it can for now." }
+        if let rival = input.rivals.first {
+            return "\(rival) also manages the menu bar, so JR-Bar cannot verify which items are hidden."
+        }
+        if !input.accessibilityGranted {
+            return "JR-Bar cannot verify hidden items without Accessibility access."
+        }
+        if input.noRoom { return "JR-Bar cannot hide items by position because the menu bar has no room for its icon." }
+        if input.revealed { return "Hidden items are showing for now." }
+        if input.engine == .parked { return "JR-Bar is checking which items it can hide." }
+        if !input.inventoryComplete { return "JR-Bar cannot verify which items are hidden yet." }
+        switch input.recovery {
+        case .clear, .recovered: break
+        case .idle, .settling, .reseated, .unverified, .stuck:
+            return "JR-Bar is checking which items are hidden."
+        }
+        if input.dividerHidden == 0 { return "JR-Bar is hiding no items." }
+        if input.dividerHidden == 1 { return "JR-Bar is hiding one item." }
+        return "JR-Bar is hiding \(input.dividerHidden) items."
+    }
+}

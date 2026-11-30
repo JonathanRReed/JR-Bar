@@ -181,7 +181,7 @@ final class ProviderUsageSwitchesModel {
 }
 
 /// The group of switches. It reads `list_providers` when the page shows and
-/// again when the monitor reconnects.
+/// again when the background service reconnects.
 struct ProviderUsageSwitchesGroup: View {
     @Bindable var store: SettingsStore
     /// Shared with Settings search so both use the same provider rows.

@@ -273,6 +273,7 @@ public struct SettingsKey: Hashable, Sendable, Identifiable {
             SettingsKey(.notifications, "dnd_schedule_mode", .string),
             SettingsKey(.notifications, "dnd_dim_fraction", .number),
             SettingsKey(.notifications, "focus_sync_enabled", .bool),
+            SettingsKey(.notifications, "focus_named_rules_enabled", .bool),
             SettingsKey(.notifications, "presence_enabled", .bool),
             SettingsKey(.notifications, "focus_dim_rules", .object),
             SettingsKey(.notifications, "dnd_focus_mode", .string),

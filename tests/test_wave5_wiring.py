@@ -680,7 +680,7 @@ class RemotePeerRefreshCadenceTests(unittest.TestCase):
         )
         calls: list = []
         with patch(
-            "jrbar.status_bar.collect_remote_ledgers",
+            "jrbar.remote_peers.collect_remote_ledgers",
             side_effect=lambda **kwargs: calls.append(kwargs) or PeerRefreshResult(),
         ):
             self.controller.monitor = SimpleNamespace(
@@ -702,7 +702,7 @@ class RemotePeerRefreshCadenceTests(unittest.TestCase):
     def test_the_fetch_is_inert_while_the_feature_is_off(self) -> None:
         calls: list = []
         with patch(
-            "jrbar.status_bar.collect_remote_ledgers",
+            "jrbar.remote_peers.collect_remote_ledgers",
             side_effect=lambda **kwargs: calls.append(kwargs) or PeerRefreshResult(),
         ):
             self.controller.refresh_remote_peers()
@@ -722,7 +722,7 @@ class RemotePeerRefreshCadenceTests(unittest.TestCase):
         )
         seen: list = []
         with patch(
-            "jrbar.status_bar.collect_remote_ledgers",
+            "jrbar.remote_peers.collect_remote_ledgers",
             side_effect=lambda **kwargs: (
                 seen.append(tuple(kwargs["breakers"])) or PeerRefreshResult()
             ),

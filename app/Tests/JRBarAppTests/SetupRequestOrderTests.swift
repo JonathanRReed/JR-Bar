@@ -31,7 +31,7 @@ struct SetupRequestOrderTests {
     func anOlderPermissionReadCannotReplaceANewerGrant() async {
         let gate = Gate<[SetupPermission: SetupPermissionStatus]>()
         var model = SetupModel()
-        model.refreshPermissions = { await gate.request() }
+        model.refreshPermissions = { _ in await gate.request() }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         let old = Task { await store.refreshPermissions() }
         await gate.untilRequests(1)
@@ -50,7 +50,7 @@ struct SetupRequestOrderTests {
         var calls = 0
         var model = SetupModel()
         model.act = { _ in calls += 1; await gate.request() }
-        model.refreshPermissions = { [.camera: .needed] }
+        model.refreshPermissions = { _ in [.camera: .needed] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         await store.refreshPermissions()
         let first = store.act(on: .camera)
@@ -73,7 +73,7 @@ struct SetupRequestOrderTests {
         var calls = 0
         var model = SetupModel()
         model.act = { _ in calls += 1 }
-        model.refreshPermissions = { [.camera: .granted] }
+        model.refreshPermissions = { _ in [.camera: .granted] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
         await store.refreshPermissions()
         await store.act(on: .camera).value
@@ -84,7 +84,7 @@ struct SetupRequestOrderTests {
         var model = SetupModel()
         model.agents = { [SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "ok")] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
-        #expect(store.agentRows[0].statusWord(monitorLive: false) == "Monitor not connected")
+        #expect(store.agentRows[0].statusWord(monitorLive: false) == "Background service stopped")
         #expect(store.summaryRows.first { $0.text == "Agents" }?.ok == false)
     }
 
@@ -104,7 +104,7 @@ struct SetupRequestOrderTests {
         #expect(core.connection.isConnected)
         #expect(store.hookStatus("claude") == "ok")
         #expect(!store.isLive)
-        #expect(row.statusWord == "Monitor not connected")
+        #expect(row.statusWord == "Background service stopped")
         #expect(row.statusColor == JRBarUI.Tone.neutral.color)
         #expect(row.statusColor != JRBarUI.Tone.live.color)
     }
@@ -228,7 +228,7 @@ struct SetupRequestOrderTests {
         #expect(!doctor.loading)
         #expect(doctor.entry(for: "claude", live: false)?.isStale == true)
         #expect(doctor.receiverLine(live: false) == "Last report · Hook receiver not answering")
-        #expect(doctor.statusLine(live: false) == "The monitor is not connected. Recheck when it reconnects.")
+        #expect(doctor.statusLine(live: false) == "The background service is not connected. Recheck when it reconnects.")
     }
 
     @Test func anOlderMonitorDoesNotKeepThePreviousReceiverVerdict() async {

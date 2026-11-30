@@ -54,7 +54,7 @@ final class MenuBarQuietLease {
                 }
                 return result
             } catch {
-                core.appendLocalLog(level: "warning", "Automatic Quiet could not reach the monitor.")
+                core.appendLocalLog(level: "warning", "Automatic Quiet could not reach the background service.")
                 return .failed
             }
         }

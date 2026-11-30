@@ -2368,20 +2368,6 @@ def _representative_state(agents: list[_ActiveAgent]) -> LedDisplayState:
     return max(agents, key=lambda agent: agent.weight).state
 
 
-def _working_motion_owner(agents: list[_ActiveAgent], settings: ColorSettings) -> _ActiveAgent | None:
-    """A provider's chosen shape is independent of its number of sessions."""
-    working = [agent for agent in agents if agent.state is LedDisplayState.WORKING]
-    if not working or any(agent.state in URGENT_STATES for agent in agents):
-        return None
-    provider = working[0].provider
-    if (
-        any(agent.provider != provider for agent in working)
-        or settings.provider_animation.get(provider, PROVIDER_ANIMATION_AUTO) == PROVIDER_ANIMATION_AUTO
-    ):
-        return None
-    return working[0]
-
-
 def _color_blend_program(
     agents: list[_ActiveAgent],
     *,
@@ -3695,10 +3681,6 @@ def _ambient_level_for_agent(agent: _ActiveAgent, settings: ColorSettings) -> st
         return color
     _floor, ceiling = settings.fade_range(_STATE_TO_FADE_MODE_KEY[agent.state])
     return color if ceiling >= 1.0 else scale_hex_brightness(color, ceiling)
-
-
-def _peak_color_for_agent(agent: _ActiveAgent, settings: ColorSettings) -> str:
-    return _peak_for_state(agent.color, agent.state, settings)
 
 
 def _peak_color_for_agent_with_alert(agent: _ActiveAgent, settings: ColorSettings) -> str:

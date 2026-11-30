@@ -216,7 +216,7 @@ final class ScreenBarController {
         didSet { if wingNoticesEnabled != oldValue { updateNoticeMonitors() } }
     }
     /// `screen_bar_notch_profile` + `screen_bar_notch_corner`: which
-    /// MacBook's notch the tray's bottom corners copy, and the custom
+    /// MacBook's notch the bar's bottom corners copy, and the custom
     /// radius when the profile is `custom`.
     var notchProfile: NotchProfile = .auto {
         didSet { if notchProfile != oldValue { syncNotchCorner() } }
@@ -402,15 +402,15 @@ final class ScreenBarController {
     /// Devices that already spoke inside the cooldown
     /// (`ScreenBarNotices.hardware`).
     private var recentDeviceNotices: [String: Date] = [:]
-    /// When the monitor's device list went live — the start of its settle
-    /// window; nil while the monitor is away.
+    /// When the background service's device list went live — the start of its settle
+    /// window; nil while the background service is away.
     private var hardwareLiveSince: Date?
-    /// The monitor's device rows while it is live, nil while it is not.
+    /// The background service's device rows while it is live, nil while it is not.
     /// A monitor going away is not every strip unplugging, so the next
     /// live list is a fresh baseline rather than a burst of arrivals.
     /// A strip or Dot coming or going holds the right ear for a beat —
     /// only while the ears and their notices are up; otherwise the list
-    /// just moves the baseline. So does every list inside the monitor's
+    /// just moves the baseline. So does every list inside the background service's
     /// first seconds live (`ScreenBarNotices.hardwareSettle`): its device
     /// scan lands after its first state, and a strip that was there all
     /// along is not an arrival.
@@ -586,7 +586,7 @@ final class ScreenBarController {
 
     /// Native menu-title geometry for diagnostics and menu interaction.
     /// It does not change the user's wing visibility.
-    private let appMenus = AppMenuExtent()
+    private let appMenus = AppMenuExtent.shared
 
     let notificationCenter: NotificationCenter
     let workspaceCenter: NotificationCenter
@@ -700,7 +700,7 @@ final class ScreenBarController {
         removeObservers()
         powerMonitor.stop()
         audioMonitor.stop()
-        appMenus.stop()
+        appMenus.stop(.screenBar)
         panel?.close()
     }
 
@@ -832,11 +832,9 @@ final class ScreenBarController {
     }
 
     @objc private func screensChanged(_ note: Notification) {
-        // The preferred screen can change hands here (the lid closed
-        // onto an external, or opened again), so the reader starts or
-        // stops before the running one re-reads the titles that moved.
+        // The preferred screen can change hands here. The shared menu
+        // reader handles title refreshes when the display layout changes.
         updateAppMenuWatch()
-        appMenus.refresh()
         reposition()
         // A video may fill the old screen but not the new one, or the
         // other way around, without any frontmost-app or Space change.
@@ -1239,9 +1237,9 @@ final class ScreenBarController {
     private func updateAppMenuWatch() {
         let notched = ScreenBarGeometry.preferredScreen().map(ScreenBarGeometry.hasNotch) ?? false
         if isShown && notchWingsEnabled && capsule == nil && notched {
-            appMenus.start()
+            appMenus.start(.screenBar)
         } else {
-            appMenus.stop()
+            appMenus.stop(.screenBar)
         }
     }
 
@@ -1805,7 +1803,7 @@ final class ScreenBarLiveStatus {
     /// Without it "Hold still on camera" has nothing to hold on, and the
     /// card says so instead of promising it.
     var cameraReadable = false
-    /// What the band plays while the monitor is offline — the file feed
+    /// What the band plays while the background service is offline — the file feed
     /// the app fell back to — so the line names the idle breath as the
     /// idle breath, not as the strip's last program.
     var offlineFeed: ScreenBarSourceLine.OfflineFeed?
@@ -1822,7 +1820,7 @@ final class ScreenBarLiveStatus {
 /// whether a program was refused, and why it may be still — the answers
 /// the card never gave ("whose clock is it on?", "why is it frozen?").
 enum ScreenBarSourceLine {
-    /// The app's own fallback while the monitor is away (`LEDFeed`): the
+    /// The app's own fallback while the background service is away (`LEDFeed`): the
     /// strip's `LEDS.LED`, an override feed file, or the built-in breath.
     enum OfflineFeed: Equatable {
         case strip, file, idleBreath

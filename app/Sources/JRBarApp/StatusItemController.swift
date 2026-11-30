@@ -80,12 +80,16 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// Points of blank bar the item claims left of its icon — the Menu
     /// Bar utility's spacer. 0 is the plain icon.
     private(set) var boundarySpacer: CGFloat = 0
+    private var managedBoundaryLength: CGFloat?
+    private var managedBoundaryRevealed = false
+    private var visibleLabelWidth: CGFloat = 0
+    nonisolated static let labelReturnRoom: CGFloat = 4
     private var foldedCache = FoldedIconCache()
     var onBoundaryClick: (@MainActor () -> Void)?
     var onBoundaryWidthChange: (@MainActor () -> Void)?
-    var onBoundaryStyleChange: (@MainActor () -> Void)?
     var showHiddenItemsAction: (@MainActor () -> Void)?
     var canShowHiddenItems: (@MainActor () -> Bool)?
+    var boundaryRoomNotice: (@MainActor () -> String?)?
     var hiddenCount = 0 { didSet { if hiddenCount != oldValue { syncTooltip() } } }
     private let showHiddenItem = NSMenuItem(title: StatusMarkWords.showHiddenItems,
                                             action: #selector(showHiddenItems(_:)), keyEquivalent: "")
@@ -125,7 +129,6 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         markState = mark
         syncBreathing()
         redraw()
-        if styleChanged { onBoundaryStyleChange?() }
     }
     /// One meter per provider shown in the panel, in the panel's order,
     /// already capped by the renderer's `maxMeters` with the rest in `overflow`.
@@ -566,9 +569,34 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         boundaryFrame.map { Self.boundaryInkFrame($0, glyphWidth: boundaryGlyphLength, spacer: boundarySpacer) }
     }
 
+    var minimumBoundaryGlyphLength: CGFloat {
+        naturalWidth > 0 ? naturalWidth : StatusIconRenderer.markSize.width
+    }
+
+    var desiredBoundaryGlyphLength: CGFloat {
+        let label = Self.labelWidth(currentLabel)
+        let margin = managedBoundaryLength != nil && label > 0 ? Self.labelReturnRoom : 0
+        return minimumBoundaryGlyphLength + label + margin
+    }
+
     var boundaryGlyphLength: CGFloat {
-        Self.paintedLength(imageWidth: naturalWidth > 0 ? naturalWidth : StatusIconRenderer.markSize.width,
-                           label: currentLabel)
+        let width = minimumBoundaryGlyphLength + visibleLabelWidth
+        return min(width, managedBoundaryLength ?? .infinity)
+    }
+
+    nonisolated static func fittedBoundaryLabel(wanted: CGFloat, mark: CGFloat,
+                                                seat: CGFloat?, wasVisible: Bool) -> CGFloat {
+        guard wanted > 0 else { return 0 }
+        guard let seat else { return wanted }
+        let margin = wasVisible ? 0 : labelReturnRoom
+        return seat >= mark + wanted + margin ? wanted : 0
+    }
+
+    func setBoundaryLength(_ length: CGFloat, revealed: Bool) {
+        guard managedBoundaryLength != length || managedBoundaryRevealed != revealed else { return }
+        managedBoundaryLength = length
+        managedBoundaryRevealed = revealed
+        refold()
     }
 
     static func paintedLength(imageWidth: CGFloat, label: String?) -> CGFloat {
@@ -583,7 +611,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// the icon (0 collapses to the plain icon).
     func setBoundarySpacer(_ length: CGFloat) {
         let rounded = max(0, length.rounded())
-        guard rounded != boundarySpacer else { return }
+        guard rounded != boundarySpacer || managedBoundaryLength != nil else { return }
+        managedBoundaryLength = nil
         boundarySpacer = rounded
         refold()
     }
@@ -602,7 +631,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// Every slot-width write goes through here, so every path lands on
     /// the same natural width.
     private func syncLength() {
-        let length = Self.itemLength(spacer: boundarySpacer, contentWidth: boundaryGlyphLength)
+        let length = managedBoundaryLength
+            ?? Self.itemLength(spacer: boundarySpacer, contentWidth: boundaryGlyphLength)
         if statusItem.length != length { statusItem.length = length }
     }
 
@@ -621,11 +651,20 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     private func refold() {
+        let label = Self.labelWidth(currentLabel)
+        visibleLabelWidth = Self.fittedBoundaryLabel(wanted: label, mark: minimumBoundaryGlyphLength,
+            seat: managedBoundaryLength, wasVisible: visibleLabelWidth > 0)
         guard let button = statusItem.button, let source = naturalImage else { return }
+        if let length = managedBoundaryLength {
+            boundarySpacer = managedBoundaryRevealed ? 0 : max(0, length - boundaryGlyphLength)
+        }
         let spacer = boundarySpacer
-        let trailing = Self.labelWidth(currentLabel)
-        if spacer == 0, trailing == 0 {
+        let faceWidth = min(source.size.width, boundaryGlyphLength)
+        let trailing = visibleLabelWidth
+        if spacer == 0, trailing == 0, faceWidth == source.size.width {
             wornImage = source
+        } else if faceWidth < source.size.width {
+            wornImage = Self.folded(source, spacer: spacer, trailing: trailing, faceWidth: faceWidth)
         } else {
             wornImage = foldedCache.image(for: source, spacer: spacer, trailing: trailing) {
                 Self.folded(source, spacer: spacer, trailing: trailing)
@@ -667,19 +706,23 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     private func refreshLabelLayer(_ button: NSStatusBarButton) {
-        guard let label = currentLabel, let parent = button.layer,
+        let width = visibleLabelWidth
+        guard width > 8, let label = currentLabel, let parent = button.layer,
               let frame = button.cell?.imageRect(forBounds: button.bounds), !frame.isEmpty else {
             labelClip.removeFromSuperlayer()
+            if closingLabel, width == 0 {
+                let revision = labelRevision
+                _ = Task { [weak self] in self?.finishLabelClose(revision: revision) }
+            }
             return
         }
-        let width = Self.labelWidth(label)
         let scale = button.window?.backingScaleFactor ?? 2
         let ink = Self.resolvedLabelColor(button.effectiveAppearance)
-        let key = "\(label)|\(ink)|\(scale)"
+        let key = "\(label)|\(ink)|\(scale)|\(width)"
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if labelContentsKey != key {
-            let image = Self.labelImage(label, ink: ink)
+            let image = Self.labelImage(label, ink: ink, fittedWidth: width)
             labelContent.contents = StatusBreathTrack.raster(image, scale: scale)
             labelContent.contentsScale = scale
             labelContentsKey = key
@@ -696,8 +739,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         if let animation = labelAnimation {
             labelAnimation = nil
             let slide = CABasicAnimation(keyPath: "bounds.size.width")
-            slide.fromValue = animation.from
-            slide.toValue = animation.to
+            slide.fromValue = min(width, animation.from)
+            slide.toValue = min(width, animation.to)
             slide.duration = 0.14
             slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             if animation.to == 0 {
@@ -710,8 +753,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         CATransaction.commit()
     }
 
-    nonisolated static func labelImage(_ label: String, ink: NSColor) -> NSImage {
-        NSImage(size: NSSize(width: labelWidth(label), height: 18), flipped: false) { rect in
+    nonisolated static func labelImage(_ label: String, ink: NSColor, fittedWidth: CGFloat? = nil) -> NSImage {
+        NSImage(size: NSSize(width: fittedWidth ?? labelWidth(label), height: 18), flipped: false) { rect in
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
             let words = NSMutableAttributedString(attributedString: labelTitle(label))
@@ -740,8 +783,9 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
                 var frameSpec = spec
                 frameSpec.phase = phase
                 let source = renderer.image(for: frameSpec)
-                let frame = boundarySpacer == 0 ? source
-                    : Self.folded(source, spacer: boundarySpacer)
+                let width = min(source.size.width, boundaryGlyphLength)
+                let frame = boundarySpacer == 0 && width == source.size.width ? source
+                    : Self.folded(source, spacer: boundarySpacer, faceWidth: width)
                 guard let cgImage = StatusBreathTrack.raster(frame, scale: scale) else {
                     removeBreathLayer()
                     return
@@ -788,10 +832,12 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         dressButton()
     }
 
-    nonisolated static func folded(_ source: NSImage, spacer: CGFloat, trailing: CGFloat = 0) -> NSImage {
-        let size = NSSize(width: source.size.width + spacer + trailing, height: source.size.height)
+    nonisolated static func folded(_ source: NSImage, spacer: CGFloat, trailing: CGFloat = 0,
+                                   faceWidth: CGFloat? = nil) -> NSImage {
+        let face = NSSize(width: faceWidth ?? source.size.width, height: source.size.height)
+        let size = NSSize(width: face.width + spacer + trailing, height: face.height)
         let image = NSImage(size: size, flipped: false) { _ in
-            source.draw(in: NSRect(origin: NSPoint(x: spacer, y: 0), size: source.size))
+            source.draw(in: NSRect(origin: NSPoint(x: spacer, y: 0), size: face))
             return true
         }
         image.isTemplate = source.isTemplate
@@ -820,10 +866,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             .font: NSFont.menuBarFont(ofSize: 0).withWeight(.semibold),
             .foregroundColor: NSColor.labelColor,
         ])
-        detailItem.attributedTitle = NSAttributedString(string: detail, attributes: [
-            .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ])
+        menuDetail = detail
+        refreshMenuDetail()
         aggregateTint = state.tint
         stateSummary = "JR-Bar · \(state.label)" + (detail.isEmpty ? "" : " · \(detail)")
         syncTooltip()
@@ -832,6 +876,18 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     /// "JR-Bar · Working · 2 working · 1 needs you", the tooltip's first half.
     private var stateSummary = "JR-Bar"
+    private var menuDetail = ""
+
+    private func refreshMenuDetail() {
+        let alert = showsMark && visibleLabelWidth == 0 ? markState.face(for: .mark).label : nil
+        let extra = alert.flatMap { menuDetail.contains($0) ? nil : $0 }
+        let parts = [menuDetail.isEmpty ? nil : menuDetail, extra, boundaryRoomNotice?()]
+        let text = parts.compactMap { $0 }.joined(separator: " · ")
+        detailItem.attributedTitle = NSAttributedString(string: text, attributes: [
+            .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ])
+    }
 
     private var showsMark: Bool { iconStyle == .mark || iconStyle == .markNumbers }
 
@@ -862,7 +918,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
                                  markBarVisible: !(showsMark && markState.working > 0 && canAnimateMark),
                                  meters: meters, overflow: meterOverflow, dot: dotState, escalating: isPulsing,
                                  sessions: sessionDots, phase: phase, shapes: Self.dotsNeedShapes)
-        let previousWidth = boundaryGlyphLength
+        let previousWidth = desiredBoundaryGlyphLength
         if closingLabel, !canAnimateMark {
             closingLabel = false
             currentLabel = nil
@@ -877,7 +933,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         setLabel(showsMark ? face.label : nil)
         button.setAccessibilityLabel(StatusIconRenderer.accessibilityLabel(spec, markStatus: showsMark ? face.description : nil))
         syncTooltip()
-        if boundaryGlyphLength != previousWidth { onBoundaryWidthChange?() }
+        if desiredBoundaryGlyphLength != previousWidth { onBoundaryWidthChange?() }
         refold()
     }
 
@@ -890,7 +946,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         let from = labelClip.presentation()?.bounds.width ?? (closingLabel ? 0 : Self.labelWidth(previous))
         labelClip.removeAnimation(forKey: "status-label")
         closingLabel = false
-        if canAnimateMark, labelClip.superlayer != nil, label == nil, previous != nil {
+        if canAnimateMark, labelClip.superlayer != nil, visibleLabelWidth > 8, label == nil, previous != nil {
             closingLabel = true
             labelAnimation = (from, 0, labelRevision)
             return
@@ -992,7 +1048,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         feedItem.attributedTitle = Self.infoLine(description)
     }
 
-    /// The monitor line, whole (`StatusMenuLines.monitor`).
+    /// The background service line, whole (`StatusMenuLines.monitor`).
     func setCore(description: String) {
         guard description != lastCoreDescription else { return }
         lastCoreDescription = description
@@ -1089,6 +1145,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// The rows that depend on the moment: the hidden items, and Creator
     /// Micro once a pad has been seen.
     func preparedMenu() -> NSMenu {
+        refreshMenuDetail()
         prepareHiddenItemsRow()
         creatorMicroItem?.isHidden = showsCreatorMicro?() != true
         return menu

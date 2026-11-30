@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from jrbar.core_runtime import build_headless_controller_class
 from jrbar.deck_status_bar import install_deck_status_bar
 
 
@@ -30,11 +31,12 @@ def test_the_deck_host_answers_the_selectors_the_daemon_dispatches_and_no_window
     assert {
         "applyCreatorMicroOutputReceipt_",
         "applyCreatorMicroSettings_",
-        "applyCreatorMicroSetupResult_",
         "applyDeckAutomationResult_",
         "applyDeckInput_",
         "applyDeckLayer_",
         "applyDeckSettingsResult_",
-        "beginCreatorMicroSetupApply_",
         "reconfigureDeckRuntime_",
     } == selectors
+    core = build_headless_controller_class()
+    assert "applyCreatorMicroSetupResult_" in vars(core)
+    assert not hasattr(core, "beginCreatorMicroSetupApply_")

@@ -66,8 +66,6 @@ def _status(session: str, mode: AgentMode = AgentMode.WORKING, *, provider: str 
 
 def test_receipt_sentences_are_the_python_apps_own__and_2_more() -> None:
     # --- scenario: receipt_sentences_are_the_python_apps_own
-    from jrbar import creator_micro_setup_controller
-
     assert receipt_message("keymap_verified") == "Creator Micro 2 stored keymap verified. Reconnect if needed, then check inputs."
     assert receipt_message("device_conflict") == "Close Input and other hardware controllers, then inspect again."
     assert receipt_message("device_conflict", source="output") == "Creator Micro 2 stopped after detecting conflicting device traffic."
@@ -76,8 +74,6 @@ def test_receipt_sentences_are_the_python_apps_own__and_2_more() -> None:
     assert receipt_message("target_not_frontmost", source="action") == "Switch to the mapped app before using its shortcut."
     assert receipt_message("navigation_requested", source="action") == "Device action: navigation requested."
     assert receipt_message("setup_failed") == "Creator Micro 2: setup failed."
-    # The legacy setup controller reads the same table, so the two cannot drift.
-    assert creator_micro_setup_controller._preview_text.__module__ == "jrbar.creator_micro_setup_controller"
     assert set(SETUP_RECEIPT_MESSAGES) >= {"keymap_restored", "already_restored", "recovery_required", "cancelled"}
 
     # --- scenario: control_labels_input_kinds_and_transports
@@ -198,6 +194,16 @@ def _board_with(controller, statuses) -> None:
 
 def _events(controller, kind: str) -> list[dict]:
     return [document for name, document in controller._core.published if name == "event" and document.get("kind") == kind]
+
+
+def test_a_row_without_a_work_identity_cannot_erase_deck_state(deck_live) -> None:
+    unscoped = SimpleNamespace(
+        agent_id="codex:session:unscoped", mode=AgentMode.WORKING, is_subagent=False, stale=False,
+    )
+    _board_with(deck_live, [_status("scoped"), unscoped])
+    deck = deck_live._core_build_state()["deck"]
+    assert deck["device"]["approved"] is True
+    assert [slot["session"] for slot in deck["slots"] if slot["session"]] == ["codex:session:scoped"]
 
 
 def test_every_deck_command_is_registered() -> None:
@@ -582,10 +588,13 @@ def deck_live(headless, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
     monkeypatch.setattr(threading, "Thread", REAL_THREAD)
     devices: dict[str, _FakeAdapter] = {SERIAL: _FakeAdapter(SERIAL)}
     runtimes: list[_FakeRuntime] = []
+    runtime_changed = threading.Condition()
 
     def start_runtime(target):
         runtime = _FakeRuntime(target)
-        runtimes.append(runtime)
+        with runtime_changed:
+            runtimes.append(runtime)
+            runtime_changed.notify_all()
         return runtime
 
     monkeypatch.setattr(optional_integration_runtime, "start_optional_integration_runtime", start_runtime)
@@ -606,6 +615,7 @@ def deck_live(headless, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
     controller._core_deck_probe_now(wait=True)
     controller._deck_test_devices = devices
     controller._deck_test_runtimes = runtimes
+    controller._deck_test_runtime_changed = runtime_changed
     return controller
 
 
@@ -654,6 +664,27 @@ def test_plan_apply_and_restore_run_the_setup_path_without_alerts(deck_live) -> 
     assert device.raw == keymap()
     assert controller._core_dispatch("deck_restore_keymap", {})["code"] == "already_restored"
     assert controller._core_build_state()["deck"]["keymap"]["state"] == "stock"
+
+
+def test_replaced_deck_generation_releases_its_waiter_without_owning_the_pad(deck_live):
+    from jrbar.creator_micro_setup_runtime import SetupResult
+
+    controller = deck_live
+    generation = object()
+    controller._creator_micro_setup_generation = generation
+    controller._deck_runtime_generation = object()
+    controller._creator_micro_setup_busy = True
+    controller._core_deck_setup_done.clear()
+    controller.applyCreatorMicroSetupResult_(SetupResult(object(), "inspect", "inspection_ready"))
+    assert not controller._core_deck_setup_done.is_set()
+    assert controller._creator_micro_setup_busy
+
+    runtime = controller._jrbar_optional_integration_runtime
+    controller.applyCreatorMicroSetupResult_(SetupResult(generation, "inspect", "inspection_ready"))
+    assert controller._core_deck_setup_done.is_set()
+    assert not controller._creator_micro_setup_busy
+    assert controller._core_deck_setup_result.code == "superseded"
+    assert controller._jrbar_optional_integration_runtime is runtime
 
 
 def test_multi_layer_plan_and_apply_claim_and_name_every_listed_layer(deck_live) -> None:
@@ -781,7 +812,10 @@ def test_approve_device_and_set_settings_persist_and_reconfigure(deck_live, monk
     assert controller._core_dispatch("deck_approve_device", {}) == {"serial": SERIAL, "approved": True}
     assert load_integration_settings().settings.creator_micro_device_serial == SERIAL
     assert controller._core_build_state()["deck"]["device"]["approved"] is True
-    assert len(controller._deck_test_runtimes) > before  # the output service was reconfigured
+    with controller._deck_test_runtime_changed:
+        assert controller._deck_test_runtime_changed.wait_for(
+            lambda: len(controller._deck_test_runtimes) > before, timeout=5,
+        )  # the output service reconfigures on its worker
     # With no pad in sight the remembered serial is not enabled blindly.
     rows.clear()
     monkeypatch.setattr(core_runtime, "deck_probe", lambda: [])

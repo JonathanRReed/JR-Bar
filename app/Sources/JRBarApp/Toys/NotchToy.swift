@@ -321,7 +321,7 @@ final class NotchToy: Toy {
         cardModel.mirrorEnabled = { [weak self] in self?.settings.mirror ?? false }
         wireLyrics(cardModel.utility.lyrics)
         cardModel.heldAwake = { [weak self] in self?.core.state?.power?.keepAwake == true }
-        // The card's privacy line starts from the monitor's reading: no
+        // The card's privacy line starts from the background service's reading: no
         // CoreAudio read of its own on the frame the island grows.
         cardModel.knownSensors = { [weak self] in self?.liveSensorReading }
         // A due timer morphs the island into its capsule, and a nudge
@@ -2402,14 +2402,14 @@ final class NotchToy: Toy {
     /// whether or not anything draws them — a call is a call with the
     /// island off and the dots switched off. Re-synced the same way.
     var sensorsWantedForPresence: @MainActor () -> Bool = { false }
-    /// Every edge the monitor reads, for those takers — the raw reading,
+    /// Every edge the background service reads, for those takers — the raw reading,
     /// whatever the dots' own switch says.
     var onSensorsChanged: (@MainActor (NotchSensorState) -> Void)?
-    /// Whether the monitor is reading right now, for whichever taker —
+    /// Whether the background service is reading right now, for whichever taker —
     /// the Screen Bar's camera hold has a camera to hold on only then.
     private(set) var sensorsReading = false
 
-    /// The monitor's own reading while it runs, whatever the dots'
+    /// The background service's own reading while it runs, whatever the dots'
     /// switch says; nil while no monitor reads.
     var liveSensorReading: NotchSensorState? {
         guard let monitor = sensorMonitor, monitor.running else { return nil }
@@ -2426,7 +2426,7 @@ final class NotchToy: Toy {
         !earsDrawn || wantedElsewhere
     }
 
-    /// Whether the monitor runs: with the dots' switch on, a surface that
+    /// Whether the background service runs: with the dots' switch on, a surface that
     /// draws them — the island's own face (shown, no ears over its
     /// shoulders) or one elsewhere; and the presence report, switch or
     /// not. `runtimeEnabled` is folded in, so state-machine tests never
@@ -2459,7 +2459,7 @@ final class NotchToy: Toy {
                 sensorMonitor = monitor
             }
             sensorMonitor?.start()
-            // The dots switched back on while the monitor kept reading
+            // The dots switched back on while the background service kept reading
             // for another taker: pick its reading up now rather than at
             // the next edge.
             if sensorIndicatorsEnabled, let monitor = sensorMonitor, monitor.state != sensorState {

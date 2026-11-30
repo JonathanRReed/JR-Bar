@@ -78,7 +78,6 @@ def test_nothing_the_controller_pushes_turns_the_bar_on() -> None:
     bar.set_wraps_menu_bar(True)
     bar.set_geometry_overrides(12.0, 40.0)
     bar.set_bracket_style("bracket")
-    bar.set_min_glow(0.4)
     bar.set_follow_alcove(True)
     bar.set_show_in_full_screen(True)
     bar.set_standing_gauges(0.8, True)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,7 @@ def test_display_worker_publishes_unknown_named_focus_and_recovers(
     # The shared headless fixture stubs this reader during composition.
     # Restore the actual parser for the worker and its error handling.
     monkeypatch.setattr(focus_sync, "active_focus_mode_identifiers", _ACTUAL_NAMED_READER)
+    headless.settings = replace(headless.settings, focus_named_rules_enabled=True)
     headless.applicationDidFinishLaunching_(None)
     headless._focus_ids_cache = (0.0, ["synthetic.previous"])
     headless.last_active_focus_ids = {"synthetic.previous"}
@@ -82,7 +84,7 @@ def test_public_active_focus_preserves_pause_when_named_detail_is_unknown(
     observation = _active_focus()
     client = _FocusClient(observation)
     settings = (
-        AgentMonitorSettings()
+        AgentMonitorSettings(focus_named_rules_enabled=True)
         .with_focus_sync_enabled(True)
         .with_dnd_focus_mode(DndMode.PAUSE)
         .with_focus_dim_rule("synthetic.work", 0.4)
@@ -119,6 +121,7 @@ def test_display_worker_handles_deep_json_and_recovers(
     path = tmp_path / "Assertions.json"
     monkeypatch.setattr(focus_sync, "ASSERTIONS_PATH", path)
     monkeypatch.setattr(focus_sync, "active_focus_mode_identifiers", _ACTUAL_NAMED_READER)
+    headless.settings = replace(headless.settings, focus_named_rules_enabled=True)
     headless.applicationDidFinishLaunching_(None)
     command = status_bar.RuntimeWorkCommand(
         domain=status_bar.RuntimeWorkerDomain.OS_POLL,
@@ -161,6 +164,7 @@ def test_list_focuses_handles_deep_json_and_recovers(
     depth = sys.getrecursionlimit() + 100
     broken = assertions if broken_file == "assertions" else configurations
     broken.write_text("[" * depth + "{}" + "]" * depth)
+    headless.settings = replace(headless.settings, focus_named_rules_enabled=True)
     reply = core_runtime._cmd_list_focuses(headless, {})
     assert reply["available"] is (broken_file == "assertions")
     assert reply["active_available"] is False

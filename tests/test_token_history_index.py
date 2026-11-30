@@ -427,7 +427,7 @@ def test_disable_closes_the_maintenance_loop(tmp_path, monkeypatch):
             calls.append("thread")
             self.target()
 
-    monkeypatch.setattr(core_runtime.threading, "Thread", Thread)
+    monkeypatch.setattr(core_runtime, "threading", SimpleNamespace(Thread=Thread))
     core_runtime._usage_history_warm_later(owner)
     assert waits == [8.0, 60.0]
     assert calls == ["thread", "warm"]

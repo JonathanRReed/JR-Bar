@@ -9,8 +9,8 @@ enum MenuBarPositionCopy {
     static let model = "Position is the setting. Everything left of the JR-Bar icon is hidden; everything right of it stays. Hold ⌘ and drag an item across the icon to change it."
 
     /// The two ends of the gesture, for the diagram's captions.
-    static let hiddenCaption = "Hidden"
-    static let shownCaption = "Shown"
+    static let hiddenCaption = "Hidden side"
+    static let shownCaption = "Shown side"
     static let hiddenHint = "Drag an item here to hide it"
     static let shownHint = "Drag an item here to keep it"
 

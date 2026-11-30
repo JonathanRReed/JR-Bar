@@ -479,7 +479,7 @@ final class AskAnswerDesk {
         }
     }
 
-    /// Said when the monitor never confirmed: a timeout or a dropped
+    /// Said when the background service never confirmed: a timeout or a dropped
     /// connection may come after the answer went out, so the line does not
     /// claim the ask is still open.
     static let unconfirmedLine = "Not confirmed — check the session before answering again"

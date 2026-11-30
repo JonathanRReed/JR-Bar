@@ -24,10 +24,10 @@ struct DevicesPage: View {
     var body: some View {
         ScreenBarSettingsCard(store: store, device: Layout(entries: store.deviceEntries).screenBar)
         SettingGroup("All lights") {
-            SettingSlider(store, "Brightness", path: "global_brightness_scale", in: 0.05...1,
+            SettingSlider(store, SettingsFormRows.brightness.title, path: SettingsFormRows.brightness.path, in: 0.05...1,
                           default: 1, format: SettingsStore.percent)
             AutoDimModeRow(store: store)
-            SettingToggle(store, "Dim when nothing is running", path: "idle_dim_enabled", default: true)
+            SettingToggle(store, SettingsFormRows.dimWhenNothingIsRunning.title, path: SettingsFormRows.dimWhenNothingIsRunning.path, default: true)
         }
         let connected = Layout(entries: store.deviceEntries).devices.filter { store.deviceConnection($0.id).isConnected }
         if !connected.isEmpty || store.creatorMicroConnection.isConnected {
@@ -51,8 +51,8 @@ struct ScreenBarSettingsCard: View {
     var body: some View {
         SettingGroup(SurfaceWords.screenBar) {
             Provided(store, "virtual_status_device_enabled") {
-                SettingsRow(SurfaceWords.screenBar) {
-                    Toggle(SurfaceWords.screenBar, isOn: enabled).labelsHidden().toggleStyle(.switch)
+                SettingsRow(SettingsFormRows.screenBar.title) {
+                    Toggle(SettingsFormRows.screenBar.title, isOn: enabled).labelsHidden().toggleStyle(.switch)
                 }
             }
             ScreenBarCard(store: store, device: device)
@@ -155,7 +155,7 @@ struct DeviceCalibrationRow: View {
     let prefix: String
 
     var body: some View {
-        SettingRow("Colour calibration", subtitle: SettingsStore.calibrationSummary(prefix: prefix) { store.values.double($0) }) {
+        SettingRow(SettingsFormRows.colourCalibration.title, subtitle: SettingsStore.calibrationSummary(prefix: prefix) { store.values.double($0) }) {
             ActionButton("Calibrate…") { store.calibrating = deviceID }
                 .disabled(!store.isLive)
         }
@@ -183,7 +183,7 @@ extension SettingsStore {
 
 /// A device card's "Right now" line — blink(1)'s device status, for a
 /// light that says "Connected" and nothing else: why it is lit, whether
-/// the last write failed, how long ago the monitor last wrote it (the
+/// the last write failed, how long ago the background service last wrote it (the
 /// firmware restarts on every write, and a keepalive rewrites it), the
 /// program's size against the firmware's 512-byte / 20-line budget, the
 /// firmware's own verdict when it would refuse the text, and the drive
@@ -435,14 +435,14 @@ struct ScreenBarCard: View {
     var body: some View {
             Provided(store, "screen_bar_show_in_full_screen") {
                 SettingsRow(
-                    "In full screen",
+                    SettingsFormRows.inFullScreen.title,
                     subtitle: ScreenBarFullScreen(
                         shows: store.values.bool("screen_bar_show_in_full_screen") ?? true,
                         hideOverVideo: hideOverVideo
                     ).detail
                 ) {
                     Picker(
-                        "In full screen",
+                        SettingsFormRows.inFullScreen.title,
                         selection: Binding(
                             get: {
                                 ScreenBarFullScreen(
@@ -483,37 +483,37 @@ struct ScreenBarOptions: View {
         }
         SettingGroup("Visibility") {
             SettingToggle(
-                store, "Follow Alcove", subtitle: "Match Alcove's capsule width.",
-                path: "screen_bar_follow_alcove", default: true)
+                store, SettingsFormRows.followAlcove.title, subtitle: "Match Alcove's capsule width.",
+                path: SettingsFormRows.followAlcove.path, default: true)
         }
         SettingGroup("Shape and size") {
                 SettingToggle(
-                    store, "Notch wings", subtitle: "Status slots beside the notch: sessions on the left, the headline meter on the right.",
-                    path: "screen_bar_notch_wings", default: true)
+                    store, SettingsFormRows.notchWings.title, subtitle: "Status slots beside the notch: sessions on the left, the headline meter on the right.",
+                    path: SettingsFormRows.notchWings.path, default: true)
                 SettingPicker(
-                    store, "Notch shape", subtitle: notchShapeSubtitle,
-                    path: "screen_bar_notch_profile",
+                    store, SettingsFormRows.notchShape.title, subtitle: notchShapeSubtitle,
+                    path: SettingsFormRows.notchShape.path,
                     options: NotchProfile.allCases.map { ($0.rawValue, $0.title) },
                     default: NotchProfile.auto.rawValue)
                 if NotchProfile(setting: store.values.string("screen_bar_notch_profile")) == .custom
                     || store.searchHit?.title == "Corner radius" {
                     SettingSlider(
-                        store, "Corner radius", subtitle: "The bar's bottom corners, in points. Every notched MacBook measures about 8.",
-                        path: "screen_bar_notch_corner", in: 4...16, step: 0.5,
+                        store, SettingsFormRows.cornerRadius.title, subtitle: "The bar's bottom corners, in points. Every notched MacBook measures about 8.",
+                        path: SettingsFormRows.cornerRadius.path, in: 4...16, step: 0.5,
                         default: Double(NotchProfile.standardCornerRadius)
                     ) { SettingsStore.points($0) }
                     .disabled(NotchProfile(setting: store.values.string("screen_bar_notch_profile")) != .custom)
                 }
                 NullableSlider(
-                    store: store, title: "Gap width", subtitle: "The opening reserved for the notch, in points.",
+                    store: store, title: SettingsFormRows.gapWidth.title, subtitle: "The opening reserved for the notch, in points.",
                     path: "screen_bar_gap_width", range: 120...400, fallback: 180)
                 NullableSlider(
-                    store: store, title: "Mark width", subtitle: "How far the light extends beside the notch, in points.",
+                    store: store, title: SettingsFormRows.wingLength.title, subtitle: "How far the light extends beside the notch, in points.",
                     path: "screen_bar_wing_length", range: 0...80, fallback: 14)
         }
     }
 
-    /// The picker's note: what the machine reports and what the tray's
+    /// The picker's note: what the machine reports and what the bar's
     /// corners follow. The radius itself is measured — ~8 pt on every
     /// notched MacBook — so the named models agree; the picker is for
     /// the odd panel, not for flavour.
@@ -644,7 +644,7 @@ struct SettingsStudioLink: View {
     let store: SettingsStore
     var body: some View {
         SettingsGroup {
-            SettingsNavigationRow("Open \(SurfaceWords.studio)…") { store.onOpenEffects?() }
+            SettingsNavigationRow(SettingsFormRows.openStudio.title) { store.onOpenEffects?() }
         }
     }
 }
@@ -659,14 +659,14 @@ struct DeviceHardwareSettings: View {
     }
     var body: some View {
         if device.kind != "screen_bar" {
-            SettingToggle(store, "Use this device", subtitle: "Allow this device to show JR-Bar's lights.",
+            SettingToggle(store, SettingsFormRows.useThisDevice.title, subtitle: "Allow this device to show JR-Bar's lights.",
                           path: "\(device.prefix).enabled", default: true)
         }
-        SettingSlider(store, "Adjust brightness", subtitle: linkedBrightness ? "Follows the strip's brightness." : "Set how bright this device glows.",
+        SettingSlider(store, SettingsFormRows.adjustBrightness.title, subtitle: linkedBrightness ? "Follows the strip's brightness." : "Set how bright this device glows.",
                       path: "\(device.prefix).brightness", in: 0...255,
                       step: 1, default: 255) { "\(Int(($0 / 255 * 100).rounded()))%" }
             .disabled(linkedBrightness || (store.values.bool(SettingsPath("\(device.prefix).auto_brightness_enabled")) ?? false))
-        SettingToggle(store, "Auto-brightness", subtitle: "Adjust brightness to match the room.", path: "\(device.prefix).auto_brightness_enabled")
+        SettingToggle(store, SettingsFormRows.autoBrightness.title, subtitle: "Adjust brightness to match the room.", path: "\(device.prefix).auto_brightness_enabled")
             .disabled(linkedBrightness)
         DeviceCalibrationRow(store: store, deviceID: device.id, prefix: device.prefix)
     }
@@ -678,8 +678,8 @@ struct DeviceLinkSettings: View {
 
     var body: some View {
         SettingGroup("Pro & Dot") {
-            SettingToggle(store, "Dot follows strip", path: "devices_linked", default: true)
-            SettingSlider(store, "Dot brightness", path: "linked_dot_scale", in: 0.05...1,
+            SettingToggle(store, SettingsFormRows.dotFollowsStrip.title, path: SettingsFormRows.dotFollowsStrip.path, default: true)
+            SettingSlider(store, SettingsFormRows.dotBrightness.title, path: SettingsFormRows.dotBrightness.path, in: 0.05...1,
                           step: 0.05, default: 0.3, format: SettingsStore.percent)
                 .disabled(!(store.values.bool("devices_linked") ?? true))
             LinkedBrightnessToggle(store: store)
@@ -698,9 +698,9 @@ struct AutoDimSection: View {
     private var shownMode: AutoDimSettings.Mode {
         if let title = store.searchHit?.title {
             switch title {
-            case "Between", "Scheduled brightness": return .schedule
-            case "Display brightness floor": return .display
-            case "Room brightness floor", "Dark below", "Bright above", "Marks from room", "Learned from you": return .ambient
+            case SettingsFormRows.between.title, SettingsFormRows.scheduledBrightness.title: return .schedule
+            case SettingsFormRows.displayBrightnessFloor.title: return .display
+            case SettingsFormRows.roomBrightnessFloor.title, SettingsFormRows.darkBelow.title, SettingsFormRows.brightAbove.title, SettingsFormRows.marksFromRoom.title, SettingsFormRows.learnedFromYou.title: return .ambient
             default: break
             }
         }
@@ -716,7 +716,7 @@ struct AutoDimSection: View {
                 EmptyView()
             case .schedule:
                 Provided(store, AutoDimSettings.scheduleStartPath.description, AutoDimSettings.scheduleEndPath.description) {
-                    SettingRow("Between", subtitle: "A start after the end wraps midnight.") {
+                    SettingRow(SettingsFormRows.between.title, subtitle: "A start after the end wraps midnight.") {
                         HStack(spacing: 8) {
                             DatePicker("", selection: store.minutesOfDay(AutoDimSettings.scheduleStartPath.description, default: AutoDimSettings.defaults.scheduleStartMinutes),
                                        displayedComponents: .hourAndMinute).labelsHidden()
@@ -728,21 +728,21 @@ struct AutoDimSection: View {
                         }
                     }
                 }
-                SettingSlider(store, "Scheduled brightness", path: AutoDimSettings.scheduleFractionPath.description, in: AutoDimSettings.minFraction...1,
+                SettingSlider(store, SettingsFormRows.scheduledBrightness.title, path: AutoDimSettings.scheduleFractionPath.description, in: AutoDimSettings.minFraction...1,
                               default: AutoDimSettings.defaults.scheduleFraction, format: SettingsStore.percent)
             case .display:
-                SettingSlider(store, "Display brightness floor", subtitle: "The floor under the display's brightness.", path: AutoDimSettings.displayMinFractionPath.description,
+                SettingSlider(store, SettingsFormRows.displayBrightnessFloor.title, subtitle: "The floor under the display's brightness.", path: AutoDimSettings.displayMinFractionPath.description,
                               in: AutoDimSettings.minFraction...1, default: AutoDimSettings.defaults.displayMinFraction, format: SettingsStore.percent)
             case .ambient:
-                SettingSlider(store, "Room brightness floor", subtitle: "The brightness at the low lux mark.", path: AutoDimSettings.ambientMinFractionPath.description,
+                SettingSlider(store, SettingsFormRows.roomBrightnessFloor.title, subtitle: "The brightness at the low lux mark.", path: AutoDimSettings.ambientMinFractionPath.description,
                               in: AutoDimSettings.minFraction...1, default: AutoDimSettings.defaults.ambientMinFraction, format: SettingsStore.percent)
-                SettingNumberField(store, "Dark below", subtitle: "Full floor at this reading.", path: AutoDimSettings.ambientLuxFloorPath.description,
+                SettingNumberField(store, SettingsFormRows.darkBelow.title, subtitle: "Full floor at this reading.", path: AutoDimSettings.ambientLuxFloorPath.description,
                                    in: 0...AutoDimSettings.maxLux, default: AutoDimSettings.defaults.ambientLuxFloor, unit: "lux")
-                SettingNumberField(store, "Bright above", subtitle: "Full brightness at this reading; must be above the dark mark.", path: AutoDimSettings.ambientLuxCeilingPath.description,
+                SettingNumberField(store, SettingsFormRows.brightAbove.title, subtitle: "Full brightness at this reading; must be above the dark mark.", path: AutoDimSettings.ambientLuxCeilingPath.description,
                                    in: 0...AutoDimSettings.maxLux, default: AutoDimSettings.defaults.ambientLuxCeiling, unit: "lux")
                 AutoDimLearningRow(store: store)
                 Provided(store, AutoDimSettings.ambientLuxFloorPath.description, AutoDimSettings.ambientLuxCeilingPath.description, recordsControl: false) {
-                    SettingRow("Marks from room", subtitle: "Dark below a quarter of the live lux, bright above 1.6 times it.") {
+                    SettingRow(SettingsFormRows.marksFromRoom.title, subtitle: "Dark below a quarter of the live lux, bright above 1.6 times it.") {
                         Button("Use current light") { useRoomLight() }
                             .disabled(roomMarks == nil)
                             .help(roomMarks.map { "Writes “Dark below” \(Int($0.floor)) lux and “Bright above” \(Int($0.ceiling)) lux" }
@@ -791,7 +791,7 @@ struct AutoDimSection: View {
 
 /// `auto_dim_learning`: what the panel's brightness slider has taught the
 /// ambient curve. Every slider move in Ambient mode is a vote — at this
-/// light, this level — and once the votes span enough light the monitor
+/// light, this level — and once the votes span enough light the background service
 /// offers a curve that fits them better than the one set now. It is only
 /// ever offered: "Use it" writes the three marks and the level, "Forget"
 /// clears the votes. A monitor without the command shows nothing.
@@ -849,7 +849,7 @@ struct AutoDimLearningRow: View {
     var body: some View {
         Group {
             if let learning {
-                SettingRow("Learned from you", subtitle: learning.sentence) {
+                SettingRow(SettingsFormRows.learnedFromYou.title, subtitle: learning.sentence) {
                     HStack(spacing: 6) {
                         if learning.ready, learning.suggested != nil {
                             Button("Use it") { apply() }
@@ -946,8 +946,8 @@ struct AutoDimModeRow: View {
 
     var body: some View {
         Provided(store, AutoDimSettings.modePath.description) {
-            SettingsRow("Auto-dim") {
-                Picker("Auto-dim", selection: store.string(AutoDimSettings.modePath.description, default: "off")) {
+            SettingsRow(SettingsFormRows.autoDim.title) {
+                Picker(SettingsFormRows.autoDim.title, selection: store.string(AutoDimSettings.modePath.description, default: "off")) {
                     ForEach(AutoDimSettings.Mode.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
                 .labelsHidden()
@@ -962,15 +962,15 @@ struct LightingOptions: View {
 
     var body: some View {
         SettingGroup("Dimming") {
-            SettingSlider(store, "After", path: "idle_dim_after_minutes", in: 1...180, step: 1,
+            SettingSlider(store, SettingsFormRows.after.title, path: SettingsFormRows.after.path, in: 1...180, step: 1,
                           default: 10, format: SettingsStore.minutes)
-            SettingSlider(store, "Idle brightness", path: "idle_dim_fraction", in: 0.05...1,
+            SettingSlider(store, SettingsFormRows.idleBrightness.title, path: SettingsFormRows.idleBrightness.path, in: 0.05...1,
                           default: 0.3, format: SettingsStore.percent)
-            SettingToggle(store, "Dim on display sleep", path: "sleep_dim_enabled", default: true)
-            SettingSlider(store, "Sleep brightness", path: "sleep_dim_fraction", in: 0.05...1,
+            SettingToggle(store, SettingsFormRows.dimOnDisplaySleep.title, path: SettingsFormRows.dimOnDisplaySleep.path, default: true)
+            SettingSlider(store, SettingsFormRows.sleepBrightness.title, path: SettingsFormRows.sleepBrightness.path, in: 0.05...1,
                           default: 0.2, format: SettingsStore.percent)
-            SettingToggle(store, "Turn off when idle", path: "idle_auto_off_enabled")
-            SettingSlider(store, "Off after", path: "idle_auto_off_after_minutes", in: 5...1440, step: 5,
+            SettingToggle(store, SettingsFormRows.turnOffWhenIdle.title, path: SettingsFormRows.turnOffWhenIdle.path)
+            SettingSlider(store, SettingsFormRows.offAfter.title, path: SettingsFormRows.offAfter.path, in: 5...1440, step: 5,
                           default: 60, format: SettingsStore.minutes)
         }
         AutoDimSection(store: store)

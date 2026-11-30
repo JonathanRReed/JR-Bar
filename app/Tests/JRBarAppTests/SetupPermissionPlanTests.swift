@@ -39,14 +39,14 @@ struct SetupPermissionPlanTests {
         #expect(external.active == [.notifications, .screenRecording, .accessibility])
     }
 
-    @Test("Follow Focus needs both grants even when utilities are disabled")
+    @Test("Follow Focus leaves named reads off until separately enabled")
     func followFocusWithoutUtilities() {
         let document = SettingsDocument(.object(["focus_sync_enabled": .bool(true)]))
         let plan = SetupPermissionPlan.features(toys: ToysState(),
                                                utilities: UtilitiesState(enabled: false),
                                                document: document, followsAlcove: false)
-        #expect(plan.active == [.notifications, .fullDiskAccess, .focusStatus])
-        #expect(!plan.optional.contains(.fullDiskAccess))
+        #expect(plan.active == [.notifications, .focusStatus])
+        #expect(plan.optional.contains(.fullDiskAccess))
         #expect(!plan.optional.contains(.focusStatus))
     }
 
@@ -80,7 +80,8 @@ struct SetupPermissionPlanTests {
     func daemonAndRuleFeatures() {
         let document = SettingsDocument(.object([
             "calendar_alerts_enabled": .bool(true), "reminder_alerts_enabled": .bool(true),
-            "focus_sync_enabled": .bool(true), "closed_lid_awake_policy": .string("agents"),
+            "focus_sync_enabled": .bool(true), "focus_named_rules_enabled": .bool(true),
+            "closed_lid_awake_policy": .string("agents"),
         ]))
         var utilities = UtilitiesState()
         utilities.menuBar.triggerRules = [

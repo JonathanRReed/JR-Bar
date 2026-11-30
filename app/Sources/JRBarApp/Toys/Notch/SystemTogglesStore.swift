@@ -282,9 +282,9 @@ final class SystemTogglesStore {
 
         /// Hold until the agents working now stop — the daemon's `agents`
         /// lease, Amphetamine's "while an app runs" for agent runs. Only
-        /// the monitor knows when they stop, so with none it says so in
+        /// the background service knows when they stop, so with none it says so in
         /// the caption rather than guessing at a deadline. An assertion
-        /// the app took while the monitor was away lets go once the lease
+        /// the app took while the background service was away lets go once the lease
         /// is in, never before: the Mac is held throughout.
         func holdAwakeUntilAgentsFinish() {
             guard daemonLive, sendLease != nil, !leaseUnsupported else {

@@ -140,7 +140,7 @@ struct MenuBarHidingStatus: Equatable, Sendable {
                 ?? "Quit or switch off a menu bar item to give the JR-Bar icon a place."
             return MenuBarHidingStatus(
                 tone: .warning, headline: "The bar is too full for the JR-Bar icon",
-                detail: "macOS has parked the icon, so nothing can hide by position. \(help) Switch items off in System Settings › Control Center › Menu Bar Only, or quit the apps that draw them.",
+                detail: "macOS has parked the icon, so nothing can hide by position. \(help) Switch items off in System Settings, or quit the apps that draw them.",
                 fix: nil, fixTitle: nil, offersShowEverything: true)
         }
         if i.revealed {
@@ -169,7 +169,7 @@ struct MenuBarHidingStatus: Equatable, Sendable {
         case .settling:
             return MenuBarHidingStatus(
                 tone: .note, headline: "Enabled, checking the divider",
-                detail: "The menu bar is settling. JR-Bar will check the divider after a fresh reading.",
+                detail: "The menu bar is settling. JR-Bar will check the icon’s position after a fresh reading.",
                 fix: nil, fixTitle: nil, offersShowEverything: true)
         case .reseated:
             return MenuBarHidingStatus(

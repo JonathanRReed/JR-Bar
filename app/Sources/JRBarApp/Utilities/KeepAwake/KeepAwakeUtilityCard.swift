@@ -120,9 +120,6 @@ struct KeepAwakeUtilityControls: View {
     var now: Date?
     /// A failed read for render proofs; nil follows the live read.
     var holdersFailed: Bool?
-    var section: Section = .all
-
-    enum Section { case all, session, options }
     @Environment(SettingsStore.self) private var settings: SettingsStore?
     /// The last read, shown at once while a fresh one runs off the main
     /// thread.
@@ -140,43 +137,36 @@ struct KeepAwakeUtilityControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
-            if section != .options {
-                SettingGroup("Keep Awake") {
-                    nowLine
-                    presets
-                }
+            SettingGroup("Session") {
+                nowLine
+                sessionPresets(editable: false)
                 if let settings {
-                    SettingsGroup {
-                        Provided(settings, "keep_display_awake") { displayChoice }
-                    }
+                    Provided(settings, "keep_display_awake") { displayChoice }
                 }
             }
-            if section != .session {
-                SettingGroup("Keep Awake notices") {
-                Toggle(isOn: Binding(get: { headsUpOn }, set: { on in
-                    headsUpOn = on
-                    toggles.state.headsUp.enabled = on
-                    toggles.state.syncAwakeChip()
-                })) {
-                    SettingLabel(title: "Heads-up before it ends",
-                                 subtitle: "A notice five minutes before the session ends offers 30 more minutes. Respects Focus and quiet hours.")
-                }
-                }
-                if section == .all {
-                    SettingsFeatureMoreOptions(id: utility.id, subtitle: "Custom durations, saved presets and other apps holding the Mac awake.") {
-                        options
-                    }
-                } else {
-                    options
-                }
-            }
+            SettingsFeatureMoreOptions(id: utility.id) { options }
         }
         .onAppear { headsUpOn = toggles.state.headsUp.enabled }
     }
 
     @ViewBuilder private var options: some View {
-        SettingGroup("Durations") { durationRows }
-        SettingGroup("Other apps") { othersRows }
+        SettingGroup("Durations") {
+            sessionPresets(editable: true)
+            durationRows
+        }
+        .modifier(FeatureRowAnchor(title: "Durations"))
+        SettingGroup("Notices") {
+            Toggle(isOn: Binding(get: { headsUpOn }, set: { on in
+                headsUpOn = on
+                toggles.state.headsUp.enabled = on
+                toggles.state.syncAwakeChip()
+            })) {
+                SettingLabel(title: "Heads-up before it ends",
+                             subtitle: "A notice five minutes before the session ends offers 30 more minutes.")
+            }
+        }
+        SettingGroup("Other apps holding this Mac awake") { othersRows }
+            .modifier(FeatureRowAnchor(title: "Other apps holding this Mac awake"))
     }
 
     private var displayChoice: some View {
@@ -219,7 +209,7 @@ struct KeepAwakeUtilityControls: View {
         .help(reading.chipHelp(now: at))
     }
 
-    private var presets: some View {
+    private func sessionPresets(editable: Bool) -> some View {
         var items = KeepAwakeMenu.items(durations: durations, reading: toggles.state.awakeReading,
                                         displayOn: toggles.awakeKeepsDisplay,
                                         monitorLive: toggles.state.daemonLive, now: now ?? Date())
@@ -228,20 +218,26 @@ struct KeepAwakeUtilityControls: View {
         }
         // The display switch is its own row below; Turn off shows only
         // while there is a hold to end (the menus keep it, greyed).
-        let buttons = items.filter { $0.choice != .keepDisplayOn && ($0.choice != .turnOff || $0.enabled) }
+        let quick: Set<KeepAwakeMenu.Choice> = [.seconds(1800), .seconds(3600), .seconds(7200), .indefinitely, .turnOff]
+        let buttons = items.filter { item in
+            guard item.choice != .keepDisplayOn, item.choice != .turnOff || item.enabled else { return false }
+            return editable ? !quick.contains(item.choice) || editingPresets : quick.contains(item.choice)
+        }
         return VStack(alignment: .trailing) {
-            Button(editingPresets ? "Done" : "Edit presets") { editingPresets.toggle() }
-                .controlSize(.small)
+            if editable {
+                Button(editingPresets ? "Done" : "Edit presets") { editingPresets.toggle() }
+                    .controlSize(.small)
+            }
             FlowLayout {
                 ForEach(buttons) { item in
                     HStack(spacing: 4) {
                         Button(presetTitle(item)) { KeepAwakeMenu.perform(item.choice, on: toggles) }
                             .controlSize(.small)
-                            .disabled(!item.enabled || editingPresets)
+                            .disabled(!item.enabled || (editable && editingPresets))
                             .help(item.choice == .untilAgentsFinish && !item.enabled
                                   ? "This preset needs JR-Bar to be connected."
                                   : item.title)
-                        if editingPresets, case .seconds(let seconds) = item.choice {
+                        if editable, editingPresets, case .seconds(let seconds) = item.choice {
                             Button {
                                 setDurations(durations.filter { $0 != seconds })
                             } label: {
@@ -261,7 +257,7 @@ struct KeepAwakeUtilityControls: View {
     /// The buttons' short words: "15 m", "Until 08:00", "Indefinitely".
     private func presetTitle(_ item: KeepAwakeMenu.Item) -> String {
         if case .seconds(let seconds) = item.choice { return KeepAwakeMenu.shortTitle(seconds: seconds) }
-        return item.title
+        return item.choice == .indefinitely ? "Until I stop" : item.title
     }
 
     // MARK: Durations
@@ -400,7 +396,7 @@ struct KeepAwakeCup: View {
 /// What the "Lid closed" row says under its picker, here and in Settings ›
 /// Power: a closed-lid hold rides the privileged sleep helper
 /// (`pmset disablesleep`), not macOS's own closed-lid mode, so it needs no
-/// charger or external display — only the helper, which the monitor
+/// charger or external display — only the helper, which the background service
 /// reports on.
 enum ClosedLidNote {
     static func text(_ lid: CoreClosedLid?) -> String {

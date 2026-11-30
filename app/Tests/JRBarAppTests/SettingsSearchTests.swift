@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import JRBarCore
 import Testing
 @testable import JRBarApp
@@ -9,6 +10,49 @@ import Testing
 @Suite struct SettingsSearchTests {
     private var entries: [SettingsSearchEntry] {
         SettingsSearch.rows + SettingsSearch.pages + SettingsSearch.shortcutRows
+    }
+
+    @Test func sharedFieldsHaveUniqueCatalogueKeysAndSearchEntries() throws {
+        let fields = SettingsFormRows.fields
+        let knownKeys = Set(SettingsKey.all.map(\.path))
+        let rowsByTitle = Dictionary(grouping: SettingsSearch.rows, by: \.title)
+        let paths = Set(fields.map(\.path))
+        #expect(paths.count == fields.count)
+        #expect(paths.isSubset(of: knownKeys))
+        for field in fields {
+            let expected = try #require(SettingsCatalogueHomes.expected[field.path])
+            let matches = try #require(rowsByTitle[field.title], "\(field.path) has no search result")
+            #expect(matches.contains { entry in
+                if expected.hasPrefix("studio.") { return entry.chapter == .lighting }
+                if let group = entry.advancedGroup { return expected == "sheet.\(group)" }
+                if expected == "devices/hardware" {
+                    return entry.chapter == .devices && ["Devices", "Pro & Dot", "Firmware"].contains(entry.group)
+                }
+                return entry.page.rawValue == expected
+            }, "\(field.path) searches outside \(expected)")
+        }
+    }
+
+    @Test @MainActor func permissionSearchOpensTheFeatureThatAsks() throws {
+        let store = SettingsStore(core: CoreModel(socketPath: "/nonexistent-settings-permission.sock"))
+        let cases: [(String, SettingsSearchEntry, SettingsStore.Page, SettingsSheet?)] = [
+            ("Focus Status", SettingsFormRows.followFocus.search, .alerts, nil),
+            ("Named Focus rules", SettingsFormRows.namedFocusRules.search, .alerts, nil),
+            ("Full Disk Access", SettingsFormRows.namedFocusAccess, .alerts, nil),
+            ("Notifications", SettingsFormRows.notificationAccess, .alerts, nil),
+            ("Bluetooth device notices", SettingsFormRows.bluetoothDeviceNotices, .notch, .feature("notch")),
+            ("Manage Dock access", SettingsFormRows.dockAccessibility, .notch, .feature("dock")),
+            ("Allow Screen Recording", SettingsFormRows.dockScreenRecording, .notch, .feature("dock")),
+        ]
+        for (query, row, page, sheet) in cases {
+            let matches = SettingsSearch.search(query, in: store.searchEntries)
+            let hit = try #require(matches.first { $0.id == row.id }, "\(query) must find its permission row")
+            store.reveal(hit)
+            #expect(store.page == page)
+            #expect(store.sheet == sheet)
+        }
+        #expect(store.pendingWrites == 0)
+        #expect(store.values.bool(SettingsPath(SettingsFormRows.namedFocusRules.path)) != true)
     }
 
     @Test func aRowsOwnWordsLandOnTheRow() {
@@ -72,6 +116,56 @@ import Testing
 
     @Test @MainActor func everyCatalogueKeyHasItsRenderedDestination() async throws {
         try await SettingsRenderProofTests.assertCatalogueHomes()
+    }
+
+    @Test @MainActor func moreOptionsSearchMountsItsTargetWithoutEditingSettings() async throws {
+        let fixture = try SettingsRenderProofTests.fixture()
+        defer { fixture.toys.shutdown() }
+        let awake = KeepAwakeUtility.shared
+        let previousHolders = awake.proofHolders
+        awake.proofHolders = []
+        defer { awake.proofHolders = previousHolders }
+        let store = fixture.settings
+        let cases: [(String, String)] = [
+            ("menuBar", "Cover material"), ("dock", "Open previews on"), ("notch", "Display"),
+            ("keepAwake", "Heads-up before it ends"), ("agents", "Quiet while you watch"),
+            ("confetti", "Hang time"), ("aquarium", "Bubbles"), ("notch-buddy", "Take walks"),
+            ("fold", "Perspective"), ("seasonal", SeasonalHoliday.christmas.displayName),
+        ]
+        let coreDocument = fixture.core.settings?.document
+        let utilities = fixture.utilities.state
+        let toys = fixture.toys.state
+        for (id, title) in cases {
+            let card: AnyView
+            if id == "seasonal" {
+                card = AnyView(SeasonalSettingsSection(toys: fixture.toys).cardBodyStyle())
+            } else {
+                card = AnyView(SettingsFeatureDetail(toy: try #require(store.cardToy(id))))
+            }
+            let view = card.environment(store)
+            let fold = SettingsFeatureOptions.fold(id)
+            store.setFold(fold, open: false)
+            let folded = await SettingsRenderProofTests.settingsPreference(SettingsFeatureRowTitles.self, in: view)
+            #expect(!folded.contains(title), "\(id) should start folded")
+
+            let hit = store.searchEntries.first { $0.card == id && $0.title == title }
+            if id == "fold" && !LidAngleSensor.isPresent {
+                #expect(hit == nil, "Fold is omitted on a Mac without a sensor")
+                store.setFold(fold, open: true)
+            } else {
+                let entry = try #require(hit)
+                store.reveal(entry)
+                #expect(store.isFoldOpen(fold))
+                #expect(store.searchHit == entry)
+            }
+
+            let opened = await SettingsRenderProofTests.settingsPreference(SettingsFeatureRowTitles.self, in: view)
+            #expect(opened.contains(title), "\(id) did not mount \(title)")
+            print("Feature labels \(id): \(folded.count) closed, \(opened.count) open")
+        }
+        #expect(fixture.core.settings?.document == coreDocument)
+        #expect(fixture.utilities.state == utilities)
+        #expect(fixture.toys.state == toys)
     }
 
     @Test func aRowThatIsOnlySometimesDrawnSaysWhenItAppears() {

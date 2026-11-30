@@ -53,8 +53,41 @@ def literal(expression: str) -> str | None:
     return ast.literal_eval(expression)
 
 
-def inventory() -> list[dict[str, str]]:
+def form_row_constants() -> dict[str, str]:
+    """Resolve titles and paths that the form and search index share."""
+    source = (APP / "SettingsFormRows.swift").read_text()
     constants: dict[str, str] = {}
+    surface = (ROOT / "JRBarCore/Wording.swift").read_text().split("public enum SurfaceWords {", 1)[1].split("\n}", 1)[0]
+    words = {"SurfaceWords." + name: value for name, value in re.findall(r'public static let (\w+) = "([^"]+)"', surface)}
+
+    def resolved(expression: str) -> str | None:
+        if (value := literal(expression)) is not None:
+            return value
+        if expression in words:
+            return words[expression]
+        parts = expression.split(" + ")
+        if len(parts) > 1:
+            values = [resolved(part) for part in parts]
+            if all(value is not None for value in values):
+                return "".join(value for value in values if value is not None)
+        return None
+
+    definitions = re.split(r"^    nonisolated static let ", source, flags=re.M)
+    for definition in definitions[1:]:
+        name = definition.split(" ", 1)[0]
+        call = re.search(r"SettingsSearchEntry\(", definition)
+        if call:
+            args = arguments(definition, call.end())
+            if len(args) >= 3 and (title := resolved(args[2])) is not None:
+                constants[f"SettingsFormRows.{name}.title"] = title
+        path = re.search(r',\s*path:\s*("(?:[^"\\]|\\.)*")\s*\)', definition)
+        if path and (value := literal(path[1])) is not None:
+            constants[f"SettingsFormRows.{name}.path"] = value
+    return constants
+
+
+def inventory() -> list[dict[str, str]]:
+    constants = form_row_constants()
     for file in ROOT.rglob("*.swift"):
         text = file.read_text()
         pattern = r'static let (\w+)(?:\s*:\s*[\w.]+)?\s*=\s*("(?:[^"\\]|\\.)*")'
@@ -72,14 +105,18 @@ def inventory() -> list[dict[str, str]]:
             named = dict(arg.split(":", 1) for arg in args if re.match(r"^\w+:\s", arg))
             named = {key: value.strip() for key, value in named.items()}
             title = named.get("title") if match[1] == "SettingLabel" else args[1] if len(args) > 1 else None
-            if title is None or literal(title) is None:
+            if title and title.startswith("SettingsFormRows."):
+                assert title in constants, title
+            if title is None or (resolved_title := literal(title) or constants.get(title)) is None:
                 continue
             location = f"{file.relative_to(APP)}:{text[:match.start()].count(chr(10)) + 1}"
             path = named.get("path", "")
+            if path.startswith("SettingsFormRows."):
+                assert path in constants, path
             # A parameter is a reusable atom, not another settings control.
             key = literal(path) or constants.get(path.removesuffix(".description"), location)
             subtitle = named.get("subtitle", "")
-            rows.append({"key": key, "title": literal(title) or "",
+            rows.append({"key": key, "title": resolved_title,
                          "subtitle": literal(subtitle) or constants.get(subtitle, ""),
                          "location": location})
     return rows
@@ -91,12 +128,22 @@ CONTEXTUAL_TITLES = {
     "Look": {"StudioLightPages.swift", "Toys/Fold/FoldToy.swift", "Toys/Aquarium/AquariumControls.swift"},
     "Size": {"Toys/NotchBuddyToy.swift", "Toys/ConfettiCard.swift"},
     "Sound": {"Toys/ConfettiCard.swift", "Toys/Aquarium/AquariumControls.swift"},
-    "Render with": {"Toys/NotchControlsView.swift", "Toys/Fold/FoldToy.swift",
-                    "Utilities/MenuBar/MenuBarUtilityCard.swift", "Utilities/Dock/DockUtilityCard.swift"},
+    "Use another app": {"Toys/NotchControlsView.swift", "Utilities/MenuBar/MenuBarUtilityCard.swift",
+                        "Utilities/Dock/DockUtilityCard.swift"},
 }
 
 # Fold's one slider helper chooses stepped or continuous, never both.
 ALTERNATIVE_BINDINGS = {"Toys/Fold/FoldToy.swift:FoldControlsView:value": 2}
+
+
+def test_shared_field_list_covers_every_declared_form_binding():
+    source = (APP / "SettingsFormRows.swift").read_text()
+    listing = source.split("static let fields: [SettingsFormField] = [", 1)[1].split("]", 1)[0]
+    names = re.findall(r"^\s*(\w+),$", listing, re.M)
+    listed = {f"SettingsFormRows.{name}.path" for name in names}
+    declared = {key for key in form_row_constants() if key.endswith(".path")}
+    assert len(names) == len(listed)
+    assert listed == declared
 
 
 def test_settings_have_one_binding_and_distinct_words():
@@ -123,11 +170,13 @@ def test_settings_have_one_binding_and_distinct_words():
     assert not collisions, f"Different Settings keys share words: {collisions}"
 
 
-def test_feature_options_do_not_repeat_the_index_switch():
+def test_feature_index_and_options_each_present_one_switch():
     index = (APP / "Utilities/UtilitiesPage.swift").read_text()
     sheet = (APP / "SettingsDestinations.swift").read_text()
     assert index.count("toy.isOn = $0") == 1
-    assert "SettingsFeatureDetail(toy: toy, showsHeading: false)" in sheet
+    detail = (APP / "SettingsNotchToolsPage.swift").read_text()
+    assert sheet.count("SettingsFeatureDetail(toy: toy)") == 1
+    assert detail.count("toy.isOn = $0") == 1
 
 
 def test_display_choice_has_one_settings_binding():

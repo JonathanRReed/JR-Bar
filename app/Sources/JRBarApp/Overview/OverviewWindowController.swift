@@ -11,8 +11,11 @@ final class OverviewWindowController: NSObject, NSWindowDelegate {
     /// key in another window never moves the selection.
     private var keyMonitor: Any?
 
-    init(store: OverviewStore) {
+    private let restart: (@MainActor () -> Void)?
+
+    init(store: OverviewStore, restart: (@MainActor () -> Void)? = nil) {
         self.store = store
+        self.restart = restart
         super.init()
     }
 
@@ -123,7 +126,7 @@ final class OverviewWindowController: NSObject, NSWindowDelegate {
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
         WindowContentLifecycle.attach(to: window, title: SurfaceWords.agents, subtitle: "JR-Bar") {
-            WindowContentLifecycle.hosting(OverviewView(store: store))
+            WindowContentLifecycle.hosting(OverviewView(store: store), core: store.core, restart: restart)
         }
     }
 

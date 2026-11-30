@@ -231,6 +231,8 @@ def product_wording(source: str) -> list[str]:
     """
     text, code = swift_regions(source)
     literals = [match[1] if match[1] is not None else match[2] for match in UI_COPY.finditer(text)]
+    row_titles = re.compile(r'SettingsSearchEntry\([^,\n]+,\s*(?:"[^"\n]*"|SurfaceWords\.\w+),\s*"((?:[^"\\]|\\.)*)"')
+    literals.extend(match[1] for match in row_titles.finditer(text))
     # String getters provide labels just as constructors do. Read only returned
     # literals, so switch inputs and stable protocol identifiers remain intact.
     names = r"(?:title|subtitle|detail|stateWord|word|sentence|label|purpose|message|errorDescription)"

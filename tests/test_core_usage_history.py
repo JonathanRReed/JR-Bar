@@ -181,6 +181,14 @@ def test_codex_records_are_priced_at_the_configured_default_model(tmp_path) -> N
     assert history.default_codex_model(tmp_path / "nowhere") is None
 
 
+def test_default_codex_model_reads_the_configured_home(tmp_path, monkeypatch):
+    config_home = tmp_path / "configured"
+    config_home.mkdir()
+    (config_home / "config.toml").write_text('model = "fixture-model"\n')
+    monkeypatch.setenv("CODEX_HOME", str(config_home))
+    assert history.default_codex_model() == "fixture-model"
+
+
 def test_models_split_tokens_and_dollars_by_model_most_tokens_first() -> None:
     hour_ago = NOW - timedelta(hours=1)
     records = [

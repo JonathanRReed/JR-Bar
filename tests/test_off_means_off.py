@@ -66,19 +66,19 @@ def test_disabled_device_is_not_inspected_even_while_another_device_is_on(tmp_pa
     assert all(off not in path.parents for path in touched)
 
 
-@pytest.mark.parametrize("profile_rules", [{}, {"work": "fixture"}])
-def test_disabled_daemon_consumers_only_schedule_standalone_profile_rules(controller, profile_rules):  # noqa: F811
+@pytest.mark.parametrize("named_rules_enabled", [False, True])
+def test_disabled_daemon_consumers_only_schedule_opted_in_focus_profiles(controller, named_rules_enabled):  # noqa: F811
     target, _ = controller
     off_device = DeviceDisplaySetting("fixture", "Fixture", "/tmp/jrbar-device-fixture", enabled=False)
     target.settings = replace(AgentMonitorSettings(), devices=(off_device,), focus_dim_rules={"work": 0.5},
-                              focus_profile_rules=profile_rules)
+                              focus_profile_rules={"work": "fixture"}, focus_named_rules_enabled=named_rules_enabled)
     target._runtime_started = True
     target.leds_enabled = True
     inputs = _inputs(screen_bar_enabled=False, visible=False)
     assert not target._device_inventory_should_run(inputs)
     assert not target._hardware_write_should_run(inputs)
     assert not target._lid_observation_should_run(inputs)
-    assert target._display_environment_should_run(inputs) == bool(profile_rules)
+    assert target._display_environment_should_run(inputs) == named_rules_enabled
     assert not target._calendar_observation_should_run(inputs)
     assert not target._reminders_observation_should_run(inputs)
     factory = _FakeAppKitFactory()
@@ -87,12 +87,12 @@ def test_disabled_daemon_consumers_only_schedule_standalone_profile_rules(contro
     live = target._runtime_timer_registry.snapshot().active_features
     assert RuntimeFeature.DEVICE_INVENTORY not in live
     assert RuntimeFeature.LID_OBSERVATION not in live
-    assert (RuntimeFeature.DISPLAY_ENVIRONMENT in live) == bool(profile_rules)
+    assert (RuntimeFeature.DISPLAY_ENVIRONMENT in live) == named_rules_enabled
     submissions = []
     target._display_environment_active = True
     target._os_poll_worker = SimpleNamespace(submit=submissions.append)
     target._display_environment_timer_fired()
-    assert submissions[0].payload.read_focus == bool(profile_rules)
+    assert submissions[0].payload.read_focus == named_rules_enabled
 
 
 def test_off_remote_peers_invalidates_its_timer_and_does_not_rearm(controller):  # noqa: F811

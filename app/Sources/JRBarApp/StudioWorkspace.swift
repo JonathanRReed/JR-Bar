@@ -59,7 +59,7 @@ struct StudioWorkspace: View {
         .background(.bar)
     }
 
-    @ViewBuilder private var page: some View {
+    @ViewBuilder var page: some View {
         switch store.mode {
         case .mix: StudioMixPage(store: store)
         case .providers:

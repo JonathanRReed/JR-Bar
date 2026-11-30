@@ -3,7 +3,7 @@ import Foundation
 import JRBarCore
 import SwiftUI
 
-/// Settings › Agents & Usage › Advanced › Hooks: the usage hooks the monitor runs when a quota
+/// Settings › Agents & Usage › Advanced › Hooks: the usage hooks the background service runs when a quota
 /// event happens (`usage_hooks` in the settings document; the daemon's
 /// `usage_event_hooks`). One switch for all of them, and one row per rule
 /// with its own switch, a Test button and the rule's last result.
@@ -19,9 +19,9 @@ struct UsageHooksSection: View {
 
     var body: some View {
         SettingGroup("Hooks", note: Self.note) {
-            SettingToggle(store, "Run usage hooks",
+            SettingToggle(store, SettingsFormRows.runUsageHooks.title,
                           subtitle: "Runs your own program when a quota runs low, runs out, resets or a provider stops answering.",
-                          path: "usage_hooks.enabled")
+                          path: SettingsFormRows.runUsageHooks.path)
             if let problem = model.configProblem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .jrbarType(.caption)
@@ -139,7 +139,7 @@ struct UsageHookRuleRow: Identifiable, Hashable {
         return legacyArgv ? "Runs \(command), with the first version's arguments" : "Runs \(command)"
     }
 
-    /// What the app can tell without asking the monitor.
+    /// What the app can tell without asking the background service.
     var localProblem: String? {
         if executable.isEmpty { return "no program to run" }
         if !executable.hasPrefix("/") { return "the executable must be an absolute path" }
@@ -156,7 +156,7 @@ struct UsageHookLastResult: Hashable {
     let sentence: String
     let at: Double?
     let ok: Bool
-    /// The event the run answered (`quota_low`), when the monitor says.
+    /// The event the run answered (`quota_low`), when the background service says.
     let event: String?
 
     init(sentence: String, at: Double?, ok: Bool, event: String? = nil) {
@@ -172,7 +172,7 @@ struct UsageHookLastResult: Hashable {
                   event: object["event"]?.stringValue)
     }
 
-    /// The sentence under a rule: the monitor's "Quota low: exit 0 in 0.1 s",
+    /// The sentence under a rule: the background service's "Quota low: exit 0 in 0.1 s",
     /// without the event's words when the rule's own title already says them.
     func shown(ruleEvent: String?) -> String {
         guard let event, event == ruleEvent, let words = UsageHookRuleRow.eventWords[event] else { return sentence }
@@ -192,7 +192,7 @@ struct UsageHookLastResult: Hashable {
     }
 }
 
-/// The monitor's side of the Hooks section: why a rule will not run, the
+/// The background service's side of the Hooks section: why a rule will not run, the
 /// last result per rule, and the Test button's round trip.
 @MainActor
 @Observable

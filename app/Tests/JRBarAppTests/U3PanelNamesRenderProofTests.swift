@@ -12,13 +12,17 @@ struct U3PanelNamesRenderProofTests {
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
     func allRequestedPanelStates() throws {
         typealias Fixture = PanelCompositionTests
-        let states = ["idle", "working", "one-ask", "several-asks", "failure", "near-limit", "at-limit",
+        let states = ["idle", "working", "facts", "one-ask", "several-asks", "failure", "near-limit", "at-limit",
                       "offline", "no-providers", "ten-sessions", "long-names", "accounts", "unnamed-accounts", "stale", "no-matches"]
         for state in states {
             let count = state == "ten-sessions" ? 10 : state == "idle" || state == "no-providers" ? 0 : 1
             var sessions = (0..<count).map { Fixture.session("claude:sample-\($0)", mode: state == "failure" ? "failed" : "working") }
             if state == "long-names" {
                 sessions[0].label = "Review the parser and the migration for a project with a long descriptive name"
+            }
+            if state == "facts" {
+                sessions[0].claudeActivity = CoreClaudeActivity(model: "claude-sonnet-4-6",
+                    tasks: .init(completed: 4, observedTotal: 5), idleTeammates: 2, quotaAutoResume: "stale")
             }
             let asks = (0..<(state == "one-ask" ? 1 : state == "several-asks" ? 3 : 0)).map {
                 CoreAsk(session: "codex:ask-\($0)", kind: "permission", openedAt: Fixture.time - 60,
@@ -50,6 +54,13 @@ struct U3PanelNamesRenderProofTests {
             if state == "failure", var facts = store.core.state {
                 facts.generation = 2
                 facts.aggregate.failed = 1
+                store.core.apply(.state(facts))
+            }
+            if state == "facts", var facts = store.core.state {
+                facts.generation = 2
+                facts.health = .object(["provider_local": .object(["claude": .object([
+                    "reason": .string("server_error"), "sessions": .number(3), "expires_at": .number(Fixture.time + 60),
+                ])])])
                 store.core.apply(.state(facts))
             }
             let composition = PanelComposition(store: store)

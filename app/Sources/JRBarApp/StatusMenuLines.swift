@@ -62,12 +62,12 @@ struct StatusMarkState: Equatable {
     }
 }
 
-/// The status item's menu lines in plain words: how the monitor is, what
+/// The status item's menu lines in plain words: how the background service is, what
 /// the lights are playing, and one line per provider shown in the menu bar.
 /// Raw socket reasons and the daemon's `why` codes stay in the log.
 enum StatusMenuLines {
     /// "Monitor · Connected", "Monitor · Reconnecting…", "Monitor · Not
-    /// connected. The monitor is not running.", or the supervisor's own
+    /// connected. The background service is not running.", or the supervisor's own
     /// sentence while it restarts or has given up.
     static func monitor(_ connection: CoreModel.Connection, hasState: Bool,
                         supervisor: CoreSupervisor.State? = nil) -> String {
@@ -85,7 +85,7 @@ enum StatusMenuLines {
         return "Background service · \(status)"
     }
 
-    /// What the lights play: the monitor's explanation while it is live
+    /// What the lights play: the background service's explanation while it is live
     /// ("Amber pulse: Claude is waiting on you"), the app's own fallback
     /// while it is not, then why the band holds still or what it follows.
     static func lights(live: Bool, explanation: LightExplanation?, offline: ScreenBarSourceLine.OfflineFeed?,
@@ -133,7 +133,7 @@ enum StatusMenuLines {
     }
 
     /// One line per provider, for the providers the menu bar meters:
-    /// "Claude 5h 42% used · resets 1:17 PM". A reading the monitor no
+    /// "Claude 5h 42% used · resets 1:17 PM". A reading the background service no
     /// longer vouches for says Stale; a window past its reset says so.
     static func usage(_ providers: [CoreProviderUsage], live: Bool, now: Double,
                       locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .current) -> [String] {
