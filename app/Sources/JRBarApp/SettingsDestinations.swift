@@ -51,6 +51,10 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
         case .notifications:
             if entry.group == "Phone alert" { return .phone }
             if entry.group == "Webhook" { return .remote }
+            if [SettingsFormRows.namedFocusRules.title, SettingsFormRows.namedFocusAccess.title,
+                SettingsFormRows.from.title, SettingsFormRows.notificationAccess.title].contains(entry.title) {
+                return .alerts
+            }
             if SettingsFold.isAdvanced(chapter: entry.chapter, group: entry.group)
                 || ["While quiet", "Dim to", "In Do Not Disturb", "Focus rules"].contains(entry.title) { return .alerts }
             return nil

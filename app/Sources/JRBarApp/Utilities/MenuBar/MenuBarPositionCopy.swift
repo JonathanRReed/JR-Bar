@@ -24,7 +24,7 @@ enum MenuBarPositionCopy {
             return "Hold ⌘ and drag \(name) left of the JR-Bar icon to hide it."
         case .shown:
             return parked
-                ? "\(name) is hidden beyond what the bar can draw at once. Open it from the Item Bar, or hide something else to make room, then hold ⌘ and drag it right of the icon."
+                ? "\(name) is hidden beyond what the bar can draw at once. Open it from the \(SurfaceWords.hiddenItemsList), or hide something else to make room, then hold ⌘ and drag it right of the icon."
                 : "Hold ⌘ and drag \(name) right of the JR-Bar icon to keep it shown. The hidden items are drawn now so you can reach it."
         case .alwaysHidden:
             return "Always hidden covers \(name) where it sits."
@@ -57,7 +57,7 @@ enum MenuBarPositionCopy {
     /// The card's reach line when a reveal could not draw everything.
     static func remainder(count: Int) -> String {
         count == 1
-            ? "1 hidden item doesn't fit on the bar at once. It waits in the Item Bar."
-            : "\(count) hidden items don't fit on the bar at once. They wait in the Item Bar."
+            ? "1 hidden item doesn't fit on the bar at once. It waits in the \(SurfaceWords.hiddenItemsList)."
+            : "\(count) hidden items don't fit on the bar at once. They wait in the \(SurfaceWords.hiddenItemsList)."
     }
 }

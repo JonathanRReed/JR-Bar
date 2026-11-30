@@ -263,17 +263,9 @@ struct ShortcutRow: View {
         }
     }
 
-    private var isProblem: Bool {
-        if registrationFailed { return true }
-        switch center.status(of: id) {
-        case .refused, .conflict: return true
-        default: return false
-        }
-    }
-
     var body: some View {
-        LabeledContent {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+        SettingsRow(title, subtitle: statusLine) {
+            HStack(spacing: JRBarTokens.Space.sm) {
                 ShortcutRecorderField(id: id, chord: chord, center: center,
                                       onChange: onChange, onTakeOver: onTakeOver)
                 if let isOn {
@@ -284,19 +276,8 @@ struct ShortcutRow: View {
                         .accessibilityLabel("\(title) enabled")
                 }
             }
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                if let line = statusLine {
-                    Text(line)
-                        .jrbarType(.callout)
-                        .foregroundStyle(isProblem ? AnyShapeStyle(Tone.neutral.color) : AnyShapeStyle(.secondary))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            .fixedSize(horizontal: true, vertical: false)
         }
-        .settingRowStyle()
-        .id(SettingsStore.rowAnchor(title))
     }
 }
 

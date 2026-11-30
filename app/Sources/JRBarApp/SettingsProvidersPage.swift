@@ -40,7 +40,9 @@ struct SettingsProvidersPage: View {
                 StatusBanner("No providers reported")
             }
             if store.isLive, list.failure != nil { SettingsProviderFailureBanner(list: list) }
-            SectionNote("Turning Watch off stops JR-Bar reading this agent. Its hook stays until you remove it.")
+            if !list.providers.isEmpty {
+                SectionNote("Turning Watch off stops JR-Bar reading that agent. Its hook stays installed.")
+            }
         }
         .id(SettingsStore.groupAnchor("Providers"))
         .task(id: store.isLive) { if store.isLive { await list.refresh() } }

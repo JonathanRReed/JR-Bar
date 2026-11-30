@@ -91,31 +91,37 @@ struct DockUtilityControls: View {
             }
             SettingGroup("Switching and exclusions") {
                 windowSwitcherToggle
-                SettingLabel(title: "Never preview",
+                SettingsInformationRow(title: "Never preview",
                              subtitle: Self.exclusionSummary(exclusions.wrappedValue.map(appName(for:))))
                 exclusionList
-                SettingLabel(title: "Never switch to",
+                SettingsInformationRow(title: "Never switch to",
                              subtitle: "Hide these apps from both switchers. Their Dock previews stay available.")
                 exclusionList(switcherExclusions, restore: "Show in the switcher again")
                     .disabled(!ownSwitcher)
             }
             SettingsFeatureMoreOptions(id: utility.id) {
-                SettingGroup("Preview behavior") {
+                SettingsFeatureOptionSection(card: utility.id, title: "Preview behavior", summary: previewSummary) {
                     previewControls
                     previewOptions
                 }
-                SettingGroup("Placement") {
+                SettingsFeatureOptionSection(card: utility.id, title: "Placement", summary: placementSummary) {
                     DockSettingsWidgetSample(size: utility.enhance.preferences.previewSize)
                     appearance
                 }
-                SettingGroup("Switching windows and apps") {
-                    switcherControls
-                    switcherOptions
+                SettingsFeatureOptionSection(card: utility.id, title: "Switchers", summary: switcherSummary) {
+                    SettingGroup("Switching windows and apps") {
+                        switcherControls
+                        switcherOptions
+                    }
                 }
-                SettingGroup("App widgets") { nativePreviews }
-                SettingGroup("Folders") {
-                    SettingLabel(title: "Folder pops",
-                                 subtitle: "Hover a Dock folder to browse its files. Command-click to open it in Finder.")
+                SettingsFeatureOptionSection(card: utility.id, title: "Widgets", summary: widgetSummary) {
+                    SettingGroup("App widgets") { nativePreviews }
+                }
+                SettingsFeatureOptionSection(card: utility.id, title: "Dock folders", summary: folderSummary) {
+                    SettingGroup("Folders") {
+                        SettingsInformationRow(title: "Folder pops",
+                                               subtitle: "Hover a Dock folder to browse its files. Command-click to open it in Finder.")
+                    }
                 }
             }
         }
@@ -127,6 +133,31 @@ struct DockUtilityControls: View {
             guard !renderSnapshot else { return }
             installed = await DockInstalledApps.load()
         }
+    }
+
+    private var previewSummary: String {
+        if !utility.settings().previewsWanted { return "Previews are off" }
+        return thumbnails.wrappedValue ? "Window images on" : "Window titles and icons"
+    }
+
+    private var placementSummary: String {
+        utility.enhance.preferences.coverDockLabel ? "Over the app name" : "Above the app name"
+    }
+
+    private var switcherSummary: String {
+        let count = [switcher.wrappedValue, appSwitcher.wrappedValue].filter { $0 }.count
+        return count == 0 ? "Both switchers off" : count == 1 ? "1 switcher set" : "2 switchers set"
+    }
+
+    private var widgetSummary: String {
+        let settings = utility.enhance.preferences
+        let count = [settings.calendarPreview, settings.musicPlayer, settings.remindersPreview,
+                     settings.shortcutsPreview, settings.mediaPreview].filter { $0 }.count
+        return count == 0 ? "No widgets selected" : count == 1 ? "1 widget selected" : "\(count) widgets selected"
+    }
+
+    private var folderSummary: String {
+        utility.settings().previewsWanted ? "Browse folders from the Dock" : "Requires Dock previews"
     }
 
     private var hoverPreviewToggle: some View {
@@ -157,8 +188,8 @@ struct DockUtilityControls: View {
                     .pickerStyle(.menu)
                     .fixedSize()
             } label: {
-                SettingLabel(title: "Use another app",
-                             subtitle: "Preview provider. Choosing DockDoor or ActiveDock pauses JR-Bar previews. The app switcher has a separate provider.")
+                SettingLabel(title: "Preview app",
+                             subtitle: "Choose who shows Dock previews. The app switcher is set separately.")
             }
             if let note = utility.providerNote {
                 providerNote(note, symbol: "arrow.triangle.2.circlepath",

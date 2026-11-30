@@ -26,49 +26,16 @@ struct NotificationsPage: View {
             AlertsProfileRow(store: store)
         }
 
-        SettingGroup("Completion") {
+        SettingsGroup {
             SettingToggle(store, SettingsFormRows.bannerWhenARunFinishes.title,
                           path: SettingsFormRows.bannerWhenARunFinishes.path, default: true)
-            if let action = SetupPermission.notifications.action(for: store.notificationPermission),
-               store.notificationPermission != .unknown {
-                SettingsRow(SettingsFormRows.notificationAccess.title, subtitle: SettingsFormRows.notificationAccess.subtitle) {
-                    Button(action.title) {
-                        Task {
-                            await SetupModel.requestNotifications()
-                            await store.refreshNotificationPermission()
-                        }
-                    }
-                    .accessibilityLabel("\(action.title) notifications")
-                }
+            RunFinishEffectsRow(store: store)
+            Provided(store, SettingsFormRows.alertAtThresholds.path, "quota_alert_thresholds") {
+                ThresholdRow(store: store)
             }
-            SettingToggle(store, SettingsFormRows.lightSweepWhenARunFinishes.title,
-                          path: SettingsFormRows.lightSweepWhenARunFinishes.path, default: true)
-        }
-        .task {
-            if !renderSnapshot { await store.refreshNotificationPermission() }
-        }
-
-        SettingsGroup {
             SettingToggle(store, SettingsFormRows.quietHours.title, path: SettingsFormRows.quietHours.path)
-            Provided(store, "dnd_schedule_start_minutes", "dnd_schedule_end_minutes") {
-                SettingRow(SettingsFormRows.from.title) {
-                    HStack(spacing: 8) {
-                        DatePicker("", selection: store.minutesOfDay("dnd_schedule_start_minutes", default: 1320), displayedComponents: .hourAndMinute).labelsHidden()
-                            .accessibilityLabel("Quiet hours from")
-                        Text("to").foregroundStyle(.secondary)
-                        DatePicker("", selection: store.minutesOfDay("dnd_schedule_end_minutes", default: 420), displayedComponents: .hourAndMinute).labelsHidden()
-                            .accessibilityLabel("Quiet hours until")
-                    }
-                }
-            }
-            .disabled(!(store.values.bool("dnd_schedule_enabled") ?? false))
-        }
-
-        SettingGroup("Focus") {
             FollowFocusRow(store: store)
-            NamedFocusAccessRow(store: store)
         }
-        QuotaAlertsGroup(store: store)
         SettingsGroup {
             SettingsFoldRow(store, id: SettingsFold.eventSounds, title: "Sounds") {
                 SoundsPage(store: store)
@@ -83,14 +50,38 @@ struct NotificationsPage: View {
     }
 }
 
+private struct RunFinishEffectsRow: View {
+    let store: SettingsStore
+
+    var body: some View {
+        let row = SettingsFormRows.lightSweepWhenARunFinishes
+        let lightSweep = store.bool(row.path, default: true)
+        let confetti = store.toys?.confetti
+        let confettiOn = confetti?.settings.triggers.sessionCompleted == true
+        let choices = [lightSweep.wrappedValue ? "Light sweep" : nil, confettiOn ? "Confetti" : nil].compactMap { $0 }
+        SettingsRow(row.title) {
+            Menu(choices.isEmpty ? "Nothing" : choices.joined(separator: " and ")) {
+                Toggle("Light sweep", isOn: lightSweep)
+                    .disabled(!store.isLive || store.values.bool(SettingsPath(row.path)) == nil)
+                if let confetti {
+                    Toggle("Confetti", isOn: confetti.bind(\.triggers.sessionCompleted))
+                }
+            }
+            .accessibilityLabel(row.title)
+        }
+        .settingControl([row.path])
+    }
+}
+
 private struct FollowFocusRow: View {
     let store: SettingsStore
     @ViewState private var requesting = false
+    @ViewState private var denied = false
 
     var body: some View {
         let row = SettingsFormRows.followFocus
         Provided(store, row.path) {
-            SettingsRow(row.title, subtitle: row.search.subtitle) {
+            SettingsRow(row.title, subtitle: denied ? "Allow Focus Status in System Settings to follow Focus." : nil) {
                 Toggle(row.title, isOn: Binding(
                     get: { store.values.bool(SettingsPath(row.path)) ?? false },
                     set: setEnabled
@@ -107,11 +98,13 @@ private struct FollowFocusRow: View {
             store.set(SettingsFormRows.followFocus.path, .bool(false))
             return
         }
+        denied = false
         requesting = true
         Task {
             defer { requesting = false }
             let access = await SetupModel.requestFocusStatus()
-            if access == .granted { store.set(SettingsFormRows.followFocus.path, .bool(true)) }
+            denied = access != .granted
+            if !denied { store.set(SettingsFormRows.followFocus.path, .bool(true)) }
         }
     }
 }
@@ -125,7 +118,7 @@ private struct NamedFocusAccessRow: View {
                       path: SettingsFormRows.namedFocusRules.path)
         if store.values.bool(SettingsPath(SettingsFormRows.namedFocusRules.path)) == true {
             SettingsRow(SettingsFormRows.namedFocusAccess.title) {
-                Button("Open Settings") { SetupModel.openSettingsPane(SetupModel.fullDiskAccessSettingsURL) }
+                Button("Open Settings…") { SetupModel.openSettingsPane(SetupModel.fullDiskAccessSettingsURL) }
                     .accessibilityLabel("Open Full Disk Access settings")
             }
         }
@@ -134,9 +127,42 @@ private struct NamedFocusAccessRow: View {
 
 struct AlertRulesOptions: View {
     let store: SettingsStore
+    @Environment(\.renderSnapshot) private var renderSnapshot
 
     var body: some View {
+        SettingGroup("Notifications") {
+            if let action = SetupPermission.notifications.action(for: store.notificationPermission),
+               store.notificationPermission != .unknown {
+                SettingsRow(SettingsFormRows.notificationAccess.title, subtitle: "Allow banners for asks and finished runs.") {
+                    Button(action.title) {
+                        Task {
+                            await SetupModel.requestNotifications()
+                            await store.refreshNotificationPermission()
+                        }
+                    }
+                    .accessibilityLabel("\(action.title) notifications")
+                }
+            } else if store.notificationPermission == .granted {
+                SettingsInformationRow(title: "Notifications allowed", subtitle: "JR-Bar can show banners for asks and finished runs.")
+            }
+        }
+        .task {
+            if !renderSnapshot { await store.refreshNotificationPermission() }
+        }
+
         SettingGroup("Quiet hours") {
+            Provided(store, "dnd_schedule_start_minutes", "dnd_schedule_end_minutes") {
+                SettingsRow(SettingsFormRows.from.title) {
+                    HStack(spacing: JRBarTokens.Space.sm) {
+                        DatePicker("", selection: store.minutesOfDay("dnd_schedule_start_minutes", default: 1320),
+                                   displayedComponents: .hourAndMinute).labelsHidden().accessibilityLabel("Quiet hours from")
+                        Text("to").foregroundStyle(.secondary)
+                        DatePicker("", selection: store.minutesOfDay("dnd_schedule_end_minutes", default: 420),
+                                   displayedComponents: .hourAndMinute).labelsHidden().accessibilityLabel("Quiet hours until")
+                    }
+                }
+            }
+            .disabled(!(store.values.bool("dnd_schedule_enabled") ?? false))
             SettingPicker(store, SettingsFormRows.whileQuiet.title, path: SettingsFormRows.whileQuiet.path, options: NotificationsPage.focusModes, default: "dark")
                 .disabled(!(store.values.bool("dnd_schedule_enabled") ?? false))
             SettingSlider(store, SettingsFormRows.dimTo.title, path: SettingsFormRows.dimTo.path, in: 0...1, default: 0.15, format: SettingsStore.percent)
@@ -144,6 +170,7 @@ struct AlertRulesOptions: View {
         }
 
         SettingGroup("Focus") {
+            NamedFocusAccessRow(store: store)
             SettingPicker(store, SettingsFormRows.inDoNotDisturb.title, path: SettingsFormRows.inDoNotDisturb.path, options: NotificationsPage.focusModes, default: "pause")
                 .disabled(!(store.values.bool("focus_sync_enabled") ?? false))
             if store.values.bool(SettingsPath(SettingsFormRows.namedFocusRules.path)) == true {
@@ -478,21 +505,24 @@ struct ThresholdRow: View {
     }
 
     var body: some View {
+        let enabled = store.bool(SettingsFormRows.alertAtThresholds.path, default: true)
         SettingsRow(SettingsFormRows.thresholds.title) {
-            HStack(spacing: 14) {
-                HStack(spacing: 4) {
-                    ValueText(text: "Nudge at \(binding(0).wrappedValue)%", width: 100)
+            HStack(spacing: JRBarTokens.Space.sm) {
+                HStack(spacing: JRBarTokens.Space.xs) {
+                    Text("\(binding(0).wrappedValue)%").monospacedDigit()
                     Stepper("", value: binding(0), in: 50...99).labelsHidden()
                         .accessibilityLabel("Nudge threshold")
-                }
-                HStack(spacing: 4) {
-                    ValueText(text: "Warn at \(binding(1).wrappedValue)%", width: 92)
+                    Text("and warn at")
+                    Text("\(binding(1).wrappedValue)%").monospacedDigit()
                     Stepper("", value: binding(1), in: 50...100).labelsHidden()
                         .accessibilityLabel("Warning threshold")
                 }
+                .disabled(!enabled.wrappedValue)
+                Toggle(SettingsFormRows.alertAtThresholds.title, isOn: enabled)
+                    .labelsHidden().toggleStyle(.switch)
+                    .id(SettingsStore.rowAnchor(SettingsFormRows.alertAtThresholds.title))
             }
         }
-        .disabled(!(store.values.bool("quota_alerts_enabled") ?? true))
     }
 }
 
@@ -583,16 +613,6 @@ struct SoundsAdvanced: View {
     }
 }
 
-
-struct QuotaAlertsGroup: View {
-    let store: SettingsStore
-    var body: some View {
-        SettingGroup("Quota alerts") {
-            SettingToggle(store, SettingsFormRows.alertAtThresholds.title, path: SettingsFormRows.alertAtThresholds.path, default: true)
-            Provided(store, "quota_alert_thresholds") { ThresholdRow(store: store) }
-        }
-    }
-}
 
 struct SilenceDuringCallsRow: View {
     @Bindable var store: SettingsStore

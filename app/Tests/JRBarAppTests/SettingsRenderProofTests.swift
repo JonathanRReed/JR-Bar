@@ -131,9 +131,10 @@ struct SettingsRenderProofTests {
         try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
         let fixture = try Self.fixture()
         defer { fixture.toys.shutdown() }
+        fixture.settings.showAdvanced(.privacy)
         for dark in [false, true] {
-            let presence = SettingsPageContainer(store: fixture.settings, page: .alerts)
-            let presenceImage = try Self.snapshot(presence, size: CGSize(width: 560, height: 7000), dark: dark)
+            let presence = SettingsSheetContent(store: fixture.settings, sheet: .advanced)
+            let presenceImage = try Self.snapshot(presence, size: CGSize(width: 560, height: 1450), dark: dark)
             try Self.write(presenceImage, named: "lifecycle-presence-\(dark ? "dark" : "light")")
             let studio = EffectStudioStore(core: fixture.core,
                 defaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.device-proof"))!, settings: fixture.settings)
@@ -325,35 +326,16 @@ struct SettingsRenderProofTests {
         withExtendedLifetime(fixture) {}
     }
 
-    /// Every page with its Advanced fold open, in both appearances.
-    @Test(.enabled(if: Self.enabled, "set JRBAR_RENDER_PROOF=1 to write the Settings PNGs"))
-    func pagesAdvancedOpen() throws {
-        try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
-        let fixture = try Self.fixture()
-        for page in SettingsStore.Page.allCases {
-            for dark in [false, true] where Self.wanted("advanced-\(page.rawValue)") {
-                fixture.settings.page = page
-                fixture.settings.setFold(SettingsFold.advanced(page), open: true)
-                let view = SettingsPageContainer(store: fixture.settings, page: page)
-                let rep = try Self.snapshot(view, size: CGSize(width: Self.paneWidth, height: 7000), dark: dark)
-                try Self.write(rep, named: "advanced-\(page.rawValue)-\(dark ? "dark" : "light")")
-            }
-        }
-        withExtendedLifetime(fixture) {}
-    }
-
-    /// Each Utilities and Toys card open on its own page, in both
-    /// appearances.
+    /// Each feature sheet from its Options destination, in both appearances.
     @Test(.enabled(if: Self.enabled, "set JRBAR_RENDER_PROOF=1 to write the card PNGs"))
     func cards() throws {
         try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
         let fixture = try Self.fixture()
         for card in Self.cardIDs(fixture) {
-            fixture.settings.expandedCards = [card]
-            let page = SettingsStore.Page.utilities
+            fixture.settings.openFeature(card)
             for dark in [false, true] where Self.wanted("card-\(card)") {
-                let view = SettingsPageContainer(store: fixture.settings, page: page)
-                let rep = try Self.snapshot(view, size: CGSize(width: Self.paneWidth, height: 6000), dark: dark)
+                let view = SettingsSheetContent(store: fixture.settings, sheet: .feature(card))
+                let rep = try Self.snapshot(view, size: CGSize(width: Self.paneWidth, height: 620), dark: dark)
                 try Self.write(rep, named: "card-\(card)-\(dark ? "dark" : "light")")
             }
         }
@@ -524,10 +506,14 @@ struct SettingsRenderProofTests {
         state.dock.enhance.dockGap = 12
         let utilities = UtilitiesStore(core: core, settings: settings, state: state)
         settings.utilities = utilities
-        settings.expandedCards = [utilities.dock.id]
+        settings.openFeature("dock")
+        settings.setFold(SettingsFeatureOptions.fold("dock"), open: true)
+        for section in ["Preview behavior", "Placement"] {
+            settings.setFold(SettingsFeatureOptions.section("dock", section), open: true)
+        }
         for dark in [false, true] where Self.wanted("card-dock") {
-            let view = SettingsPageContainer(store: settings, page: .utilities)
-            let rep = try Self.snapshot(view, size: CGSize(width: Self.paneWidth, height: 6000), dark: dark)
+            let view = SettingsSheetContent(store: settings, sheet: .feature("dock"))
+            let rep = try Self.snapshot(view, size: CGSize(width: Self.paneWidth, height: 2500), dark: dark)
             try Self.write(rep, named: "card-dock-custom-\(dark ? "dark" : "light")")
         }
         withExtendedLifetime((core, settings, toys, utilities)) {}
@@ -542,7 +528,7 @@ struct SettingsRenderProofTests {
         try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
         let fixture = try Self.fixture()
         let utility = fixture.utilities.menuBar
-        for dark in [false, true] where Self.wanted("card-menuBar-advanced") {
+        for dark in [false, true] where Self.wanted("card-menuBar-options-expanded") {
             let card = Form {
                 Section {
                     MenuBarUtilityControls(utility: utility, showAdvanced: true)
@@ -552,7 +538,7 @@ struct SettingsRenderProofTests {
             }
             .formStyle(.grouped)
             let rep = try Self.snapshot(card, size: CGSize(width: Self.paneWidth, height: 6000), dark: dark)
-            try Self.write(rep, named: "card-menuBar-advanced-\(dark ? "dark" : "light")")
+            try Self.write(rep, named: "card-menuBar-options-expanded-\(dark ? "dark" : "light")")
         }
         withExtendedLifetime(fixture) {}
     }
@@ -593,18 +579,20 @@ struct SettingsRenderProofTests {
 
     // MARK: lane confetti
 
-    /// A search for Hang time: the Confetti card opens with Adjust open
-    /// under it, so the row the search named is on show. Adjust opens
-    /// once per search, so each shot searches again.
+    /// Finding Hang time opens the Confetti options and scrolls to its control.
     @Test(.enabled(if: Self.enabled, "set JRBAR_RENDER_PROOF=1 to write the card PNGs"))
-    func confettiSearchOpensAdjust() throws {
+    func confettiSearchOpensMoreOptions() async throws {
         try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
         let fixture = try Self.fixture()
         for dark in [false, true] where Self.wanted("card-confetti-search") {
             fixture.settings.reveal(SettingsSearchEntry(.toys, "Confetti", "Hang time", card: "confetti"))
-            let view = SettingsPageContainer(store: fixture.settings, page: .utilities)
-            let rep = try Self.snapshot(view, size: CGSize(width: Self.paneWidth, height: 6000), dark: dark)
-            try Self.write(rep, named: "card-confetti-search-\(dark ? "dark" : "light")")
+            let sheet = try #require(fixture.settings.sheet)
+            #expect(sheet == .feature("confetti"))
+            let view = SettingsSheetContent(store: fixture.settings, sheet: sheet)
+                .environment(\.renderSnapshot, true)
+            try await Self.keySnapshot(view, name: "card-confetti-search", height: 620, dark: dark)
+            fixture.settings.closeSettingsSheet()
+            fixture.settings.setFold(SettingsFeatureOptions.fold("confetti"), open: false)
         }
         withExtendedLifetime(fixture) {}
     }
@@ -631,7 +619,8 @@ struct SettingsRenderProofTests {
             let rep = try Self.snapshot(row, size: CGSize(width: Self.paneWidth, height: 360), dark: dark)
             try Self.write(rep, named: "settings-screenbar-hidden-apps-\(dark ? "dark" : "light")")
         }
-        fixture.settings.expandedCards = ["keepAwake"]
+        fixture.settings.openFeature("keepAwake")
+        fixture.settings.setFold(SettingsFeatureOptions.fold("keepAwake"), open: true)
         // The real page's card, with fixed holders: this Mac's own power
         // holders never reach the PNG.
         KeepAwakeUtility.shared.proofHolders = [
@@ -639,9 +628,9 @@ struct SettingsRenderProofTests {
         ]
         defer { KeepAwakeUtility.shared.proofHolders = nil }
         for dark in [false, true] where Self.wanted("card-keepAwake") {
-            let view = SettingsPageContainer(store: fixture.settings, page: .utilities)
-            let rep = try Self.snapshot(view, size: CGSize(width: Self.paneWidth, height: 6000), dark: dark)
-            try Self.write(rep, named: "card-keepAwake-\(dark ? "dark" : "light")")
+            let view = SettingsSheetContent(store: fixture.settings, sheet: .feature("keepAwake"))
+            let rep = try Self.snapshot(view, size: CGSize(width: Self.paneWidth, height: 1050), dark: dark)
+            try Self.write(rep, named: "card-keepAwake-holders-\(dark ? "dark" : "light")")
         }
         withExtendedLifetime(fixture) {}
     }
@@ -848,7 +837,7 @@ extension SettingsRenderProofTests {
         await fixture.settings.providerList.refresh()
         fixture.settings.t3Integration.receive(T3CodeStatus(present: true, enabled: true, readOnly: true,
                                                           observation: nil, running: false, installed: true))
-        for page in SettingsStore.Page.allCases {
+        for page in SettingsStore.Page.sidebarPages {
             fixture.settings.page = page
             let heights: [SettingsStore.Page: CGFloat] = [
                 .alerts: 3200, .shortcuts: 2400, .remote: 2200, .advanced: 2400,
@@ -860,33 +849,24 @@ extension SettingsRenderProofTests {
                                            name: "u3-\(page.rawValue)", height: height, dark: dark)
             }
         }
-        for page in [SettingsStore.Page.agents, .alerts, .shortcuts] {
-            fixture.settings.page = page
-            fixture.settings.subpage = "advanced"
-            for dark in [false, true] {
-                try await Self.keySnapshot(SettingsRootView(store: fixture.settings),
-                                           name: "u3-\(page.rawValue)-advanced", height: page == .alerts ? 2800 : 1600, dark: dark)
-            }
-        }
         fixture.settings.page = .agents
         fixture.settings.selectedProvider = "claude"
         for dark in [false, true] {
             try await Self.keySnapshot(SettingsRootView(store: fixture.settings), name: "u3-provider-detail", height: 1000, dark: dark)
         }
-        fixture.settings.page = .utilities
-        fixture.settings.subpage = "keepAwake"
+        fixture.settings.openFeature("keepAwake")
         for dark in [false, true] {
-            try await Self.keySnapshot(SettingsRootView(store: fixture.settings), name: "u3-keep-awake", height: 1700, dark: dark)
+            let sheet = SettingsSheetContent(store: fixture.settings, sheet: .feature("keepAwake"))
+            try await Self.keySnapshot(sheet, name: "u3-keep-awake", height: 620, dark: dark)
         }
-        for id in Self.cardIDs(fixture) where id != fixture.toys.notch?.id {
-            fixture.settings.subpage = id
-            fixture.settings.expandedCards.insert(id)
-            let height: CGFloat = id == "menuBar" ? 6000 : id == "dock" ? 4500 : 2600
+        for id in Self.cardIDs(fixture) where id != "agents" {
+            fixture.settings.openFeature(id)
             for dark in [false, true] {
-                try await Self.keySnapshot(SettingsRootView(store: fixture.settings),
-                                           name: "u3-detail-\(id)", height: height, dark: dark)
+                let sheet = SettingsSheetContent(store: fixture.settings, sheet: .feature(id))
+                try await Self.keySnapshot(sheet, name: "u3-detail-\(id)", height: 620, dark: dark)
             }
         }
+        fixture.settings.closeSettingsSheet()
         fixture.settings.page = .devices
         fixture.core.handle(.disconnected(reason: "Synthetic disconnect"))
         for dark in [false, true] {
@@ -1036,6 +1016,10 @@ extension SettingsRenderProofTests {
             let form = SettingsPageBody(store: store, page: page).environment(store)
             record(try await controlPaths(form), at: page.rawValue)
         }
+        store.openFeature("keepAwake")
+        let awake = SettingsSheetContent(store: store, sheet: .feature("keepAwake"))
+        record(try await controlPaths(awake), at: "notch/keepAwake")
+        store.closeSettingsSheet()
         store.page = .agents
         let providerPage = SettingsProviderDetail(store: store, provider: provider.id)
         record(try await controlPaths(providerPage), at: "agents/provider")
@@ -1148,7 +1132,7 @@ extension SettingsRenderProofTests {
         """.utf8))
         fixture.settings.providerList.readRows = { [row] }
         await fixture.settings.providerList.refresh()
-        for page in SettingsStore.Page.allCases {
+        for page in SettingsStore.Page.sidebarPages {
             fixture.settings.page = page
             try await Self.keySnapshot(SettingsRootView(store: fixture.settings), name: "fix-\(page.rawValue)", height: 620, dark: false)
         }
@@ -1160,17 +1144,16 @@ extension SettingsRenderProofTests {
         await fixture.settings.providerList.refresh()
         fixture.settings.selectedProvider = "claude"
         try await Self.keySnapshot(SettingsRootView(store: fixture.settings), name: "fix-provider-detail", height: 620, dark: false)
-        fixture.settings.page = .alerts
-        fixture.settings.subpage = "advanced"
-        try await Self.keySnapshot(SettingsRootView(store: fixture.settings), name: "fix-alerts-advanced", height: 620, dark: false)
-        fixture.settings.page = .utilities
-        fixture.settings.subpage = "keepAwake"
+        fixture.settings.openFeature("keepAwake")
         let previous = KeepAwakeUtility.shared.proofHolders
         KeepAwakeUtility.shared.proofHolders = []
         defer { KeepAwakeUtility.shared.proofHolders = previous }
-        try await Self.keySnapshot(SettingsRootView(store: fixture.settings), name: "fix-keep-awake", height: 620, dark: false)
-        fixture.settings.subpage = "notch-buddy"
-        try await Self.keySnapshot(SettingsRootView(store: fixture.settings), name: "fix-buddy", height: 620, dark: false)
+        let awakeSheet = SettingsSheetContent(store: fixture.settings, sheet: .feature("keepAwake"))
+        try await Self.keySnapshot(awakeSheet, name: "fix-keep-awake", height: 620, dark: false)
+        fixture.settings.openFeature("notch-buddy")
+        let buddySheet = SettingsSheetContent(store: fixture.settings, sheet: .feature("notch-buddy"))
+        try await Self.keySnapshot(buddySheet, name: "fix-buddy", height: 620, dark: false)
+        fixture.settings.closeSettingsSheet()
         fixture.settings.page = .devices
         fixture.settings.openFolds.insert(SettingsFold.dotClock)
         try await Self.keySnapshot(ScrollView { VStack {
@@ -1178,7 +1161,7 @@ extension SettingsRenderProofTests {
         }.padding(JRBarTokens.Space.lg) }.environment(fixture.settings), name: "fix-hardware-links", height: 620, dark: false)
         fixture.core.handle(.disconnected(reason: "Synthetic disconnect"))
         try await Self.keySnapshot(SettingsRootView(store: fixture.settings), name: "fix-devices-offline", height: 620, dark: false)
-        for page in [SettingsStore.Page.devices, .utilities, .agents] {
+        for page in [SettingsStore.Page.devices, .notch, .agents] {
             fixture.settings.page = page
             try await Self.keySnapshot(SettingsRootView(store: fixture.settings), name: "fix-\(page.rawValue)", height: 620, dark: true)
         }
@@ -1194,6 +1177,7 @@ extension SettingsRenderProofTests {
         let fixture = try Self.fixture(firmware: firmware)
         defer { fixture.toys.shutdown() }
         fixture.settings.launchAtLoginStatus = { false }
+        await fixture.settings.refreshLaunchAtLogin().value
         fixture.settings.notificationPermission = .denied
         let document = SettingsDocument(try Self.document())
             .replacing(SettingsPath(SettingsFormRows.namedFocusRules.path), with: .bool(true))
@@ -1219,17 +1203,19 @@ extension SettingsRenderProofTests {
         for dark in [false, true] {
             for page in SettingsStore.Page.sidebarPages {
                 fixture.settings.open(named: page.rawValue)
-                let height: CGFloat = page == .alerts ? 820 : 680
-                try await renderU2(SettingsRootView(store: fixture.settings),
-                                   size: CGSize(width: 820, height: height),
-                                   named: page.rawValue, dark: dark)
+                let pageView = SettingsRootView(store: fixture.settings)
+                    .environment(\.renderSnapshot, true)
+                try await Self.keySnapshot(pageView, name: "u2-\(page.rawValue)", height: 620, dark: dark)
             }
 
             fixture.settings.showAdvanced()
             try await sheetProof(.advanced, store: fixture.settings, named: "advanced-closed", dark: dark)
 
-            fixture.settings.showAdvanced(.power)
-            try await sheetProof(.advanced, store: fixture.settings, named: "advanced-power", dark: dark)
+            for group in SettingsAdvancedGroup.allCases {
+                fixture.settings.showAdvanced(group)
+                let name = "advanced-" + String(describing: group)
+                try await sheetProof(.advanced, store: fixture.settings, named: name, dark: dark)
+            }
 
             let hit = try #require(SettingsSearch.search("alert burst", in: fixture.settings.searchEntries).first)
             fixture.settings.reveal(hit)
@@ -1249,14 +1235,21 @@ extension SettingsRenderProofTests {
         offline.settings.launchAtLoginStatus = { false }
         #expect(!offline.settings.isLive)
         for dark in [false, true] {
-            try await renderU2(SettingsRootView(store: offline.settings),
-                               size: CGSize(width: 820, height: 680), named: "offline", dark: dark)
+            let pageView = SettingsRootView(store: offline.settings)
+                .environment(\.renderSnapshot, true)
+            try await Self.keySnapshot(pageView, name: "u2-offline", height: 620, dark: dark)
         }
     }
 
     private func sheetProof(_ sheet: SettingsSheet, store: SettingsStore, named name: String, dark: Bool) async throws {
         let view = SettingsSheetContent(store: store, sheet: sheet)
-        try await renderU2(view, size: CGSize(width: 650, height: 650), named: name, dark: dark)
+        let height: CGFloat
+        if sheet == .advanced && store.searchHit == nil {
+            height = store.advancedGroups.isEmpty ? 780 : 1_250
+        } else {
+            height = 650
+        }
+        try await renderU2(view, size: CGSize(width: 650, height: height), named: name, dark: dark)
     }
 
     private func renderU2<V: View>(_ view: V, size: CGSize, named name: String, dark: Bool) async throws {

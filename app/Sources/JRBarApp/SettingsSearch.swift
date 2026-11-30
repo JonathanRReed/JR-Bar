@@ -31,7 +31,7 @@ struct SettingsSearchEntry: Hashable, Identifiable, Sendable {
         switch title {
         case SettingsFormRows.showThePanel.title: return .general
         case SettingsFormRows.openTheShelf.title, SettingsFormRows.commandPalette.title: return .notch
-        case "Quota alerts", "Alert at thresholds", "Thresholds": return .alerts
+        case "Quota alerts", "Alert at thresholds", "Quota alert at": return .alerts
         default: return chapter.page.visiblePage
         }
     }

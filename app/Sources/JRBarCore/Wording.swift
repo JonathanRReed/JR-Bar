@@ -19,6 +19,15 @@ public enum SurfaceWords {
     public static let settings = "Settings"
     public static let whatsNew = "What's New"
     public static let backgroundService = "background service"
+
+    // U5 utility and toy card names.
+    public static let hiddenItemsList = "Hidden Items List"
+}
+
+// U5 Menu Bar rule labels.
+public enum MenuBarOptionWords {
+    public static let hideAllWhileActiveTitle = "Hide all menu bar items"
+    public static let hideAllWhileActive = hideAllWhileActiveTitle.lowercased()
 }
 
 /// Foundation-only wording shared by daemon facts and every app view.

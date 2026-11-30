@@ -137,7 +137,7 @@ struct MenuBarStylePicker: View {
     private var markState: StatusMarkState {
         guard current == .mark || current == .markNumbers else { return StatusMarkState() }
         guard store.isLive, let aggregate = store.core.state?.aggregate else {
-            return StatusMarkState(working: 2, asks: 1)
+            return StatusMarkState()
         }
         let now = Date()
         let threshold = store.values.array("quota_alert_thresholds")?.compactMap(\.doubleValue).min() ?? 90

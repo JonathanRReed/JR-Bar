@@ -29,12 +29,17 @@ struct UtilitySettingsRenderProofTests {
 
         for dark in [false, true] {
             for id in Self.cards + ["seasonal"] {
-                for open in [false, true] {
-                    store.setFold(SettingsFeatureOptions.fold(id), open: open)
+                let sections = SettingsFeatureOptions.sectionTitles[id] ?? []
+                let states = sections.isEmpty ? ["closed", "open"] : ["closed", "options", "open"]
+                for state in states {
+                    let open = state == "open"
+                    store.setFold(SettingsFeatureOptions.fold(id), open: state != "closed")
+                    for section in sections {
+                        store.setFold(SettingsFeatureOptions.section(id, section), open: open)
+                    }
                     for provider in fixture.utilities.agents.alertProviders {
                         store.setFold(SettingsFeatureOptions.agentProvider(provider), open: id == "agents" && open)
                     }
-                    let state = open ? "open" : "closed"
                     let card: AnyView
                     if id == "seasonal" {
                         card = AnyView(SeasonalSettingsSection(toys: fixture.toys).cardBodyStyle())
@@ -76,7 +81,7 @@ struct UtilitySettingsRenderProofTests {
             let viewport = SettingsSheetContent(store: store, sheet: sheet)
                 .environment(\.renderSnapshot, true)
             try await SettingsRenderProofTests.keySnapshot(
-                viewport, name: "search-cover-material", height: 550, dark: dark)
+                viewport, name: "search-hidden-area-background", height: 550, dark: dark)
             store.closeSettingsSheet()
             store.setFold(fold, open: false)
         }
@@ -103,12 +108,14 @@ struct UtilitySettingsRenderProofTests {
             for dark in [false, true] {
                 for id in Self.cards where !extrasOnly {
                     let toy = try #require(fixture.settings.cardToy(id))
-                    fixture.settings.page = id == "notch" ? .notch : .utilities
-                    fixture.settings.subpage = id == "notch" ? nil : id
-                    let page = SettingsPageContainer(store: fixture.settings, page: fixture.settings.page)
+                    fixture.settings.openFeature(id)
+                    let page = SettingsSheetContent(store: fixture.settings, sheet: .feature(id))
                     try write(page, name: "\(id)-\(size.name)-viewport", size: size, dark: dark)
                     let previousFolds = fixture.settings.openFolds
                     fixture.settings.openFolds.insert(SettingsFeatureOptions.fold(id))
+                    for section in SettingsFeatureOptions.sectionTitles[id] ?? [] {
+                        fixture.settings.setFold(SettingsFeatureOptions.section(id, section), open: true)
+                    }
                     if id == "agents" {
                         let providers = fixture.utilities.agents.alertProviders
                         fixture.settings.openFolds.formUnion(providers.map(SettingsFeatureOptions.agentProvider))

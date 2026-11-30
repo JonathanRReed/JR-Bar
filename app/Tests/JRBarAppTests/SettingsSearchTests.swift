@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import JRBarCore
+import JRBarUI
 import Testing
 @testable import JRBarApp
 
@@ -37,9 +38,9 @@ import Testing
         let store = SettingsStore(core: CoreModel(socketPath: "/nonexistent-settings-permission.sock"))
         let cases: [(String, SettingsSearchEntry, SettingsStore.Page, SettingsSheet?)] = [
             ("Focus Status", SettingsFormRows.followFocus.search, .alerts, nil),
-            ("Named Focus rules", SettingsFormRows.namedFocusRules.search, .alerts, nil),
-            ("Full Disk Access", SettingsFormRows.namedFocusAccess, .alerts, nil),
-            ("Notifications", SettingsFormRows.notificationAccess, .alerts, nil),
+            ("Named Focus rules", SettingsFormRows.namedFocusRules.search, .alerts, .advanced),
+            ("Full Disk Access", SettingsFormRows.namedFocusAccess, .alerts, .advanced),
+            ("Notifications", SettingsFormRows.notificationAccess, .alerts, .advanced),
             ("Bluetooth device notices", SettingsFormRows.bluetoothDeviceNotices, .notch, .feature("notch")),
             ("Manage Dock access", SettingsFormRows.dockAccessibility, .notch, .feature("dock")),
             ("Allow Screen Recording", SettingsFormRows.dockScreenRecording, .notch, .feature("dock")),
@@ -118,6 +119,58 @@ import Testing
         try await SettingsRenderProofTests.assertCatalogueHomes()
     }
 
+    @Test @MainActor func renderedSettingsAndCardsHaveControlsOrInformation() async throws {
+        let broken = SettingsGroup {
+            SettingLabel(title: "Detached label")
+            SettingsRow("Missing control") { EmptyView() }
+            SettingsNavigationRow("Open details") {}
+            SettingsInformationRow(title: "Current status")
+            LabeledContent { EmptyView() } label: { SettingLabel(title: "Empty labeled row") }
+        }
+        .cardBodyStyle()
+        let report = await rowIssues(in: broken)
+        #expect(report == ["Detached label", "Missing control", "Labeled row without a control"])
+
+        let fixture = try SettingsRenderProofTests.fixture()
+        defer { fixture.toys.shutdown() }
+        let store = fixture.settings
+        for page in SettingsStore.Page.sidebarPages {
+            store.page = page
+            let body = SettingsPageBody(store: store, page: page).environment(store)
+            let issues = await rowIssues(in: body)
+            #expect(issues.isEmpty, "\(page.title): \(issues)")
+        }
+        store.showAdvanced()
+        store.advancedGroups = Set(SettingsAdvancedGroup.allCases)
+        let advanced = SettingsSheetContent(store: store, sheet: .advanced)
+        let advancedIssues = await rowIssues(in: advanced)
+        #expect(advancedIssues.isEmpty, "Advanced: \(advancedIssues)")
+
+        for id in UtilitySettingsRenderProofTests.cards + ["seasonal"] {
+            let content: AnyView
+            if id == "seasonal" {
+                content = AnyView(SeasonalSettingsSection(toys: fixture.toys).cardBodyStyle())
+            } else {
+                let toy = try #require(store.cardToy(id))
+                content = AnyView(SettingsFeatureDetail(toy: toy))
+            }
+            let card = content.environment(store)
+            for open in [false, true] {
+                store.setFold(SettingsFeatureOptions.fold(id), open: open)
+                for section in SettingsFeatureOptions.sectionTitles[id] ?? [] {
+                    store.setFold(SettingsFeatureOptions.section(id, section), open: open)
+                }
+                let issues = await rowIssues(in: card)
+                #expect(issues.isEmpty, "\(id), more options open: \(open), \(issues)")
+            }
+        }
+    }
+
+    @MainActor private func rowIssues<V: View>(in view: V) async -> Set<String> {
+        let audited = view.environment(\.auditSettingsRows, true)
+        return await SettingsRenderProofTests.settingsPreference(SettingsRowsMissingControls.self, in: audited)
+    }
+
     @Test @MainActor func moreOptionsSearchMountsItsTargetWithoutEditingSettings() async throws {
         let fixture = try SettingsRenderProofTests.fixture()
         defer { fixture.toys.shutdown() }
@@ -127,7 +180,7 @@ import Testing
         defer { awake.proofHolders = previousHolders }
         let store = fixture.settings
         let cases: [(String, String)] = [
-            ("menuBar", "Cover material"), ("dock", "Open previews on"), ("notch", "Display"),
+            ("menuBar", SettingsWords.hiddenItemBackground), ("dock", "Open previews on"), ("notch", "Display"),
             ("keepAwake", "Heads-up before it ends"), ("agents", "Quiet while you watch"),
             ("confetti", "Hang time"), ("aquarium", "Bubbles"), ("notch-buddy", "Take walks"),
             ("fold", "Perspective"), ("seasonal", SeasonalHoliday.christmas.displayName),
@@ -231,9 +284,18 @@ import Testing
             #expect(cardText.contains("let id = \"\(card)\"")
                     || cardText.contains("var id: String { \"\(card)\" }"),
                     "no card declares the id \(card)")
+            let sharedTitles = [
+                SettingsWords.hideItemsInPlace: "SettingsWords.hideItemsInPlace",
+                SettingsWords.hiddenItemBackground: "SettingsWords.hiddenItemBackground",
+                SettingsWords.reopenMenuBarApps: "SettingsWords.reopenMenuBarApps",
+                SettingsWords.hiddenItemsListPosition: "SettingsWords.hiddenItemsListPosition",
+                SurfaceWords.hiddenItemsList: "SurfaceWords.hiddenItemsList",
+                SurfaceWords.palette: "SurfaceWords.palette",
+            ]
             for row in rows {
-                #expect(cardText.contains("SettingLabel(title: \"\(row.title)\""),
-                        "\(card) no longer draws \(row.title)")
+                let title = sharedTitles[row.title] ?? "\"\(row.title)\""
+                let label = ["SettingLabel(title: ", "SettingsInformationRow(title: ", "SettingsNavigationRow("]
+                #expect(label.contains { cardText.contains($0 + title) }, "\(card) no longer draws \(row.title)")
             }
             #expect(Set(rows.map(\.title)).count == rows.count, "\(card) lists a row twice")
         }

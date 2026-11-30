@@ -698,22 +698,25 @@ private struct CommandLineGroup: View {
     }
 
     var body: some View {
+        let title = SettingsFormRows.jrbarInTerminal.title
         SettingGroup("Command line", note: failure) {
-            SettingRow(SettingsFormRows.jrbarInTerminal.title, subtitle: subtitle) {
-                switch state {
-                case .notInstalled, .stale:
-                    Button("Install") {
-                        let target = link
-                        run { try CommandLineTool.install(link: target, bundled: $0) }
+            if state == .unavailable || state == .occupied {
+                SettingsInformationRow(title: title, subtitle: subtitle)
+                    .id(SettingsStore.rowAnchor(title))
+            } else {
+                SettingRow(title, subtitle: subtitle) {
+                    if state == .installed {
+                        Button("Remove") {
+                            let target = link
+                            let source = bundled
+                            run { _ in try CommandLineTool.uninstall(link: target, bundled: source) }
+                        }
+                    } else {
+                        Button("Install") {
+                            let target = link
+                            run { try CommandLineTool.install(link: target, bundled: $0) }
+                        }
                     }
-                case .installed:
-                    Button("Remove") {
-                        let target = link
-                        let source = bundled
-                        run { _ in try CommandLineTool.uninstall(link: target, bundled: source) }
-                    }
-                case .unavailable, .occupied:
-                    EmptyView()
                 }
             }
         }
@@ -955,7 +958,7 @@ struct SettingsAdvancedGroups: View {
         case .hardware:
             SavedLightDevices(store: store)
         case .power:
-            SettingGroup("Lid and battery") {
+            VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
                 SettingStepper(store, SettingsFormRows.closedLidGrace.title,
                                subtitle: "Keep the Mac awake with the lid closed after agents finish.",
                                path: SettingsFormRows.closedLidGrace.path, in: 0...60, default: 5, unit: "min")

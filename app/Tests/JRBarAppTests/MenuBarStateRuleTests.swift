@@ -400,7 +400,7 @@ struct MenuBarStateRuleTests {
                                        .quietAgents]).summary
                 == "while the microphone is live → use “Meeting” + the focus scene + quiet the agents")
         #expect(rule(.wifiIs(ssid: "Office"), negated: true, [.quietBar]).summary
-                == "while not: on Wi-Fi “Office” → tuck everything away")
+                == "while not: on Wi-Fi “Office” → hide all menu bar items")
         #expect(MenuBarCondition.timeBetween(startMinute: 540, endMinute: 1020).label
                 == "between \(UsageTime.clock(minutes: 540)) and \(UsageTime.clock(minutes: 1020))")
     }

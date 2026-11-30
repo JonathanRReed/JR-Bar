@@ -76,6 +76,7 @@ struct SettingsFixRoundTests {
         #expect(closed)
         #expect(settings.page == .notch)
         #expect(settings.searchHit?.title == "Keep Awake")
+        #expect(settings.sheet == .feature("keepAwake"))
     }
 
     @Test func providerFailureRetryRefreshesTheSharedList() async throws {

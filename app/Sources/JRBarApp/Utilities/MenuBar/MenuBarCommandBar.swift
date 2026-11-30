@@ -328,7 +328,7 @@ enum MenuBarCommands {
                                            action: .revealAlwaysHidden)]),
             MenuBarCommand(
                 id: "menubar.toggle", kind: .command, title: "Toggle Hidden Items",
-                subtitle: "Open the Item Bar or reveal items inline",
+                subtitle: "Show hidden items on the menu bar or in the \(SurfaceWords.hiddenItemsList)",
                 symbol: "chevron.left.2", tint: .blue, keywords: ["item bar", "reveal"],
                 verbs: [MenuBarCommandVerb(id: "run", title: "Toggle", symbol: "chevron.left.2",
                                            action: .toggleHidden)]),

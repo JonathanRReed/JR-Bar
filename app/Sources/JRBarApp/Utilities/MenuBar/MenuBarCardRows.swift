@@ -1,5 +1,6 @@
 import AppKit
 import JRBarCore
+import JRBarUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -60,7 +61,7 @@ struct MenuBarItemBarAnchorRow: View {
                 .labelsHidden().pickerStyle(.segmented)
                 .fixedSize()
         } label: {
-            SettingLabel(title: "Item Bar opens at",
+            SettingLabel(title: SettingsWords.hiddenItemsListPosition,
                          subtitle: "Under the icon, or wherever the pointer is.")
         }
     }
@@ -72,21 +73,25 @@ struct MenuBarItemBarAnchorRow: View {
 struct MenuBarSpacingRelaunchRow: View {
     let utility: MenuBarUtility
     @ViewState private var confirming = false
+    @ViewState private var confirmedApps: [(bundleID: String, name: String)] = []
 
     var body: some View {
         let apps = utility.spacingRelaunchApps
-        let names = apps.map(\.name).joined(separator: ", ")
+        let names = confirmedApps.map(\.name).joined(separator: ", ")
         LabeledContent {
-            Button(utility.relaunchingApps.isEmpty ? "Relaunch…" : "Relaunching…") { confirming = true }
+            Button(utility.relaunchingApps.isEmpty ? "Quit and Reopen…" : "Reopening…") {
+                confirmedApps = apps
+                confirming = true
+            }
                 .controlSize(.small)
                 .fixedSize()
                 .disabled(apps.isEmpty || !utility.relaunchingApps.isEmpty || utility.spacingError != nil)
         } label: {
-            SettingLabel(title: "Relaunch menu bar apps",
-                         subtitle: "Items take a new spacing as their apps relaunch. This quits and reopens the apps with items on your bar, never Apple's own.")
+            SettingLabel(title: SettingsWords.reopenMenuBarApps,
+                         subtitle: "Apply spacing now by quitting and reopening the listed apps.")
         }
-        .confirmationDialog("Relaunch \(apps.count) menu bar apps?", isPresented: WindowPresenter.presentation($confirming)) {
-            Button("Relaunch") { utility.relaunchForSpacing(apps.map(\.bundleID)) }
+        .confirmationDialog("Quit and reopen \(confirmedApps.count) menu bar apps?", isPresented: WindowPresenter.presentation($confirming)) {
+            Button("Quit and Reopen") { utility.relaunchForSpacing(confirmedApps.map(\.bundleID)) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("JR-Bar asks each to quit and opens it again in the background: \(names).")

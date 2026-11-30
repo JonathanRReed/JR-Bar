@@ -123,9 +123,39 @@ public extension StatusBanner where Action == EmptyView {
     }
 }
 
+private enum SettingsLabelWithoutRowKey: ContainerValueKey {
+    static let defaultValue: String? = nil
+}
+
+public extension ContainerValues {
+    var settingsLabelWithoutRow: String? {
+        get { self[SettingsLabelWithoutRowKey.self] }
+        set { self[SettingsLabelWithoutRowKey.self] = newValue }
+    }
+}
+
+public struct SettingsRowsMissingControls: PreferenceKey {
+    public static let defaultValue: Set<String> = []
+    public static func reduce(value: inout Set<String>, nextValue: () -> Set<String>) {
+        value.formUnion(nextValue())
+    }
+}
+
+private enum AuditSettingsRowsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+public extension EnvironmentValues {
+    var auditSettingsRows: Bool {
+        get { self[AuditSettingsRowsKey.self] }
+        set { self[AuditSettingsRowsKey.self] = newValue }
+    }
+}
+
 /// One title and control. Give the control its own accessible label.
 public struct SettingsRow<Control: View>: View {
     @Environment(\.jrbarInk) private var neutralInk
+    @Environment(\.auditSettingsRows) private var auditRows
     @Environment(\.adaptiveSettingsRows) private var adaptive
     public let title: String
     public let subtitle: String?
@@ -137,11 +167,21 @@ public struct SettingsRow<Control: View>: View {
         self.control = control()
     }
 
-    public var body: some View {
+    @ViewBuilder public var body: some View {
+        if auditRows {
+            Group(subviews: control) { views in
+                row.preference(key: SettingsRowsMissingControls.self, value: views.isEmpty ? [title] : [])
+            }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         let layout = adaptive
             ? AnyLayout(SettingsControlLayout())
             : AnyLayout(HStackLayout(spacing: JRBarTokens.Space.md))
-        layout {
+        return layout {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).jrbarType(.body)
                 if let subtitle { Text(subtitle).jrbarType(.caption).foregroundStyle(neutralInk.secondary) }
@@ -153,6 +193,7 @@ public struct SettingsRow<Control: View>: View {
         .settingsRowInsets()
         .id("row:\(title)")
     }
+
 }
 
 public struct SettingsNavigationRow: View {
@@ -251,6 +292,7 @@ public extension View {
 
 /// The group owns row insets, including bare native controls and custom rows.
 public struct SettingsGroup<Content: View>: View {
+    @Environment(\.auditSettingsRows) private var auditRows
     @Environment(\.jrbarInk) private var neutralInk
     @Environment(\.accessibilityReduceTransparency) private var systemReduceTransparency
     @Environment(\.jrbarReduceTransparency) private var transparencyOverride
@@ -264,7 +306,9 @@ public struct SettingsGroup<Content: View>: View {
                     if index > 0 {
                         Rectangle().fill(neutralInk.separator).frame(height: 0.5).padding(.horizontal, JRBarTokens.Space.md)
                     }
+                    let missing = invalidLabel(in: row)
                     row
+                        .transformPreference(SettingsRowsMissingControls.self) { $0.formUnion(missing) }
                         .padding(.vertical, JRBarTokens.Space.sm)
                         .padding(.horizontal, JRBarTokens.Space.md)
                         .frame(minHeight: 40)
@@ -276,5 +320,10 @@ public struct SettingsGroup<Content: View>: View {
         .background((transparencyOverride ?? systemReduceTransparency) ? JRBarTokens.Ink.content : JRBarTokens.Ink.group)
         .clipShape(RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))
         .overlay { RoundedRectangle(cornerRadius: JRBarTokens.Radius.group).strokeBorder(neutralInk.groupEdge, lineWidth: 0.5) }
+    }
+
+    private func invalidLabel(in row: Subview) -> Set<String> {
+        guard auditRows, let title = row.containerValues.settingsLabelWithoutRow else { return [] }
+        return [title]
     }
 }

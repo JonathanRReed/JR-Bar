@@ -56,6 +56,49 @@ enum SettingsFeatureOptions {
     static func fold(_ id: String) -> String { "feature:\(id):more" }
     static func agentProvider(_ id: String) -> String { "feature:agents:provider:\(id)" }
 
+    static func section(_ card: String, _ title: String) -> String { "feature:\(card):\(title)" }
+
+    static let sectionTitles: [String: [String]] = [
+        "menuBar": ["Showing items", "Appearance", "Shortcuts and rules", "Profiles", "Troubleshooting"],
+        "dock": ["Preview behavior", "Placement", "Switchers", "Widgets", "Dock folders"],
+        "notch": ["Gestures and display", "Notices and timers", "Media and calendar", "Shelf behavior", "Camera and microphone"],
+    ]
+
+    private static let sectionRows: [String: [String: Set<String>]] = [
+        "menuBar": [
+            "Appearance": [SettingsWords.hideItemsInPlace, SettingsWords.hiddenItemBackground, "Tint hidden areas",
+                           "Rounded ends", "Edge separators", "Tint the whole bar", "Custom spacing", SettingsWords.reopenMenuBarApps, "Search name"],
+            "Profiles": ["Profiles", "Profile at this desk", "Profile per display"],
+            "Shortcuts and rules": [SurfaceWords.palette, "Keyboard shortcuts", "Rules", "While a condition holds"],
+            "Troubleshooting": ["What JR-Bar sees"],
+        ],
+        "dock": [
+            "Placement": ["Distance from the Dock", "Cover the Dock's name label"],
+            "Switchers": ["Switcher", "⌘⇥ app switcher", "Switcher spacing", "⌥⇥ lists this display only",
+                                          "Window order", "Apps with no windows", "Card faces", "Remembered picks"],
+            "Widgets": ["Calendar preview", "Calendar view", "Music player", "Full Music controls",
+                            "Reminders preview", "Shortcuts preview", "Other media previews"],
+            "Dock folders": ["Folder pops"],
+        ],
+        "notch": [
+            "Notices and timers": ["Event capsules", "Ask capsules", "Completion capsules", "Failure capsules",
+                                 "Quota reset capsules", "Power capsules", "Hold news while quiet", "System alerts",
+                                 SettingsFormRows.bluetoothDeviceNotices.title, "Capsule tick", "Timers flash the lights",
+                                 "Volume & brightness capsules", "Hold for", "Replace the system volume & brightness overlay"],
+            "Media and calendar": ["Now Playing", "Audio visualizer (reacts to what's playing)", "Synced lyrics",
+                                 "Calendar", "Meeting heads-up", "Reminders"],
+            "Shelf behavior": ["Dragging a file out", "Remove after dragging out", "Newest first",
+                               "Shake to summon the shelf", "Shake sensitivity", "Never summon over", "Step aside for other shelf apps"],
+            "Camera and microphone": ["Mic & camera indicators", "Mirror"],
+        ],
+    ]
+
+    static func section(holding entry: SettingsSearchEntry) -> String? {
+        guard let card = entry.card, let titles = sectionTitles[card], contains(entry) else { return nil }
+        let title = titles.first { sectionRows[card]?[$0]?.contains(entry.title) == true } ?? titles[0]
+        return section(card, title)
+    }
+
     static func contains(_ entry: SettingsSearchEntry) -> Bool {
         guard let id = entry.card else { return false }
         if id == "seasonal" { return entry.title != "Holidays" && entry.title != "Preview holiday" }
@@ -81,6 +124,22 @@ struct SettingsFeatureMoreOptions<Content: View>: View {
                 VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) { content() }
                     .padding(.top, JRBarTokens.Space.md)
             }
+        }
+    }
+}
+
+struct SettingsFeatureOptionSection<Content: View>: View {
+    let card: String
+    let title: String
+    let summary: String
+    var initiallyExpanded = false
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        DisclosureRow(title, subtitle: summary, fold: SettingsFeatureOptions.section(card, title),
+                      initiallyExpanded: initiallyExpanded) {
+            VStack(alignment: .leading, spacing: JRBarTokens.Space.md) { content() }
+                .padding(.top, JRBarTokens.Space.sm)
         }
     }
 }

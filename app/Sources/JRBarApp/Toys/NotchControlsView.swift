@@ -142,14 +142,27 @@ struct NotchControlsView: View {
                 shelfRows
             }
             SettingsFeatureMoreOptions(id: toy.id) {
-                SettingGroup("Gestures and display") { islandOptionsRows }
-                SettingGroup("Capsules and timers") { capsuleRows }
-                SettingGroup("Media") { mediaRows }
-                SettingGroup("Glances") { glanceRows }
-                if toy.settings.shelfEnabled {
-                    SettingGroup("Shelf behavior") { shelfSubrows }
+                SettingsFeatureOptionSection(card: toy.id, title: "Gestures and display",
+                    summary: toy.settings.expandOnHover ? "Hover to open is on" : "Hover to open is off") {
+                    islandOptionsRows
                 }
-                SettingGroup("Camera and microphone") { sensorRows }
+                SettingsFeatureOptionSection(card: toy.id, title: "Notices and timers",
+                    summary: toy.settings.capsuleNotifications ? "Notices on" : "Event notices off") {
+                    capsuleRows
+                }
+                SettingsFeatureOptionSection(card: toy.id, title: "Media and calendar",
+                    summary: toy.settings.mediaEnabled ? "Now Playing on" : "Now Playing off") {
+                    mediaRows
+                    glanceRows
+                }
+                SettingsFeatureOptionSection(card: toy.id, title: "Shelf behavior",
+                    summary: toy.settings.shelfEnabled ? "Shelf on" : "Shelf off") {
+                    if toy.settings.shelfEnabled { shelfSubrows }
+                }
+                SettingsFeatureOptionSection(card: toy.id, title: "Camera and microphone",
+                    summary: sensorSummary) {
+                    sensorRows
+                }
             }
         case .alcove:
             if let settings = toy.store?.settings {
@@ -165,6 +178,12 @@ struct NotchControlsView: View {
         case .boringNotch:
             EmptyView()
         }
+    }
+
+    private var sensorSummary: String {
+        let activity = toy.sensorIndicatorsEnabled ? "Activity indicators on" : "Activity indicators off"
+        let mirror = toy.settings.mirror ? "camera mirror on" : "camera mirror off"
+        return activity + " · " + mirror
     }
 
     @ViewBuilder
@@ -519,7 +538,7 @@ struct NotchRendererPicker: View {
             ExternalProviderOption(name: "Alcove", value: NotchProvider.alcove, installed: alcoveInstalled)
             ExternalProviderOption(name: "Boring Notch", value: NotchProvider.boringNotch, installed: boringNotchInstalled)
         } label: {
-            SettingLabel(title: "Use another app", subtitle: "Choosing another app opens it and pauses JR-Bar’s notch.")
+            SettingLabel(title: "App for the notch", subtitle: "Choosing another app opens it and pauses JR-Bar’s notch.")
         }
         .pickerStyle(.menu)
         .padding(.vertical, SettingsMetrics.rowPadding)
