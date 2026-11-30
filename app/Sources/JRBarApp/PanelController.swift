@@ -20,7 +20,6 @@ final class PanelController {
     private let store: PanelStore
     private let panel: FloatingPanel
     private(set) var hosting: NSHostingView<PanelView>?
-    private var content: NSView?
     private var trimAfterClose = false
     private var presentationRevision = 0
     private var globalMonitor: Any?
@@ -28,6 +27,7 @@ final class PanelController {
     private var anchorProvider: (@MainActor () -> NSRect?)?
     private var whyPopover: WhyDetailPanel?
     private var whyHide: DispatchWorkItem?
+    private var frameLogTask: Task<Void, Never>?
     private var openedAt = Date.distantPast
     private var navigatingControls = false
     var onOpenStateChange: (@MainActor (Bool) -> Void)?
@@ -48,13 +48,11 @@ final class PanelController {
         store.onClose = { [weak self] in self?.close() }
         store.onLayoutChange = { [weak self] layout in self?.fit(to: layout) }
         store.onWhyHover = { [weak self] hovering, frame in self?.whyHover(hovering, frame: frame) }
+        _ = mountContent()
     }
 
     private func mountContent() -> NSHostingView<PanelView> {
-        if let hosting, let content {
-            if panel.contentView !== content { panel.contentView = content }
-            return hosting
-        }
+        if let hosting { return hosting }
         let hosting = DiagnosedHostingView(rootView: PanelView(store: store))
         // The window is sized from `PanelLayout`, never from the view: the
         // hosting view just fills whatever frame the window has.
@@ -90,7 +88,6 @@ final class PanelController {
 
         let content = GlassBackdrop.rounded(backdrop, cornerRadius: Self.cornerRadius)
         panel.contentView = content
-        self.content = content
         self.hosting = hosting
         return hosting
     }
@@ -100,9 +97,10 @@ final class PanelController {
     /// A child window (never key, so the panel keeps the keyboard) hanging
     /// under the row with the programs and the brightness settings.
     private func whyHover(_ hovering: Bool, frame: CGRect) {
+        guard isOpen else { return }
         whyHide?.cancel()
         whyHide = nil
-        guard hovering, isOpen, let hosting, let explanation = store.lightExplanation else {
+        guard hovering, let hosting, let explanation = store.lightExplanation else {
             let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.hideWhyPopover() } }
             whyHide = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
@@ -182,11 +180,11 @@ final class PanelController {
                 self.store.animationsArmed = true
             }
         })
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.isOpen, self.openedAt == opened else { return }
-                self.logFrame("t=1s", self.panel.frame)
-            }
+        frameLogTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard let self, self.isOpen, self.openedAt == opened else { return }
+            self.frameLogTask = nil
+            self.logFrame("t=1s", self.panel.frame)
         }
     }
 
@@ -221,6 +219,8 @@ final class PanelController {
         let revision = presentationRevision
         isOpen = false
         removeMonitors()
+        frameLogTask?.cancel()
+        frameLogTask = nil
         whyHide?.cancel()
         whyHide = nil
         if let whyPopover, whyPopover.parent != nil {
@@ -255,15 +255,14 @@ final class PanelController {
     private func finishClose(revision: Int) {
         guard presentationRevision == revision, !isOpen else { return }
         panel.orderOut(nil)
-        panel.contentView = nil
         if trimAfterClose { trimClosedContent() }
     }
 
     func trimClosedContent() {
         guard !isOpen else { return }
-        trimAfterClose = hosting?.window != nil
+        trimAfterClose = panel.isVisible
         guard !trimAfterClose else { return }
-        content = nil
+        panel.contentView = nil
         hosting = nil
         store.discardRowProjections()
     }
