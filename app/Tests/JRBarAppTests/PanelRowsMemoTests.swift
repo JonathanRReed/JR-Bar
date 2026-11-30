@@ -75,6 +75,24 @@ struct PanelRowsMemoTests {
         #expect(store.rows.count == 1)
         core.handle(.disconnected(reason: "gone"))
         #expect(store.rows.isEmpty)
+        #expect(store.retainedRowProjections == 0)
+    }
+
+    @Test("projected rows follow the current roster through ten thousand frames")
+    func longUptimeKeepsOnlyCurrentRows() {
+        let fixed = Self.session("fixed")
+        let (core, store) = Self.liveStore([fixed, Self.session("rotating-0")])
+        _ = store.rows
+        let start = store.rowProjections
+        for index in 1...10_000 {
+            let rotating = Self.session("rotating-\(index / 20)")
+            core.apply(.state(Self.state(index + 1, [fixed, rotating])))
+            if index.isMultiple(of: 20) {
+                #expect(store.rows.map(\.id) == [fixed.id, rotating.id])
+                #expect(store.retainedRowProjections == 2)
+            }
+        }
+        #expect(store.rowProjections - start == 500)
     }
 
     @Test("the find query cuts the shared rows without building them again")

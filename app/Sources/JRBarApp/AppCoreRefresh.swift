@@ -1,8 +1,7 @@
 import Foundation
 import JRBarCore
 
-/// Which app refreshers need the newly decoded facts. Retains one prior
-/// frame so each refresher can compare the inputs it reads.
+/// Which app refreshers need the newly decoded facts.
 struct AppCoreRefresh {
     struct Changes: OptionSet {
         let rawValue: Int
@@ -44,14 +43,34 @@ struct AppCoreRefresh {
     private struct Snapshot {
         let live: Bool
         let connection: CoreModel.Connection
-        let state: CoreState?
+        let sessionRevision: UInt64
+        let asks: [CoreAsk]
+        let aggregate: CoreAggregate?
+        let escalation: CoreEscalation?
+        let unseenCompletions: [String]
+        let hiddenCount: Int?
+        let power: CorePower?
+        let focus: CoreFocus?
+        let presence: CorePresence?
+        let usage: CoreUsage?
+        let devices: [CoreDevice]
         let settings: CoreSettings?
         let lights: CoreLights?
         let hello: CoreHello?
         init(_ core: CoreModel) {
             live = core.isLive
             connection = core.connection
-            state = core.state
+            sessionRevision = core.sessionRevision
+            asks = core.asks
+            aggregate = core.aggregate
+            escalation = core.escalation
+            unseenCompletions = core.unseenCompletions
+            hiddenCount = core.hiddenCount
+            power = core.power
+            focus = core.focus
+            presence = core.presence
+            usage = core.state?.usage
+            devices = core.devices
             settings = core.settings
             lights = core.lights
             hello = core.hello
@@ -69,16 +88,15 @@ struct AppCoreRefresh {
             changes.insert(.connection)
         }
         if old.settings != next.settings { changes.insert(.settings) }
-        let a = old.state, b = next.state
-        let sessionsChanged = a?.sessions != b?.sessions || a?.asks != b?.asks
-        let aggregateChanged = a?.aggregate != b?.aggregate || a?.escalation != b?.escalation
-        let completionsChanged = a?.unseenCompletions != b?.unseenCompletions || a?.hiddenCount != b?.hiddenCount
-        let contextChanged = a?.power != b?.power || a?.focus != b?.focus || a?.presence != b?.presence
+        let sessionsChanged = old.sessionRevision != next.sessionRevision || old.asks != next.asks
+        let aggregateChanged = old.aggregate != next.aggregate || old.escalation != next.escalation
+        let completionsChanged = old.unseenCompletions != next.unseenCompletions || old.hiddenCount != next.hiddenCount
+        let contextChanged = old.power != next.power || old.focus != next.focus || old.presence != next.presence
         if liveChanged || sessionsChanged || aggregateChanged || completionsChanged || contextChanged {
             changes.insert(.roster)
         }
-        if liveChanged || a?.usage != b?.usage { changes.insert(.usage) }
-        if liveChanged || a?.devices != b?.devices { changes.insert(.devices) }
+        if liveChanged || old.usage != next.usage { changes.insert(.usage) }
+        if liveChanged || old.devices != next.devices { changes.insert(.devices) }
         if liveChanged || old.lights != next.lights { changes.insert(.lights) }
         return changes
     }

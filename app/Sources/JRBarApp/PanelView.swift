@@ -9,6 +9,9 @@ struct PanelView: View {
     static let width = PanelComposition.width
 
     var body: some View {
+        #if DEBUG
+        let _ = store.onPanelBody?()
+        #endif
         let composition = PanelComposition(store: store)
         VStack(spacing: 0) {
             PanelTitleBar(store: store)

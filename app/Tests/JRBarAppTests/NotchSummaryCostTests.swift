@@ -1,3 +1,4 @@
+import AppKit
 import JRBarCore
 import Observation
 import Synchronization
@@ -6,6 +7,28 @@ import Testing
 
 @MainActor
 struct NotchSummaryCostTests {
+    #if DEBUG
+    @Test("a prewarmed card releases its measurement host")
+    func measurementHostIsTemporary() async {
+        let core = CoreModel()
+        let owner = ToysStore(core: core, settings: SettingsStore(core: core),
+                              state: ToysState(), cardModel: makeTestCardModel(), notchRuntimeEnabled: false)
+        let window = NotchIslandWindow(toy: owner.notch!)
+        defer { window.contentView = nil; window.close() }
+        var measurements = 0
+        weak var probe: NSView?
+        window.onHeightProbe = {
+            measurements += 1
+            probe = $0
+        }
+        window.prewarmExpandedCard(width: 320)
+        await drainMainQueue()
+        #expect(measurements == 1)
+        #expect(probe == nil)
+        withExtendedLifetime(owner) {}
+    }
+    #endif
+
     @Test("a health-only frame wakes zero resting-face summaries")
     func summaryObservation() {
         let core = CoreModel()

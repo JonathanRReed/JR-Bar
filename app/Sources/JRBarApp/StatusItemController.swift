@@ -55,6 +55,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private let showBarItem: NSMenuItem
     private let renderer = StatusIconRenderer.shared
     private var currentSpec: StatusIconSpec?
+    private var currentImageKey: StatusIconSpec?
     private var desiredLabel: String?
     private var currentLabel: String?
     private var closingLabel = false
@@ -950,9 +951,13 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             labelClip.removeAnimation(forKey: "status-label")
         }
         if spec != currentSpec {
+            let imageKey = spec.cacheKey
+            if currentSpec == nil || imageKey != currentImageKey {
+                currentImageKey = imageKey
+                naturalImage = renderer.image(for: imageKey)
+                naturalWidth = StatusIconRenderer.size(for: spec).width
+            }
             currentSpec = spec
-            naturalImage = renderer.image(for: spec)
-            naturalWidth = StatusIconRenderer.size(for: spec).width
         }
         setLabel(showsMark ? face.label : nil)
         button.setAccessibilityLabel(StatusIconRenderer.accessibilityLabel(spec, markStatus: showsMark ? face.description : nil))

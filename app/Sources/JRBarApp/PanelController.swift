@@ -19,8 +19,8 @@ final class PanelController {
 
     private let store: PanelStore
     private let panel: FloatingPanel
-    private let hosting: NSHostingView<PanelView>
-    private let backdrop: NSView
+    private(set) var hosting: NSHostingView<PanelView>?
+    private var presentationRevision = 0
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private var anchorProvider: (@MainActor () -> NSRect?)?
@@ -40,12 +40,23 @@ final class PanelController {
 
     init(store: PanelStore) {
         self.store = store
-        hosting = DiagnosedHostingView(rootView: PanelView(store: store))
+        panel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: 200))
+        panel.onResignKey = { [weak self] in self?.close() }
+
+        store.onClose = { [weak self] in self?.close() }
+        store.onLayoutChange = { [weak self] layout in self?.fit(to: layout) }
+        store.onWhyHover = { [weak self] hovering, frame in self?.whyHover(hovering, frame: frame) }
+    }
+
+    private func mountContent() -> NSHostingView<PanelView> {
+        if let hosting { return hosting }
+        let hosting = DiagnosedHostingView(rootView: PanelView(store: store))
         // The window is sized from `PanelLayout`, never from the view: the
         // hosting view just fills whatever frame the window has.
         hosting.sizingOptions = []
         hosting.translatesAutoresizingMaskIntoConstraints = false
 
+        let backdrop: NSView
         let plain = ProcessInfo.processInfo.environment["JRBAR_PLAIN_MATERIAL"] != nil
         if !plain {
             let glass = NSGlassEffectView(frame: NSRect(x: 0, y: 0, width: PanelView.width, height: 200))
@@ -72,13 +83,9 @@ final class PanelController {
             backdrop = effect
         }
 
-        panel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: 200))
         panel.contentView = GlassBackdrop.rounded(backdrop, cornerRadius: Self.cornerRadius)
-        panel.onResignKey = { [weak self] in self?.close() }
-
-        store.onClose = { [weak self] in self?.close() }
-        store.onLayoutChange = { [weak self] layout in self?.fit(to: layout) }
-        store.onWhyHover = { [weak self] hovering, frame in self?.whyHover(hovering, frame: frame) }
+        self.hosting = hosting
+        return hosting
     }
 
     // MARK: "Why this light" popover
@@ -88,7 +95,7 @@ final class PanelController {
     private func whyHover(_ hovering: Bool, frame: CGRect) {
         whyHide?.cancel()
         whyHide = nil
-        guard hovering, isOpen, let explanation = store.lightExplanation else {
+        guard hovering, isOpen, let hosting, let explanation = store.lightExplanation else {
             let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.hideWhyPopover() } }
             whyHide = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
@@ -132,6 +139,7 @@ final class PanelController {
         let interval = AppLatency.begin("Panel open")
         defer { AppLatency.end("Panel open", interval) }
         guard !isOpen else { return }
+        presentationRevision &+= 1
         isOpen = true
         navigatingControls = false
         store.panelDidOpen()
@@ -141,7 +149,7 @@ final class PanelController {
         let layout = store.layout
         let frame = frameFor(height: CGFloat(layout.totalHeight), screen: screen)
         panel.setFrame(frame, display: false)
-        hosting.layoutSubtreeIfNeeded()
+        mountContent().layoutSubtreeIfNeeded()
         panel.alphaValue = store.reduceMotion ? 0 : 0.5
         WindowPresenter.automatic.order(panel, as: .key)
         installMonitors()
@@ -202,13 +210,22 @@ final class PanelController {
 
     func close() {
         guard isOpen else { return }
+        presentationRevision &+= 1
+        let revision = presentationRevision
         isOpen = false
         removeMonitors()
+        whyHide?.cancel()
+        whyHide = nil
         if let whyPopover, whyPopover.parent != nil {
             panel.removeChildWindow(whyPopover)
             whyPopover.orderOut(nil)
         }
+        whyPopover = nil
         store.panelDidClose()
+        guard panel.isVisible else {
+            finishClose(revision: revision)
+            return
+        }
         let reduced = store.reduceMotion
         if !reduced { animateScale(from: 1, to: 0.98, duration: JRBarTokens.Motion.quick.duration) }
         NSAnimationContext.runAnimationGroup({ context in
@@ -217,10 +234,17 @@ final class PanelController {
             panel.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self, !self.isOpen else { return }
-                self.panel.orderOut(nil)
+                self?.finishClose(revision: revision)
             }
         })
+    }
+
+    private func finishClose(revision: Int) {
+        guard presentationRevision == revision, !isOpen else { return }
+        panel.orderOut(nil)
+        panel.contentView = nil
+        hosting = nil
+        store.discardRowProjections()
     }
 
     // MARK: Geometry
