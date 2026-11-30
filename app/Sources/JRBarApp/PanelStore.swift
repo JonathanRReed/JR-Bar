@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import JRBarCore
 import Observation
+import SwiftUI
 
 /// One line in the Sessions section.
 struct SessionRow: Identifiable, Equatable {
@@ -350,6 +351,11 @@ final class PanelStore {
     @ObservationIgnored var opener: @MainActor (String) async -> String? = { await SessionOpener.open($0) }
     @ObservationIgnored var requestUsageRefresh: @MainActor ([String]) async throws -> CoreReply
     @ObservationIgnored var panelAgentsMemo: PanelAgentsMemo?
+    var devicesShown = false
+    var accountToName: CoreProviderUsage?
+    var accountName = ""
+    var accountNameError: String?
+    var savingAccountName = false
     var editingProviders = false
     var earlierExpanded = false
     var expandedAgentGroups: Set<String> = []
@@ -533,6 +539,18 @@ final class PanelStore {
     }
 
     // MARK: Open / close bookkeeping
+
+    var hasPanelPopover: Bool { devicesShown || accountToName != nil }
+
+    /// A close dismisses the popover while preserving the draft and
+    /// the user's choice to show it on the next open.
+    func popoverBinding(get: @escaping () -> Bool, set: @escaping (Bool) -> Void) -> Binding<Bool> {
+        let generation = panelGeneration
+        return Binding(get: { self.isOpen && get() }, set: { shown in
+            guard self.isOpen, self.panelGeneration == generation else { return }
+            set(shown)
+        })
+    }
 
     func panelDidOpen() {
         panelGeneration &+= 1
@@ -815,7 +833,10 @@ final class PanelStore {
     @ObservationIgnored private(set) var rowsComputations = 0
     @ObservationIgnored private(set) var rowProjections = 0
     var retainedRowProjections: Int { rowsMemo?.byID.count ?? 0 }
-    func discardRowProjections() { rowsMemo = nil }
+    func discardRowProjections() {
+        rowsMemo = nil
+        panelAgentsMemo = nil
+    }
     #if DEBUG
     @ObservationIgnored var onPanelBody: (() -> Void)?
     #endif
@@ -840,10 +861,17 @@ final class PanelStore {
     var rows: [SessionRow] { currentRows.rows }
 
     /// The listed sessions supply the status item's snoozes and elapsed
-    /// deadlines. Orphan asks have neither field on their rows.
+    /// deadlines. Orphan asks have their own timestamps and no snooze.
     var statusSessions: [CoreSession] {
         guard core.isLive else { return [] }
         return core.sessions + CoreState.askingWorkers(in: core.allSessions, asks: core.asks)
+    }
+
+    func statusElapsedSince(in sessions: [CoreSession], iconStyle: StatusIconStyle?) -> [Double] {
+        let starts = sessions.compactMap(\.since)
+        guard iconStyle == .agents, core.isLive, !core.asks.isEmpty else { return starts }
+        let orphanStarts = core.state?.orphanAsks.compactMap(\.openedAt) ?? []
+        return starts + orphanStarts
     }
 
     private func buildRows(_ inputs: RowsInputs, sessions: [CoreSession]) -> RowsMemo {

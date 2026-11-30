@@ -195,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.appState.menuBarIconStyle = value
             self.persistAppState()
             self.refreshIconStyle()
+            self.rearmAskAgeTick()
         }
         providerList.onPresentationChange = { [weak self] in
             guard let self else { return }
@@ -496,11 +497,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // Nobody can see the band — asleep, or stepped aside for a video:
         // the hover poll parks with the band's own clocks.
+        screenBar.onWillReveal = { [weak self] in
+            self?.refreshScreenBarFacts()
+            self?.rearmAskAgeTick()
+        }
         screenBar.onLiveChange = { [weak self, weak interaction, weak screenBar, weak notch = toysStore.notch] live in
             notch?.island?.setShoulderInput(live ? screenBar?.shoulderScreenPath : nil)
             notch?.bandHandlesHover = live
             interaction?.setParked(!live)
-            if live { self?.refreshScreenBarFacts() }
             self?.rearmAskAgeTick()
         }
         interaction.onWingDismiss = { [weak screenBar] side in screenBar?.dismissWing(side) }
@@ -658,6 +662,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             settingsStore?.discardSearchIndex()
             effectsStore?.discardRenderCache()
         }
+        AppMemoryPressure.shared.registerCacheTrimmer { [weak panel] in panel?.trimClosedContent() }
         AppMemoryPressure.shared.start()
         store.onOpenEffects = { [weak effectsWindow] in effectsWindow?.show() }
         statusItem.onOpenEffects = { [weak effectsWindow] in effectsWindow?.show() }
@@ -1734,7 +1739,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store?.compactAwakeEligible = screenBar?.canCycleCompactAwake ?? false
         let usage = core?.isLive == true ? core?.usage ?? [] : []
         let listed = store?.statusSessions ?? []
-        let elapsedSince = listed.compactMap(\.since)
+        let elapsedSince = store?.statusElapsedSince(in: listed, iconStyle: statusItem?.iconStyle) ?? []
         let pendingUntil = screenBarSync.pending.map { $0.at.timeIntervalSince1970 + ScreenBarDaemonSync.pendingWindow }
         let failureTick = store?.nextFailureTick()
         let deadlines = listed.compactMap(\.snoozedUntil) + [pendingUntil, failureTick].compactMap { $0 }

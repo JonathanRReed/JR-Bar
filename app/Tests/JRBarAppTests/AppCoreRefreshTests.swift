@@ -105,6 +105,25 @@ struct AppCoreRefreshTests {
         #expect(line(age: 185) == "docs-sweep · working 3m · Claude")
     }
 
+    @Test("the Agents tooltip keeps counting an orphan ask while the Screen Bar is off")
+    func orphanTooltipTick() throws {
+        let (core, store) = PanelRowsMemoTests.liveStore([])
+        let ask = CoreAsk(session: "claude:departed", openedAt: 100, request: "fixture-ask")
+        core.apply(.state(CoreState(generation: 2, asks: [ask])))
+        let sessions = store.statusSessions
+        #expect(sessions.isEmpty)
+        let starts = store.statusElapsedSince(in: sessions, iconStyle: .agents)
+        #expect(starts == [100])
+        #expect(store.statusElapsedSince(in: sessions, iconStyle: .mark).isEmpty)
+        let next = AppCoreRefresh.nextTick(askTick: nil, usage: [], elapsedSince: starts, now: 215)
+        #expect(next == 220)
+        let row = try #require(store.rows.first)
+        let earlier = AppDelegate.sessionTooltipLine(for: row, now: Date(timeIntervalSince1970: 215))
+        let later = AppDelegate.sessionTooltipLine(for: row, now: Date(timeIntervalSince1970: 220))
+        #expect(earlier.contains("waiting on you 1m"))
+        #expect(later.contains("waiting on you 2m"))
+    }
+
     @Test("a pending Screen Bar write gets a wake at the end of its grace")
     func pendingWriteClock() {
         var sync = ScreenBarDaemonSync()
