@@ -18,26 +18,27 @@ struct UtilitySettingsGrammarTests {
         defer { KeepAwakeUtility.shared.proofHolders = previousHolders }
         for id in UtilitySettingsRenderProofTests.cards {
             let toy = try #require(fixture.settings.cardToy(id) ?? (id == "fold" ? fixture.toys.fold : nil))
-            let values = await headings(SettingsFeatureDetail(toy: toy).environment(fixture.settings))
+            let values = headings(SettingsFeatureDetail(toy: toy).environment(fixture.settings))
             try requireHeading(values, name: id)
+            await Task.yield()
         }
-        try requireHeading(await headings(SeasonalSettingsSection(toys: fixture.toys)), name: "seasonal")
+        try requireHeading(headings(SeasonalSettingsSection(toys: fixture.toys)), name: "seasonal")
         let screenBar = ScreenBarSettingsCard(
             store: fixture.settings,
             device: fixture.settings.deviceEntries.first { $0.kind == "screen_bar" })
         let screenBarPaths = try await SettingsRenderProofTests.controlPaths(screenBar)
         #expect(screenBarPaths.contains("virtual_status_device_enabled"))
-        try requireHeading(await headings(ShortcutsPage(store: fixture.settings)), name: "control-center")
+        try requireHeading(headings(ShortcutsPage(store: fixture.settings)), name: "control-center")
     }
 
     @Test func headerFollowsTheFeatureState() async throws {
         let toy = GrammarToy()
-        #expect(await headings(SettingsFeatureDetail(toy: toy)).first?.status == "Off")
+        #expect(headings(SettingsFeatureDetail(toy: toy)).first?.status == "Off")
         toy.isOn = true
         toy.status = .failed("Could not start")
-        #expect(await headings(SettingsFeatureDetail(toy: toy)).first?.status == "Could not start")
+        #expect(headings(SettingsFeatureDetail(toy: toy)).first?.status == "Could not start")
         toy.status = .paused("Waiting for permission")
-        #expect(await headings(SettingsFeatureDetail(toy: toy)).first?.status == "Waiting for permission")
+        #expect(headings(SettingsFeatureDetail(toy: toy)).first?.status == "Waiting for permission")
     }
 
     @Test func searchOpensEveryNewOptionsGroupWithoutChangingSettings() throws {
@@ -66,7 +67,7 @@ struct UtilitySettingsGrammarTests {
         defer { fixture.toys.shutdown() }
         fixture.toys.seasonal.clock = { Date(timeIntervalSince1970: 1_800_000_000) }
         fixture.toys.state.seasonal.enabled = true
-        let values = await headings(SeasonalSettingsSection(toys: fixture.toys))
+        let values = headings(SeasonalSettingsSection(toys: fixture.toys))
         #expect(values.first?.status == "On · No occasion today")
     }
 
@@ -78,8 +79,15 @@ struct UtilitySettingsGrammarTests {
         #expect(!heading.status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(name)")
     }
 
-    private func headings<V: View>(_ view: V) async -> [SettingsFeatureHeadingValue] {
-        await SettingsRenderProofTests.settingsPreference(SettingsFeatureHeadings.self, in: view)
+    private func headings<V: View>(_ view: V) -> [SettingsFeatureHeadingValue] {
+        var headings: [SettingsFeatureHeadingValue] = []
+        let root = view.environment(\.ledPreviewsHeld, true)
+            .backgroundPreferenceValue(SettingsFeatureHeadings.self) { value in
+                headings = value
+                return Color.clear
+            }
+        _ = testViewLayout(root, width: 720, height: 1)
+        return headings
     }
 }
 

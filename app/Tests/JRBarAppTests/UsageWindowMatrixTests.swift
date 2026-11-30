@@ -42,7 +42,8 @@ struct UsageWindowMatrixTests {
             #expect(provider.windows.allSatisfy { names.contains($0.overviewColumn) })
             let row = PanelProviderSection(store: panel, composition: PanelComposition(store: panel)).gauge(provider)
             for width: CGFloat in [320, 372] {
-                let rendered = await evidence(row.frame(width: width))
+                let view = row.frame(width: width).fixedSize(horizontal: false, vertical: true)
+                let rendered = evidence(view, width: width)
                 let selected = provider.panelColumns.compactMap { provider.panelWindow(in: $0) }
                 #expect(Set(rendered.readings.keys) == Set(selected.map(\.id)))
                 for window in selected {
@@ -57,13 +58,13 @@ struct UsageWindowMatrixTests {
                     #expect((rendered.cells[column.rawValue] ?? .empty) == entry.panel_cells[column.rawValue],
                             "\(entry.name): \(column) at \(width)")
                 }
-                let host = NSHostingView(rootView: row.frame(width: width).fixedSize(horizontal: false, vertical: true))
-                #expect(host.fittingSize.width == width)
-                #expect(host.fittingSize.height <= PanelComposition.usageHeight(provider), "\(entry.name): \(host.fittingSize.height)")
+                #expect(rendered.size.width == width)
+                #expect(rendered.size.height <= PanelComposition.usageHeight(provider), "\(entry.name): \(rendered.size.height)")
             }
             let overview = UsageGaugeRow(provider: provider, name: provider.id, now: matrix.now,
                 style: .compact, windowNames: overviewNames)
-            let overviewReadings = await evidence(overview.frame(width: 180 + CGFloat(overviewNames.count) * 120))
+            let overviewWidth = 180 + CGFloat(overviewNames.count) * 120
+            let overviewReadings = evidence(overview.frame(width: overviewWidth), width: overviewWidth)
             for window in provider.windows where window.usedPct != nil {
                 #expect(overviewReadings.readings[window.id]?.percentUsed == window.usedPct)
             }
@@ -83,6 +84,7 @@ struct UsageWindowMatrixTests {
                 let amount = headline.usedPct == nil ? UsageStatus.noReading.word : headline.percentText
                 #expect(lines[0].contains(amount))
             } else { #expect(lines.isEmpty) }
+            await Task.yield()
         }
     }
 
@@ -91,7 +93,7 @@ struct UsageWindowMatrixTests {
         let grok = try #require(matrix.cases.first { $0.provider.id == "grok" }?.provider)
         let row = UsageGaugeRow(provider: grok, name: "Grok", now: matrix.now,
             style: .panel, windowNames: ["5h", "7d"])
-        let rendered = await evidence(row.frame(width: 320))
+        let rendered = evidence(row.frame(width: 320), width: 320)
         #expect(rendered.cells == ["cycle": .reading])
         #expect(grok.panelColumns == [.cycle])
         #expect(!rendered.cells.values.contains(.dash))
@@ -137,27 +139,20 @@ struct UsageWindowMatrixTests {
     private struct Evidence {
         var readings: [String: UsageGaugeReading] = [:]
         var cells: [String: UsageGaugeCellState] = [:]
+        var size = CGSize.zero
     }
 
-    private func evidence<V: View>(_ view: V) async -> Evidence {
+    private func evidence<V: View>(_ view: V, width: CGFloat) -> Evidence {
         var result = Evidence()
-        let root = view.onPreferenceChange(UsageGaugeEvidence.self) { result.readings = $0 }
-            .onPreferenceChange(UsageGaugeCellEvidence.self) { result.cells = $0 }
-            .environment(\.renderSnapshot, true)
-        let host = NSHostingView(rootView: root)
-        let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 1000, height: 1000),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        defer { window.contentView = nil; window.close() }
-        for _ in 0..<4 {
-            host.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-            CATransaction.flush()
-            await withCheckedContinuation { continuation in
-                DispatchQueue.main.async { continuation.resume() }
-            }
+        let root = view.backgroundPreferenceValue(UsageGaugeEvidence.self) { value in
+            result.readings = value
+            return Color.clear
+        }.backgroundPreferenceValue(UsageGaugeCellEvidence.self) { value in
+            result.cells = value
+            return Color.clear
         }
+        let size = testViewLayout(root, width: width)
+        result.size = size
         return result
     }
 }
