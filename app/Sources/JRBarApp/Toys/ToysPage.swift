@@ -6,7 +6,7 @@ struct ToysPage: View {
     var body: some View {
         SettingGroup("Toys") {
             if let toys = store.toys {
-                ForEach(toys.toys, id: \.id) { toy in
+                ForEach(toys.settingsToys, id: \.id) { toy in
                     SettingsFeatureRow(store: store, toy: toy)
                 }
             }

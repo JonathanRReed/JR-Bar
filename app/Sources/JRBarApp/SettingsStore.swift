@@ -678,14 +678,21 @@ final class SettingsStore {
         if let toys {
             // The notch reads as a utility and sits on that page.
             if let notch = toys.notch { cards.append((.notch, notch)) }
-            cards += toys.toys.map { (.toys, $0) }
+            cards += toys.settingsToys.map { (.toys, $0) }
+            entries.append(SettingsFormRows.previewHoliday)
             entries += SeasonalHoliday.allCases.map { holiday in
                 SettingsSearchEntry(.toys, "Seasonal touches", holiday.displayName, subtitle: holiday.when,
-                                    keywords: ["holiday", "seasonal"])
+                                    keywords: ["holiday", "seasonal"], card: "seasonal")
             }
         }
         for (chapter, toy) in cards {
-            entries.append(SettingsSearchEntry(chapter, toy.name, toy.name, subtitle: toy.blurb, card: toy.id))
+            let title = switch toy.id {
+            case "menuBar": SettingsWords.hideMenuBarItems
+            case "dock": SettingsWords.dockPreviews
+            default: toy.name
+            }
+            entries.append(SettingsSearchEntry(chapter, toy.name, title, subtitle: toy.blurb,
+                                                keywords: [toy.name], card: toy.id))
             entries += toy.searchRows.map {
                 SettingsSearchEntry(chapter, toy.name, $0.title, subtitle: $0.hint,
                                     keywords: $0.keywords, card: toy.id)
@@ -760,9 +767,10 @@ final class SettingsStore {
             selectedProvider = providerList.providers.first?.id
         }
         if entry.chapter == .sounds { openFolds.insert(SettingsFold.eventSounds) }
-        if entry.chapter == .toys, entry.group == "Seasonal touches", entry.title != "Holidays" {
+        if entry.card == "seasonal", entry.title != "Holidays" {
             sheet = .holidayOptions
         }
+        if entry.title == SettingsFormRows.openTheShelf.title { sheet = .feature("notch") }
         openFolds.formUnion(folds(holding: entry))
         if let card = entry.card, card.hasPrefix("provider:") {
             selectedProvider = String(card.dropFirst("provider:".count))
@@ -771,7 +779,9 @@ final class SettingsStore {
             expandedCards.insert(card)
             if card == "agents", entry.advancedGroup == nil {
                 openFolds.insert(SettingsFold.agentAlerts)
-            } else if card != "agents", card != "keepAwake", cardToy(card)?.name != entry.title {
+            } else if card != "agents", card != "keepAwake", card != "seasonal",
+                      entry.title != SettingsWords.hideMenuBarItems, entry.title != SettingsWords.dockPreviews,
+                      cardToy(card)?.name != entry.title {
                 sheet = .feature(card)
             }
             highlightedCard = card
@@ -867,7 +877,7 @@ final class SettingsStore {
     func folds(holding entry: SettingsSearchEntry) -> [String] {
         var folds = groupFolds(holding: entry)
         if SettingsFeatureOptions.contains(entry) {
-            folds.append(SettingsFeatureOptions.fold(entry.card ?? "seasonal"))
+            if let card = entry.card { folds.append(SettingsFeatureOptions.fold(card)) }
         }
         if entry.card == "agents", entry.title == "Alert rules", let utilities {
             folds += utilities.agents.alertProviders.map(SettingsFeatureOptions.agentProvider)

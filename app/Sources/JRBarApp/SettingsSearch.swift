@@ -406,9 +406,6 @@ enum SettingsSearch {
               subtitle: "On a holiday the notch, the tank and the buddy dress for it.",
               keywords: ["holiday", "holidays", "halloween", "christmas", "hanukkah", "kwanzaa", "birthday",
                          "decorations", "pride", "lunar new year", "ramadan", "eid", "seasonal"]),
-        .init(.utilities, "Menu Bar", "Search name",
-              subtitle: "A local search name for a menu bar item.",
-              keywords: ["alias", "rename", "item bar", "find icon"], card: "menuBar"),
         // The Keep Awake card on the Utilities page (lane utilities).
         .init(.utilities, "Keep Awake", "Keep Awake", subtitle: "Keeps this Mac awake for a set time or until agents finish.",
               keywords: ["amphetamine", "caffeine", "caffeinate", "sleep", "awake", "keepingyouawake"], card: "keepAwake"),
@@ -416,7 +413,8 @@ enum SettingsSearch {
               keywords: ["screen saver", "lock", "keep display awake", "manual", "agents", "holds the display too", "Display sleep in Keep Awake"], card: "keepAwake"),
         .init(.utilities, "Keep Awake", "Durations", subtitle: "One-time sessions and saved duration presets.",
               keywords: ["presets", "minutes", "hours", "custom", "one-time"], card: "keepAwake"),
-        .init(.utilities, "Keep Awake", "Heads-up before it ends"),
+        .init(.utilities, "Keep Awake", "Heads-up before it ends", card: "keepAwake"),
+        .init(.utilities, "Keep Awake", "Custom duration", keywords: ["add preset"], card: "keepAwake"),
         .init(.utilities, "Keep Awake", "Other apps holding this Mac awake",
               keywords: ["assertions", "amphetamine", "who keeps awake"], card: "keepAwake"),
     ]

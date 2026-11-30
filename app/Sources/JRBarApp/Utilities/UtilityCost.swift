@@ -1,4 +1,5 @@
 import Foundation
+import JRBarUI
 
 /// How many times a utility did a piece of real work in the last minute —
 /// a Dock preview shown, a window captured — for the cost line the toys
@@ -45,5 +46,5 @@ enum UtilityCost {
     }
 
     /// What a switched-off utility costs.
-    nonisolated static let off = "Off · nothing running"
+    nonisolated static let off = SettingsWords.usesNothingWhileOff
 }

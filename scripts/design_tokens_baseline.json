@@ -692,8 +692,8 @@
     "semantic-font: .font(.caption": 1
   },
   "app/Sources/JRBarApp/Utilities/MenuBar/MenuBarUtilityCard.swift": {
-    "semantic-font: .font(.callout": 10,
-    "semantic-font: .font(.caption": 5,
+    "semantic-font: .font(.callout": 9,
+    "semantic-font: .font(.caption": 4,
     "semantic-font: .font(.subheadline": 1
   },
   "app/Sources/JRBarApp/WindowChrome.swift": {

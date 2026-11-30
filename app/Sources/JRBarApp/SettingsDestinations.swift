@@ -49,7 +49,6 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
         case .shortcuts:
             return [SettingsFormRows.showThePanel.title, SettingsFormRows.openTheShelf.title, SettingsFormRows.commandPalette.title].contains(entry.title) ? nil : .shortcuts
         case .notifications:
-            if entry.card == "agents", !["Alert rules", entry.group].contains(entry.title) { return .agents }
             if entry.group == "Phone alert" { return .phone }
             if entry.group == "Webhook" { return .remote }
             if SettingsFold.isAdvanced(chapter: entry.chapter, group: entry.group)
@@ -72,8 +71,7 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
             }
             return nil
         case .general, .utilities:
-            return ["Closed-lid grace", "Keep awake on battery", "Durations", "Other apps holding this Mac awake",
-                    "Heads-up before it ends"].contains(entry.title) ? .power : nil
+            return ["Closed-lid grace", "Keep awake on battery"].contains(entry.title) ? .power : nil
         default: return nil
         }
     }
@@ -88,8 +86,7 @@ struct SettingsSheetContent: View {
         case .advanced: return "Advanced"
         case .device: return nil
         case .creatorMicro: return "Creator Micro"
-        case .feature(let id): return store.cardToy(id)?.name ?? "Options"
-        case .holidayOptions: return "Holidays"
+        case .feature, .holidayOptions: return nil
         }
     }
 
@@ -117,7 +114,8 @@ struct SettingsSheetContent: View {
                 .task(id: store.revealRequest) {
                     guard let entry = store.searchHit else { return }
                     await Task.yield()
-                    let anchor = entry.advancedGroup.map { SettingsStore.groupAnchor($0.rawValue) }
+                    let anchor = entry.card.map(SettingsStore.cardAnchor)
+                        ?? entry.advancedGroup.map { SettingsStore.groupAnchor($0.rawValue) }
                     proxy.scrollTo(anchor ?? SettingsStore.groupAnchor(entry.group), anchor: .top)
                     proxy.scrollTo(SettingsStore.rowAnchor(entry.title), anchor: .top)
                 }
@@ -145,10 +143,10 @@ struct SettingsSheetContent: View {
             CreatorMicroCard(store: store)
         case .feature(let id):
             if let toy = store.cardToy(id) {
-                SettingsFeatureDetail(toy: toy, showsHeading: false)
+                SettingsFeatureDetail(toy: toy)
             }
         case .holidayOptions:
-            if let toys = store.toys { SeasonalSettingsSection(toys: toys, showsHeading: false) }
+            if let toys = store.toys { SeasonalSettingsSection(toys: toys).cardBodyStyle() }
         }
     }
 }

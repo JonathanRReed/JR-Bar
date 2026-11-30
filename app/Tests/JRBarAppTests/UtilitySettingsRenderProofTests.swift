@@ -1,5 +1,5 @@
 import AppKit
-import JRBarCore
+@testable import JRBarCore
 import JRBarTestSupport
 import JRBarUI
 import SwiftUI
@@ -11,6 +11,76 @@ import Testing
 @MainActor
 struct UtilitySettingsRenderProofTests {
     static let cards = ["dock", "keepAwake", "menuBar", "agents", "fold", "aquarium", "notch-buddy", "confetti", "notch"]
+
+    @Test(.enabled(if: SettingsRenderProofTests.enabled))
+    func optionsCards() async throws {
+        let fixture = try SettingsRenderProofTests.fixture()
+        defer { fixture.toys.shutdown() }
+        fixture.core.handle(.connected)
+        fixture.core.apply(.state(CoreState()))
+        fixture.utilities.menuBar.readAccessibilityTrust = { false }
+        fixture.utilities.menuBar.readInventoryEvidence = { (0, false) }
+        fixture.utilities.menuBar.probeAccessibility()
+        let awake = KeepAwakeUtility.shared
+        let previousHolders = awake.proofHolders
+        awake.proofHolders = []
+        defer { awake.proofHolders = previousHolders }
+        let store = fixture.settings
+
+        for dark in [false, true] {
+            for id in Self.cards + ["seasonal"] {
+                for open in [false, true] {
+                    store.setFold(SettingsFeatureOptions.fold(id), open: open)
+                    for provider in fixture.utilities.agents.alertProviders {
+                        store.setFold(SettingsFeatureOptions.agentProvider(provider), open: id == "agents" && open)
+                    }
+                    let state = open ? "open" : "closed"
+                    let card: AnyView
+                    if id == "seasonal" {
+                        card = AnyView(SeasonalSettingsSection(toys: fixture.toys).cardBodyStyle())
+                    } else {
+                        card = AnyView(SettingsFeatureDetail(toy: try #require(store.cardToy(id))))
+                    }
+                    let view = card.padding(JRBarTokens.Space.xl).environment(store)
+                    try await U5Proof.render(view, name: "\(id)-\(state)", width: 610, dark: dark)
+                }
+                store.setFold(SettingsFeatureOptions.fold(id), open: false)
+            }
+
+            let alerts = NotificationsPage(store: store)
+                .toggleStyle(CardToggleStyle())
+                .environment(\.adaptiveSettingsRows, true)
+                .padding(JRBarTokens.Space.xl)
+                .environment(store)
+            try await U5Proof.render(alerts, name: "alerts-follow-focus", width: 610, dark: dark)
+        }
+    }
+
+    @Test(.enabled(if: SettingsRenderProofTests.enabled))
+    func optionsSearchLanding() async throws {
+        let fixture = try SettingsRenderProofTests.fixture()
+        defer { fixture.toys.shutdown() }
+        fixture.core.handle(.connected)
+        fixture.core.apply(.state(CoreState()))
+        fixture.utilities.menuBar.readAccessibilityTrust = { false }
+        fixture.utilities.menuBar.readInventoryEvidence = { (0, false) }
+        fixture.utilities.menuBar.probeAccessibility()
+        let store = fixture.settings
+        let hit = try #require(SettingsSearch.search("cover material", in: store.searchEntries).first)
+        let fold = SettingsFeatureOptions.fold("menuBar")
+        for dark in [false, true] {
+            #expect(!store.isFoldOpen(fold))
+            store.reveal(hit)
+            #expect(store.isFoldOpen(fold))
+            let sheet = try #require(store.sheet)
+            let viewport = SettingsSheetContent(store: store, sheet: sheet)
+                .environment(\.renderSnapshot, true)
+            try await SettingsRenderProofTests.keySnapshot(
+                viewport, name: "search-cover-material", height: 550, dark: dark)
+            store.closeSettingsSheet()
+            store.setFold(fold, open: false)
+        }
+    }
 
     @Test(.enabled(if: SettingsRenderProofTests.enabled))
     func pages() async throws {

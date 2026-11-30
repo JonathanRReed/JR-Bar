@@ -827,6 +827,7 @@ struct SettingLabel: View {
     let title: String
     var subtitle: String? = nil
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.featureRowAnchors) private var featureRowAnchors
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -844,6 +845,7 @@ struct SettingLabel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .modifier(FeatureRowAnchor(title: title, enabled: featureRowAnchors))
     }
 }
 

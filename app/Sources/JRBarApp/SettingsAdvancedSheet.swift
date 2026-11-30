@@ -915,7 +915,6 @@ struct SettingsPrivacyPage: View {
 
 struct SettingsAdvancedGroups: View {
     @Bindable var store: SettingsStore
-    @Environment(\.renderSnapshot) private var renderSnapshot
 
     var body: some View {
         SettingsGroup {
@@ -949,9 +948,6 @@ struct SettingsAdvancedGroups: View {
             UsageAdvanced(store: store)
             ProviderComingSoonView(availableProviderIDs: Set(store.providerList.providers.map(\.id)),
                 reveal: store.searchHit?.title == "Coming soon", revealRequest: store.revealRequest)
-            if let agents = store.utilities?.agents {
-                AgentUtilityControls(utility: agents, showsRules: false)
-            }
         case .screenBar:
             ScreenBarOptions(store: store)
         case .dimming:
@@ -967,7 +963,6 @@ struct SettingsAdvancedGroups: View {
                               subtitle: "Allow the Mac to stay awake when unplugged.",
                               path: SettingsFormRows.keepAwakeOnBattery.path, default: true)
             }
-            KeepAwakeUtilityControls(utility: .shared, holders: renderSnapshot ? [] : nil, section: .options)
         case .remote:
             RemotePage(store: store)
             WebhookGroup(store: store)

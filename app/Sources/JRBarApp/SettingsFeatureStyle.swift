@@ -21,17 +21,20 @@ struct SettingsFeatureHeading<Control: View>: View {
     let purpose: String
     let status: String
     var tint: Color = JRBarTokens.Ink.accent
+    var compact = false
     @ViewBuilder var control: () -> Control
 
     var body: some View {
         HStack(alignment: .top, spacing: JRBarTokens.Space.md) {
-            SettingsIconTile(symbol: symbol, tint: tint, size: SettingsMetrics.headerTile)
+            if !compact { SettingsIconTile(symbol: symbol, tint: tint, size: SettingsMetrics.headerTile) }
             VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
                 Text(title).jrbarType(.title3).fontWeight(.semibold)
                     .accessibilityAddTraits(.isHeader)
                 Text(purpose).jrbarType(.callout).foregroundStyle(.secondary)
-                Text(status).jrbarType(.callout).foregroundStyle(.secondary)
-                    .accessibilityLabel("\(title): \(status)")
+                if !compact || !["On", "Off"].contains(status) {
+                    Text(status).jrbarType(.callout).foregroundStyle(.secondary)
+                        .accessibilityLabel("\(title): \(status)")
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -55,51 +58,26 @@ enum SettingsFeatureOptions {
     static func fold(_ id: String) -> String { "feature:\(id):more" }
     static func agentProvider(_ id: String) -> String { "feature:agents:provider:\(id)" }
 
-    static let titles: [String: Set<String>] = [
-        "dock": [
-            "Render with", "Fine switcher spacing", "Live card under the pointer",
-            "Cards take each window's shape", "Capture every window", "List past N windows",
-            "Only windows on this display", "Scroll on an icon", "Click the front app's icon to minimize",
-            "⌥` previews the front app", "Hold the Dock out", "Distance from the Dock",
-            "Cover the Dock's name label", "Switcher spacing", "⌥⇥ lists this display only",
-            "Window order", "Apps with no windows", "Card faces", "Remembered picks",
-        ],
-        "keepAwake": ["Durations", "Custom duration", "Other apps holding this Mac awake"],
-        "fold": [
-            "Release when parked", "Jitter", "Perspective", "Shade", "Blur", "Frost",
-            "Goes dark over", "Hold picture in place", "Click on return", "Hinge voice",
-            "Simulate a fold", "Render with", "Wallpaper without Screen Recording",
-        ],
-        "notch-buddy": ["Mini", "Wear the Screen Bar's colour", "Caption on hover", "Take walks", "Time between walks"],
-    ]
-
     static func contains(_ entry: SettingsSearchEntry) -> Bool {
-        guard let id = entry.card else { return entry.group == "Seasonal touches" && entry.title != "Seasonal touches" }
-        if id == "menuBar" {
-            return ![
-                "Menu Bar", "Hover the blank stretch", "Click the blank stretch", "Scroll over the bar",
-                "Click and scroll delay", "Show after hovering", "Hide after leaving", "Tuck away",
-                "Reveal style", "Hide shown items while revealing", "Hidden items as tiles", "Item Bar opens at",
-            ].contains(entry.title)
+        guard let id = entry.card else { return false }
+        if id == "seasonal" { return entry.title != "Holidays" && entry.title != "Preview holiday" }
+        if id == "keepAwake" {
+            return ["Durations", "Custom duration", "Heads-up before it ends", "Other apps holding this Mac awake"].contains(entry.title)
         }
-        if id == "notch" {
-            return !["Notch", "Render with", "Show the island", "Card on hover", "Open after", "Display", "Shelf", "Shelf hotkey"].contains(
-                entry.title)
-        }
-        return titles[id]?.contains(entry.title) == true
+        if entry == SettingsFormRows.bluetoothDeviceNotices { return true }
+        return ToySearchCatalog.rows[id]?.contains { $0.title == entry.title && $0.moreOptions } == true
     }
 }
 
 struct SettingsFeatureMoreOptions<Content: View>: View {
     let id: String
-    let subtitle: String
     var initiallyExpanded = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         SettingsGroup {
             DisclosureRow(
-                "More options", subtitle: subtitle, fold: SettingsFeatureOptions.fold(id),
+                SettingsWords.moreOptions, fold: SettingsFeatureOptions.fold(id),
                 initiallyExpanded: initiallyExpanded
             ) {
                 VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) { content() }
@@ -109,7 +87,46 @@ struct SettingsFeatureMoreOptions<Content: View>: View {
     }
 }
 
-struct SettingsMoreOptionsLabel: View {
-    let subtitle: String
-    var body: some View { SettingLabel(title: "More options", subtitle: subtitle) }
+struct FeatureCostText: View {
+    let line: String
+
+    var body: some View {
+        Text(line)
+            .jrbarType(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Feature labels provide both the scroll anchor and the rendered catalogue entry.
+struct SettingsFeatureRowTitles: PreferenceKey {
+    static let defaultValue: Set<String> = []
+    static func reduce(value: inout Set<String>, nextValue: () -> Set<String>) {
+        value.formUnion(nextValue())
+    }
+}
+
+private enum FeatureRowAnchorsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var featureRowAnchors: Bool {
+        get { self[FeatureRowAnchorsKey.self] }
+        set { self[FeatureRowAnchorsKey.self] = newValue }
+    }
+}
+
+struct FeatureRowAnchor: ViewModifier {
+    let title: String
+    var enabled = true
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.id(SettingsStore.rowAnchor(title))
+                .preference(key: SettingsFeatureRowTitles.self, value: [title])
+        } else {
+            content
+        }
+    }
 }

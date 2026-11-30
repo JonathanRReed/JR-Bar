@@ -76,7 +76,7 @@ struct NotificationsPage: View {
             }
             if let agents = store.utilities?.agents {
                 SettingsFoldRow(store, id: SettingsFold.agentAlerts, title: "Per provider") {
-                    AgentAlertRulesTable(utility: agents)
+                    SettingsFeatureDetail(toy: agents)
                 }
             }
         }
@@ -96,6 +96,7 @@ private struct FollowFocusRow: View {
                     set: setEnabled
                 ))
                 .labelsHidden()
+                .toggleStyle(.switch)
                 .disabled(requesting || !store.isLive)
             }
         }

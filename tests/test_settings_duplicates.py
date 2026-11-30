@@ -110,8 +110,8 @@ CONTEXTUAL_TITLES = {
     "Look": {"StudioLightPages.swift", "Toys/Fold/FoldToy.swift", "Toys/Aquarium/AquariumControls.swift"},
     "Size": {"Toys/NotchBuddyToy.swift", "Toys/ConfettiCard.swift"},
     "Sound": {"Toys/ConfettiCard.swift", "Toys/Aquarium/AquariumControls.swift"},
-    "Render with": {"Toys/NotchControlsView.swift", "Toys/Fold/FoldToy.swift",
-                    "Utilities/MenuBar/MenuBarUtilityCard.swift", "Utilities/Dock/DockUtilityCard.swift"},
+    "Use another app": {"Toys/NotchControlsView.swift", "Utilities/MenuBar/MenuBarUtilityCard.swift",
+                        "Utilities/Dock/DockUtilityCard.swift"},
 }
 
 # Fold's one slider helper chooses stepped or continuous, never both.
@@ -152,11 +152,13 @@ def test_settings_have_one_binding_and_distinct_words():
     assert not collisions, f"Different Settings keys share words: {collisions}"
 
 
-def test_feature_options_do_not_repeat_the_index_switch():
+def test_feature_index_and_options_each_present_one_switch():
     index = (APP / "Utilities/UtilitiesPage.swift").read_text()
     sheet = (APP / "SettingsDestinations.swift").read_text()
     assert index.count("toy.isOn = $0") == 1
-    assert "SettingsFeatureDetail(toy: toy, showsHeading: false)" in sheet
+    detail = (APP / "SettingsNotchToolsPage.swift").read_text()
+    assert sheet.count("SettingsFeatureDetail(toy: toy)") == 1
+    assert detail.count("toy.isOn = $0") == 1
 
 
 def test_display_choice_has_one_settings_binding():

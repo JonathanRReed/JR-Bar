@@ -37,6 +37,23 @@ final class LidAngleSensor {
         let clamshell: Bool?
     }
 
+    /// Hardware presence is independent of whether Fold is polling.
+    /// Check registry metadata once, without opening or reading the sensor.
+    nonisolated static let isPresent: Bool = {
+        guard let match = IOServiceMatching("IOHIDDevice") else { return false }
+        var properties = match as NSDictionary as? [String: Any] ?? [:]
+        properties[kIOPropertyMatchKey] = [
+            kIOHIDPrimaryUsagePageKey: 0x20,
+            kIOHIDPrimaryUsageKey: 0x8A,
+            kIOHIDVendorIDKey: 0x05AC,
+            kIOHIDProductIDKey: 0x8104,
+        ]
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, properties as CFDictionary)
+        guard service != IO_OBJECT_NULL else { return false }
+        IOObjectRelease(service)
+        return true
+    }()
+
     /// A matching HID device answered when we last looked. Internal
     /// hardware never hot-plugs, so this is checked at open and whenever
     /// polling starts rather than watched.

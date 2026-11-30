@@ -3,19 +3,22 @@ import JRBarCore
 import JRBarUI
 import SwiftUI
 
-/// The card's disclosure body, in three runs: Look (a live preview, Try
-/// it, where it comes from, how big, whose colours, what shapes, where
-/// it lands — and Amount and Hang time under Adjust), When (the
-/// triggers), and Manners (the room, the sound, the screens). Every row
-/// writes `store.state.confetti`, which persists itself.
+/// Common triggers and burst settings, with one disclosure for the rest.
 struct ConfettiControlsView: View {
     let toy: ConfettiToy
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
-            ConfettiLookSection(toy: toy)
-            ConfettiWhenSection(toy: toy)
-            ConfettiMannersSection(toy: toy)
+            SettingGroup("When to celebrate") { ConfettiWhenSection(toy: toy, essentials: true) }
+            SettingGroup("Burst") {
+                ConfettiLookSection(toy: toy, essentials: true)
+                ConfettiAmountRow(toy: toy)
+            }
+            SettingsFeatureMoreOptions(id: toy.id) {
+                ConfettiLookSection(toy: toy, essentials: false)
+                SettingGroup("Other celebrations") { ConfettiWhenSection(toy: toy, essentials: false) }
+                ConfettiMannersSection(toy: toy)
+            }
         }
     }
 }
@@ -23,71 +26,74 @@ struct ConfettiControlsView: View {
 /// What a burst looks like, with the preview on top.
 private struct ConfettiLookSection: View {
     let toy: ConfettiToy
+    let essentials: Bool
 
     var body: some View {
-        SettingGroup("Preview") {
-            ConfettiPreviewTile(toy: toy)
-                .equatable()
-                .frame(height: 132)
-                .padding(.vertical, 4)
-
-            LabeledContent {
-                Button("Test burst") { [weak toy] in
-                    toy?.testBurst()
-                }
-            } label: {
-                SettingLabel(title: "Try it",
-                    subtitle: "Play a burst now with these settings and the focused session's color.")
-            }
-        }
-        SettingGroup("Appearance") {
+        if essentials {
             Picker(selection: toy.bind(\.origin)) {
                 Text("Notch").tag(ConfettiOrigin.notch)
-                Text("Icon").tag(ConfettiOrigin.icon)
+                Text("Menu bar icon").tag(ConfettiOrigin.icon)
                 Text("Corners").tag(ConfettiOrigin.corners)
                 Text("Rain").tag(ConfettiOrigin.rain)
             } label: {
-                SettingLabel(title: "Origin", subtitle: originNote)
-            }
-            .pickerStyle(.segmented)
-
-            Picker(selection: toy.bind(\.intensity)) {
-                Text("Subtle").tag(ConfettiIntensity.subtle)
-                Text("Standard").tag(ConfettiIntensity.standard)
-                Text("Big").tag(ConfettiIntensity.big)
-            } label: {
-                SettingLabel(title: "Size", subtitle: "About 90, 180 or 300 pieces on a laptop screen; Big fires twice.")
-            }
-            .pickerStyle(.segmented)
-
-            ConfettiPalettePicker(toy: toy)
-
-            Picker(selection: toy.bind(\.shapes)) {
-                Text("Mixed").tag(ConfettiShapes.mixed)
-                Text("Streamers").tag(ConfettiShapes.streamers)
-                Text("Flecks").tag(ConfettiShapes.flecks)
-                Text("Glyphs").tag(ConfettiShapes.glyphs)
-                Text("Stars").tag(ConfettiShapes.stars)
-            } label: {
-                SettingLabel(title: "Shapes", subtitle: "Choose paper, ribbons, stars or provider symbols.")
+                SettingLabel(title: "From", subtitle: originNote)
             }
             .pickerStyle(.menu)
+        } else {
+            SettingGroup("Preview") {
+                ConfettiPreviewTile(toy: toy)
+                    .equatable()
+                    .frame(height: 132)
+                    .padding(.vertical, 4)
 
-            Picker(selection: toy.bind(\.landing)) {
-                Text("Rest").tag(ConfettiLanding.rest)
-                Text("Fall").tag(ConfettiLanding.fall)
-                Text("Fade").tag(ConfettiLanding.fade)
-            } label: {
-                SettingLabel(title: "Landing", subtitle: landingNote)
+                LabeledContent {
+                    Button("Test burst") { [weak toy] in
+                        toy?.testBurst()
+                    }
+                } label: {
+                    SettingLabel(title: "Try it",
+                        subtitle: "Play a burst now with these settings and the focused session's color.")
+                }
             }
-            .pickerStyle(.segmented)
+            SettingGroup("Appearance") {
+                Picker(selection: toy.bind(\.intensity)) {
+                    Text("Subtle").tag(ConfettiIntensity.subtle)
+                    Text("Standard").tag(ConfettiIntensity.standard)
+                    Text("Big").tag(ConfettiIntensity.big)
+                } label: {
+                    SettingLabel(title: "Size", subtitle: "About 90, 180 or 300 pieces on a laptop screen; Big fires twice.")
+                }
+                .pickerStyle(.segmented)
 
-            Toggle(isOn: toy.bind(\.seasonal)) {
-                SettingLabel(title: "Seasonal",
-                    subtitle: "Use holiday colors and shapes on the matching dates.")
+                ConfettiPalettePicker(toy: toy)
+
+                Picker(selection: toy.bind(\.shapes)) {
+                    Text("Mixed").tag(ConfettiShapes.mixed)
+                    Text("Streamers").tag(ConfettiShapes.streamers)
+                    Text("Flecks").tag(ConfettiShapes.flecks)
+                    Text("Glyphs").tag(ConfettiShapes.glyphs)
+                    Text("Stars").tag(ConfettiShapes.stars)
+                } label: {
+                    SettingLabel(title: "Shapes", subtitle: "Choose paper, ribbons, stars or provider symbols.")
+                }
+                .pickerStyle(.menu)
+
+                Picker(selection: toy.bind(\.landing)) {
+                    Text("Rest").tag(ConfettiLanding.rest)
+                    Text("Fall").tag(ConfettiLanding.fall)
+                    Text("Fade").tag(ConfettiLanding.fade)
+                } label: {
+                    SettingLabel(title: "Landing", subtitle: landingNote)
+                }
+                .pickerStyle(.segmented)
+
+                Toggle(isOn: toy.bind(\.seasonal)) {
+                    SettingLabel(title: "Seasonal",
+                        subtitle: "Use holiday colors and shapes on the matching dates.")
+                }
             }
+            SettingGroup("Timing") { ConfettiHangTimeRow(toy: toy) }
         }
-        SettingsGroup { ConfettiAdjustDisclosure(toy: toy) }
     }
 
     private var originNote: String {
@@ -141,50 +147,7 @@ private struct ConfettiPalettePicker: View {
     }
 }
 
-/// Adjust, folded like any `DisclosureRow` — and opened by a Settings
-/// search that lands on Amount or Hang time, so the row it named is
-/// there to see, not folded away inside the card it opened. It opens
-/// once per search: fold it, fold the card and open the card again, and
-/// it stays as you left it.
-struct ConfettiAdjustDisclosure: View {
-    let toy: ConfettiToy
-    @ViewState private var expanded = false
-
-    /// The rows it holds, by their search titles.
-    static let rows: Set<String> = ["Amount", "Hang time"]
-
-    /// Whether a search result is one of the rows under Adjust.
-    static func opens(for hit: SettingsSearchEntry?, card: String) -> Bool {
-        guard let hit, hit.card == card else { return false }
-        return rows.contains(hit.title)
-    }
-
-    /// Whether Settings' reveal number `request` opens Adjust on `toy`'s
-    /// card: one the card hasn't acted on yet, for one of Adjust's rows.
-    /// Every reveal seen is noted on the toy, which outlives the folded
-    /// card, so a card opened again later doesn't read the same search
-    /// hit as new.
-    static func take(_ request: Int?, hit: SettingsSearchEntry?, on toy: ConfettiToy) -> Bool {
-        guard let request, request != toy.adjustReveal else { return false }
-        toy.adjustReveal = request
-        return opens(for: hit, card: toy.id)
-    }
-
-    var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            ConfettiAdjustRows(toy: toy)
-        } label: {
-            SettingsMoreOptionsLabel(subtitle: "How many pieces, and how long they hang in the air.")
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: toy.store?.settings.revealRequest, initial: true) { _, request in
-            if Self.take(request, hit: toy.store?.settings.searchHit, on: toy) { expanded = true }
-        }
-    }
-}
-
-/// Amount and Hang time, folded under Adjust.
-private struct ConfettiAdjustRows: View {
+private struct ConfettiAmountRow: View {
     let toy: ConfettiToy
 
     var body: some View {
@@ -198,6 +161,13 @@ private struct ConfettiAdjustRows: View {
             SettingLabel(title: "Amount", subtitle: "Fine-tunes the Size: fewer or more pieces.")
         }
 
+    }
+}
+
+private struct ConfettiHangTimeRow: View {
+    let toy: ConfettiToy
+
+    var body: some View {
         LabeledContent {
             HStack(spacing: 10) {
                 Slider(value: toy.bind(\.duration), in: 0.7...1.5)
@@ -214,17 +184,19 @@ private struct ConfettiAdjustRows: View {
 private struct ConfettiWhenSection: View {
     let toy: ConfettiToy
 
-    var body: some View {
-        SettingGroup("Celebrate") {
+    let essentials: Bool
 
+    var body: some View {
+        if essentials {
             Toggle(isOn: toy.bind(\.triggers.quotaReset)) {
                 SettingLabel(title: "Quota resets", subtitle: "A connected provider's quota window refills.")
             }
 
             Toggle(isOn: toy.bind(\.triggers.sessionCompleted)) {
-                SettingLabel(title: "Session completed", subtitle: "An agent finishes a run.")
+                SettingLabel(title: "A run finishes", subtitle: "Celebrate when an agent finishes its run.")
             }
 
+        } else {
             Toggle(isOn: toy.bind(\.triggers.allClear)) {
                 SettingLabel(title: "All caught up", subtitle: "The last open ask is resolved.")
             }

@@ -17,7 +17,7 @@ struct UtilitySettingsGrammarTests {
         KeepAwakeUtility.shared.proofHolders = []
         defer { KeepAwakeUtility.shared.proofHolders = previousHolders }
         for id in UtilitySettingsRenderProofTests.cards {
-            let toy = try #require(fixture.settings.cardToy(id))
+            let toy = try #require(fixture.settings.cardToy(id) ?? (id == "fold" ? fixture.toys.fold : nil))
             let values = await headings(SettingsFeatureDetail(toy: toy).environment(fixture.settings))
             try requireHeading(values, name: id)
         }
