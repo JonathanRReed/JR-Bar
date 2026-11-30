@@ -692,32 +692,41 @@ final class NotchIslandWindow: NSPanel {
     /// hosting view — the window's frame is sized by the toy before the
     /// card is on screen, so the layout answers off-screen.
     func expandedCardHeight(width: CGFloat) -> CGFloat {
-        measureCard(width: width, pinnedLayout: false)
+        guard let toy else { return 0 }
+        let view = NotchCardView(model: toy.cardModel, style: .island, width: width)
+        return autoreleasepool {
+            let prepared = prewarmedCard?.width == width ? prewarmedCard?.host : nil
+            prewarmedCard = nil
+            let probe = prepared ?? NSHostingView(rootView: view)
+            if prepared != nil { probe.rootView = view }
+            return measureCard(probe)
+        }
     }
 
-    /// Warms the card's SwiftUI layout before the first grow. The probe
-    /// goes away after measurement so a resting island has no card graph.
+    /// Keep a probe only for a pending hover. The grow consumes it.
+    private var prewarmedCard: (width: CGFloat, host: NSHostingView<NotchCardView>)?
+
     func prewarmExpandedCard(width: CGFloat) {
-        _ = measureCard(width: width, pinnedLayout: true)
+        guard prewarmedCard?.width != width, let toy else { return }
+        let view = NotchCardView(model: toy.cardModel, style: .island, width: width, pinnedLayout: true)
+        let probe = NSHostingView(rootView: view)
+        _ = measureCard(probe)
+        prewarmedCard = (width, probe)
     }
+
+    func discardCardPrewarm() { prewarmedCard = nil }
 
     #if DEBUG
     var onHeightProbe: ((NSView) -> Void)?
     #endif
 
-    private func measureCard(width: CGFloat, pinnedLayout: Bool) -> CGFloat {
-        guard let toy else { return 0 }
-        let view = NotchCardView(model: toy.cardModel, style: .island, width: width,
-                                 pinnedLayout: pinnedLayout)
-        return autoreleasepool {
-            let probe = NSHostingView(rootView: view)
-            probe.layoutSubtreeIfNeeded()
-            let height = max(1, probe.fittingSize.height)
-            #if DEBUG
-            onHeightProbe?(probe)
-            #endif
-            return height
-        }
+    private func measureCard(_ probe: NSHostingView<NotchCardView>) -> CGFloat {
+        probe.layoutSubtreeIfNeeded()
+        let height = max(1, probe.fittingSize.height)
+        #if DEBUG
+        onHeightProbe?(probe)
+        #endif
+        return height
     }
 
     /// A resize that keeps the top edge pinned: the caller hands a frame

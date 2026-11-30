@@ -8,23 +8,42 @@ import Testing
 @MainActor
 struct NotchSummaryCostTests {
     #if DEBUG
-    @Test("a prewarmed card releases its measurement host")
+    @Test("the grow uses the prewarmed host once and releases it")
     func measurementHostIsTemporary() async {
         let core = CoreModel()
         let owner = ToysStore(core: core, settings: SettingsStore(core: core),
                               state: ToysState(), cardModel: makeTestCardModel(), notchRuntimeEnabled: false)
         let window = NotchIslandWindow(toy: owner.notch!)
         defer { window.contentView = nil; window.close() }
+        owner.notch?.cardModel.pinned = true
+        let coldHeight = window.expandedCardHeight(width: 320)
+        owner.notch?.cardModel.pinned = false
         var measurements = 0
-        weak var probe: NSView?
+        weak var prepared: NSView?
         window.onHeightProbe = {
             measurements += 1
-            probe = $0
+            if measurements == 1 { prepared = $0 }
+            else { #expect($0 === prepared) }
         }
         window.prewarmExpandedCard(width: 320)
-        await drainMainQueue()
+        #expect(prepared != nil)
+        window.prewarmExpandedCard(width: 320)
         #expect(measurements == 1)
-        #expect(probe == nil)
+        owner.notch?.cardModel.pinned = true
+        let height = window.expandedCardHeight(width: 320)
+        await drainMainQueue()
+        #expect(height > 0)
+        #expect(height == coldHeight)
+        #expect(measurements == 2)
+        #expect(prepared == nil)
+
+        measurements = 0
+        owner.notch?.cardModel.pinned = false
+        window.prewarmExpandedCard(width: 320)
+        #expect(prepared != nil)
+        window.discardCardPrewarm()
+        await drainMainQueue()
+        #expect(prepared == nil)
         withExtendedLifetime(owner) {}
     }
     #endif

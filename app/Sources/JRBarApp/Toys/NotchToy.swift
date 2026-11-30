@@ -918,6 +918,8 @@ final class NotchToy: Toy {
         if hovering {
             collapseWork?.cancel()
             collapseWork = nil
+        } else {
+            island?.discardCardPrewarm()
         }
         guard activeCapsule == nil, activeOverlay == nil else { return }
         if hovering {
@@ -991,8 +993,6 @@ final class NotchToy: Toy {
     /// How long a pointer rests before the card is got ready — past a
     /// cursor sweeping across the notch, well inside the hover's pause.
     static let prewarmDelay: TimeInterval = 0.04
-    /// How long after the island first shows its card is built once.
-    static let launchPrewarmDelay: TimeInterval = 3
     @ObservationIgnored var prewarmWork: DispatchWorkItem?
 
     /// The hover's pause before the grow is idle time: a pointer still
@@ -1351,6 +1351,7 @@ final class NotchToy: Toy {
         cardPresentationGeneration &+= 1
         defer { if island?.isAnimating != true { cardModel.pinned = false } }
         islandExpanded = false
+        island?.discardCardPrewarm()
         releaseShelfKeyboard()
         expandedHeightHold = nil
         // A quiet stretch that ended under the card says its summary as
@@ -1689,12 +1690,6 @@ final class NotchToy: Toy {
         if island == nil {
             island = NotchIslandWindow(toy: self)
             if let island { lifecycleHandles.track(window: island) }
-            // The first grow in a process builds everything the card
-            // draws for the first time — 65 ms. Pay it once, a moment
-            // after launch, into the windowless probe.
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.launchPrewarmDelay) { [weak self] in
-                MainActor.assumeIsolated { self?.prewarmCard() }
-            }
         }
         // Content-driven size changes — a dot arriving, the media strip
         // coming or going, the grown card's rows refilling — ease like
@@ -1730,6 +1725,7 @@ final class NotchToy: Toy {
     private func parkIsland() {
         cardPresentationGeneration &+= 1
         islandExpanded = false
+        island?.discardCardPrewarm()
         releaseShelfKeyboard()
         expandedHeightHold = nil
         expandHeld = false
