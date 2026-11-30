@@ -185,6 +185,37 @@ final class MenuBarShutter {
     /// The covered x-ranges in Quartz coordinates, for diagnostics.
     private(set) var coveredRanges: [ClosedRange<CGFloat>] = []
     private var panels: [NSPanel] = []
+    private var rowHeight: CGFloat = 0
+    private(set) var appearance = MenuBarCoverAppearance()
+
+    /// `ranges` with every part inside `cut` taken out; slivers of 4 pt
+    /// or less go too. Pure so a test pins it.
+    nonisolated static func ranges(_ ranges: [ClosedRange<CGFloat>],
+                                   without cut: ClosedRange<CGFloat>) -> [ClosedRange<CGFloat>] {
+        ranges.flatMap { range -> [ClosedRange<CGFloat>] in
+            guard range.overlaps(cut) else { return [range] }
+            return [(range.lowerBound, min(range.upperBound, cut.lowerBound)),
+                    (max(range.lowerBound, cut.upperBound), range.upperBound)]
+                .filter { $0.1 - $0.0 > 4 }
+                .map { $0.0...$0.1 }
+        }
+    }
+
+    /// Take the stretch `cut` out of the standing covers at once — our
+    /// own item is moving into it, and a cover left there would read as
+    /// a gray box in our blank stretch until the next plan.
+    func clip(away cut: ClosedRange<CGFloat>) {
+        let clipped = Self.ranges(coveredRanges, without: cut)
+        guard clipped != coveredRanges else { return }
+        cover(clipped, rowHeight: rowHeight, appearance: appearance)
+    }
+
+    /// Restyle the standing covers in place, for a colour that landed
+    /// after they were painted.
+    func restyle(_ appearance: MenuBarCoverAppearance) {
+        guard appearance != self.appearance else { return }
+        cover(coveredRanges, rowHeight: rowHeight, appearance: appearance)
+    }
 
     /// Cover `ranges` (Quartz x) on the menu bar row — one panel each,
     /// extras ordered out — styled by `appearance`. Re-applying the
@@ -192,6 +223,8 @@ final class MenuBarShutter {
     func cover(_ ranges: [ClosedRange<CGFloat>], rowHeight: CGFloat,
                appearance: MenuBarCoverAppearance = MenuBarCoverAppearance()) {
         let clean = ranges.filter { $0.upperBound - $0.lowerBound > 4 }
+        self.rowHeight = rowHeight
+        self.appearance = appearance
         if coveredRanges != clean {
             coveredRanges = clean
             MenuBarUtility.log.notice("cover paint \(clean.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" }.joined(separator: " "), privacy: .public)")

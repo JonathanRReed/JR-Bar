@@ -555,6 +555,9 @@ protocol MenuBarBoundaryHost: AnyObject {
     var barAppearance: NSAppearance? { get }
     var onBoundaryClick: (@MainActor () -> Void)? { get set }
     var onBoundaryWidthChange: (@MainActor () -> Void)? { get set }
+    /// The item's length changed or the item was re-created: the seat it
+    /// stands in (Quartz), or nil while it has no place yet.
+    var onBoundarySeatChange: (@MainActor (CGRect?) -> Void)? { get set }
     var canShowHiddenItems: (@MainActor () -> Bool)? { get set }
     var boundaryRoomNotice: (@MainActor () -> String?)? { get set }
     var showHiddenItemsAction: (@MainActor () -> Void)? { get set }
@@ -581,6 +584,10 @@ extension MenuBarBoundaryHost {
                                                         revealed: revealed))
     }
     var onBoundaryWidthChange: (@MainActor () -> Void)? {
+        get { nil }
+        set {}
+    }
+    var onBoundarySeatChange: (@MainActor (CGRect?) -> Void)? {
         get { nil }
         set {}
     }

@@ -87,6 +87,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private var foldedCache = FoldedIconCache()
     var onBoundaryClick: (@MainActor () -> Void)?
     var onBoundaryWidthChange: (@MainActor () -> Void)?
+    var onBoundarySeatChange: (@MainActor (CGRect?) -> Void)?
     var showHiddenItemsAction: (@MainActor () -> Void)?
     var canShowHiddenItems: (@MainActor () -> Bool)?
     var boundaryRoomNotice: (@MainActor () -> String?)?
@@ -482,6 +483,9 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         markBar.removeFromSuperlayer()
         labelClip.removeFromSuperlayer()
         Self.log.error("status item: recreating (\(reason, privacy: .public)), placement reset \(resetPlacement, privacy: .public)")
+        // The new item lands wherever the bar seats it: nothing standing
+        // on the old seat's account is right any more.
+        onBoundarySeatChange?(nil)
         statusItem.button?.target = nil
         statusItem.button?.action = nil
         desktop.removeStatusItem(statusItem)
@@ -651,7 +655,19 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private func syncLength() {
         let length = managedBoundaryLength
             ?? Self.itemLength(spacer: boundarySpacer, contentWidth: boundaryGlyphLength)
-        if statusItem.length != length { statusItem.length = length }
+        guard statusItem.length != length else { return }
+        let before = boundaryFrame
+        statusItem.length = length
+        onBoundarySeatChange?(before.map { Self.seat(from: $0, length: length) })
+    }
+
+    /// Where the item stands across a length change: the bar packs it
+    /// from its right edge, so the new seat ends where the old one did.
+    /// Both seats are given — the bar reflows on its own beat, and the
+    /// item is drawn somewhere in their span until it lands. Quartz.
+    nonisolated static func seat(from frame: CGRect, length: CGFloat) -> CGRect {
+        let width = max(0, length)
+        return frame.union(CGRect(x: frame.maxX - width, y: frame.minY, width: width, height: frame.height))
     }
 
     /// The image and title share one measured width with the divider.

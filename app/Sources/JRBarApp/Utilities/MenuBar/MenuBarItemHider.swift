@@ -671,8 +671,7 @@ final class MenuBarItemHider {
         revealed = []
         lastForced = []
         barCoveringShown = false
-        hiddenShutter.orderOut()
-        alwaysHiddenShutter.orderOut()
+        orderOutCovers()
         pendingLength = nil
         assign(.hidden, length: desiredFaceWidth ?? controlFrames().hiddenGlyph)
         lastPlan = MenuBarHidePlan()
@@ -831,8 +830,7 @@ final class MenuBarItemHider {
             expireWakeCheck()
             overflowStreak = 0
             overflowSeenAtGeneration = -1
-            hiddenShutter.orderOut()
-            alwaysHiddenShutter.orderOut()
+            orderOutCovers()
             let forced = forcedReveal()
             if forced != lastForced {
                 lastForced = forced
@@ -862,6 +860,9 @@ final class MenuBarItemHider {
         let remeasure = wake.takeRemeasure(now: clock)
         if remeasure {
             resetRecoveryEvidence()
+            // A re-formed bar (wake, Space, display) may be another
+            // colour: the next cover reads it again, once.
+            blendSample?.at = .distantPast
             Self.log.notice("bar: settled after a change — measuring it again")
         }
         let settling = wake.isQuiet(now: clock)
@@ -920,7 +921,7 @@ final class MenuBarItemHider {
             request(length, holdShrink: !open.contains(.hidden))
         }
         onPlan?(plan)
-        updateShutters(plan: plan, row: row, open: open)
+        updateShutters(plan: plan, row: row, open: open, controls: controls)
         if !recovering {
             checkIcon(controls: controls, row: row, items: items, showing: showing, missing: missing)
         }
@@ -1320,69 +1321,188 @@ final class MenuBarItemHider {
         scheduleSettle(refreshListing: true)
     }
 
-    /// The last blend probe's answer and when it ran — re-sampling is
-    /// a screen capture, so it is cached rather than paid every pass.
-    private var blendSample: (hex: String, at: Date)?
+    /// The bar colour `.blend` covers fill with: the last good sample,
+    /// when it was read and against what. A probe is a screen capture,
+    /// and every capture lights macOS's recording indicator, which
+    /// shifts the whole bar for a few seconds. Re-sampling every 1.5 s
+    /// kept the bar shifted while a cover stood, sliding the covered
+    /// item out from under it. So one sample stands for its context
+    /// (screen and appearance) until the bar re-forms or
+    /// `blendSampleLife` passes.
+    struct BlendSample: Equatable {
+        var hex: String
+        var at: Date
+        var context: String
+    }
+    private var blendSample: BlendSample?
+    private var blendFailedAt: Date?
     private var blendProbeInFlight = false
+    /// Covers waiting for their first colour: painting them in the
+    /// material fallback first read as a gray box on a dark bar.
+    private var coversAwaitColour = false
     /// The probe's pixel source — the shared display filter.
     private let blendFilterSource = DisplayFilterSource()
+    /// Test seam for the probe's capture; nil reads the screen.
+    var captureBar: (@MainActor (CGRect) async -> CGImage?)?
+    /// The probe in flight, for a test to wait on.
+    private(set) var blendProbeTask: Task<Void, Never>?
 
-    /// Make the shutters match the plan and the reveal state.
-    private func updateShutters(plan: MenuBarHidePlan, row: CGRect, open: Set<MenuBarItemSection>) {
-        guard !shuttersSuppressed else {
-            hiddenShutter.orderOut()
-            alwaysHiddenShutter.orderOut()
-            return
+    nonisolated static let blendSampleLife: TimeInterval = 600
+    /// How long a failed probe waits before the next try; the material
+    /// fallback stands in meanwhile.
+    nonisolated static let blendRetryDelay: TimeInterval = 30
+
+    /// What a `.blend` cover fills with now, and whether to read the bar
+    /// again. A sample from another context still stands in while the
+    /// new one is read: the bar's last good colour beats the material.
+    /// Pure so a test pins it.
+    nonisolated static func blendState(sample: BlendSample?, context: String, failedAt: Date?,
+                                       now: Date) -> (hex: String, probe: Bool) {
+        if let sample, sample.context == context, now.timeIntervalSince(sample.at) < blendSampleLife {
+            return (sample.hex, false)
         }
-        var appearance = MenuBarCoverAppearance(settings: settings())
-        if appearance.material == .blend {
-            appearance.blendHex = blendHex(plan: plan, row: row)
-        }
-        hiddenShutter.cover(open.contains(.hidden) ? [] : plan.hiddenCovers,
-                            rowHeight: row.height, appearance: appearance)
-        // The swap's covers ride this shutter: `shownCovers` paint while
-        // any reveal surface is up.
-        alwaysHiddenShutter.cover(
-            (open.contains(.alwaysHidden) ? [] : plan.alwaysHiddenCovers)
-                + plan.shownCovers,
-            rowHeight: row.height, appearance: appearance)
+        let retry = failedAt.map { now.timeIntervalSince($0) >= blendRetryDelay } ?? true
+        return (sample?.hex ?? "", retry)
     }
 
-    /// The sampled bar color for `.blend` covers — the cached answer
-    /// while a capture is in flight, "" when nothing has landed yet
-    /// (the material fallback stands in for the sample). The probe is
-    /// a strip of real bar just outside a covered run — never over a
-    /// shown item or another run — captured off the render path.
-    private func blendHex(plan: MenuBarHidePlan, row: CGRect) -> String {
-        if let cached = blendSample, now().timeIntervalSince(cached.at) < 1.5 {
-            return cached.hex
+    /// Where to read the bar's colour: our own blank stretch first — the
+    /// one piece of bar known to be empty, since our item owns it — then
+    /// a strip just outside the first covered run that touches no listed
+    /// item, no pill and no other run. nil when there is no clean strip.
+    nonisolated static func blendProbeRect(runs: [ClosedRange<CGFloat>], row: CGRect,
+                                           itemFrames: [CGRect], control: CGRect?,
+                                           glyph: CGFloat) -> CGRect? {
+        if let control, control.intersects(row) {
+            let blank = control.width - glyph
+            if blank >= 12 {
+                return CGRect(x: control.minX + 2, y: row.minY, width: min(22, blank - 4), height: row.height)
+            }
         }
-        let runs = plan.hiddenCovers + plan.alwaysHiddenCovers
-        guard let run = runs.first, !blendProbeInFlight else {
-            blendSample = (blendSample?.hex ?? "", now())
-            return blendSample?.hex ?? ""
-        }
-        let blockers = plan.shown.map(\.bounds)
+        guard let run = runs.first else { return nil }
+        // A frame inside our own seat is a stale reading — nothing else
+        // is drawn there — and the seat itself blocks.
+        let blockers = itemFrames.filter { frame in
+            control.map { !($0.minX - 1 <= frame.minX && frame.maxX <= $0.maxX + 1) } ?? true
+        } + [control].compactMap { $0 }
         let probes = [
             CGRect(x: run.lowerBound - 26, y: row.minY, width: 22, height: row.height),
             CGRect(x: run.upperBound + 4, y: row.minY, width: 22, height: row.height),
         ]
-        guard let probe = probes.first(where: { p in
-            !blockers.contains { $0.intersects(p) }
-                && !runs.contains { $0.lowerBound < p.maxX && $0.upperBound > p.minX }
-        }) else {
-            blendSample = ("", now())
-            return ""
+        return probes.first { probe in
+            probe.minX >= row.minX && probe.maxX <= row.maxX
+                && !blockers.contains { $0.intersects(probe) }
+                && !runs.contains { $0.lowerBound < probe.maxX && $0.upperBound > probe.minX }
         }
+    }
+
+    private func blendContext() -> String {
+        let dark = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return "\(edgeKey())|\(dark ? "dark" : "light")"
+    }
+
+    /// Every cover down, and none waiting for a colour.
+    private func orderOutCovers() {
+        coversAwaitColour = false
+        hiddenShutter.orderOut()
+        alwaysHiddenShutter.orderOut()
+    }
+
+    /// The covers standing now, for diagnostics and tests.
+    var standingCovers: [ClosedRange<CGFloat>] {
+        hiddenShutter.coveredRanges + alwaysHiddenShutter.coveredRanges
+    }
+    /// How the standing covers are painted, for diagnostics and tests.
+    var coverAppearance: MenuBarCoverAppearance { hiddenShutter.appearance }
+
+    /// Our own item's seat moved or was rebuilt: a length write from any
+    /// path, a face that changed width, a re-created item. Standing
+    /// covers come off the new seat at once instead of at the next plan;
+    /// nil (the item has no place yet) takes every cover down.
+    func boundarySeatChanged(to frame: CGRect?) {
+        guard let frame else {
+            orderOutCovers()
+            return
+        }
+        hiddenShutter.clip(away: frame.minX...frame.maxX)
+        alwaysHiddenShutter.clip(away: frame.minX...frame.maxX)
+    }
+
+    /// Make the shutters match the plan and the reveal state.
+    private func updateShutters(plan: MenuBarHidePlan, row: CGRect, open: Set<MenuBarItemSection>,
+                                controls: MenuBarControlFrames) {
+        guard !shuttersSuppressed else {
+            orderOutCovers()
+            return
+        }
+        let hidden = open.contains(.hidden) ? [] : plan.hiddenCovers
+        let deeper = (open.contains(.alwaysHidden) ? [] : plan.alwaysHiddenCovers) + plan.shownCovers
+        var appearance = MenuBarCoverAppearance(settings: settings())
+        if appearance.material == .blend, !(hidden + deeper).isEmpty {
+            let context = blendContext()
+            let state = Self.blendState(sample: blendSample, context: context,
+                                        failedAt: blendFailedAt, now: now())
+            appearance.blendHex = state.hex
+            if state.probe, !blendProbeInFlight {
+                let frames = (plan.shown + plan.hidden + plan.alwaysHidden).map(\.bounds)
+                    + plan.liveActivityFrames
+                if let probe = Self.blendProbeRect(runs: hidden + deeper, row: row, itemFrames: frames,
+                                                   control: controls.hidden, glyph: controls.hiddenGlyph) {
+                    startBlendProbe(probe, context: context)
+                } else {
+                    blendFailedAt = now()
+                }
+            }
+            if appearance.blendHex.isEmpty, blendProbeInFlight {
+                orderOutCovers()
+                coversAwaitColour = true
+                return
+            }
+        } else if appearance.material == .blend {
+            appearance.blendHex = blendSample?.hex ?? ""
+        }
+        coversAwaitColour = false
+        hiddenShutter.cover(hidden, rowHeight: row.height, appearance: appearance)
+        // The swap's covers ride this shutter: `shownCovers` paint while
+        // any reveal surface is up.
+        alwaysHiddenShutter.cover(deeper, rowHeight: row.height, appearance: appearance)
+    }
+
+    /// One capture of `probe`, off the render path. When it lands the
+    /// covers waiting for it paint, and standing ones take the colour.
+    private func startBlendProbe(_ probe: CGRect, context: String) {
         blendProbeInFlight = true
         let source = blendFilterSource
-        Task { [weak self] in
-            let image = await source.capture(probe)
+        let capture = captureBar
+        blendProbeTask = Task { [weak self] in
+            var image: CGImage?
+            if let capture {
+                image = await capture(probe)
+            } else {
+                image = await source.capture(probe)
+            }
             let hex = image.flatMap { MenuBarBarSampler.averageHex(of: $0) } ?? ""
-            self?.blendSample = (hex, self?.now() ?? Date())
-            self?.blendProbeInFlight = false
+            self?.blendLanded(hex: hex, context: context)
         }
-        return blendSample?.hex ?? ""
+    }
+
+    private func blendLanded(hex: String, context: String) {
+        blendProbeInFlight = false
+        if hex.isEmpty {
+            blendFailedAt = now()
+        } else {
+            blendSample = BlendSample(hex: hex, at: now(), context: context)
+            blendFailedAt = nil
+        }
+        if coversAwaitColour {
+            updateShutters(plan: lastPlan, row: rowRect(), open: revealed.union(lastForced),
+                           controls: controlFrames())
+            return
+        }
+        var appearance = hiddenShutter.appearance
+        guard appearance.material == .blend, !hex.isEmpty else { return }
+        appearance.blendHex = hex
+        hiddenShutter.restyle(appearance)
+        alwaysHiddenShutter.restyle(appearance)
     }
 
     // MARK: Geometry
@@ -1577,9 +1697,14 @@ final class MenuBarItemHider {
         }
         // Covers span override items only. Shown items *and* the
         // utility's own controls are blockers: a run breaks rather than
-        // cover either.
+        // cover either. The control blocks with its whole seat, blank
+        // stretch included: nothing else can be drawn where our own
+        // item stands, so a frame read there is a stale reading of an
+        // item macOS already pushed, and a cover on it would paint a
+        // gray box into our own blank stretch.
         plan.liveActivityFrames = sorted.filter { $0.isLiveActivity && $0.bounds.intersects(row) }.map(\.bounds)
         let blockers = plan.shown.map(\.bounds) + protectedFrames + plan.liveActivityFrames
+            + [hiddenControl].compactMap { $0 }
         plan.hiddenCovers = coverRuns(covered: hiddenToCover, blockers: blockers)
         plan.alwaysHiddenCovers = coverRuns(covered: ahToCover, blockers: blockers)
         // The swap: with a reveal out and the flag on, the shown run is
