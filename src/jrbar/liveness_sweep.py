@@ -181,19 +181,18 @@ def reap_dead_agents(
 ) -> SweepResult:
     rows = [status for status in statuses if status.mode in LIVE_MODES and status.session_id]
     sessions = [(status.provider, status.session_id) for status in rows if status.session_id]
-    classify = getattr(sweeper, "classify", None)
-    if callable(classify):
-        dead, live = classify(sessions)
-    else:  # a sweeper double that only knows the old question
-        dead, live = sweeper.sweep(sessions), frozenset()
-    synthesized = 0
-    failed = 0
     newest_heard: dict[tuple[str, str], float] = {}
     for status in rows:
         session = (status.provider, status.session_id)
         heard = status.updated_at.timestamp()
         newest_heard[session] = max(heard, newest_heard.get(session, heard))
-    dead = [item for item in dead if not _overruled_repeat(item, newest_heard)]
+    classify = getattr(sweeper, "classify", None)
+    if callable(classify):
+        dead, live = classify(sessions, heard=newest_heard)
+    else:  # a sweeper double that only knows the old question
+        dead, live = sweeper.sweep(sessions), frozenset()
+    synthesized = 0
+    failed = 0
     for item in dead:
         delivery_failed = False
         for payload in synthetic_end_payloads(item, rows, now=item.record.ended_at_epoch):
@@ -274,17 +273,6 @@ def reap_dead_agents(
         if sent:
             expired.append(status)
     return SweepResult(tuple(dead), synthesized, frozenset(live), failed, idled, tuple(expired))
-
-
-def _overruled_repeat(item: DeadAgentProcess, newest_heard: Mapping[tuple[str, str], float]) -> bool:
-    """An end said again (``DeadAgentProcess.repeat``) after something newer
-    was heard for its session: a new turn starting, or a delegate the
-    session waits on. The pipeline stamps a line when it arrives, so the old
-    end would land as the session's latest word and close a session that
-    has moved on. It waits until nothing newer is claimed."""
-    ended_at = item.record.ended_at_epoch
-    heard = newest_heard.get((item.record.provider, item.record.session_id))
-    return item.repeat and ended_at is not None and heard is not None and heard > ended_at
 
 
 def _is_background_stop(status: AgentStatus) -> bool:

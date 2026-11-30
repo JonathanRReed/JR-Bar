@@ -191,7 +191,7 @@ def test_production_reap_recovers_after_sleep_and_only_refreshes_on_change(monke
     seen = []
 
     class SyntheticSweeper:
-        def classify(self, sessions):
+        def classify(self, sessions, **_kw):
             seen.append(tuple(sessions))
             return [], frozenset(sessions) if alive else frozenset()
 

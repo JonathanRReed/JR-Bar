@@ -860,9 +860,19 @@ class ProcessSweeper:
         write_record(replace(ended, end_delivered=True), state_dir=self.state_dir, replacing=ended)
 
     def classify(
-        self, sessions: Iterable[tuple[str, str]]
+        self,
+        sessions: Iterable[tuple[str, str]],
+        *,
+        heard: Mapping[tuple[str, str], float] | None = None,
     ) -> tuple[list[DeadAgentProcess], frozenset[tuple[str, str]]]:
         """``(dead sessions, sessions this table just proved alive)``.
+
+        ``heard`` is the newest stamp the caller holds for each session. An
+        end said again (``DeadAgentProcess.repeat``) is held back while that
+        stamp is newer than the end -- a new turn starting, or a delegate the
+        session waits on: the pipeline stamps a line when it arrives, so the
+        old end would land as the session's latest word. A held-back repeat
+        costs nothing; it goes out on the first sweep after the hold lifts.
 
         The live set is affirmative only. A session is in it because a
         record named a pid, that pid is in the process table, and its start
@@ -944,6 +954,9 @@ class ProcessSweeper:
                     else (record.ended_at_epoch, 0)
                 )
                 wait = min(REEMIT_AFTER_SECONDS * (2 ** min(repeats, 16)), REEMIT_MAX_INTERVAL_SECONDS)
+                newer = None if heard is None else heard.get((provider, session_id))
+                if newer is not None and newer > record.ended_at_epoch:
+                    continue
                 if self._clock() - last >= wait:
                     self._reemitted_at[(provider, session_id)] = (identity, self._clock(), repeats + 1)
                     dead.append(
