@@ -598,12 +598,20 @@ def install_claude_hooks(
     hooks = _strict_hooks_object(data, path=config)
     command = hook_command("claude", target_log, python_executable)
     decide_command = decide_hook_command("claude", target_log, python_executable)
+    version = _claude_hook_version()
 
     for event_name in CLAUDE_EVENTS:
         entries = hooks.get(event_name, [])
         if not isinstance(entries, list):
             raise ValueError(f"Expected hooks.{event_name} array in {config}")
         cleaned = remove_claude_hooks_for_log(entries, target_log)
+        minimum = _CLAUDE_ACTIVITY_HOOK_MINIMUMS.get(event_name)
+        if minimum is not None and (version is None or version < minimum):
+            if cleaned:
+                hooks[event_name] = cleaned
+            else:
+                hooks.pop(event_name, None)
+            continue
         handler: dict[str, Any] = {"type": "command", "command": command}
         if event_name in DECIDE_HOOK_EVENTS and decide_command != command:
             handler = {
@@ -628,6 +636,21 @@ def install_claude_hooks(
         )
 
     return InstallResult("claude", config, target_log, changed, backup, dry_run)
+
+
+_CLAUDE_ACTIVITY_HOOK_MINIMUMS = {
+    "TaskCompleted": (2, 1, 33),
+    "TeammateIdle": (2, 1, 33),
+    "TaskCreated": (2, 1, 84),
+    "PostModelSwitch": (2, 1, 251),
+}
+
+
+def _claude_hook_version() -> tuple[int, ...] | None:
+    from .hook_compatibility import installed_versions, parse_version
+
+    installed = installed_versions({"claude": "claude"}).get("claude", {})
+    return parse_version(installed.get("version"))
 
 
 def install_grok_hooks(
