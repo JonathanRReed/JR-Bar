@@ -1696,8 +1696,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         if changes.contains(.devices) { screenBar?.hardware = core.isLive ? core.devices : nil }
         refreshPackagedHooksIfNeeded(core: core)
-        statusItem.setCore(description: StatusMenuLines.monitor(core.connection, hasState: core.state != nil,
-                                                                supervisor: store?.supervisorState))
+        statusItem.setCore(connection: core.connection, hasState: core.state != nil, isLive: core.isLive,
+                           supervisor: store?.supervisorState)
         let live = core.isLive
         if rosterChanged, live { askAnnouncer.note(core.asks) }
         if wasLive, !live { events?.reset() }
@@ -1821,7 +1821,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let store, let statusItem else { return }
         let now = Date().timeIntervalSince1970
         let snoozed = store.statusSessions.lazy.filter { ($0.snoozedUntil ?? -.infinity) > now }.count
-        let summary = StatusSummary(state: store.aggregate, detail: store.headerCounts, snoozed: snoozed)
+        let retainsState = !store.isLive && store.core.state != nil && store.core.stateRejected == nil
+        let retained = retainsState ? lastStatusSummary : nil
+        let summary = StatusSummary(state: retained?.state ?? store.aggregate,
+                                    detail: retained?.detail ?? store.headerCounts, snoozed: snoozed)
         guard summary != lastStatusSummary else { return }
         if summary.state != lastStatusSummary?.state || summary.detail != lastStatusSummary?.detail {
             statusItem.update(state: summary.state, detail: summary.detail)
