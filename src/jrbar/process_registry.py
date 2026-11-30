@@ -47,19 +47,19 @@ SWEEP_MIN_INTERVAL_SECONDS = 15.0
 # report milliseconds (Claude's session index) and ps.
 START_TOLERANCE_SECONDS = 5.0
 # Recording a death is not the job; making the session stop looking alive
-# is. A session still on the caller's live-looking list long after its
-# record was ended means the synthetic terminal event never took -- the
-# write failed, or the app died between marking the record and reaping.
-# Re-report the death on a cooldown until the row actually goes away: a
-# delivered end removes the session from the caller's list within a
-# refresh or two, so this repeats only while it is still needed.
+# is. The sweep marks a record ended before its own synthetic end is
+# written, so a failed write (or the app dying in between) would leave the
+# session lit for good. An end the sweep wrote and could not deliver is
+# therefore said again, once the session is still listed live this long
+# after it. Only that end: a provider's own ``SessionEnd`` went through the
+# hook pipeline, which spools and retries it, and is never said again.
 REEMIT_AFTER_SECONDS = 30.0
 # A row can also stay live for a reason no terminal event changes: a T3 Code
 # thread whose own agent process exited while a worker it started is still
-# running is held up by that worker. Saying the death again every 30 s then
-# only costs a durable write, a refresh and a log line each time (seen on
-# 2026-11-14: one such thread, re-ended for hours). Each repeat that changes
-# nothing waits twice as long as the one before, up to this.
+# running is held up by that worker. Saying a failed end again every 30 s
+# then only costs a durable write, a refresh and a log line each time (seen
+# on 2026-11-14: one such thread, re-ended for hours). Each repeat that
+# changes nothing waits twice as long as the one before, up to this.
 REEMIT_MAX_INTERVAL_SECONDS = 15 * 60.0
 
 _SHELL_NAMES = frozenset(
@@ -178,6 +178,9 @@ class ProcessEntry:
 class DeadAgentProcess:
     record: AgentProcessRecord
     reason: str
+    # True when this is an end recorded on an earlier sweep and said again
+    # because its first delivery failed (``REEMIT_AFTER_SECONDS``).
+    repeat: bool = False
 
 
 # --------------------------------------------------------------------------
@@ -559,6 +562,7 @@ def note_hook_payload(
     start_pid: int | None = None,
     start_pid_started: float | None = None,
     queued_at_epoch: float | None = None,
+    now: float | None = None,
 ) -> None:
     """Register the agent process behind one hook payload.
 
@@ -592,13 +596,16 @@ def note_hook_payload(
         # ``SessionEnd`` arriving afterwards still upgrades the reason,
         # because the provider did send it. Only payloads the provider
         # actually delivered reach here -- the sweep writes its synthetic
-        # end straight through ``process_hook_payload``.
+        # end straight through ``process_hook_payload``. The provider's end
+        # is on its way through the hook pipeline, which spools and retries
+        # it, so the sweep has nothing left to send: ``end_delivered``.
         if existing is not None and existing.end_reason != "hook":
             write_record(
                 replace(
                     existing,
-                    ended_at_epoch=existing.ended_at_epoch or time.time(),
+                    ended_at_epoch=existing.ended_at_epoch or (time.time() if now is None else now),
                     end_reason="hook",
+                    end_delivered=True,
                 ),
                 state_dir=state_dir,
                 replacing=existing,
@@ -640,6 +647,7 @@ def note_hook_payload(
         entry,
         cwd=str(cwd) if isinstance(cwd, str) else None,
         state_dir=state_dir,
+        now=now,
     )
 
 
@@ -820,8 +828,10 @@ class ProcessSweeper:
         self._table_captured_at = float("-inf")
         self._table: dict[int, ProcessEntry] = {}
         self._needs_fresh_table = False
-        # When a recorded death was last said again, and how many times.
-        self._reemitted_at: dict[tuple[str, str], tuple[float, int]] = {}
+        # When a recorded death was last said again, and how many times,
+        # with the ``(pid, ended_at_epoch)`` of the record it was said for: a
+        # session's next record starts its own count.
+        self._reemitted_at: dict[tuple[str, str], tuple[tuple[int, float], float, int]] = {}
 
     def _refresh_table(self, *, armed_at: float) -> dict[int, ProcessEntry]:
         now = self._monotonic()
@@ -920,20 +930,24 @@ class ProcessSweeper:
         for record in records:
             provider, session_id = record.provider, record.session_id
             if record.ended_at_epoch is not None:
-                if record.end_delivered:
+                if record.end_delivered or record.end_reason == "hook":
+                    # Delivered, or the provider's own end: nothing to say.
+                    # ``end_reason`` alone covers records written before
+                    # ``end_delivered`` was set for a provider's end.
                     continue
-                # Already recorded dead, yet still claimed live past the
-                # grace window: the terminal event never landed. Say it
-                # again -- each caller that keeps listing the session is
-                # telling us the first one was lost.
-                last, repeats = self._reemitted_at.get(
-                    (provider, session_id), (record.ended_at_epoch, 0)
+                # An end this sweep wrote, still claimed live past the grace
+                # window: its delivery failed. Say it again.
+                identity = (record.pid, record.ended_at_epoch)
+                said = self._reemitted_at.get((provider, session_id))
+                last, repeats = (
+                    (said[1], said[2]) if said is not None and said[0] == identity
+                    else (record.ended_at_epoch, 0)
                 )
                 wait = min(REEMIT_AFTER_SECONDS * (2 ** min(repeats, 16)), REEMIT_MAX_INTERVAL_SECONDS)
                 if self._clock() - last >= wait:
-                    self._reemitted_at[(provider, session_id)] = (self._clock(), repeats + 1)
+                    self._reemitted_at[(provider, session_id)] = (identity, self._clock(), repeats + 1)
                     dead.append(
-                        DeadAgentProcess(record, record.end_reason or "process_exited")
+                        DeadAgentProcess(record, record.end_reason or "process_exited", repeat=True)
                     )
                 continue
             alive, reason = process_is_live(record, table)
