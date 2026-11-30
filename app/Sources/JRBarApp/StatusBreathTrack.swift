@@ -14,6 +14,23 @@ enum StatusBreathTrack {
         animation.duration = period
         animation.calculationMode = .discrete
         animation.repeatCount = .infinity
+        animation.preferredFrameRateRange = CAFrameRateRange(minimum: 2, maximum: 2, preferred: 2)
+        return animation
+    }
+
+    static let markPeriod: TimeInterval = 1.6
+    static let markSteps = 16
+
+    static func markAnimation() -> CAKeyframeAnimation {
+        let animation = CAKeyframeAnimation(keyPath: "opacity")
+        animation.values = (0..<markSteps).map { step in
+            1 - 0.8 * Double(min(step, markSteps - step)) / Double(markSteps)
+        }
+        animation.keyTimes = (0...markSteps).map { NSNumber(value: Double($0) / Double(markSteps)) }
+        animation.duration = markPeriod
+        animation.calculationMode = .discrete
+        animation.repeatCount = .infinity
+        animation.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 10, preferred: 10)
         return animation
     }
 
@@ -22,14 +39,7 @@ enum StatusBreathTrack {
         if !breathing {
             layer.removeAnimation(forKey: key)
         } else if layer.animation(forKey: key) == nil {
-            let opacity = CABasicAnimation(keyPath: "opacity")
-            opacity.fromValue = 1
-            opacity.toValue = 0.6
-            opacity.duration = 0.8
-            opacity.timingFunction = CAMediaTimingFunction(name: .linear)
-            opacity.autoreverses = true
-            opacity.repeatCount = .infinity
-            layer.add(opacity, forKey: key)
+            layer.add(markAnimation(), forKey: key)
         }
     }
 

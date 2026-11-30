@@ -9,6 +9,7 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
         let times: [NSNumber]
         let opacities: [NSNumber]
         let opacityTimes: [NSNumber]
+        let stepsPerSecond: Float?
     }
     static let colorSpace = CGColorSpace(name: CGColorSpace.extendedSRGB)!
     let rest: [CGColor]
@@ -18,7 +19,8 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
     let locations: [NSNumber]
 
     static func build(plan: LEDSKeyframePlan, width: CGFloat, reduced: Bool,
-                      displayFloor: Double = LEDSTransfer.linearToSRGB(Double(ScreenBarDesign.minGlow))) -> Self {
+                      displayFloor: Double = LEDSTransfer.linearToSRGB(Double(ScreenBarDesign.minGlow)),
+                      allowsSlowerCadence: Bool = false) -> Self {
         func samples(_ colors: [RGB]) -> [ScreenBarBlend.Sample] {
             ScreenBarBlend.columnSamples(colors: colors, bandWidth: width,
                                          alphaScale: ScreenBarBlend.coreAlpha, displayFloor: displayFloor)
@@ -78,9 +80,17 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
                 previous = (colors, time, peak)
             }
             let fades = ScreenBarBlend.keyframes(values, keyTimes: times)
+            if allowsSlowerCadence,
+               opacities.allSatisfy({ $0 == opacities.first }),
+               let stepped = steppedColors(fades.frames, times: fades.keyTimes,
+                                            seconds: Double(source.durationMs) / 1000) {
+                return Track(colors: stepped.frames.map { $0.map(color) }, times: stepped.times,
+                             opacities: opacities, opacityTimes: times.map { NSNumber(value: $0) },
+                             stepsPerSecond: stepped.rate)
+            }
             return Track(colors: fades.frames.map { $0.map(color) },
                          times: fades.keyTimes.map { NSNumber(value: $0) },
-                         opacities: opacities, opacityTimes: times.map { NSNumber(value: $0) })
+                         opacities: opacities, opacityTimes: times.map { NSNumber(value: $0) }, stepsPerSecond: nil)
         }
         let codes: [RGB8]
         if reduced {
@@ -96,5 +106,57 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
         return Self(rest: ScreenBarBlend.spatiallyFilled(samples(rest)).map(color),
                     restingOpacity: opacity(ScreenBarBlend.framePeak(rest)), lead: track(plan.lead), loop: track(plan.loop),
                     locations: ScreenBarBlend.columnLocations(bandWidth: width).map { NSNumber(value: Double($0)) })
+    }
+
+    /// A held midpoint is at most two display codes from the continuous
+    /// track at any time. Preserve hard edges, black fades and long tracks.
+    private static func steppedColors(_ frames: [[ScreenBarBlend.Sample]], times: [Double], seconds: Double)
+        -> (frames: [[ScreenBarBlend.Sample]], times: [NSNumber], rate: Float)? {
+        guard seconds >= 0.5, frames.count > 1,
+              frames.dropFirst().contains(where: { $0 != frames[0] }) else { return nil }
+        func isClose(_ a: [ScreenBarBlend.Sample], _ b: [ScreenBarBlend.Sample]) -> Bool {
+            let limit = 2.0 / 255
+            return zip(a, b).allSatisfy { a, b in
+                max(abs(a.r - b.r), abs(a.g - b.g), abs(a.b - b.b), abs(a.a - b.a)) <= limit
+            }
+        }
+        for target in [20.0, 30.0] {
+            let steps = Int((seconds * target).rounded(.down))
+            guard steps <= min(LEDSKeyframePlan.defaultMaxKeyframes, frames.count + 60) else { continue }
+            let bounds = (0...steps).map { Double($0) / Double(steps) }
+            var upper = 1
+            func frame(at time: Double) -> [ScreenBarBlend.Sample] {
+                while upper < times.count - 1 && times[upper] < time { upper += 1 }
+                let lower = upper - 1
+                let interval = times[upper] - times[lower]
+                guard interval > 0 else { return frames[lower] }
+                let fraction = CGFloat((time - times[lower]) / interval)
+                func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * fraction }
+                return zip(frames[lower], frames[upper]).map { a, b in
+                    ScreenBarBlend.Sample(r: mix(a.r, b.r), g: mix(a.g, b.g),
+                                          b: mix(a.b, b.b), a: mix(a.a, b.a))
+                }
+            }
+            var held: [[ScreenBarBlend.Sample]] = []
+            var start = frame(at: 0)
+            var key = 0
+            for step in 0..<steps {
+                let endTime = bounds[step + 1]
+                let middle = frame(at: (bounds[step] + endTime) / 2)
+                let end = frame(at: endTime)
+                // All extrema of the interpolation are at its knots or the
+                // ends of this hold. Check both sides of a duplicated knot.
+                let first = key
+                while key < times.count && times[key] <= endTime { key += 1 }
+                guard isClose(middle, start), isClose(middle, end),
+                      frames[first..<key].allSatisfy({ isClose(middle, $0) }) else { break }
+                held.append(middle)
+                start = end
+            }
+            if held.count == steps {
+                return (held, bounds.map { NSNumber(value: $0) }, Float(Double(steps) / seconds))
+            }
+        }
+        return nil
     }
 }

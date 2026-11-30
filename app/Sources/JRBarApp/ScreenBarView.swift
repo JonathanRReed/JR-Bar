@@ -159,7 +159,7 @@ final class ScreenBarView: NSView {
         didSet {
             guard minGlow != oldValue else { return }
             if let playback = lastPlay {
-                play(plan: playback.plan, anchor: playback.anchor)
+                play(plan: playback.plan, anchor: playback.anchor, linked: playback.linked)
             } else {
                 display(colors: lastDisplayedColors)
             }
@@ -175,7 +175,7 @@ final class ScreenBarView: NSView {
     private var colorCache: [UInt64: CGColor] = [:]
     /// What Core Animation was last handed; a re-`play` with the same plan
     /// at the same anchor and width changes nothing on screen.
-    private var lastPlay: (plan: LEDSKeyframePlan, anchor: CFTimeInterval, width: CGFloat, displayFloor: Double)?
+    private var lastPlay: (plan: LEDSKeyframePlan, anchor: CFTimeInterval, width: CGFloat, displayFloor: Double, linked: Bool)?
     private static let haloEnabled = ProcessInfo.processInfo.environment["JRBAR_NO_HALO"] == nil
     private static let leadKey = "jrbar.lead"
     private static let loopKey = "jrbar.loop"
@@ -185,10 +185,11 @@ final class ScreenBarView: NSView {
     private(set) var isPlayingKeyframes = false
     private(set) var keyframesInstalled = false
     var onKeyframesInstalled: (() -> Void)?
-    typealias GradientRenderer = @Sendable (LEDSKeyframePlan, CGFloat, Bool, Double) async -> ScreenBarGradientFrames
-    static let defaultGradientRenderer: GradientRenderer = { plan, width, reduced, displayFloor in
+    typealias GradientRenderer = @Sendable (LEDSKeyframePlan, CGFloat, Bool, Double, Bool) async -> ScreenBarGradientFrames
+    static let defaultGradientRenderer: GradientRenderer = { plan, width, reduced, displayFloor, linked in
         await Task.detached(priority: .userInitiated) {
-            ScreenBarGradientFrames.build(plan: plan, width: width, reduced: reduced, displayFloor: displayFloor)
+            ScreenBarGradientFrames.build(plan: plan, width: width, reduced: reduced, displayFloor: displayFloor,
+                                          allowsSlowerCadence: !linked)
         }.value
     }
     var gradientRenderer: GradientRenderer = defaultGradientRenderer
@@ -747,22 +748,23 @@ final class ScreenBarView: NSView {
 
     private var gradientWorker: Task<Void, Never>?
     private var gradientGeneration: UInt64 = 0
-    private var preparedGradient: (plan: LEDSKeyframePlan, width: CGFloat, reduced: Bool, displayFloor: Double,
+    private var preparedGradient: (plan: LEDSKeyframePlan, width: CGFloat, reduced: Bool, displayFloor: Double, linked: Bool,
                                    frames: ScreenBarGradientFrames)?
 
     var nextInstallTurn: @MainActor () async -> Void = { await ScreenBarGradientTiles.nextTurn() }
 
     func waitForKeyframes() async { await gradientWorker?.value }
 
-    func play(plan: LEDSKeyframePlan, anchor: CFTimeInterval) {
+    func play(plan: LEDSKeyframePlan, anchor: CFTimeInterval, linked: Bool = false) {
         let width = bandRect.width
         guard width > 0 else { return }
         if isPlayingKeyframes, let last = lastPlay,
-           last.plan == plan, last.anchor == anchor, last.width == width, last.displayFloor == displayFloor { return }
+           last.plan == plan, last.anchor == anchor, last.width == width,
+           last.displayFloor == displayFloor, last.linked == linked { return }
         if let last = lastPlayedWidth, last != width { resizedAt = mediaNow() }
         lastPlayedWidth = width
         stopKeyframes()
-        lastPlay = (plan, anchor, width, displayFloor)
+        lastPlay = (plan, anchor, width, displayFloor, linked)
         isPlayingKeyframes = true
         gradientGeneration &+= 1
         scheduleInstall()
@@ -778,14 +780,16 @@ final class ScreenBarView: NSView {
                 let reduced = Self.reduceMotion
                 let frames: ScreenBarGradientFrames
                 if let cached = self.preparedGradient, cached.plan == request.plan,
-                   cached.width == request.width, cached.reduced == reduced, cached.displayFloor == request.displayFloor {
+                   cached.width == request.width, cached.reduced == reduced, cached.displayFloor == request.displayFloor,
+                   cached.linked == request.linked {
                     frames = cached.frames
                 } else {
-                    frames = await self.gradientRenderer(request.plan, request.width, reduced, request.displayFloor)
+                    frames = await self.gradientRenderer(request.plan, request.width, reduced, request.displayFloor,
+                                                         request.linked)
                 }
                 guard !Task.isCancelled else { return }
                 guard generation == self.gradientGeneration else { continue }
-                self.preparedGradient = (request.plan, request.width, reduced, request.displayFloor, frames)
+                self.preparedGradient = (request.plan, request.width, reduced, request.displayFloor, request.linked, frames)
                 let visible = await self.install(plan: request.plan, anchor: request.anchor,
                                                  frames: frames, generation: generation)
                 guard generation == self.gradientGeneration else { continue }
@@ -817,11 +821,13 @@ final class ScreenBarView: NSView {
         guard pendingInstallDelay() == nil else { return false }
         let localAnchor = bandLayer.convertTime(anchor, from: nil)
         var tracks: [ColorTrack] = []
+        let rest = plan.loop?.frames.first ?? plan.finalCodes
         if let source = plan.lead, let values = frames.lead,
+           source.frames.contains(where: { $0 != rest }),
            localAnchor + Double(source.durationMs) / 1000 > CACurrentMediaTime() {
             tracks.append(ColorTrack(source: source, frames: values, start: localAnchor, loops: false))
         }
-        if let source = plan.loop, let values = frames.loop {
+        if let source = plan.loop, let values = frames.loop, source.frames.contains(where: { $0 != rest }) {
             let start = localAnchor + Double(plan.loopStartMs) / 1000
             tracks.append(ColorTrack(source: source, frames: values, start: start, loops: true))
         }
@@ -1036,10 +1042,15 @@ final class ScreenBarView: NSView {
         animation.repeatCount = track.loops ? .infinity : 1
         animation.fillMode = track.loops ? .forwards : .removed
         animation.isRemovedOnCompletion = !track.loops
-        animation.calculationMode = .linear
         animation.timingFunction = CAMediaTimingFunction(name: .linear)
         animation.isAdditive = false
-        animation.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        if let rate = track.frames.stepsPerSecond {
+            animation.calculationMode = .discrete
+            animation.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
+        } else {
+            animation.calculationMode = .linear
+            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        }
         return animation
     }
 

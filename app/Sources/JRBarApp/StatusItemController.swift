@@ -181,8 +181,13 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
                            name: NSWindow.didChangeOcclusionStateNotification, object: nil)
         center.addObserver(self, selector: #selector(appearanceOrVisibilityChanged(_:)),
                            name: NSWindow.didChangeBackingPropertiesNotification, object: nil)
+        center.addObserver(self, selector: #selector(appearanceOrVisibilityChanged(_:)),
+                           name: NSWindow.didMoveNotification, object: nil)
         powerWatch = center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.redraw() }
+            MainActor.assumeIsolated {
+                self?.syncBreathing()
+                self?.redraw()
+            }
         }
         wireStatusItem()
         // Created visible, always: a saved "not visible" (a ⌘-drag off the
@@ -371,6 +376,12 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         // The Menu Bar utility finds this item in the AX listing by the
         // identifier.
         statusItem.button?.setAccessibilityIdentifier(Self.accessibilityIdentifier)
+        visibilityWatch = statusItem.observe(\.isVisible) { [weak self] _, _ in
+            Task { @MainActor in
+                self?.syncBreathing()
+                self?.redraw()
+            }
+        }
         if let button = statusItem.button {
             button.imagePosition = .imageOnly
             button.imageScaling = .scaleNone
@@ -397,15 +408,20 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private var accessibilityWatch: NSObjectProtocol?
     private var powerWatch: NSObjectProtocol?
     private var appearanceWatch: NSKeyValueObservation?
+    private var visibilityWatch: NSKeyValueObservation?
 
     @objc private func appearanceOrVisibilityChanged(_ note: Notification) {
         if let window = note.object as? NSWindow, window !== statusItem.button?.window { return }
         if let button = note.object as? NSStatusBarButton, button !== statusItem.button { return }
         // AppKit can post a frame change during a length write.
-        if note.name == NSView.frameDidChangeNotification {
-            if let button = statusItem.button { refreshFaceLayers(button) }
+        syncBreathing()
+        if note.name == NSView.frameDidChangeNotification || note.name == NSWindow.didMoveNotification {
+            if let spec = currentSpec, spec.markBarVisible == shouldAnimateMark {
+                redraw()
+            } else if let button = statusItem.button {
+                refreshFaceLayers(button)
+            }
         } else {
-            syncBreathing()
             redraw()
         }
     }
@@ -459,6 +475,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     func recreate(resetPlacement: Bool, reason: String) {
         removeBreathLayer()
         appearanceWatch = nil
+        visibilityWatch = nil
         if let button = statusItem.button {
             NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: button)
         }
@@ -504,6 +521,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
         accessibilityWatch = nil
         appearanceWatch = nil
+        visibilityWatch = nil
         if let powerWatch { NotificationCenter.default.removeObserver(powerWatch) }
         powerWatch = nil
         NotificationCenter.default.removeObserver(self)
@@ -683,7 +701,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     private func refreshMarkBar(_ button: NSStatusBarButton) {
-        guard currentSpec?.markBarVisible == false, let parent = button.layer,
+        guard shouldAnimateMark, currentSpec?.markBarVisible == false, let parent = button.layer,
               let frame = button.cell?.imageRect(forBounds: button.bounds), !frame.isEmpty else {
             markBar.removeAllAnimations()
             markBar.removeFromSuperlayer()
@@ -768,8 +786,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     private func refreshBreathLayer(_ button: NSStatusBarButton) {
-        guard let started = breathStart, let spec = currentSpec, let wornImage, !wornImage.isTemplate,
-              let window = button.window, window.isVisible, statusItem.isVisible,
+        guard canAnimateMark, let started = breathStart, let spec = currentSpec, let wornImage, !wornImage.isTemplate,
+              let window = button.window,
               let frame = button.cell?.imageRect(forBounds: button.bounds), !frame.isEmpty else {
             removeBreathLayer()
             return
@@ -892,11 +910,17 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private var showsMark: Bool { iconStyle == .mark || iconStyle == .markNumbers }
 
     private var canAnimateMark: Bool {
-        let window = statusItem.button?.window
+        guard statusItem.isVisible, let button = statusItem.button, !button.isHiddenOrHasHiddenAncestor,
+              let window = button.window, window.isVisible else { return false }
+        let screens = NSScreen.screens.map(\.frame)
+        let visible = Self.looksOnBarRow(windowFrame: window.frame, screens: screens)
+            && screens.contains { $0.intersects(window.frame) }
         return Self.breathes(moving: true, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                             displayAsleep: displayAsleep, occluded: window?.occlusionState.contains(.visible) != true
-                               || !isOnBarRow, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+                             displayAsleep: displayAsleep, occluded: !window.occlusionState.contains(.visible) || !visible,
+                             lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
     }
+
+    private var shouldAnimateMark: Bool { showsMark && markState.working > 0 && canAnimateMark }
 
     nonisolated static func faceSpec(style: StatusIconStyle, tint: NSColor? = nil,
                                      markCap: StatusIconSpec.MarkCap = .neutral, markBarVisible: Bool = true,
@@ -915,7 +939,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         guard !tornDown, let button = statusItem.button else { return }
         let face = markState.face(for: iconStyle)
         let spec = Self.faceSpec(style: iconStyle, tint: aggregateTint, markCap: showsMark ? face.cap : .neutral,
-                                 markBarVisible: !(showsMark && markState.working > 0 && canAnimateMark),
+                                 markBarVisible: !shouldAnimateMark,
                                  meters: meters, overflow: meterOverflow, dot: dotState, escalating: isPulsing,
                                  sessions: sessionDots, phase: phase, shapes: Self.dotsNeedShapes)
         let previousWidth = desiredBoundaryGlyphLength
@@ -985,9 +1009,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private func syncBreathing() {
         let moving = (iconStyle.isMeters && dotState.animates)
             || (iconStyle == .agents && sessionDots.contains { $0.state.breathes && !$0.dimmed })
-        let wanted = Self.breathes(moving: moving,
-                                   reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                                   displayAsleep: displayAsleep)
+        let wanted = moving && canAnimateMark
         if wanted, breathStart == nil {
             phase = 0.5
             breathStart = CACurrentMediaTime()
