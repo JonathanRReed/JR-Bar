@@ -27,12 +27,12 @@ struct SettingsSealNoticeCard: View {
             HStack(spacing: SettingsMetrics.s) {
                 switch notice {
                 case .ignoredChange(_, let canKeep):
-                    Button("Discard the change", action: onDiscard)
-                    if canKeep { Button("Keep the change", action: onKeep) }
+                    Button("Discard change", action: onDiscard)
+                    if canKeep { Button("Keep change", action: onKeep) }
                 case .keychainUnavailable: Button("Try again", action: onRetry)
-                case .notSealed: Button("Protect Now", action: onDiscard)
+                case .notSealed: Button("Protect now", action: onDiscard)
                 }
-            }.disabled(working)
+            }.fixedSize(horizontal: true, vertical: false).disabled(working)
         }
     }
 }

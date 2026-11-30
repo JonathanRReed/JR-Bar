@@ -69,7 +69,7 @@ The script first quits the running app and background service, then removes:
 - the login item;
 - every copy of the app (`~/Applications` and `/Applications`).
 
-Your saved provider keys and the settings seal stay in the login Keychain
+Your saved provider keys and the protected-settings key stay in the login Keychain
 unless you add `--purge-keychain`, which deletes only JR-Bar's own items.
 
 It removes a `jrbar` link only when that link points into a JR-Bar

@@ -126,7 +126,7 @@ opens its own window's details.
 
 You can inspect the last reading while the background service is disconnected. The
 popover labels it as the last reading and pauses the forecast until the
-monitor reconnects. Stale readings are also labelled, and forecasts wait
+background service reconnects. Stale readings are also labelled, and forecasts wait
 for a fresh reading.
 
 ## Reading the pace comparison

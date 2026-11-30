@@ -39,9 +39,8 @@ status confirms the loopback endpoint, not a connected physical deck.
 Open Options… from Notch & Tools or Toys to change how a feature works:
 
 - **Menu Bar:** read the banner at the top of the card before changing
-  hiding. "Enabled, hiding has not been checked" means the divider has not been
-  confirmed. "Showing the hidden section" means items are temporarily
-  revealed. "Enabled, checking the divider" means a fresh check is pending.
+  hiding. A pending check means hiding has not been confirmed. Items can also be
+  temporarily revealed.
   Recovery warnings explain when hiding could not be confirmed after the
   bar changed. Show everything reveals all items; Hide my picks
   again restores your choices. A warning also offers Turn Menu Bar off.

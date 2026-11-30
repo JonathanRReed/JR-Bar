@@ -64,7 +64,7 @@ covers the first useful checks.
   program as the strip, phase-locked to it, blended from eight samples into
   one gradient (never a row of segments). Hover shows the top session and a
   plain-language line about the light. Click the band to pin its card. Click
-  the session mark on the left wing to open that session. It follows
+  the session mark on the left mark to open that session. It follows
   stays up over full-screen apps, and follows Alcove's capsule width when
   the Notch utility hands the notch to Alcove.
 
@@ -166,7 +166,7 @@ or remove hooks one provider at a time in Settings › Agents. On an upgrade,
 JR-Bar refreshes only hooks its detector can prove JR-Bar already manages;
 inactive hooks stay inactive and custom log paths stay in place. Codex's
 trust hash is recomputed locally for the exact command written. How each
-provider is read, and what its usage lanes mean, is in
+provider is read, and what its usage windows mean, is in
 [docs/NATIVE-PROVIDERS.md](docs/NATIVE-PROVIDERS.md);
 adding one is [docs/PROVIDER-ADAPTER-GUIDE.md](docs/PROVIDER-ADAPTER-GUIDE.md).
 
@@ -285,7 +285,7 @@ make package                            # the signed bundle, PKG and Sparkle arc
 
 `app/README.md` covers running the Swift app against a checkout's background service
 (`JRBAR_CORE_EXEC=scripts/run-core.sh`) or the mock background service
-(`app/scripts/mock-core.py`, on its own socket; never on the real one).
+(`app/scripts/mock-core.py`, on a private connection, never the installed app's connection).
 Releasing is [docs/PRODUCTION-RELEASE.md](docs/PRODUCTION-RELEASE.md); the
 feature status is [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md); what is
 next is [docs/ROADMAP.md](docs/ROADMAP.md). CI runs the same three checks on

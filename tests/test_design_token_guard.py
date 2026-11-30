@@ -333,7 +333,7 @@ def test_every_render_proof_suite_pins_appearance_before_test_bodies():
 @pytest.mark.parametrize("word", [
     "daemon", "monitor", "core.sock", "socket", "lease", "seal", "lane", "fit edge",
     "spacer", "divider", "wing", "ear", "tray", "housing", "Overview", "Control Center",
-    "Effect Studio", "Lights Studio", "Agent Overview",
+    "Effect Studio", "Lights Studio", "Agent Overview", "sealed", "sealing", "unsealed", "leased",
 ])
 def test_ui_copy_rejects_internal_terms_and_retired_names(word):
     from scripts.check_design_tokens import product_wording
@@ -342,6 +342,19 @@ def test_ui_copy_rejects_internal_terms_and_retired_names(word):
     assert product_wording(f'Button("Open {word}")')
     assert product_wording(f'view.help("{word}")')
     assert product_wording(f'public static let agents = "{word}"')
+
+
+def test_wording_getters_are_checked_without_renaming_protocol_ids():
+    from scripts.check_design_tokens import product_wording
+
+    assert product_wording('var title: String { return "Unsealed" }')
+    assert product_wording('var stateWord: String { switch state { case .a: "Sealed" } }')
+    assert product_wording('func label() -> String { "Monitor" }')
+    assert not product_wording('var title: String { switch raw { case "overview": "Agents"; default: "Agents" } }')
+    assert not product_wording('enum State: String { case sealed = "sealed" }')
+    assert product_wording('Text("""\nThe daemon stopped.\n""")')
+    assert product_wording('var message: String { return """\nThe monitor stopped.\n""" }')
+    assert product_wording('var word: String { switch x { case .a: "Sealed"; default: "Protected" } }')
 
 
 def test_owned_ui_copy_uses_plain_words():
@@ -364,3 +377,25 @@ def test_diagnostics_shows_the_connection_path_once_with_a_plain_label():
     source = (root / "app/Sources/JRBarApp/SettingsAdvancedSheet.swift").read_text()
     assert source.count("Text(store.core.socketPath)") == 1
     assert 'SettingsRow("Connection")' in source
+
+
+def test_user_docs_use_plain_prose_and_keep_support_identifiers():
+    import re
+
+    from scripts.check_design_tokens import PRODUCT_WORDS
+
+    root = Path(__file__).resolve().parents[1]
+    paths = [root / "README.md", *(root / "docs/user").glob("*.md")]
+    failures = []
+    for path in paths:
+        prose = re.sub(r"(?ms)^```[^\n]*\n.*?^```[^\n]*$", "", path.read_text())
+        prose = re.sub(r"`+[^`]*`+", "", prose)
+        prose = re.sub(r"\]\([^)]*\)", "]", prose)
+        words = " ".join(prose.split())
+        if found := PRODUCT_WORDS.search(words):
+            failures.append(f"{path.relative_to(root)}: {found.group()}")
+    assert not failures, "\n".join(failures)
+    # Recovery must identify the existing Keychain item once. This is its
+    # unchanged identifier, not a new UI label. Prose uses protected settings.
+    recovery = (root / "docs/user/recovery.md").read_text()
+    assert recovery.count("`JR-Bar settings seal`") == 1

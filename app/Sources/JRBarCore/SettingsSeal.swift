@@ -435,9 +435,9 @@ public enum SettingsSealNotice: Equatable, Sendable {
         case .ignoredChange:
             return "A protected setting was changed outside JR-Bar and was ignored."
         case .keychainUnavailable:
-            return "Protected settings are not sealed (Keychain unavailable)"
+            return "Settings are not protected. Keychain unavailable."
         case .notSealed:
-            return "Protected settings are not sealed"
+            return "Settings are not protected"
         }
     }
 
@@ -449,7 +449,7 @@ public enum SettingsSealNotice: Equatable, Sendable {
         case .keychainUnavailable(let problem):
             return "\(problem.sentence) Until it does, a program running as you can change them by editing the settings file."
         case .notSealed(let reason):
-            return reason ?? "JR-Bar has a key but the background service has not sealed the settings under it yet."
+            return reason ?? "JR-Bar has a key but has not protected the current settings yet."
         }
     }
 
@@ -515,11 +515,11 @@ public final class SettingsSealCoordinator {
     }
 
     public var stateWord: String {
-        if keyProblem != nil { return "Not sealed · Keychain unavailable" }
+        if keyProblem != nil { return "Not protected · Keychain unavailable" }
         switch status?.state {
-        case .sealed: return "Sealed"
-        case .notSealed: return "Not sealed yet"
-        case .unavailable: return "Not sealed"
+        case .sealed: return "Protected"
+        case .notSealed: return "Not protected yet"
+        case .unavailable: return "Not protected"
         case nil: return "Waiting for the background service"
         }
     }
@@ -570,7 +570,7 @@ public final class SettingsSealCoordinator {
         defer { working = false }
         do {
             let reply = try await send("keep_protected_change")
-            resultLine = reply.ok ? "The change was kept and sealed." : (reply.error?.message ?? "The change could not be kept.")
+            resultLine = reply.ok ? "The change was kept and protected." : (reply.error?.message ?? "The change could not be kept.")
         } catch {
             resultLine = "The background service did not answer."
         }
@@ -587,7 +587,7 @@ public final class SettingsSealCoordinator {
             if reply.ok {
                 adoptFailure = nil
                 holder.markSealed()
-                resultLine = "Protection was reset: the settings as they are now are sealed."
+                resultLine = "The current settings are protected."
             } else {
                 resultLine = reply.error?.message ?? "Protection could not be reset."
             }

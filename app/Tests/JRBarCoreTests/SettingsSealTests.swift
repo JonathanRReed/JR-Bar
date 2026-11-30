@@ -153,7 +153,7 @@ struct SettingsSealTests {
         #expect(SettingsSealNotice.notice(status: quiet, keyProblem: .denied, adoptFailure: nil)
                 == .keychainUnavailable(.denied))
         #expect(SettingsSealNotice.notice(status: nil, keyProblem: .denied, adoptFailure: nil)?.title
-                == "Protected settings are not sealed (Keychain unavailable)")
+                == "Settings are not protected. Keychain unavailable.")
     }
 
     @Test("a healthy seal, a first launch about to seal, and a daemon without the member say nothing")
@@ -167,7 +167,7 @@ struct SettingsSealTests {
     func loudStates() {
         let unavailable = SettingsSealNotice.notice(status: SettingsSealStatus(state: .unavailable),
                                                     keyProblem: nil, adoptFailure: nil)
-        #expect(unavailable?.title == "Protected settings are not sealed")
+        #expect(unavailable?.title == "Settings are not protected")
         let refused = SettingsSealNotice.notice(status: SettingsSealStatus(state: .notSealed),
                                                 keyProblem: nil, adoptFailure: "could not write")
         #expect(refused == .notSealed(reason: "could not write"))
@@ -215,7 +215,7 @@ struct SettingsSealTests {
         #expect(seal.notice == nil && seal.adoptFailure == nil)
 
         seal.settingsArrived(frame(["state": "sealed", "changed": nil]), authenticated: true)
-        #expect(seal.stateWord == "Sealed")
+        #expect(seal.stateWord == "Protected")
         #expect(daemon.sent == ["adopt_seal"], "asked once")
     }
 
@@ -253,7 +253,7 @@ struct SettingsSealTests {
 
         #expect(daemon.sent.isEmpty && seal.pendingAdoption == nil)
         #expect(seal.notice == .keychainUnavailable(.needsApproval))
-        #expect(seal.stateWord == "Not sealed · Keychain unavailable")
+        #expect(seal.stateWord == "Not protected · Keychain unavailable")
     }
 
     @MainActor
@@ -277,7 +277,7 @@ struct SettingsSealTests {
         await seal.keepChange()
 
         #expect(daemon.sent == ["keep_protected_change"])
-        #expect(seal.resultLine == "The change was kept and sealed.")
+        #expect(seal.resultLine == "The change was kept and protected.")
         daemon.reply = CoreReply(id: "x", ok: false, error: CoreReplyError(code: "nothing_to_keep", message: "there is no ignored change to keep"))
         await seal.keepChange()
         #expect(seal.resultLine == "there is no ignored change to keep")
@@ -297,7 +297,7 @@ struct SettingsSealTests {
 
         #expect(daemon.sent == ["adopt_seal"])
         #expect(store.stored?.sealedBefore == true)
-        #expect(seal.resultLine?.hasPrefix("Protection was reset") == true)
+        #expect(seal.resultLine == "The current settings are protected.")
         #expect(!seal.working)
     }
 
