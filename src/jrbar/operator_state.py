@@ -11,11 +11,14 @@ from __future__ import annotations
 import math
 import re
 import time
-from dataclasses import dataclass, field, replace
+from bisect import bisect_left
+from collections.abc import Callable, Mapping
+from dataclasses import InitVar, dataclass, field, replace
 from enum import Enum
 from functools import total_ordering
 from heapq import nsmallest
 from itertools import chain
+from types import MappingProxyType
 from typing import Final
 
 from .ask_lifetime import ask_dismissal_key
@@ -590,6 +593,101 @@ class RetainedOrderMark:
 
 
 @dataclass(frozen=True, slots=True)
+class _OrderRows[K]:
+    rows: tuple[tuple[K, RetainedOrderMark], ...]
+    index: Mapping[K, RetainedOrderMark]
+    oldest: float
+
+    @classmethod
+    def validated(cls, rows, key_type, limit, source_of, order):
+        if type(rows) is not tuple or len(rows) > limit:
+            raise OperatorStateValidationError("invalid ordering coverage")
+        index = {}
+        for row in rows:
+            if not (type(row) is tuple and len(row) == 2 and type(row[0]) is key_type
+                    and type(row[1]) is RetainedOrderMark
+                    and row[1].watermark.source_key == source_of(row[0]) and row[0] not in index):
+                raise OperatorStateValidationError("invalid ordering coverage")
+            index[row[0]] = row[1]
+        ordered = tuple(sorted(rows, key=lambda row: order(row[0])))
+        return cls(
+            rows if ordered == rows else ordered,
+            MappingProxyType(index),
+            min((mark.observed_at_epoch for mark in index.values()), default=math.inf),
+        )
+
+
+class _OrderEdits[K]:
+    """A reduction borrows the validated table until the first edit."""
+
+    def __init__(self, base: _OrderRows[K]) -> None:
+        self.base = base
+        self.index: Mapping[K, RetainedOrderMark] = base.index
+        self.changed: set[K] = set()
+
+    def get(self, key: K) -> RetainedOrderMark | None:
+        return self.index.get(key)
+
+    def __contains__(self, key: K) -> bool:
+        return key in self.index
+
+    def __getitem__(self, key: K) -> RetainedOrderMark:
+        return self.index[key]
+
+    def _edit(self, key: K) -> dict[K, RetainedOrderMark]:
+        if not self.changed:
+            self.index = dict(self.index)
+        self.changed.add(key)
+        assert isinstance(self.index, dict)
+        return self.index
+
+    def __setitem__(self, key: K, mark: RetainedOrderMark) -> None:
+        source = key.work_key.source_key if type(key) is RequestKey else key.source_key if type(key) is WorkKey else key
+        if mark.watermark.source_key != source:
+            raise OperatorStateValidationError("invalid ordering coverage")
+        self._edit(key)[key] = mark
+
+    def __delitem__(self, key: K) -> None:
+        del self._edit(key)[key]
+
+    def freeze(self, order: Callable[[K], tuple]) -> _OrderRows[K]:
+        if not self.changed:
+            return self.base
+        # A hook usually inserts one mark and evicts one. Keep the sorted
+        # order of the other rows without computing their sort keys again.
+        if len(self.changed) <= 8:
+            rows = list(self.base.rows)
+            for key in self.changed:
+                pos = bisect_left(rows, order(key), key=lambda row: order(row[0]))
+                mark = self.index.get(key)
+                if pos < len(rows) and rows[pos][0] == key:
+                    if mark is None:
+                        rows.pop(pos)
+                    else:
+                        rows[pos] = (key, mark)
+                elif mark is not None:
+                    rows.insert(pos, (key, mark))
+        else:
+            rows = sorted(self.index.items(), key=lambda row: order(row[0]))
+        return _OrderRows(
+            tuple(rows),
+            MappingProxyType(self.index),
+            min((mark.observed_at_epoch for mark in self.index.values()), default=math.inf),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _ReducedTables:
+    """Private indexes from validated rows keyed by the reducer."""
+
+    works: Mapping[WorkKey, CanonicalWorkTruth]
+    requests: Mapping[RequestKey, CanonicalRequestTruth]
+    work_marks: _OrderRows[WorkKey]
+    request_marks: _OrderRows[RequestKey]
+    floors: _OrderRows[SourceKey]
+
+
+@dataclass(frozen=True, slots=True)
 class CanonicalOperatorState:
     schema_version: int
     generation: int
@@ -607,34 +705,34 @@ class CanonicalOperatorState:
     request_order_marks: tuple[tuple[RequestKey, RetainedOrderMark], ...] = ()
     source_order_floors: tuple[tuple[SourceKey, RetainedOrderMark], ...] = ()
     claude_observations: ClaudeObservations = field(default_factory=ClaudeObservations)
+    _reduced_tables: InitVar[_ReducedTables | None] = None
+    _tables: _ReducedTables = field(init=False, compare=False, repr=False, metadata={"core_state": False})
 
-    def __post_init__(self) -> None:
-        for values, key_type, limit, key_source in (
-            (self.work_order_marks, WorkKey, MAX_CANONICAL_WORKS, lambda key: key.source_key),
-            (self.request_order_marks, RequestKey, MAX_CANONICAL_REQUESTS, lambda key: key.work_key.source_key),
-            (self.source_order_floors, SourceKey, MAX_CANONICAL_SOURCES, lambda key: key),
-        ):
-            if type(values) is not tuple or len(values) > limit:
-                raise OperatorStateValidationError("invalid ordering coverage")
-            seen = set()
-            for item in values:
-                if not (type(item) is tuple and len(item) == 2
-                        and type(item[0]) is key_type and type(item[1]) is RetainedOrderMark
-                        and item[1].watermark.source_key == key_source(item[0])
-                        and item[0] not in seen):
-                    raise OperatorStateValidationError("invalid ordering coverage")
-                seen.add(item[0])
+    @property
+    def works_by_key(self) -> Mapping[WorkKey, CanonicalWorkTruth]:
+        return self._tables.works
+
+    def __post_init__(self, _reduced_tables: _ReducedTables | None) -> None:
         if not (
             type(self.schema_version) is int
             and self.schema_version == _STATE_SCHEMA_VERSION
             and type(self.generation) is int
             and self.generation >= 0
+            and (
+                _reduced_tables is None
+                or (
+                    type(_reduced_tables) is _ReducedTables
+                    and self.work_order_marks is _reduced_tables.work_marks.rows
+                    and self.request_order_marks is _reduced_tables.request_marks.rows
+                    and self.source_order_floors is _reduced_tables.floors.rows
+                )
+            )
             and type(self.works) is tuple
             and len(self.works) <= MAX_CANONICAL_WORKS
-            and all(type(work) is CanonicalWorkTruth for work in self.works)
+            and (_reduced_tables is not None or all(type(work) is CanonicalWorkTruth for work in self.works))
             and type(self.requests) is tuple
             and len(self.requests) <= MAX_CANONICAL_REQUESTS
-            and all(type(request) is CanonicalRequestTruth for request in self.requests)
+            and (_reduced_tables is not None or all(type(request) is CanonicalRequestTruth for request in self.requests))
             and type(self.source_watermarks) is tuple
             and len(self.source_watermarks) <= MAX_CANONICAL_SOURCES
             and type(self.timing_uncertain_sources) is tuple
@@ -648,14 +746,26 @@ class CanonicalOperatorState:
         ):
             raise OperatorStateValidationError("invalid canonical operator state")
 
-        works = tuple(sorted(self.works, key=lambda item: _work_sort_key(item.key)))
-        requests = tuple(
-            sorted(self.requests, key=lambda item: _request_sort_key(item.key))
-        )
-        if len({work.key for work in works}) != len(works) or len(
-            {request.key for request in requests}
-        ) != len(requests):
-            raise OperatorStateValidationError("invalid canonical operator state")
+        if _reduced_tables is None:
+            works = tuple(sorted(self.works, key=lambda item: _work_sort_key(item.key)))
+            requests = tuple(sorted(self.requests, key=lambda item: _request_sort_key(item.key)))
+            works_index = {work.key: work for work in works}
+            requests_index = {request.key: request for request in requests}
+            if len(works_index) != len(works) or len(requests_index) != len(requests):
+                raise OperatorStateValidationError("invalid canonical operator state")
+            _reduced_tables = _ReducedTables(
+                MappingProxyType(works_index),
+                MappingProxyType(requests_index),
+                _OrderRows.validated(self.work_order_marks, WorkKey, MAX_CANONICAL_WORKS,
+                                     lambda key: key.source_key, _work_sort_key),
+                _OrderRows.validated(self.request_order_marks, RequestKey, MAX_CANONICAL_REQUESTS,
+                                     lambda key: key.work_key.source_key, _request_sort_key),
+                _OrderRows.validated(self.source_order_floors, SourceKey, MAX_CANONICAL_SOURCES,
+                                     lambda key: key, _source_sort_key),
+            )
+            object.__setattr__(self, "works", works)
+            object.__setattr__(self, "requests", requests)
+        object.__setattr__(self, "_tables", _reduced_tables)
 
         source_watermarks: list[tuple[SourceKey, ProviderWatermark]] = []
         for item in self.source_watermarks:
@@ -702,8 +812,6 @@ class CanonicalOperatorState:
         if set(timing_by_source) != set(uncertain_sources):
             raise OperatorStateValidationError("invalid canonical operator state")
 
-        object.__setattr__(self, "works", works)
-        object.__setattr__(self, "requests", requests)
         object.__setattr__(self, "source_watermarks", tuple(source_watermarks))
         object.__setattr__(self, "timing_uncertain_sources", uncertain_sources)
         object.__setattr__(
@@ -733,6 +841,7 @@ class ReductionResult:
     events: tuple[CanonicalOperatorEvent, ...]
     invalidations: frozenset[InvalidationDomain]
     diagnostics: tuple[ReducerDiagnostic, ...]
+    changed_works: frozenset[WorkKey] = field(default=frozenset(), compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if not (
@@ -1289,7 +1398,7 @@ def _determine_continuity(
 
 
 def _source_authority(
-    works: dict[WorkKey, CanonicalWorkTruth],
+    works: Mapping[WorkKey, CanonicalWorkTruth],
     source: SourceKey,
 ) -> ObservationAuthority | None:
     authorities = [
@@ -1476,10 +1585,9 @@ def _new_request_truth(
     )
 
 
-def _remove_parent_cycles(
-    works: dict[WorkKey, CanonicalWorkTruth],
-    diagnostics: dict[str, int],
-) -> None:
+def _parent_cycles(works: Mapping[WorkKey, CanonicalWorkTruth]) -> set[WorkKey]:
+    if not any(work.parent_key is not None for work in works.values()):
+        return set()
     cycle_members: set[WorkKey] = set()
     for origin in sorted(works, key=_work_sort_key):
         positions: dict[WorkKey, int] = {}
@@ -1492,10 +1600,7 @@ def _remove_parent_cycles(
             positions[current] = len(path)
             path.append(current)
             current = works[current].parent_key
-    for key in cycle_members:
-        works[key] = replace(works[key], parent_key=None)
-    if cycle_members:
-        diagnostics["parent_cycle_removed"] = len(cycle_members)
+    return cycle_members
 
 
 def _diagnostic_tuple(items: dict[str, int]) -> tuple[ReducerDiagnostic, ...]:
@@ -1561,18 +1666,26 @@ def reduce_operator_state(
         raise OperatorStateValidationError("invalid acknowledged requests")
 
     diagnostics: dict[str, int] = {}
-    previous_works = {work.key: work for work in previous.works}
-    works = dict(previous_works)
-    previous_requests = {request.key: request for request in previous.requests}
-    requests = dict(previous_requests)
+    previous_works = previous.works_by_key
+    works = previous_works
+
+    def edit_works() -> dict[WorkKey, CanonicalWorkTruth]:
+        nonlocal works
+        if works is previous_works:
+            works = dict(previous_works)
+        assert isinstance(works, dict)
+        return works
+
+    previous_requests = previous._tables.requests
+    requests = previous_requests
     source_watermarks = dict(previous.source_watermarks)
     from .ipc import _admits_replay
     minted_replay = _admits_replay(_replay, batch.watermark)
     replay = _admits_replay(_replay, batch.watermark, now_epoch=clock.wall_epoch)
     replay_observed = _replay.observed_at_epoch if replay else None
-    work_marks = dict(previous.work_order_marks)
-    request_marks = dict(previous.request_order_marks)
-    floors = dict(previous.source_order_floors)
+    work_marks = _OrderEdits(previous._tables.work_marks)
+    request_marks = _OrderEdits(previous._tables.request_marks)
+    floors = _OrderEdits(previous._tables.floors)
     for work in previous.works:
         if work.key not in work_marks:
             work_marks[work.key] = RetainedOrderMark(work.watermark, work.observation_authority, work.observed_at_epoch)
@@ -1612,7 +1725,7 @@ def reduce_operator_state(
         default=None,
     )
     if replay_needs_coverage:
-        retained_authorities = [mark.authority for mark in chain(work_marks.values(), request_marks.values())
+        retained_authorities = [mark.authority for mark in chain(work_marks.index.values(), request_marks.index.values())
                                 if mark.watermark.source_key == batch.source_key]
         if retained_authorities:
             current_source_authority = max(*retained_authorities, current_source_authority or retained_authorities[0])
@@ -1679,7 +1792,7 @@ def reduce_operator_state(
             # Every batch touches every work of its source; rebuild only the
             # ones whose health or freshness actually moves.
             if old_health is not batch.source_health or work.source_freshness is not freshness:
-                works[key] = replace(
+                edit_works()[key] = replace(
                     work,
                     source_health=batch.source_health,
                     source_freshness=freshness,
@@ -1742,7 +1855,7 @@ def reduce_operator_state(
                     diagnostics.get("lower_authority_fact_ignored", 0) + 1
                 )
                 continue
-            works[fact.key] = CanonicalWorkTruth(
+            edit_works()[fact.key] = CanonicalWorkTruth(
                 key=fact.key,
                 lifecycle=fact.lifecycle,
                 watermark=fact.watermark,
@@ -1782,6 +1895,8 @@ def reduce_operator_state(
                     and fact.has_codex_usage_limit_provenance):
                 for request_key in tuple(requests):
                     if request_key.work_key == fact.key:
+                        if requests is previous_requests:
+                            requests = dict(previous_requests)
                         del requests[request_key]
             if fact.starts_turn:
                 for request_key, open_request in requests.items():
@@ -1834,7 +1949,7 @@ def reduce_operator_state(
                             is WatermarkOrder.NEWER
                             else child.watermark
                         )
-                        works[child_key] = replace(
+                        edit_works()[child_key] = replace(
                             child,
                             lifecycle=WorkLifecycle.COMPLETED,
                             watermark=child_watermark,
@@ -1906,6 +2021,8 @@ def reduce_operator_state(
                 observation_authority=batch.observation_authority,
                 replay_observed_at=replay_observed,
             )
+            if requests is previous_requests:
+                requests = dict(previous_requests)
             requests[fact.key] = request
             if transition is not None:
                 request_events[fact.key] = _event(
@@ -1936,7 +2053,7 @@ def reduce_operator_state(
         }:
             freshness = SourceFreshness.FRESH
         if freshness is not work.source_freshness or uncertain is not work.timing_uncertain:
-            works[key] = replace(
+            edit_works()[key] = replace(
                 work,
                 source_freshness=freshness,
                 timing_uncertain=uncertain,
@@ -2037,6 +2154,8 @@ def reduce_operator_state(
             or eligibility is not request.acknowledgement_eligibility
             or eligible != request.eligible_elapsed_seconds
         ):
+            if requests is previous_requests:
+                requests = dict(previous_requests)
             requests[key] = replace(
                 request,
                 phase=phase,
@@ -2055,7 +2174,11 @@ def reduce_operator_state(
         mark = request_marks.get(request.key)
         if mark is None or compare_watermarks(request.watermark, mark.watermark) is WatermarkOrder.NEWER:
             request_marks[request.key] = RetainedOrderMark(request.watermark, request._observation_authority, request.observed_at_epoch)
-    _remove_parent_cycles(works, diagnostics)
+    cycles = _parent_cycles(works)
+    if cycles:
+        diagnostics["parent_cycle_removed"] = len(cycles)
+        for key in cycles:
+            edit_works()[key] = replace(works[key], parent_key=None)
 
     # Gated on "no clock quarantine" (no discontinuity, no future-dated
     # facts) rather than global STABLE continuity: per-source timing
@@ -2063,6 +2186,7 @@ def reduce_operator_state(
     # session's source has nobody left to confirm recovery), and a work
     # that has been silent for a full day is retirable under any
     # per-source lease -- only a distrusted wall clock forbids it.
+    removed_works: set[WorkKey] = set()
     if not decision.clock_quarantine:
         horizon = clock.wall_epoch - CANONICAL_WORK_RETENTION_SECONDS
         # A work with an ask still waiting on the person is not history,
@@ -2083,17 +2207,14 @@ def reduce_operator_state(
         ]
         if expired:
             diagnostics["canonical_work_retired"] = len(expired)
+            removed_works.update(expired)
             for key in expired:
-                del works[key]
-            requests = {
-                key: request
-                for key, request in requests.items()
-                if key.work_key in works
-            }
+                del edit_works()[key]
+            if requests:
+                requests = {key: request for key, request in requests.items() if key.work_key in works}
 
-    sorted_work_keys = sorted(works, key=_work_sort_key)
-    if len(sorted_work_keys) > MAX_CANONICAL_WORKS:
-        diagnostics["canonical_work_limit"] = len(sorted_work_keys) - MAX_CANONICAL_WORKS
+    if len(works) > MAX_CANONICAL_WORKS:
+        diagnostics["canonical_work_limit"] = len(works) - MAX_CANONICAL_WORKS
         # Evict by recency, never by name: the survivors are the most
         # recently heard works (epoch ties broken by the canonical key),
         # then laid out in canonical order so the state stays
@@ -2108,13 +2229,15 @@ def reduce_operator_state(
                 ),
             )[:MAX_CANONICAL_WORKS]
         )
-        sorted_work_keys = [key for key in sorted_work_keys if key in survivors]
-    works = {key: works[key] for key in sorted_work_keys}
+        evicted = works.keys() - survivors
+        removed_works.update(evicted)
+        for key in evicted:
+            del edit_works()[key]
 
     # NOTE: requests are deliberately NOT filtered to surviving works --
     # a request-only truth (no canonical work yet) is a real state the
     # reducer retains; see test_request_only_truth_retains_authority_*.
-    sorted_request_keys = sorted(requests, key=_request_sort_key)
+    sorted_request_keys = () if requests is previous_requests else sorted(requests, key=_request_sort_key)
     if len(sorted_request_keys) > MAX_CANONICAL_REQUESTS:
         diagnostics["canonical_request_limit"] = (
             len(sorted_request_keys) - MAX_CANONICAL_REQUESTS
@@ -2131,15 +2254,16 @@ def reduce_operator_state(
         sorted_request_keys = [
             key for key in sorted_request_keys if key in surviving_requests
         ]
-    requests = {key: requests[key] for key in sorted_request_keys}
+        requests = {key: requests[key] for key in sorted_request_keys}
 
     requests_by_work: dict[WorkKey, list[RequestKey]] = {}
-    for request_key in requests:
+    request_order = (request.key for request in previous.requests) if requests is previous_requests else sorted_request_keys
+    for request_key in request_order:
         requests_by_work.setdefault(request_key.work_key, []).append(request_key)
     for key, work in tuple(works.items()):
-        linked = tuple(sorted(requests_by_work.get(key, ()), key=_request_sort_key))
+        linked = tuple(requests_by_work.get(key, ()))
         if linked != work.request_keys:
-            works[key] = replace(work, request_keys=linked)
+            edit_works()[key] = replace(work, request_keys=linked)
 
     if len(source_watermarks) > MAX_CANONICAL_SOURCES:
         retained_sources = sorted(source_watermarks, key=_source_sort_key)[
@@ -2184,18 +2308,21 @@ def reduce_operator_state(
         (work_marks, MAX_CANONICAL_WORKS, _work_sort_key),
         (request_marks, MAX_CANONICAL_REQUESTS, _request_sort_key),
     ):
-        excess = max(0, len(marks) - limit)
-        if not excess and decision.clock_quarantine:
+        excess = max(0, len(marks.index) - limit)
+        if not excess and (
+            decision.clock_quarantine
+            or (not marks.changed and clock.wall_epoch - marks.base.oldest <= ORDER_MARK_RETENTION_SECONDS)
+        ):
             continue
         # At capacity, find the oldest cutoff before sorting by the full
         # key. Include every tie so compaction picks the same survivors.
         cutoff = (
-            nsmallest(excess, (mark.observed_at_epoch for mark in marks.values()))[-1]
+            nsmallest(excess, (mark.observed_at_epoch for mark in marks.index.values()))[-1]
             if excess else -1
         )
         candidates = (
             key
-            for key, mark in marks.items()
+            for key, mark in marks.index.items()
             if mark.observed_at_epoch <= cutoff
             or (
                 not decision.clock_quarantine
@@ -2230,7 +2357,7 @@ def reduce_operator_state(
             del marks[key]
     # Source coverage cannot be silently discarded. Refuse the reduction
     # rather than reopen admission if a malformed/unbounded source set arrives.
-    if len(floors) > MAX_CANONICAL_SOURCES:
+    if len(floors.index) > MAX_CANONICAL_SOURCES:
         raise OperatorStateValidationError("ordering source coverage limit")
     claude = previous.claude_observations
     if semantic_allowed and batch.claude_activity is not None:
@@ -2239,47 +2366,55 @@ def reduce_operator_state(
     # A moved clock already changes the state. Validate the new generation
     # once instead of constructing a temporary state just to compare it.
     same_clock = clock == previous.last_clock
+    tables = _ReducedTables(
+        previous_works if works is previous_works else MappingProxyType(works),
+        previous_requests if requests is previous_requests else MappingProxyType(requests),
+        work_marks.freeze(_work_sort_key),
+        request_marks.freeze(_request_sort_key),
+        floors.freeze(_source_sort_key),
+    )
     state = CanonicalOperatorState(
         schema_version=_STATE_SCHEMA_VERSION,
         generation=previous.generation if same_clock else previous.generation + 1,
-        works=tuple(works.values()),
-        requests=tuple(requests.values()),
+        works=previous.works if works is previous_works else tuple(works[key] for key in sorted(works, key=_work_sort_key)),
+        requests=previous.requests if requests is previous_requests else tuple(requests[key] for key in sorted_request_keys),
         source_watermarks=tuple(source_watermarks.items()),
         timing_uncertain_sources=tuple(uncertain_sources),
         clock_continuity=decision.continuity,
         last_clock=clock,
         _source_timing=tuple(source_timing.values()),
-        work_order_marks=tuple(sorted(work_marks.items(), key=lambda item: _work_sort_key(item[0]))),
-        request_order_marks=tuple(sorted(request_marks.items(), key=lambda item: _request_sort_key(item[0]))),
-        source_order_floors=tuple(sorted(floors.items(), key=lambda item: _source_sort_key(item[0]))),
+        work_order_marks=tables.work_marks.rows,
+        request_order_marks=tables.request_marks.rows,
+        source_order_floors=tables.floors.rows,
         claude_observations=claude,
+        _reduced_tables=tables,
     )
     if same_clock:
-        state = previous if state == previous else replace(state, generation=previous.generation + 1)
+        state = previous if state == previous else replace(
+            state, generation=previous.generation + 1, _reduced_tables=tables,
+        )
 
     invalidations: set[InvalidationDomain] = set()
-    if any(
-        key not in previous_works
-        or previous_works[key].lifecycle != work.lifecycle
-        or previous_works[key].parent_key != work.parent_key
-        for key, work in works.items()
-    ) or previous_works.keys() != works.keys():
+    changed_works = removed_works & previous_works.keys()
+    if changed_works:
         invalidations.add(InvalidationDomain.LIFECYCLE)
-    if any(
-        key not in previous_works
-        or previous_works[key].source_health != work.source_health
-        or previous_works[key].source_freshness != work.source_freshness
-        or previous_works[key].timing_uncertain != work.timing_uncertain
-        for key, work in works.items()
-    ) or previous.timing_uncertain_sources != state.timing_uncertain_sources:
+    if previous.timing_uncertain_sources != state.timing_uncertain_sources:
         invalidations.add(InvalidationDomain.SOURCE_HEALTH)
 
-    if previous_requests != requests or any(
-        key in previous_works
-        and previous_works[key].request_keys != work.request_keys
-        for key, work in works.items()
-    ):
+    if previous_requests != requests:
         invalidations.add(InvalidationDomain.MAILBOX)
+    for key, work in works.items():
+        old = previous_works.get(key)
+        if old is work:
+            continue
+        changed_works.add(key)
+        if old is None or old.lifecycle != work.lifecycle or old.parent_key != work.parent_key:
+            invalidations.add(InvalidationDomain.LIFECYCLE)
+        if (old is None or old.source_health != work.source_health
+                or old.source_freshness != work.source_freshness or old.timing_uncertain != work.timing_uncertain):
+            invalidations.add(InvalidationDomain.SOURCE_HEALTH)
+        if old is not None and old.request_keys != work.request_keys:
+            invalidations.add(InvalidationDomain.MAILBOX)
     if any(
         event.kind in {TransitionKind.COMPLETED, TransitionKind.FAILED}
         for event in sorted_events
@@ -2293,6 +2428,7 @@ def reduce_operator_state(
         events=tuple(sorted_events),
         invalidations=frozenset(invalidations),
         diagnostics=_diagnostic_tuple(diagnostics),
+        changed_works=frozenset(changed_works),
     )
 
 

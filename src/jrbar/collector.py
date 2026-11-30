@@ -15,11 +15,13 @@ import sys
 import threading
 import time
 import weakref
+from bisect import bisect_left, bisect_right
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
-from functools import cached_property
+from functools import cached_property, partial
 from itertools import islice
 from pathlib import Path
 from types import MappingProxyType
@@ -54,6 +56,7 @@ from .models import (
 from .operator_state import (
     ACTIVE_SILENCE_SECONDS,
     MAX_CANONICAL_REQUESTS,
+    MAX_CANONICAL_WORKS,
     PRESENCE_HORIZON_SECONDS,
     AcknowledgementEligibility,
     BootIdentifier,
@@ -112,6 +115,7 @@ from .provider_facts import (
     work_key_from_payload,
     work_key_to_payload,
 )
+from .provider_ids import canonical_provider_id
 from .providers import (
     HOOK_PROVIDERS,
     NegotiatedProviderSource,
@@ -481,6 +485,14 @@ def _status_request_key(
     return work.request_keys[0]
 
 
+def _canonical_agent_id(work: CanonicalWorkTruth) -> str:
+    provider = work.key.source_key.provider_id
+    is_worker = work.parent_key is not None or (
+        provider == "openclaw" and ":subagent:" in work.key.work_id.value
+    )
+    return f"{canonical_provider_id(provider)}:{'agent' if is_worker else 'session'}:{work.key.work_id.value}"
+
+
 def agent_status_from_canonical_work(
     work: CanonicalWorkTruth,
     *,
@@ -526,7 +538,6 @@ def agent_status_from_canonical_work(
         ),
     }[work.lifecycle]
     provider = work.key.source_key.provider_id
-    is_worker = work.parent_key is not None or (provider == "openclaw" and ":subagent:" in work.key.work_id.value)
     matching_overlay = overlay is not None and (
         overlay.watermark == work.watermark
         or overlay.status.updated_at
@@ -558,7 +569,7 @@ def agent_status_from_canonical_work(
     )
     return AgentStatus(
         provider=provider,
-        agent_id=f"{provider}:{'agent' if is_worker else 'session'}:{work.key.work_id.value}",
+        agent_id=_canonical_agent_id(work),
         display_name=(
             overlay.status.display_name
             if matching_overlay and overlay.preserve_display_name
@@ -591,6 +602,135 @@ def agent_status_from_canonical_work(
     )
 
 
+class _CanonicalProjection:
+    """Presence index and memo for the live monitor's canonical rows."""
+
+    def __init__(self) -> None:
+        self.indexed: tuple[CanonicalWorkTruth, ...] = ()
+        self.unfiltered: dict[WorkKey, CanonicalWorkTruth] = {}
+        self.finished: list[tuple[datetime, CanonicalWorkTruth]] = []
+        self.complex: set[WorkKey] = set()
+        self.sources: Counter[SourceKey] = Counter()
+        self.memo: dict[WorkKey, tuple[CanonicalWorkTruth, CanonicalStatusOverlay | None, AgentStatus]] = {}
+        self.memo_lock = threading.Lock()
+
+    def _remove(self, work: CanonicalWorkTruth) -> None:
+        source = work.key.source_key
+        self.sources[source] -= 1
+        if self.sources[source] == 0:
+            del self.sources[source]
+        self.complex.discard(work.key)
+        if work.key in self.unfiltered:
+            del self.unfiltered[work.key]
+        else:
+            stamp = _canonical_datetime(work.observed_at_epoch)
+            pos = bisect_left(self.finished, stamp, key=lambda entry: entry[0])
+            while self.finished[pos][1] is not work:
+                pos += 1
+            self.finished.pop(pos)
+
+    def _add(self, work: CanonicalWorkTruth, *, sorting: bool = False) -> None:
+        self.sources[work.key.source_key] += 1
+        if work.parent_key is not None or canonical_provider_id(work.key.source_key.provider_id) in {
+            "grok", "hermes", "openclaw",
+        }:
+            self.complex.add(work.key)
+        if work.lifecycle is WorkLifecycle.COMPLETED and not work.request_keys:
+            entry = (_canonical_datetime(work.observed_at_epoch), work)
+            if sorting:
+                self.finished.append(entry)
+            else:
+                pos = bisect_right(self.finished, entry[0], key=lambda row: row[0])
+                self.finished.insert(pos, entry)
+        else:
+            self.unfiltered[work.key] = work
+
+    def _rebuild(self, works: tuple[CanonicalWorkTruth, ...]) -> None:
+        self.unfiltered.clear()
+        self.finished.clear()
+        self.complex.clear()
+        self.sources.clear()
+        for work in works:
+            self._add(work, sorting=True)
+        self.finished.sort(key=lambda row: row[0])
+        self.indexed = works
+
+    def advance(self, previous: CanonicalOperatorState, current: CanonicalOperatorState,
+                changed: frozenset[WorkKey]) -> None:
+        # The first reader builds the index. A large restore or a change in
+        # source health can replace many rows at once.
+        if self.indexed is not previous.works:
+            return
+        if len(changed) > 32:
+            self._rebuild(current.works)
+            return
+        for key in changed:
+            old = previous.works_by_key.get(key)
+            new = current.works_by_key.get(key)
+            if old is new:
+                continue
+            if old is not None:
+                self._remove(old)
+            if new is not None:
+                self._add(new)
+        self.indexed = current.works
+
+    def select(
+        self,
+        state: CanonicalOperatorState,
+        overlays: Mapping[WorkKey, CanonicalStatusOverlay],
+        supplemental: tuple[AgentStatus, ...],
+        now: datetime,
+        horizon: float,
+    ) -> tuple[CanonicalWorkTruth, ...]:
+        if state.works is not self.indexed:
+            self._rebuild(state.works)
+        if (
+            supplemental
+            or self.complex
+            or len({canonical_provider_id(source.provider_id) for source in self.sources}) != len(self.sources)
+            or any(overlay.status.parent_links or overlay.status.started_at for overlay in overlays.values())
+        ):
+            # A hidden row can settle a merge, name a worker, or vouch for
+            # a live parent. Keep the complete roster for those inputs.
+            return state.works
+        first_recent = bisect_left(
+            self.finished, -horizon, key=lambda row: -(now - row[0]).total_seconds(),
+        )
+        selected = dict(self.unfiltered)
+        selected.update((work.key, work) for _, work in self.finished[first_recent:])
+        # Overlay modes and timestamps can make an old row visible again.
+        for key in overlays:
+            work = state.works_by_key.get(key)
+            if work is not None:
+                selected[key] = work
+        return tuple(selected.values())
+
+    def project(
+        self,
+        works: tuple[CanonicalWorkTruth, ...],
+        overlays: Mapping[WorkKey, CanonicalStatusOverlay],
+        requests: Mapping[RequestKey, CanonicalRequestTruth],
+    ) -> tuple[AgentStatus, ...]:
+        statuses = []
+        with self.memo_lock:
+            for work in works:
+                overlay = overlays.get(work.key)
+                # Live ask phases and pending links can change independently
+                # of the work. Keep their projection on the existing path.
+                if work.request_keys:
+                    statuses.append(agent_status_from_canonical_work(work, overlay=overlay, requests=requests))
+                    continue
+                cached = self.memo.get(work.key)
+                if cached is None or cached[0] is not work or cached[1] is not overlay:
+                    cached = (work, overlay, agent_status_from_canonical_work(work, overlay=overlay, requests=requests))
+                    self.memo[work.key] = cached
+                    if len(self.memo) > MAX_CANONICAL_WORKS:
+                        self.memo.pop(next(iter(self.memo)))
+                statuses.append(cached[2])
+        return tuple(statuses)
+
+
 def _snapshot_from_operator_state(
     state: CanonicalOperatorState,
     *,
@@ -609,11 +749,12 @@ def _snapshot_from_operator_state(
     session_is_live: Callable[[AgentStatus], bool] | None = None,
     dismissed_asks: frozenset[tuple[str, int]] = frozenset(),
     retain_liveness_candidates: bool = False,
+    project_works: Callable[[Mapping[RequestKey, CanonicalRequestTruth]], tuple[AgentStatus, ...]] | None = None,
 ) -> MonitorSnapshot:
     # Asks the person dismissed locally are held before anything reads them.
     state = apply_ask_dismissals(state, dismissed_asks)
     requests_by_key = {request.key: request for request in state.requests}
-    projected = tuple(
+    projected = project_works(requests_by_key) if project_works is not None else tuple(
         agent_status_from_canonical_work(
             work,
             overlay=status_overlays.get(work.key),
@@ -1512,6 +1653,7 @@ class LiveAgentMonitor(LiveSessionMemory):
         self._clock_sampler = clock_sampler
         self.lock = threading.RLock()
         self.operator_state = empty_operator_state()
+        self._canonical_projection = _CanonicalProjection()
         self._pending_operator_events: tuple[CanonicalOperatorEvent, ...] = ()
         self._status_metadata_by_session: dict[str, StatusMetadata] = {}
         self._status_metadata_by_status: dict[str, StatusMetadata] = {}
@@ -1667,6 +1809,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                 acknowledged_requests=acknowledged,
                 _replay=_replay,
             )
+            self._canonical_projection.advance(self.operator_state, reduced.state, reduced.changed_works)
             self.operator_state = reduced.state
             self._acknowledged_applied = acknowledged
             events = {
@@ -1676,11 +1819,10 @@ class LiveAgentMonitor(LiveSessionMemory):
             self._pending_operator_events = tuple(
                 event for _key, event in sorted(events.items())
             )[:MAX_PENDING_OPERATOR_EVENTS]
-            current_keys = {work.key for work in self.operator_state.works}
             self._status_overlays_by_work_key = {
                 key: overlay
                 for key, overlay in self._status_overlays_by_work_key.items()
-                if key in current_keys
+                if key in reduced.state.works_by_key
             }
             self._latest_state_dirty = True
             if reduced.events:
@@ -1914,23 +2056,17 @@ class LiveAgentMonitor(LiveSessionMemory):
             for status in self._external_statuses_by_source[source_id]
         )
 
-    def _supplemental_statuses_locked(self, state, overlays) -> tuple[AgentStatus, ...]:
+    def _supplemental_statuses_locked(self, state) -> tuple[AgentStatus, ...]:
         """Retain stale integration rows only when no fresher authority owns the ID."""
         compatibility = tuple(self._compatibility_statuses_by_agent_id.values())
         external = self._external_statuses_locked()
+        if not any(status.stale for status in external):
+            return (*compatibility, *external)
         protected_agent_ids = {status.agent_id for status in compatibility}
         protected_agent_ids.update(
             status.agent_id for status in external if not status.stale
         )
-        requests_by_key = {request.key: request for request in state.requests}
-        protected_agent_ids.update(
-            agent_status_from_canonical_work(
-                work,
-                overlay=overlays.get(work.key),
-                requests=requests_by_key,
-            ).agent_id
-            for work in state.works
-        )
+        protected_agent_ids.update(_canonical_agent_id(work) for work in state.works)
         return (
             *compatibility,
             *(
@@ -1941,6 +2077,15 @@ class LiveAgentMonitor(LiveSessionMemory):
             ),
         )
 
+    def _snapshot_inputs_locked(self, state: CanonicalOperatorState, now: datetime):
+        overlays = MappingProxyType(dict(self._status_overlays_by_work_key))
+        supplemental = self._supplemental_statuses_locked(state)
+        works = self._canonical_projection.select(
+            state, overlays, supplemental, now,
+            max(PRESENCE_HORIZON_SECONDS, float(self.stale_after_seconds or 0.0)),
+        )
+        return supplemental, partial(self._canonical_projection.project, works, overlays)
+
     def snapshot(self) -> MonitorSnapshot:
         now = _canonical_datetime(self._clock_sampler().wall_epoch)
         with self.lock:
@@ -1949,16 +2094,13 @@ class LiveAgentMonitor(LiveSessionMemory):
             events = self._pending_operator_events
             self._pending_operator_events = ()
             health = self.restore_health
-            # copy under the lock (ingest_record mutates these)
-            overlays = MappingProxyType(dict(self._status_overlays_by_work_key))
-            supplemental = self._supplemental_statuses_locked(state, overlays)
+            supplemental, project_works = self._snapshot_inputs_locked(state, now)
         snapshot = _snapshot_from_operator_state(
             state,
             events=events,
             sources=self.sources,
             collected_at=now,
             restore_health=health,
-            status_overlays=overlays,
             supplemental_statuses=supplemental,
             stale_after_seconds=self.stale_after_seconds,
             tool_running_timeout_seconds=self.tool_running_timeout_seconds,
@@ -1968,6 +2110,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             canonical_projected_uses_age_windows=False,
             session_is_live=self.session_is_live,
             dismissed_asks=self._dismissed_ask_keys(),
+            project_works=project_works,
         )
         import logging
 
@@ -2049,15 +2192,13 @@ class LiveAgentMonitor(LiveSessionMemory):
             self._reapply_acknowledgements_locked()
             state = self.operator_state
             health = self.restore_health
-            overlays = MappingProxyType(dict(self._status_overlays_by_work_key))
-            supplemental = self._supplemental_statuses_locked(state, overlays)
+            supplemental, project_works = self._snapshot_inputs_locked(state, now)
         snapshot = _snapshot_from_operator_state(
             state,
             events=(),
             sources=self.sources,
             collected_at=now,
             restore_health=health,
-            status_overlays=overlays,
             supplemental_statuses=supplemental,
             stale_after_seconds=self.stale_after_seconds,
             tool_running_timeout_seconds=self.tool_running_timeout_seconds,
@@ -2068,6 +2209,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             session_is_live=self.session_is_live,
             dismissed_asks=self._dismissed_ask_keys(),
             retain_liveness_candidates=retain_liveness_candidates,
+            project_works=project_works,
         )
         return {
             status.agent_id: status
