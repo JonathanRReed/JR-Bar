@@ -18,6 +18,31 @@ def _table(*rows):
     return {pid: pr.ProcessEntry(pid, ppid, started, command) for pid, ppid, started, command in rows}
 
 
+def test_claude_late_hooks_do_not_reopen_an_ended_session(tmp_path):
+    key = ("claude", "resumed")
+    first = pr.ProcessEntry(100, 1, 5.0, "claude")
+    next_process = pr.ProcessEntry(101, 1, 200.0, "claude")
+    ended = replace(pr.record_agent_process(*key, first, state_dir=tmp_path),
+                    ended_at_epoch=100.0, end_reason="hook", end_delivered=True)
+    pr.write_record(ended, state_dir=tmp_path)
+
+    def note(event, **extra):
+        pr.note_hook_payload(
+            "claude", json.dumps({"session_id": "resumed", "hook_event_name": event, **extra}),
+            state_dir=tmp_path, start_pid=101, table_loader=lambda: {101: next_process},
+        )
+
+    note("PostToolUse")
+    note("SessionStart", source="compact")
+    note("UserPromptSubmit", occurred_at_epoch=99.0)
+    assert pr.load_record(*key, state_dir=tmp_path) == ended
+    note("UserPromptSubmit", occurred_at_epoch=201.0)
+    reopened = pr.load_record(*key, state_dir=tmp_path)
+    assert reopened.pid == 101 and reopened.ended_at_epoch is None and not reopened.end_delivered
+    note("UserPromptSubmit", occurred_at_epoch=201.0)
+    assert pr.load_record(*key, state_dir=tmp_path) == reopened
+
+
 def test_new_sessions_share_one_table_read_after_watch_registration(tmp_path):
     processes = _table((100, 1, 900.0, "claude"))
     observed = []

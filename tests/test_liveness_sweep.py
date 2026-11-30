@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 from jrbar import process_registry as pr
 from jrbar.liveness_sweep import reap_dead_agents, synthetic_end_payloads
-from jrbar.models import AgentMode, AgentStatus
+from jrbar.models import AgentMode, AgentStatus, ParentLink
 
 
 def _status(provider, agent_id, session_id, mode=AgentMode.WORKING):
@@ -19,6 +20,48 @@ def _status(provider, agent_id, session_id, mode=AgentMode.WORKING):
         event_name="PostToolUse",
         session_id=session_id,
     )
+
+
+def test_session_end_survives_an_active_delegation_and_one_delivery(tmp_path):
+    from jrbar.delegation import _reconcile_delegating_parents
+
+    now = datetime.fromtimestamp(1000, timezone.utc)
+    parent = replace(_status("claude", "claude:session:main", "main", AgentMode.COMPLETED),
+                     updated_at=now, event_name="SessionEnd")
+    child = replace(
+        _status("codex", "codex:session:child", "child"), updated_at=now,
+        parent_links=(ParentLink("codex:session:child", parent.agent_id, "t3code", now.timestamp()),),
+    )
+    assert _reconcile_delegating_parents((parent, child), now)[0] == parent
+    turn_stopped = replace(parent, event_name="Stop")
+    assert _reconcile_delegating_parents((turn_stopped, child), now)[0].mode is AgentMode.WORKING
+
+    entry = pr.ProcessEntry(301, 1, 5.0, "claude")
+    old = pr.record_agent_process("claude", "main", entry, state_dir=tmp_path)
+    pr.write_record(replace(old, ended_at_epoch=960.0, end_reason="hook"), state_dir=tmp_path)
+    sent = []
+    clock = [1000.0]
+    # A restored compatibility row may still carry the obsolete active mode.
+    ghost = replace(parent, mode=AgentMode.WORKING)
+    for _ in range(12):
+        # Restarts must not reset delivery information.
+        sweeper = pr.ProcessSweeper(
+            state_dir=tmp_path, table_loader=lambda: _launchd_table(), claude_index_loader=dict,
+            clock=lambda: clock[0],
+        )
+        reap_dead_agents(
+            [ghost], sweeper=sweeper, refresh_hint_handler=None,
+            process_payload=lambda _p, _path, payload, **_k: sent.append(json.loads(payload)),
+            log_path_for=lambda _p: tmp_path / "hooks.jsonl", now=clock[0],
+        )
+        clock[0] += 900
+    assert [(event["hook_event_name"], event["occurred_at_epoch"]) for event in sent] == [
+        ("SessionEnd", 960.0),
+    ]
+
+
+def _launchd_table():
+    return {1: pr.ProcessEntry(1, 0, 0.0, "launchd")}
 
 
 def test_synthetic_payloads_end_workers_then_session():

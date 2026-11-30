@@ -108,6 +108,7 @@ class AgentProcessRecord:
     ended_at_epoch: float | None = None
     end_reason: str | None = None
     start_is_exact: bool = False
+    end_delivered: bool = False
 
     def to_payload(self) -> dict[str, Any]:
         return {
@@ -122,6 +123,7 @@ class AgentProcessRecord:
             "ended_at_epoch": self.ended_at_epoch,
             "end_reason": self.end_reason,
             "start_is_exact": self.start_is_exact,
+            "end_delivered": self.end_delivered,
         }
 
     @classmethod
@@ -147,6 +149,7 @@ class AgentProcessRecord:
             ended_at_epoch=float(ended) if isinstance(ended, (int, float)) else None,
             end_reason=str(payload["end_reason"]) if payload.get("end_reason") else None,
             start_is_exact=payload.get("start_is_exact") is True,
+            end_delivered=payload.get("end_delivered") is True,
         )
 
 
@@ -603,6 +606,12 @@ def note_hook_payload(
         return
     if existing is not None and existing.ended_at_epoch is None and event != "SessionStart":
         return
+    if provider == "claude" and existing is not None and existing.ended_at_epoch is not None:
+        if event not in {"SessionStart", "UserPromptSubmit"} or payload.get("source") == "compact":
+            return
+        occurred = payload.get("occurred_at_epoch")
+        if isinstance(occurred, (float, int)) and occurred <= existing.ended_at_epoch:
+            return
     table = table_loader()
     if start_pid is not None:
         origin = table.get(start_pid)
@@ -830,6 +839,9 @@ class ProcessSweeper:
     def sweep(self, sessions: Iterable[tuple[str, str]]) -> list[DeadAgentProcess]:
         return self.classify(sessions)[0]
 
+    def acknowledge_end(self, ended: AgentProcessRecord) -> None:
+        write_record(replace(ended, end_delivered=True), state_dir=self.state_dir, replacing=ended)
+
     def classify(
         self, sessions: Iterable[tuple[str, str]]
     ) -> tuple[list[DeadAgentProcess], frozenset[tuple[str, str]]]:
@@ -901,6 +913,8 @@ class ProcessSweeper:
         for record in records:
             provider, session_id = record.provider, record.session_id
             if record.ended_at_epoch is not None:
+                if record.end_delivered:
+                    continue
                 # Already recorded dead, yet still claimed live past the
                 # grace window: the terminal event never landed. Say it
                 # again -- each caller that keeps listing the session is

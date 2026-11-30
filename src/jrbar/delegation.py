@@ -82,6 +82,7 @@ def _reconcile_delegating_parents(
             not status.is_subagent
             and status.agent_id in freshest_child
             and status.mode in quiet_modes
+            and status.event_name != "SessionEnd"
         )
         else status
         for status in statuses
