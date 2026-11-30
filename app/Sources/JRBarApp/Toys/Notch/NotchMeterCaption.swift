@@ -14,11 +14,11 @@ struct NotchMeterCaption {
         resetIsFix = meter.fix != nil && reset == meter.fix
         if case .runsOut(let at) = meter.forecast?.verdict {
             runOutForms = UsageTime.runOutForms(at: at, now: now.timeIntervalSince1970,
-                locale: locale, timeZone: timeZone, style: meter.forecast?.runOutStyle ?? .timeLeft)
+                locale: locale, timeZone: timeZone, style: meter.forecast?.runOutStyle ?? .timeLeft, captionStyle: .compact)
         } else { runOutForms = [] }
         if let provider = meter.usage, let window = provider.headlineWindow {
             reading = UsageGaugeReading(window: window, provider: provider, now: now.timeIntervalSince1970,
-                locale: locale, timeZone: timeZone, forecast: meter.forecast, abbreviatesMinutes: true)
+                locale: locale, timeZone: timeZone, forecast: meter.forecast, abbreviatesMinutes: true, captionStyle: .compact)
         } else {
             reading = nil
         }

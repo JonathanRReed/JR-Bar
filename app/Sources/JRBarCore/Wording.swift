@@ -194,30 +194,32 @@ public enum UsageTime {
         return clock(date.timeIntervalSince1970, locale: locale, timeZone: calendar.timeZone)
     }
 
+    public enum QuotaCaptionStyle: Sendable { case named, compact }
+
     public static func resetLine(_ epoch: Double?, now: Double, locale: Locale = .autoupdatingCurrent,
-                                 timeZone: TimeZone = .current, fix: String? = nil) -> String {
+                                 timeZone: TimeZone = .current, fix: String? = nil, captionStyle: QuotaCaptionStyle = .named) -> String {
         guard let epoch, epoch.isFinite, now.isFinite else { return "Waiting for a new reading" }
         let remaining = epoch - now
         if remaining < 1, let fix, !fix.isEmpty { return fix }
         if remaining <= 0 { return remaining > -30 ? "Reset now" : "Reset \(ago(-remaining))" }
-        if remaining < 30 { return "Resets now" }
-        if remaining < 3600 { return "Resets in \(duration(ceil(remaining / 60) * 60))" }
+        if remaining < 30 { return captionStyle == .compact ? "now" : "Resets now" }
+        if remaining < 3600 { return (captionStyle == .compact ? "in " : "Resets in ") + duration(ceil(remaining / 60) * 60) }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let date = Date(timeIntervalSince1970: epoch)
         if calendar.isDate(date, inSameDayAs: Date(timeIntervalSince1970: now)) {
-            return "Resets at " + clock(epoch, locale: locale, timeZone: timeZone)
+            return (captionStyle == .compact ? "" : "Resets at ") + clock(epoch, locale: locale, timeZone: timeZone)
         }
         let template = remaining < 7 * 86400 ? "EEEjm" : "MMM d jm"
         return UsageDateFormatters.shared.withFormatter(locale: locale, timeZone: timeZone,
                                                         format: .template(template)) {
-            "Resets " + $0.string(from: date)
+            (captionStyle == .compact ? "" : "Resets ") + $0.string(from: date)
         }
     }
 
     public static func runsOut(at epoch: Double, now: Double, locale: Locale = .autoupdatingCurrent,
-                               timeZone: TimeZone = .current, style: UsageRunOutStyle = .timeLeft) -> String {
-        runOutForms(at: epoch, now: now, locale: locale, timeZone: timeZone, style: style)[0]
+                               timeZone: TimeZone = .current, style: UsageRunOutStyle = .timeLeft, captionStyle: QuotaCaptionStyle = .named) -> String {
+        runOutForms(at: epoch, now: now, locale: locale, timeZone: timeZone, style: style, captionStyle: captionStyle)[0]
     }
 
     public static func runOutWhen(at epoch: Double, now: Double, locale: Locale = .autoupdatingCurrent,
@@ -246,7 +248,7 @@ public enum UsageTime {
 
     /// All notch forms retain the day. Only the day period and leading words shrink.
     public static func runOutForms(at epoch: Double, now: Double, locale: Locale = .autoupdatingCurrent,
-                                   timeZone: TimeZone = .current, style: UsageRunOutStyle = .timeLeft) -> [String] {
+                                   timeZone: TimeZone = .current, style: UsageRunOutStyle = .timeLeft, captionStyle: QuotaCaptionStyle = .named) -> [String] {
         guard epoch.isFinite, now.isFinite, epoch > now else {
             return Array(repeating: "Forecast passed", count: 4)
         }
@@ -254,6 +256,7 @@ public enum UsageTime {
         let full = "\(UsageStatus.runsOut.word) \(when)"
         if style == .timeLeft {
             let duration = String(when.dropFirst("in ".count))
+            if captionStyle == .compact { return [full, "Out \(when)", "\(duration) left", "\(duration) left"] }
             return Array(repeating: "Runs out in about \(duration)", count: 4)
         }
         let periods = dayPeriods(locale: locale, timeZone: timeZone)

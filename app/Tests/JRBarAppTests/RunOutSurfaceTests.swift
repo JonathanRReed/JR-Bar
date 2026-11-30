@@ -36,9 +36,9 @@ struct RunOutSurfaceTests {
             #expect(inspection.explanation.hasPrefix(expected))
             let meter = try #require(UsageCenterStore.notchMeters(core: panel.core, now: panel.now).first)
             let caption = NotchMeterCaption(meter: meter, now: panel.now)
-            #expect(caption.text == expected)
-            #expect(caption.help.contains(expected))
-            #expect(caption.forms == UsageTime.runOutForms(at: at, now: panel.now.timeIntervalSince1970, style: style))
+            #expect(caption.text == UsageTime.runsOut(at: at, now: panel.now.timeIntervalSince1970, style: style, captionStyle: .compact))
+            #expect(caption.help.contains(try #require(caption.text)))
+            #expect(caption.forms == UsageTime.runOutForms(at: at, now: panel.now.timeIntervalSince1970, style: style, captionStyle: .compact))
         }
     }
 
@@ -79,8 +79,8 @@ struct RunOutSurfaceTests {
             meter.usage = provider
             meter.forecast = forecast
             let caption = NotchMeterCaption(meter: meter, now: now, locale: locale, timeZone: zone)
-            #expect(caption.forms == forms)
-            #expect(caption.help.contains(forms[0]))
+            #expect(caption.forms == UsageTime.runOutForms(at: at, now: now.timeIntervalSince1970, locale: locale, timeZone: zone, style: style, captionStyle: .compact))
+            #expect(caption.help.contains(caption.forms[0]))
         }
     }
 

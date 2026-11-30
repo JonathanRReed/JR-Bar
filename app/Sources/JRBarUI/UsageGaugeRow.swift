@@ -34,13 +34,14 @@ public struct UsageGaugeReading: Equatable, Sendable {
     public var footnoteForms: [String] {
         guard case .runsOut(let at) = forecast?.verdict else { return [footnote] }
         return UsageTime.runOutForms(at: at, now: timestamp, locale: locale,
-                                    timeZone: timeZone, style: forecast?.runOutStyle ?? .timeLeft)
+                                    timeZone: timeZone, style: forecast?.runOutStyle ?? .timeLeft, captionStyle: captionStyle)
     }
     public var forecastHelp: String {
         [forecast?.headline(now: Date(timeIntervalSince1970: timestamp), timeZone: timeZone, locale: locale),
          forecast.flatMap { SessionAwarePace.roomText($0, now: timestamp) },
          resetFootnote.isEmpty ? nil : resetFootnote].compactMap { $0 }.joined(separator: ". ")
     }
+    private let captionStyle: UsageTime.QuotaCaptionStyle
     private let spokenTitle: String
     private let resetAt: Double?
     private let timestamp: Double
@@ -49,7 +50,8 @@ public struct UsageGaugeReading: Equatable, Sendable {
 
     public init(window: CoreUsageWindow, provider: CoreProviderUsage, now: Double, connected: Bool = true,
                 locale: Locale = .current, timeZone: TimeZone = .current, forecast: UsageForecast? = nil,
-                abbreviatesMinutes: Bool = false, snapshotReceivedAt: Double? = nil) {
+                abbreviatesMinutes: Bool = false, captionStyle: UsageTime.QuotaCaptionStyle = .named, snapshotReceivedAt: Double? = nil) {
+        self.captionStyle = captionStyle
         readingAge = Self.age(provider: provider, now: now, snapshotReceivedAt: snapshotReceivedAt ?? now).replacingOccurrences(of: "Read ", with: "")
         resetAt = window.resetsAt
         timestamp = now
@@ -63,7 +65,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
         let suppressed = ["absent", "not_found"].contains(provider.availability) || provider.usageIsOff || !provider.quotaSource
         let measured = window.usedPct.flatMap { $0.isFinite ? min(100, max(0, $0)) : nil }
         percentUsed = elapsed || suppressed ? nil : measured
-        resetFootnote = window.resetsAt.map { UsageTime.resetLine($0, now: now, locale: locale, timeZone: timeZone) }
+        resetFootnote = window.resetsAt.map { UsageTime.resetLine($0, now: now, locale: locale, timeZone: timeZone, captionStyle: captionStyle) }
             ?? (elapsed ? "Waiting for a new reading" : "")
         let unavailable = stale || elapsed || suppressed || provider.isSignedOut
             || ["disabled", "off", "needs_consent", "error", "unavailable", "source_not_found"].contains(provider.state ?? "")
@@ -71,7 +73,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
         switch self.forecast?.verdict {
         case .exhausted?: footnote = UsageStatus.usedUp.word
         case .runsOut(let at)?:
-            footnote = UsageTime.runsOut(at: at, now: now, locale: locale, timeZone: timeZone, style: forecast?.runOutStyle ?? .timeLeft)
+            footnote = UsageTime.runsOut(at: at, now: now, locale: locale, timeZone: timeZone, style: forecast?.runOutStyle ?? .timeLeft, captionStyle: captionStyle)
         default: footnote = resetFootnote
         }
     }
