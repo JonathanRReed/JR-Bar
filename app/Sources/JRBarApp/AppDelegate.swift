@@ -662,6 +662,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             settingsStore?.discardSearchIndex()
             effectsStore?.discardRenderCache()
         }
+        AppMemoryPressure.shared.registerCacheTrimmer { [weak panel] in panel?.trimClosedContent() }
         AppMemoryPressure.shared.start()
         store.onOpenEffects = { [weak effectsWindow] in effectsWindow?.show() }
         statusItem.onOpenEffects = { [weak effectsWindow] in effectsWindow?.show() }

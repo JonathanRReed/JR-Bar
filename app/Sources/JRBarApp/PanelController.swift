@@ -20,6 +20,8 @@ final class PanelController {
     private let store: PanelStore
     private let panel: FloatingPanel
     private(set) var hosting: NSHostingView<PanelView>?
+    private var content: NSView?
+    private var trimAfterClose = false
     private var presentationRevision = 0
     private var globalMonitor: Any?
     private var localMonitor: Any?
@@ -49,7 +51,10 @@ final class PanelController {
     }
 
     private func mountContent() -> NSHostingView<PanelView> {
-        if let hosting { return hosting }
+        if let hosting, let content {
+            if panel.contentView !== content { panel.contentView = content }
+            return hosting
+        }
         let hosting = DiagnosedHostingView(rootView: PanelView(store: store))
         // The window is sized from `PanelLayout`, never from the view: the
         // hosting view just fills whatever frame the window has.
@@ -83,7 +88,9 @@ final class PanelController {
             backdrop = effect
         }
 
-        panel.contentView = GlassBackdrop.rounded(backdrop, cornerRadius: Self.cornerRadius)
+        let content = GlassBackdrop.rounded(backdrop, cornerRadius: Self.cornerRadius)
+        panel.contentView = content
+        self.content = content
         self.hosting = hosting
         return hosting
     }
@@ -226,6 +233,12 @@ final class PanelController {
             finishClose(revision: revision)
             return
         }
+        // Give the hosted popovers their closed bindings while the
+        // anchor is still in the window and the panel is fading.
+        if store.hasPanelPopover {
+            hosting?.needsLayout = true
+            hosting?.layoutSubtreeIfNeeded()
+        }
         let reduced = store.reduceMotion
         if !reduced { animateScale(from: 1, to: 0.98, duration: JRBarTokens.Motion.quick.duration) }
         NSAnimationContext.runAnimationGroup({ context in
@@ -243,6 +256,14 @@ final class PanelController {
         guard presentationRevision == revision, !isOpen else { return }
         panel.orderOut(nil)
         panel.contentView = nil
+        if trimAfterClose { trimClosedContent() }
+    }
+
+    func trimClosedContent() {
+        guard !isOpen else { return }
+        trimAfterClose = hosting?.window != nil
+        guard !trimAfterClose else { return }
+        content = nil
         hosting = nil
         store.discardRowProjections()
     }

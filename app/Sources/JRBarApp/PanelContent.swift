@@ -356,10 +356,6 @@ struct PanelProviderSection: View {
     let composition: PanelComposition
     @ViewState private var draggedProvider: String?
     @ViewState private var editPage = 0
-    @ViewState private var accountToName: CoreProviderUsage?
-    @ViewState private var accountName = ""
-    @ViewState private var accountNameError: String?
-    @ViewState private var savingAccountName = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -409,19 +405,20 @@ struct PanelProviderSection: View {
                 }
             }
         }
-        .popover(isPresented: WindowPresenter.presentation(Binding(get: { accountToName != nil }, set: { if !$0 { accountToName = nil } }))) { accountEditor }
+        .popover(isPresented: WindowPresenter.presentation(store.popoverBinding(
+            get: { store.accountToName != nil }, set: { if !$0 { store.accountToName = nil } }))) { accountEditor }
     }
 
 
     private var accountEditor: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
-            TextField("Account name", text: $accountName)
-            if let accountNameError { Text(accountNameError).foregroundStyle(Tone.failure.color) }
+            TextField("Account name", text: $store.accountName)
+            if let error = store.accountNameError { Text(error).foregroundStyle(Tone.failure.color) }
             HStack {
-                Button("Cancel") { accountToName = nil }
+                Button("Cancel") { store.accountToName = nil }
                 Spacer()
                 Button("Save") { saveAccountName() }
-                    .disabled(savingAccountName || accountName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || accountName.count > 128)
+                    .disabled(store.savingAccountName || store.accountName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.accountName.count > 128)
             }
         }
         .padding(JRBarTokens.Space.lg)
@@ -429,19 +426,19 @@ struct PanelProviderSection: View {
     }
 
     private func saveAccountName() {
-        guard let account = accountToName else { return }
-        let requestedName = accountName
-        savingAccountName = true
+        guard let account = store.accountToName else { return }
+        let requestedName = store.accountName
+        store.savingAccountName = true
         _ = Task { @MainActor in
-            defer { savingAccountName = false }
+            defer { store.savingAccountName = false }
             do {
                 _ = try await store.core.setProviderOptions(account.id, options: ["label": requestedName], instance: account.instance ?? "default")
                 await store.providerList.refresh()
                 store.refreshAllUsage()
-                if accountToName?.identity == account.identity { accountToName = nil }
+                if store.accountToName?.identity == account.identity { store.accountToName = nil }
             } catch {
                 let message = MonitorWords.reason(error)
-                if accountToName?.identity == account.identity { accountNameError = message }
+                if store.accountToName?.identity == account.identity { store.accountNameError = message }
                 else { store.show(toast: message) }
             }
         }
@@ -464,9 +461,9 @@ struct PanelProviderSection: View {
                              onOpen: { store.openUsageCenter(provider: usage.identity) },
                              onAction: { store.panelUsageAction(usage) }, onRetry: retry,
                              onEditAccount: peers.count > 1 ? {
-                                 accountName = usage.instanceLabel ?? ""
-                                 accountNameError = nil
-                                 accountToName = usage
+                                 store.accountName = usage.instanceLabel ?? ""
+                                 store.accountNameError = nil
+                                 store.accountToName = usage
                              } : nil)
     }
 
@@ -545,7 +542,6 @@ struct PanelProviderSection: View {
 
 struct PanelActionsFooter: View {
     @Bindable var store: PanelStore
-    @ViewState private var devicesShown = false
 
     var body: some View {
         controls
@@ -599,9 +595,10 @@ struct PanelActionsFooter: View {
                 }
                 Button { store.openSettings() } label: { Image(systemName: "gearshape") }
                     .help("\(SurfaceWords.settings)… (⌘,)").accessibilityLabel(SurfaceWords.settings)
-                Menu { PanelMoreMenuItems(store: store, onBrightness: { devicesShown = true }) } label: { Image(systemName: "ellipsis") }
+                Menu { PanelMoreMenuItems(store: store, onBrightness: { store.devicesShown = true }) } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.button).menuOrder(.fixed).menuIndicator(.hidden).help("More…").accessibilityLabel("More")
-                    .popover(isPresented: WindowPresenter.presentation($devicesShown)) {
+                    .popover(isPresented: WindowPresenter.presentation(store.popoverBinding(
+                        get: { store.devicesShown }, set: { store.devicesShown = $0 }))) {
                         PanelDevicesRow(store: store)
                             .frame(width: PanelComposition.width - JRBarTokens.Space.xl)
                             .padding(.vertical, JRBarTokens.Space.sm)

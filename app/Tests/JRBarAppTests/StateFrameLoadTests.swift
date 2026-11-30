@@ -148,25 +148,73 @@ struct StateFrameLoadTests {
 
     private enum ProbeError: Error { case expectedDelta }
 
-    @Test func closedPanelReleasesItsHostAndShowsTheLatestRowsOnReopen() async throws {
+    @Test func aDetachedPanelStaysInertAndReopensWithTheSameHost() async throws {
         let (core, store) = PanelRowsMemoTests.liveStore([PanelRowsMemoTests.session("first")])
         let panel = PanelController(store: store)
-        #expect(panel.hosting == nil)
-        weak var oldHost: NSView?
+        var evaluations = 0
+        #if DEBUG
+        store.onPanelBody = { evaluations += 1 }
+        #endif
+        panel.open()
+        let host = try #require(panel.hosting)
+        _ = host.fittingSize
+        let first = evaluations
+        panel.trimClosedContent()
+        #expect(panel.hosting === host)
+        panel.close()
+        await drainMainQueue()
+        #expect(host.window == nil)
+        let parked = evaluations
+        for index in 1...48 {
+            let row = PanelRowsMemoTests.session("fixture-\(index)")
+            core.apply(.state(PanelRowsMemoTests.state(index + 1, [row])))
+            await drainMainQueue()
+        }
+        #if DEBUG
+        #expect(first > 0)
+        #expect(evaluations == parked)
+        #endif
+        print("P2_PANEL_PARKED frames=48 bodies=\(evaluations - parked)")
+        panel.open()
+        defer { panel.close() }
+        #expect(panel.hosting === host)
+        #expect(host.window != nil)
+        #expect(store.visibleRowIDs == ["fixture-48"])
+    }
+
+    @Test func closingDismissesPanelPopoversAndKeepsTheirDraftsAfterPressure() async throws {
+        let (_, store) = PanelRowsMemoTests.liveStore([PanelRowsMemoTests.session("first")])
+        let panel = PanelController(store: store)
+        weak var originalHost: NSView?
         autoreleasepool {
             panel.open()
-            oldHost = panel.hosting
-            #expect(oldHost != nil)
+            originalHost = panel.hosting
+            store.devicesShown = true
+            store.accountToName = CoreProviderUsage(id: "claude")
+            store.accountName = "Half typed"
+            let devices = store.popoverBinding(get: { store.devicesShown }, set: { store.devicesShown = $0 })
+            let account = store.popoverBinding(get: { store.accountToName != nil }, set: {
+                if !$0 { store.accountToName = nil }
+            })
+            #expect(devices.wrappedValue && account.wrappedValue)
             panel.close()
+            #expect(!devices.wrappedValue && !account.wrappedValue)
+            devices.wrappedValue = false
+            account.wrappedValue = false
+            panel.trimClosedContent()
         }
         await drainMainQueue()
         #expect(panel.hosting == nil)
-        #expect(oldHost == nil)
-        #expect(store.retainedRowProjections == 0)
-        core.apply(.state(PanelRowsMemoTests.state(2, [PanelRowsMemoTests.session("second")])))
+        #expect(originalHost == nil)
         panel.open()
         defer { panel.close() }
         #expect(panel.hosting != nil)
-        #expect(store.visibleRowIDs == ["second"])
+        #expect(store.accountName == "Half typed")
+        #expect(store.accountToName?.id == "claude")
+        #expect(store.devicesShown)
+        let devices = store.popoverBinding(get: { store.devicesShown }, set: { store.devicesShown = $0 })
+        #expect(devices.wrappedValue)
+        devices.wrappedValue = false
+        #expect(!store.devicesShown)
     }
 }
