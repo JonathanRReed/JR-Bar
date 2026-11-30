@@ -426,6 +426,7 @@ class AgentMonitorTests(unittest.TestCase):
                 "PostCompact",
                 "Stop",
                 "StopFailure",
+                "Interrupt",
                 "SessionEnd",
             ),
         )
@@ -727,6 +728,7 @@ class AgentMonitorTests(unittest.TestCase):
             runner_path.write_text(
                 """
 const { default: plugin } = await import(\"./jrbar.js\");
+const hooks = await plugin.server();
 const base = {
   properties: {
     sessionID: \"session-opaque\",
@@ -768,7 +770,7 @@ for (const event of [
   // Unique sequences per event: the cross-process hook deduplicator
   // (tested in test_hook_dedupe) must not collapse the identical
   // PostToolUse payloads this bounding test sends back to back.
-  await plugin.event({ event });
+  await hooks.event({ event });
 }
 """.strip()
                 + "\n"

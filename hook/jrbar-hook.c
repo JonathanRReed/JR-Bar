@@ -24,8 +24,8 @@
  * prints "{}" on stdout, as Cursor's and Gemini CLI's hook
  * contract requires; otherwise it prints nothing.
  *
- * --decide is the decide lane, installed only on Claude Code's and Codex's
- * PermissionRequest hook. Delivery is unchanged and keeps its budget; the
+ * --decide is used for Claude Code, Codex and OpenCode permission requests.
+ * Delivery is unchanged and keeps its budget; the
  * shim then stays on the socket for up to DECIDE_WAIT_MS while the daemon
  * holds the request for an explicit Approve or Deny from any JR-Bar
  * surface, and prints the verdict line the daemon sends: the provider's own
@@ -872,7 +872,11 @@ int main(int argc, char **argv) {
         free(payload);
         return 0;
     }
-    if (result != 0) queue_pending(dir, provider, ppid, ppid_start, queued_at, payload, len, deadline);
+    /* OpenCode's live decision payload contains a resource preview. Its
+     * normal event bridge spools identifiers only. Keep this preview out
+     * of the fallback file and let OpenCode keep its own prompt. */
+    int transient = decide && !strcmp(provider, "opencode");
+    if (result != 0 && !transient) queue_pending(dir, provider, ppid, ppid_start, queued_at, payload, len, deadline);
     if (reply) {
         const char *verdict = NULL;
         size_t verdict_len = decide_verdict(reply, reply_len, &verdict);

@@ -3707,6 +3707,12 @@ def mode_for_event(record: HookEvent) -> AgentMode | None:
         # Asks by name, whatever their words ("…your message is waiting").
         return AgentMode.WAITING_FOR_INPUT
     if event == "Notification":
+        if record.provider == "claude":
+            from .claude_activity import activity_update
+
+            update = activity_update(record)
+            if update is not None and update.kind == "quota":
+                return None
         notification_type = str(raw.get("notification_type", "")).strip().lower()
         message = str(raw.get("message", "")).strip().lower()
         text = " ".join(

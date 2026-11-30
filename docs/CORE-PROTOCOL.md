@@ -528,6 +528,28 @@ its deduplicated state.
 
 Vocabulary:
 
+- Claude main rows in `sessions` and `list_roster` can carry
+  `claude_activity`. Its optional `model` is the last observed session
+  model. `tasks` carries `completed` and `observed_total` counts of
+  distinct task IDs the daemon has seen in that session. It omits the
+  count if the daemon reaches its tracking limit. `idle_teammates` counts
+  distinct teammates that reported going idle during the current turn.
+  `quota_auto_resume` is `fired`, `stale`, or `disabled` as reported
+  by Claude. These mean Claude resumed, is waiting for Enter after sleep,
+  or ended the wait without resuming. The hook has no scheduled-resume
+  status or reset timestamp. All fields are last observed local facts.
+- `health.provider_local.claude`, when present, reports
+  `{reason: "server_error", sessions, expires_at}`. It requires server
+  errors from at least three distinct Claude sessions in the last five
+  minutes. `expires_at` is the Unix time when the count would fall below
+  three without another error. Rate limits, billing and authentication
+  failures do not contribute to this provider health signal.
+- A held OpenCode 2 permission sets the existing `decision` fields
+  on the ask. Its native prompt remains visible. JR-Bar can send an
+  explicit approve or deny for a request with one displayable resource.
+  It offers Always allow only if the request supplies a save pattern.
+  Hook delivery is reported as `provider_pending` until OpenCode reports
+  that the native request settled.
 - `health.managed_hooks` lists provider ids whose current configs contain
   a JR-Bar command or a recognized JR-Bar legacy registration. Ownership
   is separate from activation: an owned integration disabled in its
@@ -753,8 +775,8 @@ Vocabulary:
   Ghostty, an IDE panel, a headless run -- because an answer is the hook's
   own reply and nothing is typed. `hold_until` is the epoch at which the
   hold lapses and the agent's own prompt carries on; `always` says an
-  Always allow can be sent (Claude, when its `permission_suggestions`
-  carry an allow rule); `decided` is true from the moment an answer is
+  Always allow can be sent when Claude supplies an allow rule or OpenCode 2
+  supplies a save pattern. `decided` is true from the moment an answer is
   delivered to the hook until the agent's own events close the request --
   the tool's `PostToolUse` or `PostToolUseFailure`, a fresh
   `PermissionRequest` for the same request, or the turn ending or moving on
@@ -2361,8 +2383,14 @@ banner action, the notch, a deck key or the Rail:
 | --- | --- |
 | `approve` | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}` |
 | `deny` | `{"behavior":"deny","message":"The user denied this tool call from JR-Bar."}` -- plus `"interrupt":true` for Claude, which stops the turn the way Esc on its own prompt does. Codex takes no `interrupt`. |
-| `always` | Claude only, and only when `ask.decision.always`: `{"behavior":"allow","updatedPermissions":[…]}` with the request's own `addRules`/`allow` suggestions copied field by field. Mode changes and directory grants are never echoed. Anything else refuses `unsupported`. |
+| `always` | Only when `ask.decision.always`. Claude gets `{"behavior":"allow","updatedPermissions":[…]}` with the request's own `addRules`/`allow` suggestions. OpenCode 2 gets its own `always` reply via the plugin. |
 | `answer` | Claude's `AskUserQuestion` only, and only when `ask.decision.choices` is non-empty: `{"behavior":"allow","updatedInput":{…the agent's own input…,"answers":{"<question>":"<label>"}}}` -- the documented way to answer the tool from a hook. A `multi` question's labels are joined with `", "` in the agent's own option order. `answers` must name every question exactly and pick only offered labels, or it refuses `invalid_args` before anything is sent. |
+
+OpenCode 2 emits `permission.asked` after its native prompt is pending.
+Its plugin runs the shim separately and relays a received verdict through
+`ctx.permission.reply` with the original session and request IDs. An empty
+reply leaves the native prompt pending. OpenCode's `permission.replied`
+event confirms that the request settled.
 
 Only an explicit `answer_ask` decides. The hold ends without a verdict --
 the shim prints nothing, which both agents read as "no decision", so their

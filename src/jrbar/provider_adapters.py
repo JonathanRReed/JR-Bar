@@ -21,6 +21,7 @@ from enum import Enum
 from typing import Final
 
 from .capacity_types import CapacityValidationError, SourceKey
+from .claude_activity import ClaudeActivityUpdate, activity_update
 from .hook_ingress_protocol import PAYLOAD_FINGERPRINT_FIELD, PAYLOAD_TRUNCATED_FIELD
 from .lineage_adapters import (
     hermes_identity_aliases,
@@ -180,6 +181,7 @@ class ProviderEventName(str, Enum):
     INTERRUPT = "interrupt"
     ELICITATION = "elicitation"
     ELICITATION_RESULT = "elicitation_result"
+    CLAUDE_ACTIVITY = "claude_activity"
 
 
 class NotificationKind(str, Enum):
@@ -205,6 +207,7 @@ class NormalizedProviderRecord:
     parent_links: tuple[ParentLink, ...] = ()
     identity_aliases: tuple[tuple[str, str], ...] = ()
     _terminal_provenance: object | None = dataclass_field(default=None, compare=False, repr=False)
+    claude_activity: ClaudeActivityUpdate | None = None
 
     def __post_init__(self) -> None:
         if type(self.parent_links) is not tuple or any(type(link) is not ParentLink for link in self.parent_links):
@@ -241,6 +244,24 @@ class NormalizedProviderRecord:
             raise ProviderAdapterValidationError("invalid normalized provider record")
         if self.parent_work_id is not None and self.parent_work_id == self.provider_work_id:
             raise ProviderAdapterValidationError("invalid normalized provider parent")
+        if self.claude_activity is not None:
+            activity = self.claude_activity
+            valid_event = {
+                ProviderEventName.CLAUDE_ACTIVITY: {"task_created", "task_completed", "model", "teammate_idle", "quota"},
+                ProviderEventName.SESSION_START: {"model"},
+                ProviderEventName.POST_COMPACT: {"model"},
+                ProviderEventName.STOP_FAILURE: {"server_error"},
+                ProviderEventName.USER_PROMPT_SUBMIT: {"turn_boundary"},
+                ProviderEventName.SESSION_END: {"turn_boundary"},
+                ProviderEventName.INTERRUPT: {"turn_boundary"},
+            }
+            if not (
+                self.source_key.provider_id == "claude"
+                and type(activity) is ClaudeActivityUpdate
+                and ClaudeActivityUpdate.parse(activity.kind, activity.value) is not None
+                and activity.kind in valid_event.get(self.event_name, ())
+            ):
+                raise ProviderAdapterValidationError("invalid Claude activity")
         if self.terminal_cause is ProviderTerminalCause.CODEX_USAGE_LIMIT and not (
             self.source_key.provider_id == "codex"
             and self.event_name is ProviderEventName.STOP_FAILURE
@@ -520,6 +541,8 @@ _ELICITATION_RESULT = _rule(
 # providers whose installed hook schemas use them. Canonical aliases are also
 # admitted for those providers because the existing parser normalizes before it
 # creates HookEvent.
+_CLAUDE_ACTIVITY = _rule(ProviderEventName.CLAUDE_ACTIVITY, None, NextActor.NONE, 1)
+
 _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
     "codex": {
         "SessionStart": _SESSION_START,
@@ -538,6 +561,11 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "SessionEnd": _SESSION_END,
     },
     "claude": {
+        "ClaudeActivity": _CLAUDE_ACTIVITY,
+        "TaskCreated": _CLAUDE_ACTIVITY,
+        "TaskCompleted": _CLAUDE_ACTIVITY,
+        "PostModelSwitch": _CLAUDE_ACTIVITY,
+        "TeammateIdle": _CLAUDE_ACTIVITY,
         "SessionStart": _SESSION_START,
         "UserPromptSubmit": _USER_PROMPT,
         "PreToolUse": _PRE_TOOL,
@@ -680,6 +708,7 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "PostCompact": _POST_COMPACT,
         "Stop": _STOP,
         "StopFailure": _STOP_FAILURE,
+        "Interrupt": _INTERRUPT,
         "SessionEnd": _SESSION_END,
     },
     # Only the three names the installed Antigravity envelope emits, plus the
@@ -1199,6 +1228,7 @@ def _derived_event_token(
     work_id: WorkIdentifier | None,
     request_id: RequestIdentifier | None,
     sequence: int | None,
+    activity: ClaudeActivityUpdate | None = None,
 ) -> EventToken:
     digest = hashlib.sha256()
     values = (
@@ -1215,6 +1245,8 @@ def _derived_event_token(
         "" if request_id is None else request_id.value,
         "" if sequence is None else str(sequence),
     )
+    if activity is not None and activity.kind != "turn_boundary":
+        values += (activity.kind, activity.value)
     for value in values:
         encoded = value.encode("utf-8")
         digest.update(len(encoded).to_bytes(4, "big"))
@@ -1573,7 +1605,12 @@ def minimize_hook_event(
     if type(record.event_name) is not str:
         return _inert(source_key, occurred_at, "unknown_provider_event")
 
-    rule, outcome_diagnostic = _provider_event_rule(record)
+    activity = activity_update(record)
+    rule, outcome_diagnostic = (
+        (_CLAUDE_ACTIVITY, None)
+        if activity is not None and activity.kind == "quota"
+        else _provider_event_rule(record)
+    )
     if outcome_diagnostic is not None:
         return _inert(source_key, occurred_at, outcome_diagnostic)
     if rule is None:
@@ -1607,6 +1644,7 @@ def minimize_hook_event(
             work_id,
             request_id,
             sequence,
+            activity,
         )
     notification_kind = None
     if rule.event_name is ProviderEventName.NOTIFICATION:
@@ -1643,6 +1681,7 @@ def minimize_hook_event(
         safe_label=safe_label,
         notification_kind=notification_kind,
         sequence=sequence,
+        claude_activity=activity,
         _terminal_provenance=record._terminal_provenance,
         parent_links=hook_parent_links(record),
         identity_aliases=hermes_identity_aliases(record.raw) if record.provider == "hermes" else (),
@@ -1854,6 +1893,7 @@ def provider_facts_for_record(
         diagnostics = [_diagnostic("insufficient_observation_authority")]
 
     partial = bool(diagnostics)
+    claude_session = record.parent_work_id or record.provider_work_id
     # A diagnostic about one record (no request identity, no request
     # capability, no request authority) is not a loss of the source: the
     # facts it does carry are as fresh as any. PARTIAL freshness is what
@@ -1875,6 +1915,12 @@ def provider_facts_for_record(
         work_facts=work_facts,
         request_facts=request_facts,
         diagnostics=tuple(diagnostics),
+        claude_activity=(
+            (claude_session, record.claude_activity)
+            if claude_session is not None and record.claude_activity is not None
+            and observation_authority >= ObservationAuthority.DIRECT_PROVIDER_OBSERVATION
+            else None
+        ),
     )
 
 
@@ -1922,6 +1968,8 @@ def normalized_provider_record_to_payload(
                 None if record.notification_kind is None else record.notification_kind.value
             ),
             "sequence": record.sequence,
+            **({"claude_activity": [record.claude_activity.kind, record.claude_activity.value]}
+               if record.claude_activity is not None else {}),
             **({"parent_links": [link.to_dict() for link in record.parent_links]} if record.parent_links else {}),
             **({"identity_aliases": [list(pair) for pair in record.identity_aliases]} if record.identity_aliases else {}),
             **({"terminal_cause": record.terminal_cause.value}
@@ -2013,6 +2061,15 @@ def normalized_provider_record_from_payload(
         expected_fields = expected_fields | {"parent_links"}
     if kind == "normalized" and "identity_aliases" in payload:
         expected_fields = expected_fields | {"identity_aliases"}
+    activity = None
+    if kind == "normalized" and "claude_activity" in payload:
+        expected_fields = expected_fields | {"claude_activity"}
+        fields = payload["claude_activity"]
+        if type(fields) is not list or len(fields) != 2:
+            return None
+        activity = ClaudeActivityUpdate.parse(*fields)
+        if activity is None:
+            return None
     if expected_fields is None or not _has_exact_fields(payload, expected_fields):
         return None
     if not _valid_version(payload["version"]):
@@ -2068,6 +2125,7 @@ def normalized_provider_record_from_payload(
                 None if notification_kind is None else NotificationKind(notification_kind)
             ),
             sequence=sequence,
+            claude_activity=activity,
             terminal_cause=ProviderTerminalCause(payload.get("terminal_cause", "none")),
             parent_links=persisted_parent_links(payload["parent_links"], source_key.provider_id) if "parent_links" in payload else (),
             identity_aliases=persisted_identity_aliases(payload["identity_aliases"], source_key.provider_id) if "identity_aliases" in payload else (),

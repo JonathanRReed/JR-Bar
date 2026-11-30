@@ -1754,6 +1754,8 @@ def project_session_rows(
     documents_by_id: dict[str, dict[str, Any]] = {}
     acknowledged_at_by_id = acknowledged_epoch_by_session(acknowledged_keys or ())
     operator_index = _OperatorIndex(operator_state) if operator_state is not None else None
+    claude = getattr(operator_state, "claude_observations", None)
+    claude_sessions = dict(claude.sessions) if claude is not None else {}
     for status in ordered:
         agent_id = str(getattr(status, "agent_id", ""))
         parent = getattr(status, "parent_agent_id", None) if getattr(status, "is_subagent", False) else None
@@ -1775,6 +1777,10 @@ def project_session_rows(
             now=now,
             ask_stale_after_seconds=ask_stale_after_seconds,
         )
+        if document["provider"] == "claude" and document["kind"] == "main" and not document["remote"]:
+            activity = claude_sessions.get(getattr(status, "session_id", None))
+            if activity is not None and (facts := activity.document()):
+                document["claude_activity"] = facts
         labels_by_id[agent_id] = document["label"]
         documents_by_id[agent_id] = document
     rows = [documents_by_id[str(getattr(status, "agent_id", ""))] for status in statuses]
@@ -1942,6 +1948,10 @@ def build_state_document(
         "health": {
             "hooks": hook_health(intake_report),
             "managed_hooks": managed_hooks(intake_report),
+            **({"provider_local": local_health} if (
+                (claude := getattr(operator_state, "claude_observations", None)) is not None
+                and (local_health := claude.health_document(now))
+            ) else {}),
             # Whether each agent was actually found on this Mac (the
             # installed-agent inventory), so the Agents page can say
             # "not installed" instead of implying a dead hook.

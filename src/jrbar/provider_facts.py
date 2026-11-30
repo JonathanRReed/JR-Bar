@@ -18,6 +18,7 @@ from .capacity_types import (
     QuotaLaneKey,
     SourceKey,
 )
+from .claude_activity import ClaudeActivityUpdate
 from .provider_contracts import (
     AdapterIdentifier,
     CapabilityIdentifier,
@@ -561,8 +562,21 @@ class ProviderFactBatch:
     work_facts: tuple[ProviderWorkFact, ...]
     request_facts: tuple[ProviderRequestFact, ...]
     diagnostics: tuple[ProviderFactDiagnostic, ...]
+    claude_activity: tuple[WorkIdentifier, ClaudeActivityUpdate] | None = None
 
     def __post_init__(self) -> None:
+        if self.claude_activity is not None:
+            activity = self.claude_activity
+            if not (
+                _validate_source_key(self.source_key)
+                and self.source_key.provider_id == "claude"
+                and type(activity) is tuple
+                and len(activity) == 2
+                and type(activity[0]) is WorkIdentifier
+                and type(activity[1]) is ClaudeActivityUpdate
+                and ClaudeActivityUpdate.parse(activity[1].kind, activity[1].value) is not None
+            ):
+                raise ProviderFactValidationError("invalid Claude activity")
         if not (
             _validate_source_key(self.source_key)
             and type(self.observation_authority) is ObservationAuthority

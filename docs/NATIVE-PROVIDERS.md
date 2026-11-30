@@ -4,6 +4,9 @@ JR-Bar owns provider accounting directly. CodexBar is an engineering reference o
 
 ## Supported providers
 
+See the [provider support table](user/providers.md#watch-answer-jump-and-usage)
+for watch, answer, jump and usage support by agent.
+
 | Provider | Native sources | Main facts |
 | --- | --- | --- |
 | ChatGPT / Codex | Codex OAuth usage API, `codex app-server`, local Codex records | whichever of the five-hour and weekly account limits the plan actually has, plan name, dynamic sub-cap lanes such as Spark, credits, resets, tokens, models, and estimates |
@@ -28,7 +31,7 @@ Unknown provider-owned quota lanes remain visible in detail views but cannot tri
 | Provider | One turn | Interrupted mid-tool | Tool permission |
 | --- | --- | --- | --- |
 | Codex | `SessionStart > UserPromptSubmit > PreToolUse > PostToolUse > Stop > SessionEnd` | `… > PreToolUse > Interrupt > SessionEnd` | `PermissionRequest` under `-a on-request`, listed in `state.asks` |
-| Claude Code | the same six | not drilled | `PermissionRequest`, listed in `state.asks` |
+| Claude Code | the same six. New task, model, teammate and quota hooks are unverified live. | not drilled | `PermissionRequest`, listed in `state.asks` |
 | Pi | the same six | not drilled | none: pi has no human permission event at all |
 | Gemini CLI | not exercised | not drilled | `Notification` with `notification_type: "ToolPermission"` |
 
