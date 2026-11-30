@@ -29,7 +29,7 @@ struct StatusItemDividerRenderProofTests {
     }
 
     private static let quota = StatusMarkState.Quota(provider: "Claude", used: 92, alerts: true)
-    private static let forecast = StatusMarkState.Quota(provider: "Codex", used: 94, remaining: "4h left", alerts: true)
+    private static let forecast = StatusMarkState.Quota(provider: "Codex", used: 94, remaining: "Runs out in about 4h", alerts: true)
     private static let markSamples = [
         Sample(name: "Rest"),
         Sample(name: "Working, 100%", state: .init(working: 2), opacity: 1),
@@ -62,8 +62,8 @@ struct StatusItemDividerRenderProofTests {
         state.failed = 0
         #expect(state.face(for: .mark).label == "Claude 92% used")
         state.quota = Self.forecast
-        #expect(state.face(for: .mark).label == "Codex 4h left")
-        #expect(state.face(for: .mark).description == "2 agents working, Codex 94% used, runs out in 4h.")
+        #expect(state.face(for: .mark).label == "Codex Runs out in about 4h")
+        #expect(state.face(for: .mark).description == "2 agents working, Codex 94% used, Runs out in about 4h.")
         state.quota?.alerts = false
         #expect(state.face(for: .mark).label == nil)
         #expect(state.face(for: .markNumbers).label == "2 working · 0 asks · Codex 94% used")
@@ -82,7 +82,7 @@ struct StatusItemDividerRenderProofTests {
                                                             threshold: 90, now: panel.now))
         #expect(top.provider == "Codex")
         #expect(top.used == 94 && top.alerts)
-        #expect(top.remaining == "4h left")
+        #expect(top.remaining == "Runs out in about 4h")
         let highThreshold = StatusMenuLines.tightestQuota([codex], core: panel.core, threshold: 95, now: panel.now)
         #expect(highThreshold?.alerts == false)
         #expect(highThreshold?.percent == "Codex 94% used")

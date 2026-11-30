@@ -20,7 +20,7 @@ struct RunOutWordingTests {
         ]
         for (seconds, expected) in cases {
             #expect(UsageTime.runOutWhen(at: seconds, now: 0) == expected)
-            #expect(UsageTime.runsOut(at: seconds, now: 0) == "Runs out \(expected)")
+            #expect(UsageTime.runsOut(at: seconds, now: 0) == "Runs out " + expected.replacingOccurrences(of: "in ", with: "in about "))
         }
         for setting: String? in [nil, "", "invalid", "time_left"] {
             #expect(UsageRunOutStyle(setting: setting) == .timeLeft)

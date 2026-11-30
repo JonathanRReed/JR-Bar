@@ -64,7 +64,7 @@ struct StatusMenuLinesTests {
         let lines = StatusMenuLines.usage([claude, codex], live: true, now: Self.now, locale: locale, timeZone: utc)
         #expect(lines.count == 2)
         #expect(lines[0].hasPrefix("Claude "))
-        #expect(lines[0].contains("% used · resets "))
+        #expect(lines[0].contains("% used · Resets "))
         #expect(lines[1] == "Codex 5h · reset, waiting for a new reading")
         let offline = StatusMenuLines.usage([claude], live: false, now: Self.now, locale: locale, timeZone: utc)
         #expect(offline[0].hasSuffix(" · Stale"))

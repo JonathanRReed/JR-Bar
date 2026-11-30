@@ -34,7 +34,7 @@ struct UsageTimeFormattingTests {
             reference.timeZone = zone
             reference.setLocalizedDateFormatFromTemplate(days < 7 ? "EEEjm" : "MMM d jm")
             let expected = reference.string(from: Date(timeIntervalSince1970: epoch))
-            #expect(UsageTime.resetLine(epoch, now: Self.stamp, locale: locale, timeZone: zone) == expected)
+            #expect(UsageTime.resetLine(epoch, now: Self.stamp, locale: locale, timeZone: zone) == "Resets " + expected)
         }
     }
 

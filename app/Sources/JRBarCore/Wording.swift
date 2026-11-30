@@ -191,18 +191,18 @@ public enum UsageTime {
         let remaining = epoch - now
         if remaining < 1, let fix, !fix.isEmpty { return fix }
         if remaining <= 0 { return remaining > -30 ? "Reset now" : "Reset \(ago(-remaining))" }
-        if remaining < 30 { return "now" }
-        if remaining < 3600 { return "in \(duration(ceil(remaining / 60) * 60))" }
+        if remaining < 30 { return "Resets now" }
+        if remaining < 3600 { return "Resets in \(duration(ceil(remaining / 60) * 60))" }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let date = Date(timeIntervalSince1970: epoch)
         if calendar.isDate(date, inSameDayAs: Date(timeIntervalSince1970: now)) {
-            return clock(epoch, locale: locale, timeZone: timeZone)
+            return "Resets at " + clock(epoch, locale: locale, timeZone: timeZone)
         }
         let template = remaining < 7 * 86400 ? "EEEjm" : "MMM d jm"
         return UsageDateFormatters.shared.withFormatter(locale: locale, timeZone: timeZone,
                                                         format: .template(template)) {
-            $0.string(from: date)
+            "Resets " + $0.string(from: date)
         }
     }
 
@@ -245,7 +245,7 @@ public enum UsageTime {
         let full = "\(UsageStatus.runsOut.word) \(when)"
         if style == .timeLeft {
             let duration = String(when.dropFirst("in ".count))
-            return [full, "Out \(when)", "\(duration) left", "\(duration) left"]
+            return Array(repeating: "Runs out in about \(duration)", count: 4)
         }
         let periods = dayPeriods(locale: locale, timeZone: timeZone)
         let short = periods.reduce(when) { $0.replacingOccurrences(of: $1, with: "") }

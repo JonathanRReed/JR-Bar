@@ -379,7 +379,7 @@ struct PanelProviderSection: View {
                     .buttonStyle(.plain).foregroundStyle(JRBarTokens.Ink.secondary)
                     .help("Refresh usage (⌘R)").accessibilityLabel("Refresh usage")
                 }
-                Button(store.editingProviders ? "Done" : "Choose…") { store.editingProviders.toggle(); editPage = 0 }
+                Button(store.editingProviders ? "Done" : "Providers…") { store.editingProviders.toggle(); editPage = 0 }
                     .buttonStyle(.plain).font(JRBarTokens.TypeStyle.caption.font)
                     .help("Choose which providers show here")
             }
@@ -581,7 +581,7 @@ struct PanelActionsFooter: View {
                     }
                     if store.quietIsOurs { Button("End quiet") { store.endQuiet() } }
                 } label: {
-                    Image(systemName: store.quiet == nil ? "moon" : "moon.fill")
+                    Label("Quiet", systemImage: store.quiet == nil ? "moon" : "moon.fill")
                         .foregroundStyle(store.quiet == nil ? JRBarTokens.Ink.label : Color.accentColor)
                 }
                 .menuStyle(.button).menuIndicator(.hidden)
@@ -593,7 +593,7 @@ struct PanelActionsFooter: View {
                         .keyboardShortcut("z", modifiers: .command)
                         .help("Undo clear (⌘Z)").accessibilityLabel("Undo clear, \(countdown) remaining")
                 } else {
-                    Button { store.clearCompleted() } label: { Image(systemName: "checkmark.circle") }
+                    Button { store.clearCompleted() } label: { Label("Clear", systemImage: "checkmark.circle") }
                         .help("Clear finished").accessibilityLabel("Clear finished")
                         .disabled(store.completedCount == 0)
                 }
