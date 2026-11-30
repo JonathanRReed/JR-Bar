@@ -11,6 +11,8 @@ import hashlib
 import json
 import re
 import time
+import unicodedata
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -475,13 +477,15 @@ def set_provider_options(
         raise ProviderManagementError("unknown_provider", f"unknown provider {provider_id!r}") from exc
     if not isinstance(options, dict):
         raise ProviderManagementError("invalid_args", "options must be an object")
-    allowed = {"kimi": {"region", "source"}, "kilo": {"organization_id"}, "claude": {"cli_fallback"}}.get(provider_id, set()) | {"panel_hidden"}
+    allowed = {"kimi": {"region", "source"}, "kilo": {"organization_id"}, "claude": {"cli_fallback"}}.get(provider_id, set()) | {"panel_hidden", "label"}
     if any(not isinstance(key, str) or key not in allowed for key in options):
         raise ProviderManagementError("invalid_args", "unsupported provider option")
     for key, value in options.items():
         if not isinstance(value, str):
             raise ProviderManagementError("invalid_args", "option values must be strings")
-        if key in {"cli_fallback", "panel_hidden"}:
+        if key == "label":
+            valid = bool(value.strip()) and len(value) <= 128 and not any(unicodedata.category(char) == "Cc" for char in value)
+        elif key in {"cli_fallback", "panel_hidden"}:
             valid = value in {"true", "false"}
         elif provider_id == "kimi":
             choices = {"region": {"china", "international"}, "source": {"auto", "api", "web", "cli"}}
@@ -495,6 +499,10 @@ def set_provider_options(
         loaded.settings.preference(provider_id, source_instance_id)
         updated = loaded.settings
         for key, value in options.items():
+            if key == "label":
+                preference = updated.preference(provider_id, source_instance_id)
+                updated = updated.with_instance(replace(preference, label=value.strip()))
+                continue
             updated = updated.with_option(provider_id, key, value or None,
                                           source_instance_id=source_instance_id)
     except StopIteration as exc:

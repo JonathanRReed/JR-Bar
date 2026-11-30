@@ -11,7 +11,7 @@ struct ScreenBarSettingsPreview: View {
             SettingRow(
                 "Light band",
                 subtitle: surface == nil
-                    ? "Sample color. The monitor has not reported a light program."
+                    ? "Sample color. The background service has not reported a light program."
                     : "The current color program. Replaying it changes only this preview."
             ) {
                 Button("Replay") { replay += 1 }.disabled(surface == nil)

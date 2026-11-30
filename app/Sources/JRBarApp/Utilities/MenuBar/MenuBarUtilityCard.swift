@@ -897,7 +897,7 @@ private struct MenuBarWhileRulesControls: View {
                 Toggle("Quiet agents", isOn: $quietAgents)
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .help("The daemon's quiet hours while the rule holds, ended after")
+                    .help("The background service's quiet hours while the rule holds, ended after")
                 Button("Add") { addRule() }
                     .controlSize(.small)
                     .disabled(!draftValid || (conditionKind == "wifi" && utility.requestingWiFiRuleAccess))

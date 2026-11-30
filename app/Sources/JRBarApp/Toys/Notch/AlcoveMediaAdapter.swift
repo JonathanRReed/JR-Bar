@@ -16,7 +16,7 @@ import OSLog
 /// (`AlcoveMediaAdapterAsset`), written to a private folder under
 /// Application Support, named by its sha and checked against it before
 /// every launch, so an upgrade never runs a stale copy. Anything missing — no
-/// perl, a failed write, a process that dies — drops the monitor onto
+/// perl, a failed write, a process that dies — drops the background service onto
 /// the in-process MediaRemote path, which still works where reads were
 /// never gated.
 @MainActor

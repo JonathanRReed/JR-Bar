@@ -559,7 +559,7 @@ final class HUDKeyMonitor {
 
     /// A tap the window server timed out comes back disabled — wake it. When
     /// the system will not (the Accessibility grant was pulled), the tap is
-    /// taken down so the monitor is honestly not live, and the next
+    /// taken down so the background service is honestly not live, and the next
     /// `start()` or the app becoming active again asks for a new one.
     func reenable() {
         guard let tap else { return }

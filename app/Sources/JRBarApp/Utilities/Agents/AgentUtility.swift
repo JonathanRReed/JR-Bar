@@ -74,7 +74,7 @@ final class AgentUtility: Toy {
     // MARK: Toy
 
     let id = "agents"
-    let name = "Agent Overview"
+    let name = "Agent alerts"
     let blurb = "Choose how each provider alerts you."
     let symbol = "person.2"
 
@@ -86,15 +86,15 @@ final class AgentUtility: Toy {
     var status: ToyStatus {
         guard isOn else { return .off }
         if snapshot.live { return .on }
-        if snapshot.stateRejected != nil { return .paused("Monitor update unreadable") }
-        if snapshot.connected { return .paused("Waiting for monitor state") }
-        if snapshot.connecting { return .paused("Connecting to monitor") }
+        if snapshot.stateRejected != nil { return .paused("Background service update unreadable") }
+        if snapshot.connected { return .paused("Waiting for background service state") }
+        if snapshot.connecting { return .paused("Connecting to background service") }
         return .paused(MonitorWords.label)
     }
 
     var controls: AnyView { AnyView(AgentUtilityControls(utility: self)) }
 
-    /// What the card costs: it reads the monitor's feed and keeps no
+    /// What the card costs: it reads the background service's feed and keeps no
     /// timer, counted where its snapshot actually changes.
     func cost(at now: TimeInterval) -> String? {
         guard isOn else { return UtilityCost.off }
@@ -102,7 +102,7 @@ final class AgentUtility: Toy {
     }
 
     nonisolated static func costLine(updates: Int) -> String {
-        "Reads the monitor's feed, no timers of its own · \(UtilityCost.count(updates, "card update")) in the last minute"
+        "Reads the background service's feed, no timers of its own · \(UtilityCost.count(updates, "card update")) in the last minute"
     }
 
     // MARK: Settings writes

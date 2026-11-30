@@ -134,7 +134,7 @@ struct FirmwareSheetContent: View {
     private var startingStage: some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.l) {
             header(symbol: "memorychip", tint: SettingsStore.Chapter.devices.tint,
-                   title: "Starting the update", subtitle: "Waiting for the monitor to accept it.")
+                   title: "Starting the update", subtitle: "Waiting for the background service to accept it.")
             waitRow(label: "Starting", detail: "Please leave the device connected.")
         }
     }

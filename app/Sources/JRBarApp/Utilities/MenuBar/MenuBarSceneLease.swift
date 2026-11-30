@@ -80,7 +80,7 @@ final class MenuBarSceneLease {
                     return .failed
                 }
             } catch {
-                core.appendLocalLog(level: "warning", "Automatic scene could not reach the monitor.")
+                core.appendLocalLog(level: "warning", "Automatic scene could not reach the background service.")
                 return .failed
             }
         }

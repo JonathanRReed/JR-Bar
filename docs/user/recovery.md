@@ -3,19 +3,19 @@
 Start with the visible state. JR-Bar keeps failures honest instead of turning
 an old reading into a fresh one.
 
-## Monitor offline
+## Background service offline
 
 Quit JR-Bar and open the installed app again. If the panel still says the
-monitor is offline, run:
+background service is offline, run:
 
 ```sh
 jrbar doctor
 ```
 
-The report names the daemon build and any failed checks. If the command is not
-installed, open **Settings > Shortcuts > Advanced > Command line** and install its link
+The report names the background service build and any failed checks. If the command is not
+installed, open **Settings > Advanced > Shortcuts and links > Command line** and install its link
 first. Reinstall the app only after the same installed copy still fails to
-start its daemon.
+start its background service.
 
 ## Quota is stale
 
@@ -36,7 +36,7 @@ a fresh reading.
 
 ## Hooks are missing
 
-Open **Settings > Providers** and install or reinstall the affected provider.
+Open **Settings > Agents** and install or reinstall the affected provider.
 Then run:
 
 ```sh
@@ -44,7 +44,7 @@ jrbar hooks doctor
 ```
 
 The report shows the command in each provider config and whether JR-Bar's
-sockets answer. Upgrades refresh only detector-proven managed hooks. A custom
+connections work. Upgrades refresh only detector-proven managed hooks. A custom
 or ambiguous hook is left alone for you to review.
 
 ## A permission is missing
@@ -71,7 +71,7 @@ it, work down this list.
 2. **Check the macOS overflow menu.** On a crowded bar, click « to find
    items macOS has tucked away.
 3. **Go to the Menu Bar card.** The link `jrbar://settings/utilities` opens
-   Settings on the Utilities page (`open jrbar://settings/utilities` from a
+   Settings on the Notch & Tools page (`open jrbar://settings/utilities` from a
    shell, or `jrbar open settings/utilities`). The card's first line says
    whether hiding works and, when it does not, why, with the one-click fix.
    The icon having no room on a crowded bar is one of the cases it names.
@@ -95,7 +95,7 @@ To see what the icon decided, look at the log (a few seconds of lag is normal):
   placement was cleared, or that it was recreated and why.
 - `instance` lines say a second copy yielded ("already running") or that the
   single-instance lock was unavailable.
-- `menubar` lines say what the divider did and why:
+- `menubar` lines say what Menu Bar hiding did and why:
   - `engine: divider — positionsHold` once at start: position is the
     setting.
   - `bar: ...` when the icon was checked after the bar re-formed (a wake, a
@@ -120,7 +120,7 @@ an item across the icon to change it. If the bar looks wrong:
   no room for the icon on a crowded bar. Each has its button or its fix.
 - **Show everything** brings every item back and keeps your picks; its menu
   also offers 5 minutes or an hour. **Turn Menu Bar off** stops all hiding.
-- The `menubar` log lines above name what the divider decided.
+- The `menubar` log lines above name what Menu Bar hiding decided.
 - Without a mouse, turn on the Item Bar hotkey ⌘⌥B on the card (it is off
   until you do) to open the hidden apps from the keyboard.
 
@@ -136,8 +136,8 @@ check, in this order:
 
 - A quiet period changes the light on purpose. `jrbar status` shows it, and
   `jrbar quiet off` ends it.
-- **Settings > Devices > Brightness > Maximum brightness** caps every light.
-- **Settings > Devices** has a **Colour calibration** row per
+- **Settings > Lights > Brightness** caps every light.
+- **Settings > Lights** has a **Colour calibration** row per
   device and for the Screen Bar. A device that is not "Uncalibrated" is
   being tinted by its gains; open **Calibrate...** and choose **Reset to
   default**.
@@ -146,7 +146,7 @@ check, in this order:
 
 ## Confetti did not fire
 
-Confetti plays only while the Confetti toy is on (**Settings > Utilities & Toys**). The
+Confetti plays only while the Confetti toy is on (**Settings > Toys**). The
 card's **Test burst** fires one on demand; if that works, a trigger or a
 hush kept the real one back.
 
@@ -174,7 +174,7 @@ and the hush that held it: `call`, `focus`, `quiet` or `fullscreen`.
 
 ## Moving or restoring settings
 
-**Settings > Advanced > Transfer** exports the monitor's settings, devices,
+**Settings > Advanced > Transfer** exports the background service's settings, devices,
 Utilities, Toys, shortcuts and sounds as one private JSON file, and imports
 one with a checklist of what to take. An import never turns on a request that
 leaves the Mac (remote machines, cloud ingest, status feeds, update checks,
@@ -200,7 +200,7 @@ To get a file back, quit JR-Bar, copy the `.corrupt-` file over the original
 name, and open JR-Bar again. If it is still unreadable it will be set aside
 again.
 
-Settings follow the same rule. The monitor's settings live in
+Settings follow the same rule. The background service's settings live in
 `~/.config/jrbar/settings.json` (or under `$XDG_CONFIG_HOME/jrbar`). A
 `settings.json` that cannot be read is set aside as
 `settings.json.corrupt-<date and time>`, with the same three-newest rule, and
@@ -220,7 +220,7 @@ edit made while JR-Bar runs is not seen.
 
 A few settings decide whether JR-Bar answers an agent from `jrbar serve`, sends
 a webhook, takes cloud ingest, talks to a remote Mac, runs a usage hook or
-reads a provider. They are **sealed**: JR-Bar signs them with a key it keeps in
+reads a provider. They are **protected**: JR-Bar signs them with a key it keeps in
 your Keychain, and a program running as you cannot read that key. Editing one
 of them in `~/.config/jrbar/settings.json` (by hand, by a script, by anything an
 agent ran) changes nothing. JR-Bar uses the values it already had, writes them
@@ -229,31 +229,31 @@ back over the file within a second, keeps the file it found as
 
 > A protected setting was changed outside JR-Bar and was ignored.
 
-- **You did not make that change:** press **Discard the change**, or leave it.
+- **You did not make that change:** press **Discard change**, or leave it.
   Nothing it asked for happened. Look at what ran as you: the file
   `settings.json.rejected` is what it wrote.
-- **You made it by hand and want it:** press **Keep the change**. JR-Bar checks
-  the values the way it checks anything you set, applies them and seals them.
+- **You made it by hand and want it:** press **Keep change**. JR-Bar checks
+  the values the way it checks anything you set, applies them and protects them.
   Or just set it in Settings, which is the same thing. The ignored values are
   held while JR-Bar runs; after a restart they come back from
   `settings.json.rejected` as long as that file is still there.
 - **Every other setting** still follows an outside edit exactly as before.
 
-**Protected settings are not sealed (Keychain unavailable)** means JR-Bar could
+**Settings are not protected. Keychain unavailable.** means JR-Bar could
 not get its key: the Keychain was locked, or you declined its prompt, or this is
 a development build the key does not trust. JR-Bar runs as it always did and
 never blocks, never asks twice on its own, and tells you. Unlock the Keychain
 and press **Try again** (JR-Bar may ask once; choose **Always Allow**). While
-it is unsealed a program running as you can change those settings by editing
-the file. A protected setting you changed while it was unsealed may show up as
-ignored the next time the key is back; press **Keep the change** if it is
+protection is unavailable a program running as you can change those settings by editing
+the file. A protected setting you changed while protection was unavailable may show up as
+ignored the next time the key is back; press **Keep change** if it is
 yours.
 
-**Reset protection** (Settings > Advanced > Protected settings) seals the
-protected settings as they are in JR-Bar right now and drops any ignored edit.
+**Reset protection** in Settings > Advanced > Protected settings keeps the
+current settings and drops ignored edits.
 To rotate the key itself, quit JR-Bar, delete the Keychain item named
-**JR-Bar settings seal** in Keychain Access, and open JR-Bar: it makes a new
-key and seals the current settings with it, with nothing lost.
+`JR-Bar settings seal` in Keychain Access, and open JR-Bar: it makes a new
+key and protects the current settings with it, with nothing lost.
 
 ## A firmware update did not finish
 
@@ -269,6 +269,6 @@ update leaves it on its old firmware. Read the result in the sheet, or run
   JR-Bar's to remove (it names them). Delete the ones you do not need in
   Finder, eject and reconnect the device, and try again.
 - **The lights look off after an update:** a Pro on firmware 1.1.0 balances
-  colour itself; re-run colour calibration in **Settings > Devices**.
+  colour itself; re-run colour calibration in **Settings > Lights**.
 
 [The whole procedure](firmware.md).

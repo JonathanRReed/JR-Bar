@@ -59,7 +59,7 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
         case .agents, .usage:
             if [SettingsFormRows.showThePanel.title, SettingsFormRows.claudePlanLimits.title, SettingsFormRows.keepTokenHistory.title, SettingsFormRows.checkForAgentUpdates.title].contains(entry.title) { return nil }
             if SettingsFold.isAdvanced(chapter: entry.chapter, group: entry.group)
-                || ["Lead with", "Run-out time", "Graph providers", "Graph range", "Usage Center", "Provider usage", "Coming soon"].contains(entry.title) {
+                || ["Lead with", "Run-out time", "Graph providers", "Graph range", SurfaceWords.usageCenter, "Provider usage", "Coming soon"].contains(entry.title) {
                 return .agents
             }
             return nil
@@ -85,7 +85,7 @@ struct SettingsSheetContent: View {
         switch sheet {
         case .advanced: return "Advanced"
         case .device: return nil
-        case .creatorMicro: return "Creator Micro"
+        case .creatorMicro: return SurfaceWords.creatorMicro
         case .feature, .holidayOptions: return nil
         }
     }

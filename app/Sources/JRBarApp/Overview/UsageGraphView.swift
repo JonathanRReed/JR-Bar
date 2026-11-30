@@ -21,9 +21,27 @@ struct UsageGraphView: View {
     /// plugin on the Command Line Tools toolchain.
     @ViewState private var hoverDay: Int?
 
-    private var document: CoreUsageGraphDocument? { store.graph }
+    private var document: CoreUsageGraphDocument? { store.graph.map(UsageGraphView.displayDocument) }
     private var graph: CoreUsageGraph? { document.map { UsageSourceReading.providerGraph($0.graph) } }
     private var calendar: UsageChartCalendar { UsageChartCalendar(document?.graph ?? CoreUsageGraph()) }
+
+    /// Protocol percent history remains remaining quota. Presentation uses used quota.
+    nonisolated static func displayDocument(_ document: CoreUsageGraphDocument) -> CoreUsageGraphDocument {
+        guard document.graph.metric == "percent" else { return document }
+        var display = document
+        for index in display.graph.series.indices {
+            display.graph.series[index].values = display.graph.series[index].values.map { value in
+                if value < 0 { return value }
+                guard value.isFinite, value <= 100 else { return -1 }
+                return 100 - value
+            }
+        }
+        let prefix = "Remaining quota"
+        if display.summary.hasPrefix(prefix) {
+            display.summary = "Quota used" + String(display.summary.dropFirst(prefix.count))
+        }
+        return display
+    }
 
     nonisolated static func xDomain(days: Int) -> ClosedRange<Double> {
         days > 1 ? 0...Double(days - 1) : -0.5...0.5
@@ -54,7 +72,7 @@ struct UsageGraphView: View {
                 }.padding()
             } else if !store.isLive {
                 OverviewEmptyState(symbol: "bolt.horizontal.circle", title: MonitorWords.label,
-                                   text: "The chart comes from the monitor's local transcript scan.")
+                                   text: "The chart comes from the background service's local transcript scan.")
             } else if let error = store.graphError, graph == nil {
                 errorState(error)
             } else if let graph {
@@ -226,7 +244,7 @@ struct UsageGraphView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Choose which providers the chart covers — the daemon's stored set stays untouched")
+        .help("Choose which providers the chart covers — the background service's stored set stays untouched")
         .disabled(store.graphProviderOptions.isEmpty)
     }
 
@@ -272,18 +290,14 @@ struct UsageGraphView: View {
         return out
     }
 
-    /// Percent mode's quota overlay: each day a series stood at its limit,
-    /// with the provider it belongs to. The daemon's percent series is the
-    /// day's lowest remaining percent, so a spent quota is the floor (0 %
-    /// left) and a full one is the top of the chart; the chart marks the
-    /// floor days so spend lines up with the limits it ran into.
+    /// Mark days whose displayed used quota reached the limit at the top of the chart.
     /// Empty for every other metric, whose numbers have no ceiling.
     nonisolated static func limitDays(_ graph: CoreUsageGraph) -> [(day: Int, providerId: String)] {
         guard graph.metric == "percent" else { return [] }
         var out: [(day: Int, providerId: String)] = []
         var seen = Set<String>()
         for series in graph.series {
-            for (index, value) in series.values.enumerated() where index < graph.days && value >= 0 && value <= 0.5 {
+            for (index, value) in series.values.enumerated() where index < graph.days && value >= 99.95 && value <= 100 {
                 if seen.insert("\(index)|\(series.providerId)").inserted {
                     out.append((index, series.providerId))
                 }
@@ -309,12 +323,12 @@ struct UsageGraphView: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
             Chart {
-                // The floor a spent quota sits on, under the lines.
+                // Used quota reaches its limit at the top of the scale.
                 if graph.metric == "percent" {
-                    RuleMark(y: .value("Limit", 0))
+                    RuleMark(y: .value("Limit", 100))
                         .foregroundStyle(.secondary.opacity(0.45))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                        .annotation(position: .top, alignment: .leading, spacing: 1) {
+                        .annotation(position: .bottom, alignment: .leading, spacing: 1) {
                             Text("limit").jrbarType(.caption).foregroundStyle(.tertiary)
                         }
                 }
@@ -334,9 +348,9 @@ struct UsageGraphView: View {
                     }
                 }
                 // The days a provider stood at its limit: a small mark on
-                // the floor in its colour, over the lines.
+                // the limit in its colour, over the lines.
                 ForEach(Array(Self.limitDays(graph).enumerated()), id: \.offset) { _, hit in
-                    PointMark(x: .value("Day", hit.day), y: .value("Value", 0))
+                    PointMark(x: .value("Day", hit.day), y: .value("Value", 100))
                         .foregroundStyle(ProviderStyle.style(for: hit.providerId).accent)
                         .symbol(.triangle)
                         .symbolSize(22)
@@ -373,7 +387,7 @@ struct UsageGraphView: View {
                        !graph.labels[index].isEmpty {
                         AxisGridLine()
                         AxisValueLabel {
-                            Text(graph.labels[index])
+                            Text(UsageOverviewChart.dayLabel(graph.labels[index]))
                                 .jrbarType(.caption)
                                 .foregroundStyle(Color.secondary)
                         }
@@ -593,7 +607,7 @@ struct UsageGraphView: View {
     // MARK: Formatting
 
     /// The chip's glance number on the chart's own metric: a range
-    /// total for the countable metrics, the freshest remaining-quota
+    /// total for the countable metrics, the freshest used-quota
     /// reading for percent — summing daily percents would claim
     /// thousands of percent, not a figure anyone can read.
     nonisolated static func legendFigure(_ series: CoreUsageGraph.Series, metric: String) -> Double {
@@ -618,7 +632,7 @@ struct UsageGraphView: View {
     }
 
     /// Axis labels ride the metric: compact tokens, estimate dollars,
-    /// grouped counts, bare percents. A tick between two whole sessions or
+    /// grouped counts, used percentages. A tick between two whole sessions or
     /// tokens has no honest label (it would round into its neighbour), so
     /// it has none.
     nonisolated static func axisLabel(_ value: Double, metric: String) -> String? {
@@ -626,7 +640,7 @@ struct UsageGraphView: View {
         case "cost": return UsageFormat.cost(value)
         case "sessions":
             return value == value.rounded() ? UsageFormat.grouped(value) : nil
-        case "percent": return "\(UsageWindowLabel.wholeUsed(value))%"
+        case "percent": return UsageNumber.used(value)
         default:
             return value == value.rounded() ? UsageFormat.tokens(Int(saturating: value)) : nil
         }
@@ -637,14 +651,14 @@ struct UsageGraphView: View {
         metric == "percent" ? "no quota history" : "no local history"
     }
 
-    /// Why the chart is empty. Quota history is the monitor's own record of
+    /// Why the chart is empty. Quota history is the background service's own record of
     /// each provider's remaining quota; every other metric is a scan of
     /// on-disk transcripts.
     nonisolated static func emptyExplanation(metric: String) -> String {
         if metric == "percent" {
-            return "No quota readings in this range — the monitor records each provider's remaining quota as it reads it, so the line fills in as days pass."
+            return "No quota readings in this range. Readings appear as providers report usage."
         }
-        return "No local activity in this range — the scan reads on-disk transcripts (Claude, Codex, opencode, Gemini, T3) plus the ledger."
+        return "No local activity in this range."
     }
 
     /// Readout/legend values get the fuller form.
@@ -652,7 +666,7 @@ struct UsageGraphView: View {
         switch metric {
         case "cost": return UsageFormat.cost(value)
         case "sessions": return UsageFormat.grouped(value)
-        case "percent": return String(format: "%.1f%%", value)
+        case "percent": return UsageNumber.used(value)
         default: return UsageFormat.tokens(Int(saturating: value))
         }
     }
@@ -766,7 +780,7 @@ struct UsageHeatmapGrid: View {
 struct UsageGraphFacts: View {
     let store: OverviewStore
 
-    private var document: CoreUsageGraphDocument? { store.graph }
+    private var document: CoreUsageGraphDocument? { store.graph.map(UsageGraphView.displayDocument) }
 
     var body: some View {
         ScrollView {
@@ -868,9 +882,9 @@ struct UsageGraphFacts: View {
 
     private func metricName(_ metric: String) -> String {
         switch metric {
-        case "cost": return "Cost (API-equivalent estimate)"
+        case "cost": return "Estimated cost"
         case "sessions": return "Sessions"
-        case "percent": return "Remaining quota"
+        case "percent": return "Quota used"
         default: return "Tokens"
         }
     }

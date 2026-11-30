@@ -1,7 +1,7 @@
 # Install and remove
 
 JR-Bar needs an Apple silicon Mac on macOS 26 or newer. It is one signed
-app bundle that carries the daemon (`jrbar-core`) and the hook shim
+app bundle that carries the background service (`jrbar-core`) and the hook shim
 (`jrbar-hook`). Nothing else is installed on the system.
 
 ## From a release
@@ -28,11 +28,11 @@ make clean-install           # installs it into ~/Applications and opens it
 
 On first launch the app:
 
-- starts its daemon;
+- starts its background service;
 - records the installed build so later upgrades can identify it;
 - registers itself as a login item.
 
-It does not install provider hooks by itself. Open **Settings > Providers**,
+It does not install provider hooks by itself. Open **Settings > Agents**,
 review the detected providers, and install the ones you want JR-Bar to watch.
 Later upgrades refresh only hooks the detector can prove JR-Bar manages.
 Inactive hooks remain inactive, and a custom managed log path is preserved.
@@ -42,12 +42,12 @@ permission is asked for at launch. Each feature asks the first time it
 needs one; the README's [permissions table](../../README.md#permissions)
 lists them all.
 
-Continue with the [quick start](quick-start.md). If the monitor or a provider
+Continue with the [quick start](quick-start.md). If the background service or a provider
 does not come online, use [recovery](recovery.md).
 
 ## The command line
 
-The `jrbar` command lives inside the bundle. **Settings › Shortcuts ›
+The `jrbar` command lives inside the bundle. **Settings › Advanced › Shortcuts and links ›
 Command line › Install** links it as `~/.local/bin/jrbar`. Put
 `~/.local/bin` on your `PATH` if it is not there already. The link follows
 the app when it updates, and Remove takes it away again. What the command
@@ -60,7 +60,7 @@ sudo ./scripts/uninstall-macos.sh --dry-run   # show every step first
 sudo ./scripts/uninstall-macos.sh
 ```
 
-The script first quits the running app and daemon, then removes:
+The script first quits the running app and background service, then removes:
 
 - the hooks JR-Bar wrote;
 - its helpers, after putting the Mac's sleep setting back
@@ -69,7 +69,7 @@ The script first quits the running app and daemon, then removes:
 - the login item;
 - every copy of the app (`~/Applications` and `/Applications`).
 
-Your saved provider keys and the settings seal stay in the login Keychain
+Your saved provider keys and the protected-settings key stay in the login Keychain
 unless you add `--purge-keychain`, which deletes only JR-Bar's own items.
 
 It removes a `jrbar` link only when that link points into a JR-Bar

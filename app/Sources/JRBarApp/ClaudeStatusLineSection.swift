@@ -64,7 +64,7 @@ struct ClaudeStatusLineSection: View {
                     .jrbarType(.caption)
                     .foregroundStyle(Tone.neutral.color)
             }
-            SettingToggle(store, SettingsFormRows.showStatusLine.title, subtitle: "\"JR-Bar · 2 working · 5h 58% left\" in Claude Code. Off keeps only the reading.",
+            SettingToggle(store, SettingsFormRows.showStatusLine.title, subtitle: "\"JR-Bar · 2 working · 5h 42% used\" in Claude Code. Off keeps only the reading.",
                           path: "statusline_text_enabled", default: true)
                 .disabled(!on)
         }
@@ -86,7 +86,7 @@ struct ClaudeStatusLineSection: View {
             do {
                 let reply = try await core.send("claude_statusline_install", args: ["wrap": .bool(wrap)])
                 guard reply.ok else {
-                    failure = reply.error?.message ?? "The monitor could not install the status line."
+                    failure = reply.error?.message ?? "The background service could not install the status line."
                     return
                 }
                 let message = reply.result?["message"]?.stringValue
@@ -101,7 +101,7 @@ struct ClaudeStatusLineSection: View {
                     failure = message ?? "Claude Code's status line was left as it is."
                 }
             } catch {
-                failure = "The monitor did not answer."
+                failure = "The background service did not answer."
             }
         }
     }
@@ -115,9 +115,9 @@ struct ClaudeStatusLineSection: View {
             defer { busy = false }
             do {
                 let reply = try await core.send("claude_statusline_uninstall")
-                if !reply.ok { failure = reply.error?.message ?? "The monitor could not remove the status line." }
+                if !reply.ok { failure = reply.error?.message ?? "The background service could not remove the status line." }
             } catch {
-                failure = "The monitor did not answer."
+                failure = "The background service did not answer."
             }
         }
     }

@@ -12,7 +12,7 @@ import JRBarLEDS
 ///    the renderer expands its sampled pixels to the bar's eight;
 /// 3. a built-in calm breathing program.
 ///
-/// There is deliberately no daemon state file here: the monitor's programs
+/// There is deliberately no daemon state file here: the background service's programs
 /// go straight to `LEDS.LED` on the volume, and a `screen-bar.led` feed was
 /// sketched but never implemented -- watching for it only promised a source
 /// that cannot exist.

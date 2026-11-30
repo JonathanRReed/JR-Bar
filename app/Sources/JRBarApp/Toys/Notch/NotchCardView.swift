@@ -298,7 +298,7 @@ final class NotchCardModel {
             }
             return
         }
-        // The monitor already says what is live: the line is right at
+        // The background service already says what is live: the line is right at
         // once, with the names last seen, and the height it takes is
         // settled before the card grows.
         setPrivacyLine(known.privacyLine(microphoneApps: known.microphoneInUse ? lastMicrophoneNames : []))
@@ -721,7 +721,7 @@ struct NotchCardView: View {
             Image(systemName: "hand.draw")
                 .font(.system(size: 10, weight: .medium)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                 .foregroundStyle(style.faintColor)
-            Text("Flick an ear outward to hide it · swipe the bar sideways to bring it back")
+            Text("Flick a mark outward to hide it · swipe the bar sideways to bring it back")
                 .font(.system(size: 10)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                 .foregroundStyle(style.faintColor)
                 .fixedSize(horizontal: false, vertical: true)
@@ -998,7 +998,7 @@ struct NotchCardView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "square.grid.2x2")
                             .font(.system(size: 10, weight: .semibold)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
-                        Text("Agent Overview")
+                        Text(SurfaceWords.agents)
                             .font(.system(size: 11, weight: .medium)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                     }
                     .foregroundStyle(style.subColor)
@@ -2859,7 +2859,7 @@ private struct ShelfMirrorRow: View {
         case .denied:
             placeholder(title: "Camera access is off",
                         detail: "Allow JR-Bar in Privacy & Security, then retry.") {
-                Button("Settings…") {
+                Button(SurfaceWords.settings + "…") {
                     _ = Task { @MainActor in
                         await SetupModel.requestCamera()
                         mirror.retry()

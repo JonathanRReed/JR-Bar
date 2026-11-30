@@ -16,7 +16,7 @@ inactive flags and custom managed log paths.
 
 - what its config runs today;
 - the CLI's version, beside the range JR-Bar has been checked against;
-- whether the sockets answer;
+- whether the connections work;
 - whether the agent's own settings have turned its hooks off, which leaves
   them installed but silent.
 
@@ -25,11 +25,11 @@ checked that version yet.
 
 ### Recheck hooks in the app
 
-In Settings > Providers, click **Recheck hooks** after a provider turn
+In Settings > Agents, click **Recheck hooks** after a provider turn
 or a hook repair. It reads local hook settings, the hook receiver's status,
 the last event arrival and queued event counts. It does not install hooks,
 update providers or answer an ask. The button waits while a check is running
-or the monitor is offline. Repair remains a separate action on each row.
+or the background service is offline. Repair remains a separate action on each row.
 
 If the hook receiver is not answering, the report says so. A failed check
 keeps the previous readings marked **Last report**. Config-read errors appear
@@ -56,10 +56,10 @@ for Claude Code, `config.toml` for Codex), the same folder its usage scans
 read, and leaves `~/.claude` and `~/.codex` alone. `jrbar hooks doctor --json`
 names the file under `config_path` and says `"config_home": "environment"`.
 
-The app starts its daemon with the environment the app itself has, and a
+The app starts its background service with the environment the app itself has, and a
 variable exported only in your shell profile is not in it when the app opens
 from Finder or at login. Set it with `launchctl setenv CLAUDE_CONFIG_DIR
-<folder>` and open JR-Bar again, or run `jrbar agent-monitor install claude`
+<folder>` and open JR-Bar again, or run `jrbar agent-background service install claude`
 from the shell that has it. Other account homes you list under
 `provider_extra_homes` are read for usage only; JR-Bar installs no hooks into
 them.
@@ -68,7 +68,7 @@ them.
 
 | Agent | Watch | Answer | Jump | Usage |
 | --- | --- | --- | --- | --- |
-| Claude Code | Hooks and local session state. Model, task counts, teammate idle reports and quota auto-resume outcomes are available to the daemon. New fields unverified live. | Held permission prompts support approve and deny, plus a native allow rule when offered. Pick options on supported AskUserQuestion prompts. | Exact tab or pane in supported terminals when JR-Bar can identify it. Claude Desktop uses the session link when available. | Local tokens, opt-in status line and consented account quota. |
+| Claude Code | Hooks and local session state. Model, task counts, teammate idle reports and quota auto-resume outcomes are available to the background service. New fields unverified live. | Held permission prompts support approve and deny, plus a native allow rule when offered. Pick options on supported AskUserQuestion prompts. | Exact tab or pane in supported terminals when JR-Bar can identify it. Claude Desktop uses the session link when available. | Local tokens, opt-in status line and consented account quota. |
 | Codex | CLI and desktop hook events and rollout tails. | Approve and deny when the hooked session supplies a held permission request. No Always allow. Desktop approvals without a hook remain in Codex. | Exact tab or pane when known. Codex Desktop uses its thread link. | Local tokens and account quota from Codex. |
 | Gemini CLI | Hooks and transcript tails, including ToolPermission notices. Unverified live. | Open Gemini's prompt to answer. | Exact tab or pane in a supported terminal when JR-Bar can identify it. | Local tokens and Code Assist quota where the account has a provisioned project. |
 | Cursor | Lifecycle and tool events. Unverified live. | Open Cursor's prompt to answer. | Raise the Cursor app or terminal. An exact Cursor chat jump is unavailable. | Cursor account usage when a configured sign-in source supplies it. |
@@ -91,7 +91,7 @@ when JR-Bar started shows as a session of its own until it ends.
 ## OpenCode
 
 OpenCode reports through a small plugin in `~/.config/opencode/plugins/`,
-installed from **Settings > Providers**. Session and question events carry only
+installed from **Settings > Agents**. Session and question events carry only
 state and IDs. For a V2 permission JR-Bar can answer, the local hook carries
 the permission's resource to show what you are deciding. The preview stays
 out of the hook ledger and the offline queue. OpenCode displays its own
@@ -129,7 +129,7 @@ A card, or a line of `jrbar usage`, is in one of these states:
 
 | state | what it means | what to do |
 | --- | --- | --- |
-| off (not turned on) | you have not turned this provider's usage on; nothing was asked | turn it on in Settings > Providers, or `jrbar providers usage <provider> on` |
+| off (not turned on) | you have not turned this provider's usage on; nothing was asked | turn it on in Settings > Agents, or `jrbar providers usage <provider> on` |
 | ready | a fresh reading | nothing |
 | stale | the last good reading, kept while a new one fails | usually nothing; it clears on the next good read |
 | sign-in required | the provider's login is missing or expired | sign in with the provider's own CLI |
@@ -147,11 +147,11 @@ lights anything.
 
 When a card's window is nearly spent (90 percent or more used) and another
 provider you use has at least half of the same kind of window left, the card
-adds one line of numbers: "Codex has 82% left this 5h window." It only states
+adds one line of numbers: "Codex has 18% used this 5h window." It only states
 the fact. JR-Bar never switches anything for you, and a provider with no quota
 source, a signed-out provider or a window that has already reset is never
 quoted. If the other provider's reading is the last good one kept while a new
-read fails, the line says so: "Codex had 80% left this 5h window (stale, read
+read fails, the line says so: "Codex had 20% used this 5h window (stale, read
 2h 13m ago)."
 
 ### Devin browser sessions
@@ -226,7 +226,7 @@ through the CLI.
 
 ## Update a provider's CLI
 
-**Settings > Providers** shows each installed agent CLI's version with an
+**Settings > Agents** shows each installed agent CLI's version with an
 **Update** button. Claude, Grok, Devin and OpenCode use their own updaters.
 Codex and Gemini use the trusted global npm or Homebrew installation that owns
 the CLI. npm keeps the original installation prefix. Unknown or project-local
@@ -246,7 +246,7 @@ its registry to download the update. Background version checks are separate.
 ### Update available
 
 A row can also say "2.1.290 available". That needs one more request, so it is
-off. Turn on **Check for agent updates** in Settings > Privacy > Network requests and JR-Bar will ask
+off. Turn on **Check for agent updates** in Settings > Advanced > Privacy > Network requests and JR-Bar will ask
 `registry.npmjs.org` for the latest version of each installed CLI that has an npm
 package: Claude Code, Codex, Grok, Gemini CLI and OpenCode (Devin has none). It
 asks every 6 hours and when you refresh the Agents page, with one plain request

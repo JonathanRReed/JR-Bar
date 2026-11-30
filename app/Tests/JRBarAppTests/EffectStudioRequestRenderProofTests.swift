@@ -38,7 +38,7 @@ struct EffectStudioRequestRenderProofTests {
         let pack = try Self.pack()
         store.scenePackLoader = { [pack] }
         await store.loadScenePacks()
-        store.scenePackLoader = { throw CoreReplyError(code: "timeout", message: "The monitor did not answer. Refresh to try again.") }
+        store.scenePackLoader = { throw CoreReplyError(code: "timeout", message: "The background service did not answer. Refresh to try again.") }
         await store.loadScenePacks()
         let message = try #require(store.lastError)
         try WindowsRenderProofTests.write("effect-studio-scene-refresh-failed", size: CGSize(width: 640, height: 210)) {

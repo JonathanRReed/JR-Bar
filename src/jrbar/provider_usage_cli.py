@@ -50,6 +50,7 @@ from .provider_usage_store import (
     load_provider_usage_state,
     save_provider_usage_state,
 )
+from .wording import quota_used_from_remaining
 
 
 def _on_off(value: str) -> bool:
@@ -228,7 +229,7 @@ def _print_state(state: ProviderUsageState, *, output: TextIO, as_json: bool) ->
             remaining = (
                 "unknown"
                 if lane.remaining_percent is None
-                else f"{lane.remaining_percent:.0f}% left"
+                else quota_used_from_remaining(lane.remaining_percent)
             )
             output.write(f"  {lane.label}: {remaining}\n")
         token_total = (

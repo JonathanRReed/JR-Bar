@@ -95,7 +95,7 @@ extension EffectSituationResolver {
 }
 
 /// `resolve_effect`'s reply: the daemon's own walk of the ladder, which
-/// the panel prefers to the mirror whenever the monitor has the command —
+/// the panel prefers to the mirror whenever the background service has the command —
 /// one owner of the answer, with the mirror for a monitor that predates it.
 struct ResolvedEffectReply: Decodable {
     struct Rung: Decodable {
@@ -136,7 +136,7 @@ struct EffectSituationPanel: View {
     @ViewState private var situation = EffectSituation()
     @ViewState private var surface = "screen-bar"
     @ViewState private var seeded = false
-    /// The monitor's answer for `requestKey`, when it has `resolve_effect`.
+    /// The background service's answer for `requestKey`, when it has `resolve_effect`.
     @ViewState private var answer: (key: String, outcome: EffectSituationResolver.Outcome)?
 
     private static let events: [EffectSemantic] = [.completion, .notification, .asking, .failure]
@@ -160,7 +160,7 @@ struct EffectSituationPanel: View {
                         ForEach(store.providerTargets, id: \.id) { Text($0.label).tag($0.id) }
                     }
                     picker("Where", selection: $surface) {
-                        Text("Screen Bar").tag("screen-bar")
+                        Text(SurfaceWords.screenBar).tag("screen-bar")
                         ForEach(store.deviceTargets, id: \.id) { Text($0.label).tag($0.id) }
                     }
                 }
@@ -257,7 +257,7 @@ struct EffectSituationPanel: View {
                         .foregroundStyle(.tertiary).jrbarType(.caption)
                 }
             } else {
-                Text("No assignment names this; the monitor's own \(situation.semantic.label.lowercased()) light plays.")
+                Text("No assignment names this; the background service's own \(situation.semantic.label.lowercased()) light plays.")
                     .foregroundStyle(.secondary).jrbarType(.caption)
             }
             if resolved.device != nil, resolved.device != surface {
@@ -274,7 +274,7 @@ struct EffectSituationPanel: View {
     static func sentence(winner: EffectAssignment, effect: EffectDefinition?, where title: String) -> String {
         let decider = winner.scope == .global ? "the Everywhere row decides" : "\(winner.scope.label) · \(title) decides"
         if winner.effectID == "none" { return "Nothing plays — \(decider)." }
-        guard let effect else { return "\(decider.prefix(1).uppercased() + decider.dropFirst()), but its effect is not installed, so the monitor's default plays." }
+        guard let effect else { return "\(decider.prefix(1).uppercased() + decider.dropFirst()), but its effect is not installed, so the background service's default plays." }
         return "Plays \(effect.label) — \(decider)."
     }
 

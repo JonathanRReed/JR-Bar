@@ -6,7 +6,7 @@ import SwiftUI
 struct FirmwareRows: View {
     let firmware: FirmwareStore
     let device: SettingsStore.DeviceEntry
-    /// The monitor is connected, so a command can be sent at all.
+    /// The background service is connected, so a command can be sent at all.
     let isLive: Bool
     /// The first firmware row asks for the status when the page opens
     /// and carries the search anchor.

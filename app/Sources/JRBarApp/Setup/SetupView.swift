@@ -120,7 +120,7 @@ struct SetupAgentsStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !store.monitorLive {
-                Label("Waiting for the monitor. Once it connects, you can install hooks and choose which providers show usage.",
+                Label("Waiting for the background service. Once it connects, you can install hooks and choose which providers show usage.",
                       systemImage: "bolt.horizontal.circle")
                     .jrbarType(.callout)
                     .foregroundStyle(.secondary)

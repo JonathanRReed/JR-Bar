@@ -226,12 +226,6 @@ final class ScreenBarInteraction {
     /// than straight onto the island, so the island's debounce can keep
     /// its longer floor for a pointer only crossing the menu bar.
     var onIslandHover: @MainActor (Bool, _ fromBar: Bool) -> Void = { _, _ in }
-    /// The drawn ear under the pointer right now — the hover tell's
-    /// target. Fires on the side's edges only, nil off the ears.
-    var onWingHover: @MainActor (ScreenBarWingSide?) -> Void = { _ in }
-    /// The side `onWingHover` last announced.
-    private var hoveredWing: ScreenBarWingSide?
-
     /// The "is the card pinned" read — the glass panel's pin normally,
     /// the grown island's hold while it owns the notch.
     private func cardPinned() -> Bool {
@@ -369,12 +363,12 @@ final class ScreenBarInteraction {
     }
 
     /// Something depends on the pointer even while it rests: a hover, a
-    /// card, a peek or an ear's tell can change under a still pointer —
+    /// card or peek can change under a still pointer —
     /// the island growing under it, a card's surface flipping — so the
     /// poll the band always ran keeps running at `moveInterval` while
     /// one is live, and stops when none is.
     var engaged: Bool {
-        hovering || isTooltipShown || peekState().shown || hoveredWing != nil
+        hovering || isTooltipShown || peekState().shown
     }
 
     private func keepPollingWhileEngaged() {
@@ -452,7 +446,6 @@ final class ScreenBarInteraction {
         dragFlick = NotchPullGesture()
         scrollLive = false
         scrollFired = false
-        if hoveredWing != nil { hoveredWing = nil; onWingHover(nil) }
         hideTooltip()
         // A band going away takes a grown island with it — the card is
         // the band's guest, it cannot outlive its host.
@@ -537,14 +530,6 @@ final class ScreenBarInteraction {
         notePeekHover(region == .peek, mayEnter: mayEnter)
         let menuChild = islandOwner && islandExpanded() && peekState().shown && region == .peek
         let inside = region == .band || menuChild
-        // The ear tell tracks every tick while the pointer is in the
-        // region, not just the region's edges — crossing between ears
-        // and tray inside it is the whole point of the tell.
-        let wing = region == .outside ? nil : wingSideAt(point)
-        if wing != hoveredWing {
-            hoveredWing = wing
-            onWingHover(wing)
-        }
         if inside, hovering, islandOwner != hoverOwnerIsIsland, !mayEnter {
             if hoverOwnerIsIsland { onIslandHover(false, false) }
             hovering = false
@@ -981,7 +966,7 @@ final class ScreenBarInteraction {
 
     /// The trackpad's two-finger swipe, read off scroll events the same
     /// way the island's hosting view reads them — the band is
-    /// click-through, so this runs on the monitor stream and only ever
+    /// click-through, so this runs on the background service stream and only ever
     /// counts a gesture that began inside the hit region.
     private var scrollAccumY: CGFloat = 0
     private var scrollAccumX: CGFloat = 0

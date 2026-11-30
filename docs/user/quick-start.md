@@ -3,7 +3,7 @@
 JR-Bar becomes useful as soon as one provider sends it session events. No
 hardware is required.
 
-1. Open JR-Bar and choose **Settings > Providers**.
+1. Open JR-Bar and choose **Settings > Agents**.
 2. Find a provider already installed on this Mac, then click **Install** for
    its hook.
 3. Start a new prompt in that provider. The session should appear in the
@@ -11,7 +11,7 @@ hardware is required.
 4. Click the status item to open the panel. A real permission or input request
    stays pinned at the top with **Approve** and **Deny**. JR-Bar never answers
    one on its own. To see one before an agent asks, press **Try it** on the
-   last Setup step, or **Settings > Providers > Asks > Show a demo ask**. It is
+   last Setup step, or **Settings > Agents > Try a Demo Ask**. It is
    a violet card marked **DEMO** that is made inside the app: nothing is sent
    to an agent, nothing is recorded, and **Approve**, **Deny** and **Put
    Away** only take it down.
@@ -31,7 +31,7 @@ nothing. A plan is approved in the agent's own session, so its card offers
 **Answer in the session**.
 
 To jump to the ask that has waited longest from any app, record a key for
-**Show the waiting ask** in **Settings > Shortcuts > App actions**. It has no
+**Show the waiting ask** in **Settings > Advanced > Shortcuts and links > App actions**. It has no
 key until you record one (the app keeps it in its defaults as
 `hotkeyChord.action.revealAsk`; clearing the recorder removes it). It opens the notch card when the notch is JR-Bar's,
 else the panel, and never answers.
@@ -51,12 +51,12 @@ If an ask goes unanswered, it steps up: its light brightens after 30 s and
 the menu-bar icon pulses after 2 min. By default that is where it stops. To
 add a chime that repeats every 30 s from 5 min on, or a Take over card that
 grows out of the notch, pick Chime or Take over in **Settings >
-Alerts & Sounds > Advanced > Escalation > Loudest stage**. The three delays are in
+Alerts > Advanced > Escalation > Loudest stage**. The three delays are in
 the same group. A failed session is different: it turns the light red and
 shows one banner with a short sound. A failure is not an ask and never
 escalates.
 
-How loud JR-Bar is about the rest is one choice: **Settings > Alerts & Sounds >
+How loud JR-Bar is about the rest is one choice: **Settings > Alerts >
 Alerts profile**.
 
 - **Quiet** is asks only: no finish banner, no quota alerts, and an ignored
@@ -84,14 +84,14 @@ that has sent nothing for ten minutes, with no tool call running, shows
 On a notched Mac, the Screen Bar sits flush with the menu bar when dark.
 A lit band runs just below the camera cutout. Hover over the band to peek
 at its card. Click the band to pin the card. Click the session mark on the
-left wing to open the focused session.
+left mark to open the focused session.
 
-When the Notch card is open, clicking its menu wing opens the hidden-item
+When the Notch card is open, clicking its menu mark opens the hidden-item
 popup without folding the card. Moving into the popup keeps the card open.
 Escape closes the menu first. On a short display, the menu moves up or
 scrolls to keep its controls reachable.
 
-Menu Bar is optional too. **Settings > Utilities & Toys > Menu Bar** hides the apps
+Menu Bar is optional too. **Settings > Notch & Tools > Menu Bar** hides the apps
 you pick behind JR-Bar's icon: hold ⌘ and drag an app left of the icon to hide
 it, right of it to show it, and nothing is hidden until you do. The card's first line says whether hiding works and
 why not, and **Show everything** puts every item back at any time. If the bar
@@ -100,7 +100,7 @@ there.
 
 Optional hardware uses the same light program, but it is a separate check.
 A working Screen Bar does not prove a SidePulse strip or Creator Micro 2 has
-been tested. See [Control Center](../CONTROL-CENTER.md) for the pad and the
+been tested. See [Creator Micro](../CONTROL-CENTER.md) for the pad and the
 [README](../../README.md#hardware-optional) for the lights.
 
 Useful checks:
@@ -112,5 +112,5 @@ jrbar hooks doctor
 jrbar doctor
 ```
 
-The command is optional. Install its link from **Settings > Shortcuts >
+The command is optional. Install its link from **Settings > Advanced > Shortcuts and links >
 Command line**. If something remains offline, use [recovery](recovery.md).

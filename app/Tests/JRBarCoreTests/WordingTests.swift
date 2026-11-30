@@ -4,6 +4,18 @@ import Testing
 
 @Suite("Shared wording")
 struct WordingTests {
+    @Test func surfaceNamesHaveOneSpelling() {
+        let names = [SurfaceWords.statusItem, SurfaceWords.panel, SurfaceWords.screenBar,
+            SurfaceWords.notchIsland, SurfaceWords.agents, SurfaceWords.usageCenter, SurfaceWords.summary,
+            SurfaceWords.history, SurfaceWords.studio, SurfaceWords.creatorMicro, SurfaceWords.palette,
+            SurfaceWords.settings, SurfaceWords.toys, SurfaceWords.macControls, SurfaceWords.shelfSwitches,
+            SurfaceWords.whatsNew, SurfaceWords.backgroundService]
+        let expected = ["Status item", "Panel", "Screen Bar", "Notch island", "Agents", "Usage Center",
+            "Summary", "History", "Studio", "Creator Micro", "Command Palette", "Settings", "Toys",
+            "Mac controls", "Shelf switches", "What's New", "background service"]
+        #expect(names == expected)
+    }
+
     @Test func eventStampsUseThePersonsClockAndNameOtherDays() {
         let us = Locale(identifier: "en_US")
         let utc = TimeZone(identifier: "UTC")!
@@ -16,6 +28,18 @@ struct WordingTests {
         let uk = UsageTime.eventStamp(earlierToday, now: now, locale: Locale(identifier: "en_GB"), timeZone: utc)
         #expect(uk == "12:06:32", "a 24-hour locale keeps its own clock: \(uk)")
         #expect(UsageTime.eventStamp(.nan, now: now) == "")
+    }
+
+    @Test func quotaNumbersNameTheirDirectionAndThreshold() {
+        #expect(UsageNumber.used(42) == "42% used")
+        #expect(UsageNumber.used(nil) == "No reading")
+        #expect(UsageNumber.missingReading(age: 7200) == "No reading for 2h")
+        #expect(UsageNumber.missingReading(age: nil) == "No reading")
+        #expect(UsageNumber.quotaTone(18) == .normal)
+        #expect(UsageNumber.quotaTone(90) == .attention)
+        #expect(UsageNumber.quotaTone(99) == .attention)
+        #expect(UsageNumber.quotaTone(100) == .failure)
+        #expect(UsageNumber.quotaTone(80, threshold: 80) == .attention)
     }
 
     @Test func numbers() {

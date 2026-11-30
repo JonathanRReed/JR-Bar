@@ -10,7 +10,7 @@ struct NotificationsPage: View {
     @Environment(\.renderSnapshot) private var renderSnapshot
 
     static let focusModes: [(value: String, label: String)] = [
-        ("mute", "Mute"), ("dim", "Dim"), ("pause", "Pause"), ("asks_only", "Asks only"), ("dark", "Dark"),
+        ("mute", "Pause alerts"), ("dark", "Lights off"),
     ]
 
     /// The Focus modes every Mac has, by their system identifiers.
@@ -344,7 +344,7 @@ struct EscalationCeilingRow: View {
 
 /// Settings › Alerts & Sounds › Advanced › Calendar & reminders: the daemon's two
 /// EventKit glows — a calm purple breathe before a timed event, and an
-/// amber glow when a Reminder comes due. Both read in the monitor; macOS
+/// amber glow when a Reminder comes due. Both read in the background service; macOS
 /// asks for access the first time one is on, and a refused grant says
 /// so here instead of glowing never.
 struct CalendarGlowSection: View {
@@ -371,7 +371,7 @@ struct CalendarGlowSection: View {
 
 /// A warning under an EventKit glow when macOS has refused the grant —
 /// the glow would otherwise just never come. Nothing here asks: the
-/// first prompt belongs to the monitor turning the glow on, and a
+/// first prompt belongs to the background service turning the glow on, and a
 /// refusal only deep-links to the pane that can undo it.
 struct EventKitAccessNote: View {
     let entity: EKEntityType
@@ -384,7 +384,7 @@ struct EventKitAccessNote: View {
                 StatusBanner(entity == .event ? "Calendar access is off" : "Reminders access is off",
                              detail: status == .writeOnly ? "Full access is needed to read these events."
                                 : "Allow access in System Settings to show these events.") {
-                    Button("Open Settings") {
+                    Button("Open \(SurfaceWords.settings)") {
                         _ = Task { @MainActor in
                             await SetupModel.act(on: entity == .event ? .calendar : .reminders)
                         }

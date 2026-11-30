@@ -334,7 +334,7 @@ enum MenuBarCommands {
                                            action: .toggleHidden)]),
             MenuBarCommand(
                 id: "menubar.hideAll", kind: .command, title: "Hide All Apps",
-                subtitle: "Everything but the clock and Control Center",
+                subtitle: "Everything but the clock and system controls",
                 symbol: "eye.slash", tint: .gray, keywords: ["declutter", "tidy"],
                 verbs: [MenuBarCommandVerb(id: "run", title: "Hide All", symbol: "eye.slash",
                                            action: .hideAll, confirmation: "All apps hidden")]),

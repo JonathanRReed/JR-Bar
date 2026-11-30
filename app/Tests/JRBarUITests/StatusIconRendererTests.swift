@@ -244,7 +244,7 @@ struct StatusMetersTests {
         let renderer = StatusIconRenderer()
         let spent = Self.meter("claude", 1.0)
         #expect(spent.warning == .none)
-        #expect(spent.readout == "Claude 100%")
+        #expect(spent.readout == "Claude 100% used")
         #expect(renderer.image(for: StatusIconSpec(style: .meters, meters: [spent])).isTemplate)
         #expect(Self.meter("claude", 0.97).warning == .red)
         #expect(Self.meter("claude", 0.85).warning == .amber)
@@ -262,7 +262,7 @@ struct StatusMetersTests {
         nearlyFull.stale = true
         #expect(nearlyFull.warning == .none, "an old figure cannot turn the strip red")
         #expect(StatusIconSpec(style: .meters, meters: [nearlyFull]).meterWarning == .none)
-        #expect(stale.readout == "Claude 50% (stale)")
+        #expect(stale.readout == "Claude 50% used (stale)")
         var unread = StatusMeter(id: "grok", name: "Grok", fraction: nil)
         unread.stale = true
         #expect(unread.readout == "Grok no reading (stale)")
@@ -377,7 +377,7 @@ struct StatusMetersTests {
         #expect(lines.count == 3)
         #expect(lines[0] == "JR-Bar · Needs input · 2 working · 1 needs you")
         #expect(lines[1] == "Amber dot: something needs you.")
-        #expect(lines[2] == "Claude 42% · Codex 100% · 2 more")
+        #expect(lines[2] == "Claude 42% used · Codex 100% used · 2 more")
         // Every dot state says what it means, and none of them repeats another.
         let meanings = StatusDotState.allCases.map(\.meaning)
         #expect(Set(meanings).count == StatusDotState.allCases.count)

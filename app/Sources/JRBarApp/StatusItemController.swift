@@ -1048,7 +1048,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         feedItem.attributedTitle = Self.infoLine(description)
     }
 
-    /// The monitor line, whole (`StatusMenuLines.monitor`).
+    /// The background service line, whole (`StatusMenuLines.monitor`).
     func setCore(description: String) {
         guard description != lastCoreDescription else { return }
         lastCoreDescription = description

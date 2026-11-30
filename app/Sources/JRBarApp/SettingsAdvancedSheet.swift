@@ -55,7 +55,7 @@ struct RemotePage: View {
                 SettingRow(SettingsFormRows.accessKey.title, subtitle: "Bearer token for local tools.") {
                     ActionButton("Copy key") { store.copyServeToken() }
                         .disabled(!(store.values.bool("serve_enabled") ?? false) || !store.isLive)
-                        .help("Fetches the endpoint's bearer token from the monitor and copies it")
+                        .help("Fetches the endpoint's bearer token from the background service and copies it")
                 }
             }
         }
@@ -205,7 +205,7 @@ struct StreamDeckCard: View {
 
     var body: some View {
         SettingGroup(note: "Copy the status link and key, then paste them into a Stream Deck web-request action.", anchor: "Stream Deck") {
-            SettingsFoldRow(store, id: SettingsFold.streamDeck, title: "Settings",
+            SettingsFoldRow(store, id: SettingsFold.streamDeck, title: SurfaceWords.settings,
                             subtitle: "Share status with local tools and copy its access key.") {
                 SettingsNavigationRow(SettingsHome.localTools.linkTitle) { store.revealHome(.localTools) }
                 Toggle("Answer from a key", isOn: Binding(
@@ -232,7 +232,7 @@ struct StreamDeckCard: View {
                             .textSelection(.enabled)
                         ActionButton("Copy key") { store.copyServeToken() }
                             .disabled(!enabled || !store.isLive)
-                            .help("Fetches the endpoint's bearer token from the monitor and copies it")
+                            .help("Fetches the endpoint's bearer token from the background service and copies it")
                     }
                     .fixedSize(horizontal: true, vertical: false)
                 }
@@ -268,8 +268,8 @@ struct AdvancedPage: View {
     var body: some View {
         SettingGroup("Diagnostics") {
             ConnectionWordRow(store: store)
-            SettingsRow("Core version") { Text(store.core.hello?.coreVersion ?? "—").foregroundStyle(.secondary) }
-            SettingsRow("Socket") {
+            SettingsRow("Background service version") { Text(store.core.hello?.coreVersion ?? "—").foregroundStyle(.secondary) }
+            SettingsRow("Connection") {
                 Text(store.core.socketPath).jrbarType(.callout).fontDesign(.monospaced).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             SettingsRow("Capabilities") {
@@ -279,10 +279,10 @@ struct AdvancedPage: View {
                     .frame(maxWidth: 380, alignment: .trailing)
             }
             GenerationsRow(store: store)
-            SettingRow(SettingsFormRows.stateFolder.title, subtitle: "The monitor's data on this Mac.") {
+            SettingRow(SettingsFormRows.stateFolder.title, subtitle: "The background service's data on this Mac.") {
                 Button("Reveal in Finder") { store.revealStateFolder() }
             }
-            SettingRow(SettingsFormRows.doctor.title, subtitle: "Checks the monitor's health.") {
+            SettingRow(SettingsFormRows.doctor.title, subtitle: "Checks the background service's health.") {
                 Button(store.doctorRunning ? "Running…" : "Run Doctor") { store.runDoctor() }
                     .disabled(!store.isLive || store.doctorRunning)
             }
@@ -296,7 +296,7 @@ struct AdvancedPage: View {
             LogTail(entries: store.core.logTail)
         } header: {
             HStack {
-                Text("Core log")
+                Text("Background service log")
                 Spacer()
                 Text("\(store.core.logTail.count) lines").jrbarType(.callout).foregroundStyle(.tertiary)
             }
@@ -305,7 +305,7 @@ struct AdvancedPage: View {
     }
 }
 
-/// Puts one page's settings back to the monitor's defaults.
+/// Puts one page's settings back to the background service's defaults.
 struct ResetGroup: View {
     @Bindable var store: SettingsStore
 
@@ -410,7 +410,7 @@ struct DoctorSheet: View {
                 SettingsIconTile(symbol: "stethoscope", tint: SettingsStore.Chapter.advanced.tint, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Doctor").jrbarType(.title3).fontWeight(.semibold)
-                    Text("What the monitor checked just now.")
+                    Text("What the background service checked just now.")
                         .jrbarType(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -480,7 +480,7 @@ struct DiagnosticsCopyGroup: View {
     var body: some View {
         SettingGroup("Report") {
             SettingRow(SettingsFormRows.copyDiagnostics.title,
-                       subtitle: "Version, build and commit beside the monitor's, the Doctor's checks, every permission and the last \(DiagnosticsReport.logLines) log lines — home folder, tokens, addresses and webhook paths taken out.") {
+                       subtitle: "Version, build and commit beside the background service's, the Doctor's checks, every permission and the last \(DiagnosticsReport.logLines) log lines — home folder, tokens, addresses and webhook paths taken out.") {
                 Button(store.diagnosticsCopying ? "Copying…" : "Copy") { store.copyDiagnostics() }
                     .disabled(store.diagnosticsCopying)
             }
@@ -496,8 +496,8 @@ struct SettingsTransferGroup: View {
     @Bindable var store: SettingsStore
 
     var body: some View {
-        SettingGroup("Transfer", note: "Import writes only what you tick; the monitor checks every setting as it lands. A file never turns on a request that leaves this Mac, a hook program, a phone link or a permission prompt; those stay off until you turn them on here.") {
-            SettingRow(SettingsFormRows.exportSettings.title, subtitle: "The monitor's settings, devices, Utilities, Toys, shortcuts and sounds, as one JSON file.") {
+        SettingGroup("Transfer", note: "Import writes only what you tick; the background service checks every setting as it lands. A file never turns on a request that leaves this Mac, a hook program, a phone link or a permission prompt; those stay off until you turn them on here.") {
+            SettingRow(SettingsFormRows.exportSettings.title, subtitle: "The background service's settings, devices, Utilities, Toys, shortcuts and sounds, as one JSON file.") {
                 Button("Export…") { store.exportSettings() }
             }
             SettingRow(SettingsFormRows.importSettings.title, subtitle: "Open an export and choose which parts to take.") {
@@ -559,7 +559,7 @@ struct SettingsImportSheet: View {
                 }
             }
             if let schema = bundle.schema, schema > knownSchema {
-                CardNote("Its monitor settings are a newer shape; keys this JR-Bar does not know are skipped.",
+                CardNote("Its background service settings are a newer shape; keys this JR-Bar does not know are skipped.",
                          symbol: "exclamationmark.triangle.fill", tint: Tone.neutral.color)
             }
             if !bundle.categories.isEmpty {
@@ -579,7 +579,7 @@ struct SettingsImportSheet: View {
                                     Text(category.title)
                                     Text(bundle.summary(of: category)).foregroundStyle(.tertiary)
                                 }
-                                Text(needsMonitor(category) ? "Needs the monitor running." : category.detail)
+                                Text(needsMonitor(category) ? "Needs the background service running." : category.detail)
                                     .jrbarType(.callout)
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -835,7 +835,7 @@ private struct LinksGroup: View {
         ("jrbar://quiet?mode=dim&for=1h", "Quiet JR-Bar (until=08:00 works too; jrbar://quiet/end ends it)"),
         ("jrbar://deepwork?for=50m", "Deep work: asks-only quiet, then what the agents did meanwhile"),
         ("jrbar://ask", "Open the panel on the waiting ask"),
-        ("jrbar://overview/graph", "Open the Overview on its Graph"),
+        ("jrbar://overview/graph", "Open the Agents window on its Graph"),
         ("jrbar://aquarium", "Open the Aquarium, or bring it forward"),
         ("jrbar://menubar/reveal", "Reveal the hidden menu bar items"),
         ("jrbar://settings/shortcuts", "Open Settings on a page"),
@@ -895,7 +895,7 @@ struct SettingsPrivacyPage: View {
         SettingGroup("Presence") {
             SettingToggle(store, SettingsFormRows.micAndCameraPresence.title, path: SettingsFormRows.micAndCameraPresence.path, default: true)
         }
-        SettingGroup("History") {
+        SettingGroup(SurfaceWords.history) {
             SettingToggle(store, SettingsFormRows.keepHistory.title, path: SettingsFormRows.keepHistory.path)
             SettingIntPicker(store, SettingsFormRows.keepFor.title, path: SettingsFormRows.keepFor.path, options: [
                 (1, "1 day"), (7, "7 days"), (30, "30 days"), (90, "90 days"),

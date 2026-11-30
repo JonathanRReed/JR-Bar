@@ -49,7 +49,7 @@ struct DotTravelStyleRow: View {
             : "One LED lights, then the other, then they let go in turn, so you can see which way the light is going."
     }
 
-    /// The monitor's two-LED travel at the default 2.2 s cycle
+    /// The background service's two-LED travel at the default 2.2 s cycle
     /// (`motion_shapes.dot_wipe` and the rolled `DOT_TAIL`).
     static func program(_ style: String) -> String {
         let peak = "#00E5FF"
@@ -64,7 +64,7 @@ struct DotTravelStyleRow: View {
 }
 
 /// Whether the Dot is drawing its own display or playing what its role
-/// gives it. Linked with the Extend role the monitor sends the Dot the
+/// gives it. Linked with the Extend role the background service sends the Dot the
 /// Pro's program narrowed to two LEDs; with Asks, the alert beacon; with
 /// Call, the call light. Either way the Dot's own Travel and Strip
 /// direction have nothing to act on until its role is On its own or the

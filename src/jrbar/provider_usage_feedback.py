@@ -25,6 +25,7 @@ from .provider_reset_events import (
     ResetChannelOutcome,
     ResetChannelReceipt,
 )
+from .wording import quota_used_from_remaining
 
 # The first NSSound of a session starts the audio stack, which held the
 # daemon's run loop for more than five seconds on 2026-10-07 (a watchdog line
@@ -290,7 +291,7 @@ def _pace_event_fields(state, key: str, provider_id: str, label: str, *, now: fl
                 runs_out = reading.exhaustion_epoch if reading is not None else None
                 fields["runs_out_at"] = runs_out
                 parts = [
-                    f"{round(lane.remaining_percent)}% left",
+                    quota_used_from_remaining(lane.remaining_percent),
                     f"runs out around {_clock_words(runs_out, now)}" if runs_out else None,
                     resets,
                 ]

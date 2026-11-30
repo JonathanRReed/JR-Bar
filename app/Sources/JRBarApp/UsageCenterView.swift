@@ -14,7 +14,7 @@ struct UsageCenterView: View {
         HStack(spacing: 0) {
             List(selection: Binding(get: { visibleSelection }, set: { selection = $0 })) {
                 Label {
-                    Text("Overview")
+                    Text(SurfaceWords.summary)
                         .foregroundStyle(visibleSelection == "overview" ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
                 } icon: { Image(systemName: "tablecells") }
                     .jrbarSidebarSelection(visibleSelection == "overview")
@@ -41,7 +41,7 @@ struct UsageCenterView: View {
                     if store.providers.isEmpty {
                         WindowEmptyState(symbol: store.isLive ? "chart.xyaxis.line" : "bolt.horizontal.circle",
                             title: store.isLive ? "No usage yet" : MonitorWords.label,
-                            text: store.isLive ? "Installed providers appear when the monitor reports them." : "Your usage will appear when JR-Bar reconnects.",
+                            text: store.isLive ? "Installed providers appear when the background service reports them." : "Your usage will appear when JR-Bar reconnects.",
                             actionTitle: "Open Providers", action: store.openUsageSettings)
                     } else {
                         if !store.isLive { StatusBanner(MonitorWords.label, detail: "Showing the last readings.") }
@@ -59,6 +59,7 @@ struct UsageCenterView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .font(JRBarTokens.TypeStyle.body.font)
+        .environment(\.quotaAlertThreshold, store.document?.array("quota_alert_thresholds")?.compactMap(\.doubleValue).min() ?? 90)
         .frame(minWidth: 800, minHeight: 480)
         .toolbar {
             if visibleSelection != "overview" {
@@ -212,7 +213,7 @@ enum UsageCardCopy {
     }
 
     static func pricingDisclosure(_ history: UsageHistory) -> String {
-        guard let pricing = history.pricing else { return "Approximate: the monitor reported no price table for this provider." }
+        guard let pricing = history.pricing else { return "Approximate: the background service reported no price table for this provider." }
         var text: String
         if pricing.estimated {
             text = "Approximate: list prices"

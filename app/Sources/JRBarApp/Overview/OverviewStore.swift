@@ -976,7 +976,7 @@ final class OverviewStore {
         case .noAsk: return "No open ask on this session"
         case .remote: return "A remote session — answer it on \(entry.session.origin?.label ?? "the machine it runs on")"
         case .decided: return entry.session.ask?.decidedLine
-        case .notAnswerable: return "The monitor reports this ask cannot be answered from here"
+        case .notAnswerable: return "The background service reports this ask cannot be answered from here"
         }
     }
 

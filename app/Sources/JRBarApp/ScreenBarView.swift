@@ -1,3 +1,4 @@
+import JRBarUI
 import AppKit
 import JRBarCore
 import JRBarLEDS
@@ -111,7 +112,7 @@ final class ScreenBarView: NSView {
     }
 
     static let markMinWidth: CGFloat = 22
-    /// The tray's bottom corner — the notch profile's resolution
+    /// The bar's bottom corner — the notch profile's resolution
     /// (`screen_bar_notch_profile` + `screen_bar_notch_corner`), pushed
     /// by the controller so the wrap's silhouette is the bezel's own.
     var notchCornerRadius: CGFloat = NotchProfile.standardCornerRadius {
@@ -598,7 +599,7 @@ final class ScreenBarView: NSView {
             if self.wingsModel.rightEar != rightRect { self.wingsModel.rightEar = rightRect }
         }
         if animateContent {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.75), mutate)
+            withAnimation(JRBarTokens.Motion.rowChange.animation(reduceMotion: reduced), mutate)
         } else {
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true
@@ -694,25 +695,9 @@ final class ScreenBarView: NSView {
             if side == .left { wingsModel.leftPull = eased } else { wingsModel.rightPull = eased }
         }
         if springBack, !Self.reduceMotion {
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.65), write)
+            withAnimation(JRBarTokens.Motion.notchClose.animation(reduceMotion: Self.reduceMotion), write)
         } else {
             write()
-        }
-    }
-
-    /// The hover tell: the ear under the pointer swells a few points
-    /// outward — proof the notch is alive while the island's intent
-    /// debounce decides whether the hover meant the card. A nil side
-    /// settles both.
-    func setWingHover(_ side: ScreenBarWingSide?) {
-        let write = { [wingsModel] in
-            wingsModel.leftSwell = side == .left
-            wingsModel.rightSwell = side == .right
-        }
-        if Self.reduceMotion {
-            write()
-        } else {
-            withAnimation(.spring(response: 0.2, dampingFraction: 0.65), write)
         }
     }
 

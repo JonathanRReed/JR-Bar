@@ -148,24 +148,30 @@ struct WindowPresenterTests {
         WindowPresenter.logSuppressionAtLaunch()
     }
 
+    nonisolated private static func scanningOffMain() -> Bool { !Thread.isMainThread }
+
     /// Reads every source file, which takes most of a minute on a busy
     /// Mac: it runs off the main actor so the suites that need the main
     /// actor are not held behind it.
     @Test("native window presentation stays inside the guarded presenter")
     nonisolated func noBypasses() async throws {
-        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        var offenders: [String] = []
-        for directory in ["Sources", "Tests"] {
-            let walker = FileManager.default.enumerator(at: app.appending(path: directory), includingPropertiesForKeys: nil)
-            while let file = walker?.nextObject() as? URL {
-                guard file.pathExtension == "swift", file.lastPathComponent != "WindowPresenter.swift",
-                      file.lastPathComponent != "WindowPresenterTests.swift",
-                      file.lastPathComponent != "DesktopServices.swift" else { continue }
-                let source = try String(contentsOf: file, encoding: .utf8)
-                offenders += try presentationViolations(in: source).map { "\(file.lastPathComponent): \($0)" }
+        let offenders = try await Task.detached {
+            #expect(Self.scanningOffMain(), "Source scanning must not block UI tests")
+            let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent()
+            var offenders: [String] = []
+            for directory in ["Sources", "Tests"] {
+                let walker = FileManager.default.enumerator(at: app.appending(path: directory), includingPropertiesForKeys: nil)
+                while let file = walker?.nextObject() as? URL {
+                    guard file.pathExtension == "swift", file.lastPathComponent != "WindowPresenter.swift",
+                          file.lastPathComponent != "WindowPresenterTests.swift",
+                          file.lastPathComponent != "DesktopServices.swift" else { continue }
+                    let source = try String(contentsOf: file, encoding: .utf8)
+                    offenders += try presentationViolations(in: source).map { "\(file.lastPathComponent): \($0)" }
+                }
             }
-        }
+            return offenders
+        }.value
         #expect(offenders.isEmpty, "Route presentation through WindowPresenter: \(offenders)")
     }
 }

@@ -108,7 +108,7 @@ public struct DotRoleReadout: Equatable, Sendable {
         guard live else {
             return DotRoleReadout(chosen: chosen, active: nil, rendersItself: false,
                                   headline: MonitorWords.label,
-                                  detail: "Reconnect the monitor to see what the Dot is doing.")
+                                  detail: "Reconnect the background service to see what the Dot is doing.")
         }
         let active = dot?.role.map(DotRole.parse)
         let rendersItself = dot != nil && dot?.role == nil
@@ -191,7 +191,7 @@ public struct DotRoleReadout: Equatable, Sendable {
             detail = "Nothing is driving the Dot but the Dot."
         }
         if settling {
-            detail = "The monitor has not picked this up yet."
+            detail = "The background service has not picked this up yet."
         }
         var readout = DotRoleReadout(chosen: chosen, active: active, rendersItself: rendersItself,
                                      headline: headline, detail: detail, settling: settling)
@@ -250,7 +250,7 @@ public struct DotRoleReadout: Equatable, Sendable {
     private static func missing(chosen: DotRole) -> DotRoleReadout {
         DotRoleReadout(chosen: chosen, active: nil, rendersItself: false,
                        headline: "No Dot in the lights frame",
-                       detail: "The monitor reports nothing for the Dot; plug it in or link it to see this.",
+                       detail: "The background service reports nothing for the Dot; plug it in or link it to see this.",
                        settling: false)
     }
 

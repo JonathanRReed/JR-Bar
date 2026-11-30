@@ -4,7 +4,7 @@ import Foundation
 /// no extra build step. Since macOS 15.4 `mediaremoted` only answers
 /// processes carrying the private `com.apple.mediaremote.now-playing-read-access`
 /// entitlement — our app can never hold it (the binary is killed at launch).
-/// `/usr/bin/perl` is a platform binary that *does* hold it, so the monitor
+/// `/usr/bin/perl` is a platform binary that *does* hold it, so the background service
 /// spawns perl and has its DynaLoader `dl_load_file` this dylib, which calls
 /// MediaRemote inside the entitled process and streams one JSON line per
 /// now-playing change on stdout — the mediaremote-adapter pattern

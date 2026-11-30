@@ -23,8 +23,8 @@ struct OverviewLink: Identifiable, Hashable, Sendable {
 
         var title: String {
             switch self {
-            case .core: "Core"
-            case .nodes: "Nodes"
+            case .core: "Background service"
+            case .nodes: "Computers"
             case .devices: "Devices"
             case .providers: "Providers"
             }
@@ -101,7 +101,7 @@ enum OverviewLinkage {
             for index in out.indices where out[index].group != .core {
                 if out[index].tone == .good { out[index].tone = .warn }
                 if out[index].usageStatus == .ready { out[index].usageStatus = .stale }
-                out[index].facts.append(.init("Reading", "on record; monitor state unavailable"))
+                out[index].facts.append(.init("Reading", "on record; background service state unavailable"))
             }
         }
         return out
@@ -113,12 +113,12 @@ enum OverviewLinkage {
         var facts: [OverviewLinkFact] = []
         facts.append(.init("Link", s.connected ? "Connected" : (s.connecting ? MonitorWords.reconnecting : "Not connected")))
         if let version = s.coreVersion { facts.append(.init("Version", version)) }
-        if let pid = s.corePID { facts.append(.init("Daemon pid", "\(pid)")) }
+        if let pid = s.corePID { facts.append(.init("Background service pid", "\(pid)")) }
         if s.connected, let at = s.connectedAt {
             facts.append(.init("Connected for", AgentMonitorFeed.ageText(now.timeIntervalSince(at))))
         }
         if s.connected, s.stateStale, let age = s.stateAge {
-            facts.append(.init("Last update", "\(AgentMonitorFeed.ageText(age)) ago — the monitor is quiet"))
+            facts.append(.init("Last update", "\(AgentMonitorFeed.ageText(age)) ago — the background service is quiet"))
         }
         if s.inFlight > 0 { facts.append(.init("In flight", "\(s.inFlight)")) }
         if let reason = s.offlineReason, !reason.isEmpty, !s.connected {
@@ -143,7 +143,7 @@ enum OverviewLinkage {
         return OverviewLink(
             id: "core", group: .core,
             symbol: "bolt.horizontal.circle.fill",
-            title: s.coreVersion.map { "Core \($0)" } ?? "Core",
+            title: s.coreVersion.map { "Background service \($0)" } ?? "Background service",
             subtitle: subtitle,
             tone: tone, facts: facts)
     }

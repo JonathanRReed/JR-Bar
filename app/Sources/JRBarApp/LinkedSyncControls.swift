@@ -6,7 +6,7 @@ import SwiftUI
 /// the strip's beat (`jrbar.linked_sync`; `docs/CORE-PROTOCOL.md`,
 /// "Keeping the Dot on the strip's beat").
 ///
-/// The Dot's own clock runs about 2.7% slow, so the monitor times every
+/// The Dot's own clock runs about 2.7% slow, so the background service times every
 /// Dot write from the strip's recorded start and the Dot's measured clock,
 /// and re-syncs it before it drifts past the tolerance. The page offers the
 /// physical placement, a constant trim for a pair that still reads
@@ -18,7 +18,7 @@ struct LinkedSyncControls: View {
     @ViewState private var checkFailure: String?
     /// The request is in flight.
     @ViewState private var sending = false
-    /// The end the monitor's reply named, until a lights frame carries it.
+    /// The end the background service's reply named, until a lights frame carries it.
     @ViewState private var requestedUntil: Date?
 
     static let styles: [(value: String, label: String)] = [("continue", "Continue"), ("mirror", "Mirror")]
@@ -115,7 +115,7 @@ struct LinkedSyncControls: View {
 }
 
 /// The Clock disclosure's rows: the clock correction itself, and how far
-/// the Dot may drift before the monitor re-syncs it.
+/// the Dot may drift before the background service re-syncs it.
 struct LinkedClockRows: View {
     @Bindable var store: SettingsStore
 
@@ -153,7 +153,7 @@ struct LinkedBrightnessToggle: View {
 /// stop protecting it so Finder can eject it again.
 struct EjectGuardRow: View {
     let store: SettingsStore
-    /// Started on a reading it was handed instead of asking the monitor
+    /// Started on a reading it was handed instead of asking the background service
     /// (the render proof draws every state this way).
     private let seeded: Bool
     @ViewState private var reading: EjectGuardReading?
@@ -176,8 +176,8 @@ struct EjectGuardRow: View {
                     .disabled(!(reading?.canProtect ?? false) || working || !store.core.isLive)
             }
         }
-        // Asked again whenever the monitor comes (back) up: asked once, a
-        // page opened before the monitor was live said "Asking…" forever.
+        // Asked again whenever the background service comes (back) up: asked once, a
+        // page opened before the background service was live said "Asking…" forever.
         .task(id: store.core.isLive) {
             if !seeded { await load() }
         }
@@ -186,7 +186,7 @@ struct EjectGuardRow: View {
     private var subtitle: String {
         if let failure { return failure }
         if let reading { return reading.words }
-        return store.core.isLive ? "Asking the monitor…" : "Shown once the monitor is running."
+        return store.core.isLive ? "Asking the background service…" : "Shown once the background service is running."
     }
 
     private func load() async {
@@ -196,7 +196,7 @@ struct EjectGuardRow: View {
             reading = parsed
             failure = nil
         } else {
-            failure = reply?.error?.message ?? "The monitor did not say how the eject guard is set up."
+            failure = reply?.error?.message ?? "The background service did not say how the eject guard is set up."
         }
     }
 

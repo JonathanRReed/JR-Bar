@@ -112,7 +112,7 @@ struct MenuBarPositionModelTests {
         #expect(crowded.headline == "The bar is too full for the JR-Bar icon")
         #expect(crowded.detail.contains("macOS is holding 5 items in its « overflow"))
         #expect(crowded.detail.contains("at least 1 menu bar item"))
-        #expect(crowded.detail.contains("Control Center"))
+        #expect(crowded.detail.contains("System Settings"))
         #expect(crowded.fix == nil)
         #expect(crowded.offersShowEverything)
         // Without a count it still says what to do.

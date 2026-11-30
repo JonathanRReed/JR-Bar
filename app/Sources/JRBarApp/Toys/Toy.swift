@@ -182,7 +182,7 @@ struct ToyCard: View {
     }
 
     private func setExpanded(_ open: Bool) {
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) {
+        withAnimation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation) {
             if let settings { settings.setCard(toy.id, expanded: open) } else { localExpanded = open }
         }
     }
@@ -196,7 +196,7 @@ struct ToyCard: View {
                     .padding(.horizontal, -8)
                     .padding(.vertical, -4)
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: lit)
+            .animation(reduceMotion ? nil : JRBarTokens.Motion.notchSettle.animation, value: lit)
             .id(SettingsStore.cardAnchor(toy.id))
         if expanded {
             VStack(alignment: .leading, spacing: 0) {

@@ -230,7 +230,7 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
         add[kSecValueData as String] = SettingsSealKeyItem.encode(key)
         add[kSecAttrAccess as String] = access
         add[kSecAttrLabel as String] = Self.label
-        add[kSecAttrComment as String] = "Seals the JR-Bar settings that switch on answering, webhooks and other sensitive features. Only JR-Bar reads it."
+        add[kSecAttrComment as String] = "Protects the JR-Bar settings that switch on answering, webhooks and other sensitive features. Only JR-Bar reads it."
         let status = SecItemAdd(add as CFDictionary, nil)
         if status == errSecDuplicateItem { return loadOrCreate(allowPrompt: false) }
         guard status == errSecSuccess else { return .unavailable(.of(status: status)) }
@@ -435,9 +435,9 @@ public enum SettingsSealNotice: Equatable, Sendable {
         case .ignoredChange:
             return "A protected setting was changed outside JR-Bar and was ignored."
         case .keychainUnavailable:
-            return "Protected settings are not sealed (Keychain unavailable)"
+            return "Settings are not protected. Keychain unavailable."
         case .notSealed:
-            return "Protected settings are not sealed"
+            return "Settings are not protected"
         }
     }
 
@@ -449,7 +449,7 @@ public enum SettingsSealNotice: Equatable, Sendable {
         case .keychainUnavailable(let problem):
             return "\(problem.sentence) Until it does, a program running as you can change them by editing the settings file."
         case .notSealed(let reason):
-            return reason ?? "JR-Bar has a key but the monitor has not sealed the settings under it yet."
+            return reason ?? "JR-Bar has a key but has not protected the current settings yet."
         }
     }
 
@@ -473,7 +473,7 @@ public enum SettingsSealNotice: Equatable, Sendable {
             // The first launch of a build with protection: the app is about to ask.
             return adoptFailure.map { .notSealed(reason: $0) }
         case .unavailable:
-            return .notSealed(reason: "The monitor did not take JR-Bar's key, so a program running as you can change them by editing the settings file.")
+            return .notSealed(reason: "The background service did not take JR-Bar's key, so a program running as you can change them by editing the settings file.")
         }
     }
 }
@@ -515,12 +515,12 @@ public final class SettingsSealCoordinator {
     }
 
     public var stateWord: String {
-        if keyProblem != nil { return "Not sealed · Keychain unavailable" }
+        if keyProblem != nil { return "Not protected · Keychain unavailable" }
         switch status?.state {
-        case .sealed: return "Sealed"
-        case .notSealed: return "Not sealed yet"
-        case .unavailable: return "Not sealed"
-        case nil: return "Waiting for the monitor"
+        case .sealed: return "Protected"
+        case .notSealed: return "Not protected yet"
+        case .unavailable: return "Not protected"
+        case nil: return "Waiting for the background service"
         }
     }
 
@@ -554,10 +554,10 @@ public final class SettingsSealCoordinator {
                 adoptFailure = nil
                 holder.markSealed()
             } else {
-                adoptFailure = reply.error?.message ?? "The monitor would not seal the settings."
+                adoptFailure = reply.error?.message ?? "The background service would not protect the settings."
             }
         } catch {
-            adoptFailure = "The monitor did not answer when JR-Bar asked it to seal the settings."
+            adoptFailure = "The background service did not answer when JR-Bar asked it to protect the settings."
         }
     }
 
@@ -570,9 +570,9 @@ public final class SettingsSealCoordinator {
         defer { working = false }
         do {
             let reply = try await send("keep_protected_change")
-            resultLine = reply.ok ? "The change was kept and sealed." : (reply.error?.message ?? "The change could not be kept.")
+            resultLine = reply.ok ? "The change was kept and protected." : (reply.error?.message ?? "The change could not be kept.")
         } catch {
-            resultLine = "The monitor did not answer."
+            resultLine = "The background service did not answer."
         }
     }
 
@@ -587,12 +587,12 @@ public final class SettingsSealCoordinator {
             if reply.ok {
                 adoptFailure = nil
                 holder.markSealed()
-                resultLine = "Protection was reset: the settings as they are now are sealed."
+                resultLine = "The current settings are protected."
             } else {
                 resultLine = reply.error?.message ?? "Protection could not be reset."
             }
         } catch {
-            resultLine = "The monitor did not answer."
+            resultLine = "The background service did not answer."
         }
     }
 
@@ -607,7 +607,7 @@ public final class SettingsSealCoordinator {
         keyProblem = holder.currentProblem
         if gotKey {
             adoptTried = false
-            resultLine = "JR-Bar has its key. Restarting the monitor to seal the settings."
+            resultLine = "JR-Bar has its key. Restarting the background service to protect the settings."
             onNeedsDaemonRestart?()
         } else if keyProblem == nil {
             resultLine = "JR-Bar already has its key."

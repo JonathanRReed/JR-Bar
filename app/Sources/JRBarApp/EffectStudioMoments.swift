@@ -122,7 +122,7 @@ struct LightMoment: Identifiable, Equatable {
     ]
 }
 
-/// One cue as the monitor's `list_cues` reports it: whether it is on,
+/// One cue as the background service's `list_cues` reports it: whether it is on,
 /// what switches it, and for the milestone odometer where the count
 /// stands. A monitor without the command answers `unknown_command`, and
 /// the room keeps the switches it always had.
@@ -131,7 +131,7 @@ struct LightCueState: Decodable, Equatable {
     let enabled: Bool
     let defaultEnabled: Bool?
     let setting: String?
-    /// Milestone odometer only: completions counted since the monitor
+    /// Milestone odometer only: completions counted since the background service
     /// started, and the next step above them (nil past the last).
     let count: Int?
     let nextStep: Int?
@@ -169,7 +169,7 @@ struct LightCueList: Decodable {
     let cues: [LightCueState]
 }
 
-/// What a moment's switch is: the monitor's own cue switch when it lists
+/// What a moment's switch is: the background service's own cue switch when it lists
 /// the cue, the older opt-in setting when it does not, else nothing to
 /// switch (the Dot's heartbeat is a display, not a cue).
 enum MomentSwitch: Equatable {
@@ -186,7 +186,7 @@ enum MomentSwitch: Equatable {
     /// "37 finished · next at 50", "120 finished · past the last step".
     static func milestoneLine(_ cue: LightCueState) -> String? {
         guard let count = cue.count else { return nil }
-        let finished = "\(count) finished since the monitor started"
+        let finished = "\(count) finished since the background service started"
         guard let next = cue.nextStep else { return finished + " · past the last step" }
         return finished + " · next at \(next)"
     }
@@ -197,7 +197,7 @@ enum MomentSwitch: Equatable {
 /// can be played on the Screen Bar.
 struct LightMomentsView: View {
     @Bindable var store: EffectStudioStore
-    /// The monitor's cue switches by id; nil until `list_cues` answers
+    /// The background service's cue switches by id; nil until `list_cues` answers
     /// (and for good on a monitor without it).
     @ViewState private var cues: [String: LightCueState]?
 
@@ -334,7 +334,7 @@ private struct MomentRow: View {
         .settingControl(control == .always ? [] : moment.setting.map { [$0] } ?? [])
     }
 
-    /// The switch moved: through the monitor's cue switch when it has
+    /// The switch moved: through the background service's cue switch when it has
     /// one, else the cue's own opt-in setting.
     private func apply(_ on: Bool) {
         switch control {
@@ -414,7 +414,7 @@ struct LidTransitionList: Decodable {
 /// SidePulse's lid-open and lid-close, drawn for each device.
 struct LidMomentsSection: View {
     @Bindable var store: EffectStudioStore
-    /// What to show before the monitor answers (a render proof's data).
+    /// What to show before the background service answers (a render proof's data).
     var seed: [LidTransition] = []
     @ViewState private var transitions: [LidTransition] = []
     @ViewState private var unsupported = false
@@ -426,7 +426,7 @@ struct LidMomentsSection: View {
             MomentsSectionHeader(title: "Lid",
                                  detail: "What the strip and the Dot play when the lid opens or closes, with and without agents running. Iris opens from the middle out and closes from the edges in, drawn for each device.")
             if unsupported {
-                Text("This monitor does not list lid looks yet.").foregroundStyle(.secondary)
+                Text("This background service does not list lid looks yet.").foregroundStyle(.secondary)
             } else {
                 VStack(spacing: 0) {
                     ForEach(shown) { transition in
@@ -597,9 +597,9 @@ struct FinishLookList: Decodable {
 /// Bar.
 struct FinishMomentsSection: View {
     @Bindable var store: EffectStudioStore
-    /// What to show before the monitor answers (a render proof's data).
+    /// What to show before the background service answers (a render proof's data).
     var seed: FinishLookList? = nil
-    /// Where the looks come from; nil asks the monitor (`list_finish_looks`).
+    /// Where the looks come from; nil asks the background service (`list_finish_looks`).
     var loader: (@MainActor () async -> FinishLookList?)? = nil
     @ViewState private var loaded: FinishLookList?
     @FocusState private var focusedLook: String?
@@ -612,7 +612,7 @@ struct FinishMomentsSection: View {
         "ripple": "One wide ring runs out from the middle, dimming as it goes.",
     ]
 
-    /// Changes when the monitor connects and whenever settings change, so
+    /// Changes when the background service connects and whenever settings change, so
     /// the section loads once live and follows a pick made anywhere.
     private var loadKey: String { "\(store.isLive)-\(store.lightsStudio.settings.settingsRevision)" }
 

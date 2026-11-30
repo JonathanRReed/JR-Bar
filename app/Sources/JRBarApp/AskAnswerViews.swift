@@ -45,7 +45,7 @@ struct AskHoldRing: View {
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: size, height: size)
-        .animation(reduced ? nil : .linear(duration: 1), value: shown)
+        .animation(reduced ? nil : JRBarTokens.Motion.countdown, value: shown)
     }
 }
 

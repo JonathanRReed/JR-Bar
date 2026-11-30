@@ -27,12 +27,12 @@ struct SettingsSealNoticeCard: View {
             HStack(spacing: SettingsMetrics.s) {
                 switch notice {
                 case .ignoredChange(_, let canKeep):
-                    Button("Discard the change", action: onDiscard)
-                    if canKeep { Button("Keep the change", action: onKeep) }
+                    Button("Discard change", action: onDiscard)
+                    if canKeep { Button("Keep change", action: onKeep) }
                 case .keychainUnavailable: Button("Try again", action: onRetry)
-                case .notSealed: Button("Protect Now", action: onDiscard)
+                case .notSealed: Button("Protect now", action: onDiscard)
                 }
-            }.disabled(working)
+            }.fixedSize(horizontal: true, vertical: false).disabled(working)
         }
     }
 }
@@ -68,10 +68,10 @@ struct SettingsSealGroup: View {
 
     var body: some View {
         SettingGroup(
-            note: "The settings that switch on answering from the status server, a webhook, cloud ingest, remote peers or a program JR-Bar runs are sealed with a key only JR-Bar can read from your Keychain. Editing them in the settings file by hand changes nothing, and JR-Bar tells you it was ignored."
+            note: "The settings that switch on answering from the status server, a webhook, cloud ingest, remote peers or a program JR-Bar runs are protected with a key only JR-Bar can read from your Keychain. Editing them in the settings file by hand changes nothing, and JR-Bar tells you it was ignored."
         ) {
-            SettingRow("Seal", subtitle: seal.stateWord) {
-                Button("Reset Protection…") { seal.confirmingReset = true }
+            SettingRow("Protect", subtitle: seal.stateWord) {
+                Button("Reset protection…") { seal.confirmingReset = true }
                     .disabled(!isLive || seal.working)
             }
         } header: {
@@ -81,7 +81,7 @@ struct SettingsSealGroup: View {
             Button("Reset protection") { Task { await seal.resetProtection() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The protected settings as they are in JR-Bar now are sealed again, and any change made outside JR-Bar that was ignored is dropped.")
+            Text("Keep the current protected settings and discard ignored changes made outside JR-Bar.")
         }
     }
 }

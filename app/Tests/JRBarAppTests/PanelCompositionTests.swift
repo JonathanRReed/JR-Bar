@@ -38,7 +38,7 @@ struct PanelCompositionTests {
         let readings = [Self.usage(), Self.usage("codex"), signIn,
                         Self.usage("gemini", availability: "failing", action: "Sign in…")]
         for reading in readings {
-            #expect(PanelComposition.usageHeight(reading, connected: false) >= 64)
+            #expect(PanelComposition.usageHeight(reading, connected: false) == PanelComposition.usageHeight(reading))
             for width: CGFloat in [320, 372] {
                 let row = UsageGaugeRow(provider: reading, name: ProviderPalette.displayName(for: reading.id),
                                         now: Self.time + 2460, connected: false, style: .panel, windowNames: ["5h", "7d"],
@@ -86,14 +86,14 @@ struct PanelCompositionTests {
         let store = Self.store()
         store.core.handle(.disconnected(reason: "core closed the socket"))
         #expect(store.connectionTitle == MonitorWords.notConnected)
-        #expect(store.connectionDescription == "The monitor closed the connection.")
+        #expect(store.connectionDescription == "The background service closed the connection.")
         store.core.handle(.disconnected(reason: "connect: Connection refused"))
-        #expect(store.connectionDescription == "The monitor is not running.")
+        #expect(store.connectionDescription == "The background service is not running.")
         store.supervisorState = .backingOff(failures: 2, delay: 2.4)
         #expect(store.connectionTitle == MonitorWords.reconnecting)
-        #expect(store.connectionDescription == "The monitor stopped. Restarting in 3 s.")
+        #expect(store.connectionDescription == "The background service stopped. Restarting in 3 s.")
         store.supervisorState = .crashed(failures: 10)
-        #expect(store.coreCrashDetail == "The monitor crashed 10 times. Restart it from the panel.")
+        #expect(store.coreCrashDetail == "The background service crashed 10 times. Restart it from the panel.")
         #expect(ConnectionDot.spokenLabel(.fileFeeds) == MonitorWords.label)
     }
 
@@ -403,9 +403,9 @@ struct PanelCompositionTests {
         let store = Self.store()
         #expect(store.usageUpdatedText == nil)
         store.core.apply(.state(CoreState(generation: 2, usage: CoreUsage(refreshedAt: Self.time - 150, providers: [Self.usage()]))))
-        #expect(store.usageUpdatedText == "Updated 2m ago")
+        #expect(store.usageUpdatedText == nil)
         store.core.apply(.state(CoreState(generation: 3, usage: CoreUsage(refreshedAt: Self.time - 10, providers: [Self.usage()]))))
-        #expect(store.usageUpdatedText == "Updated just now")
+        #expect(store.usageUpdatedText == nil)
         let requests = TestEvents<[String]>()
         store.requestUsageRefresh = { providers in
             requests.send(providers)
@@ -470,14 +470,34 @@ struct PanelCompositionTests {
         #expect(store.headerCounts == "2 working · 1 asking · 1 done")
     }
 
-    @Test func sectionOrderStaysFixedUntilTheNextOpen() {
-        let store = Self.store([Self.session("claude:root")])
-        store.providerList.readRows = { [] }
-        store.panelDidOpen()
-        defer { store.panelDidClose() }
-        store.core.apply(.state(CoreState(generation: 2, usage: CoreUsage(providers: [Self.usage()]))))
-        #expect(!store.panelHasRunningAgents)
-        #expect(store.panelAgentsFirst == true)
+    @Test func sectionOrderIsFixedForEveryEmptySectionCombination() {
+        for hasAsk in [false, true] {
+            for hasAgent in [false, true] {
+                for hasUsage in [false, true] {
+                    let asks = hasAsk ? [CoreAsk(session: "claude:ask", summary: "Sample request", answerable: true)] : []
+                    let store = Self.store(hasAgent ? [Self.session("claude:root")] : [],
+                                           asks: asks, usage: hasUsage ? [Self.usage()] : [])
+                    #expect(PanelComposition.sectionOrder == ["Needs you", "Agents", "Usage"])
+                    let composition = PanelComposition(store: store)
+                    #expect(composition.asksHeight > 0)
+                    #expect(composition.agentsHeight > 0)
+                    #expect(composition.totalHeight <= CGFloat(store.screenHeight))
+                }
+            }
+        }
+    }
+
+    @Test func emptySectionsHaveOneQuietLineEach() {
+        let composition = PanelComposition(store: Self.store())
+        #expect(!composition.showsAgentHeading)
+        #expect(composition.totalHeight == PanelComposition.rowHeight + PanelComposition.footerHeight + 3 * PanelComposition.sectionHeight + 3)
+    }
+
+    @Test func quietUntilTomorrowDoesNotEndThisMorning() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 6))!
+        #expect(PanelStore.secondsUntilTomorrowMorning(from: now, calendar: calendar) == 26 * 3600)
     }
 
     @Test func motionUsesApprovedDurations() {

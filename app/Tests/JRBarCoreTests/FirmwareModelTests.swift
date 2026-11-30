@@ -239,8 +239,8 @@ struct FirmwareModelTests {
     func notLoaded() {
         let loading = state(device: nil, loaded: false)
         #expect(loading.display == .loading && !loading.canStart)
-        let failed = state(device: nil, loaded: false, failure: "The monitor is not reachable.")
-        #expect(failed.display == .unavailable("The monitor is not reachable."))
+        let failed = state(device: nil, loaded: false, failure: "The background service is not reachable.")
+        #expect(failed.display == .unavailable("The background service is not reachable."))
         #expect(!failed.canStart)
     }
 

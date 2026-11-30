@@ -38,7 +38,7 @@ struct SettingsSearchEntry: Hashable, Identifiable, Sendable {
 
     var destination: String {
         if let advancedGroup { return "Advanced › " + advancedGroup.rawValue }
-        if chapter == .lighting { return "Studio" }
+        if chapter == .lighting { return SurfaceWords.studio }
         return page.title
     }
 
@@ -66,7 +66,7 @@ enum SettingsSearch {
     /// What makes a conditional row appear, by page, group and title.
     /// A row not named here is always drawn.
     nonisolated static let hints: [String: String] = {
-        let device = "Shown when the monitor has reported hardware device settings."
+        let device = "Shown when the background service has reported hardware device settings."
         var map: [String: String] = [
             "devices/Screen Bar/Corner radius": "Shown when Notch shape is Custom.",
             "devices/Pro & Dot/The Dot sits": "Shown when Look continues the strip into the Dot.",
@@ -131,7 +131,7 @@ enum SettingsSearch {
         if entry.group == "Power" { chapter = .general; group = "While agents work" }
         if entry.title == "T3 Code" { chapter = .integrations; group = "Connections" }
         if entry.title == "Provider status pages" { group = "Network requests" }
-        if ["Usage Center", "Lead with", "Graph range", "Read plan limits"].contains(entry.title) { group = "Usage" }
+        if [SurfaceWords.usageCenter, "Lead with", "Graph range", "Read plan limits"].contains(entry.title) { group = "Usage" }
         if entry.title == SettingsFormRows.showThePanel.title { chapter = .general; group = "" }
         if entry.title == SettingsFormRows.openTheShelf.title { chapter = .notch; group = "Notch" }
         if entry.title == "Schedule" && entry.group == "Quiet hours" {
@@ -200,7 +200,7 @@ enum SettingsSearch {
         .init(.usage, ProviderUsageSwitchesGroup.title, ProviderUsageSwitchesGroup.title,
               subtitle: "Choose which providers show usage. Connect a Factory browser session in its provider row.",
               keywords: ["factory", "droid", "browser", "sign in", "api key", "credentials", "subscription", "billing"],
-              hint: "Provider controls load when the monitor is connected."),
+              hint: "Provider controls load when the background service is connected."),
         SettingsFormRows.alertMeForSubAgentAsks.search,
         SettingsFormRows.mayBeStaleAfter.search,
         SettingsFormRows.expireUnansweredAfter.search,
@@ -256,27 +256,27 @@ enum SettingsSearch {
         SettingsFormRows.firmware,
         SettingsFormRows.reviewUpdate,
         SettingsFormRows.checkFirmware,
-        .init(.devices, "Creator Micro", "Enable Creator Micro", subtitle: "The monitor drives the approved pad's per-key colours and listens to its inputs."),
-        .init(.devices, "Creator Micro", "Session keys", subtitle: "The thirteen keys follow the session board; only the dial, joystick and analog sectors take explicit mappings."),
-        .init(.devices, "Creator Micro", "Analog joystick sectors", subtitle: "Sectors 1–4 (AG20–AG23) count as inputs and can carry mappings in Creator Micro."),
-        .init(.devices, "Creator Micro", "Details"),
-        .init(.devices, "Creator Micro", "Layers", subtitle: "Who each hardware layer belongs to. Layer 1 is always JR-Bar's; a layer handed to Codex, Claude or other apps is left to that writer instead of fought over."),
-        .init(.devices, "Creator Micro", "Creator Micro", subtitle: "Pins, banks, the rail, input check and the keymap.",
+        .init(.devices, SurfaceWords.creatorMicro, "Enable Creator Micro", subtitle: "The background service drives the approved pad's per-key colours and listens to its inputs."),
+        .init(.devices, SurfaceWords.creatorMicro, "Session keys", subtitle: "The thirteen keys follow the session board; only the dial, joystick and analog sectors take explicit mappings."),
+        .init(.devices, SurfaceWords.creatorMicro, "Analog joystick sectors", subtitle: "Sectors 1–4 (AG20–AG23) count as inputs and can carry mappings in Creator Micro."),
+        .init(.devices, SurfaceWords.creatorMicro, "Details"),
+        .init(.devices, SurfaceWords.creatorMicro, "Layers", subtitle: "Who each hardware layer belongs to. Layer 1 is always JR-Bar's; a layer handed to Codex, Claude or other apps is left to that writer instead of fought over."),
+        .init(.devices, SurfaceWords.creatorMicro, SurfaceWords.creatorMicro, subtitle: "Pins, banks, the rail, input check and the keymap.",
               keywords: ["creator micro", "keymap", "pad", "window"]),
-        .init(.devices, "Screen Bar", "Display", keywords: ["screen bar"],
-              hint: "Shown when the monitor has reported Screen Bar device settings."),
-        .init(.devices, "Screen Bar", "Brightness", keywords: ["screen bar"],
-              hint: "Shown when the monitor has reported Screen Bar device settings."),
-        .init(.devices, "Screen Bar", "Auto-brightness", keywords: ["screen bar"],
-              hint: "Shown when the monitor has reported Screen Bar device settings."),
-        .init(.devices, "Screen Bar", "Pin to", keywords: ["screen bar"],
-              hint: "Shown when the monitor has reported Screen Bar device settings."),
-        .init(.devices, "Screen Bar", "Asks only", keywords: ["screen bar"],
-              hint: "Shown when the monitor has reported Screen Bar device settings."),
-        .init(.devices, "Screen Bar", "Mix", keywords: ["screen bar"],
-              hint: "Shown when the monitor has reported Screen Bar device settings."),
-        .init(.devices, "Screen Bar", "Colour calibration", keywords: ["screen bar"],
-              hint: "Shown when the monitor has reported Screen Bar device settings."),
+        .init(.devices, SurfaceWords.screenBar, "Display", keywords: ["screen bar"],
+              hint: "Shown when the background service has reported Screen Bar device settings."),
+        .init(.devices, SurfaceWords.screenBar, "Brightness", keywords: ["screen bar"],
+              hint: "Shown when the background service has reported Screen Bar device settings."),
+        .init(.devices, SurfaceWords.screenBar, "Auto-brightness", keywords: ["screen bar"],
+              hint: "Shown when the background service has reported Screen Bar device settings."),
+        .init(.devices, SurfaceWords.screenBar, "Pin to", keywords: ["screen bar"],
+              hint: "Shown when the background service has reported Screen Bar device settings."),
+        .init(.devices, SurfaceWords.screenBar, "Asks only", keywords: ["screen bar"],
+              hint: "Shown when the background service has reported Screen Bar device settings."),
+        .init(.devices, SurfaceWords.screenBar, "Mix", keywords: ["screen bar"],
+              hint: "Shown when the background service has reported Screen Bar device settings."),
+        .init(.devices, SurfaceWords.screenBar, "Colour calibration", keywords: ["screen bar"],
+              hint: "Shown when the background service has reported Screen Bar device settings."),
         SettingsFormRows.screenBar,
         SettingsFormRows.followAlcove.search,
         SettingsFormRows.inFullScreen,
@@ -285,7 +285,7 @@ enum SettingsSearch {
         SettingsFormRows.notchShape.search,
         SettingsFormRows.cornerRadius.search,
         SettingsFormRows.mirrorHardwareStrip.search,
-        .init(.devices, "Screen Bar", "Advanced", subtitle: "Phase, geometry and the band's dim floor."),
+        .init(.devices, SurfaceWords.screenBar, "Advanced", subtitle: "Phase, geometry and the band's dim floor."),
         SettingsFormRows.holdStillOnCamera,
         SettingsFormRows.gapWidth,
         SettingsFormRows.wingLength,
@@ -296,7 +296,7 @@ enum SettingsSearch {
         .init(.lighting, "State colours", "State colours", subtitle: "The colour of idle, working, done, ask and error.",
               keywords: ["idle", "working", "done", "ask", "error", "mode colours", "swatch"]),
         .init(.lighting, "Mix", "Mix mode"),
-        .init(.lighting, "Mix", "Cycle speed", subtitle: "One cycle, in seconds. An agent given its own motion in Studio keeps its own tempo."),
+        .init(.lighting, "Mix", "Cycle speed", subtitle: "One cycle, in seconds. An agent given its own motion in \(SurfaceWords.studio) keeps its own tempo."),
         .init(.lighting, "Mix", "Celebrate completions", subtitle: "A flourish when a session settles into Done."),
         .init(.lighting, "Mix", "Celebration preview", subtitle: "The finish the strip plays, once, when a session is done."),
         .init(.lighting, "Mix", "Finish", subtitle: "Bloom, Land or Ripple: how a finished session is celebrated.",
@@ -313,7 +313,7 @@ enum SettingsSearch {
         SettingsFormRows.turnOffWhenIdle.search,
         SettingsFormRows.offAfter.search,
         .init(.lighting, "Scene", "Active scene", subtitle: "Which scene's effect assignments are in force."),
-        .init(.lighting, "Provider colours and animations", "Studio"),
+        .init(.lighting, "Provider colours and animations", SurfaceWords.studio),
         .init(.lighting, "Ambient cues", "Scene pack", subtitle: "An installed Scene pack whose policy rows override the built-in scene's.",
               keywords: ["pack", "scene", "policy"]),
         .init(.lighting, "Ambient cues", "Also at night", subtitle: "Keeps the Rainstick drifting at night too.",

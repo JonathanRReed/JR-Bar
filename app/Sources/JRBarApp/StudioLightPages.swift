@@ -108,10 +108,28 @@ struct StudioScenesPage: View {
 
 struct StudioDevicesPage: View {
     @Bindable var store: EffectStudioStore
+    @ViewState private var mixOptions = false
     private var settings: SettingsStore { store.lightsStudio.settings }
     var body: some View {
         SnapshotScrollView {
             VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
+                SettingsRow("Mix") {
+                    Picker("Mix", selection: Binding(get: { store.lightsStudio.mix }, set: {
+                        settings.set("colors.blend_mode", .string($0))
+                    })) {
+                        if let mixes = store.lightsStudio.plan?.mixes, !mixes.isEmpty {
+                            ForEach(mixes) { Text($0.name).tag($0.id) }
+                        } else {
+                            Text("Mix choices unavailable").tag(store.lightsStudio.mix)
+                        }
+                    }
+                    .labelsHidden().disabled(!store.isLive || store.lightsStudio.plan == nil)
+                    Button("Options…") { mixOptions = true }
+                        .popover(isPresented: WindowPresenter.presentation($mixOptions)) {
+                            StudioMixPage(store: store).frame(width: 720, height: 560)
+                        }
+                }
+
                 ForEach(settings.deviceEntries) { device in
                     StudioDeviceRows(settings: settings, device: device, mixes: store.lightsStudio.plan?.mixes ?? [])
                 }

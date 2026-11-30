@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _run(root: Path, *arguments: str, python: str | None = None) -> subprocess.CompletedProcess[str]:
     env = {key: value for key, value in os.environ.items()
-           if key not in {"PYTHON", "PYTHONPATH", "VENV_DIR", "JRBAR_DEV_VENV", "SIDEPULSE_DEV_VENV"}}
+           if key not in {"PYTHON", "PYTHONPATH", "VENV_DIR", "JRBAR_DEV_VENV", "SIDEPULSE_DEV_VENV",
+                          "MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS"}}
     if python is not None:
         env["PYTHON"] = python
     return subprocess.run(arguments, cwd=root, env=env, text=True,

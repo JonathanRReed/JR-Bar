@@ -89,7 +89,7 @@ struct BuddyOpenRecoveryTests {
                               cardModel: makeTestCardModel(), notchRuntimeEnabled: false)
         let toy = store.notchBuddy
         defer { toy.shutdown(); withExtendedLifetime(store) {} }
-        let line = "The monitor is not answering"
+        let line = "The background service is not answering"
         var received: [String] = []
         toy.onOpenRefused = { received.append($0) }
         toy.openSession = { _ in success ? nil : line }

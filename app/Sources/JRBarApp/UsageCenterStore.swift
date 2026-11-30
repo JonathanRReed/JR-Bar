@@ -738,7 +738,7 @@ final class UsageCenterStore {
         guard (attempts[key] ?? 0) <= Self.coldRetries else {
             scanning.remove(key)
             dirtyHistoryKeys.insert(key)
-            errors[key] = "The monitor is still scanning transcripts. Try Refresh in a moment."
+            errors[key] = "The background service is still scanning transcripts. Try Refresh in a moment."
             return
         }
         scheduleColdRetry { [weak self] in
@@ -1390,7 +1390,7 @@ final class UsageCenterStore {
     /// not keep showing a choice the daemon did not keep.
     nonisolated static func refusal(_ reply: CoreReply) -> String? {
         guard !reply.ok else { return nil }
-        return reply.error?.sentence ?? "The monitor refused that."
+        return reply.error?.sentence ?? "The background service refused that."
     }
 
     static func describe(_ error: Error) -> String {

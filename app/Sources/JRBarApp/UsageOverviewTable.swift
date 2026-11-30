@@ -19,9 +19,9 @@ struct UsageOverviewTable: View {
     var body: some View {
         _ = store.tableBoundary
         let columnWidth = UsageOverviewHeader.columnWidth(for: windows)
-        let quotaWidth = max(360, 200 + CGFloat(windows.count) * (columnWidth + 10))
+        let quotaWidth = UsageGaugeRow.compactWidth(windowCount: windows.count, columnWidth: columnWidth)
         return VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
-            Text("Overview").font(JRBarTokens.TypeStyle.title1.font)
+            Text(SurfaceWords.summary).font(JRBarTokens.TypeStyle.title1.font)
             if let tightest = tightestLine { Text(tightest).font(JRBarTokens.TypeStyle.callout.font) }
             if let totals = quotaTotalsLine { Text(totals).font(JRBarTokens.TypeStyle.callout.font).foregroundStyle(JRBarTokens.Ink.secondary) }
             ScrollView(.horizontal) {
@@ -31,7 +31,10 @@ struct UsageOverviewTable: View {
                             Text("Provider")
                             UsageOverviewHeader(windowNames: windows)
                         }.frame(width: quotaWidth)
-                        Text("Today's tokens incl. cache reads")
+                        HStack(spacing: JRBarTokens.Space.xs) {
+                            Text("Tokens today")
+                            TokenCacheInfo()
+                        }
                         if showCost { Text("Estimated cost") }
                     }.font(JRBarTokens.TypeStyle.section.font).foregroundStyle(JRBarTokens.Ink.secondary)
                     Divider().gridCellUnsizedAxes(.horizontal)
@@ -55,7 +58,10 @@ struct UsageOverviewTable: View {
             }.fixedSize(horizontal: false, vertical: true)
             if store.providers.isEmpty { Text("No provider readings yet").foregroundStyle(JRBarTokens.Ink.secondary) }
             Divider()
-            SectionHeader("30-day tokens incl. cache reads")
+            HStack(spacing: JRBarTokens.Space.xs) {
+                SectionHeader("Tokens, last 30 days")
+                TokenCacheInfo()
+            }
             if store.tokenHistoryOff {
                 StatusBanner("Token history is off") { Button("Turn on") { store.enableTokenHistory() } }
             } else if let graph = store.overviewGraph {
@@ -81,7 +87,7 @@ struct UsageOverviewTable: View {
         }
         guard let (provider, window) = candidates.max(by: { ($0.1.usedPct ?? 0) < ($1.1.usedPct ?? 0) }) else { return nil }
         let stale = !store.isLive || provider.isStale ? " · last reading" : ""
-        return "Tightest: \(store.providerTitle(provider)) \(window.longName) \(window.percentText) used\(stale)"
+        return "Tightest: \(store.providerTitle(provider)) \(window.longName) \(window.percentText)\(stale)"
     }
 
     var quotaTotalsLine: String? {
@@ -157,12 +163,7 @@ struct UsageOverviewHeader: View {
     let windowNames: [String]
 
     static func titleLines(for name: String) -> [String] {
-        let title = "\(UsageWindowLabel.column(name)) used"
-        let words = title.split(separator: " ")
-        guard words.count > 1 else { return [title] }
-        return (1..<words.count).map { cut in
-            [words[..<cut].joined(separator: " "), words[cut...].joined(separator: " ")]
-        }.min { width(of: $0) < width(of: $1) } ?? [title]
+        [name == "5h" ? "5-hour" : name == "7d" ? "7-day" : UsageWindowLabel.column(name)]
     }
 
     private static func width(of lines: [String]) -> CGFloat {
@@ -171,7 +172,7 @@ struct UsageOverviewHeader: View {
     }
 
     static func columnWidth(for names: [String]) -> CGFloat {
-        max(UsageGaugeRow.columnWidth, ceil(names.map { width(of: titleLines(for: $0)) }.max() ?? 0))
+        max(UsageGaugeRow.columnWidth + JRBarTokens.Space.xxxl, ceil(names.map { width(of: titleLines(for: $0)) }.max() ?? 0))
     }
 
     var body: some View {
@@ -182,8 +183,8 @@ struct UsageOverviewHeader: View {
                 Text(Self.titleLines(for: name).joined(separator: "\n")).font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
                     .multilineTextAlignment(.trailing)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .frame(width: columnWidth, alignment: .trailing)
                     .help("\(name) used")
                     .accessibilityLabel("\(name) used")
@@ -200,6 +201,20 @@ struct UsageOverviewChart: View {
     @ViewState private var selected: Int?
     var states: [String: String] = [:]
     var cache = UsageChartCache()
+
+    static func dayLabel(_ raw: String) -> String {
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = .current
+        parser.defaultDate = Date(timeIntervalSince1970: 946_684_800)
+        var parsed: Date?
+        for format in ["yyyy-MM-dd", "MM/dd"] {
+            parser.dateFormat = format
+            if let date = parser.date(from: raw) { parsed = date; break }
+        }
+        guard let date = parsed else { return raw }
+        return date.formatted(Date.FormatStyle().month(.abbreviated).day())
+    }
 
     private func stale(_ provider: String) -> Bool { !["ready", "building"].contains(states[provider] ?? "unknown") }
     private func color(_ provider: String, index: Int) -> Color {
@@ -235,10 +250,10 @@ struct UsageOverviewChart: View {
             Chart {
                 ForEach(points, id: \.self) { point in
                     AreaMark(x: .value("Day", point.day), y: .value("Tokens", point.value), stacking: .unstacked)
-                        .foregroundStyle(by: .value("Run", point.seriesId)).opacity(0.08).interpolationMethod(.monotone)
+                        .foregroundStyle(by: .value("Run", point.seriesId)).opacity(0.08).interpolationMethod(.linear)
                     let index = providers.firstIndex(of: point.providerId) ?? 0
                     LineMark(x: .value("Day", point.day), y: .value("Tokens", point.value), series: .value("Run", point.seriesId))
-                        .interpolationMethod(.monotone).foregroundStyle(color(point.providerId, index: index))
+                        .interpolationMethod(.linear).foregroundStyle(color(point.providerId, index: index))
                         .lineStyle(StrokeStyle(lineWidth: 2, dash: stale(point.providerId) ? [CGFloat(index + 2), 3] : []))
                 }
                 if let selected { RuleMark(x: .value("Selected", selected)).foregroundStyle(JRBarTokens.Ink.tertiary) }
@@ -254,7 +269,7 @@ struct UsageOverviewChart: View {
             } }
             .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { value in
                 AxisValueLabel {
-                    if let day = value.as(Int.self), graph.labels.indices.contains(day) { Text(graph.labels[day]) }
+                    if let day = value.as(Int.self), graph.labels.indices.contains(day) { Text(Self.dayLabel(graph.labels[day])) }
                 }.font(JRBarTokens.TypeStyle.caption.font)
             } }
             .chartOverlay { proxy in
@@ -280,5 +295,19 @@ struct UsageOverviewChart: View {
             .accessibilityLabel("Tokens including cache reads over 30 days")
             .chartPlotStyle { $0.clipped() }
         }
+    }
+}
+
+private struct TokenCacheInfo: View {
+    @ViewState private var showing = false
+
+    var body: some View {
+        Button { showing.toggle() } label: { Image(systemName: "info.circle") }
+            .buttonStyle(.plain)
+            .help("Includes tokens read from cache.")
+            .accessibilityLabel("About token counts")
+            .popover(isPresented: WindowPresenter.presentation($showing)) {
+                Text("Includes tokens read from cache.").padding(JRBarTokens.Space.md)
+            }
     }
 }

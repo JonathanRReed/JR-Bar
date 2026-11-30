@@ -67,15 +67,11 @@ struct SettingsPageHeader: View {
     let page: SettingsStore.Page
 
     var body: some View {
-        HStack(alignment: .center, spacing: SettingsMetrics.m + 2) {
-            SettingsIconTile(symbol: page.symbol, tint: page.tint, size: SettingsMetrics.headerTile)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(page.title)
-                    .jrbarType(.title3).fontWeight(.semibold)
-            }
+        HStack {
+            Text(page.title).jrbarType(.heading)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, SettingsMetrics.xs)
+        .padding(.vertical, JRBarTokens.Space.xs)
         .accessibilityElement(children: .combine)
     }
 }
@@ -241,7 +237,7 @@ private struct SettingsDisclosure: View {
         let open = configuration.isExpanded
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                withAnimation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation) {
                     configuration.isExpanded.toggle()
                 }
             } label: {

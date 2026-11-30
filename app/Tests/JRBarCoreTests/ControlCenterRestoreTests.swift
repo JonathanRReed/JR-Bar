@@ -124,7 +124,7 @@ struct ControlCenterRestoreTests {
         #expect(all?.hasPrefix("JR-Bar now has one menu bar item, the icon.") == true)
         #expect(all?.contains("readout on the JR-Bar icon's face") == true)
         #expect(all?.contains("agent item is gone") == true)
-        #expect(all?.contains("Spacer items are gone") == true)
+        #expect(all?.contains("Spacing items are gone") == true)
         #expect(all?.contains("Control Center's Battery, Wi-Fi items are back") == true)
         let one = ControlCenterRestore.noticeText(retired: [], restored: ["FocusModes"])
         #expect(one?.contains("Control Center's Focus item is back") == true)

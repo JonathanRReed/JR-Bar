@@ -1,3 +1,4 @@
+import JRBarCore
 import AppKit
 import SwiftUI
 
@@ -25,16 +26,16 @@ enum AppMenuVerb: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .commandPalette: return "Command Palette…"
-        case .history: return "History…"
+        case .commandPalette: return SurfaceWords.palette + "…"
+        case .history: return SurfaceWords.history + "…"
         case .events: return "Events…"
-        case .overview: return "Overview…"
-        case .usageCenter: return "Usage Center…"
-        case .effects: return "Studio…"
-        case .creatorMicro: return "Creator Micro…"
-        case .whatsNew: return "What's New…"
+        case .overview: return SurfaceWords.agents + "…"
+        case .usageCenter: return SurfaceWords.usageCenter + "…"
+        case .effects: return SurfaceWords.studio + "…"
+        case .creatorMicro: return SurfaceWords.creatorMicro + "…"
+        case .whatsNew: return SurfaceWords.whatsNew + "…"
         case .checkForUpdates: return "Check for Updates…"
-        case .settings: return "Settings…"
+        case .settings: return SurfaceWords.settings + "…"
         case .quit: return "Quit JR-Bar"
         }
     }
@@ -47,7 +48,7 @@ enum AppMenuVerb: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .commandPalette: return ("k", true)
         case .history: return ("y", false)
-        case .events: return ("e", false)
+        case .events: return nil
         case .overview: return ("o", false)
         case .usageCenter: return ("u", false)
         case .settings: return (",", false)
@@ -84,8 +85,8 @@ enum AppMenuCatalog {
     static func sections(creatorMicro: Bool) -> [[AppMenuVerb]] {
         [
             [.commandPalette],
-            [.history, .events, .overview, .usageCenter, .effects] + (creatorMicro ? [.creatorMicro] : []),
-            [.whatsNew, .checkForUpdates, .settings],
+            [.overview, .usageCenter, .history, .effects] + (creatorMicro ? [.creatorMicro] : []),
+            [.settings],
             [.quit],
         ]
     }

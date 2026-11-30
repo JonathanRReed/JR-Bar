@@ -485,7 +485,7 @@ struct RailSlotCell: View {
         .contentShape(Rectangle())
         .onHover { store.railHoveredCell = $0 ? cell : (store.railHoveredCell == cell ? nil : store.railHoveredCell) }
         .onTapGesture { if slot.navigable { store.press(index: slot.index) } }
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.15), value: lit)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: lit)
         .help("\(slot.title): \(subtitle)")
         .accessibilityLabel("Key \(slot.index + 1), \(slot.title), \(subtitle)")
         .accessibilityAddTraits(slot.navigable ? .isButton : [])
@@ -511,8 +511,8 @@ struct RailOverflowCell: View {
         .contentShape(Rectangle())
         .onHover { store.railHoveredCell = $0 ? cell : (store.railHoveredCell == cell ? nil : store.railHoveredCell) }
         .onTapGesture { store.onOpenControlCenter?() }
-        .help("Open the Creator Micro window, \(store.banks.title.lowercased())")
-        .accessibilityLabel("Open the Creator Micro window, \(store.banks.title.lowercased())")
+        .help("Open the \(SurfaceWords.creatorMicro) window, \(store.banks.title.lowercased())")
+        .accessibilityLabel("Open the \(SurfaceWords.creatorMicro) window, \(store.banks.title.lowercased())")
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -728,7 +728,7 @@ struct RailHoldRing: View {
                 .trim(from: 0, to: fraction)
                 .stroke(SessionActivity.waiting.tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(animated ? .linear(duration: 1) : nil, value: fraction)
+                .animation(animated ? JRBarTokens.Motion.countdown : nil, value: fraction)
         }
         .frame(width: 13, height: 13)
         .padding(.leading, 2)

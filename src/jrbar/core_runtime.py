@@ -3594,7 +3594,7 @@ def _cmd_set_closed_lid_policy(self, args):
 def _cmd_quiet(self, args):
     from math import isfinite
 
-    from .dnd_policy import MAX_DND_OVERRIDE_SECONDS, DndMode
+    from .dnd_policy import INDEFINITE_DND_OVERRIDE_EPOCH, MAX_DND_OVERRIDE_SECONDS, DndMode, DndOverride
 
     raw = str(args.get("mode") or "dnd").lower()
     mode = {
@@ -3616,6 +3616,15 @@ def _cmd_quiet(self, args):
             raise ValueError("nonfinite duration")
     except (TypeError, ValueError, OverflowError) as error:
         raise CommandError("invalid_args", "seconds must be a finite number") from error
+    indefinite = args.get("indefinite", False)
+    if type(indefinite) is not bool:
+        raise CommandError("invalid_args", "indefinite must be a boolean")
+    if indefinite:
+        override = DndOverride.for_mode(mode, created_epoch=time.time(), until_epoch=INDEFINITE_DND_OVERRIDE_EPOCH)
+        if not self._finish_dnd_change(self.dnd_controller.set_override(override), success_message="Quiet until turned off."):
+            raise CommandError("refused", "Quiet was not applied")
+        self._core_publish_state()
+        return {"until": None, "mode": mode.value, "indefinite": True}
     if seconds <= 0:
         if not self._end_dnd_override():
             raise CommandError("refused", "DND override was not ended")

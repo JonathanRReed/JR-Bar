@@ -25,8 +25,8 @@ struct AgentUtilityControls: View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
             if !utility.snapshot.live && utility.onOpenMonitorDetails != nil {
                 SettingGroup("Connection") {
-                    SettingRow("Monitor details", subtitle: "Check why agent activity is unavailable.") {
-                        Button("Open monitor details") { utility.openMonitorDetails() }
+                    SettingRow("Background service details", subtitle: "Check why agent activity is unavailable.") {
+                        Button("Open background service details") { utility.openMonitorDetails() }
                     }
                 }
             }
@@ -50,11 +50,11 @@ struct AgentUtilityControls: View {
         if utility.onOpenOverview != nil {
             SettingGroup("Sessions") {
                 LabeledContent {
-                    Button("Open the Overview") { utility.openFullOverview() }
+                    Button("Open the \(SurfaceWords.agents) window") { utility.openFullOverview() }
                         .controlSize(.small)
                 } label: {
                     SettingLabel(title: "Sessions",
-                        subtitle: "Session status and controls in the panel and Overview.")
+                        subtitle: "Session status and controls in the panel and \(SurfaceWords.agents).")
                 }
             }
         }

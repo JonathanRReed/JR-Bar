@@ -8,7 +8,7 @@ struct DotRoleTests {
     func offlineReadout() {
         let dot = CoreLightSurface(program: "#FF9F0A 1s none", why: "waiting", role: "asks")
         let offline = DotRoleReadout.make(chosen: .asks, includeCompletions: false, live: false, dot: dot)
-        #expect(offline.headline == "Monitor not connected")
+        #expect(offline.headline == "Background service stopped")
         #expect(offline.active == nil)
         #expect(!offline.rendersItself)
         #expect(!offline.settling)
@@ -152,7 +152,7 @@ struct DotRoleTests {
         let open = DotRoleReadout.make(chosen: .extend, includeCompletions: false, lidClosed: false, dot: dot)
         #expect(open.settling)
         #expect(!open.lidBeacon)
-        #expect(open.detail == "The monitor has not picked this up yet.")
+        #expect(open.detail == "The background service has not picked this up yet.")
         // The lid never excuses any other mismatch.
         let status = CoreLightSurface(program: "off 200ms none", ledCount: 2)
         #expect(DotRoleReadout.make(chosen: .extend, includeCompletions: false, lidClosed: true, dot: status).settling)
@@ -174,7 +174,7 @@ struct DotRoleTests {
         let extending = CoreLightSurface(program: "off", ledCount: 2, why: "idle", role: "extend")
         let pending = DotRoleReadout.make(chosen: .asks, includeCompletions: false, dot: extending)
         #expect(pending.settling)
-        #expect(pending.detail == "The monitor has not picked this up yet.")
+        #expect(pending.detail == "The background service has not picked this up yet.")
         // The daemon reports `status` by leaving the key off, so the frame
         // with no role and the picker on Status agree.
         let own = CoreLightSurface(program: "off 200ms none", ledCount: 2)
@@ -340,7 +340,7 @@ struct DotRoleTests {
         let dot = CoreLightSurface(program: "off 200ms none", ledCount: 2)
         let readout = DotRoleReadout.make(chosen: .asks, includeCompletions: false, linked: true, link: nil, dot: dot)
         #expect(readout.settling)
-        #expect(readout.detail == "The monitor has not picked this up yet.")
+        #expect(readout.detail == "The background service has not picked this up yet.")
     }
 
     @Test("no dot surface at all says so instead of guessing")

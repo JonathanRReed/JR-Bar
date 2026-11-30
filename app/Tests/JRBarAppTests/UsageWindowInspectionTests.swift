@@ -31,11 +31,11 @@ struct UsageWindowInspectionTests {
         let primary = inspect(fiveHour, provider: provider)
         let secondary = inspect(weekly, provider: provider)
         #expect(primary.verdictText == "Resets first")
-        #expect(primary.forecastEvidence == "Monitor forecast · 30 quota readings")
+        #expect(primary.forecastEvidence == "Background service forecast · 30 quota readings")
         #expect(secondary.amountText == "53% used")
         #expect(secondary.verdictText == "No pace yet")
         #expect(secondary.explanation.contains("pace needs about 30 min of readings"))
-        #expect(secondary.forecastEvidence == "Monitor forecast · 2 quota readings")
+        #expect(secondary.forecastEvidence == "Background service forecast · 2 quota readings")
         #expect(UsageCenterStore.featuredWindow(of: provider)?.id == weekly.id)
     }
 
@@ -49,7 +49,7 @@ struct UsageWindowInspectionTests {
         #expect(result.inspectLabel == "Inspect Gemini 4 Argon Weekly window, 64 percent used")
         #expect(result.amountText == "64% used")
         #expect(result.resetText == UsageTime.resetLine(window.resetsAt, now: now.timeIntervalSince1970))
-        #expect(result.forecastEvidence == "Monitor forecast · 1 quota reading")
+        #expect(result.forecastEvidence == "Background service forecast · 1 quota reading")
     }
 
     @Test("a secondary window never borrows the primary's sample count")
@@ -58,7 +58,7 @@ struct UsageWindowInspectionTests {
         let weekly = CoreUsageWindow(name: "7d", usedPct: 30)
         let provider = CoreProviderUsage(id: "claude", windows: [fiveHour, weekly], state: "ready",
                                          forecast: CoreUsageForecast(pace: "under", samples: 93, ratePctPerHour: 1))
-        #expect(inspect(fiveHour, provider: provider).forecastEvidence == "Monitor forecast · 93 quota readings")
+        #expect(inspect(fiveHour, provider: provider).forecastEvidence == "Background service forecast · 93 quota readings")
         let secondary = inspect(weekly, provider: provider)
         #expect(secondary.verdictText == "No pace yet")
         #expect(secondary.forecastEvidence == "A pace needs two quota readings a minute apart.")
@@ -70,10 +70,10 @@ struct UsageWindowInspectionTests {
                                      forecast: CoreUsageForecast(pace: "under", samples: 12, ratePctPerHour: 1))
         let result = inspect(window, live: false)
         #expect(result.amountText == "42% used")
-        #expect(result.readingNotice == "The monitor is not connected. This is the last reading.")
+        #expect(result.readingNotice == "The background service is not connected. This is the last reading.")
         #expect(result.verdictText == "Paused")
         #expect(result.forecastEvidence == nil)
-        #expect(result.explanation == "Forecasts resume when the monitor reconnects.")
+        #expect(result.explanation == "Forecasts resume when the background service reconnects.")
         #expect(result.readingAge == "Read 1m ago")
     }
 
@@ -137,10 +137,10 @@ struct UsageWindowInspectionTests {
                                          forecast: CoreUsageForecast(pace: "guarded", reason: "insufficient_samples", samples: count))
             let result = inspect(window)
             #expect(result.amountText == "0% used")
-            #expect(result.forecastEvidence == "Monitor forecast · \(count) quota reading\(count == 1 ? "" : "s")")
+            #expect(result.forecastEvidence == "Background service forecast · \(count) quota reading\(count == 1 ? "" : "s")")
         }
         let invalid = CoreUsageWindow(name: "5h", usedPct: 20, forecast: CoreUsageForecast(pace: "under", samples: -1))
-        #expect(inspect(invalid).forecastEvidence == "Monitor forecast")
+        #expect(inspect(invalid).forecastEvidence == "Background service forecast")
     }
 
     @Test("invalid resets cannot promise that the reset wins or already happened")
@@ -161,7 +161,7 @@ struct UsageWindowInspectionTests {
             if let value = reset, value.isFinite && value <= 0 {
                 #expect(result.forecastEvidence == nil)
             } else {
-                #expect(result.forecastEvidence == "Monitor forecast · 12 quota readings")
+                #expect(result.forecastEvidence == "Background service forecast · 12 quota readings")
             }
         }
     }
@@ -175,7 +175,7 @@ struct UsageWindowInspectionTests {
         #expect(result.resetText == UsageTime.resetLine(reset, now: now.timeIntervalSince1970))
         #expect(result.verdictText == "Resets first")
         #expect(result.explanation.contains("resets before"))
-        #expect(result.forecastEvidence == "Monitor forecast · 12 quota readings")
+        #expect(result.forecastEvidence == "Background service forecast · 12 quota readings")
         #expect(result.displayForecast.resetsAt == reset)
     }
 

@@ -213,6 +213,53 @@ def offenders(source: str, path: str = "") -> Counter[str]:
     return found
 
 
+
+PRODUCT_WORDS = re.compile(
+    r"\b(?:daemons?|monitors?|core\.sock|sockets?|leas(?:e[sd]?|ing)|(?:un|re)?seal(?:s|ed|ing)?|lanes?|fit edge|spacers?|dividers?|wings?|ears?|trays?|housings?|Overview|Control Center|Effect Studio|Lights Studio|Agent Overview)\b",
+    re.IGNORECASE,
+)
+UI_COPY = re.compile(
+    '(?:\\b(?:Text|Button|Label|SectionHeader|StatusBanner|SettingRow|SettingsRow|SettingsFoldRow|SettingToggle|SettingsNavigationRow)\\(|\\.(?:help|accessibilityLabel|accessibilityHint)\\(|\\b(?:title|subtitle|detail|purpose|note|hint|message):|\\bpublic\\s+static\\s+let\\s+(?:agents|summary|usageCenter|studio|creatorMicro|history|palette|settings|backgroundService)\\s*=)\\s*(?:"""([\\s\\S]*?)"""|"((?:[^"\\\\]|\\\\.)*)")'
+)
+
+
+def product_wording(source: str) -> list[str]:
+    """Check literal UI labels. Identifiers, protocol fields and aliases keep their names.
+
+    Diagnostics may show the connection path as data in its existing row.
+    The row label still uses plain language. No technical label is exempt.
+    """
+    text, code = swift_regions(source)
+    literals = [match[1] if match[1] is not None else match[2] for match in UI_COPY.finditer(text)]
+    row_titles = re.compile(r'SettingsSearchEntry\([^,\n]+,\s*(?:"[^"\n]*"|SurfaceWords\.\w+),\s*"((?:[^"\\]|\\.)*)"')
+    literals.extend(match[1] for match in row_titles.finditer(text))
+    # String getters provide labels just as constructors do. Read only returned
+    # literals, so switch inputs and stable protocol identifiers remain intact.
+    names = r"(?:title|subtitle|detail|stateWord|word|sentence|label|purpose|message|errorDescription)"
+    declarations = re.compile(
+        r"\bvar\s+" + names + r"\s*:\s*String\??\s*\{"
+        + r"|\bfunc\s+" + names + r"\s*\([^{}]*\)\s*->\s*String\??\s*\{"
+    )
+    literal = re.compile('\\s*(?:"""([\\s\\S]*?)"""|"((?:[^"\\\\]|\\\\.)*)")')
+    returns = re.compile(r"\breturn\b|(?:\bcase\b[^\n]*?|\bdefault)\s*:")
+    for declaration in declarations.finditer(code):
+        start = declaration.end()
+        end, depth = start, 1
+        while end < len(code) and depth:
+            depth += (code[end] == "{") - (code[end] == "}")
+            end += 1
+        offsets = [start] + [start + match.end() for match in returns.finditer(code[start:end - 1])]
+        for offset in offsets:
+            match = literal.match(text, offset)
+            if match:
+                literals.append(match[1] if match[1] is not None else match[2])
+    failures = []
+    for phrase in literals:
+        words = re.sub(r'\\\([^)]*\)', '', phrase)
+        if PRODUCT_WORDS.search(words):
+            failures.append(phrase)
+    return failures
+
 def scan(root: Path) -> dict[str, dict[str, int]]:
     return {
         str(path.relative_to(root)): dict(hits)

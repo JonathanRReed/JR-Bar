@@ -34,7 +34,7 @@ struct SettingsRootView: View {
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 250)
             // ⌘F lands in the search field from anywhere in the window.
             .background {
-                Button("Search Settings") { searchFocused = true }
+                Button("Search \(SurfaceWords.settings)") { searchFocused = true }
                     .keyboardShortcut("f", modifiers: .command)
                     .hidden()
                     .accessibilityHidden(true)
@@ -282,7 +282,7 @@ extension SettingsStore.Chapter {
         case .usage: return SettingsStore.groupAnchor("Usage")
         case .sounds: return SettingsStore.groupAnchor("Event sounds")
         case .lighting: return SettingsStore.groupAnchor("Provider colours")
-        case .toys: return SettingsStore.groupAnchor("Toys")
+        case .toys: return SettingsStore.groupAnchor(SurfaceWords.toys)
         case .advanced: return SettingsStore.groupAnchor("Advanced")
         default: return nil
         }

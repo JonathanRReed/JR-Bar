@@ -193,13 +193,13 @@ extension PanelStore {
         else { runUsageAction(usage, action: usage.actionKind) }
     }
 
-    /// "Updated 2m ago" beside the Usage title: when the monitor last
-    /// finished a usage refresh. Nil while the monitor is down, where each
+    /// "Updated 2m ago" beside the Usage title: when the background service last
+    /// finished a usage refresh. Nil while the background service is down, where each
     /// row already says how old its reading is.
     var usageUpdatedText: String? {
         guard isLive, let at = core.state?.usage?.refreshedAt else { return nil }
         let date = Date(timeIntervalSince1970: at)
-        guard now.timeIntervalSince(date) >= 60, let age = Self.elapsed(since: date, now: now) else { return "Updated just now" }
+        guard now.timeIntervalSince(date) > 300, let age = Self.elapsed(since: date, now: now) else { return nil }
         return "Updated \(age) ago"
     }
 
@@ -253,13 +253,17 @@ extension SessionRow {
 
     /// `feedQuiet` is the panel's "feed quiet 15m" for this row, if any.
     func caption(now: Date, feedQuiet: String? = nil) -> Caption? {
-        if stale { return Caption(text: "Stale · no signal in a while", warning: true) }
-        if isSnoozed(now: now), let until = snoozedUntil {
-            return Caption(text: "Snoozed until \(PanelStore.clockTime(Date(timeIntervalSince1970: until)))", warning: true)
+        func annotated(_ text: String) -> String {
+            observedFacts.map { text + " · " + $0 } ?? text
         }
-        if let feedQuiet { return Caption(text: Self.sentenceCase(feedQuiet), warning: true) }
-        if activity == .ended { return Caption(text: "Ended without saying it finished", warning: true) }
-        if let waiting = workersWaitingText { return Caption(text: Self.sentenceCase(waiting), warning: false) }
+        if stale { return Caption(text: annotated("Stale · no signal in a while"), warning: true) }
+        if isSnoozed(now: now), let until = snoozedUntil {
+            return Caption(text: annotated("Snoozed until \(PanelStore.clockTime(Date(timeIntervalSince1970: until)))"), warning: true)
+        }
+        if let feedQuiet { return Caption(text: annotated(Self.sentenceCase(feedQuiet)), warning: true) }
+        if activity == .ended { return Caption(text: annotated("Ended without saying it finished"), warning: true) }
+        if let waiting = workersWaitingText { return Caption(text: annotated(Self.sentenceCase(waiting)), warning: false) }
+        if let observedFacts { return Caption(text: observedFacts, warning: false) }
         if let activityFact { return Caption(text: Self.sentenceCase(activityFact), warning: false) }
         if let model = usage?.modelName, !model.isEmpty { return Caption(text: model, warning: false) }
         if isRemote { return Caption(text: "On \(remoteMachine ?? "a peer")", warning: false) }

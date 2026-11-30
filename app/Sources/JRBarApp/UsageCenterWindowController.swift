@@ -1,3 +1,4 @@
+import JRBarCore
 import AppKit
 import SwiftUI
 
@@ -37,7 +38,7 @@ final class UsageCenterWindowController: NSObject, NSWindowDelegate {
     /// in the store. Internal for the lifecycle test.
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
-        WindowContentLifecycle.attach(to: window, title: "Usage Center", subtitle: "JR-Bar") {
+        WindowContentLifecycle.attach(to: window, title: SurfaceWords.usageCenter, subtitle: "JR-Bar") {
             WindowContentLifecycle.hosting(UsageCenterView(store: store), core: store.core, restart: restart)
         }
     }

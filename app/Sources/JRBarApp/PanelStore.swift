@@ -70,9 +70,12 @@ struct SessionRow: Identifiable, Equatable {
     /// (`session_usage`), once read; nil until then and for providers
     /// whose transcripts are not read.
     var usage: SessionUsage?
+    let claudeActivity: CoreClaudeActivity?
+    var observedFacts: String? { SessionFactWords.detail(claudeActivity) }
 
     init(session: CoreSession, pinnedAsk: CoreAsk?, document: SettingsDocument? = nil,
          style: ProviderStyle? = nil) {
+        claudeActivity = session.claudeActivity
         id = session.id
         self.style = style ?? ProviderStyle.style(for: session.provider, document: document)
         label = session.displayLabel
@@ -123,6 +126,7 @@ struct SessionRow: Identifiable, Equatable {
         let session = ask.session ?? ""
         let remote = CoreSession.isRemoteID(session)
         let provider = Self.orphanProvider(of: ask)
+        claudeActivity = nil
         id = session.isEmpty ? ask.id : session
         self.style = style ?? ProviderStyle.style(for: provider, document: document)
         label = SessionLabel.display(label: nil, shortId: nil, id: session, provider: provider)
@@ -152,6 +156,7 @@ struct SessionRow: Identifiable, Equatable {
     /// live-but-quiet working row has been silent.
     func help(now: Date) -> String? {
         var parts: [String] = [label]
+        if let observedFacts { parts.append(observedFacts) }
         if isRemote {
             parts.append(remoteMachine.map { "Runs on \($0) — a remote session; answer it there" }
                          ?? "A remote session — answer it on the machine it runs on")
@@ -344,7 +349,6 @@ final class PanelStore {
     @ObservationIgnored private var openRequestGeneration = 0
     @ObservationIgnored var opener: @MainActor (String) async -> String? = { await SessionOpener.open($0) }
     @ObservationIgnored var requestUsageRefresh: @MainActor ([String]) async throws -> CoreReply
-    var panelAgentsFirst: Bool?
     @ObservationIgnored var panelAgentsMemo: PanelAgentsMemo?
     var editingProviders = false
     var earlierExpanded = false
@@ -533,7 +537,6 @@ final class PanelStore {
     func panelDidOpen() {
         panelGeneration &+= 1
         isOpen = true
-        panelAgentsFirst = panelHasRunningAgents
         animationsArmed = false
         // Nothing is selected until an arrow key says so.
         selectedID = nil
@@ -637,8 +640,8 @@ final class PanelStore {
         return false
     }
 
-    /// The panel banner's title while the monitor is not live, in the
-    /// shared words: "Starting the monitor…", "Reconnecting…", "Not connected".
+    /// The panel banner's title while the background service is not live, in the
+    /// shared words: "Starting the background service…", "Reconnecting…", "Not connected".
     var connectionTitle: String {
         if case .backingOff = supervisorState { return MonitorWords.reconnecting }
         return MonitorWords.connection(core.connection, hasState: core.state != nil)
@@ -653,7 +656,7 @@ final class PanelStore {
         }
         if coreCrashed { return coreCrashDetail }
         if core.stateRejected != nil {
-            return "Connected, but the monitor's last update could not be read. Showing the file feeds until a good one arrives."
+            return "Connected, but the background service's last update could not be read. Showing the file feeds until a good one arrives."
         }
         switch core.connection {
         case .connected where core.state != nil:
@@ -661,7 +664,7 @@ final class PanelStore {
             return MonitorWords.connected
         case .connected: return MonitorWords.waiting
         case .connecting(let attempt):
-            return attempt <= 1 ? "The app is starting the monitor." : "The connection dropped. JR-Bar is reconnecting."
+            return attempt <= 1 ? "The app is starting the background service." : "The connection dropped. JR-Bar is reconnecting."
         case .disconnected(let reason): return MonitorWords.reason(reason)
         case .idle: return MonitorWords.sentence
         }
@@ -694,7 +697,7 @@ final class PanelStore {
     /// "Monitor is quiet — last update 3m ago": the one-line disclosure
     /// that takes the header's count slot and the empty state's detail
     /// while the frame on screen is old.
-    var staleDetail: String? { staleUpdateText.map { "Monitor is quiet — \($0)" } }
+    var staleDetail: String? { staleUpdateText.map { "Background service is quiet — \($0)" } }
 
     var aggregate: AgentAggregateState {
         if core.isLive, let state = core.state { return AgentAggregateState.from(state: state, now: providerClock()) }
@@ -721,12 +724,12 @@ final class PanelStore {
             let total = state.mainSessions.count
             return total == 0 ? "No agents running" : (total == 1 ? "1 agent, quiet" : "\(total) agents, quiet")
         }
-        return Self.countLine(parts: parts, headerWord: "Agents", total: state.mainSessions.count)
+        return Self.countLine(parts: parts, headerWord: SurfaceWords.agents, total: state.mainSessions.count)
     }
 
-    /// What the header and the status item's tooltip say while the monitor's
+    /// What the header and the status item's tooltip say while the background service's
     /// newest update could not be read.
-    nonisolated static let stateRejectedDetail = "Can't read the monitor's last update"
+    nonisolated static let stateRejectedDetail = "Can't read the background service's last update"
 
     /// The count parts beside the header word, the word said once: a lone
     /// "2 working" under "Working" reads "2 sessions" when those are all
@@ -1339,22 +1342,21 @@ final class PanelStore {
 
     /// The quiet modes the footer's Mode submenu offers, in menu order.
     nonisolated static let quietModes: [(id: String, label: String)] = [
-        ("pause", "Pause"),
-        ("dim", "Dim"),
-        ("mute", "Mute"),
-        ("asks_only", "Asks only"),
-        ("dark", "Dark"),
+        ("mute", "Pause alerts"), ("dark", "Lights off"),
     ]
 
     nonisolated static func quietWord(_ mode: String) -> String {
         switch mode {
-        case "pause": return "Paused"
-        case "dim": return "Dimmed"
-        case "mute": return "Muted"
-        case "dark": return "Dark"
-        case "asks_only": return "Asks only"
-        default: return "Quiet"
+        case "dark": "Lights off"
+        case "mute": "Alerts paused"
+        case "dim": "Lights dimmed"
+        case "asks_only": "Asks only"
+        default: "Quiet"
         }
+    }
+
+    nonisolated static func quietChoice(_ mode: String) -> String {
+        mode == "dark" ? "dark" : "mute"
     }
 
     /// `HH:mm` for "until 08:00" in the toast and the menu's preset label.
@@ -1374,6 +1376,13 @@ final class PanelStore {
             target = calendar.nextDate(after: target, matching: components, matchingPolicy: .nextTime)
                 ?? target.addingTimeInterval(86400)
         }
+        return max(60, Int(target.timeIntervalSince(now)))
+    }
+
+    nonisolated static func secondsUntilTomorrowMorning(from now: Date, calendar: Calendar = .current) -> Int {
+        let today = calendar.startOfDay(for: now)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86400)
+        let target = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? tomorrow
         return max(60, Int(target.timeIntervalSince(now)))
     }
 
@@ -1411,7 +1420,7 @@ final class PanelStore {
 
     @discardableResult
     func quietFor(seconds: Int) -> Task<QuietResult, Never> {
-        requestQuiet(mode: quietMode, seconds: seconds)
+        requestQuiet(mode: Self.quietChoice(quietMode), seconds: seconds)
     }
 
     @discardableResult
@@ -1433,17 +1442,20 @@ final class PanelStore {
             defer { self.isQuietChanging = false }
             let result: QuietResult
             do {
-                let reply = try await self.core.quiet(mode: mode, seconds: seconds)
+                let reply = try await self.core.quiet(mode: mode, seconds: seconds, indefinite: seconds == -1)
                 if !reply.ok {
-                    let reason = reply.error?.sentence ?? "The monitor refused that."
+                    let reason = reply.error?.sentence ?? "The background service refused that."
                     result = .refused("Quiet failed: \(reason)")
+                } else if seconds == -1, reply.result?["indefinite"] == .bool(true), reply.result?["until"] == .null {
+                    self.onManualQuietApplied?(seconds)
+                    result = .applied("\(Self.quietWord(mode)) until you turn it off")
                 } else if seconds <= 0, reply.result?["until"] == JSONValue.null {
                     if let onApplied { onApplied(nil) }
                     else { self.onManualQuietApplied?(seconds) }
                     result = .applied("Temporary quiet override ended.")
                 } else if seconds > 0, case .number(let epoch)? = reply.result?["until"], epoch.isFinite,
                           let appliedMode = reply.result?["mode"]?.stringValue,
-                          Self.quietModes.contains(where: { $0.id == appliedMode }) {
+                          ["pause", "dim", "mute", "asks_only", "dark"].contains(appliedMode) {
                     let until = Date(timeIntervalSince1970: epoch)
                     if let onApplied { onApplied(until) }
                     else { self.onManualQuietApplied?(seconds) }
@@ -1451,7 +1463,7 @@ final class PanelStore {
                         : "\(Self.quietWord(appliedMode)) until \(Self.clockTime(until))"
                     result = .applied(message)
                 } else {
-                    result = .refused("Quiet failed: the monitor returned an incomplete result.")
+                    result = .refused("Quiet failed: the background service returned an incomplete result.")
                 }
             } catch {
                 result = .refused("Quiet failed: \(MonitorWords.sentence)")
@@ -1766,7 +1778,7 @@ final class PanelStore {
         switch kind {
         case "pro": return "Pro"
         case "dot": return "Dot"
-        case "screen_bar": return "Screen Bar"
+        case "screen_bar": return SurfaceWords.screenBar
         default: return "Light device"
         }
     }
@@ -2063,7 +2075,7 @@ final class PanelStore {
                 let reply = try await self.sendClearCompleted(sessions)
                 guard self.clearRequestGeneration == generation else { return }
                 guard reply.ok else {
-                    self.show(toast: "Clear failed: \(reply.error?.sentence ?? "The monitor refused that.")")
+                    self.show(toast: "Clear failed: \(reply.error?.sentence ?? "The background service refused that.")")
                     return
                 }
                 let cleared = reply.result?["cleared"]?.arrayValue?.count ?? expected ?? sessions?.count ?? 0
@@ -2109,7 +2121,7 @@ final class PanelStore {
                     if let code = reply.error?.code, code == "expired" || code == "not_found" {
                         retainOfferOnFailure = false
                     }
-                    self.show(toast: "Undo failed: \(reply.error?.sentence ?? "The monitor refused that.")")
+                    self.show(toast: "Undo failed: \(reply.error?.sentence ?? "The background service refused that.")")
                 }
             } catch {
                 guard self.undoOfferGeneration == offerGeneration,
@@ -2434,7 +2446,7 @@ final class PanelStore {
 
     func restartCore() {
         onRestartCore?()
-        show(toast: "Restarting the monitor…")
+        show(toast: "Restarting the background service…")
     }
 
     func quit() { onQuit?() }
@@ -2548,5 +2560,12 @@ final class PanelStore {
         case nil, "": return nil
         default: return nil
         }
+    }
+}
+
+extension PanelStore {
+    func localProviderHealth(_ usage: CoreProviderUsage, at now: Double) -> String? {
+        guard panelUsage.first(where: { $0.id == usage.id })?.identity == usage.identity else { return nil }
+        return SessionFactWords.providerHealth(core.state?.health, provider: usage.id, now: now)
     }
 }

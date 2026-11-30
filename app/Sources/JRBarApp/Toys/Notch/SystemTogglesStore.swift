@@ -282,13 +282,13 @@ final class SystemTogglesStore {
 
         /// Hold until the agents working now stop — the daemon's `agents`
         /// lease, Amphetamine's "while an app runs" for agent runs. Only
-        /// the monitor knows when they stop, so with none it says so in
+        /// the background service knows when they stop, so with none it says so in
         /// the caption rather than guessing at a deadline. An assertion
-        /// the app took while the monitor was away lets go once the lease
+        /// the app took while the background service was away lets go once the lease
         /// is in, never before: the Mac is held throughout.
         func holdAwakeUntilAgentsFinish() {
             guard daemonLive, sendLease != nil, !leaseUnsupported else {
-                lastError = "Awake: only the monitor can tell when the agents finish, and it isn't running."
+                lastError = "Awake: only the background service can tell when the agents finish, and it isn't running."
                 syncAwakeChip()
                 return
             }
@@ -607,14 +607,14 @@ final class SystemTogglesStore {
         /// A request that threw is an error, not a daemon without the
         /// lease: nothing here says the hold cannot be taken.
         nonisolated static func answer(failing error: any Error) -> LeaseAnswer {
-            .failed("the monitor didn't answer.")
+            .failed("the background service didn't answer.")
         }
 
         nonisolated static func answer(_ reply: CoreReply) -> LeaseAnswer {
             if reply.ok { return .taken }
             switch reply.error?.code {
             case "unknown_command", "unsupported": return .unavailable
-            default: return .refused(reply.error?.message ?? "the monitor refused it.")
+            default: return .refused(reply.error?.message ?? "the background service refused it.")
             }
         }
 

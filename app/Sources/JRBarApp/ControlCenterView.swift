@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 struct ControlCenterView: View {
     @Bindable var store: DeckStore
 
-    static let minSize = CGSize(width: 960, height: 720)
+    static let minSize = CGSize(width: 720, height: 560)
 
     var body: some View {
         Group {
@@ -33,7 +33,7 @@ struct ControlCenterView: View {
         .onChange(of: store.sheet) { _, sheet in
             if sheet == nil { store.closeSheet() }
         }
-        .animation(store.reduceMotion ? nil : .easeInOut(duration: 0.15), value: store.status == nil && store.lastError == nil)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: store.status == nil && store.lastError == nil)
     }
 
     private var content: some View {
@@ -42,30 +42,43 @@ struct ControlCenterView: View {
                 ConflictBanner(store: store)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-            HStack(spacing: 0) {
-                VStack(spacing: 16) {
-                    controls
-                    DeckDeviceChip(store: store)
-                    Spacer(minLength: 0)
-                    if store.hasDevice {
-                        PadIllustration(store: store)
-                    } else {
-                        DeckAbsentPad(store: store)
+            GeometryReader { geometry in
+                if geometry.size.width < 900 {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            padContents
+                            Divider()
+                            SessionSidebar(store: store).frame(height: 180)
+                        }
                     }
-                    BankPager(store: store)
-                    AuxBindingsEditor(store: store)
-                    Spacer(minLength: 0)
-                    footnote
+                } else {
+                    HStack(spacing: 0) {
+                        ScrollView { padContents }
+                        Divider()
+                        SessionSidebar(store: store).frame(width: 250)
+                    }
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 18)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Divider()
-                SessionSidebar(store: store)
-                    .frame(width: 250)
             }
         }
         .animation(PanelMotion.contents(reduced: store.reduceMotion), value: store.hasConflict)
+    }
+
+    private var padContents: some View {
+        VStack(spacing: 16) {
+            controls
+            DeckDeviceChip(store: store)
+            if store.hasDevice {
+                PadIllustration(store: store)
+            } else {
+                DeckAbsentPad(store: store)
+            }
+            BankPager(store: store)
+            AuxBindingsEditor(store: store)
+            footnote
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity)
     }
 
     /// The Python window's footnote and its observed-input line.
@@ -149,7 +162,7 @@ struct DeckAbsentPad: View {
     var body: some View {
         VStack(spacing: 18) {
             DeckNotice(symbol: "power",
-                       title: "Turn on your Creator Micro 2 or plug it in",
+                       title: "Turn on your \(SurfaceWords.creatorMicro) 2 or plug it in",
                        text: "It connects over USB or Bluetooth (USB wins when both are up). The first pad seen with a stable serial is offered for approval here. The slots work without it.",
                        footnote: "JR-Bar's hardware pad is the Creator Micro 2. For Stream Deck, see Settings > Devices.")
             PadIllustration(store: store)
@@ -158,7 +171,7 @@ struct DeckAbsentPad: View {
     }
 }
 
-/// The monitor is away: the board stays drawn, unlit and out of reach
+/// The background service is away: the board stays drawn, unlit and out of reach
 /// (nothing on it could reach the daemon), under the notice that says
 /// why and when it comes back.
 struct DeckOfflinePad: View {
@@ -167,8 +180,8 @@ struct DeckOfflinePad: View {
     var body: some View {
         VStack(spacing: 22) {
             DeckNotice(symbol: "bolt.horizontal.circle",
-                       title: "Waiting for the monitor",
-                       text: "The Creator Micro 2 is driven by JR-Bar's monitor. Its keys light up here again as soon as the monitor is back.",
+                       title: "Waiting for the background service",
+                       text: "The Creator Micro 2 is driven by JR-Bar's background service. Its keys light up here again as soon as the background service is back.",
                        tint: Tone.neutral.color)
             PadIllustration(store: store)
                 .opacity(0.45)
@@ -231,7 +244,7 @@ struct DeckDeviceChip: View {
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
-                        Text(device?.displayName ?? "Creator Micro 2").jrbarType(.headline)
+                        Text(device?.displayName ?? "\(SurfaceWords.creatorMicro) 2").jrbarType(.headline)
                         if let transport = device?.transport {
                             Label(transport.label, systemImage: transport == .usb ? "cable.connector" : "wave.3.right")
                                 .jrbarType(.caption).fontWeight(.medium)
@@ -360,7 +373,7 @@ struct PadIllustration: View {
         .fixedSize()
         .opacity(store.needsApproval ? 0.6 : 1)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Creator Micro 2 keys")
+        .accessibilityLabel("\(SurfaceWords.creatorMicro) 2 keys")
     }
 }
 
@@ -426,9 +439,9 @@ struct KeyCap: View {
         } isTargeted: { over in
             store.dropTarget = over ? slot.index : (store.dropTarget == slot.index ? nil : store.dropTarget)
         }
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.12), value: pressed)
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.15), value: targeted)
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.2), value: lit)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: pressed)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: targeted)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: lit)
         .help("\(slot.title) · \(subtitle)" + (slot.pinned ? " · pinned" : ""))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
@@ -532,7 +545,7 @@ struct KeyCap: View {
             Spacer()
         }
         .padding(7)
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: hovered)
     }
 }
 
@@ -647,7 +660,7 @@ struct DialControl: View {
         .padding(.horizontal, 12)
         .background(RoundedRectangle(cornerRadius: JRBarTokens.Radius.panel, style: .continuous).fill(cardFill))
         .overlay(RoundedRectangle(cornerRadius: JRBarTokens.Radius.panel, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.2), value: lit)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: lit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
     }
@@ -695,7 +708,7 @@ struct JoystickControl: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(8)
         }
-        .animation(store.reduceMotion ? nil : .easeOut(duration: 0.2), value: lit)
+        .animation(store.reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: lit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Joystick: " + sectors.map { "\($0.label) \($0.mappingLabel ?? "not configured")" }.joined(separator: ", "))
     }
@@ -725,7 +738,7 @@ struct BankPager: View {
                         .frame(width: index == banks.index ? 7 : 6, height: index == banks.index ? 7 : 6)
                 }
             }
-            .animation(store.reduceMotion ? nil : .easeOut(duration: 0.15), value: banks.index)
+            .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: banks.index)
             Button { store.bank(delta: 1) } label: {
                 Image(systemName: "chevron.right").font(JRBarTokens.TypeStyle.caption.font.weight(.semibold))
             }
@@ -1003,7 +1016,7 @@ struct ApplyKeymapSheet: View {
                 set: { store.applyAuxiliary = $0; store.loadPlan() }))
             .disabled(store.sheetBusy)
             Divider()
-            Text("Review Creator Micro 2 key changes").jrbarType(.headline)
+            Text("Review \(SurfaceWords.creatorMicro) 2 key changes").jrbarType(.headline)
             Group {
                 if let plan = store.plan {
                     ScrollView {
@@ -1074,7 +1087,7 @@ struct RestoreKeymapSheet: View {
                     .font(.system(size: 30))
                     .foregroundStyle(store.keymap.needsRecovery ? Tone.failure.color : Color.secondary)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Restore the Creator Micro 2 keymap?").jrbarType(.title3).fontWeight(.semibold)
+                    Text("Restore the \(SurfaceWords.creatorMicro) 2 keymap?").jrbarType(.title3).fontWeight(.semibold)
                     Text("Close Input and other device controllers first. JR-Bar restores the first private backup only from a recognized applied keymap or a verifiable interrupted JR-Bar transfer. Later unrelated edits are not overwritten.")
                         .jrbarType(.callout)
                         .foregroundStyle(.secondary)

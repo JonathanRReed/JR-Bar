@@ -41,11 +41,11 @@ final class SettingsStore {
         var title: String {
             switch self {
             case .general: return "General"
-            case .agents: return "Agents"
+            case .agents: return SurfaceWords.agents
             case .alerts: return "Alerts"
             case .devices: return "Lights"
             case .utilities: return "Notch & Tools"
-            case .toys: return "Toys"
+            case .toys: return SurfaceWords.toys
             case .shortcuts: return "Shortcuts"
             case .remote: return "Remote"
             case .notch: return "Notch & Tools"
@@ -190,12 +190,12 @@ final class SettingsStore {
         var title: String {
             switch self {
             case .general: return "General"
-            case .agents: return "Agents"
+            case .agents: return SurfaceWords.agents
             case .usage: return "Usage"
             case .devices: return "Lights"
             case .utilities: return "Utilities"
             case .lighting: return "Lighting"
-            case .toys: return "Toys"
+            case .toys: return SurfaceWords.toys
             case .notifications: return "Alerts"
             case .sounds: return "Sounds"
             case .shortcuts: return "Shortcuts"
@@ -361,7 +361,7 @@ final class SettingsStore {
 
     // MARK: Mirrors
     //
-    // What a page shows of the monitor, kept so that one change re-renders
+    // What a page shows of the background service, kept so that one change re-renders
     // only the rows that read it. The caches below are always what the
     // core holds now; the observable mirrors trail them by at most one
     // run-loop turn after a push, and only a mirror whose value really
@@ -371,7 +371,7 @@ final class SettingsStore {
 
     /// One cell per document path a view has read.
     @ObservationIgnored private var cells: [SettingsPath: SettingsPathCell] = [:]
-    /// The monitor's document as last read, and the same with the unsent
+    /// The background service's document as last read, and the same with the unsent
     /// or unechoed edits (`pending`) laid over it.
     @ObservationIgnored private var daemonDocument = SettingsDocument()
     @ObservationIgnored private var overlaidDocument = SettingsDocument()
@@ -386,7 +386,7 @@ final class SettingsStore {
     @ObservationIgnored private var daemonHasDocument = false
     @ObservationIgnored private var daemonGeneration = 0
     @ObservationIgnored private var daemonSchema: Int?
-    /// Counts changes to the monitor's own document (`settingsRevision`).
+    /// Counts changes to the background service's own document (`settingsRevision`).
     @ObservationIgnored private var daemonRevision = 0
     /// The overlaid document the last `documentVersion` bump stood for.
     @ObservationIgnored private var versionedDocument = SettingsDocument()
@@ -692,13 +692,14 @@ final class SettingsStore {
             default: toy.name
             }
             entries.append(SettingsSearchEntry(chapter, toy.name, title, subtitle: toy.blurb,
-                                                keywords: [toy.name], card: toy.id))
+                                                keywords: [toy.name] + (toy.id == "agents" ? ["agent overview", "overview"] : []), card: toy.id))
             entries += toy.searchRows.map {
                 SettingsSearchEntry(chapter, toy.name, $0.title, subtitle: $0.hint,
                                     keywords: $0.keywords, card: toy.id)
             }
         }
-        return entries
+        let padSeen = core.state?.deck?.device != nil || core.state?.deck?.settings.enabled == true
+        return padSeen ? entries : entries.filter { $0.group != SurfaceWords.creatorMicro && !$0.title.contains(SurfaceWords.creatorMicro) }
     }
 
     /// `searchEntries` with their words folded, rebuilt only when the
@@ -794,7 +795,7 @@ final class SettingsStore {
     }
 
     private func revealDeviceControl(_ entry: SettingsSearchEntry) {
-        if entry.group == "Creator Micro" {
+        if entry.group == SurfaceWords.creatorMicro {
             if creatorMicroConnection.isConnected { sheet = .creatorMicro }
             else { showAdvanced(.hardware) }
             return
@@ -894,7 +895,7 @@ final class SettingsStore {
 
     private func groupFolds(holding entry: SettingsSearchEntry) -> [String] {
         switch (entry.chapter, entry.group) {
-        case (.devices, "Creator Micro"): return [SettingsFold.creatorMicro]
+        case (.devices, SurfaceWords.creatorMicro): return [SettingsFold.creatorMicro]
         case (.devices, "Stream Deck"): return [SettingsFold.streamDeck]
         case (.lighting, "Provider colours"): return [SettingsFold.providerColours]
         case (.shortcuts, "Actions"): return [SettingsFold.shortcutActions]
@@ -958,23 +959,23 @@ final class SettingsStore {
         return daemonGeneration
     }
 
-    /// Moves when the monitor's own document changes: not when it is sent
+    /// Moves when the background service's own document changes: not when it is sent
     /// again unchanged, and not with a local edit still in flight. For a
-    /// view that asks the monitor to render something from the document.
+    /// view that asks the background service to render something from the document.
     var settingsRevision: Int {
         refreshDocument()
         _ = revisionMirror.value
         return daemonRevision
     }
 
-    /// The schema the monitor's document says it speaks.
+    /// The schema the background service's document says it speaks.
     var settingsSchema: Int? {
         refreshDocument()
         _ = schemaMirror.value
         return daemonSchema
     }
 
-    /// Whether the monitor's own document carries `path` (JSON null
+    /// Whether the background service's own document carries `path` (JSON null
     /// counts); observed on that path alone.
     func isProvided(_ path: String) -> Bool { isProvided(SettingsPath(path)) }
 
@@ -1008,7 +1009,7 @@ final class SettingsStore {
         return cell
     }
 
-    /// The monitor's document with `pending` laid over it.
+    /// The background service's document with `pending` laid over it.
     private func overlay(_ document: SettingsDocument) -> SettingsDocument {
         var document = document
         for (path, value) in pending {
@@ -1270,7 +1271,7 @@ final class SettingsStore {
                 let reply = try await self.writeSetting(SettingsPath(path), value: value)
                 guard self.pendingTokens[path] == token else { return }
                 if !reply.ok {
-                    self.report(error: self.saveFailure(path, reply.error?.sentence ?? "The monitor refused it."))
+                    self.report(error: self.saveFailure(path, reply.error?.sentence ?? "The background service refused it."))
                     self.dropPending(path, token: token)
                 } else {
                     self.settlePending(path, value: value, echoed: reply.result?["value"], token: token)
@@ -1301,7 +1302,7 @@ final class SettingsStore {
         if let token, pendingTokens[path] != token { return }
         if let echoed, !echoed.isNull, !Self.sameValue(echoed, value) {
             dropPending(path, ifStill: value, token: token)
-            report(error: saveFailure(path, "The monitor kept \(Self.describeValue(echoed)) instead."))
+            report(error: saveFailure(path, "The background service kept \(Self.describeValue(echoed)) instead."))
             return
         }
         refreshDocument()
@@ -1358,7 +1359,7 @@ final class SettingsStore {
         if controlTitles[path] != title { controlTitles[path] = title }
     }
 
-    /// "Couldn't save Brightness. The monitor did not answer in time."
+    /// "Couldn't save Brightness. The background service did not answer in time."
     /// The control's title when one is known, never the key path.
     func saveFailure(_ path: String, _ reason: String) -> String {
         let name = controlTitles[path] ?? controlTitles[path.split(separator: ".").first.map(String.init) ?? path]
@@ -1539,7 +1540,7 @@ final class SettingsStore {
         return facts.devices[Self.factDeviceID(id)]
     }
 
-    /// When the monitor last wrote the device (epoch seconds). Not
+    /// When the background service last wrote the device (epoch seconds). Not
     /// observed: the card's "written N s ago" line reads it on its own
     /// 5 s clock.
     func deviceLastWrite(_ id: String) -> Double? {
@@ -1594,7 +1595,7 @@ final class SettingsStore {
         return facts.devices.values.contains { $0.kind == "pro" && $0.isPresent }
     }
 
-    /// `CoreModel.isLive`, observed on its own: it moves when the monitor
+    /// `CoreModel.isLive`, observed on its own: it moves when the background service
     /// connects or goes, not on every `state` push.
     var isLive: Bool {
         refreshFacts()
@@ -1702,7 +1703,7 @@ final class SettingsStore {
             do {
                 let reply = try await body()
                 if !reply.ok {
-                    let message = reply.error?.sentence ?? "The monitor refused that."
+                    let message = reply.error?.sentence ?? "The background service refused that."
                     self.noteHook(provider, message, isError: true)
                     self.report(error: "\(verb) hooks for \(ProviderPalette.displayName(for: provider)): \(message)")
                     return
@@ -1790,12 +1791,12 @@ final class SettingsStore {
                 guard self.pendingTokens["claude_plan_limits_enabled"] == token else { return }
                 if !reply.ok {
                     self.dropPending("claude_plan_limits_enabled", ifStill: .bool(on))
-                    self.report(error: "Couldn't change plan limits. " + (reply.error?.sentence ?? "The monitor refused it."))
+                    self.report(error: "Couldn't change plan limits. " + (reply.error?.sentence ?? "The background service refused it."))
                     return
                 }
                 if on, reply.result?["value"]?.boolValue != true {
                     self.dropPending("claude_plan_limits_enabled", ifStill: .bool(on))
-                    self.report(error: "Plan limits stayed off. The monitor did not keep the change.")
+                    self.report(error: "Plan limits stayed off. The background service did not keep the change.")
                     return
                 }
                 self.settlePending("claude_plan_limits_enabled", value: .bool(on), echoed: reply.result?["value"], token: token)
@@ -1822,7 +1823,7 @@ final class SettingsStore {
                     NSPasteboard.general.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
                     self.show(status: "Key copied")
                 } else {
-                    self.report(error: "Couldn't copy the key. The monitor did not hand one over.")
+                    self.report(error: "Couldn't copy the key. The background service did not hand one over.")
                 }
             } catch {
                 self.report(error: "Couldn't copy the key. " + MonitorWords.reason(error))
@@ -1849,7 +1850,7 @@ final class SettingsStore {
                     self.report(error: outcome.message)
                 }
             } catch {
-                self.report(error: "The monitor did not answer the test")
+                self.report(error: "The background service did not answer the test")
             }
         }
     }
@@ -1874,7 +1875,7 @@ final class SettingsStore {
     var diagnosticsCopying = false
 
     /// Settings › General › Advanced › Copy diagnostics: the Doctor's reply (when
-    /// the monitor is up), every Setup permission read without prompting,
+    /// the background service is up), every Setup permission read without prompting,
     /// both builds and the log tail, redacted, onto the pasteboard.
     func copyDiagnostics() {
         guard !diagnosticsCopying else { return }
@@ -1918,11 +1919,11 @@ final class SettingsStore {
 
     /// An opened export waiting on its checklist.
     var pendingImport: SettingsBundle?
-    /// An import is writing (the monitor's keys go one `set_setting` each).
+    /// An import is writing (the background service's keys go one `set_setting` each).
     var importing = false
 
     /// Advanced › Transfer › Export: every category into one file the
-    /// person names. The monitor's part is whatever document is live; a
+    /// person names. The background service's part is whatever document is live; a
     /// monitor that is down exports the app's part alone.
     func exportSettings() {
         let bundle = SettingsBundle.make(
@@ -1967,7 +1968,7 @@ final class SettingsStore {
         }
     }
 
-    /// Applies the ticked categories. The monitor's keys go through
+    /// Applies the ticked categories. The background service's keys go through
     /// `set_setting` one at a time — the daemon validates each, and a
     /// refusal names its key instead of failing the rest; only keys this
     /// monitor knows and values that differ are written. The Utilities
@@ -1986,7 +1987,7 @@ final class SettingsStore {
             var needsYourOK: [String] = []
             let wantsMonitor = categories.contains(.monitor) || categories.contains(.devices)
             if wantsMonitor, !self.core.isLive {
-                problems.append("monitor settings need the monitor running")
+                problems.append("background service settings need the background service running")
             }
             if categories.contains(.monitor), self.core.isLive {
                 var normalized = bundle
@@ -2004,14 +2005,14 @@ final class SettingsStore {
                 }
                 if styleLanded, let importedStyle {
                     // This write already landed. Copy it to the picker and
-                    // status item without sending it to the monitor again.
+                    // status item without sending it to the background service again.
                     self.copyingImportedIconStyle = true
                     self.menuBarIconStyle = importedStyle.rawValue
                     self.copyingImportedIconStyle = false
                 }
-                done.append("\(plan.writes.count - refused.count) monitor settings")
+                done.append("\(plan.writes.count - refused.count) background service settings")
                 if !refused.isEmpty { problems.append("refused " + refused.joined(separator: ", ")) }
-                if !plan.unknown.isEmpty { problems.append("\(plan.unknown.count) this monitor does not know were skipped") }
+                if !plan.unknown.isEmpty { problems.append("\(plan.unknown.count) this background service does not know were skipped") }
                 needsYourOK += plan.needsYourOK
             }
             if categories.contains(.devices), self.core.isLive, let devices = bundle.devices {
@@ -2063,7 +2064,7 @@ final class SettingsStore {
         }
     }
 
-    /// One awaited `set_setting`; true when the monitor took it.
+    /// One awaited `set_setting`; true when the background service took it.
     private func write(_ key: String, _ value: JSONValue) async -> Bool {
         do {
             let reply = try await writeSetting(SettingsPath(key), value: value)
@@ -2140,7 +2141,7 @@ final class SettingsStore {
         return (applied, refused, malformed, needsYourOK)
     }
 
-    /// The monitor's connection for Copy diagnostics, raw reason included.
+    /// The background service's connection for Copy diagnostics, raw reason included.
     /// People read `MonitorWords` instead (the Advanced page's Connection row).
     var connectionDescription: String {
         switch core.connection {
@@ -2166,7 +2167,7 @@ final class SettingsStore {
     /// What the reset confirmation says: what goes back, what that takes
     /// with it that the page does not show, and what it leaves alone.
     nonisolated static func resetMessage(for page: Page) -> String {
-        var text = "The monitor's settings on this page go back to their defaults."
+        var text = "The background service's settings on this page go back to their defaults."
         switch page {
         case .general: text += " The menu bar icon returns to its default look."
         case .agents: text += " Track turns on and providers return to the menu bar and panel. Usage consent stays as you chose it. Session clicks return to their defaults."
@@ -2188,7 +2189,7 @@ final class SettingsStore {
                 let reply = try await self.pageResetter(paths)
                 if reply.ok {
                     // The icon style has a copy in the app that the picker and
-                    // the status item read; the monitor's reset does not reach it.
+                    // the status item read; the background service's reset does not reach it.
                     if page == .general {
                         self.menuBarIconStyle = StatusIconStyle.mark.rawValue
                     }
@@ -2197,7 +2198,7 @@ final class SettingsStore {
                     }
                     self.show(status: "\(page.title) is back to its defaults")
                 } else {
-                    self.report(error: "Couldn't reset \(page.title). " + (reply.error?.sentence ?? "The monitor refused it."))
+                    self.report(error: "Couldn't reset \(page.title). " + (reply.error?.sentence ?? "The background service refused it."))
                 }
             } catch {
                 self.report(error: "Couldn't reset \(page.title). " + MonitorWords.reason(error))
@@ -2368,7 +2369,7 @@ enum SettingsFold {
 
     /// Rows listed in search that live inside one of those disclosures.
     static let nested: [(chapter: SettingsStore.Chapter, group: String, titles: Set<String>, fold: String)] = [
-        (.devices, "Screen Bar", ["Gap width", "Wing length", "Notch wings", "Notch shape", "Corner radius"], screenBarAdvanced),
+        (.devices, SurfaceWords.screenBar, ["Gap width", "Mark width", "Marks", "Notch shape", "Corner radius"], screenBarAdvanced),
         (.devices, "Pro & Dot", ["Keep in step", "Sync tolerance"], dotClock),
     ]
 }
@@ -2376,7 +2377,7 @@ enum SettingsFold {
 // MARK: - Path-by-path observation
 
 /// One path of the settings document, observed on its own: its value with
-/// the unsent edits laid over it, and whether the monitor's own document
+/// the unsent edits laid over it, and whether the background service's own document
 /// carries it. `SettingsStore` writes a cell only when its value moved,
 /// so an edit or a `settings` push re-renders the rows that read that
 /// path and no others.

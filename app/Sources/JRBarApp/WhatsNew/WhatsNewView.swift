@@ -21,19 +21,13 @@ struct WhatsNewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
             HStack(alignment: .firstTextBaseline) {
-                Text("What's New").font(JRBarTokens.TypeStyle.title1.font)
+                Text(SurfaceWords.whatsNew).font(JRBarTokens.TypeStyle.title1.font)
                 Spacer()
                 Text(WhatsNewCatalog.releaseID).font(JRBarTokens.TypeStyle.callout.font)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
             }
             if let lead = entries.first {
                 VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
-                    VStack(spacing: JRBarTokens.Space.md) {
-                        LEDStripPreview(program: Self.mixProgram, ledCount: 8, style: .dots,
-                                        dotSize: 24, spacing: 16)
-                        LEDStripPreview(program: Self.mixProgram, ledCount: 8, style: .band, dotSize: 6)
-                    }
-                    .accessibilityLabel("Claude and Codex sharing the strip and Screen Bar")
                     entryCard(lead, lead: true)
                 }
                 .padding(JRBarTokens.Space.lg)
@@ -58,12 +52,6 @@ struct WhatsNewView: View {
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
     }
-
-    // Synthetic Split: each provider breathes on its own half of the strip.
-    static let mixProgram = """
-        #D97757 #D97757 #D97757 #D97757 #2B8FFF #2B8FFF #2B8FFF #2B8FFF 2s pulse
-        repeat
-        """
 
     func proofRefusal(_ text: String, entry: String) -> Self {
         var copy = self

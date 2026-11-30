@@ -238,7 +238,7 @@ public final class CoreSupervisor: @unchecked Sendable {
                 handoff = pipe
                 childEnvironment[Self.handoffEnvironmentKey] = Self.handoffAnnouncement(sealKey: seal)
             } else {
-                onOutput?("supervisor", "could not make an app secret; the daemon will refuse privileged commands")
+                onOutput?("supervisor", "could not make an app secret; the background service will refuse privileged commands")
             }
         }
         process.environment = childEnvironment

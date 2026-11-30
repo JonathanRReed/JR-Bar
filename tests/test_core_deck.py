@@ -588,10 +588,13 @@ def deck_live(headless, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
     monkeypatch.setattr(threading, "Thread", REAL_THREAD)
     devices: dict[str, _FakeAdapter] = {SERIAL: _FakeAdapter(SERIAL)}
     runtimes: list[_FakeRuntime] = []
+    runtime_changed = threading.Condition()
 
     def start_runtime(target):
         runtime = _FakeRuntime(target)
-        runtimes.append(runtime)
+        with runtime_changed:
+            runtimes.append(runtime)
+            runtime_changed.notify_all()
         return runtime
 
     monkeypatch.setattr(optional_integration_runtime, "start_optional_integration_runtime", start_runtime)
@@ -612,6 +615,7 @@ def deck_live(headless, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
     controller._core_deck_probe_now(wait=True)
     controller._deck_test_devices = devices
     controller._deck_test_runtimes = runtimes
+    controller._deck_test_runtime_changed = runtime_changed
     return controller
 
 
@@ -808,7 +812,10 @@ def test_approve_device_and_set_settings_persist_and_reconfigure(deck_live, monk
     assert controller._core_dispatch("deck_approve_device", {}) == {"serial": SERIAL, "approved": True}
     assert load_integration_settings().settings.creator_micro_device_serial == SERIAL
     assert controller._core_build_state()["deck"]["device"]["approved"] is True
-    assert len(controller._deck_test_runtimes) > before  # the output service was reconfigured
+    with controller._deck_test_runtime_changed:
+        assert controller._deck_test_runtime_changed.wait_for(
+            lambda: len(controller._deck_test_runtimes) > before, timeout=5,
+        )  # the output service reconfigures on its worker
     # With no pad in sight the remembered serial is not enabled blindly.
     rows.clear()
     monkeypatch.setattr(core_runtime, "deck_probe", lambda: [])

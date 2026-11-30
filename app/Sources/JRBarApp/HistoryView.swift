@@ -22,10 +22,10 @@ struct HistoryView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("View", selection: $store.mode) {
-                    ForEach(HistoryStore.Mode.allCases) { Text($0.rawValue).tag($0) } // jrbar-token-exception: Mode raw values are the Activity and Events display titles
+                    ForEach(HistoryStore.Mode.allCases) { Text($0 == .activity ? "Sessions" : "Events").tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .help("Activity: what happened to sessions · Events: the monitor's event journal for this run")
+                .help("Sessions: what happened · Events: the background service's event journal for this run")
             }
         }
     }
@@ -53,7 +53,7 @@ struct HistoryView: View {
                 .padding(.bottom, 6)
             }
             if let notice = store.notice {
-                // Resume's or Open's outcome, in the monitor's words.
+                // Resume's or Open's outcome, in the background service's words.
                 WindowNoticeRow(symbol: notice.isError ? "exclamationmark.triangle.fill" : "arrow.uturn.forward.circle.fill",
                                 tint: notice.isError ? Tone.failure.color : .accentColor, text: notice.text)
                     .padding(.horizontal, 12)
@@ -559,7 +559,7 @@ struct HistoryRowView: View {
                                           landOnFailure: row.kind == "failed")
                     .frame(height: 280)
                 if let session = row.session, store.onRevealSession != nil {
-                    Button("Open in Overview") { store.onRevealSession?(session) }
+                    Button("Open in Agents") { store.onRevealSession?(session) }
                         .buttonStyle(.link)
                         .jrbarType(.caption)
                         .help("The session's inspector: model, tokens, cost, the full timeline with older pages")
@@ -670,14 +670,14 @@ struct HistoryRowView: View {
                 Button(expanded ? "Hide Timeline" : "Show Timeline") { store.toggleExpanded(row) }
             }
             if let session = row.session, store.onRevealSession != nil {
-                Button("Open in Overview") { store.onRevealSession?(session) }
+                Button("Open in Agents") { store.onRevealSession?(session) }
             }
         }
         .help(openable
               ? "Open the session"
               : (expandable ? "Ended — click to see what it did"
                             : (resumable ? "Ended — Resume picks it back up where it ran"
-                                         : "Ended; the session is gone from the daemon so there is nothing to open")))
+                                         : "Ended; the session is gone from the background service so there is nothing to open")))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(row.displayTitle(privacyMode: store.core.state?.usage?.privacyMode)) \(row.kindWord) at \(HistoryStore.clock(row.date))"
                             + (folded.isEmpty ? "" : ", and \(folded.count) earlier"))
@@ -708,8 +708,8 @@ struct EventLogView: View {
                     symbol: store.isLive ? "list.bullet.rectangle" : "antenna.radiowaves.left.and.right.slash",
                     title: store.isLive ? (store.replay.loading ? "Reading the journal…" : "No events yet") : MonitorWords.label,
                     text: store.isLive
-                        ? "The journal holds the events the monitor published since it started."
-                        : "The monitor keeps these events. They appear when it reconnects.",
+                        ? "The journal holds the events the background service published since it started."
+                        : "The background service keeps these events. They appear when it reconnects.",
                     tint: store.isLive ? .secondary : Tone.neutral.color)
             } else if store.events.isEmpty {
                 WindowEmptyState(symbol: "magnifyingglass", title: "Nothing matches",
@@ -836,8 +836,8 @@ struct EventLogRow: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
-                .help("Show this session in the Overview")
-                .accessibilityLabel("Show in Overview")
+                .help("Show this session in the \(SurfaceWords.agents) window")
+                .accessibilityLabel("Show in \(SurfaceWords.agents)")
             }
         }
         .accessibilityElement(children: .combine)
@@ -885,7 +885,7 @@ struct HistoryEmptyState: View {
     var body: some View {
         if !store.isLive {
             WindowEmptyState(symbol: "antenna.radiowaves.left.and.right.slash", title: MonitorWords.label,
-                             text: store.error ?? "History lives in the monitor. The rows come back when the monitor reconnects.",
+                             text: store.error ?? "History lives in the background service. The rows come back when the background service reconnects.",
                              tint: Tone.neutral.color)
         } else if store.loading {
             WindowEmptyState(symbol: "clock.arrow.circlepath", title: "Loading history…",
@@ -902,10 +902,10 @@ struct HistoryEmptyState: View {
 
 /// The Events tab's words: what the journal holds, in counts a person reads.
 enum EventLogWords {
-    /// "Events since the monitor started · 120 kept · 3 dropped"; an
+    /// "Events since the background service started · 120 kept · 3 dropped"; an
     /// incomplete journal says so instead of "resync required".
     static func banner(kept: Int, dropped: Int, incomplete: Bool) -> String {
-        var parts = ["Events since the monitor started", "\(kept) kept"]
+        var parts = ["Events since the background service started", "\(kept) kept"]
         if dropped > 0 { parts.append("\(dropped) dropped") }
         if incomplete { parts.append("some may be missing; Refresh reloads them") }
         return parts.joined(separator: " · ")

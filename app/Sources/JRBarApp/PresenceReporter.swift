@@ -59,7 +59,7 @@ final class PresenceReporter {
     /// only on the reporter's own edges (the tests).
     private let focusCheckInterval: TimeInterval?
 
-    /// The monitor's latest reading, as the notch hands it over.
+    /// The background service's latest reading, as the notch hands it over.
     private(set) var reading = NotchSensorState()
     /// The Focus as last read; nil while it cannot be read.
     private(set) var focus: Bool?
@@ -67,7 +67,7 @@ final class PresenceReporter {
     /// The toys' call fact (`PresenceReporting.onCall`).
     private(set) var onCall = false
     var onCallChanged: (@MainActor (Bool) -> Void)?
-    /// The daemon came or went, so whether the monitor must run for the
+    /// The daemon came or went, so whether the background service must run for the
     /// report moved.
     var onDemandChanged: (@MainActor () -> Void)?
 

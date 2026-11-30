@@ -1047,7 +1047,7 @@ def test_the_cli_carries_a_working_install_forward_before_it_shows_anything(tmp_
     provider_usage_cli.main(
         ["status"], stdout=output, home=tmp_path, settings_path=settings_path, state_loader=lambda: state
     )
-    assert "Cursor · Weekly 40% left" in output.getvalue()
+    assert "Cursor · Weekly 60% used" in output.getvalue()
 
 
 # --- the words ----------------------------------------------------------------------------------

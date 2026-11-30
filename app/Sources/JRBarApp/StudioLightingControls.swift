@@ -24,7 +24,7 @@ struct ColorVisionNote: View {
         let path: String
         let hex: String
 
-        /// The monitor's key for this colour (`check_palette`):
+        /// The background service's key for this colour (`check_palette`):
         /// `agent:<provider>` or `state:<mode>`.
         var paletteKey: String? {
             if path.hasPrefix("colors.agent_colors.") { return "agent:" + id }
@@ -40,7 +40,7 @@ struct ColorVisionNote: View {
     /// pair is named once.
     var others: [Entry] = []
 
-    /// `check_palette`'s reply for `checkKey`, while the monitor has it.
+    /// `check_palette`'s reply for `checkKey`, while the background service has it.
     @ViewState private var checked: (key: String, pairs: [PaletteCheck.Pair])?
     /// The pairs are behind one line until asked for.
     @ViewState private var expanded = false
@@ -61,7 +61,7 @@ struct ColorVisionNote: View {
         let nudge: (entry: Entry, color: String, help: String)?
     }
 
-    /// The monitor's pairs while it has answered for this palette, else
+    /// The background service's pairs while it has answered for this palette, else
     /// the local check's.
     private var noteRows: [NoteRow] {
         if let checked, checked.key == checkKey {
@@ -128,11 +128,11 @@ struct ColorVisionNote: View {
     }
 }
 
-/// `check_palette`: the monitor's colour-vision check of the whole
+/// `check_palette`: the background service's colour-vision check of the whole
 /// palette — every provider and state, the error colour as the lights
 /// paint it, and a nudge that clears the moved colour from every other
 /// light, not just its pair. The note prefers it to the local check
-/// whenever the monitor has it, so the page and the monitor never
+/// whenever the background service has it, so the page and the background service never
 /// disagree about which colours collide; the local check answers for a
 /// monitor that predates it.
 struct PaletteCheck: Decodable {

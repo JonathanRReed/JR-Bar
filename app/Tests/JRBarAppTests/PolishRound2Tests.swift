@@ -74,13 +74,26 @@ struct PolishRound2Tests {
         let width = UsageOverviewHeader.columnWidth(for: Self.windowNames)
         for name in Self.windowNames {
             let lines = UsageOverviewHeader.titleLines(for: name)
-            #expect(lines.count <= 2)
-            #expect(lines.joined(separator: " ") == UsageWindowLabel.column(name) + " used")
+            #expect(lines.count == 1)
+            #expect(lines[0] == (name == "5h" ? "5-hour" : name == "7d" ? "7-day" : UsageWindowLabel.column(name)))
             let host = NSHostingView(rootView: Text(lines.joined(separator: "\n")).font(JRBarTokens.TypeStyle.caption.font).fixedSize())
             #expect(host.fittingSize.width <= width)
         }
-        #expect(UsageOverviewHeader.columnWidth(for: ["5h", "7d"]) == UsageGaugeRow.columnWidth)
+        #expect(UsageOverviewHeader.columnWidth(for: ["5h", "7d"]) == UsageGaugeRow.columnWidth + JRBarTokens.Space.xxxl)
         #expect(ScreenBarFullScreen.allCases.allSatisfy { $0.title.count <= 12 })
+    }
+
+    @Test func summaryQuotaRowsStayBesideTheirProvider() {
+        let names = ["5h", "7d", "Monthly"]
+        let columnWidth = UsageOverviewHeader.columnWidth(for: names)
+        let width = UsageGaugeRow.compactWidth(windowCount: names.count, columnWidth: columnWidth)
+        let provider = PanelCompositionTests.usage()
+        let row = UsageGaugeRow(provider: provider, name: "Claude", now: PanelCompositionTests.time,
+            style: .compact, windowNames: names, compactColumnWidth: columnWidth)
+        let host = NSHostingView(rootView: row.frame(width: width).fixedSize(horizontal: false, vertical: true))
+        #expect(host.fittingSize.height == UsageGaugeRow.compactRowHeight)
+        #expect(UsageOverviewChart.dayLabel("10/01") == UsageOverviewChart.dayLabel("2026-10-01"))
+        #expect(UsageOverviewChart.dayLabel("").isEmpty)
     }
 
     @Test("flattened toy groups expose controls without another expansion")

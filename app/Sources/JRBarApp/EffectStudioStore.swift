@@ -164,7 +164,7 @@ final class EffectStudioStore {
         spotlightExplained = defaults.bool(forKey: "studioSpotlightExplained")
         selectedID = defaults.string(forKey: "effectStudioSelection")
         hardwareConsent = defaults.bool(forKey: Self.consentKey)
-        mode = Mode(rawValue: defaults.string(forKey: "effectStudioMode") ?? "") ?? .mix
+        mode = Mode(rawValue: defaults.string(forKey: "effectStudioMode") ?? "") ?? .providers
     }
 
     // MARK: Lifecycle
@@ -633,7 +633,7 @@ final class EffectStudioStore {
     /// Bar — always on screen, so an effect can be auditioned with no
     /// hardware at all (`preview_program` takes the `screen_bar` surface).
     var playSurface: (surface: String, ledCount: Int, name: String) {
-        previewSurface ?? ("screen_bar", ScreenBarGeometry.ledCount, "Screen Bar")
+        previewSurface ?? ("screen_bar", ScreenBarGeometry.ledCount, SurfaceWords.screenBar)
     }
 
     /// Whether a preview on `surface` needs the one-time hardware consent:
@@ -700,16 +700,25 @@ final class EffectStudioStore {
     enum Mode: String, CaseIterable, Identifiable {
         case providers, mix, moments, colours, profiles, scenes, devices, effects, assignments, program
         var id: String { rawValue }
+        var destination: Self {
+            switch self {
+            case .colours: .providers
+            case .assignments: .effects
+            case .moments: .scenes
+            case .mix, .profiles: .devices
+            default: self
+            }
+        }
         var label: String {
             switch self {
-            case .providers: return "Providers"
+            case .providers: return "Colours"
             case .mix: return "Mix"
             case .colours: return "State colours"
-            case .profiles: return "Profiles"
+            case .profiles: return "Calibration profiles"
             case .assignments: return "Assignments"
             case .scenes: return "Scenes"
             case .devices: return "Devices"
-            case .effects: return "Library"
+            case .effects: return "Effects"
             case .program: return "Program"
             case .moments: return "Cues"
             }
@@ -733,7 +742,7 @@ final class EffectStudioStore {
     /// The room on screen — remembered per Mac, a viewer convenience.
     var searchPath: String?
     var searchRequest = 0
-    var mode: Mode = .mix {
+    var mode: Mode = .providers {
         didSet {
             if mode != oldValue { searchPath = nil }
             defaults.set(mode.rawValue, forKey: "effectStudioMode")
@@ -813,7 +822,7 @@ final class EffectStudioStore {
                       let kept = reply.result?["value"], key.accepts(kept),
                       case .number(let rawGeneration) = reply.result?["generation"],
                       let generation = Int(exactly: rawGeneration), generation >= 0 else {
-                    throw CoreReplyError(code: "invalid_reply", message: "The monitor returned an incomplete setting result.")
+                    throw CoreReplyError(code: "invalid_reply", message: "The background service returned an incomplete setting result.")
                 }
                 if let stream, !stream.isEmpty, self.core.hello?.stream == stream {
                     let previous = self.sceneConfirmations[key]
@@ -823,7 +832,7 @@ final class EffectStudioStore {
                 }
                 if kept != value {
                     let description = kept.stringValue ?? "the built-in scenes"
-                    throw CoreReplyError(code: "normalized", message: "The monitor kept \(description) instead.")
+                    throw CoreReplyError(code: "normalized", message: "The background service kept \(description) instead.")
                 }
             } catch {
                 guard !Task.isCancelled, self.sceneRequests[key] == request,
@@ -966,7 +975,7 @@ final class EffectStudioStore {
         guard let target = assignment.targetID else { return "Everywhere" }
         switch assignment.scope {
         case .device:
-            if target == "screen-bar" { return "Screen Bar" }
+            if target == "screen-bar" { return SurfaceWords.screenBar }
             return core.devices.first { $0.id == target }?.name ?? target
         case .provider:
             return ProviderStyle.style(for: target).name
@@ -1308,7 +1317,7 @@ final class EffectStudioStore {
     func importScenePack() {
         let panel = NSOpenPanel()
         panel.title = "Import Scene Pack"
-        panel.message = "Scene packs are data-only JSON; the monitor validates the file."
+        panel.message = "Scene packs are data-only JSON; the background service validates the file."
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -1318,7 +1327,7 @@ final class EffectStudioStore {
             do {
                 let reply = try await self.core.importScenePack(path: url.path)
                 guard reply.ok else {
-                    self.fail("Scene pack import refused: \(reply.error?.sentence ?? "The monitor refused that.")")
+                    self.fail("Scene pack import refused: \(reply.error?.sentence ?? "The background service refused that.")")
                     return
                 }
                 await self.loadScenePacks()
@@ -1366,7 +1375,7 @@ final class EffectStudioStore {
     func importPack() {
         let panel = NSOpenPanel()
         panel.title = "Import Effect Pack"
-        panel.message = "Packs are data-only JSON (v2). The monitor validates the file; nothing in it is executed."
+        panel.message = "Packs are data-only JSON (v2). The background service validates the file; nothing in it is executed."
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -1423,7 +1432,7 @@ final class EffectStudioStore {
     }
 
     /// Keeps `effect` with its tuned parameters as a new effect in Yours:
-    /// Yours and the source are exported by the monitor, the source's row
+    /// Yours and the source are exported by the background service, the source's row
     /// is copied under the new name with these values, and the pack goes
     /// back in (`update` when Yours already exists). Two exports, not one,
     /// so a source whose row id Yours already uses cannot collide.

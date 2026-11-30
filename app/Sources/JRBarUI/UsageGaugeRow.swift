@@ -9,6 +9,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
     public let percentUsed: Double?
     public let stale: Bool
     public let elapsed: Bool
+    public let readingAge: String
     public let footnote: String
     public let resetFootnote: String
     public let forecast: UsageForecast?
@@ -48,7 +49,8 @@ public struct UsageGaugeReading: Equatable, Sendable {
 
     public init(window: CoreUsageWindow, provider: CoreProviderUsage, now: Double, connected: Bool = true,
                 locale: Locale = .current, timeZone: TimeZone = .current, forecast: UsageForecast? = nil,
-                abbreviatesMinutes: Bool = false) {
+                abbreviatesMinutes: Bool = false, snapshotReceivedAt: Double? = nil) {
+        readingAge = Self.age(provider: provider, now: now, snapshotReceivedAt: snapshotReceivedAt ?? now).replacingOccurrences(of: "Read ", with: "")
         resetAt = window.resetsAt
         timestamp = now
         self.locale = locale
@@ -149,8 +151,8 @@ public struct UsageGaugeRow: View {
     public enum Style: Sendable { case compact, panel, detail }
     public static let columnWidth: CGFloat = 76
     public static let compactRowHeight: CGFloat = 36
-    fileprivate static let compactIdentityWidth: CGFloat = 100
-    fileprivate static let compactPercentWidth: CGFloat = 40
+    fileprivate static let compactIdentityWidth: CGFloat = 116
+    fileprivate static let compactPercentWidth: CGFloat = 66
     private static let panelCellHeight: CGFloat = 32
     private static let panelPoolLabelHeight: CGFloat = 14
     public let provider: CoreProviderUsage
@@ -169,6 +171,7 @@ public struct UsageGaugeRow: View {
     public let timeZone: TimeZone
     public let fix: String?
     public let onAction: (() -> Void)?
+    public let onEditAccount: (() -> Void)?
     public let onRetry: (() -> Void)?
     public let forecasts: [String: UsageForecast]
     public let onInspect: ((CoreUsageWindow) -> Void)?
@@ -183,7 +186,8 @@ public struct UsageGaugeRow: View {
                 pace: [String: Double] = [:], forecasts: [String: UsageForecast] = [:],
                 onInspect: ((CoreUsageWindow) -> Void)? = nil, onOpen: (() -> Void)? = nil, fix: String? = nil,
                 onAction: (() -> Void)? = nil, onRetry: (() -> Void)? = nil,
-                compactColumnWidth: CGFloat = UsageGaugeRow.columnWidth, includeAbsent: Bool = false) {
+                compactColumnWidth: CGFloat = UsageGaugeRow.columnWidth, includeAbsent: Bool = false, onEditAccount: (() -> Void)? = nil) {
+        self.onEditAccount = onEditAccount
         self.includeAbsent = includeAbsent
         self.compactColumnWidth = compactColumnWidth
         self.provider = provider
@@ -290,6 +294,8 @@ public struct UsageGaugeRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var hasAccountEditor: Bool { provider.instanceLabel == nil && onEditAccount != nil }
+
     private var compact: some View {
         VStack(alignment: .leading, spacing: 6) {
             if provider.availability == "not_found" {
@@ -305,7 +311,7 @@ public struct UsageGaugeRow: View {
                     }
                 }
             } else {
-                if let onOpen {
+                if let onOpen, !hasAccountEditor {
                     Button(action: onOpen) {
                         compactContent
                             .frame(minHeight: Self.compactRowHeight - JRBarTokens.Space.xs)
@@ -318,7 +324,8 @@ public struct UsageGaugeRow: View {
                 } else {
                     compactContent
                 }
-                if (status != nil && status != UsageStatus.noReading.word) || (isStale && showsWindows) {
+                if status != nil && status != UsageStatus.noReading.word && status != UsageStatus.stale.word
+                    && !(provider.statusText == nil && provider.action?.isEmpty == false) {
                     compactReadingStatus.padding(.leading, 30)
                 }
                 actions.padding(.leading, 30)
@@ -362,6 +369,10 @@ public struct UsageGaugeRow: View {
         }
     }
 
+    public static func compactWidth(windowCount: Int, columnWidth: CGFloat) -> CGFloat {
+        compactIdentityWidth + 24 + CGFloat(max(1, windowCount)) * (columnWidth + 10)
+    }
+
     public static func panelAdditionalHeight(_ provider: CoreProviderUsage) -> CGFloat {
         guard provider.quotaSource, !provider.usageIsOff, !provider.windows.isEmpty,
               !["absent", "not_found"].contains(provider.availability) else { return 0 }
@@ -403,7 +414,13 @@ public struct UsageGaugeRow: View {
         let parts = name.components(separatedBy: " · ")
         return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 3) {
-                Text(parts[0]).font(JRBarTokens.TypeStyle.callout.font).lineLimit(1)
+                if hasAccountEditor, let onOpen {
+                    Button(parts[0], action: onOpen).buttonStyle(.plain)
+                        .font(JRBarTokens.TypeStyle.callout.font).lineLimit(1)
+                        .help("Show provider usage").accessibilityLabel(name).accessibilityValue(accessibilityValue)
+                } else {
+                    Text(parts[0]).font(JRBarTokens.TypeStyle.callout.font).lineLimit(1)
+                }
                 if let incident = provider.incident, !incident.isEmpty {
                     Image(systemName: "exclamationmark.triangle")
                         .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(Tone.failure.color)
@@ -411,9 +428,16 @@ public struct UsageGaugeRow: View {
                 }
             }
             if parts.count > 1 {
-                Text(parts.dropFirst().joined(separator: " · "))
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(neutralInk.secondary)
-                    .lineLimit(1).truncationMode(.middle)
+                HStack(spacing: JRBarTokens.Space.xs) {
+                    Text(parts.dropFirst().joined(separator: " · "))
+                        .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(neutralInk.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                    if provider.instanceLabel == nil, let onEditAccount {
+                        Button("Edit", action: onEditAccount).buttonStyle(.plain).foregroundStyle(Color.accentColor)
+                            .font(JRBarTokens.TypeStyle.caption.font)
+                            .fixedSize().help("Name this account").accessibilityLabel("Name \(name)")
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -449,7 +473,7 @@ public struct UsageGaugeRow: View {
                 }
                 .fixedSize(horizontal: false, vertical: true).help(status)
             }
-            if isStale && showsWindows {
+            if style != .panel && isStale && showsWindows {
                 Label(age, systemImage: "clock").foregroundStyle(neutralInk.stale)
                     .fixedSize().help(age).accessibilityLabel(spokenReadingAge)
             }
@@ -477,6 +501,7 @@ public struct UsageGaugeRow: View {
     @ViewBuilder private var actions: some View {
         if (onAction != nil && provider.action?.isEmpty == false) || onRetry != nil || fix?.isEmpty == false {
             HStack(spacing: 8) {
+                if style == .panel && isStale { Spacer(minLength: 0) }
                 if let fix { Text(fix).font(JRBarTokens.TypeStyle.caption.font).fixedSize(horizontal: false, vertical: true) }
                 if let onAction, let title = provider.action, !title.isEmpty {
                     ActionButton(title, action: onAction)
@@ -488,7 +513,8 @@ public struct UsageGaugeRow: View {
 
     public func reading(for window: CoreUsageWindow) -> UsageGaugeReading {
         UsageGaugeReading(window: window, provider: provider, now: now, connected: connected,
-                          locale: locale, timeZone: timeZone, forecast: forecasts[window.id])
+                          locale: locale, timeZone: timeZone, forecast: forecasts[window.id],
+                          snapshotReceivedAt: snapshotReceivedAt ?? fallbackSnapshotAt)
     }
 
     private func cellState(_ window: CoreUsageWindow) -> UsageGaugeCellState {
@@ -497,7 +523,7 @@ public struct UsageGaugeRow: View {
     }
 
     private var unknownCell: some View {
-        Text(UsageWindowLabel.unknownPercent)
+        Text(UsageStatus.noReading.word)
             .font(JRBarTokens.TypeStyle.body.font).foregroundStyle(neutralInk.secondary)
             .frame(width: Self.compactPercentWidth, alignment: .trailing)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -549,18 +575,28 @@ public struct UsageGaugeRow: View {
 
 private struct CompactUsageGaugeColumn: View {
     @Environment(\.jrbarInk) private var neutralInk
+    @Environment(\.quotaAlertThreshold) private var quotaAlertThreshold
     let reading: UsageGaugeReading
     let accent: Color
+
+    private func quotaColor(_ used: Double) -> Color {
+        switch UsageNumber.quotaTone(used, threshold: quotaAlertThreshold) {
+        case .normal: accent
+        case .attention: Tone.warning.color
+        case .failure: Tone.failure.color
+        }
+    }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
             if let used = reading.percentUsed {
                 HStack(spacing: JRBarTokens.Space.xs) {
-                    Text(UsageNumber.percent(used))
-                        .font(JRBarTokens.TypeStyle.headline.font).monospacedDigit()
+                    Text(UsageNumber.used(used))
+                        .font((UsageNumber.quotaTone(used, threshold: quotaAlertThreshold) == .normal ? JRBarTokens.TypeStyle.body : .headline).font).monospacedDigit()
                         .foregroundStyle(reading.stale ? neutralInk.stale : neutralInk.label)
+                        .fixedSize(horizontal: true, vertical: false)
                         .frame(width: UsageGaugeRow.compactPercentWidth, alignment: .trailing)
-                    JRBarGauge(value: used, tint: accent, stale: reading.stale, height: 4)
+                    JRBarGauge(value: used, tint: quotaColor(used), stale: reading.stale, height: 4)
                 }
             } else {
                 Text(reading.elapsed ? UsageStatus.reset.word : UsageWindowLabel.unknownPercent)
@@ -569,13 +605,13 @@ private struct CompactUsageGaugeColumn: View {
                     .frame(width: reading.elapsed ? nil : UsageGaugeRow.compactPercentWidth, alignment: .trailing)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text(reading.footnoteForms.last ?? reading.footnote)
+            Text(reading.stale ? reading.readingAge : (reading.footnoteForms.last ?? reading.footnote))
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .hidden().accessibilityHidden(true)
                 .overlay(alignment: .trailing) {
                     ViewThatFits(in: .horizontal) {
-                        ForEach(Array(reading.footnoteForms.enumerated()), id: \.offset) { _, form in
+                        ForEach(Array((reading.stale ? [reading.readingAge] : reading.footnoteForms).enumerated()), id: \.offset) { _, form in
                             Text(form).fixedSize(horizontal: true, vertical: false)
                         }
                     }
@@ -602,10 +638,19 @@ private struct CompactUsageGaugeColumn: View {
 
 private struct UsageGaugeColumn: View {
     @Environment(\.jrbarInk) private var neutralInk
+    @Environment(\.quotaAlertThreshold) private var quotaAlertThreshold
     let reading: UsageGaugeReading
     let accent: Color
     let compact: Bool
     let pace: Double?
+
+    private func quotaColor(_ used: Double) -> Color {
+        switch UsageNumber.quotaTone(used, threshold: quotaAlertThreshold) {
+        case .normal: accent
+        case .attention: Tone.warning.color
+        case .failure: Tone.failure.color
+        }
+    }
 
     var body: some View {
         VStack(alignment: compact ? .trailing : .leading, spacing: 4) {
@@ -614,10 +659,10 @@ private struct UsageGaugeColumn: View {
                     .foregroundStyle(neutralInk.secondary).lineLimit(1)
             }
             if let used = reading.percentUsed {
-                Text(UsageNumber.percent(used))
+                Text(UsageNumber.used(used))
                     .font((compact ? JRBarTokens.TypeStyle.headline : .title1).font).monospacedDigit()
                     .foregroundStyle(reading.stale ? neutralInk.stale : neutralInk.label)
-                JRBarGauge(value: used, tint: accent, stale: reading.stale, height: compact ? 4 : 6, pace: compact ? nil : pace)
+                JRBarGauge(value: used, tint: quotaColor(used), stale: reading.stale, height: compact ? 4 : 6, pace: compact ? nil : pace)
             } else {
                 Text(reading.elapsed ? UsageStatus.reset.word : UsageStatus.noReading.word)
                     .font((reading.elapsed ? JRBarTokens.TypeStyle.headline : .caption).font).lineLimit(1)
@@ -629,5 +674,16 @@ private struct UsageGaugeColumn: View {
         .frame(maxWidth: .infinity, alignment: compact ? .trailing : .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(reading.accessibilityLabel)
+    }
+}
+
+private struct QuotaAlertThresholdKey: EnvironmentKey {
+    static let defaultValue = 90.0
+}
+
+extension EnvironmentValues {
+    public var quotaAlertThreshold: Double {
+        get { self[QuotaAlertThresholdKey.self] }
+        set { self[QuotaAlertThresholdKey.self] = newValue }
     }
 }

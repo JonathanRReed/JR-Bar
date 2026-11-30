@@ -16,10 +16,10 @@ struct MonitorRecoveryFlowTests {
         utility.settings = { settings }
         core.handle(.connecting(attempt: 2))
         utility.refreshSnapshot()
-        #expect(utility.status == .paused("Connecting to monitor"))
+        #expect(utility.status == .paused("Connecting to background service"))
         core.handle(.connected)
         utility.refreshSnapshot()
-        #expect(utility.status == .paused("Waiting for monitor state"))
+        #expect(utility.status == .paused("Waiting for background service state"))
         core.apply(.state(CoreState(sessions: [CoreSession(id: "fixture", provider: "codex")])))
         utility.refreshSnapshot()
         #expect(utility.status == .on)
@@ -29,7 +29,7 @@ struct MonitorRecoveryFlowTests {
         #expect(!utility.snapshot.live)
         #expect(utility.snapshot.stateRejected == "fixture decode failure")
         #expect(utility.alertProviders.contains("codex"))
-        #expect(utility.status == .paused("Monitor update unreadable"))
+        #expect(utility.status == .paused("Background service update unreadable"))
         let store = OverviewStore(core: core)
         let link = store.links.first { $0.id == "core" }
         #expect(link?.subtitle == "Connected · update unreadable")
@@ -46,7 +46,7 @@ struct MonitorRecoveryFlowTests {
         #expect(store.links.first { $0.id == "core" }?.tone == .good)
         core.handle(.disconnected(reason: "fixture closed"))
         utility.refreshSnapshot()
-        #expect(utility.status == .paused("Monitor not connected"))
+        #expect(utility.status == .paused("Background service stopped"))
         #expect(store.links.first { $0.id == "core" }?.subtitle == "Not connected")
     }
 

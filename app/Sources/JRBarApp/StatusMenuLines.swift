@@ -11,7 +11,11 @@ struct StatusMarkState: Equatable {
         var alerts = false
 
         var percent: String { StatusMarkWords.quota(provider: provider, used: used, estimated: estimated) }
-        var spokenPercent: String { percent + " used" }
+        var spokenPercent: String { percent }
+        var spokenStatus: String {
+            guard let remaining else { return spokenPercent }
+            return "\(spokenPercent), runs out in \(remaining.dropLast(" left".count))"
+        }
     }
 
     var working = 0
@@ -19,21 +23,29 @@ struct StatusMarkState: Equatable {
     var failed = 0
     var quota: Quota?
 
-    private var attention: (text: String, speech: String, cap: StatusIconSpec.MarkCap)? {
+    private var attention: (text: String, cap: StatusIconSpec.MarkCap)? {
         if asks > 0 {
             let text = StatusMarkWords.asks(asks)
-            return (text, text + (asks == 1 ? " needs you" : " need you"), .attention)
+            return (text, .attention)
         }
         if failed > 0 {
-            return (StatusMarkWords.failed(failed), failed == 1 ? "1 session failed" : "\(failed) sessions failed", .failure)
+            return (StatusMarkWords.failed(failed), .failure)
         }
         if let quota, quota.alerts {
             if let remaining = quota.remaining {
-                return ("\(quota.provider) \(remaining)", "\(quota.provider) runs out in \(remaining.dropLast(" left".count))", .attention)
+                return ("\(quota.provider) \(remaining)", .attention)
             }
-            return (quota.percent, quota.spokenPercent, .attention)
+            return (quota.percent, .attention)
         }
         return nil
+    }
+
+    private var spokenSummary: String {
+        var parts = ["\(working) \(working == 1 ? "agent" : "agents") working"]
+        if asks > 0 { parts.append(StatusMarkWords.asks(asks)) }
+        if failed > 0 { parts.append("\(failed) \(failed == 1 ? "session" : "sessions") failed") }
+        if let quota, quota.alerts { parts.append(quota.spokenStatus) }
+        return parts.joined(separator: ", ") + "."
     }
 
     func face(for style: StatusIconStyle) -> (label: String?, description: String, cap: StatusIconSpec.MarkCap) {
@@ -41,21 +53,21 @@ struct StatusMarkState: Equatable {
         if style == .markNumbers {
             var parts = [StatusMarkWords.working(working), StatusMarkWords.asks(asks)]
             if failed > 0 { parts.append(StatusMarkWords.failed(failed)) }
-            let description = (parts + [quota?.spokenPercent].compactMap { $0 }).joined(separator: ", ") + "."
+            let description = (parts + [quota?.spokenStatus].compactMap { $0 }).joined(separator: ", ") + "."
             if let quota { parts.append(quota.percent) }
             return (parts.joined(separator: " · "), description, notice?.cap ?? .neutral)
         }
-        if let notice { return (notice.text, notice.speech + ".", notice.cap) }
-        return (nil, working == 0 ? "No agents are working." : "\(working) \(working == 1 ? "agent is" : "agents are") working.", .neutral)
+        if let notice { return (notice.text, spokenSummary, notice.cap) }
+        return (nil, spokenSummary, .neutral)
     }
 }
 
-/// The status item's menu lines in plain words: how the monitor is, what
+/// The status item's menu lines in plain words: how the background service is, what
 /// the lights are playing, and one line per provider shown in the menu bar.
 /// Raw socket reasons and the daemon's `why` codes stay in the log.
 enum StatusMenuLines {
     /// "Monitor · Connected", "Monitor · Reconnecting…", "Monitor · Not
-    /// connected. The monitor is not running.", or the supervisor's own
+    /// connected. The background service is not running.", or the supervisor's own
     /// sentence while it restarts or has given up.
     static func monitor(_ connection: CoreModel.Connection, hasState: Bool,
                         supervisor: CoreSupervisor.State? = nil) -> String {
@@ -66,19 +78,21 @@ enum StatusMenuLines {
         }
         let status = MonitorWords.connection(connection, hasState: hasState)
         if case .disconnected(let reason) = connection {
-            return "Monitor · \(status). \(MonitorWords.reason(reason))"
+            return MonitorWords.reason(reason) == MonitorWords.notRunning
+                ? "JR-Bar's background service stopped" : "Background service unavailable"
         }
-        return "Monitor · \(status)"
+        if case .connecting = connection { return status }
+        return "Background service · \(status)"
     }
 
-    /// What the lights play: the monitor's explanation while it is live
+    /// What the lights play: the background service's explanation while it is live
     /// ("Amber pulse: Claude is waiting on you"), the app's own fallback
     /// while it is not, then why the band holds still or what it follows.
     static func lights(live: Bool, explanation: LightExplanation?, offline: ScreenBarSourceLine.OfflineFeed?,
                        refused: Bool, notes: [String] = []) -> String {
         var parts: [String] = []
         if live {
-            parts.append(explanation?.headline ?? "Playing the monitor's program")
+            parts.append(explanation?.headline ?? "Playing the background service's program")
         } else {
             let playing = (offline ?? .strip).playing
             parts.append(playing.prefix(1).uppercased() + playing.dropFirst())
@@ -89,7 +103,7 @@ enum StatusMenuLines {
     }
 
     /// The menu's first lights line, before anything has been played.
-    static let lightsStarting = "Lights · Starting"
+    static let lightsStarting = "Lights · Waiting for a light program"
 
     @MainActor
     static func tightestQuota(_ usage: [CoreProviderUsage], core: CoreModel,
@@ -119,7 +133,7 @@ enum StatusMenuLines {
     }
 
     /// One line per provider, for the providers the menu bar meters:
-    /// "Claude 5h 42% used · resets 1:17 PM". A reading the monitor no
+    /// "Claude 5h 42% used · resets 1:17 PM". A reading the background service no
     /// longer vouches for says Stale; a window past its reset says so.
     static func usage(_ providers: [CoreProviderUsage], live: Bool, now: Double,
                       locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .current) -> [String] {
@@ -136,8 +150,11 @@ enum StatusMenuLines {
             if let resets = window.resetsAt, resets <= now {
                 return "\(lead) · reset, waiting for a new reading"
             }
-            guard let used = window.usedPct else { return "\(lead) · \(UsageStatus.noReading.word)" }
-            var line = "\(lead) \(UsageNumber.percent(used)) used"
+            guard let used = window.usedPct else {
+                let age = provider.readingAt.map { now - $0 } ?? provider.lastGoodAgeSeconds
+                return "\(lead) · \(UsageNumber.missingReading(age: age))"
+            }
+            var line = "\(lead) \(UsageNumber.used(used))"
             if let resets = window.resetsAt {
                 line += " · resets " + UsageTime.resetLine(resets, now: now, locale: locale, timeZone: timeZone)
             }

@@ -53,7 +53,7 @@ enum ScreenBarNotices {
     /// device's own glyph, filled as it arrives, hollow and amber as it
     /// goes. An unplugged Pro used to just go dark with no word why.
     ///
-    /// `old` nil is the baseline — a launch, or the monitor coming back —
+    /// `old` nil is the baseline — a launch, or the background service coming back —
     /// so nothing moved and nothing speaks. Only the strip and the Dot
     /// count: the Screen Bar's own row is not hardware. A row that
     /// vanishes from the list while present is a device leaving. The

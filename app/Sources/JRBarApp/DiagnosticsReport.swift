@@ -18,7 +18,7 @@ enum DiagnosticsReport {
         var bundlePath: String
         var connection: String
         var coreVersion: String?
-        /// The `doctor` reply, nil while the monitor is not connected.
+        /// The `doctor` reply, nil while the background service is not connected.
         var doctor: JSONValue?
         /// Setup's rows in their own order, title and status word.
         var permissions: [(title: String, status: String)]
@@ -40,12 +40,12 @@ enum DiagnosticsReport {
         lines.append("App: \(facts.appVersion)")
         lines.append("System: \(facts.system)")
         lines.append("Bundle: \(facts.bundlePath)")
-        lines.append("Monitor: \(facts.connection)") // jrbar-token-exception: Copy diagnostics keeps the raw connection
-        if let version = facts.coreVersion { lines.append("Core version: \(version)") }
+        lines.append("Background service: \(facts.connection)") // jrbar-token-exception: Copy diagnostics keeps the raw connection
+        if let version = facts.coreVersion { lines.append("Background service version: \(version)") }
         let daemonCommit = facts.doctor?["commit"]?.stringValue
-        if let daemonCommit { lines.append("Core commit: \(shortCommit(daemonCommit))") }
+        if let daemonCommit { lines.append("Background service commit: \(shortCommit(daemonCommit))") }
         if commitsDiffer(app: facts.appCommit, daemon: daemonCommit) {
-            lines.append("WARNING: the app (\(shortCommit(facts.appCommit ?? ""))) and the monitor "
+            lines.append("WARNING: the app (\(shortCommit(facts.appCommit ?? ""))) and the background service "
                 + "(\(shortCommit(daemonCommit ?? ""))) are different builds.")
         }
 
@@ -72,7 +72,7 @@ enum DiagnosticsReport {
                 }
             }
         } else {
-            lines.append("  not run — the monitor is not connected")
+            lines.append("  not run — the background service is not connected")
         }
 
         lines.append("")
@@ -83,7 +83,7 @@ enum DiagnosticsReport {
 
         lines.append("")
         let tail = facts.log.suffix(logLines)
-        lines.append("Core log (last \(tail.count) lines):")
+        lines.append("Background service log (last \(tail.count) lines):")
         let clock = DateFormatter()
         clock.dateFormat = "HH:mm:ss"
         clock.timeZone = facts.timeZone

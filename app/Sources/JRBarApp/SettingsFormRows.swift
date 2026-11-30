@@ -13,14 +13,14 @@ enum SettingsFormRows {
     nonisolated static let checkNow = SettingsSearchEntry(.general, "Software Update", "Check Now", keywords: ["version", "check for updates"])
     nonisolated static let checkAutomatically = SettingsSearchEntry(.general, "Software Update", "Check automatically", keywords: ["Automatically check for updates"])
     nonisolated static let updateChannel = SettingsSearchEntry(.general, "Release channel", "Update channel", subtitle: "Stable or beta builds. Kept on this Mac.")
-    nonisolated static let whatsNew = SettingsSearchEntry(.general, "Updates", "What’s New…")
+    nonisolated static let whatsNew = SettingsSearchEntry(.general, "Updates", SurfaceWords.whatsNew + "…")
     nonisolated static let keepTheMacAwake = SettingsFormField(search: SettingsSearchEntry(.general, "While agents work", "Keep the Mac awake", subtitle: KeepAwakeReading.agentSleepHelp, keywords: ["keep mac awake", "Keep the Mac awake for agents"]), path: "agent_keep_awake_enabled")
     nonisolated static let withTheLidClosed = SettingsFormField(search: SettingsSearchEntry(.general, "While agents work", "With the lid closed", keywords: ["Lid closed"]), path: "closed_lid_awake_policy")
     nonisolated static let showThePanel = SettingsSearchEntry(.shortcuts, "JR-Bar", "Show the panel", subtitle: "The global key that summons the panel.",
               keywords: ["hotkey", "panel hotkey", "chord", "summon"])
     nonisolated static let openTheShelf = SettingsSearchEntry(.shortcuts, "JR-Bar", "Open the shelf", subtitle: "The global key that opens the shelf; a second press folds it.",
               keywords: ["hotkey", "shelf hotkey", "chord", "shelf"])
-    nonisolated static let commandPalette = SettingsSearchEntry(.notch, "", "Command palette", keywords: ["command bar", "hotkey", "keyboard shortcut"])
+    nonisolated static let commandPalette = SettingsSearchEntry(.notch, "", SurfaceWords.palette, keywords: ["command bar", "hotkey", "keyboard shortcut"])
     nonisolated static let studioShortcut = SettingsSearchEntry(.shortcuts, "JR-Bar", "Studio shortcut", keywords: ["open studio", "hotkey"])
     nonisolated static let alertMeForSubAgentAsks = SettingsFormField(search: SettingsSearchEntry(.agents, "Asks", "Alert me for sub-agent asks", subtitle: SubagentAsksCopy.subtitle, keywords: ["Sub-agent asks"]), path: "subagent_asks_alert")
     nonisolated static let demoAsk = SettingsSearchEntry(.agents, "Asks", "Demo ask", subtitle: "A demo ask with Approve and Deny that answer nothing, so you can see where asks appear.",
@@ -37,7 +37,7 @@ enum SettingsFormRows {
     nonisolated static let graphProviders = SettingsSearchEntry(.usage, "Usage", "Graph providers")
     nonisolated static let graphRange = SettingsFormField(search: SettingsSearchEntry(.usage, "Display", "Graph range"), path: "usage_graph_days")
     nonisolated static let claudePlanLimits = SettingsSearchEntry(.usage, "Usage", "Read Claude's plan limits", subtitle: "Reads your subscription's official 5-hour and 7-day windows from Anthropic. Off until you opt in.", keywords: ["Read plan limits"])
-    nonisolated static let usageCenter = SettingsSearchEntry(.usage, "Usage Center", "Usage Center", subtitle: "See provider history, token counts, cost and pace.",
+    nonisolated static let usageCenter = SettingsSearchEntry(.usage, SurfaceWords.usageCenter, SurfaceWords.usageCenter, subtitle: "See provider history, token counts, cost and pace.",
               keywords: ["graphs", "dashboard", "history", "tokens", "cost", "pace"])
     nonisolated static let watch = SettingsSearchEntry(.agents, "Providers", "Watch", keywords: ["Track"])
     nonisolated static let openSessionsIn = SettingsSearchEntry(.agents, "Providers", "Open sessions in", subtitle: "What a click on that agent's session opens: its app, Terminal or VS Code.",
@@ -118,20 +118,20 @@ enum SettingsFormRows {
     nonisolated static let autoDim = SettingsSearchEntry(.devices, "All lights", "Auto-dim")
     nonisolated static let useThisDevice = SettingsSearchEntry(.devices, "Devices", "Use this device")
     nonisolated static let colourCalibration = SettingsSearchEntry(.devices, "Devices", "Colour calibration")
-    nonisolated static let adjustBrightness = SettingsSearchEntry(.devices, "Devices", "Adjust brightness", keywords: ["Brightness"], hint: "Shown when the monitor has reported hardware device settings.")
+    nonisolated static let adjustBrightness = SettingsSearchEntry(.devices, "Devices", "Adjust brightness", keywords: ["Brightness"], hint: "Shown when the background service has reported hardware device settings.")
     nonisolated static let autoBrightness = SettingsSearchEntry(.devices, "Devices", "Auto-brightness", subtitle: "Follows the display's brightness: dim in a dark room, bright in daylight.")
     nonisolated static let dotFollowsStrip = SettingsFormField(search: SettingsSearchEntry(.devices, "Pro & Dot", "Dot follows strip", subtitle: "The Dot takes its light from the Pro instead of rendering its own; the Dot's role says how."), path: "devices_linked")
     nonisolated static let dotBrightness = SettingsFormField(search: SettingsSearchEntry(.devices, "Pro & Dot", "Dot brightness", subtitle: "Two nearby LEDs read much brighter than eight across a desk. The alert beacon is never dimmed."), path: "linked_dot_scale")
-    nonisolated static let followAlcove = SettingsFormField(search: SettingsSearchEntry(.devices, "Screen Bar", "Follow Alcove", subtitle: "Match Alcove's capsule width so a live activity never outgrows the band.", keywords: ["Follow Alcove on Devices"]), path: "screen_bar_follow_alcove")
-    nonisolated static let inFullScreen = SettingsSearchEntry(.devices, "Screen Bar", "In full screen", subtitle: "Hidden, shown but not over video, or always over full-screen apps.")
-    nonisolated static let notchWings = SettingsFormField(search: SettingsSearchEntry(.devices, "Screen Bar", "Notch wings", subtitle: "Status slots beside the notch: sessions on the left, the headline meter on the right."), path: "screen_bar_notch_wings")
-    nonisolated static let notchShape = SettingsFormField(search: SettingsSearchEntry(.devices, "Screen Bar", "Notch shape"), path: "screen_bar_notch_profile")
-    nonisolated static let cornerRadius = SettingsFormField(search: SettingsSearchEntry(.devices, "Screen Bar", "Corner radius", subtitle: "The tray's bottom corners, in points. Every notched MacBook measures about 8."), path: "screen_bar_notch_corner")
-    nonisolated static let gapWidth = SettingsSearchEntry(.devices, "Screen Bar", "Gap width", subtitle: "How wide the band's gap at the notch is.",
+    nonisolated static let followAlcove = SettingsFormField(search: SettingsSearchEntry(.devices, SurfaceWords.screenBar, "Follow Alcove", subtitle: "Match Alcove's capsule width so a live activity never outgrows the band.", keywords: ["Follow Alcove on Devices"]), path: "screen_bar_follow_alcove")
+    nonisolated static let inFullScreen = SettingsSearchEntry(.devices, SurfaceWords.screenBar, "In full screen", subtitle: "Hidden, shown but not over video, or always over full-screen apps.")
+    nonisolated static let notchWings = SettingsFormField(search: SettingsSearchEntry(.devices, SurfaceWords.screenBar, "Marks", subtitle: "Status slots beside the notch: sessions on the left, the headline meter on the right."), path: "screen_bar_notch_wings")
+    nonisolated static let notchShape = SettingsFormField(search: SettingsSearchEntry(.devices, SurfaceWords.screenBar, "Notch shape"), path: "screen_bar_notch_profile")
+    nonisolated static let cornerRadius = SettingsFormField(search: SettingsSearchEntry(.devices, SurfaceWords.screenBar, "Corner radius", subtitle: "The bar's bottom corners, in points. Every notched MacBook measures about 8."), path: "screen_bar_notch_corner")
+    nonisolated static let gapWidth = SettingsSearchEntry(.devices, SurfaceWords.screenBar, "Gap width", subtitle: "How wide the band's gap at the notch is.",
               keywords: ["geometry", "notch"])
-    nonisolated static let wingLength = SettingsSearchEntry(.devices, "Screen Bar", "Wing length", subtitle: "How far the band's wings run beside the notch.",
+    nonisolated static let wingLength = SettingsSearchEntry(.devices, SurfaceWords.screenBar, "Mark width", subtitle: "How far the Screen Bar marks run beside the notch.",
               keywords: ["geometry", "notch"])
-    nonisolated static let screenBar = SettingsSearchEntry(.devices, "Screen Bar", "Screen Bar", subtitle: "The light band under the notch.", keywords: ["Show Screen Bar"])
+    nonisolated static let screenBar = SettingsSearchEntry(.devices, SurfaceWords.screenBar, SurfaceWords.screenBar, subtitle: "The light band under the notch.", keywords: ["Show Screen Bar"])
     nonisolated static let openStudio = SettingsSearchEntry(.devices, "", "Open Studio…", keywords: ["lighting", "colors", "animations", "blend", "colour calibration", "color calibration", "calibration", "dot role", "maximum brightness", "Open Studio"])
     nonisolated static let after = SettingsFormField(search: SettingsSearchEntry(.lighting, "Dimming", "After"), path: "idle_dim_after_minutes")
     nonisolated static let idleBrightness = SettingsFormField(search: SettingsSearchEntry(.lighting, "Dimming", "Idle brightness"), path: "idle_dim_fraction")
@@ -148,7 +148,7 @@ enum SettingsFormRows {
     nonisolated static let marksFromRoom = SettingsSearchEntry(.lighting, "Auto-dim", "Marks from room", subtitle: "Dark below a quarter of the live lux, bright above 1.6 times it.")
     nonisolated static let learnedFromYou = SettingsSearchEntry(.lighting, "Auto-dim", "Learned from you", subtitle: "What Auto-dim has learned from the brightness you set by hand.",
               keywords: ["learning", "manual", "adjust"])
-    nonisolated static let hideOverTheseApps = SettingsSearchEntry(.devices, "Screen Bar", "Hide over these apps", subtitle: "The band steps aside while a listed app is in front.",
+    nonisolated static let hideOverTheseApps = SettingsSearchEntry(.devices, SurfaceWords.screenBar, "Hide over these apps", subtitle: "The band steps aside while a listed app is in front.",
               keywords: ["exclude", "presentation", "keynote", "per app"])
     nonisolated static let stripDirection = SettingsSearchEntry(.devices, "Devices", "Strip direction", subtitle: "Which way round the strip is mounted; reversed mirrors every light.",
               keywords: ["reverse", "flip", "mirror", "led 0", "upside down"])
@@ -193,29 +193,29 @@ enum SettingsFormRows {
     nonisolated static let alsoSend = SettingsSearchEntry(.notifications, "Webhook", "Also send", subtitle: "Extra events to post alongside escalations.")
     nonisolated static let watchTranscripts = SettingsSearchEntry(.agents, "Transcripts", "Watch transcripts", subtitle: "Agents whose transcripts are read.")
     nonisolated static let micAndCameraPresence = SettingsFormField(search: SettingsSearchEntry(.notifications, "Presence", "Mic and camera presence"), path: "presence_enabled")
-    nonisolated static let keepHistory = SettingsFormField(search: SettingsSearchEntry(.usage, "History", "Keep history", subtitle: "Stores usage samples locally so graphs can look back."), path: "capacity_history_enabled")
-    nonisolated static let keepFor = SettingsFormField(search: SettingsSearchEntry(.usage, "History", "Keep for"), path: "capacity_history_retention_days")
+    nonisolated static let keepHistory = SettingsFormField(search: SettingsSearchEntry(.usage, SurfaceWords.history, "Keep history", subtitle: "Stores usage samples locally so graphs can look back."), path: "capacity_history_enabled")
+    nonisolated static let keepFor = SettingsFormField(search: SettingsSearchEntry(.usage, SurfaceWords.history, "Keep for"), path: "capacity_history_retention_days")
     nonisolated static let providerStatusPages = SettingsFormField(search: SettingsSearchEntry(.usage, "Incidents", "Provider status pages", subtitle: ProviderStatusPagesCopy.subtitle,
               keywords: ["incident", "outage", "status page", "statuspage", "anthropic", "openai", "cursor", "network"]), path: "provider_status_feeds_enabled")
     nonisolated static let closedLidGrace = SettingsFormField(search: SettingsSearchEntry(.utilities, "Keep Awake", "Closed-lid grace", card: "keepAwake"), path: "closed_lid_grace_minutes")
     nonisolated static let keepAwakeOnBattery = SettingsFormField(search: SettingsSearchEntry(.general, "Power", "Keep awake on battery", subtitle: "Off releases the hold whenever the Mac is unplugged."), path: "keep_awake_on_battery")
     nonisolated static let setup = SettingsSearchEntry(.general, "Setup", "Setup", subtitle: "The first-run walkthrough: agents, permissions, menu bar.")
-    nonisolated static let stateFolder = SettingsSearchEntry(.advanced, "Diagnostics", "State folder", subtitle: "The monitor's data on this Mac.")
-    nonisolated static let doctor = SettingsSearchEntry(.advanced, "Diagnostics", "Doctor", subtitle: "Checks the monitor's health.")
+    nonisolated static let stateFolder = SettingsSearchEntry(.advanced, "Diagnostics", "State folder", subtitle: "The background service's data on this Mac.")
+    nonisolated static let doctor = SettingsSearchEntry(.advanced, "Diagnostics", "Doctor", subtitle: "Checks the background service's health.")
     nonisolated static let copyDiagnostics = SettingsSearchEntry(.advanced, "Report", "Copy diagnostics", subtitle: "Builds, Doctor, permissions and the log tail as one redacted block.",
               keywords: ["bug", "report", "support", "clipboard"])
-    nonisolated static let exportSettings = SettingsSearchEntry(.advanced, "Transfer", "Export settings", subtitle: "The monitor's settings, devices, Utilities, Toys, shortcuts and sounds, as one JSON file.",
+    nonisolated static let exportSettings = SettingsSearchEntry(.advanced, "Transfer", "Export settings", subtitle: "The background service's settings, devices, Utilities, Toys, shortcuts and sounds, as one JSON file.",
               keywords: ["backup", "export", "migrate", "second mac", "sync"])
     nonisolated static let importSettings = SettingsSearchEntry(.advanced, "Transfer", "Import settings", subtitle: "Open an export and choose which parts to take. It never turns on a request that leaves this Mac.",
               keywords: ["restore", "import", "migrate", "second mac"])
     nonisolated static let jrbarInTerminal = SettingsSearchEntry(.shortcuts, "Command line", "jrbar in Terminal", subtitle: "Links ~/.local/bin/jrbar to this app's own CLI.",
               keywords: ["cli", "terminal", "path", "install", "command line tool"])
-    nonisolated static let shelfSwitches = SettingsSearchEntry(.shortcuts, "Quick toggles", "Shelf switches",
+    nonisolated static let shelfSwitches = SettingsSearchEntry(.shortcuts, "Quick toggles", SurfaceWords.shelfSwitches,
               subtitle: "Choose the shelf's controls and their keyboard shortcuts.", keywords: ["chips", "strip", "toggles", "Control Center"])
-    nonisolated static let minimumGlow = SettingsFormField(search: SettingsSearchEntry(.devices, "Screen Bar", "Minimum glow", subtitle: "Set the minimum brightness of lit colors.", keywords: ["zero leaves dim colors as they are"]), path: "screen_bar_min_glow")
-    nonisolated static let phaseNudge = SettingsFormField(search: SettingsSearchEntry(.devices, "Screen Bar", "Phase nudge", subtitle: "Shift the bar against the strip if the two are visibly out of step. Positive holds the bar back."), path: "screen_bar_phase_offset_ms")
-    nonisolated static let mirrorHardwareStrip = SettingsFormField(search: SettingsSearchEntry(.devices, "Screen Bar", "Mirror hardware strip", subtitle: "Play the strip's program on its clock; off, the bar renders its own display."), path: "link_screen_bar_to_hardware")
-    nonisolated static let holdStillOnCamera = SettingsSearchEntry(.devices, "Screen Bar", "Hold still on camera", subtitle: "Keeps the band still while the camera is in use.",
+    nonisolated static let minimumGlow = SettingsFormField(search: SettingsSearchEntry(.devices, SurfaceWords.screenBar, "Minimum glow", subtitle: "Set the minimum brightness of lit colors.", keywords: ["zero leaves dim colors as they are"]), path: "screen_bar_min_glow")
+    nonisolated static let phaseNudge = SettingsFormField(search: SettingsSearchEntry(.devices, SurfaceWords.screenBar, "Phase nudge", subtitle: "Shift the bar against the strip if the two are visibly out of step. Positive holds the bar back."), path: "screen_bar_phase_offset_ms")
+    nonisolated static let mirrorHardwareStrip = SettingsFormField(search: SettingsSearchEntry(.devices, SurfaceWords.screenBar, "Mirror hardware strip", subtitle: "Play the strip's program on its clock; off, the bar renders its own display."), path: "link_screen_bar_to_hardware")
+    nonisolated static let holdStillOnCamera = SettingsSearchEntry(.devices, SurfaceWords.screenBar, "Hold still on camera", subtitle: "Keeps the band still while the camera is in use.",
               keywords: ["camera", "video", "call", "motion"])
 
     nonisolated static let fields: [SettingsFormField] = [

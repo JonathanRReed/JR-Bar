@@ -14,7 +14,7 @@ Current native panel rendered with synthetic demo sessions.
 
 It is built to feel like the tools it sits beside: a glass panel off the
 status item, keyboard first, a Settings window that looks like System
-Settings, no web views. The app is Swift and SwiftUI; a Python daemon
+Settings, no web views. The app is Swift and SwiftUI; a Python background service
 bundled inside it owns the facts.
 
 ## Build and install
@@ -34,14 +34,14 @@ make clean-install
 ```
 
 This builds `dist/JR-Bar-<version>.pkg`, installs the app in
-`~/Applications`, and opens it. Go to **Settings > Providers** to choose which
+`~/Applications`, and opens it. Go to **Settings > Agents** to choose which
 detected providers receive hooks. The [quick start](docs/user/quick-start.md)
 covers the first useful checks.
 
 ## What it does
 
 - **Knows which sessions are real.** Every provider hook runs a 3 ms
-  compiled shim. The daemon pairs each event with the agent's process,
+  compiled shim. The background service pairs each event with the agent's process,
   runs a liveness sweep on a 5 s tick that re-reads the process table at
   most every 15 s, reads Claude's per-process session files and tails
   Codex, pi and Gemini transcripts, so a session that died is marked
@@ -53,7 +53,7 @@ covers the first useful checks.
   panel with Approve and Deny (⌘↩ / ⌘D) and arrive as banners with the same
   two actions. Left unanswered, an ask steps up: the light brightens after
   30 s and the menu-bar icon pulses after 2 min. If you choose Chime or
-  Take over in **Settings > Alerts & Sounds > Advanced > Escalation > Loudest
+  Take over in **Settings > Alerts > Advanced > Escalation > Loudest
   stage**, a chime repeats every 30 s from 5 min on until you answer, and
   Take over also grows the ask out of the notch. By default it stops at the
   menu-bar pulse. The three delays are editable in the same group. A failed
@@ -64,7 +64,7 @@ covers the first useful checks.
   program as the strip, phase-locked to it, blended from eight samples into
   one gradient (never a row of segments). Hover shows the top session and a
   plain-language line about the light. Click the band to pin its card. Click
-  the session mark on the left wing to open that session. It follows
+  the session mark on the left mark to open that session. It follows
   stays up over full-screen apps, and follows Alcove's capsule width when
   the Notch utility hands the notch to Alcove.
 
@@ -99,7 +99,7 @@ covers the first useful checks.
   hours; macOS Focus following with a dim rule per Focus; Mute, Dim, Pause,
   Asks-only and Dark modes for a while from the panel's Quiet… menu.
 - **Keeps the Mac awake for agents, and only for them.** While agents work
-  the daemon holds a sleep assertion and lets go when they finish. With the
+  the background service holds a sleep assertion and lets go when they finish. With the
   closed-lid policy on `agents`, a small `pmset` helper (one sudoers rule)
   keeps a clamshell Mac running through a long task and lets it sleep when
   the task ends or the quota is gone.
@@ -109,7 +109,7 @@ covers the first useful checks.
   fails, an ask opens or a quota is crossed; a read-only view of another Mac's
   sessions over Tailscale and SFTP; HMAC-signed usage sync between Macs; a
   loopback ingest listener so cloud-hosted agents can report in.
-- **Creator Micro 2 Control Center.** Thirteen session keys with pins and
+- **Creator Micro 2.** Thirteen session keys with pins and
   banks, the dial and joystick, a compact rail on any screen edge, keymap
   apply and restore with a private backup of the pad's original. It works
   without the pad; the pad has so far been verified only powered off.
@@ -126,11 +126,11 @@ covers the first useful checks.
   line on its card says why hiding is paused or impossible and offers the
   fix; Show everything always shows everything. Dock enhancements and
   archive capture are opt-in. Each control explains its macOS permissions.
-- **Notch island, toys and the Overview.** An optional island around the
+- **Notch island, toys and the Agents window.** An optional island around the
   notch (the Notch utility, off until you turn it on) shows live counts, a
   hover card, event capsules, media and the shelf. The toys (Fold, Aquarium,
   Notch Buddy and Confetti) are all off until you turn them on in
-  **Settings > Utilities & Toys**. The Overview window (⌘O from the panel or the status
+  **Settings > Toys**. The Agents window (⌘O from the panel or the status
   item's menu) lists every session by state, and ⇧⌘K opens the command
   palette.
 
@@ -150,7 +150,7 @@ atomically (the DSL is [`LEDS_FORMAT.md`](LEDS_FORMAT.md)), so an eject
 mid-write cannot leave the firmware a torn program. A first-batch Dot
 mounts as `PulseDot` and is recognised as such. The
 [Creator Micro 2](docs/CONTROL-CENTER.md) speaks a vendor HID protocol
-over USB or Bluetooth and is driven by the same daemon. Without any of
+over USB or Bluetooth and is driven by the same background service. Without any of
 them, the Screen Bar is the light.
 
 ## Providers
@@ -162,27 +162,27 @@ them, the Screen Bar is the light.
 | Neighbours, not providers | T3 Code (read-only session projection, [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)); Alcove (the Screen Bar matches its capsule) |
 
 The app detects providers without changing their configs. Install, reinstall,
-or remove hooks one provider at a time in Settings › Providers. On an upgrade,
+or remove hooks one provider at a time in Settings › Agents. On an upgrade,
 JR-Bar refreshes only hooks its detector can prove JR-Bar already manages;
 inactive hooks stay inactive and custom log paths stay in place. Codex's
 trust hash is recomputed locally for the exact command written. How each
-provider is read, and what its usage lanes mean, is in
+provider is read, and what its usage windows mean, is in
 [docs/NATIVE-PROVIDERS.md](docs/NATIVE-PROVIDERS.md);
 adding one is [docs/PROVIDER-ADAPTER-GUIDE.md](docs/PROVIDER-ADAPTER-GUIDE.md).
 
 ## Install
 
 Requirements: an Apple silicon Mac on macOS 26 or newer. JR-Bar is one
-signed app bundle carrying the daemon and the hook shim; nothing else is
+signed app bundle carrying the background service and the hook shim; nothing else is
 installed on the system. The download and the build from source are under
 [Build and install](#build-and-install) above.
 
 `sudo installer -pkg dist/JR-Bar-<version>.pkg -target /` puts it in
-`/Applications` instead. On first launch the app starts its daemon, records
+`/Applications` instead. On first launch the app starts its background service, records
 the installed build, and registers itself as a login item. It does not edit
-provider hooks until you choose them in Settings › Providers. Click the icon for
+provider hooks until you choose them in Settings › Agents. Click the icon for
 the panel; right-click for the menu. The command
-line lives inside the bundle; **Settings › Shortcuts › Advanced › Command line ›
+line lives inside the bundle; **Settings › Advanced › Shortcuts and links › Command line ›
 Install** links it as `~/.local/bin/jrbar` (put `~/.local/bin` on your
 `PATH` if it is not already). The link follows the app when you update it,
 and Remove takes it away again.
@@ -190,7 +190,7 @@ and Remove takes it away again.
 ```sh
 jrbar usage           # every provider's windows: "Claude  5h 42% used · resets in 2h 14m" (--json, --brief)
 jrbar hooks doctor    # what each provider's config runs today, and the sockets
-jrbar doctor          # daemon commit, memory, checks
+jrbar doctor          # background service commit, memory, checks
 jrbar status          # sessions and asks right now (--json for scripts)
 jrbar quiet 1h --mode dim   # quiet JR-Bar; `jrbar quiet off` ends it
 jrbar set global_brightness_scale 0.6   # any setting by dot-path (`jrbar get` reads one)
@@ -200,13 +200,12 @@ jrbar toggle dark     # a quick toggle in the app; `jrbar awake 2h` keeps the Ma
 The app also answers `jrbar://` links (Raycast Quicklinks, Alfred,
 `open` in a script): `jrbar://panel/toggle`, `jrbar://toggle/mic?on=1`,
 `jrbar://awake?for=2h`, `jrbar://quiet?mode=dim&for=1h`,
-`jrbar://session?id=<id>`, `jrbar://overview/graph` (the Overview on its
+`jrbar://session?id=<id>`, `jrbar://overview/graph` (the Agents window on its
 Graph; `jrbar://overview` opens it where it was), `jrbar://aquarium`
 (opens the tank, or brings it forward; it never closes it). Shortcuts
 reaches every verb the same way: an Open URLs action with the link.
 JR-Bar ships no Shortcuts actions of its own; the Command Line Tools
-build can't write the metadata Shortcuts lists them from. Settings ›
-Shortcuts lists the links and binds a global key to any action or
+build can't write the metadata Shortcuts lists them from. Settings › Advanced › Shortcuts and links lists the links and binds a global key to any action or
 toggle. No link answers an ask.
 
 The user guides, from usage hooks and Claude Code's status line to the
@@ -250,13 +249,13 @@ differently is a different app to macOS and asks again.
 ## Screenshots
 
 <p align="center">
-  <img src="media/settings-devices.png" alt="Settings › Devices &amp; Lighting: the SidePulse strip with display mode, brightness, auto-brightness, provider pin, asks-only and colour calibration; the PulseDot below it" width="720">
+  <img src="media/settings-devices.png" alt="Settings › Lights: the SidePulse strip with display mode, brightness, auto-brightness, provider pin, asks-only and colour calibration; the PulseDot below it" width="720">
 </p>
 <p align="center">
   <img src="media/effect-studio.png" alt="Studio: the effect library, the Beacon pack effect with its 8-LED preview, safety chips, cadence and colour parameters, and the assignment list by scope" width="720">
 </p>
 <p align="center">
-  <img src="media/control-center.png" alt="Control Center for the Creator Micro 2: the pad drawn with thirteen keys, dial and joystick, banks, and the session list beside it" width="720">
+  <img src="media/control-center.png" alt="Creator Micro for the Creator Micro 2: the pad drawn with thirteen keys, dial and joystick, banks, and the session list beside it" width="720">
 </p>
 
 ## How it is built
@@ -264,9 +263,9 @@ differently is a different app to macOS and asks again.
 `JR-Bar.app` (Swift, `app/`) owns every pixel; `jrbar-core` (Python,
 `src/jrbar`, frozen into `Contents/Helpers/jrbar-core.app`) owns every fact
 and runs headless as the app's supervised child; `jrbar-hook`
-(C, `hook/`) is the command every provider config runs. App and daemon
+(C, `hook/`) is the command every provider config runs. App and background service
 talk newline-delimited JSON over `~/.local/state/jrbar/core.sock`: the
-daemon pushes `state`, `lights`, `settings` and `event` documents, the app
+background service pushes `state`, `lights`, `settings` and `event` documents, the app
 sends commands (`open_session`, `answer_ask`, `set_setting`,
 `preview_program`, `deck_press`, …) and replaces its model wholesale on
 every frame. The contract is [docs/CORE-PROTOCOL.md](docs/CORE-PROTOCOL.md);
@@ -284,9 +283,9 @@ cd app && swift build && swift test     # the Swift package and its suites
 make package                            # the signed bundle, PKG and Sparkle archive
 ```
 
-`app/README.md` covers running the Swift app against a checkout's daemon
-(`JRBAR_CORE_EXEC=scripts/run-core.sh`) or the mock daemon
-(`app/scripts/mock-core.py`, on its own socket; never on the real one).
+`app/README.md` covers running the Swift app against a checkout's background service
+(`JRBAR_CORE_EXEC=scripts/run-core.sh`) or the mock background service
+(`app/scripts/mock-core.py`, on a private connection, never the installed app's connection).
 Releasing is [docs/PRODUCTION-RELEASE.md](docs/PRODUCTION-RELEASE.md); the
 feature status is [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md); what is
 next is [docs/ROADMAP.md](docs/ROADMAP.md). CI runs the same three checks on
@@ -299,7 +298,7 @@ a hosted macOS 26 runner. See [CONTRIBUTING.md](CONTRIBUTING.md), and
 SidePulse (`sidepulse`, `SidePulse.app`, `io.sidepulse.*`). Nothing has
 to be done by hand:
 
-- On first launch the daemon copies `~/.config/sidepulse`,
+- On first launch the background service copies `~/.config/sidepulse`,
   `~/.local/state/sidepulse`, `~/.local/share/sidepulse` and
   `~/Library/Application Support/SidePulse` into their JR-Bar counterparts
   (copied, never moved; nothing already under a JR-Bar path is overwritten;

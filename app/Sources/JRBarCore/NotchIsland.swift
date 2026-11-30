@@ -156,7 +156,7 @@ public struct NotchIslandMeter: Equatable, Sendable, Identifiable {
     }
 
     /// `42%`, or `—` when the provider stated no number.
-    public var percentText: String { UsageWindowLabel.percent(percent) }
+    public var percentText: String { UsageNumber.used(percent) }
 
     /// The fraction of the window still to run (1 → fresh, 0 → resetting
     /// now) — the drain arc the ear's ring carries under the fill.
@@ -1008,7 +1008,7 @@ public enum NotchAskRefusal {
     }
 
     /// The socket never answered — the ask is still open.
-    public static let unreachable = "No answer from the monitor — still open"
+    public static let unreachable = "No answer from the background service — still open"
 }
 
 extension NotchIslandLayout {

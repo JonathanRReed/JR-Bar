@@ -57,6 +57,6 @@ struct CalibrationSubmissionTests {
         let saved = await submission.apply { throw CoreClientError.notConnected }
         #expect(!saved)
         #expect(!submission.isApplying)
-        #expect(submission.error == "Apply failed. The monitor is not connected.")
+        #expect(submission.error == "Apply failed. The background service is not connected.")
     }
 }

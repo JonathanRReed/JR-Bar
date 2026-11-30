@@ -39,6 +39,7 @@ from .usage_source_settings import (
     USAGE_HOOK_EVENTS,
     normalize_usage_hooks,
 )
+from .wording import quota_used_from_remaining
 
 #: The Test button waits at most this long: the app gives a command ten.
 DAEMON_TEST_TIMEOUT_SECONDS = 8.0
@@ -209,7 +210,7 @@ def _render_list(document: dict[str, Any]) -> str:
         if rule.get("provider"):
             scope += f" · {rule['provider']}"
         if rule.get("threshold_remaining") is not None:
-            scope += f" · at or below {rule['threshold_remaining']:g}% left"
+            scope += f" · at or above {quota_used_from_remaining(rule['threshold_remaining'])}"
         state = "on" if rule["enabled"] else "off"
         lines.append(f"  {rule['id']:<12} {state:<4} {scope}")
         command = " ".join([rule["executable"], *rule["arguments"]])

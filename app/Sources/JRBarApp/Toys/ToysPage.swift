@@ -1,17 +1,18 @@
+import JRBarCore
 import JRBarUI
 import SwiftUI
 
 struct ToysPage: View {
     let store: SettingsStore
     var body: some View {
-        SettingGroup("Toys") {
+        SettingGroup(SurfaceWords.toys) {
             if let toys = store.toys {
                 ForEach(toys.settingsToys, id: \.id) { toy in
                     SettingsFeatureRow(store: store, toy: toy)
                 }
             }
         }
-        .id(SettingsStore.groupAnchor("Toys"))
+        .id(SettingsStore.groupAnchor(SurfaceWords.toys))
         if let toys = store.toys {
             SettingsGroup {
                 SettingsRow("Holidays") {

@@ -40,14 +40,14 @@ struct UnknownUsageWindowTests {
     @Test("unknown reads as unknown everywhere it is printed or spoken")
     func rendersAsUnknown() throws {
         let unknown = try Self.window(#"{"name":"7d","used_pct":null}"#)
-        #expect(unknown.percentText == "—")
+        #expect(unknown.percentText == "No reading")
         #expect(unknown.spokenPercent == "no reading")
         // Never a number, never blank: a blank column reads as calm.
         #expect(unknown.percentText != "0%")
         #expect(!unknown.percentText.isEmpty)
 
         let measured = try Self.window(#"{"name":"5h","used_pct":42.4}"#)
-        #expect(measured.percentText == "42%")
+        #expect(measured.percentText == "42% used")
         #expect(measured.spokenPercent == "42 percent used")
         #expect(UsageWindowLabel.percent(nil) == UsageWindowLabel.unknownPercent)
         #expect(UsageWindowLabel.spoken(0) == "0 percent used")

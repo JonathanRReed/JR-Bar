@@ -445,9 +445,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         interaction.onIslandHover = { [weak self] hovering, fromBar in
             self?.toysStore?.notch.bandHover(hovering, fromBar: fromBar)
         }
-        // The ear under the pointer swells — the tell that the notch is
-        // alive while the island's debounce decides on the card.
-        interaction.onWingHover = { [weak screenBar] side in screenBar?.hoverWing(side) }
         toysStore.notch.pointerOnBand = { [weak interaction] in interaction?.hovering ?? false }
         // With no island drawn, ⌃⌥D and `jrbar://shelf` open the glass
         // card on its Shelf page instead — the same two pages.
@@ -467,7 +464,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // island over the bar's ears.
         toysStore.notch.screenBarShown = { [weak store] in store?.screenBarShown ?? false }
         // One call fact: the notch's mic and camera reading goes to the
-        // daemon as `presence` and comes back for the toys. The monitor
+        // daemon as `presence` and comes back for the toys. The background service
         // runs for that report while the daemon is there, and for the
         // ears while they can draw the dots — with the island off too.
         // What moves those answers re-syncs it: the daemon coming or
@@ -1201,7 +1198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return nil
         }
         guard let bundled = CoreSupervisor.bundledCore(in: Bundle.main) else { return nil }
-        attachSupervisor(CoreSupervisor(bundled: bundled, authSecret: core.authSecret, sealKey: sealKey), describedAs: "the bundled daemon (\(bundled.buildStamp))",
+        attachSupervisor(CoreSupervisor(bundled: bundled, authSecret: core.authSecret, sealKey: sealKey), describedAs: "the bundled background service (\(bundled.buildStamp))",
                          sealHolder: sealHolder, core: core, store: store)
         return bundled
     }
@@ -1254,7 +1251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             case .proofRejected, .noReply, .daemonOffersNoChallenge:
                 guard let supervisor, restarts < 1 else { return }
                 restarts += 1
-                core?.appendLocalLog(level: "supervisor", "restarting the daemon once to give it a fresh secret")
+                core?.appendLocalLog(level: "supervisor", "restarting the background service once to give it a fresh secret")
                 supervisor.restart()
             case .peerIsNotOurDaemon:
                 break
@@ -1425,12 +1422,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let appMenu = NSMenu()
         appMenu.addItem(AppMenuVerb.commandPalette.menuItem(action: #selector(openCommandPalette(_:)), target: nil))
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings(_:)), keyEquivalent: ","))
-        appMenu.addItem(NSMenuItem(title: "History", action: #selector(openHistory(_:)), keyEquivalent: "y"))
-        appMenu.addItem(NSMenuItem(title: "Overview", action: #selector(openOverview(_:)), keyEquivalent: "o"))
-        appMenu.addItem(NSMenuItem(title: "Usage Center", action: #selector(openUsageCenter(_:)), keyEquivalent: "u"))
-        appMenu.addItem(NSMenuItem(title: "Studio…", action: #selector(openEffects(_:)), keyEquivalent: ""))
-        appMenu.addItem(NSMenuItem(title: "Creator Micro…", action: #selector(openControlCenter(_:)), keyEquivalent: ""))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.settings + "…", action: #selector(openSettings(_:)), keyEquivalent: ","))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.history, action: #selector(openHistory(_:)), keyEquivalent: "y"))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.agents, action: #selector(openOverview(_:)), keyEquivalent: "o"))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.usageCenter, action: #selector(openUsageCenter(_:)), keyEquivalent: "u"))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.studio + "…", action: #selector(openEffects(_:)), keyEquivalent: ""))
+        appMenu.addItem(NSMenuItem(title: SurfaceWords.creatorMicro + "…", action: #selector(openControlCenter(_:)), keyEquivalent: ""))
         appMenu.addItem(.separator())
         let checkForUpdates = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates(_:)), keyEquivalent: "")
         checkForUpdates.target = self
@@ -1648,13 +1645,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Bar card's camera hold row reads.
     private func observeSensorDots() {
         guard let notch = toysStore?.notch else { return }
-        // The monitor may read for the presence report with the dots
+        // The background service may read for the presence report with the dots
         // switched off; the ears draw — and the camera hold holds on —
         // only what the switch allows.
         let indicatorsOn = notch.sensorIndicatorsEnabled
         screenBar?.sensors = indicatorsOn ? notch.sensorState : NotchSensorState()
         rearmAskAgeTick()
-        // A reading exists while the monitor runs, for the island, the
+        // A reading exists while the background service runs, for the island, the
         // ears or the presence report alike — not only under the island.
         let readable = ScreenBarCameraHold.readable(monitorReading: notch.sensorsReading,
                                                     indicatorsOn: indicatorsOn)
@@ -2226,6 +2223,7 @@ extension AppDelegate {
             case .controlCenter: self?.controlCenterWindow?.show()
             case .setup: SetupWindowController.show()
             case .whatsNew: self?.whatsNewWindow?.show()
+            case .events: self?.historyWindow?.showEvents()
             }
         }
         router.openOverviewGraph = { [weak self] in self?.overviewWindow?.showGraph() }

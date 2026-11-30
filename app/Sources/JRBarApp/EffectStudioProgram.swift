@@ -167,7 +167,7 @@ final class LEDSStudioModel {
             defer { self.shelfWriting = false }
             while !self.shelfMutations.isEmpty {
                 guard self.core.hello?.stream == stream, self.core.settingsConnectionRevision == connection else {
-                    self.stopShelfWrites("The monitor changed. Refresh the shelf before trying again.",
+                    self.stopShelfWrites("The background service changed. Refresh the shelf before trying again.",
                         stream: stream, connection: connection, generation: -1)
                     return
                 }
@@ -188,7 +188,7 @@ final class LEDSStudioModel {
                     reply = try await self.core.setSetting(SettingsPath("studio_library"), value: value)
                 } catch let error as CoreReplyError {
                     guard self.core.hello?.stream == stream, self.core.settingsConnectionRevision == connection else {
-                        self.stopShelfWrites("The monitor changed. Refresh the shelf before trying again.",
+                        self.stopShelfWrites("The background service changed. Refresh the shelf before trying again.",
                             stream: stream, connection: connection, generation: sendGeneration)
                         return
                     }
@@ -200,7 +200,7 @@ final class LEDSStudioModel {
                     return
                 }
                 guard self.core.hello?.stream == stream, self.core.settingsConnectionRevision == connection else {
-                    self.stopShelfWrites("The monitor changed. Refresh the shelf before trying again.",
+                    self.stopShelfWrites("The background service changed. Refresh the shelf before trying again.",
                         stream: stream, connection: connection, generation: sendGeneration)
                     return
                 }
@@ -356,7 +356,7 @@ final class LEDSStudioModel {
     /// A refusal in words: an older monitor has no `burn_init` at all.
     static func burnFailure(_ error: CoreReplyError?) -> String {
         if error?.code == "unknown_command" {
-            return "This monitor can't burn INIT.LED yet — nothing was written."
+            return "This background service can't burn INIT.LED yet — nothing was written."
         }
         return "Burn refused: \(error?.sentence ?? "unknown error")"
     }
@@ -433,7 +433,7 @@ struct LEDSStudioView: View {
                 .fixedSize()
                 Menu {
                     if !model.savedProgram.isEmpty {
-                        Button("Open the Studio program") { model.loadSaved() }
+                        Button("Open the \(SurfaceWords.studio) program") { model.loadSaved() }
                         Divider()
                     }
                     if model.shelf.isEmpty {
@@ -557,7 +557,7 @@ struct LEDSStudioView: View {
                                     ledCount: 2, style: .dots, dotSize: 18, spacing: 12)
                         .frame(width: 120)
                 }
-                previewBlock("Screen Bar") {
+                previewBlock(SurfaceWords.screenBar) {
                     LEDStripPreview(program: program, ledCount: 8, style: .band, dotSize: 8)
                 }
                 playButtons
@@ -604,7 +604,7 @@ struct LEDSStudioView: View {
 
     private var studioProgram: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
-            Text("Studio program").font(.system(size: 13, weight: .semibold))
+            Text("\(SurfaceWords.studio) program").font(.system(size: 13, weight: .semibold))
             Text(model.isSavedProgram
                  ? "This is the Studio program. A device set to Display › Studio program plays it."
                  : model.savedProgram.isEmpty
@@ -614,7 +614,7 @@ struct LEDSStudioView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Use as Studio program") { model.useAsStudioProgram() }
+                Button("Use as \(SurfaceWords.studio) program") { model.useAsStudioProgram() }
                     .disabled(!model.analysis.playable || model.isSavedProgram || !store.isLive)
                 if !model.savedProgram.isEmpty, !model.isSavedProgram {
                     Button("Revert to saved") { model.loadSaved() }

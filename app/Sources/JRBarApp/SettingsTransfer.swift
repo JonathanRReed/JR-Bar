@@ -2,7 +2,7 @@ import Foundation
 import JRBarCore
 
 /// Settings › General › Advanced › Transfer: every JR-Bar preference in one file —
-/// the monitor's settings document, the paired devices, the Utilities
+/// the background service's settings document, the paired devices, the Utilities
 /// and Toys pages, and the app's own preferences (shortcuts, sounds, the
 /// toggle strip, the update channel) — so a second Mac or a reset takes
 /// one import instead of an hour. Import lists what the file holds as a
@@ -20,10 +20,10 @@ struct SettingsBundle: Equatable, Sendable {
 
         var title: String {
             switch self {
-            case .monitor: return "Monitor settings"
+            case .monitor: return "Background service settings"
             case .devices: return "Devices"
             case .utilities: return "Utilities"
-            case .toys: return "Toys"
+            case .toys: return SurfaceWords.toys
             case .preferences: return "Shortcuts, sounds and app preferences"
             }
         }
@@ -32,7 +32,7 @@ struct SettingsBundle: Equatable, Sendable {
             switch self {
             case .monitor: return "Every page's settings — lights, notifications, quiet, usage, remote."
             case .devices: return "Names, brightness and calibration per strip. A strip another Mac knew only matches here if it is the same hardware."
-            case .utilities: return "The Menu Bar, Dock and Agent Overview setups, the menu bar's curated items included."
+            case .utilities: return "The Menu Bar, Dock and Agent alerts setups, the menu bar's curated items included."
             case .toys: return "Fold, Aquarium, Notch Buddy, Confetti and the notch card."
             case .preferences: return "Global shortcuts, event sounds, the toggle strip and the update channel."
             }
@@ -46,7 +46,7 @@ struct SettingsBundle: Equatable, Sendable {
     var exportedAt: Date?
     var appVersion: String?
     var schema: Int?
-    /// The monitor's document by top-level key — devices and the
+    /// The background service's document by top-level key — devices and the
     /// daemon's read-only facts left out.
     var monitor: [String: JSONValue] = [:]
     var devices: JSONValue?
@@ -198,7 +198,7 @@ struct SettingsBundle: Equatable, Sendable {
         }
     }
 
-    /// The monitor keys an import writes, in order: only keys the running
+    /// The background service keys an import writes, in order: only keys the running
     /// monitor knows (a newer file's extras are skipped, not forced) and
     /// only values that differ. Sorted, so a consent stamp
     /// (`…_consent_version`) lands before the switch it guards. A setting
@@ -474,7 +474,7 @@ struct SettingsBundle: Equatable, Sendable {
             throw ReadError.malformedPage("Utilities")
         }
         if pageContent(bundle.toys, matching: toyFields) == .malformed {
-            throw ReadError.malformedPage("Toys")
+            throw ReadError.malformedPage(SurfaceWords.toys)
         }
         for (key, item) in value[Keys.preferences.rawValue]?.objectValue ?? [:] where travels(key) {
             bundle.preferences[key] = item

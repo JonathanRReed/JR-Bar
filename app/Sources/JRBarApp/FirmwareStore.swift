@@ -72,11 +72,11 @@ final class FirmwareStore {
         do {
             let reply = try await send("firmware_status", [:])
             guard reply.ok else {
-                statusFailure = Self.sentence(reply.error, fallback: "The monitor could not read the firmware status.")
+                statusFailure = Self.sentence(reply.error, fallback: "The background service could not read the firmware status.")
                 return
             }
             guard let parsed = FirmwareStatusReply(reply.result) else {
-                statusFailure = "The monitor's firmware answer could not be read."
+                statusFailure = "The background service's firmware answer could not be read."
                 return
             }
             status = parsed
@@ -192,12 +192,12 @@ final class FirmwareStore {
         do {
             let reply = try await send("firmware_update", ["device": .string(deviceID), "confirm": .bool(true)])
             guard reply.ok else {
-                startFailure = Self.sentence(reply.error, fallback: "The monitor did not start the update.")
+                startFailure = Self.sentence(reply.error, fallback: "The background service did not start the update.")
                 return
             }
             let started = FirmwareStartReply(reply.result)
             guard started.started, let begun = started.job else {
-                startFailure = "The monitor did not start the update."
+                startFailure = "The background service did not start the update."
                 return
             }
             watched.insert(begun.id)

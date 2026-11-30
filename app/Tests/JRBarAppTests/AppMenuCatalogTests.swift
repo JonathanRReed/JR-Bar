@@ -9,14 +9,14 @@ import Testing
 @Suite("App menu catalog")
 @MainActor
 struct AppMenuCatalogTests {
-    @Test("the palette leads, and Events, What's New and Check for Updates are listed")
+    @Test("the palette leads and secondary actions keep their existing homes")
     func sections() {
         let sections = AppMenuCatalog.sections(creatorMicro: false)
         #expect(sections.first == [.commandPalette])
         let verbs = sections.flatMap { $0 }
-        #expect(verbs.contains(.events))
-        #expect(verbs.contains(.whatsNew))
-        #expect(verbs.contains(.checkForUpdates))
+        #expect(!verbs.contains(.events))
+        #expect(!verbs.contains(.whatsNew))
+        #expect(!verbs.contains(.checkForUpdates))
         #expect(!verbs.contains(.creatorMicro), "a Mac that never had a pad never sees the word")
         #expect(verbs.last == .quit)
         #expect(AppMenuCatalog.sections(creatorMicro: true).flatMap { $0 }.contains(.creatorMicro))
@@ -42,7 +42,7 @@ struct AppMenuCatalogTests {
         #expect(AppMenuVerb.verb(forKey: "k") == .commandPalette)
         #expect(AppMenuVerb.verb(forKey: "K") == .commandPalette)
         #expect(AppMenuVerb.verb(forKey: "y") == .history)
-        #expect(AppMenuVerb.verb(forKey: "e") == .events)
+        #expect(AppMenuVerb.verb(forKey: "e") == nil)
         #expect(AppMenuVerb.verb(forKey: "r") == nil, "⌘R is Refresh in every window, never a menu verb")
         #expect(AppMenuVerb.verb(forKey: ",") == .settings)
         #expect(AppMenuVerb.verb(forKey: "d") == nil, "⌘D is the ask's Deny, not a menu verb")

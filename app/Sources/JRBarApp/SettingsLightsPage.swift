@@ -36,7 +36,7 @@ struct DevicesPage: View {
                     SettingsNavigationRow(device.name) { store.sheet = .device(device.id) }
                 }
                 if store.creatorMicroConnection.isConnected {
-                    SettingsNavigationRow("Creator Micro") { store.sheet = .creatorMicro }
+                    SettingsNavigationRow(SurfaceWords.creatorMicro) { store.sheet = .creatorMicro }
                 }
             }
         }
@@ -49,7 +49,7 @@ struct ScreenBarSettingsCard: View {
     let device: SettingsStore.DeviceEntry?
 
     var body: some View {
-        SettingGroup("Screen Bar") {
+        SettingGroup(SurfaceWords.screenBar) {
             Provided(store, "virtual_status_device_enabled") {
                 SettingsRow(SettingsFormRows.screenBar.title) {
                     Toggle(SettingsFormRows.screenBar.title, isOn: enabled).labelsHidden().toggleStyle(.switch)
@@ -112,7 +112,7 @@ struct DeviceCard: View {
         if device.kind == "dot" {
             DeviceLinkSettings(store: store)
             DotTravelStyleRow(store: store, device: device)
-            SettingsNavigationRow("Dot role in Studio") { store.onOpenStudioDevices?() }
+            SettingsNavigationRow("Dot role in \(SurfaceWords.studio)") { store.onOpenStudioDevices?() }
         }
         if device.kind == "pro" {
             EjectGuardRow(store: store)
@@ -183,7 +183,7 @@ extension SettingsStore {
 
 /// A device card's "Right now" line — blink(1)'s device status, for a
 /// light that says "Connected" and nothing else: why it is lit, whether
-/// the last write failed, how long ago the monitor last wrote it (the
+/// the last write failed, how long ago the background service last wrote it (the
 /// firmware restarts on every write, and a keepalive rewrites it), the
 /// program's size against the firmware's 512-byte / 20-line budget, the
 /// firmware's own verdict when it would refuse the text, and the drive
@@ -216,7 +216,7 @@ enum DeviceHealthLine {
         if let written = device.lastWrite {
             parts.append("written \(UsageTime.ago(now.timeIntervalSince1970 - written))")
         } else {
-            parts.append("not written since the monitor started")
+            parts.append("not written since the background service started")
         }
         if let program = surface?.program, !program.isEmpty {
             let analysis = LEDSStudioAnalysis(program)
@@ -325,7 +325,7 @@ struct CreatorMicroCard: View {
     }
 
     var body: some View {
-        SettingGroup(anchor: "Creator Micro") {
+        SettingGroup(anchor: SurfaceWords.creatorMicro) {
             if let note = store.deckNote {
                 StatusBanner(note.text, kind: note.isError ? .failure : .information)
             }
@@ -339,13 +339,13 @@ struct CreatorMicroCard: View {
                     EmptyView()
                 }
             }
-            SettingsNavigationRow("Open Creator Micro") { store.onOpenControlCenter?() }
-            SettingsFoldRow(store, id: SettingsFold.creatorMicro, title: "Settings",
+            SettingsNavigationRow("Open \(SurfaceWords.creatorMicro)") { store.onOpenControlCenter?() }
+            SettingsFoldRow(store, id: SettingsFold.creatorMicro, title: SurfaceWords.settings,
                             subtitle: "The pad's switch, session keys, analog sectors, details and layers.") {
                 switchRows
             }
         } header: {
-            SettingsGroupHeader(title: "Creator Micro", symbol: "keyboard.fill",
+            SettingsGroupHeader(title: SurfaceWords.creatorMicro, symbol: "keyboard.fill",
                                 tint: Color(nsColor: .systemIndigo),
                                 pill: connection.badgeWord(live: store.isLive),
                                 pillTint: connection.tone.color)
@@ -356,8 +356,8 @@ struct CreatorMicroCard: View {
     @ViewBuilder
     private var switchRows: some View {
         Toggle(isOn: Binding(get: { settings.enabled }, set: { set(enabled: $0) })) {
-            SettingLabel(title: "Enable Creator Micro",
-                         subtitle: "The monitor drives the approved pad's per-key colours and listens to its inputs.")
+            SettingLabel(title: "Enable \(SurfaceWords.creatorMicro)",
+                         subtitle: "The background service drives the approved pad's per-key colours and listens to its inputs.")
         }
         .disabled(!live)
         .settingRowStyle()
@@ -369,7 +369,7 @@ struct CreatorMicroCard: View {
         .settingRowStyle()
         Toggle(isOn: Binding(get: { settings.analogEnabled }, set: { set(analogEnabled: $0) })) {
             SettingLabel(title: "Analog joystick sectors",
-                         subtitle: "Sectors 1–4 (AG20–AG23) count as inputs and can carry mappings in Creator Micro.")
+                         subtitle: "Sectors 1–4 (AG20–AG23) count as inputs and can carry mappings in \(SurfaceWords.creatorMicro).")
         }
         .disabled(!live || !settings.enabled)
         .settingRowStyle()
@@ -477,7 +477,7 @@ struct ScreenBarOptions: View {
         }
         if let device {
             SettingGroup("Light") {
-                DeviceReceiptRow(store: store, deviceID: device.id, deviceName: "Screen Bar")
+                DeviceReceiptRow(store: store, deviceID: device.id, deviceName: SurfaceWords.screenBar)
                 DeviceHardwareSettings(store: store, device: device)
             }
         }
@@ -498,7 +498,7 @@ struct ScreenBarOptions: View {
                 if NotchProfile(setting: store.values.string("screen_bar_notch_profile")) == .custom
                     || store.searchHit?.title == "Corner radius" {
                     SettingSlider(
-                        store, SettingsFormRows.cornerRadius.title, subtitle: "The tray's bottom corners, in points. Every notched MacBook measures about 8.",
+                        store, SettingsFormRows.cornerRadius.title, subtitle: "The bar's bottom corners, in points. Every notched MacBook measures about 8.",
                         path: SettingsFormRows.cornerRadius.path, in: 4...16, step: 0.5,
                         default: Double(NotchProfile.standardCornerRadius)
                     ) { SettingsStore.points($0) }
@@ -513,12 +513,12 @@ struct ScreenBarOptions: View {
         }
     }
 
-    /// The picker's note: what the machine reports and what the tray's
+    /// The picker's note: what the machine reports and what the bar's
     /// corners follow. The radius itself is measured — ~8 pt on every
     /// notched MacBook — so the named models agree; the picker is for
     /// the odd panel, not for flavour.
     private var notchShapeSubtitle: String {
-        "The tray's bottom corners follow the notch's shape."
+        "The bar's bottom corners follow the notch's shape."
     }
 }
 
@@ -569,7 +569,7 @@ enum ScreenBarCameraHold {
     static func subtitle(cameraReadable: Bool) -> String {
         cameraReadable
             ? "While a camera is in use, the band stops moving. Asks stay a steady amber."
-            : "Needs a camera reading: turn on Mic & camera indicators under Notch & Shelf."
+            : "Needs a camera reading. Turn on Mic & camera indicators in Settings."
     }
 }
 
@@ -746,7 +746,7 @@ struct AutoDimSection: View {
                         Button("Use current light") { useRoomLight() }
                             .disabled(roomMarks == nil)
                             .help(roomMarks.map { "Writes “Dark below” \(Int($0.floor)) lux and “Bright above” \(Int($0.ceiling)) lux" }
-                                  ?? "Needs a live ambient reading; the monitor is not reporting one")
+                                  ?? "Needs a live ambient reading; the background service is not reporting one")
                     }
                 }
                 .settingControl("studio.roomMarks")
@@ -791,7 +791,7 @@ struct AutoDimSection: View {
 
 /// `auto_dim_learning`: what the panel's brightness slider has taught the
 /// ambient curve. Every slider move in Ambient mode is a vote — at this
-/// light, this level — and once the votes span enough light the monitor
+/// light, this level — and once the votes span enough light the background service
 /// offers a curve that fits them better than the one set now. It is only
 /// ever offered: "Use it" writes the three marks and the level, "Forget"
 /// clears the votes. A monitor without the command shows nothing.
@@ -894,7 +894,7 @@ struct AutoDimReadoutRow: View {
     let result: CoreAutoDim?
     let settings: AutoDimSettings
 
-    private var line: String { AutoDimReadout.line(result, settings: settings) ?? "Waiting for the monitor's reading" }
+    private var line: String { AutoDimReadout.line(result, settings: settings) ?? "Waiting for the background service's reading" }
     private var unavailable: Bool { result.map { !$0.available } ?? false }
 
     var body: some View {

@@ -178,7 +178,7 @@ struct NotchControlsView: View {
         Toggle(isOn: toy.bind(\.islandEnabled)) {
             SettingLabel(title: "Show the island",
                          subtitle: toy.earsDrawn
-                            ? "Show the housing below the notch. The Screen Bar supplies status on either side."
+                            ? "Show the panel below the notch. The Screen Bar supplies status on either side."
                             : "Show working agents, asks and the current track below the notch. Hover or click to open the card.")
         }
         if toy.settings.expandOnHover {
@@ -257,7 +257,7 @@ struct NotchControlsView: View {
         }
         Toggle(isOn: toy.bind(\.alerts)) {
             SettingLabel(title: "System alerts",
-                         subtitle: "Focus changes, Bluetooth devices, Caps Lock and displays, spoken in the island one at a time. Headphones the Screen Bar's ear already names stay quiet here.")
+                         subtitle: "Focus changes, Bluetooth devices, Caps Lock and displays, spoken in the island one at a time. Headphones the Screen Bar's mark already names stay quiet here.")
         }
         if toy.settings.enabled && toy.settings.alerts {
             let row = SettingsFormRows.bluetoothDeviceNotices
@@ -301,7 +301,7 @@ struct NotchControlsView: View {
                 }
                 Toggle(isOn: toy.bind(\.replaceSystemHUD)) {
                     SettingLabel(title: "Replace the system volume & brightness overlay",
-                                 subtitle: "Use JR-Bar's overlay for volume and brightness keys. Requires Accessibility. Control Center changes still use Apple's overlay.")
+                                 subtitle: "Use JR-Bar's overlay for volume and brightness keys. Requires Accessibility. Changes made in macOS still use Apple's overlay.")
                 }
             }
         }

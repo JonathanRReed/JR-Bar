@@ -45,7 +45,7 @@ enum PaletteWiring {
             toySource(buddy: buddy, fold: fold),
             AppMenuPaletteSource(),
         ] + (history.map { [historySource($0, windows: windows)] } ?? []) + [
-            open(windows: windows),
+            open(windows: windows, showsCreatorMicro: { panel.hasCreatorMicro }),
         ]
     }
 
@@ -272,8 +272,10 @@ enum PaletteWiring {
         }
     }
 
-    static func open(windows: Windows) -> PaletteClosureSource {
-        PaletteClosureSource(build: { openItems(windows: windows) })
+    static func open(windows: Windows, showsCreatorMicro: @escaping @MainActor () -> Bool = { true }) -> PaletteClosureSource {
+        PaletteClosureSource(build: {
+            openItems(windows: windows).filter { $0.id != "open.deck" || showsCreatorMicro() }
+        })
     }
 
     /// The windows and the Settings pages.

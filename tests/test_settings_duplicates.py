@@ -57,14 +57,32 @@ def form_row_constants() -> dict[str, str]:
     """Resolve titles and paths that the form and search index share."""
     source = (APP / "SettingsFormRows.swift").read_text()
     constants: dict[str, str] = {}
+    surface = (ROOT / "JRBarCore/Wording.swift").read_text().split("public enum SurfaceWords {", 1)[1].split("\n}", 1)[0]
+    words = {"SurfaceWords." + name: value for name, value in re.findall(r'public static let (\w+) = "([^"]+)"', surface)}
+
+    def resolved(expression: str) -> str | None:
+        if (value := literal(expression)) is not None:
+            return value
+        if expression in words:
+            return words[expression]
+        parts = expression.split(" + ")
+        if len(parts) > 1:
+            values = [resolved(part) for part in parts]
+            if all(value is not None for value in values):
+                return "".join(value for value in values if value is not None)
+        return None
+
     definitions = re.split(r"^    nonisolated static let ", source, flags=re.M)
     for definition in definitions[1:]:
         name = definition.split(" ", 1)[0]
-        title = re.search(r'SettingsSearchEntry\(\s*\.\w+,\s*"[^"]*",\s*("(?:[^"\\]|\\.)*")', definition)
+        call = re.search(r"SettingsSearchEntry\(", definition)
+        if call:
+            args = arguments(definition, call.end())
+            if len(args) >= 3 and (title := resolved(args[2])) is not None:
+                constants[f"SettingsFormRows.{name}.title"] = title
         path = re.search(r',\s*path:\s*("(?:[^"\\]|\\.)*")\s*\)', definition)
-        for property_name, match in (("title", title), ("path", path)):
-            if match and (value := literal(match[1])) is not None:
-                constants[f"SettingsFormRows.{name}.{property_name}"] = value
+        if path and (value := literal(path[1])) is not None:
+            constants[f"SettingsFormRows.{name}.path"] = value
     return constants
 
 

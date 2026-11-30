@@ -52,8 +52,8 @@ struct QuietAcknowledgementTests {
             let until = Date().addingTimeInterval(3600)
             try await fixture.release(result: ["until": .number(until.timeIntervalSince1970), "mode": .string("dim")])
             let result = await action.value
-            #expect(result == .applied("Dimmed until \(PanelStore.clockTime(until))"))
-            #expect(store.toast == "Dimmed until \(PanelStore.clockTime(until))")
+            #expect(result == .applied("Lights dimmed until \(PanelStore.clockTime(until))"))
+            #expect(store.toast == "Lights dimmed until \(PanelStore.clockTime(until))")
             #expect(applied == 1 && !store.isQuietChanging)
         }
     }
@@ -93,7 +93,7 @@ struct QuietAcknowledgementTests {
             let action = store.requestQuiet(mode: "pause", seconds: 1800, onApplied: { _ in applied += 1 })
             try await fixture.pending(1)
             try await fixture.release(result: ["until": until, "mode": .string("pause")])
-            #expect(await action.value == .refused("Quiet failed: the monitor returned an incomplete result."))
+            #expect(await action.value == .refused("Quiet failed: the background service returned an incomplete result."))
             #expect(applied == 0 && !store.isQuietChanging)
         }
     }

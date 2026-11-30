@@ -1,6 +1,6 @@
 # The command line
 
-Install the `jrbar` link from Settings › Shortcuts › Advanced › Command line
+Install the `jrbar` link from Settings › Advanced › Shortcuts and links › Command line
 ([install](install.md#the-command-line)). Every command with `--json`
 prints a stable document for scripts.
 
@@ -13,9 +13,9 @@ jrbar usage --json             # the usage block, with "schema": 1
 jrbar usage --provider codex   # one provider
 ```
 
-`jrbar usage` reads what the running monitor already knows over its
-socket. It never asks a provider anything itself. When no monitor
-answers, it prints the last readings the monitor saved, and says so on
+`jrbar usage` reads what the background service already knows over its
+connection. It never asks a provider anything itself. When no background service
+answers, it prints the last readings the background service saved, and says so on
 stderr. It exits 1 when any enabled provider is in error, so a script can
 tell "something is broken" from "all fine".
 
@@ -30,7 +30,7 @@ jrbar providers enable opencode        # enable (and turn usage on), disable, re
 jrbar providers credential set cliproxy management --stdin   # a key into the Keychain
 ```
 
-While the app has sealed your settings, turning something on from the command
+While the app has protected your settings, turning something on from the command
 line in a consent file (a provider's usage, a browser profile, an integration)
 is put back and Settings shows a banner: press **Keep the change** there if you
 meant it. Turning something off from the command line always works.
@@ -76,7 +76,7 @@ jrbar confetti --provider codex   # a burst in that provider's colours (--sessio
 jrbar set global_brightness_scale 0.6   # any setting by dot path (values are JSON)
 jrbar get usage_hooks          # read one
 jrbar open panel/toggle        # any jrbar:// link, from the shell
-jrbar doctor                   # privacy-safe checks, and the monitor's timings when it runs
+jrbar doctor                   # privacy-safe checks, and the background service's timings when it runs
 ```
 
 Durations take `90s`, `15m`, `2h`, `1h30m` or `off`; a time of day takes
@@ -94,15 +94,15 @@ keeps running. Turn on Keep the display on if you want the screen held too.
 Mac awake until it exits, then exits with the command's own status (130
 after Ctrl-C). Everything after `--` is the command, so its own flags are
 safe. `jrbar awake --pid 4242` holds until that process exits and returns
-straight away. The monitor learns the exit from macOS the moment it
+straight away. The background service learns the exit from macOS the moment it
 happens, so nothing checks in the meantime. JR-Bar shows the command's name,
-"Awake while swift runs", and never its arguments. If the monitor isn't
+"Awake while swift runs", and never its arguments. If the background service isn't
 running, the system's `caffeinate` holds the Mac instead, the same way. A
 hold while a command runs lasts at most a day, like any other, and starting
 another Keep Awake session replaces it.
 
 `quiet`, `snooze`, `set`, `get`, `confetti` and `status` talk to the
-running monitor and exit 3 when none answers. `toggle`, `awake`, `deepwork`
+background service and exit 3 when none answers. `toggle`, `awake`, `deepwork`
 and `open` hand a `jrbar://` link to the app without bringing it to the
 front, so they run as a click would. A few of those links ask first, the way
 a link from a web page does: ejecting disks, sleeping or locking the Mac,
@@ -139,7 +139,7 @@ whether a newer release is published. It never writes to the device and
 never goes to the network: the newest releases it knows are a table in the
 app, refreshed when the SidePulse project is reviewed.
 
-`jrbar firmware upgrade` updates a device the way **Settings > Devices** does
+`jrbar firmware upgrade` updates a device the way **Settings > Lights** does
 ([what it does, step by step](firmware.md)). It prints what it will download
 and write and waits for `yes` (or `--yes`), then shows each step. This is the
 only command that fetches anything, once, from `raw.githubusercontent.com`; a

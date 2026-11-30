@@ -426,8 +426,8 @@ struct OverviewSessionInspector: View {
             }
             .disabled(reason != nil || store.askDesk.isPending(entry.id))
             .help(reason ?? (ask.isHeldForDecision // jrbar-token-exception: askDisabledReason returns a sentence
-                ? "Answered through the agent's own permission hook — the monitor's verdict is shown on the status line"
-                : "Send the answer to the session's terminal — the monitor's verdict is shown on the status line"))
+                ? "Answered through the agent's own permission hook — the background service's verdict is shown on the status line"
+                : "Send the answer to the session's terminal — the background service's verdict is shown on the status line"))
             if let reason {
                 Label(reason, systemImage: "info.circle") // jrbar-token-exception: askDisabledReason returns a sentence
                     .jrbarType(.caption).foregroundStyle(.secondary)

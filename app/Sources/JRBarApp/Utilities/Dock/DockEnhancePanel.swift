@@ -928,7 +928,7 @@ struct DockPreviewView: View {
             DockFolderNotice(symbol: "lock.fill", tint: DockChrome.caution,
                              title: "No access to \(folderName ?? "this folder")",
                              detail: "Allow Files & Folders for JR-Bar to list it here.") {
-                Button("Open Settings") {
+                Button("Open \(SurfaceWords.settings)") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
                         actions.onOpen?(url)
                     }
@@ -1166,9 +1166,9 @@ struct DockPreviewCard: View {
                 shake.reset()
             }
         }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(JRBarTokens.Motion.panelEntrance.animation, value: hovering)
         .opacity(pulsed ? 0.45 : 1)
-        .animation(.easeOut(duration: 0.18), value: pulsed)
+        .animation(JRBarTokens.Motion.rowChange.animation, value: pulsed)
         .help(window.title)
     }
 
@@ -1388,7 +1388,7 @@ private struct DockFolderChip: View {
             }
         }
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(JRBarTokens.Motion.panelEntrance.animation, value: hovering)
         .help(entry.url.path)
         .task(id: entry.url) {
             thumbnail = nil
@@ -1678,7 +1678,7 @@ private struct DockPreviewCompactRow: View {
         .buttonStyle(.plain)
         .overlay(MiddleClickCatcher { actions.performWindowAction(window, actions.onClose) })
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(JRBarTokens.Motion.panelEntrance.animation, value: hovering)
         .help(window.title)
     }
 
@@ -2012,7 +2012,7 @@ private struct DockTransportButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(JRBarTokens.Motion.panelEntrance.animation, value: hovering)
         .help(label)
         .accessibilityLabel(label)
     }

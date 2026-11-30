@@ -159,7 +159,7 @@ struct OverviewView: View {
                 }
             }
             Section("Insights") {
-                Label("Graph", systemImage: "point.3.connected.trianglepath.dotted")
+                Label("Map", systemImage: "point.3.connected.trianglepath.dotted")
                     .tag(SidebarSelection(filter: store.filter, saved: nil, pane: .graph))
                 Label("Usage", systemImage: "chart.xyaxis.line")
                     .tag(SidebarSelection(filter: store.filter, saved: nil, pane: .usage))
@@ -214,7 +214,7 @@ struct OverviewView: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationTitle("Overview")
+        .navigationTitle(SurfaceWords.agents)
         .frame(minWidth: 180)
     }
 
@@ -273,7 +273,7 @@ struct OverviewView: View {
                 WindowNoticeRow(symbol: "calendar", tint: .accentColor,
                                 text: "Last active \(HistoryDayParse.title(day.day))" + (day.provider.map { " · \(ProviderStyle.style(for: $0).name)" } ?? "")) {
                     if store.onOpenHistoryDay != nil {
-                        Button("That day in History") { store.onOpenHistoryDay?(day.day) }
+                        Button("That day in \(SurfaceWords.history)") { store.onOpenHistoryDay?(day.day) }
                             .buttonStyle(.link)
                             .help("Every started, finished, asked and failed row of that day")
                     }
@@ -303,7 +303,7 @@ struct OverviewView: View {
             Divider()
             if !store.isLive, store.roster.isEmpty {
                 OverviewEmptyState(symbol: "bolt.horizontal.circle", title: MonitorWords.label,
-                                   text: "The roster comes from the monitor. Rows appear when the monitor reconnects.",
+                                   text: "The roster comes from the background service. Rows appear when the background service reconnects.",
                                    tint: Tone.neutral.color)
             } else if !store.isLive {
                 // The window is the record of what happened — a dead
@@ -343,7 +343,7 @@ struct OverviewView: View {
                 // The daemon's note says the roster keeps statuses, not
                 // every run; where the rest are is what the reader needs.
                 Divider()
-                Text("Older runs live in History (⌘Y)")
+                Text("Older runs live in \(SurfaceWords.history) (⌘Y)")
                     .jrbarType(.caption).foregroundStyle(.tertiary)
                     .padding(.horizontal, 12).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -662,7 +662,7 @@ struct OverviewAttentionCell: View {
             }
             if entry.axes?.outcome == "failed" {
                 Image(systemName: "xmark.octagon.fill").foregroundStyle(Tone.failure.color)
-                    .help("Run failed — outcome reported by the monitor")
+                    .help("Run failed — outcome reported by the background service")
             }
             if let waiting = OverviewStore.waitingText(entry, now: now) {
                 Text(waiting).jrbarType(.caption)

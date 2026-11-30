@@ -21,6 +21,7 @@ from .provider_usage_qol import format_reset_countdown
 from .provider_usage_runtime import ProviderUsageState
 from .provider_usage_settings import MenuUsageDisplay
 from .usage_pace import PACE_CRITICAL, PACE_OUT, lane_pace, pace_phrase
+from .wording import quota_used_from_remaining
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +32,7 @@ class ProviderUsageMenuRow:
     usage_detail: str | None
     action_label: str | None
     stale: bool
-    #: One line per rate-limit lane ("5-hour · 74% left · resets in 2h 10m"):
+    #: One line per rate-limit lane ("5-hour · 26% used · resets in 2h 10m"):
     #: numbers and words, never a bar drawn from block characters.
     #: Renderers show these INSTEAD of `detail` when non-empty.
     lane_lines: tuple[str, ...] = ()
@@ -110,7 +111,7 @@ def _lane_lines(
         phrase = pace_phrase(pace, now=now)
         pace_tag = f" · {phrase}" if phrase else ""
         lines.append(
-            f"{lane.label} · {lane.remaining_percent:.0f}% left"
+            f"{lane.label} · {quota_used_from_remaining(lane.remaining_percent)}"
             f" · {countdown}{pace_tag}"
         )
     return tuple(lines), tuple(alerts)
@@ -211,7 +212,7 @@ def _row(
         remaining = (
             "unknown"
             if lane.remaining_percent is None
-            else f"{lane.remaining_percent:.0f}% left"
+            else quota_used_from_remaining(lane.remaining_percent)
         )
         title = f"{provider_label} · "
         if identity_label:

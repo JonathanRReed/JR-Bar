@@ -55,7 +55,7 @@ struct OverviewGraphView: View {
     private var emptyState: some View {
         if !store.isLive, store.roster.isEmpty {
             OverviewEmptyState(symbol: "bolt.horizontal.circle", title: MonitorWords.label,
-                               text: "The graph draws the monitor's roster. It fills in when the monitor reconnects.")
+                               text: "The graph draws the background service's roster. It fills in when the background service reconnects.")
         } else if store.graphScope == .active {
             OverviewEmptyState(symbol: "point.3.connected.trianglepath.dotted", title: "Nothing running",
                                text: store.search.isEmpty
@@ -66,7 +66,7 @@ struct OverviewGraphView: View {
         } else {
             OverviewEmptyState(symbol: "tray", title: store.roster.isEmpty ? "Nothing on record" : "Nothing matches",
                                text: store.roster.isEmpty
-                                   ? "The monitor has no sessions on record yet."
+                                   ? "The background service has no sessions on record yet."
                                    : "No session matches the search.")
         }
     }
@@ -96,7 +96,7 @@ private struct GraphHeader: View {
                     ForEach(OverviewGraphLayout.Presentation.allCases) { Text($0.displayTitle).tag($0) }
                 }
                 .pickerStyle(.menu).labelsHidden().fixedSize()
-                .help("Cabinet groups sessions by project. Radial shows provider and parent-worker links.")
+                .help("List groups sessions by project. Map shows provider and worker links.")
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
@@ -105,12 +105,11 @@ private struct GraphHeader: View {
                     chips(counts, words: false)
                 }
                 Spacer(minLength: 0)
-                ViewThatFits(in: .horizontal) {
-                    Text("Scroll to pan · pinch to zoom · double-click to open")
-                        .jrbarType(.caption).foregroundStyle(.tertiary).fixedSize()
-                    Color.clear.frame(width: 0, height: 0)
-                }
-                .layoutPriority(-1)
+                Image(systemName: "info.circle")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .help("Scroll to pan · pinch to zoom · double-click to open")
+                    .accessibilityLabel("Map controls")
+
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -230,12 +229,12 @@ struct OverviewGraphCanvas: View {
                            motion: !reduceMotion && scene.hasMovingMarks,
                            running: store.windowOpen && store.pane == .graph && onScreen,
                            frozenTime: frozenTime)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovered)
+                    .animation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: hovered)
                     // Someone new waiting on a map too big to show whole:
                     // the opening view glides to them rather than jumping.
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.6), value: focus)
+                    .animation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: focus)
                 hoverCard(current, camera: view, size: size)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hover)
+                    .animation(reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: hover)
                 GraphZoomControls(scale: view.scale, whole: view == whole,
                                   zoom: { factor in
                                       zoom(by: factor, about: CGPoint(x: size.width / 2, y: size.height / 2), from: view,
@@ -440,7 +439,7 @@ struct OverviewGraphCanvas: View {
             return
         }
         let next = generation + 1
-        withAnimation(.smooth(duration: 0.6)) {
+        withAnimation(JRBarTokens.Motion.rowChange.animation) {
             previous = from
             shown = new
             generation = next
@@ -450,7 +449,7 @@ struct OverviewGraphCanvas: View {
     }
 
     private func animate(_ change: () -> Void) {
-        if reduceMotion { change() } else { withAnimation(.smooth(duration: 0.4), change) }
+        if reduceMotion { change() } else { withAnimation(JRBarTokens.Motion.rowChange.animation, change) }
     }
 
     private func zoom(by factor: CGFloat, about point: CGPoint, from drawn: GraphCamera, in current: Shown,

@@ -358,7 +358,7 @@ enum AgentPaletteRows {
         guard state.live else {
             var actions: [PaletteAction] = []
             if state.canRestart {
-                actions.append(PaletteAction(id: "restart", title: "Restart Monitor",
+                actions.append(PaletteAction(id: "restart", title: "Restart the \(SurfaceWords.backgroundService)",
                                              symbol: "arrow.clockwise") {
                     verbs.restart()
                     return nil
@@ -370,7 +370,7 @@ enum AgentPaletteRows {
             })
             return [PaletteItem(
                 id: "agents.offline", title: MonitorWords.label, subtitle: state.connection,
-                keywords: ["daemon", "core", "restart", "sessions"],
+                keywords: ["daemon", "monitor", "core", "restart", "sessions"],
                 icon: .symbol("bolt.horizontal.circle.fill", .semantic(.failure)), kind: "JR-Bar", section: .sessions,
                 actions: actions)]
         }
@@ -422,15 +422,6 @@ struct QuietPaletteVerbs {
 }
 
 enum QuietPaletteRows {
-    /// What each mode does, in the words the footer's help uses.
-    static let modeLines: [String: String] = [
-        "pause": "hides everything",
-        "dim": "stills the lights",
-        "mute": "stills the sounds",
-        "asks_only": "lets only asks through",
-        "dark": "turns the hardware off",
-    ]
-
     /// The panel's presets — 30 minutes, an hour, four, until 08:00 —
     /// each running the remembered mode on Return, with every other
     /// mode one ⌘K away; plus End quiet while a quiet this palette or
@@ -439,14 +430,11 @@ enum QuietPaletteRows {
     @MainActor
     static func items(mode: String, quietLabel: String?, quietIsOurs: Bool, now: Date,
                       verbs: QuietPaletteVerbs) -> [PaletteItem] {
-        let toMorning = PanelStore.secondsUntilMorning(from: now)
-        // Whole seconds toward 08:00 land a fraction short of it; the
-        // label names the minute the quiet actually ends on.
-        let morning = Date(timeIntervalSince1970:
-            ((now.timeIntervalSince1970 + Double(toMorning)) / 60).rounded() * 60)
+        let toMorning = PanelStore.secondsUntilTomorrowMorning(from: now)
         let presets: [(id: String, label: String, seconds: Int)] =
             fixedPresets.map { ($0.id, PaletteArguments.durationLabel($0.seconds), $0.seconds) }
-            + [("morning", PanelStore.morningLabel(verb: "Until", target: morning), toMorning)]
+            + [("morning", "Until tomorrow", toMorning),
+               ("forever", "Until I turn it off", -1)]
         let current = PanelStore.quietModes.first { $0.id == mode } ?? PanelStore.quietModes[0]
         var items: [PaletteItem] = []
         if let quietLabel, quietIsOurs {
@@ -462,11 +450,11 @@ enum QuietPaletteRows {
                 }]))
         }
         for preset in presets {
-            let phrase = preset.id == "morning" ? preset.label : "for \(preset.label)"
-            let title = preset.id == "morning" ? "Quiet \(preset.label)" : "Quiet for \(preset.label)"
+            let phrase = preset.id == "1h" ? "for \(preset.label)" : preset.label
+            let title = preset.id == "1h" ? "Quiet for \(preset.label)" : "Quiet \(preset.label)"
             items.append(PaletteItem(
                 id: "quiet.\(preset.id)", title: title,
-                subtitle: "\(current.label) — \(modeLines[current.id] ?? "quiet")",
+                subtitle: current.label,
                 keywords: ["dnd", "do not disturb", "pause", "mute", "silence", "snooze"],
                 icon: .symbol("moon.zzz.fill", .purple), kind: "Quiet", section: .quiet,
                 actions: modeActions(leading: current.id, phrase: phrase, seconds: preset.seconds, verbs: verbs)))
@@ -477,7 +465,7 @@ enum QuietPaletteRows {
     /// The presets with a fixed length — their ids are what a typed
     /// length of the same size answers to.
     static let fixedPresets: [(id: String, seconds: Int)] = [
-        ("30m", 30 * 60), ("1h", 60 * 60), ("4h", 4 * 60 * 60),
+        ("1h", 60 * 60),
     ]
 
     /// Every mode for one length: `leading` first (Return), the rest one
@@ -510,7 +498,7 @@ enum QuietPaletteRows {
         let preset = fixedPresets.first { $0.seconds == asked.seconds }
         return [PaletteItem(
             id: "quiet.\(preset?.id ?? "typed")", title: "Quiet for \(label)",
-            subtitle: "\(lead.label) — \(modeLines[lead.id] ?? "quiet"), until \(ends)",
+            subtitle: "\(lead.label) until \(ends)",
             icon: .symbol("moon.zzz.fill", .purple), kind: "Quiet", section: .quiet,
             actions: modeActions(leading: lead.id, phrase: "for \(label)", seconds: asked.seconds, verbs: verbs))]
     }
@@ -575,7 +563,7 @@ enum LightsPaletteRows {
                 opensActions: true))
         }
         items.append(PaletteItem(
-            id: "lights.screenBar", title: "Screen Bar",
+            id: "lights.screenBar", title: SurfaceWords.screenBar,
             subtitle: "The light under the notch",
             keywords: ["band", "notch", "light"],
             icon: .symbol("rectangle.topthird.inset.filled", .blue),
@@ -718,9 +706,9 @@ enum ControlCenterPaletteRows {
             }
             return PaletteItem(
                 id: "system.\(toggle.rawValue)", title: title(of: toggle), subtitle: subtitle(of: toggle),
-                keywords: keywords(of: toggle),
+                keywords: keywords(of: toggle) + ["control center"],
                 icon: .symbol(toggle.symbol, tint(of: toggle)), tags: tags,
-                kind: "Creator Micro", section: .controlCenter,
+                kind: "Mac", section: .controlCenter,
                 actions: [PaletteAction(id: "apply", title: verb, symbol: toggle.symbol) {
                     apply(toggle)
                     return confirmation(for: toggle, wasOn: on)
@@ -845,7 +833,7 @@ enum UsagePaletteRows {
             if let account = provider.instance, !account.isEmpty { subtitle += " · \(account)" }
             var tags: [PaletteTag] = []
             if let pct = window.usedPct {
-                tags.append(PaletteTag(text: UsageWindowLabel.percent(pct),
+                tags.append(PaletteTag(text: UsageNumber.used(pct),
                                        tone: pct >= 99.95 ? .alert : pct >= 75 ? .warning : .neutral))
             }
             if provider.incident?.isEmpty == false {
@@ -1042,23 +1030,23 @@ enum WindowPaletteRows {
         var items = [
             window("panel", "JR-Bar Panel", "Sessions, asks and the lights at a glance",
                    "menubar.dock.rectangle", .blue, keywords: ["dropdown", "menu"], run: verbs.panel),
-            window("overview", "Overview", "Every session, scoped and searchable",
-                   "square.grid.2x2.fill", .indigo, keywords: ["roster", "sessions"], chord: .command("o"),
+            window("overview", SurfaceWords.agents, "Every session, scoped and searchable",
+                   "square.grid.2x2.fill", .indigo, keywords: ["roster", "sessions", "overview"], chord: .command("o"),
                    run: verbs.overview),
-            window("usage", "Usage Center", "Quotas, pace and history for every provider",
-                   "chart.bar.fill", .semantic(.done), keywords: ["quota", "limits", "cost"], chord: .command("u"),
+            window("usage", SurfaceWords.usageCenter, "Quotas, pace and history for every provider",
+                   "chart.bar.fill", .semantic(.done), keywords: ["quota", "limits", "cost", "usage overview", "summary"], chord: .command("u"),
                    run: verbs.usageCenter),
-            window("history", "History", "What your agents did, newest first",
+            window("history", SurfaceWords.history, "What your agents did, newest first",
                    "clock.arrow.circlepath", .semantic(.neutral), keywords: ["log", "events"], chord: .command("y"),
                    run: verbs.history),
-            window("effects", "Studio", "Light effects, scenes and assignments",
-                   "wand.and.stars", .pink, keywords: ["leds", "animations", "lights"], run: verbs.effects),
-            window("deck", "Creator Micro", "Keys and rail",
-                   "keyboard.fill", .purple, keywords: ["deck", "creator micro", "rail", "keys"], run: verbs.deck),
+            window("effects", SurfaceWords.studio, "Light effects, scenes and assignments",
+                   "wand.and.stars", .pink, keywords: ["leds", "animations", "lights", "effect studio", "lights studio"], run: verbs.effects),
+            window("deck", SurfaceWords.creatorMicro, "Keys and rail",
+                   "keyboard.fill", .purple, keywords: ["deck", "creator micro", "control center", "rail", "keys"], run: verbs.deck),
             window("replay", "Event Replay", "The journaled events, read-only",
                    "play.rectangle.fill", .teal, keywords: ["events", "journal"], run: verbs.replay),
         ]
-        items.append(window("whatsNew", "What's New", "What changed in this release of JR-Bar",
+        items.append(window("whatsNew", SurfaceWords.whatsNew, "What changed in this release of JR-Bar",
                             "sparkles", .yellow,
                             keywords: ["whats new", "release notes", "changelog", "new features", "tour"],
                             run: verbs.whatsNew))
@@ -1081,7 +1069,7 @@ enum WindowPaletteRows {
                 keywords: settingsKeywords(page) + ["preferences"],
                 icon: .symbol(page.symbol, settingsTint(page)),
                 tags: page == .general ? [PaletteTag(text: PaletteShortcut.command(",").display)] : [],
-                kind: "Settings", section: .settings,
+                kind: SurfaceWords.settings, section: .settings,
                 actions: [PaletteAction(id: "open", title: "Open settings", symbol: "gearshape") {
                     open(page)
                     return nil
@@ -1098,7 +1086,7 @@ enum WindowPaletteRows {
         case .utilities: return ["menu bar", "dock", "hide icons"]
         case .lighting: return ["colours", "colors", "scenes", "effects"]
         case .toys: return ["notch", "fold", "aquarium", "confetti", "buddy"]
-        case .notifications: return ["focus", "banners", "sounds", "escalation", "quiet hours"]
+        case .notifications: return ["focus", "banners", "sounds", "escalation", "quiet hours", "agent overview", "agent alerts"]
         case .remote: return ["peers", "mirror", "network", "other mac"]
         case .advanced: return ["debug", "reset", "logs", "diagnostics"]
         case .shortcuts: return ["hotkeys", "keyboard", "shortcut", "recorder", "chords"]

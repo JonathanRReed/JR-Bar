@@ -37,20 +37,20 @@ struct StudioWorkspace: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
-            Text("Studio").jrbarType(.heading).padding(JRBarTokens.Space.md)
-            ForEach(EffectStudioStore.Mode.allCases) { mode in
+            Text(SurfaceWords.studio).jrbarType(.heading).padding(JRBarTokens.Space.md)
+            ForEach([EffectStudioStore.Mode.providers, .effects, .scenes, .devices, .program]) { mode in
                 Button { store.mode = mode } label: {
                     Label {
                         Text(mode.label)
-                            .foregroundStyle(store.mode == mode ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
+                            .foregroundStyle(store.mode.destination == mode ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
                     } icon: {
                         Image(systemName: mode.symbol)
-                            .foregroundStyle(store.mode == mode ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
+                            .foregroundStyle(store.mode.destination == mode ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
                     }
-                    .jrbarSidebarSelection(store.mode == mode)
+                    .jrbarSidebarSelection(store.mode.destination == mode)
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(store.mode == mode ? .isSelected : [])
+                .accessibilityAddTraits(store.mode.destination == mode ? .isSelected : [])
             }
             Spacer()
         }
@@ -62,7 +62,11 @@ struct StudioWorkspace: View {
     @ViewBuilder var page: some View {
         switch store.mode {
         case .mix: StudioMixPage(store: store)
-        case .providers: StudioProvidersPage(store: store)
+        case .providers:
+            TabView {
+                StudioProvidersPage(store: store).tabItem { Text("Providers") }
+                StudioStateColours(settings: lights.settings).tabItem { Text("States") }
+            }
         case .moments: StudioCuesPage(store: store)
         case .colours: StudioStateColours(settings: lights.settings)
         case .profiles:
@@ -72,9 +76,17 @@ struct StudioWorkspace: View {
                     .padding(JRBarTokens.Space.lg)
             }
         case .assignments: EffectAssignmentsPane(store: store)
-        case .scenes: StudioScenesPage(store: store)
+        case .scenes:
+            TabView {
+                StudioScenesPage(store: store).tabItem { Text("Scenes") }
+                StudioCuesPage(store: store).tabItem { Text("Cues") }
+            }
         case .devices: StudioDevicesPage(store: store)
-        case .effects: storeView.effectsRoom
+        case .effects:
+            TabView {
+                storeView.effectsRoom.tabItem { Text("Library") }
+                EffectAssignmentsPane(store: store).tabItem { Text("Assignments") }
+            }
         case .program: LEDSStudioView(store: store, model: store.ledsStudio)
         }
     }
@@ -184,12 +196,12 @@ struct StudioWhatPlays: View {
                         warnings(device.playbackWarnings)
                     }
                     if plan.devices.isEmpty { Text("No light devices are configured.").foregroundStyle(.secondary) }
-                } else { Text("Waiting for the daemon's light plan.").foregroundStyle(.secondary) }
+                } else { Text("Waiting for the background service's light plan.").foregroundStyle(.secondary) }
             } else if let preview = lights.selectedPreview {
                 Text(preview.reason) // jrbar-token-exception: The preview protocol supplies reason sentences
                 Text(preview.label).jrbarType(.caption).foregroundStyle(.secondary)
                 warnings(preview.playbackWarnings)
-            } else { Text("Waiting for the daemon's preview.").foregroundStyle(.secondary) }
+            } else { Text("Waiting for the background service's preview.").foregroundStyle(.secondary) }
             if lights.scenario != .live {
                 ForEach(lights.plan?.devices.filter { !$0.warnings.isEmpty } ?? []) { device in
                     Text("Live \(lights.deviceName(device.device)): \(device.reason)").jrbarType(.caption) // jrbar-token-exception: The light plan protocol supplies reason sentences

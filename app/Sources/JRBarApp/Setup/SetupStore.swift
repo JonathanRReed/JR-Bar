@@ -322,7 +322,7 @@ final class SetupStore {
     var installedAgentRows: [SetupAgent] { agentRows.filter { $0.detected == true && $0.id != "t3code" } }
 
     /// The Install button's enablement — the Agents page's own rule:
-    /// the monitor must be live and the CLI found.
+    /// the background service must be live and the CLI found.
     func canInstall(_ agent: SetupAgent) -> Bool {
         monitorLive && agent.detected != false && !hookBusy.contains(agent.id)
     }
@@ -562,16 +562,16 @@ final class SetupStore {
         let agents = agentRows
         let hooked = agents.filter { $0.hookStatus == "ok" }
         if !monitorLive {
-            rows.append(SummaryRow(symbol: "person.2.fill", text: "Agents",
+            rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
                                    detail: "\(MonitorWords.sentence) Reconnect to check the installed hooks.", ok: false))
         } else if !hooked.isEmpty {
-            rows.append(SummaryRow(symbol: "person.2.fill", text: "Agents",
+            rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
                                    detail: "\(hooked.count) provider\(hooked.count == 1 ? "" : "s") reporting.", ok: true))
         } else if agents.contains(where: { $0.detected == true }) {
-            rows.append(SummaryRow(symbol: "person.2.fill", text: "Agents",
+            rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
                                    detail: "Detected, hooks not installed yet. Settings › \(SettingsStore.Page.agents.title).", ok: false))
         } else {
-            rows.append(SummaryRow(symbol: "person.2.fill", text: "Agents",
+            rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
                                    detail: "No agent CLIs found yet. Install one and it appears in Settings › \(SettingsStore.Page.agents.title).", ok: false))
         }
 

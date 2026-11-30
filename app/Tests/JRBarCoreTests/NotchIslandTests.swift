@@ -111,9 +111,9 @@ struct NotchIslandTests {
         let meters = NotchIsland.meters(usage)
         #expect(meters.map(\.provider) == ["claude", "codex"])
         #expect(meters[0].window == "5h")
-        #expect(meters[0].percentText == "62%")
+        #expect(meters[0].percentText == "62% used")
         #expect(meters[1].percent == nil)
-        #expect(meters[1].percentText == "—", "a stated unknown is a dash, never zero")
+        #expect(meters[1].percentText == "No reading", "a stated unknown is a dash, never zero")
         #expect(NotchIsland.meters(nil).isEmpty)
     }
 

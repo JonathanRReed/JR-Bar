@@ -6,11 +6,13 @@ import UniformTypeIdentifiers
 /// The panel uses complete usage rows. Extra providers open in Usage Center.
 @MainActor
 struct PanelComposition {
+    static let sectionOrder = ["Needs you", SurfaceWords.agents, "Usage"]
     static let width: CGFloat = 372
     static let rowHeight: CGFloat = 44
     static let memberHeight: CGFloat = 28
     static let sectionHeight: CGFloat = 28
     static let footerHeight: CGFloat = 44
+    let showsAgentHeading: Bool
     let asksHeight: CGFloat
     let askDetailHeight: CGFloat
     let usageLimit: Int
@@ -20,7 +22,7 @@ struct PanelComposition {
     init(store: PanelStore) {
         let agents = store.currentPanelAgents + (store.earlierExpanded ? store.earlierPanelAgents : [])
         let memberCount = agents.filter { store.expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.displayMembers.count }
-        let naturalAgents = max(Self.rowHeight, CGFloat(agents.count) * Self.rowHeight + CGFloat(memberCount) * Self.memberHeight)
+        let naturalAgents = agents.isEmpty ? Self.sectionHeight : CGFloat(agents.count) * Self.rowHeight + CGFloat(memberCount) * Self.memberHeight
         var agentHeight = min(naturalAgents, Self.rowHeight * 5)
         let asks = [store.demoRow].compactMap { $0 } + store.visibleAskRows
         var detailHeight = CGFloat(PanelLayout.askDetailHeight)
@@ -36,12 +38,16 @@ struct PanelComposition {
         let rows = store.editingProviders ? store.panelEditProviders.count : store.panelUsage.count
         let header: CGFloat = store.editingProviders ? 20 : 0
         let live = store.isLive
-        let usageHeights = store.panelUsage.map { Self.usageHeight($0, connected: live) }
+        let usageHeights = store.panelUsage.map {
+            Self.usageHeight($0, connected: live) + (store.localProviderHealth($0, at: store.now.timeIntervalSince1970) == nil ? 0 : JRBarTokens.Space.xl)
+        }
         let minimumUsage = store.editingProviders ? Self.rowHeight : usageHeights.first ?? Self.rowHeight
         let moreRoom: CGFloat = rows > 1 ? Self.sectionHeight : 0
-        let sectionLabels = Self.sectionHeight * 2 + (asks.isEmpty ? 0 : Self.sectionHeight)
-        let editHint: CGFloat = store.editingProviders ? 56 : 0
-        let chrome = Self.rowHeight + banner + Self.footerHeight + editHint + sectionLabels + earlier + 3
+        showsAgentHeading = !agents.isEmpty || earlier > 0
+        let askLabel = asks.isEmpty ? 0 : Self.sectionHeight
+        let agentLabel = showsAgentHeading ? Self.sectionHeight : 0
+        let sectionLabels = askLabel + agentLabel + Self.sectionHeight
+        let chrome = Self.rowHeight + banner + Self.footerHeight + sectionLabels + earlier + 3
         let minimum = chrome + header + minimumUsage + moreRoom + minimumAsks + Self.rowHeight
         let target = max(CGFloat(store.screenHeight) * 0.85, minimum)
         let cap = min(CGFloat(store.screenHeight) - JRBarTokens.Space.md, target)
@@ -56,7 +62,7 @@ struct PanelComposition {
         }
         askDetailHeight = detailHeight
         var excess = max(0, chrome + header + minimumUsage + moreRoom + askHeight + agentHeight - cap)
-        let agentReduction = min(excess, agentHeight - Self.rowHeight)
+        let agentReduction = min(excess, max(0, agentHeight - Self.rowHeight))
         agentHeight -= agentReduction
         excess -= agentReduction
         askHeight -= min(excess, askHeight - minimumAsks)
@@ -75,8 +81,8 @@ struct PanelComposition {
             agentHeight = max(Self.rowHeight, Self.wholeRows(rows, within: agentHeight + earlier) - earlier)
         }
         agentsHeight = agentHeight
-        asksHeight = askHeight
-        let fixed = chrome + agentHeight + askHeight
+        asksHeight = asks.isEmpty ? Self.sectionHeight : askHeight
+        let fixed = chrome + agentHeight + asksHeight
         let room = cap - fixed - header - moreRoom
         let candidates = store.editingProviders
             ? Array(repeating: Self.rowHeight, count: rows)
@@ -94,7 +100,9 @@ struct PanelComposition {
             ? CGFloat(min(rows, capacity)) * Self.rowHeight
             : usageHeights.prefix(capacity).reduce(CGFloat.zero, +)
         let overflow = rows > capacity ? Self.sectionHeight : 0
-        totalHeight = fixed + header + max(Self.rowHeight, heights) + overflow
+        let emptyUsageHeight: CGFloat = store.editingProviders ? Self.rowHeight : 0
+        let usageContentHeight = rows == 0 ? emptyUsageHeight : max(Self.rowHeight, heights)
+        totalHeight = fixed + header + usageContentHeight + overflow
     }
 
     /// The agents list's rows top to bottom as the scroll view stacks
@@ -124,19 +132,17 @@ struct PanelComposition {
         return used
     }
 
-    /// A row's height. With the monitor down every reading is stale and its
-    /// row adds a "Stale · Read 41m ago" line, so `connected: false` gives
-    /// it the stale row's room.
+    /// Stale ages occupy the reset slot. Only recovery messages and actions add height.
     static func usageHeight(_ usage: CoreProviderUsage, connected: Bool = true) -> CGFloat {
         let additional = UsageGaugeRow.panelAdditionalHeight(usage)
         if usage.availability == "not_found" { return UsageGaugeRow.compactRowHeight }
         let action = usage.action?.isEmpty == false
-        // A row with a button or a failure has its name, a status of up to
-        // two lines (the rest is in its tooltip) and the button. With the
-        // monitor down, the age line takes the status's second line.
-        if action || usage.availability == "failing" { return 96 + additional }
-        let stale = !connected || usage.isStale || ["missing_recent", "source_idle"].contains(usage.availability)
-        return (stale ? 64 : UsageGaugeRow.compactRowHeight) + additional
+        // Custom recovery messages keep two lines. Their full text is in the tooltip.
+        if action || usage.availability == "failing" {
+            return (usage.statusText == nil ? 66 : 96) + additional
+        }
+        let statusRoom: CGFloat = usage.statusText == nil ? 0 : 32
+        return UsageGaugeRow.compactRowHeight + additional + statusRoom
     }
 }
 
@@ -147,29 +153,36 @@ struct PanelAgentsSection: View {
     private var hasEarlier: Bool { !store.earlierPanelAgents.isEmpty || store.hiddenCount > 0 }
 
     private var emptyLabel: String {
-        if !store.isLive { return "Agents appear when the monitor connects" }
+        if !store.isLive { return "Agents appear when the background service connects" }
         if !store.trimmedFindQuery.isEmpty { return "No matching agents" }
         if !store.visibleAskRows.isEmpty { return "No other agents running" }
-        return store.hooksConnected ? "Start an agent" : "Connect a provider to see its agents"
+        return "No agents running"
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            panelSectionTitle("Agents", trailing: store.findSummary)
+            if composition.showsAgentHeading { panelSectionTitle(SurfaceWords.agents, trailing: store.findSummary) }
             ScrollViewReader { proxy in
                 SnapshotScrollView {
                     VStack(spacing: 0) {
                         if store.currentPanelAgents.isEmpty && (!store.earlierExpanded || store.earlierPanelAgents.isEmpty) {
                             HStack(spacing: JRBarTokens.Space.sm) {
                                 Text(emptyLabel)
-                                    .font(JRBarTokens.TypeStyle.body.font).foregroundStyle(JRBarTokens.Ink.secondary)
+                                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: JRBarTokens.Space.sm)
+                                if let summary = store.findSummary {
+                                    Text(summary).font(JRBarTokens.TypeStyle.caption.font)
+                                        .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).truncationMode(.middle)
+                                }
                                 if store.isLive && !store.hooksConnected && store.trimmedFindQuery.isEmpty {
-                                    Button("Open Providers…") { store.openSettings(page: .agents) }
+                                    Button("Connect a Provider…") { store.openSettings(page: .agents) }
                                         .buttonStyle(.plain).font(JRBarTokens.TypeStyle.body.font)
                                         .foregroundStyle(JRBarTokens.Ink.accent)
                                 }
                             }
-                            .frame(maxWidth: .infinity, minHeight: PanelComposition.rowHeight)
+                            .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight, alignment: .leading)
+                            .padding(.horizontal, JRBarTokens.Space.md)
                         }
                         ForEach(store.currentPanelAgents) { agent in PanelAgentView(agent: agent, store: store).id(agent.id) }
                         if hasEarlier { earlierDisclosure.id(PanelStore.earlierSelectionID) }
@@ -198,7 +211,7 @@ struct PanelAgentsSection: View {
             .buttonStyle(.plain)
             Spacer()
             if store.earlierExpanded && store.hiddenCount > 0 {
-                Button("History…") { store.openHistory() }.buttonStyle(.plain)
+                Button(SurfaceWords.history + "…") { store.openHistory() }.buttonStyle(.plain)
             }
         }
         .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
@@ -308,6 +321,7 @@ struct PanelAgentView: View {
                     in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.control))
         .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: store.expandedAgentGroups.contains(agent.id))
         .help(agent.row.help(now: store.now) ?? "")
+        .accessibilityValue(agent.row.observedFacts ?? "")
         .onHover { hovering = $0 }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contextFrame = $0 }
     }
@@ -342,12 +356,18 @@ struct PanelProviderSection: View {
     let composition: PanelComposition
     @ViewState private var draggedProvider: String?
     @ViewState private var editPage = 0
+    @ViewState private var accountToName: CoreProviderUsage?
+    @ViewState private var accountName = ""
+    @ViewState private var accountNameError: String?
+    @ViewState private var savingAccountName = false
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: JRBarTokens.Space.sm) {
-                SectionHeader("Usage")
-                if !store.editingProviders, let updated = store.usageUpdatedText {
+                if store.panelUsage.isEmpty && !store.editingProviders {
+                    Text("No usage readings").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
+                } else { SectionHeader("Usage") }
+                if !store.editingProviders, !store.panelUsage.isEmpty, let updated = store.usageUpdatedText {
                     Text(updated).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.tertiary)
                         .lineLimit(1).monospacedDigit()
                 }
@@ -359,20 +379,27 @@ struct PanelProviderSection: View {
                     .buttonStyle(.plain).foregroundStyle(JRBarTokens.Ink.secondary)
                     .help("Refresh usage (⌘R)").accessibilityLabel("Refresh usage")
                 }
-                Button(store.editingProviders ? "Done" : "Edit") { store.editingProviders.toggle(); editPage = 0 }
+                Button(store.editingProviders ? "Done" : "Choose…") { store.editingProviders.toggle(); editPage = 0 }
                     .buttonStyle(.plain).font(JRBarTokens.TypeStyle.caption.font)
+                    .help("Choose which providers show here")
             }
             .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.sectionHeight)
             if store.editingProviders { editor }
             else {
-                if store.panelUsage.isEmpty {
-                    Button("Add providers…") { store.openSettings(page: .agents) }
-                        .buttonStyle(.plain).font(JRBarTokens.TypeStyle.body.font)
-                        .frame(height: PanelComposition.rowHeight)
-                }
                 ForEach(Array(store.panelUsage.prefix(composition.usageLimit)), id: \.identity) { usage in
-                    ClockedReadout(clock: store.readoutClock) { _ in gauge(usage) }
-                        .frame(height: PanelComposition.usageHeight(usage, connected: store.isLive))
+                    ClockedReadout(clock: store.readoutClock) { now in
+                        VStack(alignment: .leading, spacing: 0) {
+                            gauge(usage)
+                            if let health = store.localProviderHealth(usage, at: now.timeIntervalSince1970) {
+                                Text(health).font(JRBarTokens.TypeStyle.caption.font)
+                                    .foregroundStyle(JRBarTokens.Ink.failure).lineLimit(1).truncationMode(.tail)
+                                    .padding(.horizontal, JRBarTokens.Space.md)
+                                    .accessibilityLabel(health)
+                            }
+                        }
+                    }
+                        .frame(height: PanelComposition.usageHeight(usage, connected: store.isLive) +
+                            (store.localProviderHealth(usage, at: store.now.timeIntervalSince1970) == nil ? 0 : JRBarTokens.Space.xl))
                 }
                 let more = store.panelUsage.count - composition.usageLimit
                 if more > 0 {
@@ -382,13 +409,52 @@ struct PanelProviderSection: View {
                 }
             }
         }
+        .popover(isPresented: WindowPresenter.presentation(Binding(get: { accountToName != nil }, set: { if !$0 { accountToName = nil } }))) { accountEditor }
+    }
+
+
+    private var accountEditor: some View {
+        VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
+            TextField("Account name", text: $accountName)
+            if let accountNameError { Text(accountNameError).foregroundStyle(Tone.failure.color) }
+            HStack {
+                Button("Cancel") { accountToName = nil }
+                Spacer()
+                Button("Save") { saveAccountName() }
+                    .disabled(savingAccountName || accountName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || accountName.count > 128)
+            }
+        }
+        .padding(JRBarTokens.Space.lg)
+        .frame(width: 280)
+    }
+
+    private func saveAccountName() {
+        guard let account = accountToName else { return }
+        let requestedName = accountName
+        savingAccountName = true
+        _ = Task { @MainActor in
+            defer { savingAccountName = false }
+            do {
+                _ = try await store.core.setProviderOptions(account.id, options: ["label": requestedName], instance: account.instance ?? "default")
+                await store.providerList.refresh()
+                store.refreshAllUsage()
+                if accountToName?.identity == account.identity { accountToName = nil }
+            } catch {
+                let message = MonitorWords.reason(error)
+                if accountToName?.identity == account.identity { accountNameError = message }
+                else { store.show(toast: message) }
+            }
+        }
     }
 
     func gauge(_ usage: CoreProviderUsage) -> UsageGaugeRow {
         let style = ProviderStyle.style(for: usage.id, document: store.settingsDocument)
         let retry: (() -> Void)? = usage.availability == "failing" && !(["Retry", "Retry later"].contains(usage.action ?? ""))
             ? { store.retryPanelUsage(usage) } : nil
-        let name = usage.instanceLabel ?? ProviderPalette.displayName(for: usage.id)
+        let peers = store.panelUsage.filter { $0.id == usage.id }
+        let account = usage.instanceLabel ?? "Account \((peers.firstIndex(where: { $0.identity == usage.identity }) ?? 0) + 1)"
+        let providerName = ProviderPalette.displayName(for: usage.id)
+        let name = peers.count > 1 ? providerName + " · " + account : providerName
         return UsageGaugeRow(provider: usage, name: name, now: store.now.timeIntervalSince1970,
                              connected: store.isLive, accent: style.accent, style: .panel,
                              windowNames: store.panelWindowNames, snapshotReceivedAt: store.usageSnapshotReceivedAt, suppressDisconnectedStatus: true,
@@ -396,7 +462,12 @@ struct PanelProviderSection: View {
                                  (window.id, UsageCenterStore.forecast(for: usage, window: window, core: store.core, now: store.now))
                              }, uniquingKeysWith: { first, _ in first }),
                              onOpen: { store.openUsageCenter(provider: usage.identity) },
-                             onAction: { store.panelUsageAction(usage) }, onRetry: retry)
+                             onAction: { store.panelUsageAction(usage) }, onRetry: retry,
+                             onEditAccount: peers.count > 1 ? {
+                                 accountName = usage.instanceLabel ?? ""
+                                 accountNameError = nil
+                                 accountToName = usage
+                             } : nil)
     }
 
     private var editor: some View {
@@ -404,7 +475,7 @@ struct PanelProviderSection: View {
             HStack {
                 Spacer()
                 Text("Menu bar").frame(width: 58)
-                Text("Panel").frame(width: 48)
+                Text(SurfaceWords.panel).frame(width: 48)
             }
             .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
             .padding(.horizontal, JRBarTokens.Space.md).frame(height: 20)
@@ -414,13 +485,14 @@ struct PanelProviderSection: View {
                 let name = row.label == row.id ? ProviderPalette.displayName(for: row.id) : row.label
                 HStack(spacing: JRBarTokens.Space.sm) {
                     Image(systemName: "line.3.horizontal").foregroundStyle(JRBarTokens.Ink.tertiary)
+                        .help("Drag to reorder providers")
                         .onDrag { draggedProvider = row.id; return NSItemProvider(object: row.id as NSString) }
                         .accessibilityLabel("Reorder \(name)")
                     ProviderLogoTile(provider: row.id, dim: !row.enabled)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name).font(JRBarTokens.TypeStyle.headline.font).lineLimit(1)
                         if !row.enabled {
-                            Text("Track is off in Settings › Providers").font(JRBarTokens.TypeStyle.caption.font)
+                            Text("Watching is off in \(SurfaceWords.settings) › Agents").font(JRBarTokens.TypeStyle.caption.font)
                                 .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -452,10 +524,6 @@ struct PanelProviderSection: View {
                 Button("Add providers…") { store.openSettings(page: .agents) }
                     .frame(height: PanelComposition.rowHeight)
             }
-            Text("Drag to change the order everywhere. To stop collecting, turn off Track in Settings › Providers.")
-                .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, JRBarTokens.Space.md).frame(height: 56)
             if providers.count > composition.usageLimit {
                 Button(start + composition.usageLimit < providers.count ? "+\(providers.count - start - composition.usageLimit) more" : "Back to first") {
                     editPage = start + composition.usageLimit < providers.count ? editPage + 1 : 0
@@ -480,10 +548,7 @@ struct PanelActionsFooter: View {
     @ViewState private var devicesShown = false
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            controls(compactUsage: false)
-            controls(compactUsage: true)
-        }
+        controls
         .font(JRBarTokens.TypeStyle.callout.font)
         .foregroundStyle(JRBarTokens.Ink.label)
         .buttonStyle(PanelFooterButtonStyle())
@@ -492,28 +557,24 @@ struct PanelActionsFooter: View {
         .padding(.horizontal, JRBarTokens.Space.md)
     }
 
-    private func controls(compactUsage: Bool) -> some View {
+    private var controls: some View {
         HStack(spacing: JRBarTokens.Space.xs) {
-            Button("Studio") { store.openEffects() }
-                .fixedSize().help(studioHelp)
             Button { store.openUsageCenter() } label: {
-                if compactUsage { Image(systemName: "chart.bar") }
-                else { Text("Usage Center") }
+                Text(SurfaceWords.usageCenter)
             }
-            .fixedSize().help("Usage Center (⌘U)").accessibilityLabel("Usage Center")
+            .fixedSize().help("\(SurfaceWords.usageCenter) (⌘U)").accessibilityLabel(SurfaceWords.usageCenter)
             Spacer(minLength: JRBarTokens.Space.xs)
             HStack(spacing: JRBarTokens.Space.xs) {
                 Menu {
-                    Button("30 minutes") { store.quietFor(seconds: 30 * 60) }
                     Button("1 hour") { store.quietFor(seconds: 60 * 60) }
-                    Button("4 hours") { store.quietFor(seconds: 4 * 60 * 60) }
-                    Button(PanelStore.morningLabel(verb: "Until", target: store.morningTarget)) {
-                        store.quietFor(seconds: PanelStore.secondsUntilMorning(from: store.now))
+                    Button("Until tomorrow") {
+                        store.quietFor(seconds: PanelStore.secondsUntilTomorrowMorning(from: store.now))
                     }
+                    Button("Until I turn it off") { store.quietFor(seconds: -1) }
                     Menu("Mode") {
                         ForEach(PanelStore.quietModes, id: \.id) { mode in
                             Toggle(mode.label, isOn: Binding(
-                                get: { store.quietMode == mode.id },
+                                get: { PanelStore.quietChoice(store.quietMode) == mode.id },
                                 set: { if $0 { store.quietMode = mode.id } }
                             ))
                         }
@@ -536,28 +597,20 @@ struct PanelActionsFooter: View {
                         .help("Clear finished").accessibilityLabel("Clear finished")
                         .disabled(store.completedCount == 0)
                 }
-                Button { devicesShown.toggle() } label: { Image(systemName: "slider.horizontal.3") }
-                    .help("Devices").accessibilityLabel("Devices")
+                Button { store.openSettings() } label: { Image(systemName: "gearshape") }
+                    .help("\(SurfaceWords.settings)… (⌘,)").accessibilityLabel(SurfaceWords.settings)
+                Menu { PanelMoreMenuItems(store: store, onBrightness: { devicesShown = true }) } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.button).menuOrder(.fixed).menuIndicator(.hidden).help("More…").accessibilityLabel("More")
                     .popover(isPresented: WindowPresenter.presentation($devicesShown)) {
                         PanelDevicesRow(store: store)
                             .frame(width: PanelComposition.width - JRBarTokens.Space.xl)
                             .padding(.vertical, JRBarTokens.Space.sm)
                     }
-                Button { store.openSettings() } label: { Image(systemName: "gearshape") }
-                    .help("Settings… (⌘,)").accessibilityLabel("Settings")
-                Menu { PanelMoreMenuItems(store: store) } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.button).menuOrder(.fixed).menuIndicator(.hidden).help("More…").accessibilityLabel("More")
             }
             .fixedSize()
         }
     }
 
-    private var studioHelp: String {
-        guard UserDefaults.standard.object(forKey: SettingsStore.studioHotkeyDefaultsKey) as? Bool ?? true,
-              let chord = HotkeyChordDefaults.chord(for: PanelHotkey.studioID, fallback: PanelHotkey.studioDefault)
-        else { return "Studio" }
-        return "Studio (\(chord.displayString))"
-    }
 }
 
 struct PanelTitleBar: View {
@@ -584,8 +637,12 @@ struct PanelTitleBar: View {
                 Image(systemName: "moon.zzz.fill").font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(JRBarTokens.Ink.secondary).help(quiet).accessibilityLabel("Quiet: \(quiet)")
             }
-            ConnectionDot(state: store.connectionDot, reduced: store.reduceMotion, active: store.marksMove)
-                .help(store.connectionDescription)
+            if !store.isLive {
+                Label("Reconnecting…", systemImage: "circle.fill")
+                    .font(JRBarTokens.TypeStyle.caption.font)
+                    .foregroundStyle(Tone.warning.color)
+                    .help(store.connectionDescription)
+            }
         }
         .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.rowHeight)
     }

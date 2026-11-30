@@ -37,7 +37,7 @@ import Testing
         ])
         let text = DiagnosticsReport.text(facts(doctor: doctor))
         #expect(text.contains("App: 0.9.9 (build 1801, 1800c0a)"))
-        #expect(text.contains("Core commit: 1800c0a"))
+        #expect(text.contains("Background service commit: 1800c0a"))
         #expect(!text.contains("WARNING"))
         #expect(text.contains("healthy: no"))
         #expect(text.contains("uptime_seconds: 12.5"))
@@ -50,7 +50,7 @@ import Testing
 
     @Test func twoDifferentBuildsAreSaidOutLoud() {
         let doctor: JSONValue = .object(["commit": .string("06980f0c")])
-        #expect(DiagnosticsReport.text(facts(doctor: doctor)).contains("WARNING: the app (1800c0a) and the monitor (06980f0) are different builds."))
+        #expect(DiagnosticsReport.text(facts(doctor: doctor)).contains("WARNING: the app (1800c0a) and the background service (06980f0) are different builds."))
         #expect(DiagnosticsReport.commitsDiffer(app: "1800c0a-dirty", daemon: "1800C0ACAFEF00D") == false)
         #expect(DiagnosticsReport.commitsDiffer(app: "unknown", daemon: "06980f0") == false)
         #expect(DiagnosticsReport.commitsDiffer(app: nil, daemon: "06980f0") == false)
@@ -58,7 +58,7 @@ import Testing
 
     @Test func anOfflineMonitorIsNamedNotGuessed() {
         let text = DiagnosticsReport.text(facts())
-        #expect(text.contains("not run — the monitor is not connected"))
+        #expect(text.contains("not run — the background service is not connected"))
         #expect(DiagnosticsReport.text(facts(doctor: .object(["error": .string("timed out")]))).contains("failed: timed out"))
     }
 
@@ -70,7 +70,7 @@ import Testing
             return try JSONDecoder().decode(CoreLog.self, from: Data(json.utf8))
         }
         let text = DiagnosticsReport.text(facts(log: log))
-        #expect(text.contains("Core log (last 150 lines):"))
+        #expect(text.contains("Background service log (last 150 lines):"))
         #expect(!text.contains("line 49\n"))
         #expect(text.contains("line 50"))
         #expect(text.contains("WARN line 199"))

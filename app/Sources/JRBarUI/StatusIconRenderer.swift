@@ -106,7 +106,7 @@ public struct StatusMeter: Hashable, Sendable {
     public var readout: String {
         let staleNote = stale ? " (stale)" : ""
         guard let fraction else { return "\(name) no reading\(staleNote)" }
-        let percent = UsageNumber.percent(fraction * 100)
+        let percent = UsageNumber.used(fraction * 100)
         return "\(name) \(approximate ? "~" : "")\(percent)\(staleNote)"
     }
 }

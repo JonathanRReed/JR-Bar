@@ -2226,7 +2226,7 @@ private struct FoldControlsView: View {
         if toy.isOn && !FoldCapturePermission.granted {
             HStack(spacing: 8) {
                 Button("Allow Screen Recording") { toy.requestScreenRecording() }
-                Button("Open Settings") { toy.openScreenRecordingSettings() }
+                Button("Open \(SurfaceWords.settings)") { toy.openScreenRecordingSettings() }
             }
             .padding(.top, 4)
         }

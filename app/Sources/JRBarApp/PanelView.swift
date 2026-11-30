@@ -13,9 +13,8 @@ struct PanelView: View {
         VStack(spacing: 0) {
             PanelTitleBar(store: store)
             if store.coreCrashed {
-                StatusBanner("Monitor stopped", kind: .failure, detail: store.coreCrashDetail) {
-                    Button("Restart") { store.restartCore() }
-                }.padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
+                ServiceStoppedBanner { store.restartCore() }
+                    .padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
             } else if !store.isLive {
                 StatusBanner(store.connectionTitle, detail: store.connectionDescription)
                     .padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
@@ -25,23 +24,30 @@ struct PanelView: View {
                 }
                 .padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
             }
-            if !store.visibleAskRows.isEmpty || store.demoRow != nil {
-                panelSectionTitle("Needs you")
-                SnapshotScrollView {
-                    VStack(spacing: 0) {
-                        if let demo = store.demoRow { AskRow(row: demo, store: store, detailHeight: composition.askDetailHeight) }
-                        ForEach(store.visibleAskRows) { row in AskRow(row: row, store: store, detailHeight: composition.askDetailHeight) }
+            ForEach(PanelComposition.sectionOrder, id: \.self) { section in
+                switch section {
+                case "Needs you":
+                    if !store.visibleAskRows.isEmpty || store.demoRow != nil {
+                        panelSectionTitle(section)
+                        SnapshotScrollView {
+                            VStack(spacing: 0) {
+                                if let demo = store.demoRow { AskRow(row: demo, store: store, detailHeight: composition.askDetailHeight) }
+                                ForEach(store.visibleAskRows) { row in AskRow(row: row, store: store, detailHeight: composition.askDetailHeight) }
+                            }
+                        }.frame(height: composition.asksHeight)
+                    } else {
+                        Text(store.isLive ? "Nothing needs you" : "Asks unavailable")
+                            .font(JRBarTokens.TypeStyle.caption.font)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
+                            .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight, alignment: .leading)
+                            .padding(.horizontal, JRBarTokens.Space.md)
                     }
-                }.frame(height: composition.asksHeight)
-            }
-            if store.panelAgentsFirst ?? store.panelHasRunningAgents {
-                PanelAgentsSection(store: store, composition: composition)
-                Hairline()
-                PanelProviderSection(store: store, composition: composition)
-            } else {
-                PanelProviderSection(store: store, composition: composition)
-                Hairline()
-                PanelAgentsSection(store: store, composition: composition)
+                case SurfaceWords.agents:
+                    PanelAgentsSection(store: store, composition: composition)
+                default:
+                    Hairline()
+                    PanelProviderSection(store: store, composition: composition)
+                }
             }
             Hairline()
             PanelActionsFooter(store: store)
@@ -297,9 +303,9 @@ struct ConnectionDot: View {
     /// What VoiceOver says for the dot, in the shared monitor words.
     static func spokenLabel(_ state: PanelStore.ConnectionDot) -> String {
         switch state {
-        case .live: return "Monitor connected"
+        case .live: return "Background service connected"
         case .connecting: return MonitorWords.reconnecting
-        case .crashed: return "Monitor stopped"
+        case .crashed: return "Background service stopped"
         case .fileFeeds: return MonitorWords.label
         }
     }
@@ -981,7 +987,7 @@ struct PanelDevicesRow: View {
         if store.core.lights?.linked == true, store.core.lights?.hardware != nil {
             barHelp += " · in step with the strip"
         }
-        result.append(("screen_bar", "Screen Bar", barShown, barHelp, bar == nil ? "not reported" : (barShown ? "shown" : "hidden")))
+        result.append(("screen_bar", SurfaceWords.screenBar, barShown, barHelp, bar == nil ? "not reported" : (barShown ? "shown" : "hidden")))
         return result.map { (id: $0.0, name: $0.1, present: $0.2, help: $0.3, state: $0.4) }
     }
 
@@ -1051,7 +1057,7 @@ struct PanelDevicesRow: View {
     /// One brightness story: while the devices disagree the tooltip
     /// names each, and says the slider sets them all.
     private var brightnessHelp: String {
-        guard store.isLive else { return "Brightness needs the monitor" }
+        guard store.isLive else { return "Brightness needs the background service" }
         if store.brightnessIsMixed { return "\(store.brightnessBreakdown) — dragging sets them all" }
         return store.hasHardware ? "Brightness — strip, Dot and Screen Bar" : "Screen Bar brightness — no strip connected"
     }
@@ -1090,11 +1096,16 @@ struct DeviceChip: View {
 /// The panel and status item share these commands.
 struct PanelMoreMenuItems: View {
     @Bindable var store: PanelStore
+    var onBrightness: (() -> Void)? = nil
 
     var body: some View {
         let sections = AppMenuCatalog.sections(creatorMicro: store.hasCreatorMicro)
         if store.canShowHiddenMenuBarItems {
             Button(StatusMarkWords.showHiddenItems, action: store.showHiddenMenuBarItems)
+            Divider()
+        }
+        if store.hasHardware, let onBrightness {
+            Button("Brightness…", action: onBrightness)
             Divider()
         }
         ForEach(Array(sections.enumerated()), id: \.offset) { index, verbs in

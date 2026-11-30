@@ -95,7 +95,7 @@ enum UsageSourceNotes {
 
     /// One detail window in words: "Monthly 7% used, resets in 6d 4h".
     static func detailText(_ window: CoreUsageWindow, now: Date, fix: String?) -> String {
-        let reading = window.isUnknown ? "no reading" : "\(window.percentText) used"
+        let reading = window.isUnknown ? "no reading" : "\(window.percentText)"
         guard let stamp = window.resetsAt else {
             return "\(window.longName) \(reading)"
         }

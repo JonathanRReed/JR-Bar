@@ -57,7 +57,7 @@ final class WhatsNewWindowController: NSObject, NSWindowDelegate {
     /// (`WindowContentLifecycle`). Internal for the lifecycle test.
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
-        WindowContentLifecycle.attach(to: window, title: "What's New in JR-Bar") {
+        WindowContentLifecycle.attach(to: window, title: "\(SurfaceWords.whatsNew) in JR-Bar") {
             let hosting = NSHostingController(rootView: WhatsNewView(
                 entries: WhatsNewCatalog.entries,
                 tryIt: { [weak self] command in await self?.tryIt(command) },
@@ -110,7 +110,7 @@ final class WhatsNewWindowController: NSObject, NSWindowDelegate {
     /// Waits for the launch's moment (`WhatsNewGate.isRight`) and shows
     /// the window once. The delegate arms it only when the gate says
     /// this launch owes it. Every fact the moment depends on wakes the
-    /// wait: the monitor going live, an unlock, a Space or app change.
+    /// wait: the background service going live, an unlock, a Space or app change.
     func arm(core: CoreModel) {
         guard !isArmed else { return }
         isArmed = true

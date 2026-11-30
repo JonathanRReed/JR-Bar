@@ -125,8 +125,8 @@ def test_capacity_card_is_one_stable_group_with_children_in_visual_order__and_2_
         "Codex, Session window",
         "Claude, Weekly window",
     ]
-    assert accessibility.children[0].value == "0% left, Resets in 1h, Updated just now"
-    assert accessibility.children[1].value == "80% left, Resets in 1h, Updated 2m ago, stale"
+    assert accessibility.children[0].value == "100% used, Resets in 1h, Updated just now"
+    assert accessibility.children[1].value == "20% used, Resets in 1h, Updated 2m ago, stale"
     assert all(child.help == "Capacity limit details" for child in accessibility.children)
 
     # --- scenario: accessibility_models_define_semantics_without_claiming_appkit_roles
@@ -147,10 +147,10 @@ def test_capacity_card_is_one_stable_group_with_children_in_visual_order__and_2_
     accessibility = build_capacity_card_accessibility(_card(), NOW)
     spoken = " | ".join(child.value for child in accessibility.children)
 
-    assert "0% left" in spoken
+    assert "100% used" in spoken
     assert "stale" in spoken
     assert "color" not in spoken.lower()
-    assert "used" not in spoken.lower()
+    assert "% left" not in spoken.lower()
 
 
 

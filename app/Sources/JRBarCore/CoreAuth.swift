@@ -84,14 +84,14 @@ public enum CoreAuthRefusal: Equatable, Sendable {
     public var sentence: String {
         switch self {
         case .daemonOffersNoChallenge:
-            return "The daemon JR-Bar started did not take its secret, so it will not take changes from JR-Bar."
+            return "The background service JR-Bar started did not take its secret, so it will not take changes from JR-Bar."
         case .peerIsNotOurDaemon:
-            return "Another daemon is answering on JR-Bar's socket, not the one JR-Bar started, so JR-Bar "
-                + "did not send it its proof and its changes will be refused. Quit the other daemon or restart JR-Bar."
+            return "Another background service is answering on JR-Bar's connection, not the one JR-Bar started, so JR-Bar "
+                + "did not send it its proof and its changes will be refused. Quit the other background service or restart JR-Bar."
         case .proofRejected:
-            return "The daemon did not accept JR-Bar's proof, so it will not take changes from it."
+            return "The background service did not accept JR-Bar's proof, so it will not take changes from it."
         case .noReply:
-            return "The daemon did not answer JR-Bar's proof in time."
+            return "The background service did not answer JR-Bar's proof in time."
         }
     }
 }

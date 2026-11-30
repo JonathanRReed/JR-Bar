@@ -211,16 +211,16 @@ struct PaletteSourcesTests {
         let verbs = QuietPaletteVerbs(quiet: { log.calls.append("\($0):\($1)") },
                                       end: { log.calls.append("end") })
         let items = QuietPaletteRows.items(mode: "dim", quietLabel: nil, quietIsOurs: false, now: now, verbs: verbs)
-        #expect(items.map(\.id) == ["quiet.30m", "quiet.1h", "quiet.4h", "quiet.morning"])
-        let hour = items[1]
+        #expect(items.map(\.id) == ["quiet.1h", "quiet.morning", "quiet.forever"])
+        let hour = items[0]
         #expect(hour.title == "Quiet for 1 hour")
-        #expect(hour.subtitle == "Dim — stills the lights")
-        #expect(hour.primary?.title == "Dim for 1 hour")
+        #expect(hour.subtitle == "Pause alerts")
+        #expect(hour.primary?.title == "Pause alerts for 1 hour")
         #expect(hour.actions.count == PanelStore.quietModes.count)
         _ = hour.primary?.run()
-        _ = hour.actions.first { $0.id == "pause" }?.run()
-        #expect(log.calls == ["dim:3600", "pause:3600"])
-        #expect(items[3].title.hasPrefix("Quiet Until"))
+        _ = hour.actions.first { $0.id == "dark" }?.run()
+        #expect(log.calls == ["mute:3600", "dark:3600"])
+        #expect(items[1].title.hasPrefix("Quiet Until"))
     }
 
     @Test("End quiet appears only for a quiet this app set")
@@ -392,14 +392,14 @@ struct PaletteSourcesTests {
         #expect(row.id == "quiet.typed")
         #expect(row.title == "Quiet for 45 minutes")
         let ends = PanelStore.clockTime(now.addingTimeInterval(45 * 60))
-        #expect(row.subtitle == "Dim — stills the lights, until \(ends)")
-        #expect(row.primary?.title == "Dim for 45 minutes")
+        #expect(row.subtitle == "Pause alerts until \(ends)")
+        #expect(row.primary?.title == "Pause alerts for 45 minutes")
         #expect(row.actions.count == PanelStore.quietModes.count)
         _ = row.primary?.run()
         let named = QuietPaletteRows.typedItems(query: "mute for 2h", mode: "dim", now: now, verbs: verbs)
-        #expect(named.first?.primary?.title == "Mute for 2 hours", "a named mode leads")
+        #expect(named.first?.primary?.title == "Pause alerts for 2 hours", "a named mode leads")
         _ = named.first?.primary?.run()
-        #expect(log.calls == ["dim:2700", "mute:7200"])
+        #expect(log.calls == ["mute:2700", "mute:7200"])
         // A preset's length is that preset's row — its habit included.
         #expect(QuietPaletteRows.typedItems(query: "quiet 60", mode: "dim", now: now, verbs: verbs)
             .first?.id == "quiet.1h")
@@ -538,7 +538,7 @@ struct PaletteSourcesTests {
         let log = Log()
         let items = UsagePaletteRows.items(usage: [provider], now: now) { log.calls.append($0) }
         #expect(items.first?.title == "Claude Usage")
-        #expect(items.first?.tags.first == PaletteTag(text: "92%", tone: .warning))
+        #expect(items.first?.tags.first == PaletteTag(text: "92% used", tone: .warning))
         #expect(items.first?.subtitle == "5h · \(UsageTime.resetLine(window.resetsAt, now: now.timeIntervalSince1970))")
         _ = items.first?.primary?.run()
         #expect(log.calls == ["claude"])
@@ -782,12 +782,18 @@ struct PaletteSourcesTests {
             panel: {}, checkForUpdates: {}, settings: { log.calls.append("settings:\($0.rawValue)") },
             whatsNew: { log.calls.append("whatsNew") })
         let with = WindowPaletteRows.items(verbs: verbs)
+        #expect(PaletteRanking.rank(with, query: "overview", usage: PaletteUsage(), now: now).first?.id == "open.overview")
+        #expect(PaletteRanking.rank(with, query: "control center", usage: PaletteUsage(), now: now).first?.id == "open.deck")
+        #expect(PaletteRanking.rank(with, query: "effect studio", usage: PaletteUsage(), now: now).first?.id == "open.effects")
+        #expect(with.first { $0.id == "open.overview" }?.title == "Agents")
+        #expect(PaletteRanking.rank(with, query: "usage overview", usage: PaletteUsage(), now: now).first?.id == "open.usage")
         _ = with.first { $0.id == "open.overview" }?.primary?.run()
         let whatsNew = PaletteRanking.rank(with, query: "release notes", usage: PaletteUsage(), now: now).first
         #expect(whatsNew?.id == "open.whatsNew")
         #expect(whatsNew?.kind == "Window")
         _ = whatsNew?.primary?.run()
         let pages = WindowPaletteRows.settingsItems { log.calls.append("settings:\($0.rawValue)") }
+        #expect(pages.first { $0.id == "settings.notifications" }?.keywords.contains("agent overview") == true)
         #expect(pages.count == SettingsStore.Chapter.allCases.count, "every old page is still one palette row")
         let hit = PaletteRanking.rank(pages, query: "screen bar", usage: PaletteUsage(), now: now).first
         #expect(hit?.id == "settings.devices")

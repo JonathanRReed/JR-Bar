@@ -1,5 +1,26 @@
 import Foundation
 
+/// Names shown in windows, menus, search, accessibility and documentation.
+public enum SurfaceWords {
+    public static let statusItem = "Status item"
+    public static let panel = "Panel"
+    public static let screenBar = "Screen Bar"
+    public static let notchIsland = "Notch island"
+    public static let toys = "Toys"
+    public static let macControls = "Mac controls"
+    public static let shelfSwitches = "Shelf switches"
+    public static let agents = "Agents"
+    public static let summary = "Summary"
+    public static let usageCenter = "Usage Center"
+    public static let studio = "Studio"
+    public static let creatorMicro = "Creator Micro"
+    public static let history = "History"
+    public static let palette = "Command Palette"
+    public static let settings = "Settings"
+    public static let whatsNew = "What's New"
+    public static let backgroundService = "background service"
+}
+
 /// Foundation-only wording shared by daemon facts and every app view.
 public enum StatusMarkWords {
     public static let showHiddenItems = "Show Hidden Items"
@@ -12,7 +33,7 @@ public enum StatusMarkWords {
     public static func failed(_ count: Int) -> String { "\(count) failed" }
 
     public static func quota(provider: String, used: Double, estimated: Bool) -> String {
-        "\(provider) \(estimated ? "~" : "")\(UsageNumber.percent(used))"
+        "\(provider) \(estimated ? "~" : "")\(UsageNumber.used(used))"
     }
 }
 
@@ -21,6 +42,25 @@ public enum UsageNumber {
         guard let used else { return "—" }
         let number = String(UsageWindowLabel.wholeUsed(used))
         return number + (showUnit ? "%" : "")
+    }
+
+    /// Quota percentages always describe the amount used.
+    public static func used(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "No reading" }
+        return percent(value) + " used"
+    }
+
+    public enum QuotaTone: Equatable, Sendable { case normal, attention, failure }
+
+    public static func quotaTone(_ value: Double?, threshold: Double = 90) -> QuotaTone {
+        guard let value, value.isFinite else { return .normal }
+        if UsageWindowLabel.wholeUsed(value) >= 100 { return .failure }
+        return value >= threshold ? .attention : .normal
+    }
+
+    public static func missingReading(age: Double?) -> String {
+        guard let age, age.isFinite, age >= 0 else { return "No reading" }
+        return "No reading for " + UsageTime.duration(age)
     }
 
     public static func rate(_ value: Double, approximate: Bool = false) -> String {
@@ -278,5 +318,39 @@ public enum UsageFormat {
 
     public static func grouped(_ value: Double) -> String {
         groupingFormatter.string(from: NSNumber(value: value)) ?? String(format: "%.0f", value)
+    }
+}
+
+/// Words for observed agent facts, shared by the visible row and VoiceOver.
+public enum SessionFactWords {
+    public static func detail(_ activity: CoreClaudeActivity?) -> String? {
+        guard let activity else { return nil }
+        var parts: [String] = []
+        if let tasks = activity.tasks, tasks.observedTotal > 0, tasks.observedTotal <= 256,
+           tasks.completed >= 0, tasks.completed <= tasks.observedTotal {
+            parts.append("\(tasks.completed) of \(tasks.observedTotal) observed tasks complete")
+        }
+        if let model = activity.model?.trimmingCharacters(in: .whitespacesAndNewlines), !model.isEmpty,
+           model.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+            parts.append("Model \(String(model.prefix(96)))")
+        }
+        if let idle = activity.idleTeammates, idle > 0, idle <= 256 {
+            parts.append(idle == 1 ? "1 teammate reported idle" : "\(idle) teammates reported idle")
+        }
+        switch activity.quotaAutoResume {
+        case "fired": parts.append("Resumed")
+        case "stale": parts.append("Press Enter to resume")
+        case "disabled": parts.append("Automatic resume ended")
+        default: break
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    public static func providerHealth(_ health: JSONValue?, provider: String, now: Double) -> String? {
+        guard provider == "claude", let notice = health?["provider_local"]?["claude"],
+              notice["reason"]?.stringValue == "server_error",
+              let count = notice["sessions"]?.intValue, count >= 3,
+              let expiry = notice["expires_at"]?.doubleValue, expiry.isFinite, expiry > now else { return nil }
+        return "Claude looks unwell here · server errors in \(count) sessions"
     }
 }

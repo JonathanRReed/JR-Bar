@@ -39,7 +39,7 @@ jrbar usage-hooks test quota_low      # run the matching rules once with a made-
 jrbar usage-hooks disable rule-1      # or enable, or remove, one rule
 ```
 
-Settings › Providers › Advanced › Hooks shows the same rules, each with its last result
+Settings › Agents › Advanced › Hooks shows the same rules, each with its last result
 and a Test button. Rules live in the settings under `usage_hooks`.
 
 ## What your program gets
@@ -47,12 +47,12 @@ and a Test button. Rules live in the settings under `usage_hooks`.
 It runs directly, never through a shell. Its environment is small:
 
 - `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `LC_CTYPE`,
-  `TERM` and `TMPDIR`, copied from the daemon's environment;
+  `TERM` and `TMPDIR`, copied from the background service's environment;
 - `JRBAR_EVENT`, `JRBAR_PROVIDER`, `JRBAR_INSTANCE`, `JRBAR_LANE`,
   `JRBAR_REMAINING_PERCENT`, `JRBAR_RESET_AT`, `JRBAR_STATE` and
   `JRBAR_TIMESTAMP`.
 
-Nothing else in the daemon's environment reaches it, such as an API key.
+Nothing else in the background service's environment reaches it, such as an API key.
 
 On stdin it gets the event as one JSON document with sorted keys. Fields
 that do not apply are left out:

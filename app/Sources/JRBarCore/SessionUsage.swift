@@ -198,7 +198,7 @@ public struct SessionUsageDocument: Decodable, Hashable, Sendable {
         case "unsupported_provider": return "This provider's transcript is not read for usage yet"
         case "transcript_not_found": return "No transcript found for this session"
         case "transcript_unreadable": return "The transcript could not be read"
-        case "not_found": return "The monitor no longer holds this session"
+        case "not_found": return "The background service no longer holds this session"
         case "reading": return "Still reading the transcript"
         default: return "No usage reading is available for this session"
         }

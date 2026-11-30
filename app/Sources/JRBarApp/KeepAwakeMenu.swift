@@ -11,7 +11,7 @@ import SwiftUI
 /// Every choice moves the one hold (`SystemTogglesStore`): the daemon's
 /// lease while it is connected, the app's own assertion otherwise.
 /// "Until the agents finish" needs the daemon — only it knows when they
-/// stop — so it is offered only while the monitor is live.
+/// stop — so it is offered only while the background service is live.
 enum KeepAwakeMenu {
     enum Choice: Hashable, Sendable {
         case seconds(Int)

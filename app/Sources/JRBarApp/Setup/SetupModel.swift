@@ -378,7 +378,7 @@ extension SetupModel {
         do {
             let reply = try await core.installHooksNow(providers: [provider])
             if !reply.ok {
-                return SetupNote(reply.error?.sentence ?? "The monitor refused that.", isError: true)
+                return SetupNote(reply.error?.sentence ?? "The background service refused that.", isError: true)
             }
             let result = reply.result?["results"]?[provider]
             if result?["ok"]?.boolValue == false {
@@ -445,7 +445,7 @@ extension SetupModel {
     }
 
     /// The helper's row from the daemon's `power.closed_lid.helper_installed`;
-    /// Unknown while the monitor is not connected.
+    /// Unknown while the background service is not connected.
     static func lidHelperStatus(helperInstalled: Bool?) -> SetupPermissionStatus {
         switch helperInstalled {
         case true?: return .granted
@@ -538,7 +538,7 @@ extension SetupModel {
     /// `INFocusStatusCenter.default.authorizationStatus` — the app's
     /// own Focus grant, which `MenuBarSystemTriggerSource` polls only
     /// once authorized and asks for from its "add rule" path. Entirely
-    /// separate from the monitor's Full-Disk-Access read of the Focus
+    /// separate from the background service's Full-Disk-Access read of the Focus
     /// database — one grant never stands in for the other.
     static func focusStatus() -> SetupPermissionStatus {
         switch INFocusStatusCenter.default.authorizationStatus {
@@ -725,7 +725,7 @@ extension SetupModel {
 
 }
 
-/// What a successful hook install says. The monitor adds a note when the
+/// What a successful hook install says. The background service adds a note when the
 /// agent needs a new session before the hooks run (Codex reads them at
 /// start); JR-Bar never restarts an agent itself, so the line tells the
 /// person.

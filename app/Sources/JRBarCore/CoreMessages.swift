@@ -424,6 +424,34 @@ public struct CoreSessionOpenTarget: Codable, Hashable, Sendable {
     public var reason: String
 }
 
+/// Optional local observations. Missing facts remain unknown.
+public struct CoreClaudeActivity: Codable, Hashable, Sendable {
+    public struct Tasks: Codable, Hashable, Sendable {
+        public var completed: Int
+        public var observedTotal: Int
+        public init(completed: Int, observedTotal: Int) {
+            self.completed = completed
+            self.observedTotal = observedTotal
+        }
+        enum CodingKeys: String, CodingKey { case completed; case observedTotal = "observed_total" }
+    }
+    public var model: String?
+    public var tasks: Tasks?
+    public var idleTeammates: Int?
+    public var quotaAutoResume: String?
+    public init(model: String? = nil, tasks: Tasks? = nil, idleTeammates: Int? = nil, quotaAutoResume: String? = nil) {
+        self.model = model
+        self.tasks = tasks
+        self.idleTeammates = idleTeammates
+        self.quotaAutoResume = quotaAutoResume
+    }
+    enum CodingKeys: String, CodingKey {
+        case model, tasks
+        case idleTeammates = "idle_teammates"
+        case quotaAutoResume = "quota_auto_resume"
+    }
+}
+
 public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var provider: String
@@ -490,6 +518,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
     public var unlinkedWorker: Bool
     /// False when working summarizes the group rather than this session.
     public var quotaWorking: Bool?
+    public var claudeActivity: CoreClaudeActivity?
 
     public init(id: String, provider: String, kind: String = "main", parent: String? = nil, label: String? = nil,
                 shortId: String? = nil, cwd: String? = nil, mode: String? = nil, lifecycle: String? = nil, nextActor: String? = nil,
@@ -499,7 +528,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
                 event: String? = nil, tool: String? = nil, message: String? = nil,
                 axes: CoreSessionAxes? = nil, sourceIntegration: String? = nil,
                 groupId: String? = nil, unlinkedWorker: Bool = false, failureSignalUntil: Double? = nil,
-                quotaWorking: Bool? = nil, project: String? = nil) {
+                quotaWorking: Bool? = nil, project: String? = nil, claudeActivity: CoreClaudeActivity? = nil) {
         self.id = id
         self.provider = ProviderID.canonical(provider)
         self.kind = kind
@@ -530,6 +559,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
         self.groupId = groupId
         self.unlinkedWorker = unlinkedWorker
         self.quotaWorking = quotaWorking
+        self.claudeActivity = claudeActivity
         self.sourceIntegration = sourceIntegration
     }
 
@@ -540,6 +570,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
         case groupId = "group_id"
         case unlinkedWorker = "unlinked_worker"
         case quotaWorking = "quota_working"
+        case claudeActivity = "claude_activity"
         case sourceIntegration = "source_integration"
         case openTarget = "open_target"
         case openTargetReason = "open_target_reason"
@@ -584,6 +615,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
         groupId = try? c.decodeIfPresent(String.self, forKey: .groupId)
         unlinkedWorker = (try? c.decodeIfPresent(Bool.self, forKey: .unlinkedWorker)) ?? false
         quotaWorking = try c.decodeIfPresent(Bool.self, forKey: .quotaWorking)
+        claudeActivity = try? c.decodeIfPresent(CoreClaudeActivity.self, forKey: .claudeActivity)
         sourceIntegration = try? c.decodeIfPresent(String.self, forKey: .sourceIntegration)
         openTarget = try? c.decodeIfPresent(CoreSessionOpenTarget.self, forKey: .openTarget)
         openTargetReason = try? c.decodeIfPresent(String.self, forKey: .openTargetReason)
@@ -1156,7 +1188,7 @@ public struct CoreUsageWindow: Codable, Hashable, Sendable, Identifiable {
 
     /// The percent column: `42%`, or an em dash when there is no reading.
     /// Every surface uses the same two characters for "unknown".
-    public var percentText: String { UsageWindowLabel.percent(usedPct) }
+    public var percentText: String { UsageNumber.used(usedPct) }
 
     /// What VoiceOver and the tooltips say: "42 percent used", or
     /// "no reading" — never "0 percent used".
@@ -2753,7 +2785,7 @@ public struct CoreReplyError: Codable, Hashable, Sendable, Error, LocalizedError
             let first = keyed ? message : message.prefix(1).uppercased() + message.dropFirst()
             return ".!?…".contains(first.last ?? " ") ? first : first + "."
         }
-        return Self.codeWords[code] ?? "The monitor refused that. Details are in the log."
+        return Self.codeWords[code] ?? "The background service refused that. Details are in the log."
     }
 
     public var errorDescription: String? { sentence }
@@ -2761,17 +2793,17 @@ public struct CoreReplyError: Codable, Hashable, Sendable, Error, LocalizedError
     /// Plain words for the reply codes that can arrive without a message.
     static let codeWords: [String: String] = [
         "not_found": "That is no longer there.",
-        "invalid_args": "The monitor did not accept that value.",
-        "invalid_value": "The monitor did not accept that value.",
-        "bad_command": "This monitor does not know that command. Update JR-Bar.",
-        "unknown_command": "This monitor does not know that command. Update JR-Bar.",
-        "busy": "The monitor is busy. Try again in a moment.",
-        "unauthenticated": "The monitor did not accept this app. Restart the monitor from the panel.",
+        "invalid_args": "The background service did not accept that value.",
+        "invalid_value": "The background service did not accept that value.",
+        "bad_command": "This background service does not know that command. Update JR-Bar.",
+        "unknown_command": "This background service does not know that command. Update JR-Bar.",
+        "busy": "The background service is busy. Try again in a moment.",
+        "unauthenticated": "The background service did not accept this app. Restart the background service from the panel.",
         "disabled": "That is turned off.",
         "provider_unavailable": "That provider's usage source is not available.",
-        "frame_too_large": "That request was too large for the monitor.",
-        "internal": "The monitor hit an error. Details are in the log.",
-        "timeout": "The monitor did not answer in time. Try again.",
+        "frame_too_large": "That request was too large for the background service.",
+        "internal": "The background service hit an error. Details are in the log.",
+        "timeout": "The background service did not answer in time. Try again.",
     ]
 
     public init(code: String, message: String? = nil) {

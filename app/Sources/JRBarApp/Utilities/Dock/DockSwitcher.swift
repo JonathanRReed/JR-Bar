@@ -2393,7 +2393,7 @@ struct DockSwitcherView: View {
                         .padding(.horizontal, metrics.paneInset)
                         .id(item.id)
                         .transition(.opacity)
-                        .animation(.easeOut(duration: 0.12), value: item.id)
+                        .animation(JRBarTokens.Motion.panelEntrance.animation, value: item.id)
                 }
                 if !model.items.isEmpty {
                     strip
@@ -2421,7 +2421,7 @@ struct DockSwitcherView: View {
             }
             .onChange(of: model.selection) { _, _ in
                 guard let item = model.items[safe: model.selection] else { return }
-                withAnimation(.easeOut(duration: 0.08)) { proxy.scrollTo(item.id) }
+                withAnimation(JRBarTokens.Motion.quick.animation) { proxy.scrollTo(item.id) }
             }
         }
     }

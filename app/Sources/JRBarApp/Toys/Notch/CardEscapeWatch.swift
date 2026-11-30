@@ -79,7 +79,7 @@ final class CardEscapeWatch {
     }
 
     /// Listen for Esc. Listening already stands down first, so a repeat
-    /// never doubles the monitors.
+    /// never doubles the background services.
     func start() {
         stop()
         if let local = source.addLocal({ [weak self] press in self?.handleLocal(press) ?? false }) {

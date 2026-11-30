@@ -1,7 +1,7 @@
 import Foundation
 import JRBarCore
 
-/// The monitor keeps parameter ids in diagnostics. Studio names the controls.
+/// The background service keeps parameter ids in diagnostics. Studio names the controls.
 /// Provider and motion names arrive as display names already.
 enum StudioWarning {
     static func plain(_ warning: String) -> String {

@@ -119,7 +119,7 @@ struct WaitEffectsRenderProofTests {
     }
 
     static func palette(_ model: PaletteModel, dark: Bool) -> some View {
-        PaletteView(model: model, prompt: "Search menu bar, sessions and commands…",
+        PaletteView(model: model, prompt: PaletteController.defaultPrompt,
                     onQueryChange: {}, onActivate: { _ in }, onRun: { _, _ in }, onToggleActions: {},
                     snapshot: true)
             .background(RoundedRectangle(cornerRadius: PalettePanel.cornerRadius)

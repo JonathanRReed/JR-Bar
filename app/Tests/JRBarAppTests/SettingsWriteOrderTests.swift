@@ -66,7 +66,7 @@ struct SettingsWriteOrderTests {
         store.noteControlTitle("Brightness", for: "global_brightness_scale")
         #expect(store.saveFailure("global_brightness_scale", "Try again.") == "Couldn't save Brightness. Try again.")
         #expect(store.saveFailure("led.brightness", MonitorWords.reason(CoreClientError.timeout))
-            == "Couldn't save that setting. The monitor did not answer in time. Try again.")
+            == "Couldn't save that setting. The background service did not answer in time. Try again.")
         #expect(store.pendingWrites == 0)
     }
 

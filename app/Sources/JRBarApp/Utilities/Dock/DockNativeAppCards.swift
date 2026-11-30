@@ -67,7 +67,7 @@ struct DockRemindersCard: View {
         case .noAccess, .denied:
             VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
                 Text("Reminders access is off").foregroundStyle(.secondary)
-                Button(state == .denied ? "Open Settings" : "Allow Access") { actions.onRemindersAuth?() }
+                Button(state == .denied ? "Open \(SurfaceWords.settings)" : "Allow Access") { actions.onRemindersAuth?() }
                     .buttonStyle(DockCapsuleButtonStyle(prominent: true))
             }
         case .items(let entries): rows(entries, stale: false)

@@ -360,7 +360,7 @@ rule. Each rule has its own switch and a remove button.
 
 Rules read the sources the app already runs: distributed lock
 notifications, `NSWorkspace` notifications, the power source (the same read as
-`AlcovePowerMonitor`), CoreWLAN, the microphone capture read, the daemon's
+`AlcovePowerMonitor`), CoreWLAN, the microphone capture read, the background service's
 agent and usage facts. They start only while an enabled rule can fire. A
 named Wi-Fi match needs Location; a Focus rule needs the Focus Status
 permission, which the card asks for when you add the rule.
@@ -380,9 +380,9 @@ them on). A key another app already owns is named, not taken.
 
 ### One status item
 
-JR-Bar has exactly one status item, the icon, and writes no Control Center
+JR-Bar has exactly one status item, the icon, and writes no Creator Micro
 preference. An older build drew a second "one system item" (and an agent item
-and spacer items) and hid Control Center's own Battery, Wi-Fi, Bluetooth,
+and spacer items) and hid Creator Micro's own Battery, Wi-Fi, Bluetooth,
 Sound, Now Playing and Focus items while it showed. All three are gone. The
 icon's own Agents and Orbit styles carry the state and the counts; there is
 no separate agent item.
@@ -391,10 +391,10 @@ no separate agent item.
 `agentStatusItem` or `spacers` on has them read once, named in a one-time
 launch notice (`retiredExtras`), and never written back. At launch
 `ControlCenterRestore` undoes what the old build did, once: if the saved
-record `jrbar.menubar.ccOriginals` exists, each of the six Control Center keys
+record `jrbar.menubar.ccOriginals` exists, each of the six Creator Micro keys
 that still holds the `false` JR-Bar wrote gets its saved original back (a key
 that was never set is removed again), a key the person has changed since is
-left alone, the record is removed, Control Center is relaunched so it reads the
+left alone, the record is removed, Creator Micro is relaunched so it reads the
 values, and one log line says which items came back. With no record it does
 nothing. `OneItemMigration` runs it and posts the notice; a test pins that the
 app creates an `NSStatusItem` nowhere but `StatusItemController`.
@@ -506,11 +506,11 @@ section covers the preview's air and where it sits.
   "… after an older JR-Bar hid it") until you dismiss it. Handing back the
   older build's auto-hide restarts the Dock.
 
-## Agent Overview
+## Agent alerts
 
 The utility that replaces "a dozen terminal tabs you can't see" is two
 surfaces over one feed, `CoreModel.sessions`. The roster is the panel's and
-the Overview window's (sortable roster table + inspector), its own
+the Agents window window's (sortable roster table + inspector), its own
 independent panel, opened from the app menu, the status-item menu, the
 notch card, the utility card, or ⌘O. The utility's own card on the Utilities
 page keeps no list and no session verbs: it sets how loud each agent may
@@ -524,8 +524,8 @@ sessions and never answers an ask. The old Obsidian-style force-directed
 constellation and the After Dark / flying-toaster screensaver lineage are
 gone.
 
-- **Connections browser**: the Overview's idle inspector is a wiring
-  diagram of everything the daemon already pushes — the core link and
+- **Connections browser**: the Agents window's idle inspector is a wiring
+  diagram of everything the background service already pushes — the core link and
   version, each node with its session count, every device with its link
   state, every provider with its quota read. Evidence stays honest:
   "source not found" and "disabled" show as what they are instead of
@@ -534,13 +534,13 @@ gone.
   everything else (longest-unanswered leading), then waiting, failed,
   working, done, ended and idle. A pending ask is the thing that stalls a
   run. The card does not repeat that list or count it by state.
-- **Quick actions** live in the panel and the Overview window, not on the
+- **Quick actions** live in the panel and the Agents window window, not on the
   card, and ride the existing `CoreModel` commands — open the session,
   approve/deny an ask, snooze, clear completed, undo the clear. Nothing is
-  re-tracked; both are a lens over the daemon's session feed.
+  re-tracked; both are a lens over the background service's session feed.
 - **Alert rules**: one row per provider with hooks or a session on
   record — asks, finishes, failures, sounds, and how far its escalation may
-  climb. A blank rule follows Settings › Alerts & Sounds, and a rule can
+  climb. A blank rule follows Settings › Alerts, and a rule can
   only narrow or widen what the global policy already decided for that
   provider's events.
 - Settings: an **enabled** toggle that shows or parks the card, **Quiet
@@ -555,10 +555,10 @@ gone.
   frontmost-app change re-decides the noise without waiting for the next
   stage boundary. The proof is `answer_local`'s own: the host app's
   bundle on the frontmost app plus the frontmost pid on the session's
-  process ancestry (`AskingPane`); a pane the daemon cannot prove keeps
+  process ancestry (`AskingPane`); a pane the background service cannot prove keeps
   its noise.
 - **Incident badges**: while Settings › Agents & Usage › Provider status pages is
-  on (it is off until then), the daemon's status feeds stamp a live vendor
+  on (it is off until then), the background service's status feeds stamp a live vendor
   incident on each usage snapshot; `CoreProviderUsage.incident` carries it. The Screen Bar's quota ear flips to the attention tone
   and names it in the peek, the panel's usage row tags "incident", and
   the Usage Center header badges it — always with the feed's own text on
@@ -577,22 +577,22 @@ only that manual session. The agents' own hold and other apps' holds are
 independent and may still keep the Mac awake, and the card says so under the
 switch. It is the same hold as the notch card's Awake chip, the panel
 footer's cup and the Screen Bar's right ear (`SystemTogglesStore`): the
-daemon's `hold_awake` lease while the monitor is connected, the app's own
-power assertion otherwise. A hold the daemon asked for but nothing is
+daemon's `hold_awake` lease while the background service is connected, the app's own
+power assertion otherwise. A hold the background service asked for but nothing is
 keeping reads "Not held" on the chip, and the card says "Couldn't hold the
 Mac awake" with **Try again**, which re-asks the same hold. It never says
 "Awake".
 
-A hold keeps the computer awake and lets the display sleep: the daemon's
+A hold keeps the computer awake and lets the display sleep: the background service's
 `caffeinate -ims`, the app's own `kIOPMAssertionTypeNoIdleSleep`, and
-`caffeinate -i -w` for `jrbar awake` without the monitor. The display is
+`caffeinate -i -w` for `jrbar awake` without the background service. The display is
 held only when the person turns on **Keep the display on** (their sessions)
 or **Keep display awake** (the agents), and never with the lid shut on no
 external display. Both were reset to off once in 0.10.1
 (`keep_display_awake_default_version`, `keepAwakeDisplayMigration`).
 
 - **While a command runs**: `jrbar awake -- <command>` and `jrbar awake
-  --pid N` start the daemon's `process` lease. One kqueue `NOTE_EXIT`
+  --pid N` start the background service's `process` lease. One kqueue `NOTE_EXIT`
   watch per lease hears the exit; the card reads "While swift runs".
 - **Heads-up**: five minutes before a timed session ends, one notice with
   **+30 min** (`KeepAwakeHeadsUpScheduler`): one scheduled event, armed
@@ -603,8 +603,8 @@ external display. Both were reset to off once in 0.10.1
 - **Duration menu** (`KeepAwakeMenu`): the presets ("For 15 minutes", …),
   Until 08:00 (the panel's next-morning rule: the next 08:00 at least an
   hour away; between 07:00 and 08:00 it takes the 08:00 in front of it,
-  since a lease lasts at most a day), Until the agents finish (the daemon's
-  agents lease; offered only while the monitor is live), Indefinitely, Keep
+  since a lease lasts at most a day), Until the agents finish (the background service's
+  agents lease; offered only while the background service is live), Indefinitely, Keep
   the display on, and **End manual session** (enabled only while a manual
   hold is in force). A right-click or long press on the Awake chip, a
   right-click on the footer cup and its line, and a right-click on the
@@ -623,9 +623,9 @@ external display. Both were reset to off once in 0.10.1
   closed to Let it sleep). Settings › General › Power
   keeps them too. A finished agent's quota lease no longer keeps a
   quota-exhausted Mac awake for the agent still working. The closed-lid hold
-  rides the privileged sleep helper (`pmset disablesleep`) and the daemon
+  rides the privileged sleep helper (`pmset disablesleep`) and the background service
   turns sleep off only once its fail-safe (a renewal file and a watchdog
-  that put sleep back within about four minutes if the daemon dies) is
+  that put sleep back within about four minutes if the background service dies) is
   running; a renewal dated in the future counts as dead; if the helper refuses
   to release, the fail-safe stays until sleep is back on.
 - **Other apps holding this Mac awake**: read-only from

@@ -1,3 +1,4 @@
+import JRBarCore
 import AppKit
 import SwiftUI
 
@@ -56,7 +57,7 @@ final class EffectStudioWindowController: NSObject, NSWindowDelegate {
     /// Internal for the lifecycle test.
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
-        WindowContentLifecycle.attach(to: window, title: "Studio", subtitle: "JR-Bar") {
+        WindowContentLifecycle.attach(to: window, title: SurfaceWords.studio, subtitle: "JR-Bar") {
             WindowContentLifecycle.hosting(EffectStudioView(store: store), core: store.core, restart: restart)
         }
     }

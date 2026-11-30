@@ -73,7 +73,7 @@ struct AskDetailToggle: View {
             let open = expansion.isShowing(ask)
             let title = AskDetailCopy.toggleTitle(detail, expanded: open)
             Button {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { expansion.toggle(ask) }
+                withAnimation(reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation) { expansion.toggle(ask) }
             } label: {
                 HStack(spacing: 3) {
                     if labelled {

@@ -216,15 +216,15 @@ def test_remaining_copy_preserves_every_typed_truth_state__and_2_more() -> None:
     for value, expected in [
         (
             CapacityValue(CapacityUnit.PERCENT_REMAINING, 0.0, ObservationState.OBSERVED_ZERO),
-            "0% left",
+            "100% used",
         ),
         (
             CapacityValue(CapacityUnit.PERCENT_REMAINING, 100.0, ObservationState.OBSERVED),
-            "100% left",
+            "0% used",
         ),
         (
             CapacityValue(CapacityUnit.PERCENT_REMAINING, 0.4, ObservationState.OBSERVED),
-            "<1% left",
+            "99% used",
         ),
         (
             CapacityValue(CapacityUnit.PERCENT_REMAINING, None, ObservationState.NULL),
@@ -240,21 +240,21 @@ def test_remaining_copy_preserves_every_typed_truth_state__and_2_more() -> None:
         ),
         (
             CapacityValue(CapacityUnit.PERCENT_REMAINING, 35.0, ObservationState.PARTIAL),
-            "35% left, partial",
+            "65% used, partial",
         ),
         (
             CapacityValue(CapacityUnit.PERCENT_REMAINING, 40.0, ObservationState.STALE),
-            "40% left",
+            "60% used",
         ),
         (
             CapacityValue(CapacityUnit.PERCENT_REMAINING, 45.0, ObservationState.LAST_KNOWN_GOOD),
-            "45% left",
+            "55% used",
         ),
     ]:
         text = format_remaining(value)
 
         assert text == expected
-        assert "used" not in text.lower()
+        assert "% left" not in text.lower()
 
     # --- scenario: unavailable_capacity_never_renders_as_observed_zero
     unavailable = format_remaining(CapacityValue(CapacityUnit.PERCENT_REMAINING, None, ObservationState.UNAVAILABLE))
@@ -322,12 +322,12 @@ def test_freshness_copy_is_relative_bounded_and_marks_stale_truth__and_2_more() 
         ("Codex", "Session window"),
         ("Claude", "Weekly window"),
     ]
-    assert card.rows[0].remaining_text == "0% left"
+    assert card.rows[0].remaining_text == "100% used"
     assert card.rows[0].reset_text == "Resets in 1h 3m"
-    assert card.rows[1].remaining_text == "82% left"
+    assert card.rows[1].remaining_text == "18% used"
     assert card.rows[1].stale is True
     assert card.rows[1].freshness_text == "Updated 2h ago, stale"
-    assert "used" not in _all_text(card).lower()
+    assert "% left" not in _all_text(card).lower()
 
     # --- scenario: a_source_that_could_not_be_read_never_headlines_the_card
     """A retained reading is a memory, and a memory does not get to speak.
@@ -393,7 +393,7 @@ def test_card_has_distinct_no_source_null_partial_and_unavailable_status__and_2_
     row = CapacityCardRowModel(
         provider="Codex",
         semantic_name="Session window",
-        remaining_text="50% left",
+        remaining_text="50% used",
         reset_text="Reset unknown",
         freshness_text="Updated just now",
         stale=False,
@@ -441,8 +441,8 @@ def test_card_rows_are_deterministic_across_snapshot_input_permutations__and_2_m
 
     assert rows == {
         (
-            ("Codex", "Session window", "25% left"),
-            ("Claude", "Weekly window", "60% left"),
+            ("Codex", "Session window", "75% used"),
+            ("Claude", "Weekly window", "40% used"),
         )
     }
 
@@ -495,7 +495,7 @@ def test_card_rows_are_deterministic_across_snapshot_input_permutations__and_2_m
     assert len(rows) == 3
     assert any(row.remaining_text == "Unavailable" for row in rows)
     assert any(row.applicability_text == "Execution context needed" for row in rows)
-    assert "used" not in _all_text(detail).lower()
+    assert "% left" not in _all_text(detail).lower()
 
     # --- scenario: detail_projects_source_success_attempt_cooldown_and_typed_health
     lane = _lane(
@@ -742,10 +742,10 @@ def test_detail_renders_only_bounded_metadata_history_summaries_when_enabled__an
 
     assert detail.history_enabled is True
     assert [(row.label, row.summary_text) for row in detail.history] == [
-        ("Day", "4 observations, 1 confirmed reset, 20% to 80% left"),
+        ("Day", "4 observations, 1 confirmed reset, 20% used to 80% used"),
         ("7 days", "No observation"),
     ]
-    assert "used" not in _all_text(detail).lower()
+    assert "% left" not in _all_text(detail).lower()
 
     # --- scenario: history_presentation_is_bounded_to_three_unique_ranges
     summary = CapacityHistorySummary(0, 0, NO_OBSERVATION, NO_OBSERVATION, ())
@@ -859,8 +859,8 @@ def test_copy_projection_does_no_filesystem_subprocess_or_network_work(monkeypat
     card = build_capacity_card(_projection(lane), NOW)
     detail = build_capacity_detail(snapshot, _projection(lane), None, NOW)
 
-    assert card.rows[0].remaining_text == "50% left"
-    assert detail.providers[0].groups[0].rows[0].remaining_text == "50% left"
+    assert card.rows[0].remaining_text == "50% used"
+    assert detail.providers[0].groups[0].rows[0].remaining_text == "50% used"
 
 
 def test_untrusted_diagnostic_fields_never_enter_copy__and_2_more() -> None:

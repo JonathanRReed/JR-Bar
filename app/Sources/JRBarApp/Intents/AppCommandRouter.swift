@@ -50,7 +50,7 @@ final class AppCommandRouter {
     /// Notification Center, unless a test listens instead.
     lazy var onDeepWorkSummary: (String) -> Void = { [weak self] line in
         let notices = LaunchNotices.shared
-        notices.say(.init(key: "deep-work", text: line, actionTitle: "Overview") { [weak self] in
+        notices.say(.init(key: "deep-work", text: line, actionTitle: SurfaceWords.agents) { [weak self] in
             self?.openWindow?(.overview)
         })
         notices.deliverBanner("deep-work", "Deep work", line)
@@ -217,7 +217,7 @@ final class AppCommandRouter {
     var isInDeepWork: Bool { deepWork != nil }
 
     func manualQuietApplied(seconds: Int) {
-        if seconds <= 0 { finishDeepWork(early: true) }
+        if seconds == 0 { finishDeepWork(early: true) }
         else { abandonDeepWork() }
     }
 
@@ -284,7 +284,7 @@ enum AppShortcutCatalog {
                           command: .keepAwake(seconds: 3600)),
         AppShortcutAction(id: "action.screenBar", title: "Show or hide the Screen Bar",
                           command: .screenBar(on: nil)),
-        AppShortcutAction(id: "action.overview", title: "Open Overview", command: .window(.overview)),
+        AppShortcutAction(id: "action.overview", title: "Open Agents", command: .window(.overview)),
         AppShortcutAction(id: "action.confetti", title: "Fire confetti", command: .confetti()),
     ]
 

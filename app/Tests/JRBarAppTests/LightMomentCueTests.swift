@@ -3,7 +3,7 @@ import Testing
 @testable import JRBarCore
 @testable import JRBarApp
 
-/// Every moment gets a switch: the monitor's `list_cues` / `set_cue`
+/// Every moment gets a switch: the background service's `list_cues` / `set_cue`
 /// when it has them, the older opt-in settings when it does not.
 @Suite("Moments · cue switches")
 @MainActor
@@ -39,7 +39,7 @@ struct LightMomentCueTests {
             return
         }
         #expect(!baton.enabled)
-        // A cue the monitor does not list keeps what it had: the Dot's
+        // A cue the background service does not list keeps what it had: the Dot's
         // heartbeat is a display, and without the command the opt-in
         // cues keep their settings.
         #expect(MomentSwitch.of(Self.moment("dot_binary_heartbeat"), cues: cues) == .always)
@@ -49,9 +49,9 @@ struct LightMomentCueTests {
 
     @Test func theMilestoneSaysWhereItStands() {
         #expect(MomentSwitch.milestoneLine(LightCueState(id: "milestone_odometer", enabled: true, count: 37, nextStep: 50))
-                == "37 finished since the monitor started · next at 50")
+                == "37 finished since the background service started · next at 50")
         #expect(MomentSwitch.milestoneLine(LightCueState(id: "milestone_odometer", enabled: true, count: 140, nextStep: nil))
-                == "140 finished since the monitor started · past the last step")
+                == "140 finished since the background service started · past the last step")
         #expect(MomentSwitch.milestoneLine(LightCueState(id: "glance_light", enabled: true)) == nil)
     }
 

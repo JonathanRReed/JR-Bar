@@ -30,15 +30,15 @@ struct PaletteSection: Hashable, Sendable {
     static let menuBar = PaletteSection(id: "menuBar", title: "Menu bar", order: 20)
     static let quiet = PaletteSection(id: "quiet", title: "Quiet", order: 30)
     static let lights = PaletteSection(id: "lights", title: "Lights", order: 40)
-    static let controlCenter = PaletteSection(id: "controlCenter", title: "Creator Micro", order: 50)
+    static let controlCenter = PaletteSection(id: "controlCenter", title: "Mac", order: 50)
     static let usage = PaletteSection(id: "usage", title: "Usage", order: 55)
     static let automation = PaletteSection(id: "automation", title: "Profiles & rules", order: 60)
     /// Feed the tank, the tank itself, Confetti.
-    static let toys = PaletteSection(id: "toys", title: "Toys", order: 70)
+    static let toys = PaletteSection(id: "toys", title: SurfaceWords.toys, order: 70)
     static let open = PaletteSection(id: "open", title: "Open", order: 80)
-    static let settings = PaletteSection(id: "settings", title: "Settings", order: 90)
+    static let settings = PaletteSection(id: "settings", title: SurfaceWords.settings, order: 90)
     /// History's matches for a query, after everything the palette already knew.
-    static let history = PaletteSection(id: "history", title: "History", order: 110)
+    static let history = PaletteSection(id: "history", title: SurfaceWords.history, order: 110)
 }
 
 /// The colour a row's icon tile takes. System palette names rather than

@@ -8,13 +8,13 @@ numbers honest.
 
 ## Available and planned providers
 
-Supported usage integrations appear in Settings > Providers > Provider
+Supported usage integrations appear in Settings > Agents > Provider
 usage. Coming soon is a searchable list of planned integrations. Entries
 there are informational and become available as tested support ships.
 
 ## Factory subscription usage
 
-In Settings > Providers or Usage Center, choose Connect Factory for the intended
+In Settings > Agents or Usage Center, choose Connect Factory for the intended
 account. Sign in at app.factory.ai in Zen or another supported browser, choose
 that profile, then check Use this browser's Factory sign-in and click Connect.
 The checkbox approves WorkOS token renewal. Factory may ask you to sign in
@@ -72,7 +72,7 @@ Turn a provider on in any of three places. Each says what it asks, of whom, and
 with whose sign-in, in the same words:
 
 - Setup, on the Agents step ("Show Claude usage?" with Turn on or Not now);
-- Settings > Providers > Provider usage;
+- Settings > Agents > Provider usage;
 - `jrbar providers usage claude on` (and `off`).
 
 | Provider | Asks | With |
@@ -124,9 +124,9 @@ In the Usage Center, click a quota ring or its Inspect label to open that
 window's reading, reset time, reading age and forecast evidence. Each ring
 opens its own window's details.
 
-You can inspect the last reading while the monitor is disconnected. The
+You can inspect the last reading while the background service is disconnected. The
 popover labels it as the last reading and pauses the forecast until the
-monitor reconnects. Stale readings are also labelled, and forecasts wait
+background service reconnects. Stale readings are also labelled, and forecasts wait
 for a fresh reading.
 
 ## Reading the pace comparison
@@ -142,7 +142,7 @@ The Usage Center can show two rates for a quota window:
 Recent pace turns orange when it exceeds the rate to reset. This is an
 estimate, and usage elsewhere on the account can change it. The comparison
 needs a current reading, a future reset and enough evidence for a pace. It
-stays hidden while readings are stale or the monitor is disconnected.
+stays hidden while readings are stale or the background service is disconnected.
 
 ## OpenCode and OpenCode Go
 
@@ -188,7 +188,7 @@ providers' public status pages so the card says "incident" instead of
 looking like your fetch broke. This is a request that leaves your Mac, so
 it is **off until you turn it on**.
 
-Turn it on in Settings › Privacy › Network requests › Provider status pages, or:
+Turn it on in Settings › Advanced › Privacy › Network requests › Provider status pages, or:
 
 ```sh
 jrbar set provider_status_feeds_enabled true
