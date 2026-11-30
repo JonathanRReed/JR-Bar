@@ -21,11 +21,13 @@ struct CoreStateDelivery {
         init(_ update: CoreStateAccumulator.Update) { pending = Mutex(update) }
 
         func replace(with update: CoreStateAccumulator.Update) -> Bool {
-            pending.withLock { previous in
-                guard let old = previous else { return false }
+            let replaced = pending.withLock { previous -> CoreStateAccumulator.Update? in
+                guard let old = previous else { return nil }
                 previous = .init(state: update.state, changed: old.changed.union(update.changed), canCoalesce: true)
-                return true
+                return old
             }
+            // Releasing the old snapshot can free a whole roster.
+            return withExtendedLifetime(replaced) { replaced != nil }
         }
 
         func take() -> CoreStateAccumulator.Update? {
@@ -276,6 +278,11 @@ public final class CoreModel {
                 case .stateRejected, .message(.unknown(type: "state", version: _)),
                      .message(.unknown(type: "state_delta", version: _)):
                     reader.accumulator.reject()
+                case .message(.reply):
+                    // The command continuation owns replies. Keep their delivery
+                    // boundary without sending the raw document to the main queue.
+                    reader.delivery.seal()
+                    return
                 default: break
                 }
                 reader.delivery.seal()
@@ -475,13 +482,16 @@ public final class CoreModel {
         let reply = try await send("list_history", args: args)
         guard reply.ok else { throw reply.error ?? CoreReplyError(code: "error", message: "list_history failed") }
         let rows = reply.result?["rows"]?.arrayValue ?? reply.result?.arrayValue ?? []
-        let decoder = JSONDecoder()
-        return try rows.compactMap { value -> CoreHistoryRow? in
-            let data = try JSONEncoder().encode(value)
-            return try decoder.decode(CoreHistoryRow.self, from: data)
-        }.sorted { $0.at > $1.at }
+        return try await Self.decodeHistoryRows(rows)
     }
 
+    @concurrent
+    nonisolated private static func decodeHistoryRows(_ rows: [JSONValue]) async throws -> [CoreHistoryRow] {
+        try Task.checkCancellation()
+        let decoded = try ReplyDecoding.decode([CoreHistoryRow].self, from: .array(rows))
+        try Task.checkCancellation()
+        return decoded.sorted { $0.at > $1.at }
+    }
     /// `list_roster`: the daemon's whole retained session set — the rows
     /// `state.sessions` filters plus everything panel aging would hide —
     /// with `counts` over the retained set and the `coverage` bound.
@@ -530,7 +540,7 @@ public final class CoreModel {
         guard let result = reply.result else {
             throw CoreReplyError(code: "bad_reply", message: "compare_sessions: missing result")
         }
-        return try ReplyDecoding.decode(CoreRunComparison.self, from: result)
+        return try await ReplyDecoding.decodeOffMain(CoreRunComparison.self, from: result)
     }
 
     /// `usage_graph`: the shared-axis chart — per-provider series over
@@ -561,11 +571,16 @@ public final class CoreModel {
         guard let result = reply.result else {
             throw CoreReplyError(code: "bad_reply", message: "replay_events: missing result")
         }
-        let events = result["events"]?.arrayValue ?? []
-        let decoder = JSONDecoder()
-        let decoded = events.compactMap { value -> CoreEvent? in
-            guard let data = try? JSONEncoder().encode(value) else { return nil }
-            return try? decoder.decode(CoreEvent.self, from: data)
+        return try await Self.decodeReplayPage(result)
+    }
+
+    @concurrent
+    nonisolated private static func decodeReplayPage(_ result: JSONValue) async throws -> CoreReplayPage {
+        try Task.checkCancellation()
+        let rows = result["events"]?.arrayValue ?? []
+        let decoded: [CoreEvent] = try rows.compactMap { value in
+            try Task.checkCancellation()
+            return try? ReplyDecoding.decode(CoreEvent.self, from: value)
         }
         return CoreReplayPage(
             events: decoded,
@@ -707,11 +722,7 @@ public final class CoreModel {
         let reply = try await send("list_scene_packs")
         guard reply.ok else { throw reply.error ?? CoreReplyError(code: "error", message: "list_scene_packs failed") }
         let packs = reply.result?["packs"]?.arrayValue ?? []
-        let decoder = JSONDecoder()
-        return try packs.compactMap { value in
-            let data = try JSONEncoder().encode(value)
-            return try decoder.decode(ScenePackSummary.self, from: data)
-        }
+        return try await ReplyDecoding.decodeOffMain([ScenePackSummary].self, from: .array(packs))
     }
 
     /// `import_scene_pack {path}`: the daemon validates and installs the
@@ -758,10 +769,11 @@ public final class CoreModel {
     }
 
     /// Sends and decodes; a `not ok` reply becomes its `CoreReplyError`.
-    public func request<T: Decodable>(_ name: String, args: [String: JSONValue] = [:], as type: T.Type, timeout: TimeInterval? = nil) async throws -> T {
+    public func request<T: Decodable & Sendable>(_ name: String, args: [String: JSONValue] = [:],
+                                                 as type: T.Type, timeout: TimeInterval? = nil) async throws -> T {
         let reply = try await send(name, args: args, timeout: timeout)
         guard reply.ok else { throw reply.error ?? CoreReplyError(code: "error", message: "\(name) failed") }
-        return try ReplyDecoding.decode(type, from: reply.result)
+        return try await ReplyDecoding.decodeOffMain(type, from: reply.result)
     }
 
     // MARK: Usage Center (app-proposed extensions, see app/README.md)

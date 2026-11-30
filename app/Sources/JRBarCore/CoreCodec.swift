@@ -169,6 +169,7 @@ public enum CoreCodec {
 /// Splits a byte stream into newline-terminated frames, keeping the tail.
 public struct NDJSONSplitter: Sendable {
     private var buffer = Data()
+    private var discardingOversizedFrame = false
     public private(set) var droppedOversizedFrames = 0
     /// The `t` of the frame that was dropped last, when its start showed one.
     public private(set) var lastDroppedOversizedType: String?
@@ -178,27 +179,44 @@ public struct NDJSONSplitter: Sendable {
     /// Feed bytes; returns every complete frame (without its newline). A
     /// frame past the 1 MiB limit is dropped rather than buffered forever.
     public mutating func feed(_ data: Data) -> [Data] {
-        buffer.append(data)
+        if discardingOversizedFrame {
+            guard let newline = data.firstIndex(of: 0x0A) else { return [] }
+            discardingOversizedFrame = false
+            buffer.append(data[data.index(after: newline)...])
+        } else {
+            buffer.append(data)
+        }
         var frames: [Data] = []
         while let newline = buffer.firstIndex(of: 0x0A) {
             let frame = buffer.subdata(in: buffer.startIndex..<newline)
             buffer.removeSubrange(buffer.startIndex...newline)
             let trimmed = frame.last == 0x0D ? frame.dropLast() : frame[...]
             if trimmed.isEmpty { continue }
+            if trimmed.count > CoreCodec.maxFrameBytes {
+                recordOversizedFrame(frame)
+                continue
+            }
             frames.append(Data(trimmed))
         }
-        if buffer.count > CoreCodec.maxFrameBytes {
-            lastDroppedOversizedType = CoreCodec.declaredType(ofFrame: buffer)
+        let pendingCR = buffer.count == CoreCodec.maxFrameBytes + 1 && buffer.last == 0x0D
+        if buffer.count > CoreCodec.maxFrameBytes && !pendingCR {
+            recordOversizedFrame(buffer)
             buffer.removeAll(keepingCapacity: false)
-            droppedOversizedFrames += 1
+            discardingOversizedFrame = true
         }
         return frames
+    }
+
+    private mutating func recordOversizedFrame(_ frame: Data) {
+        lastDroppedOversizedType = CoreCodec.declaredType(ofFrame: frame)
+        droppedOversizedFrames += 1
     }
 
     /// The bytes after the last newline, for a stream that has ended: a
     /// trailing carriage return trimmed, nil when nothing is buffered. The
     /// buffer is cleared, so a second call returns nil.
     public mutating func finish() -> Data? {
+        defer { discardingOversizedFrame = false }
         let tail = buffer.last == 0x0D ? buffer.dropLast() : buffer[...]
         buffer.removeAll()
         return tail.isEmpty ? nil : Data(tail)

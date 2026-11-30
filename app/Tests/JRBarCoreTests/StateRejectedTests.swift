@@ -77,4 +77,18 @@ struct StateRejectedTests {
         #expect(splitter.droppedOversizedFrames == 1)
         #expect(splitter.lastDroppedOversizedType == "state")
     }
+
+    @Test("an oversized reply stays discarded through its newline")
+    func oversizedReplyDoesNotTurnItsTailIntoAnotherFrame() {
+        var splitter = NDJSONSplitter()
+        var oversized = Data(#"{"t":"reply","v":1,"pad":""#.utf8)
+        oversized.append(Data(repeating: 0x78, count: CoreCodec.maxFrameBytes))
+        #expect(splitter.feed(oversized).isEmpty)
+        #expect(splitter.feed(Data(repeating: 0x78, count: CoreCodec.maxFrameBytes + 2)).isEmpty)
+        let next = Data(#"{"t":"reply","v":1,"id":"next","ok":true}"#.utf8)
+        let tail = Data("\"}\n".utf8) + next + Data([0x0A])
+        #expect(splitter.feed(tail) == [next])
+        #expect(splitter.droppedOversizedFrames == 1)
+        #expect(splitter.lastDroppedOversizedType == "reply")
+    }
 }

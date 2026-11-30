@@ -88,8 +88,9 @@ public struct CoreReplyClock: Sendable {
 ///
 /// One background thread owns the socket: connect, read, split frames,
 /// decode, hand each message to the handler (on that thread; `CoreModel`
-/// hops to the main actor). Writes come from any thread, serialised by a
-/// lock, and each `command` waits for the `reply` carrying its id. When the
+/// hops to the main actor). A serial queue writes commands. The reader
+/// writes the handshake under the same write lock. Each command suspends
+/// until the reply carrying its id. When the
 /// socket drops every pending command fails with `.disconnected` and the
 /// thread reconnects on the protocol's backoff schedule.
 public final class CoreClient: @unchecked Sendable {
@@ -132,6 +133,7 @@ public final class CoreClient: @unchecked Sendable {
     private let auth: CoreAuthSecret?
 
     private let lock = NSLock()
+    private let writer = DispatchQueue(label: "jrbar.core.writer", qos: .userInitiated)
     private let wakeup = NSCondition()
     private var thread: Thread?
     /// A restart waits until the current socket owner has finished stopping.
@@ -297,6 +299,7 @@ public final class CoreClient: @unchecked Sendable {
         try await send(name: name, args: args, timeout: timeout, idleGeneration: nil)
     }
 
+    @concurrent
     private func send(name: String, args: [String: JSONValue] = [:], timeout: TimeInterval? = nil,
                       idleGeneration: UInt64?) async throws -> CoreReply {
         try Task.checkCancellation()
@@ -349,12 +352,11 @@ public final class CoreClient: @unchecked Sendable {
                         else { self.dropConnection(socket, generation: generation) }
                     }
                 }
-                if let errno = writeAll(socket, bytes, generation: generation, commandID: command.id) {
-                    if let waiting = takePending(command.id) {
-                        waiting.resume(throwing: CoreClientError.writeFailed(errno))
+                writer.async { [self] in
+                    if let errno = writeAll(socket, bytes, generation: generation, commandID: command.id) {
+                        takePending(command.id)?.resume(throwing: CoreClientError.writeFailed(errno))
+                        dropConnection(socket, generation: generation)
                     }
-                    dropConnection(socket, generation: generation)
-                    return
                 }
             }
         } onCancel: {

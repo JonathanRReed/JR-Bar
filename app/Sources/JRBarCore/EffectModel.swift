@@ -719,10 +719,12 @@ public enum ReplyDecoding {
     /// 3.5 ms for a 100-item `session_timeline` page. On the main actor
     /// that is a dropped frame, or ten. The value that comes back is
     /// `Sendable` and exactly what `decode` returns, errors included.
+    @concurrent
     public static func decodeOffMain<T: Decodable & Sendable>(_ type: T.Type,
                                                               from value: JSONValue?) async throws -> T {
-        try await Task.detached(priority: .userInitiated) {
-            try decode(type, from: value)
-        }.value
+        try Task.checkCancellation()
+        let decoded = try decode(type, from: value)
+        try Task.checkCancellation()
+        return decoded
     }
 }
