@@ -1,6 +1,7 @@
 import AppKit
 import JRBarCore
 import JRBarLEDS
+import OSLog
 import QuartzCore
 
 /// Builds one Screen Bar keyframe plan at a time. A burst of new programs
@@ -186,7 +187,24 @@ final class ScreenBarController {
     /// Shown, asleep, stepped aside — and whether anybody can see the
     /// band at all, whose edges park and restart its clocks.
     private var visibility = ScreenBarVisibility()
+    private var loggedVisibility = ScreenBarVisibility()
+    private var outsideAllowedSpace = false
+    private var loggedOutsideAllowedSpace = false
+    private var loggedWindowOrder: Bool?
+    private var loggedLight: LightOutput?
+    private var programIsDark = false
+    private enum LightOutput: String {
+        case waiting = "waiting for a valid light program"
+        case dark = "light off by program"
+        case playing = "light program active"
+    }
     var isLiveOnScreen: Bool { visibility.live }
+    /// A pull can clear a cover. Only an AppKit occlusion event plus
+    /// its matching read can confirm a new one.
+    var occlusionReading: (@MainActor (NSWindow) -> Bool?)?
+    var displaySleepReading: (@MainActor () -> Bool?)?
+    var visibilityNotice: (@MainActor (String) -> Void)?
+    private static let visibilityLog = Logger(subsystem: "devin.jrbar", category: "screen-bar")
     var onWillReveal: (@MainActor () -> Void)?
     /// Every edge of "somebody can see the band": the hover poll
     /// (`ScreenBarInteraction.setParked`) follows it.
@@ -520,6 +538,19 @@ final class ScreenBarController {
     /// second of slack to ride other wakeups, not the 4 Hz it once did.
     private var islandWatch: Timer?
     private static let islandWatchInterval: TimeInterval = 1.0
+    private static let parkedWatchInterval: TimeInterval = 2.0
+    private struct DisplayPlacement: Equatable {
+        let id: CGDirectDisplayID
+        let frame: NSRect
+        let scale: CGFloat
+
+        init(_ screen: NSScreen) {
+            id = ScreenBarGeometry.displayID(of: screen)
+            frame = screen.frame
+            scale = screen.backingScaleFactor
+        }
+    }
+    private var positionedDisplay: DisplayPlacement?
     /// The pending settle pass (`scheduleIslandRescan`).
     private var islandRescanWork: DispatchWorkItem?
     /// The daemon's last epoch anchor — kept so wake can re-lock: the
@@ -593,6 +624,7 @@ final class ScreenBarController {
     let notificationCenter: NotificationCenter
     let workspaceCenter: NotificationCenter
     private let nativeNoticesEnabled: Bool
+    private let windowPresenter: WindowPresenter
 
     init(planRenderer: @escaping ScreenBarPlanQueue.Renderer = ScreenBarPlanQueue.defaultRenderer,
          reduceMotionOverride: Bool? = nil,
@@ -600,12 +632,14 @@ final class ScreenBarController {
          videoGuardOverride: (@MainActor () -> Bool)? = nil,
          nativeNoticesEnabled: Bool = true,
          notificationCenter: NotificationCenter? = nil,
-         workspaceCenter: NotificationCenter? = nil) {
+         workspaceCenter: NotificationCenter? = nil,
+         windowPresenter: WindowPresenter = .automatic) {
         self.notificationCenter = notificationCenter
             ?? (WindowPresenter.suppressesDesktop ? NotificationCenter() : .default)
         self.workspaceCenter = workspaceCenter
             ?? (WindowPresenter.suppressesDesktop ? NotificationCenter() : NSWorkspace.shared.notificationCenter)
         self.nativeNoticesEnabled = nativeNoticesEnabled
+        self.windowPresenter = windowPresenter
         planQueue = ScreenBarPlanQueue(renderer: planRenderer)
         self.reduceMotionOverride = reduceMotionOverride
         self.videoGuardOverride = videoGuardOverride
@@ -789,7 +823,10 @@ final class ScreenBarController {
     var contentOpacity: Float { view.layer?.opacity ?? 0 }
 
     func show() {
-        guard !isShown else { return }
+        if isShown {
+            refreshVisibility(discardCover: true, checkVideo: true)
+            return
+        }
         visibility.occluded = false
         if panel == nil {
             panel = ScreenBarPanel(frame: view.frame)
@@ -800,18 +837,17 @@ final class ScreenBarController {
         installObservers()
         visibility.shown = true
         reposition()
-        visibility.steppedAside = wantsVideoGuard()
         fadeVisibility(to: 0, from: 0)
-        WindowPresenter.automatic.order(panel)
+        refreshVisibility(discardCover: true, checkVideo: true, animateReveal: true)
         updateNoticeMonitors()
         updateAppMenuWatch()
-        settleVisibility(animateReveal: true)
-        present()
     }
 
     func hide() {
         visibility.shown = false
+        visibility.occluded = false
         visibility.steppedAside = false
+        outsideAllowedSpace = false
         peek.hide()
         // Settings' "Stepped aside for Keynote" line goes with the band.
         if ScreenBarLiveStatus.shared.steppedAsideForApp != nil {
@@ -834,6 +870,7 @@ final class ScreenBarController {
         panel?.contentView = nil
         panel?.close()
         panel = nil
+        positionedDisplay = nil
     }
 
     @objc private func screensChanged(_ note: Notification) {
@@ -843,7 +880,7 @@ final class ScreenBarController {
         reposition()
         // A video may fill the old screen but not the new one, or the
         // other way around, without any frontmost-app or Space change.
-        updateVideoGuard()
+        refreshVisibility(discardCover: true, checkVideo: true)
     }
 
     /// The island moved, resized, or crossed the visible threshold —
@@ -889,57 +926,107 @@ final class ScreenBarController {
     private var lastEarAvoidLeft: CGFloat?
     private var lastEarAvoidRight: CGFloat?
 
-    /// The safety poll lives exactly as long as somebody can see the
-    /// band: a hidden, sleeping or stepped-aside band has no silhouette
-    /// to keep in step, and the edge back looks once at once.
+    /// One watch while the setting is on. While parked it only checks
+    /// how to come back, and runs at half the visible geometry rate.
     private func syncIslandWatch() {
-        if visibility.live, islandWatch == nil {
-            let timer = Timer(timeInterval: Self.islandWatchInterval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.islandFrameChanged() }
-            }
-            timer.tolerance = Self.islandWatchInterval / 4
-            lifecycleHandles.track(timer: timer)
-            RunLoop.main.add(timer, forMode: .common)
-            islandWatch = timer
-            islandFrameChanged()
-        } else if !visibility.live {
-            islandWatch?.invalidate()
-            islandWatch = nil
+        let interval = visibility.live ? Self.islandWatchInterval : Self.parkedWatchInterval
+        if isShown, islandWatch?.timeInterval == interval { return }
+        islandWatch?.invalidate()
+        islandWatch = nil
+        guard isShown else { return }
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recheckVisibility() }
         }
+        timer.tolerance = interval / 4
+        lifecycleHandles.track(timer: timer)
+        RunLoop.main.add(timer, forMode: .common)
+        islandWatch = timer
+        if visibility.live { islandFrameChanged() }
+    }
+
+    func recheckVisibility() {
+        refreshVisibility(discardCover: true, checkVideo: visibility.steppedAside)
+        if visibility.live { islandFrameChanged() }
+    }
+
+    private func readOcclusion() -> Bool? {
+        guard let panel else { return nil }
+        if let occlusionReading { return occlusionReading(panel) }
+        guard panel.isVisible else { return nil }
+        return !panel.occlusionState.contains(.visible)
+    }
+
+    private func refreshVisibility(discardCover: Bool, checkVideo: Bool, animateReveal: Bool = false) {
+        guard isShown, let panel else { return }
+        let previous = visibility
+        let screen = ScreenBarGeometry.preferredScreen()
+        visibility.displayUnavailable = screen == nil && !WindowPresenter.suppressesDesktop
+        if let screen {
+            let display = DisplayPlacement(screen)
+            let asleep: Bool?
+            if let displaySleepReading { asleep = displaySleepReading() }
+            else { asleep = WindowPresenter.suppressesDesktop ? nil : CGDisplayIsAsleep(display.id) != 0 }
+            if let asleep {
+                if visibility.displayAsleep, !asleep { realignAfterWake() }
+                visibility.displayAsleep = asleep
+            }
+            if positionedDisplay != display { reposition() }
+        }
+        let videoChanged = checkVideo && syncVideoGuard()
+        // AppKit enforces the full-screen collection behavior. Retry
+        // ordering on recovery so a missed Space event cannot strand it.
+        if !visibility.displayUnavailable, !visibility.displayAsleep, !panel.isVisible {
+            windowPresenter.order(panel)
+        }
+        outsideAllowedSpace = !WindowPresenter.suppressesDesktop
+            && !showsInFullScreen && !panel.isOnActiveSpace
+        let covered = readOcclusion()
+        // AppKit has no timestamp for occlusionState. A covered value
+        // can still be from the old Space, or from a missed event. Give
+        // confirmed cover one parked watch interval, then fail open.
+        if discardCover || covered != true { visibility.occluded = false }
+        if previous != visibility || islandWatch == nil || contentOpacity != (visibility.live ? 1 : 0) {
+            settleVisibility(animateReveal: animateReveal || videoChanged)
+        } else {
+            noteVisibilityEdges()
+        }
+        if videoChanged { onGeometryChange?() }
     }
 
     /// A visibility fact moved: on an edge of "somebody can see it", the
     /// island watch, the hover poll, the frame clock and the ears'
     /// timelines start or park together.
     private func settleVisibility(animateReveal: Bool = false) {
-        if !visibility.shown || visibility.occluded || visibility.displayAsleep {
-            fadeVisibility(to: 0, from: 0)
+        if !visibility.live, contentOpacity != 0 {
+            let stepAside = isShown && visibility.steppedAside && !visibility.displayAsleep
+                && !visibility.occluded && !visibility.displayUnavailable
+            fadeVisibility(to: 0, from: stepAside ? nil : 0)
         }
         let edge = visibility.settle()
-        if edge == true { onWillReveal?() }
+        let revealing = visibility.live && contentOpacity != 1
+        if edge == true || revealing { onWillReveal?() }
         updateAccessibility()
         syncPlanAdmission()
-        guard let live = edge, live == visibility.live else { return }
-        view.wingsLive = live
         syncIslandWatch()
-        present()
-        onLiveChange?(live)
-        // An ordered-in window may return on a Space before AppKit sends
-        // its occlusion notification. Its layer stays clear until the
-        // reveal callback has installed the current wings.
-        if live, visibility.live {
+        if let live = edge, live == visibility.live {
+            view.wingsLive = live
+            present()
+            onLiveChange?(live)
+        }
+        if revealing, visibility.live {
             view.layoutSubtreeIfNeeded()
             fadeVisibility(to: 1, from: animateReveal ? 0 : 1)
         }
+        noteVisibilityEdges()
     }
 
     @objc private func occlusionChanged(_ note: Notification) {
-        guard isShown, let panel else { return }
-        setOccluded(!panel.occlusionState.contains(.visible))
+        guard isShown, let covered = readOcclusion() else { return }
+        setOccluded(covered)
     }
 
     func setOccluded(_ occluded: Bool) {
-        guard occluded != visibility.occluded else { return }
+        guard isShown, occluded != visibility.occluded else { return }
         visibility.occluded = occluded
         settleVisibility()
     }
@@ -952,14 +1039,55 @@ final class ScreenBarController {
         let interval = AppLatency.begin("Screen Bar wake")
         defer { AppLatency.end("Screen Bar wake", interval) }
         visibility.displayAsleep = false
+        realignAfterWake()
+        refreshVisibility(discardCover: true, checkVideo: true)
+        // Refresh playback even if a missed sleep left the band live.
+        present()
+    }
+
+    private func realignAfterWake() {
         if let epoch = lastAnchorEpoch {
             let now = CACurrentMediaTime()
             // The strip keeps looping through sleep, even when its program
             // began before this Mac booted. Only invalid anchors restart here.
             anchor = Self.mediaTime(forEpoch: epoch, mediaNow: now) ?? now
         }
-        settleVisibility()
-        present()
+    }
+
+    private func noteVisibilityEdges() {
+        var changes: [String] = []
+        if visibility.shown != loggedVisibility.shown {
+            changes.append(isShown ? "shown" : "hidden by setting")
+        }
+        if visibility.displayAsleep != loggedVisibility.displayAsleep {
+            changes.append(visibility.displayAsleep ? "display asleep" : "display awake")
+        }
+        if visibility.occluded != loggedVisibility.occluded {
+            changes.append(visibility.occluded ? "covered" : "cover no longer confirmed")
+        }
+        if visibility.steppedAside != loggedVisibility.steppedAside {
+            changes.append(visibility.steppedAside ? "stepped aside for video or hidden app" : "step-aside cleared")
+        }
+        if visibility.displayUnavailable != loggedVisibility.displayUnavailable {
+            changes.append(visibility.displayUnavailable ? "display unavailable" : "display available")
+        }
+        if outsideAllowedSpace != loggedOutsideAllowedSpace {
+            changes.append(outsideAllowedSpace ? "outside active Space with full-screen display off" : "Space allows the band")
+        }
+        let order = isShown && !WindowPresenter.suppressesDesktop ? panel?.isVisible : nil
+        if order != loggedWindowOrder, let order {
+            changes.append(order ? "window ordered in" : "window ordered out")
+        }
+        let light: LightOutput? = isShown ? (sampler == nil ? .waiting : programIsDark ? .dark : .playing) : nil
+        if light != loggedLight, let light { changes.append(light.rawValue) }
+        loggedVisibility = visibility
+        loggedOutsideAllowedSpace = outsideAllowedSpace
+        loggedWindowOrder = order
+        loggedLight = light
+        guard !changes.isEmpty else { return }
+        let message = changes.joined(separator: ", ")
+        Self.visibilityLog.notice("Screen Bar visibility: \(message, privacy: .public)")
+        visibilityNotice?(message)
     }
 
     /// Reduce Motion toggled in System Settings: freeze the moving program
@@ -1003,12 +1131,16 @@ final class ScreenBarController {
     }
 
     @objc private func frontmostMayHaveChanged(_ note: Notification) {
-        updateVideoGuard()
+        if note.name == NSWorkspace.activeSpaceDidChangeNotification {
+            refreshVisibility(discardCover: true, checkVideo: true)
+        } else {
+            updateVideoGuard()
+        }
         // A window entering or leaving full screen is still resizing when
         // the Space change lands; look again once it has settled.
         videoGuardRecheck?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.updateVideoGuard() }
+            MainActor.assumeIsolated { self?.refreshVisibility(discardCover: false, checkVideo: true) }
         }
         videoGuardRecheck = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
@@ -1047,14 +1179,17 @@ final class ScreenBarController {
 
     /// Fades the band out over a full-screen video, and back in after.
     private func updateVideoGuard() {
+        refreshVisibility(discardCover: false, checkVideo: true)
+    }
+
+    private func syncVideoGuard() -> Bool {
+        hideOverVideo = UserDefaults.standard.object(forKey: Self.hideOverVideoDefaultsKey) as? Bool ?? true
         let want = wantsVideoGuard()
-        guard want != steppedAsideForVideo, isShown else { return }
+        guard want != steppedAsideForVideo, isShown else { return false }
         visibility.steppedAside = want
         if want { peek.hide() }
         publishStatus()
-        settleVisibility(animateReveal: true)
-        onGeometryChange?()
-        if want, !visibility.occluded, !visibility.displayAsleep { fadeVisibility(to: 0) }
+        return true
     }
 
     /// Whether `pid` has an ordinary on-screen window filling `screen`: its
@@ -1274,6 +1409,7 @@ final class ScreenBarController {
     private func reposition() {
         guard panel != nil else { return }
         guard let screen = ScreenBarGeometry.preferredScreen() else { return }
+        positionedDisplay = DisplayPlacement(screen)
         let oldRects = (view.bandRect, view.leftWingRect, view.rightWingRect, view.housingRect, view.nativeShoulderPath?.boundingBoxOfPath)
         let oldWingGeometry = view.wingGeometry
         let depth = ScreenBarGeometry.notchDepth(of: screen)
@@ -1467,6 +1603,9 @@ final class ScreenBarController {
     /// pulse under the notch swell together. Without it the program starts
     /// now, as a file feed would.
     func apply(programText text: String, anchorEpoch: Double? = nil, stripTransfer transfer: CoreStripTransfer? = nil, sourceLedCount requestedSource: Int? = nil) {
+        if visibility.occluded {
+            refreshVisibility(discardCover: false, checkVideo: false)
+        }
         let sourceCount = requestedSource ?? ScreenBarGeometry.ledCount
         if sourceCount == sourceLedCount, text == lastSeenText, anchorEpoch == lastSeenAnchor, transfer == lastSeenTransfer, sampler != nil {
             // A verbatim republish -- same text at the same epoch -- carries
@@ -1548,6 +1687,8 @@ final class ScreenBarController {
         let sampler = LEDSSampler(program: program, ledCount: sourceCount, initialCodes: initial,
                                   outputLedCount: ScreenBarGeometry.ledCount)
         self.sampler = sampler
+        programIsDark = sampler.brightness == 0 || compiledText.trimmingCharacters(in: .whitespacesAndNewlines) == "off"
+            || (sampler.isStatic && sampler.codes(atMilliseconds: 0).allSatisfy { $0 == .black })
         plan = nil
         planGeneration &+= 1
         let generation = planGeneration
@@ -1564,6 +1705,7 @@ final class ScreenBarController {
         // once ready it takes over at this same anchor.
         present()
         syncPlanAdmission()
+        noteVisibilityEdges()
     }
 
     /// Planning is display work. Hidden, sleeping, stepped-aside and held
@@ -1790,10 +1932,11 @@ struct ScreenBarVisibility: Equatable {
     var displayAsleep = false
     var occluded = false
     var steppedAside = false
+    var displayUnavailable = false
     /// The `live` the clocks were last set to.
     private(set) var applied = false
 
-    var live: Bool { shown && !displayAsleep && !occluded && !steppedAside }
+    var live: Bool { shown && !displayAsleep && !occluded && !steppedAside && !displayUnavailable }
 
     /// The edge since the last settle, once: true starts the clocks,
     /// false parks them, nil leaves them as they are.
