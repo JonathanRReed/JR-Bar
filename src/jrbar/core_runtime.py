@@ -78,7 +78,8 @@ from .state_paths import default_state_dir
 
 CORE_VERSION: Final = __version__
 LINKED_SYNC_TICK_SECONDS: Final = 1.0
-HOOK_BATCH_SECONDS: Final = 0.04
+HOOK_BATCH_SECONDS: Final = 0.12
+URGENT_HOOK_BATCH_SECONDS: Final = 0.04
 SUPERVISION_SECONDS: Final = 2.0
 EXTRAS_TTL_SECONDS: Final = 30.0
 # How long after a session's last event the daemon keeps re-reading a
@@ -5114,9 +5115,10 @@ def build_headless_controller_class() -> type:
         headless = True
 
         def schedule_event_refresh(self, *, urgent: bool = False) -> None:
+            promote = urgent and not self._event_refresh_urgent
             if urgent:
                 self._event_refresh_urgent = True
-            if self.event_refresh_pending or getattr(self, "_runtime_termination_started", False):
+            if (self.event_refresh_pending and not promote) or getattr(self, "_runtime_termination_started", False):
                 return
             self.event_refresh_pending = True
             try:
@@ -5125,14 +5127,26 @@ def build_headless_controller_class() -> type:
                 self.event_refresh_pending = False
 
         def coreArmEventRefresh_(self, _payload):
-            if self._core_event_refresh_timer is None:
-                try:
-                    self._core_event_refresh_timer = _schedule_timer(HOOK_BATCH_SECONDS, self, "coreFlushEventRefresh:", False)
-                except Exception:
-                    self.event_refresh_pending = False
-                    raise
+            if not self.event_refresh_pending:
+                return
+            interval = URGENT_HOOK_BATCH_SECONDS if self._event_refresh_urgent else HOOK_BATCH_SECONDS
+            deadline = time.monotonic() + interval
+            timer = self._core_event_refresh_timer
+            if timer is not None:
+                if deadline >= self._core_event_refresh_deadline:
+                    return
+                timer.invalidate()
+                self._core_event_refresh_timer = None
+            try:
+                self._core_event_refresh_timer = _schedule_timer(interval, self, "coreFlushEventRefresh:", False)
+                self._core_event_refresh_deadline = deadline
+            except Exception:
+                self.event_refresh_pending = False
+                raise
 
         def coreFlushEventRefresh_(self, _timer):
+            if _timer is not self._core_event_refresh_timer:
+                return
             self._core_event_refresh_timer = None
             if self.event_refresh_pending:
                 self.refreshFromEvent_(None)
@@ -5296,6 +5310,7 @@ def build_headless_controller_class() -> type:
             self._core_settings_timer = None
             self._core_deck_timer = None
             self._core_event_refresh_timer = None
+            self._core_event_refresh_deadline = 0.0
             self._core_supervision_timer = None
             self._core_supervisor_watch = None
             self._core_supervisor_pid = None

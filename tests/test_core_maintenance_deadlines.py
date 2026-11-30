@@ -81,6 +81,35 @@ def test_linked_timer_runs_only_while_a_pair_needs_correction(monkeypatch):
     assert timers[0].cancelled
 
 
+@pytest.mark.parametrize("urgent", [False, True])
+def test_tool_hint_burst_refreshes_once_and_an_ask_can_bring_it_forward(monkeypatch, urgent):
+    controller, clock, timers = rig(monkeypatch)
+    controller._core_event_refresh_timer = None
+    controller.event_refresh_pending = False
+    controller._event_refresh_urgent = False
+    posted = []
+    refreshes = []
+    controller.performSelectorOnMainThread_withObject_waitUntilDone_ = lambda *args: posted.append(args)
+    controller.refreshFromEvent_ = lambda _: refreshes.append(clock[0])
+
+    controller.schedule_event_refresh()
+    controller.coreArmEventRefresh_(None)
+    assert len(posted) == 1 and timers[0].delay == 0.12
+    clock[0] += 0.050 if urgent else 0.080
+    controller.schedule_event_refresh(urgent=urgent)
+    if urgent:
+        assert len(posted) == 2
+        controller.coreArmEventRefresh_(None)
+        assert timers[0].cancelled and timers[1].delay == 0.04
+        controller.coreFlushEventRefresh_(timers[0])
+        assert refreshes == []
+    else:
+        assert len(posted) == 1 and len(timers) == 1
+    clock[0] = 100.09 if urgent else 100.12
+    controller.coreFlushEventRefresh_(timers[-1])
+    assert refreshes == [clock[0]]
+
+
 def test_a_failed_pad_probe_leaves_the_next_probe_armed(monkeypatch):
     controller, clock, timers = rig(monkeypatch)
     controller._core_deck_integration = lambda: (True, "synthetic")
