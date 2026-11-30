@@ -35,7 +35,10 @@ struct StateFrameLoadTests {
         #expect(before.deliveries == 48)
         #expect(after.deliveries == 8)
         #expect(after.publishes < before.publishes)
-        #expect(after.panelBodies == 0)
+        #if DEBUG
+        #expect(after.panelBodies > 0)
+        #expect(after.panelBodies < before.panelBodies)
+        #endif
         #expect(after.rowProjections == 8)
         #expect(after.iconImageRequests == 1)
         #expect(before.iconImageRequests == 9)
@@ -44,7 +47,7 @@ struct StateFrameLoadTests {
     private func replay(sessionCount: Int, baseline: Bool) async throws -> Counts {
         let sessions = (0..<sessionCount).map { PanelRowsMemoTests.session("fixture-\($0)") }
         let (core, store) = PanelRowsMemoTests.liveStore(sessions)
-        let panel = PanelController(store: store)
+        let panel = baseline ? nil : PanelController(store: store)
         let renderer = StatusIconRenderer()
         var counts = Counts()
         #if DEBUG
@@ -55,10 +58,10 @@ struct StateFrameLoadTests {
         oldWindow?.isReleasedWhenClosed = false
         let oldHost = oldWindow.map { _ in NSHostingView(rootView: PanelView(store: store)) }
         oldWindow?.contentView = oldHost
-        oldHost?.layoutSubtreeIfNeeded()
-        _ = oldHost?.fittingSize
+        let host = oldHost ?? panel?.hosting
+        host?.layoutSubtreeIfNeeded()
+        _ = host?.fittingSize
         counts.panelBodies = 0
-        #expect(panel.hosting == nil)
         _ = store.rows
         let initialProjections = store.rowProjections
         var currentSpec: StatusIconSpec?
@@ -93,6 +96,13 @@ struct StateFrameLoadTests {
             }
         }
 
+        func layOutHost() async {
+            host?.needsLayout = true
+            host?.layoutSubtreeIfNeeded()
+            _ = host?.fittingSize
+            await drainMainQueue()
+        }
+
         updateIcon()
         for burst in 0..<8 {
             var slot: CoreStateDelivery.Slot?
@@ -125,21 +135,20 @@ struct StateFrameLoadTests {
                 let update = try #require(decoded)
                 if baseline {
                     publish(update)
-                    oldHost?.needsLayout = true
-                    oldHost?.layoutSubtreeIfNeeded()
-                    _ = oldHost?.fittingSize
-                    await drainMainQueue()
+                    await layOutHost()
                 } else if let newSlot = delivery.enqueue(update) {
                     #expect(slot == nil)
                     slot = newSlot
                 }
             }
-            if let update = slot?.take() { publish(update) }
+            if let update = slot?.take() {
+                publish(update)
+                await layOutHost()
+            }
             #expect(core.sessions.map(\.id) == order)
             #expect(core.health == .object(["fixture": .number(Double(7 + burst * 6))]))
         }
         _ = store.rows
-        #expect(panel.hosting == nil)
         counts.rowProjections = store.rowProjections - initialProjections
         oldWindow?.contentView = nil
         oldWindow?.close()
@@ -148,38 +157,65 @@ struct StateFrameLoadTests {
 
     private enum ProbeError: Error { case expectedDelta }
 
-    @Test func aDetachedPanelStaysInertAndReopensWithTheSameHost() async throws {
-        let (core, store) = PanelRowsMemoTests.liveStore([PanelRowsMemoTests.session("first")])
+    @Test func theAttachedPanelKeepsItsHostAndReopensWithCurrentFacts() async throws {
+        let one = PanelRowsMemoTests.session("one")
+        let two = PanelRowsMemoTests.session("two")
+        let three = PanelRowsMemoTests.session("three")
+        let four = PanelRowsMemoTests.session("four")
+        let (core, store) = PanelRowsMemoTests.liveStore([one, two, three])
+        store.providerList.readRows = { [] }
         let panel = PanelController(store: store)
         var evaluations = 0
         #if DEBUG
-        store.onPanelBody = { evaluations += 1 }
+        var renderedSessions: [String] = []
+        var renderedUsage: [String] = []
+        var renderedAsks: [String] = []
+        store.onPanelBody = { [weak store] in
+            guard let store else { return }
+            evaluations += 1
+            renderedSessions = store.core.allSessions.map(\.id)
+            renderedUsage = store.panelUsage.map(\.id)
+            renderedAsks = store.askRows.map(\.id)
+        }
         #endif
         panel.open()
         let host = try #require(panel.hosting)
         _ = host.fittingSize
-        let first = evaluations
+        #expect(store.readoutClockIsRunning)
         panel.trimClosedContent()
         #expect(panel.hosting === host)
         panel.close()
         await drainMainQueue()
-        #expect(host.window == nil)
+        #expect(host.window != nil)
+        #expect(!store.readoutClockIsRunning)
+        let parkedClock = store.readoutClock.now
         let parked = evaluations
+        let ask = CoreAsk(session: "four", kind: "permission", summary: "Example")
+        let window = CoreUsageWindow(name: "5h", usedPct: 21)
+        let usage = CoreUsage(providers: [CoreProviderUsage(id: "codex", windows: [window])])
         for index in 1...48 {
-            let row = PanelRowsMemoTests.session("fixture-\(index)")
-            core.apply(.state(PanelRowsMemoTests.state(index + 1, [row])))
+            let changingRow = PanelRowsMemoTests.session("two", since: Double(index))
+            var state = PanelRowsMemoTests.state(index + 1, index < 24 ? [changingRow, one, four] : [four, changingRow])
+            if index == 48 {
+                state.asks = [ask]
+                state.usage = usage
+            }
+            core.apply(.state(state))
             await drainMainQueue()
         }
-        #if DEBUG
-        #expect(first > 0)
-        #expect(evaluations == parked)
-        #endif
-        print("P2_PANEL_PARKED frames=48 bodies=\(evaluations - parked)")
+        #expect(store.readoutClock.now == parkedClock)
+        print("P3_PANEL_ATTACHED frames=48 bodies=\(evaluations - parked) clock_running=\(store.readoutClockIsRunning)")
         panel.open()
         defer { panel.close() }
         #expect(panel.hosting === host)
-        #expect(host.window != nil)
-        #expect(store.visibleRowIDs == ["fixture-48"])
+        #expect(store.visibleRowIDs == ["four", "two"])
+        #expect(store.panelUsage.map(\.id) == ["codex"])
+        #expect(store.askRows.map(\.id) == ["four"])
+        #if DEBUG
+        #expect(renderedSessions == ["four", "two"])
+        #expect(renderedUsage == ["codex"])
+        #expect(renderedAsks == ["four"])
+        #endif
     }
 
     @Test func closingDismissesPanelPopoversAndKeepsTheirDraftsAfterPressure() async throws {

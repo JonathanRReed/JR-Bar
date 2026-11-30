@@ -422,6 +422,7 @@ final class PanelStore {
     var whyRowFrame: CGRect = .zero
 
     @ObservationIgnored private var clock: Timer?
+    var readoutClockIsRunning: Bool { clock?.isValid == true }
     @ObservationIgnored private var brightnessFlush: DispatchWorkItem?
     @ObservationIgnored private var brightnessSentAt = Date.distantPast
     @ObservationIgnored private var toastClear: DispatchWorkItem?
@@ -561,12 +562,14 @@ final class PanelStore {
         selectionByKeyboard = false
         now = Date()
         clock?.invalidate()
+        let generation = panelGeneration
         let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.now = Date()
+                guard let self, self.isOpen, self.panelGeneration == generation else { return }
+                self.now = Date()
                 // Throttled per id inside the store: each row is asked
                 // about at most every `SessionUsageStore.freshFor`.
-                self?.refreshSessionUsage()
+                self.refreshSessionUsage()
             }
         }
         RunLoop.main.add(timer, forMode: .common)

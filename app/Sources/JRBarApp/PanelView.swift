@@ -680,7 +680,10 @@ struct AskRow: View {
     /// When the hook's hold on this ask lapses: the verbs are drawn again
     /// at that moment, not a clock tick later, so Always and the choices
     /// leave with the hold.
-    private var holdEnd: Date? { row.ask.flatMap { AskHold.end($0, at: store.now) } }
+    private var holdEnd: Date? {
+        guard store.isOpen, !snapshot else { return nil }
+        return row.ask.flatMap { AskHold.end($0, at: store.now) }
+    }
 
     /// The card's verbs, re-drawn once more at the hold's end. A render
     /// proof's still is taken at the store's clock, not the timeline's.
@@ -689,7 +692,7 @@ struct AskRow: View {
     /// never fired.
     private var verbRow: some View {
         TimelineView(.explicit(ExplicitTimeline.moments(holdEnd.map { [$0] } ?? []))) { context in
-            verbs(now: snapshot ? store.now : max(store.now, context.date))
+            verbs(now: snapshot || !store.isOpen ? store.now : max(store.now, context.date))
         }
     }
 
