@@ -57,6 +57,8 @@ final class ScreenBarView: NSView {
     private static let loopOpacityKey = "jrbar.resting-opacity.loop"
     private let bandLayer = CAGradientLayer()
     private let haloLayer = CAGradientLayer()
+    private var playbackBand: ScreenBarGradientTiles?
+    private var playbackHalo: ScreenBarGradientTiles?
     private let haloMask = CAGradientLayer()
     private let bandGeometryMask = CAShapeLayer()
     private let haloGeometryMask = CAShapeLayer()
@@ -238,8 +240,7 @@ final class ScreenBarView: NSView {
     }
 
     /// Install the chosen plan now, or wait and look again.
-    private func scheduleInstall() {
-        installWaitToken &+= 1
+    private func pendingInstallDelay() -> TimeInterval? {
         let now = mediaNow()
         let held = installsHeld()
         if held {
@@ -247,8 +248,13 @@ final class ScreenBarView: NSView {
         } else {
             heldSince = nil
         }
-        guard let wait = Self.installWait(sinceResize: now - resizedAt, settle: resizeSettle,
-                                          held: held, heldFor: now - (heldSince ?? now)) else {
+        return Self.installWait(sinceResize: now - resizedAt, settle: resizeSettle,
+                                held: held, heldFor: now - (heldSince ?? now))
+    }
+
+    private func scheduleInstall() {
+        installWaitToken &+= 1
+        guard let wait = pendingInstallDelay() else {
             installWaiting = false
             prepareGradient()
             return
@@ -470,6 +476,8 @@ final class ScreenBarView: NSView {
         let haloBounds = rect.insetBy(dx: -1.5, dy: -1.5)
         let haloFrame = resting ? NotchPixelGrid.snapOut(haloBounds, scale: wingGeometry.backingScale) : haloBounds
         haloLayer.frame = haloFrame
+        playbackBand?.layout(in: rect, scale: NotchPixelGrid.sanitized(wingGeometry.backingScale))
+        playbackHalo?.layout(in: haloFrame, scale: NotchPixelGrid.sanitized(wingGeometry.backingScale))
         haloMask.frame = CGRect(origin: .zero, size: haloFrame.size)
         updateLightGeometryMasks(band: rect, halo: haloFrame)
         let radius = ScreenBarGeometry.bandCapRadius(rect)
@@ -742,6 +750,8 @@ final class ScreenBarView: NSView {
     private var preparedGradient: (plan: LEDSKeyframePlan, width: CGFloat, reduced: Bool, displayFloor: Double,
                                    frames: ScreenBarGradientFrames)?
 
+    var nextInstallTurn: @MainActor () async -> Void = { await ScreenBarGradientTiles.nextTurn() }
+
     func waitForKeyframes() async { await gradientWorker?.value }
 
     func play(plan: LEDSKeyframePlan, anchor: CFTimeInterval) {
@@ -776,7 +786,14 @@ final class ScreenBarView: NSView {
                 guard !Task.isCancelled else { return }
                 guard generation == self.gradientGeneration else { continue }
                 self.preparedGradient = (request.plan, request.width, reduced, request.displayFloor, frames)
-                self.install(plan: request.plan, anchor: request.anchor, frames: frames)
+                let visible = await self.install(plan: request.plan, anchor: request.anchor,
+                                                 frames: frames, generation: generation)
+                guard generation == self.gradientGeneration else { continue }
+                if !visible {
+                    self.gradientWorker = nil
+                    if self.isPlayingKeyframes { self.scheduleInstall() }
+                    return
+                }
                 self.keyframesInstalled = true
                 self.onKeyframesInstalled?()
                 self.gradientWorker = nil
@@ -786,10 +803,124 @@ final class ScreenBarView: NSView {
         }
     }
 
-    private func install(plan: LEDSKeyframePlan, anchor: CFTimeInterval, frames: ScreenBarGradientFrames) {
+    @MainActor
+    private struct ColorTrack {
+        let source: LEDSKeyframeTrack
+        let frames: ScreenBarGradientFrames.Track
+        let start: CFTimeInterval
+        let loops: Bool
+        var key: String { loops ? ScreenBarView.loopKey : ScreenBarView.leadKey }
+    }
+
+    private func install(plan: LEDSKeyframePlan, anchor: CFTimeInterval, frames: ScreenBarGradientFrames,
+                         generation: UInt64) async -> Bool {
+        guard pendingInstallDelay() == nil else { return false }
+        let localAnchor = bandLayer.convertTime(anchor, from: nil)
+        var tracks: [ColorTrack] = []
+        if let source = plan.lead, let values = frames.lead,
+           localAnchor + Double(source.durationMs) / 1000 > CACurrentMediaTime() {
+            tracks.append(ColorTrack(source: source, frames: values, start: localAnchor, loops: false))
+        }
+        if let source = plan.loop, let values = frames.loop {
+            let start = localAnchor + Double(plan.loopStartMs) / 1000
+            tracks.append(ColorTrack(source: source, frames: values, start: start, loops: true))
+        }
+        let targets = Self.haloEnabled ? 2 : 1
+        let rows = tracks.reduce(0) { $0 + $1.frames.colors.count }
+        if rows * frames.locations.count * targets <= ScreenBarGradientTile.valuesPerTurn {
+            installDirect(plan: plan, anchor: localAnchor, frames: frames, tracks: tracks)
+            return true
+        }
+
+        let slices = ScreenBarGradientTile.partition(locations: frames.locations,
+                                                     frames: tracks.map { $0.frames.colors.count }.max() ?? 0)
+        let setup = AppLatency.begin("Screen Bar install setup")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let scale = NotchPixelGrid.sanitized(wingGeometry.backingScale)
+        let band = ScreenBarGradientTiles(slices: slices, locations: frames.locations, rest: frames.rest)
+        band.layout(in: bandLayer.frame, scale: scale)
+        playbackBand = band
+        bandLayer.addSublayer(band.root)
+        var stages = [band]
+        if Self.haloEnabled {
+            let halo = ScreenBarGradientTiles(slices: slices, locations: frames.locations, rest: frames.rest)
+            halo.layout(in: haloLayer.frame, scale: scale)
+            playbackHalo = halo
+            haloLayer.addSublayer(halo.root)
+            stages.append(halo)
+        }
+        CATransaction.commit()
+        AppLatency.end("Screen Bar install setup", setup)
+
+        for track in tracks {
+            for stage in stages {
+                for entry in stage.entries {
+                    await nextInstallTurn()
+                    guard generation == gradientGeneration, !Task.isCancelled else { return false }
+                    let canInstall = pendingInstallDelay() == nil
+                    guard canInstall else {
+                        discardPlaybackTiles()
+                        return false
+                    }
+                    addTileTrack(track, entry: entry)
+                }
+            }
+        }
+
+        await nextInstallTurn()
+        guard generation == gradientGeneration, !Task.isCancelled else { return false }
+        guard pendingInstallDelay() == nil else {
+            discardPlaybackTiles()
+            return false
+        }
+        let reveal = AppLatency.begin("Screen Bar install reveal")
         lastStops = []
         bandIsLit = planIsLit(plan)
-        let layerAnchor = bandLayer.convertTime(anchor, from: nil)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        consumeCrossfade()
+        bandLayer.colors = nil
+        haloLayer.colors = nil
+        for stage in stages { stage.root.isHidden = false }
+        CATransaction.commit()
+        installLightOpacity(plan: plan, anchor: localAnchor, frames: frames, animated: true)
+        AppLatency.end("Screen Bar install reveal", reveal)
+        return true
+    }
+
+    private func addTileTrack(_ track: ColorTrack, entry: ScreenBarGradientTiles.Entry) {
+        let interval = AppLatency.begin("Screen Bar install tile")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let animation = colorAnimation(track, stops: entry.slice.stops)
+        entry.gradient.add(animation, forKey: track.key)
+        CATransaction.commit()
+        AppLatency.end("Screen Bar install tile", interval)
+    }
+
+    private func discardPlaybackTiles() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if playbackBand?.root.isHidden == false, let frames = preparedGradient?.frames {
+            for layer in [bandLayer, haloLayer] {
+                layer.locations = frames.locations
+                layer.colors = frames.rest
+            }
+        }
+        playbackBand?.root.removeFromSuperlayer()
+        playbackHalo?.root.removeFromSuperlayer()
+        playbackBand = nil
+        playbackHalo = nil
+        CATransaction.commit()
+    }
+
+    private func installDirect(plan: LEDSKeyframePlan, anchor layerAnchor: CFTimeInterval,
+                               frames: ScreenBarGradientFrames, tracks: [ColorTrack]) {
+        let interval = AppLatency.begin("Screen Bar install direct")
+        defer { AppLatency.end("Screen Bar install direct", interval) }
+        lastStops = []
+        bandIsLit = planIsLit(plan)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -800,23 +931,10 @@ final class ScreenBarView: NSView {
             layer.locations = frames.locations
             layer.colors = frames.rest
         }
-        if let lead = plan.lead, let prepared = frames.lead, layerAnchor + Double(lead.durationMs) / 1000.0 > CACurrentMediaTime() {
-            let animation = keyframeAnimation(track: lead, prepared: prepared)
-            animation.beginTime = layerAnchor
-            animation.repeatCount = 1
-            animation.fillMode = .removed
-            animation.isRemovedOnCompletion = true
-            bandLayer.add(animation, forKey: Self.leadKey)
-            if Self.haloEnabled, let copy = animation.copy() as? CAKeyframeAnimation { haloLayer.add(copy, forKey: Self.leadKey) }
-        }
-        if let loop = plan.loop, let prepared = frames.loop {
-            let animation = keyframeAnimation(track: loop, prepared: prepared)
-            animation.beginTime = layerAnchor + Double(plan.loopStartMs) / 1000.0
-            animation.repeatCount = .infinity
-            animation.fillMode = .forwards
-            animation.isRemovedOnCompletion = false
-            bandLayer.add(animation, forKey: Self.loopKey)
-            if Self.haloEnabled, let copy = animation.copy() as? CAKeyframeAnimation { haloLayer.add(copy, forKey: Self.loopKey) }
+        for track in tracks {
+            let animation = colorAnimation(track)
+            bandLayer.add(animation, forKey: track.key)
+            if Self.haloEnabled { haloLayer.add(animation, forKey: track.key) }
         }
         CATransaction.commit()
         installLightOpacity(plan: plan, anchor: layerAnchor, frames: frames, animated: true)
@@ -888,6 +1006,7 @@ final class ScreenBarView: NSView {
         gradientGeneration &+= 1
         lastPlay = nil
         lastStops = []
+        discardPlaybackTiles()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         lightLayer.removeAnimation(forKey: "opacity")
@@ -907,11 +1026,16 @@ final class ScreenBarView: NSView {
     /// panel an uncapped animation re-renders both ~70-stop gradients
     /// (the halo's through its mask, offscreen) twice as often, for
     /// programs the presentation compiler keeps under 2 Hz of flashing.
-    private func keyframeAnimation(track: LEDSKeyframeTrack, prepared: ScreenBarGradientFrames.Track) -> CAKeyframeAnimation {
+    private func colorAnimation(_ track: ColorTrack, stops: ClosedRange<Int>? = nil) -> CAKeyframeAnimation {
         let animation = CAKeyframeAnimation(keyPath: "colors")
-        animation.values = prepared.colors
-        animation.keyTimes = prepared.times
-        animation.duration = Double(track.durationMs) / 1000.0
+        let colors = track.frames.colors
+        animation.values = stops.map { range in colors.map { Array($0[range]) } } ?? colors
+        animation.keyTimes = track.frames.times
+        animation.duration = Double(track.source.durationMs) / 1000.0
+        animation.beginTime = track.start
+        animation.repeatCount = track.loops ? .infinity : 1
+        animation.fillMode = track.loops ? .forwards : .removed
+        animation.isRemovedOnCompletion = !track.loops
         animation.calculationMode = .linear
         animation.timingFunction = CAMediaTimingFunction(name: .linear)
         animation.isAdditive = false

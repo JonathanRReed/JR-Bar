@@ -225,18 +225,16 @@ public enum NotchIsland {
     /// keeps its pieces from disagreeing. `asks` is `state.asks`: a
     /// waiting row carries the pinned ask over the one embedded in its
     /// session, the same precedence the panel's rows take (`liveAsk`).
+    /// The resting face can skip row labels and details while keeping the counts.
     public static func summarize(_ sessions: [CoreSession], asks: [CoreAsk] = [],
                                  groups: [CoreAgentGroup] = [], allSessions: [CoreSession] = [],
+                                 includeRows: Bool = true,
                                  now: Double = Date().timeIntervalSince1970) -> NotchIslandSummary {
         var s = NotchIslandSummary()
-        var tally: [String: Int] = [:]
         var oldest: (id: String, at: Double)?
         for session in sessions {
             let activity = SessionActivity.reduce(session)
             switch activity {
-            case .working:
-                s.working += 1
-                tally[session.provider, default: 0] += 1
             case .waiting:
                 s.waiting += 1
                 guard !CoreSession.isRemoteID(session.id) else { break }
@@ -249,18 +247,18 @@ public enum NotchIsland {
                 }
             case .failed:
                 if session.signalsFailure(at: now) { s.failed += 1 }
-            case .done, .ended, .idle: break
+            case .working, .done, .ended, .idle: break
             }
             switch activity {
             case .working, .waiting, .failed:
                 if activity == .failed && !session.signalsFailure(at: now) { continue }
                 s.rows.append(NotchIslandRow(
                     id: session.id,
-                    label: session.displayLabel,
+                    label: includeRows ? session.displayLabel : "",
                     provider: session.provider,
                     activity: activity,
-                    ask: activity == .waiting ? liveAsk(for: session, asks: asks) : nil,
-                    since: session.since, project: session.projectName))
+                    ask: includeRows && activity == .waiting ? liveAsk(for: session, asks: asks) : nil,
+                    since: session.since, project: includeRows ? session.projectName : nil))
             case .done, .ended, .idle: break
             }
         }
@@ -275,20 +273,25 @@ public enum NotchIsland {
             guard let root = byID[group.rootWorkKey], members.contains(where: { SessionActivity.reduce($0) == .working }) else { continue }
             let memberIDs = Set(group.members)
             s.rows.removeAll { memberIDs.contains($0.id) && ($0.activity == .working || $0.activity == .failed) }
-            var row = NotchIslandRow(id: root.id, label: root.displayLabel, provider: group.rootProvider, activity: .working,
-                since: root.since, project: root.projectName)
+            var row = NotchIslandRow(id: root.id, label: includeRows ? root.displayLabel : "",
+                                     provider: group.rootProvider, activity: .working,
+                                     since: root.since, project: includeRows ? root.projectName : nil)
+            // A later group can inspect these ids even for the count-only face.
             if s.rows.contains(where: { $0.id == row.id }) { row.id = "group:" + group.id }
-            row.workerCount = group.workerCount
-            row.members = members.filter { SessionActivity.reduce($0) != .waiting }.map {
-                NotchIslandRow(id: $0.id, label: $0.displayLabel, provider: $0.provider, activity: SessionActivity.reduce($0),
-                    since: $0.since, role: $0.id == root.id ? "Lead" : "Worker")
+            if includeRows {
+                row.workerCount = group.workerCount
+                row.members = members.filter { SessionActivity.reduce($0) != .waiting }.map {
+                    NotchIslandRow(id: $0.id, label: $0.displayLabel, provider: $0.provider,
+                                   activity: SessionActivity.reduce($0), since: $0.since,
+                                   role: $0.id == root.id ? "Lead" : "Worker")
+                }
             }
             s.rows.append(row)
         }
         // Dim workers remain visible, but do not count as an agent or a provider on the strip.
         let workingRows = s.rows.filter { $0.activity == .working && !$0.unlinked }
         s.working = workingRows.count
-        tally = Dictionary(workingRows.map { ($0.provider, 1) }, uniquingKeysWith: +)
+        let tally = Dictionary(workingRows.map { ($0.provider, 1) }, uniquingKeysWith: +)
         s.oldestWaiting = oldest?.id
         // Busiest first; the id tiebreak keeps a split house from
         // flickering between ticks, the same rule the buddy uses.
@@ -301,11 +304,15 @@ public enum NotchIsland {
         func waited(_ row: NotchIslandRow) -> Double {
             row.activity == .waiting ? (row.ask?.openedAt ?? .greatestFiniteMagnitude) : 0
         }
-        s.rows.sort { a, b in
-            if a.activity.sortRank != b.activity.sortRank { return a.activity.sortRank < b.activity.sortRank }
-            let (waitedA, waitedB) = (waited(a), waited(b))
-            if waitedA != waitedB { return waitedA < waitedB }
-            return a.label.localizedCaseInsensitiveCompare(b.label) == .orderedAscending
+        if includeRows {
+            s.rows.sort { a, b in
+                if a.activity.sortRank != b.activity.sortRank { return a.activity.sortRank < b.activity.sortRank }
+                let (waitedA, waitedB) = (waited(a), waited(b))
+                if waitedA != waitedB { return waitedA < waitedB }
+                return a.label.localizedCaseInsensitiveCompare(b.label) == .orderedAscending
+            }
+        } else {
+            s.rows.removeAll()
         }
         var parts: [String] = []
         if s.working > 0 { parts.append("\(s.working) working") }

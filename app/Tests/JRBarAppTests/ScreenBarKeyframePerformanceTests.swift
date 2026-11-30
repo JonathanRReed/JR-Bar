@@ -282,7 +282,7 @@ struct ScreenBarKeyframePerformanceTests {
         gate.finish()
         await view.waitForKeyframes()
         #expect(!view.isPlayingKeyframes && !view.keyframesInstalled)
-        let layers = (view.layer?.sublayers ?? []).flatMap { [$0] + ($0.sublayers ?? []) }
+        let layers = view.layer.map(layerDescendants) ?? []
         #expect(layers.allSatisfy { $0.animationKeys()?.isEmpty != false })
     }
 
@@ -306,7 +306,7 @@ struct ScreenBarKeyframePerformanceTests {
         view.play(plan: plan, anchor: CACurrentMediaTime())
         await view.waitForKeyframes()
         #expect(view.isPlayingKeyframes)
-        let layers = (view.layer?.sublayers ?? []).flatMap { [$0] + ($0.sublayers ?? []) }
+        let layers = view.layer.map(layerDescendants) ?? []
         let hasAnimations = layers.contains { $0.animationKeys()?.isEmpty == false }
         #expect(hasAnimations == !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         view.stopKeyframes()
@@ -394,4 +394,10 @@ struct ScreenBarKeyframePerformanceTests {
         visibility.occluded = true
         #expect(!visibility.live)
     }
+
+    @MainActor
+    private func layerDescendants(_ layer: CALayer) -> [CALayer] {
+        (layer.sublayers ?? []).flatMap { [$0] + layerDescendants($0) }
+    }
+
 }
