@@ -796,14 +796,21 @@ else:
 
             store = self._core_state_store()
             first_observation = not store.snapshot.fingerprints
-            delta = self._observe_refresh_state()
             now = time.monotonic()
             heartbeat_due = (
-                now - float(getattr(self, "_production_last_full_refresh", 0.0))
+                now - max(float(getattr(self, "_production_last_full_refresh", 0.0)),
+                          float(getattr(self, "_production_last_recovery_at", 0.0)))
                 >= FULL_REFRESH_HEARTBEAT_SECONDS
             )
             forced = bool(getattr(self, "_production_force_refresh", False))
             self._production_force_refresh = False
+            if heartbeat_due and not first_observation and not forced:
+                recover = getattr(self, "_core_recover_quiet_inputs", None)
+                if callable(recover) and recover():
+                    heartbeat_due = False
+                    self._production_last_recovery_at = now
+                    self._performance().record("refresh_recovery", 0.0, outcome="inputs_checked")
+            delta = self._observe_refresh_state()
             admission: RefreshAdmission = admit_refresh(
                 delta,
                 first_observation=first_observation,

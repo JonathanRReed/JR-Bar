@@ -111,6 +111,7 @@ DEFAULTS: Final[Mapping[str, object]] = MappingProxyType(
         "_production_core_state": None,
         "_production_intake_service": None,
         "_production_last_refresh_admitted": True,
+        "_production_last_recovery_at": 0.0,
         "_production_ledger_publisher": None,
         "_production_local_health_monitor": None,
         "_production_performance_registry": None,

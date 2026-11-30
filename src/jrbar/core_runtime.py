@@ -6093,6 +6093,32 @@ def build_headless_controller_class() -> type:
 
         # -- emission seams ----------------------------------------------------
 
+        def _core_recover_quiet_inputs(self) -> bool:
+            """Refresh independent inputs when the full projection has no clock edge."""
+            snapshot = self.last_snapshot
+            usage = getattr(self, "provider_usage_state", None)
+            if (
+                snapshot is None
+                or snapshot.statuses
+                or snapshot.stale_statuses
+                or self._lid_observation_has_power_demand()
+                or self.closed_lid_awake.active()
+                or self._core_time_driven_state_live()
+                or self.settings.remote_peers.publish_enabled
+                or self.settings.rainstick_idle_enabled
+                or self.settings.milestone_odometer_enabled
+                or any(row.lanes for row in getattr(usage, "snapshots", ()))
+            ):
+                return False
+            prior_intake = self.current_intake_report
+            prior_dnd = self.current_dnd_projection()
+            self.ingest_transcript_fallback()
+            self._request_t3_snapshot()
+            self.read_battery_snapshot()
+            self._refresh_dnd_environment("handle_environment_refresh")
+            intake = self.refresh_intake_report()
+            return intake == prior_intake and self.current_dnd_projection() == prior_dnd
+
         def refresh_(self, sender):
             if scene_leases.leases(self).expire():
                 self._core_publish_settings()

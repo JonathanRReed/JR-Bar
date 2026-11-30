@@ -2643,14 +2643,7 @@ class StatusBarController(NSObject):
             if last_sweep is None or time.monotonic() - last_sweep >= LIVENESS_STALE_SECONDS:
                 self.pollLiveness_(None)
             _t_liveness = time.monotonic()
-            try:
-                from .integration_settings import load_integration_settings
-                from .t3_compat import update_t3_snapshot_runtime
-
-                integration_settings = load_integration_settings().settings
-                update_t3_snapshot_runtime(self, integration_settings)
-            except Exception as _t3_exc:
-                log_status_bar(f"t3 snapshot error: {_t3_exc}")
+            self._request_t3_snapshot()
             from .lineage_adapters import update_lineage_runtime
 
             update_lineage_runtime(self)
@@ -2789,6 +2782,15 @@ class StatusBarController(NSObject):
             )
 
     # --- The second Mac -------------------------------------------------
+
+    def _request_t3_snapshot(self) -> None:
+        try:
+            from .integration_settings import load_integration_settings
+            from .t3_compat import update_t3_snapshot_runtime
+
+            update_t3_snapshot_runtime(self, load_integration_settings().settings)
+        except Exception as exc:
+            log_status_bar(f"t3 snapshot error: {exc}")
 
     def merged_ledger_for(self, snapshot) -> MergedLedger:
         """This desk's rows and every peer's, in one ordered ledger.

@@ -127,3 +127,29 @@ def test_a_failed_pad_probe_leaves_the_next_probe_armed(monkeypatch):
     clock[0] += 10
     controller.coreDeckProbeTick_(timers[-1])
     assert probes == [110.0]
+
+
+def test_quiet_recovery_reads_inputs_without_stepping_live_clocks(monkeypatch):
+    controller, _, _ = rig(monkeypatch)
+    calls = []
+    controller.last_snapshot = SimpleNamespace(statuses=(), stale_statuses=())
+    controller._lid_observation_has_power_demand = lambda: False
+    controller.closed_lid_awake = SimpleNamespace(active=lambda: False)
+    controller._core_time_driven_state_live = lambda: False
+    controller._core_settings_value = SimpleNamespace(
+        remote_peers=SimpleNamespace(publish_enabled=False),
+        rainstick_idle_enabled=False,
+        milestone_odometer_enabled=False,
+    )
+    controller.current_intake_report = None
+    controller.current_dnd_projection = lambda: None
+    controller.refresh_intake_report = lambda: None
+    controller.ingest_transcript_fallback = lambda: calls.append("transcripts")
+    controller._request_t3_snapshot = lambda: calls.append("t3")
+    controller.read_battery_snapshot = lambda: calls.append("battery")
+    controller._refresh_dnd_environment = lambda _: calls.append("focus")
+    assert controller._core_recover_quiet_inputs()
+    assert calls == ["transcripts", "t3", "battery", "focus"]
+    controller.last_snapshot.statuses = ("fixture session",)
+    assert not controller._core_recover_quiet_inputs()
+    assert len(calls) == 4
