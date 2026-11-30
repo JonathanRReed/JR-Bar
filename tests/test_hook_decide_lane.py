@@ -28,6 +28,7 @@ from jrbar.hook_ingress_protocol import (
     encode_hook_ingress_request,
     submit_hook_ingress_for_decision,
 )
+from jrbar.hook_pending import drain_pending_hooks
 from jrbar.providers import opencode_plugin_source_for_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -240,6 +241,25 @@ def test_opencode_v2_native_permission_matrix(
                 }]
                 assert json.loads(stdout) == expected
                 assert broker.parked_count() == 0
+                if scenario == "daemon_down":
+                    path = sock_dir / "opencode.pending.jsonl"
+                    row = json.loads(path.read_text())
+                    observation = json.loads(row["payload"])
+                    assert set(observation) == {
+                        "hook_event_name", "session_id", "request_id", "timestamp", "opencode_observe_until",
+                    }
+                    assert observation["hook_event_name"] == "PermissionRequest"
+                    assert observation["request_id"] == "per_test"
+                    drained = []
+                    drain_pending_hooks(drained.append, state_dir=sock_dir)
+                    assert len(drained) == 1 and drained[0].decide_ms is None
+
+                    observation["opencode_observe_until"] = 1
+                    row["payload"] = json.dumps(observation)
+                    path.write_text(json.dumps(row) + "\n")
+                    drained.clear()
+                    drain_pending_hooks(drained.append, state_dir=sock_dir)
+                    assert drained == []
                 assert not list(sock_dir.glob("*.pending.jsonl"))
             finally:
                 if process.poll() is None:

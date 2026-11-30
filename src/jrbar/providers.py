@@ -685,8 +685,10 @@ function v2Event(event) {
 }
 
 let deciding = 0;
+const DECIDE_UNAVAILABLE = 75; // EX_TEMPFAIL from jrbar-hook
+const PERMISSION_REPLAY_MS = 50000;
 
-async function offerPermission(ctx, data, payload, signal) {
+async function offerPermission(ctx, data, observation, payload, signal) {
   deciding += 1;
   try {
     const proc = Bun.spawn([...JRBAR_HOOK_ARGS, "--decide"], {
@@ -695,7 +697,13 @@ async function offerPermission(ctx, data, payload, signal) {
     proc.stdin.write(JSON.stringify(payload));
     proc.stdin.end();
     const output = await new Response(proc.stdout).text();
-    if (await proc.exited !== 0 || !output || signal.aborted) return;
+    const exitCode = await proc.exited;
+    if (signal.aborted) return;
+    if (exitCode === DECIDE_UNAVAILABLE) {
+      await forward(observation);
+      return;
+    }
+    if (exitCode !== 0 || !output) return;
     const verdict = JSON.parse(output)?.hookSpecificOutput;
     const decision = verdict?.decision?.behavior;
     if (verdict?.hookEventName !== "PermissionRequest" || !["allow", "deny", "always"].includes(decision)) return;
@@ -719,7 +727,15 @@ function permissionPreview(data) {
 async function observeV2(ctx, event, signal) {
   const translated = v2Event(event);
   if (!translated) return;
-  if (event.type === "permission.asked" && deciding < 16 && JRBAR_HOOK_ARGS[0].endsWith("/jrbar-hook")) {
+  const asked = event.type === "permission.asked";
+  const seenAt = Date.now();
+  if (asked || event.type === "permission.replied") {
+    translated.properties.timestamp = new Date(seenAt).toISOString();
+  }
+  const observationFor = (encoded) => asked
+    ? JSON.stringify({ ...JSON.parse(encoded), opencode_observe_until: (seenAt + PERMISSION_REPLAY_MS) / 1000 })
+    : encoded;
+  if (asked && deciding < 16 && JRBAR_HOOK_ARGS[0].endsWith("/jrbar-hook")) {
     const data = event.data;
     const resource = permissionPreview(data);
     if (resource && opaqueIdentifier(data.id)) {
@@ -736,7 +752,7 @@ async function observeV2(ctx, event, signal) {
             tool_input: data.action === "bash" ? { command: resource } : { path: resource },
             opencode_can_remember: Array.isArray(data.save) && data.save.length > 0,
           };
-          if (!signal.aborted) void offerPermission(ctx, data, payload, signal);
+          if (!signal.aborted) void offerPermission(ctx, data, observationFor(encoded), payload, signal);
           return;
         }
       }
@@ -750,7 +766,7 @@ async function observeV2(ctx, event, signal) {
   } else if (event.type === "session.execution.interrupted") {
     await forward(JSON.stringify({ ...JSON.parse(encoded), hook_event_name: "Interrupt" }));
   } else {
-    await forward(encoded);
+    await forward(observationFor(encoded));
   }
 }
 

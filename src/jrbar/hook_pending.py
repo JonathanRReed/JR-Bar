@@ -223,6 +223,19 @@ def request_from_pending_line(
         return None
 
 
+def _expired_permission_observation(request: HookIngressRequest) -> bool:
+    if request.provider != "opencode":
+        return False
+    try:
+        payload = json.loads(request.payload_text)
+    except ValueError:
+        return False
+    if not isinstance(payload, dict) or payload.get("hook_event_name") != "PermissionRequest":
+        return False
+    expires = payload.get("opencode_observe_until")
+    return type(expires) in {int, float} and expires <= time.time()
+
+
 def _pending_name(draining_name: str) -> str:
     """The ``<provider>.pending.jsonl`` a draining file was renamed from."""
     marker = f"{PENDING_SUFFIX}{DRAINING_INFIX}"
@@ -511,6 +524,8 @@ class _PendingDrain:
                 request = request_from_pending_line(line, log_path_for=self._log_path_for)
                 if request is None:
                     spool.rejected.append(line)
+                    continue
+                if _expired_permission_observation(request):
                     continue
                 try:
                     self._submit(request)
