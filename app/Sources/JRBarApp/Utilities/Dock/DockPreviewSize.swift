@@ -147,15 +147,26 @@ struct DockPreviewSizeOverridePicker: View {
     }
 }
 
-/// Short lists use their content height; long lists get a real bounded scroll viewport.
+/// Short lists use their content height; long lists get a real bounded scroll
+/// viewport whose bottom edge fades, so a row cut by the edge reads as more to
+/// scroll rather than as a clipped line. The end padding lets the last row
+/// clear the fade.
 struct DockContentList<Content: View>: View {
+    static var fadeHeight: CGFloat { JRBarTokens.Space.lg }
     let maximumHeight: CGFloat
     @ViewBuilder var content: Content
 
     var body: some View {
         ViewThatFits(in: .vertical) {
             content.fixedSize(horizontal: false, vertical: true)
-            ScrollView { content }
+            ScrollView { content.padding(.bottom, Self.fadeHeight) }
+                .mask {
+                    VStack(spacing: 0) {
+                        Rectangle()
+                        LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: Self.fadeHeight)
+                    }
+                }
         }
         .frame(maxHeight: maximumHeight, alignment: .topLeading)
         .clipped()

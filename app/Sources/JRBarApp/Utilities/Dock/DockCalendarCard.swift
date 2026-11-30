@@ -65,7 +65,10 @@ struct DockCalendarCard: View {
             HStack {
                 Text(day.formatted(style)).jrbarType(.caption)
                 Spacer(minLength: 0)
-                Button("Month") { actions.onCalendarView?(.month) }.buttonStyle(DockCapsuleButtonStyle())
+                // A step back to the grid this day was opened from.
+                Button { actions.onCalendarView?(.month) } label: { Label("Month", systemImage: "chevron.left") }
+                    .buttonStyle(DockCapsuleButtonStyle())
+                    .help("Back to the month")
             }
             if rows.isEmpty { Text("No events").foregroundStyle(.secondary) }
             else {
