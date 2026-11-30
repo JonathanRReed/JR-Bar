@@ -155,8 +155,13 @@ public struct NotchIslandMeter: Equatable, Sendable, Identifiable {
         self.forecast = forecast
     }
 
-    /// `42%`, or `—` when the provider stated no number.
+    /// "42% used", or "No reading" when the provider stated no number: the
+    /// panel's and the windows' wording.
     public var percentText: String { UsageNumber.used(percent) }
+
+    /// `42%`, or `—` when the provider stated no number: what the notch
+    /// card drew in 0.10.3, and what its 34-point number column fits.
+    public var cardPercentText: String { UsageWindowLabel.percent(percent) }
 
     /// The fraction of the window still to run (1 → fresh, 0 → resetting
     /// now) — the drain arc the ear's ring carries under the fill.

@@ -50,6 +50,21 @@ struct NotchReleasedCaptionTests {
         #expect(stale.reading?.resetFootnote == "in 42m")
     }
 
+    @Test func theCardsMeterNumberIsTheBarePercentItsColumnFits() throws {
+        // dfdda736, 0.10.3: "42%" in a 34-point column. "42% used" belongs
+        // to the panel and the windows; in the card it wrapped onto two lines.
+        let (panel, _, _) = UsageForecastSurfaceTests.fixture("runs out")
+        var meter = try #require(UsageCenterStore.notchMeters(core: panel.core, now: panel.now).first)
+        for (value, text) in [(0.0, "0%"), (4.4, "4%"), (42.0, "42%"), (81.0, "81%"), (100.0, "100%")] {
+            meter.percent = value
+            #expect(meter.cardPercentText == text)
+            #expect(!meter.cardPercentText.contains("used"))
+        }
+        meter.percent = nil
+        #expect(meter.cardPercentText == "—")
+        #expect(meter.percentText == "No reading")
+    }
+
     @Test func theCardsOwnWordsAreDecidedNotInherited() {
         // The hint is 0.10.3's sentence (dfdda736). The header button was
         // "Agent Overview" there; it now carries the window's one name.

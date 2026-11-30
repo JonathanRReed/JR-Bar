@@ -1327,7 +1327,7 @@ struct NotchCardView: View {
                           track: style.chipFill, height: 5,
                           dimmed: meter.percent == nil, glows: style == .island)
                 .frame(width: 64)
-            Text(meter.percentText)
+            Text(meter.cardPercentText)
                 .font(.system(size: 11, weight: .semibold, design: .rounded)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                 .monospacedDigit()
                 .foregroundStyle(style.subColor)
