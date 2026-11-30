@@ -298,6 +298,21 @@ final class MenuBarItemHider {
     private var missingRight: CGFloat?
     private var temporarySeat: (length: CGFloat, right: CGFloat?, revealed: Bool)?
     private var stableSince: Date?
+    /// The right edge of the last seat drawn on this geometry: what the
+    /// plan measures from, so recovery measures from it too. A resting
+    /// edge read on a shifted bar disagreed with the plan by the shift,
+    /// and the two took turns writing (R7 B2: 83 ↔ 47 pt for minutes).
+    private var lastDrawnRight: CGFloat?
+    /// A drawn right edge that differs from the resting one, and since
+    /// when it has held: past `restRefreshDelay` it becomes the rest.
+    private var restCandidate: (right: CGFloat, since: Date)?
+    nonisolated static let restRefreshDelay: TimeInterval = 15
+    /// Concealed lengths written lately, for the oscillation backstop.
+    private var recentWrites: [(at: Date, length: CGFloat, right: CGFloat?)] = []
+    /// The backstop's hold: the shorter of two lengths that kept taking
+    /// turns, the most the divider claims until the geometry changes.
+    private(set) var oscillationHold: (length: CGFloat, geometry: String)?
+    nonisolated static let oscillationWindow: TimeInterval = 60
     private var probedAtRest = false
     private var retrySeat: CGFloat?
     nonisolated static let anchorSlack: CGFloat = 2
@@ -693,6 +708,8 @@ final class MenuBarItemHider {
     func controlsReinstalled() {
         assignedLengths = [:]
         temporarySeat = nil
+        oscillationHold = nil
+        recentWrites = []
         desiredFaceWidth = nil
         reportedParked = false
         lastConcealedLength = nil
@@ -727,7 +744,12 @@ final class MenuBarItemHider {
         if !sameBase {
             fitCorrection = 0
             temporarySeat = nil
+        } else if measuredPillRoom != pillRoom {
+            // Measured chrome changed: a park's cap was a lesson about
+            // the old chrome, and the plan already counts the new one.
+            temporarySeat = nil
         }
+        oscillationHold = nil
         measuredFitEdge = edge
         measuredBaseEdge = base
         measuredPillRoom = pillRoom
@@ -951,6 +973,9 @@ final class MenuBarItemHider {
     /// icon once (`MenuBarWakeRecovery`).
     func noteBarReformed(_ why: String, light: Bool = false) {
         restingSeat = nil
+        lastDrawnRight = nil
+        restCandidate = nil
+        oscillationHold = nil
         stableSince = nil
         retrySeat = nil
         probedAtRest = false
@@ -1158,12 +1183,32 @@ final class MenuBarItemHider {
             reportedParked = false
             guard fresh, let frame = controls.hidden,
                   MenuBarWakeRecovery.widthStands(frame: frame, written: assignedLengths[.hidden]) else { return }
-            if let cappedRight = temporarySeat?.right, abs(frame.maxX - cappedRight) > Self.anchorSlack {
+            lastDrawnRight = frame.maxX
+            // A park's cap holds for this geometry. Only more room lets
+            // it go here — the right edge moved right, as when a shift
+            // ends or an item to our right quits. A bar shifted left has
+            // less room, never a reason to grow back.
+            if let cappedRight = temporarySeat?.right, frame.maxX - cappedRight > Self.anchorSlack {
                 temporarySeat = nil
             } else if temporarySeat?.right == nil {
                 temporarySeat?.right = frame.maxX
             }
             let drawnAtRest = restMaxX.map { abs(frame.maxX - $0) <= Self.anchorSlack } ?? false
+            // A rest recorded on a shifted bar corrects itself: a drawn
+            // edge that holds still well past any recording shift
+            // becomes the rest.
+            if !revealed, !drawnAtRest, restingSeat != nil {
+                if let candidate = restCandidate, abs(candidate.right - frame.maxX) <= Self.anchorSlack {
+                    if time.timeIntervalSince(candidate.since) >= Self.restRefreshDelay {
+                        restingSeat = nil
+                        restCandidate = nil
+                    }
+                } else {
+                    restCandidate = (frame.maxX, time)
+                }
+            } else {
+                restCandidate = nil
+            }
             if !revealed && (restingSeat == nil || (atRest && drawnAtRest)) {
                 let neighbors = items.filter {
                     !$0.isNativeOverflowControl && !$0.isLiveActivity && $0.bounds.intersects(row)
@@ -1221,7 +1266,7 @@ final class MenuBarItemHider {
         guard overflowStreak == 2, time.timeIntervalSince(lastWriteAt) >= Self.writeCooldown else { return }
         // The old coordinate can bound a fold for newly measured chrome.
         // It still cannot prove that the bar is at rest.
-        let available = (right ?? restMaxX).flatMap { anchor in
+        let available = (right ?? lastDrawnRight ?? restMaxX).flatMap { anchor in
             measuredFitEdge.map { max(minimum, (anchor - $0 - fitCorrection).rounded(.down)) }
         }
         let measuredShrink = available.map { $0 < asked } ?? false
@@ -1246,9 +1291,12 @@ final class MenuBarItemHider {
         }
         // A chrome-derived width is already in the planner. Unknown extra
         // shortening is temporary until we can place the divider again.
-        if right == nil, measuredShrink, trialLength == nil {
-            temporarySeat = nil
-        } else if !canLearn || !atRest || measuredFitEdge == nil || trialLength != nil || revealed {
+        // The park is a cap for this geometry, measured shrink or not:
+        // the plan must not ask for the parked length again until the
+        // chrome, the menus or the display change, or the rest probe
+        // proves it draws.
+        if !canLearn || !atRest || measuredFitEdge == nil || trialLength != nil || revealed
+            || (right == nil && measuredShrink) {
             temporarySeat = (shorter, right, revealed)
         }
         Self.log.notice("boundary parked at \(asked, privacy: .public)pt; shortening to \(shorter, privacy: .public)pt")
@@ -1301,9 +1349,17 @@ final class MenuBarItemHider {
     /// A reveal can fold the affordance even when the planned width
     /// stays glyph-only. Deduplicate the width and reveal state together.
     private func assign(_ section: MenuBarItemSection, length: CGFloat) {
-        let rounded = length.rounded()
+        var rounded = length.rounded()
+        let asked = writeAtOnce
         writeAtOnce = false
         let hiddenRevealed = effectiveRevealedSections.contains(.hidden)
+        if section == .hidden, !hiddenRevealed, let hold = oscillationHold {
+            if hold.geometry == oscillationGeometry() {
+                rounded = min(rounded, hold.length)
+            } else {
+                oscillationHold = nil
+            }
+        }
         if let current = assignedLengths[section], abs(current - rounded) < 1,
            section != .hidden || writtenHiddenRevealed == hiddenRevealed { return }
         let widthChanged = assignedLengths[section] != rounded
@@ -1318,7 +1374,58 @@ final class MenuBarItemHider {
         if widthChanged {
             Self.log.debug("divider length: \(rounded, privacy: .public)pt")
         }
+        if section == .hidden, !hiddenRevealed, !asked {
+            noteConcealedWrite(rounded)
+        }
         scheduleSettle(refreshListing: true)
+    }
+
+    /// What the backstop's hold is tied to: the screen and the measured
+    /// room. Any of them moving is a real change, and the hold lets go.
+    private func oscillationGeometry() -> String {
+        "\(edgeKey())|\(measuredBaseEdge.map { "\($0)" } ?? "-")|\(measuredPillRoom.map { "\($0)" } ?? "-")"
+    }
+
+    /// The backstop: a concealed length the hider wrote on its own —
+    /// never a person's reveal or hide — that takes turns with one other
+    /// length A, B, A, B, A inside a minute, with the item's right edge
+    /// where it was each time, is a loop, whatever caused it. (A bar
+    /// shifted by a recording moves that edge: a shrink and a regrow
+    /// around each capture is the bar moving, not a loop.) Hold the
+    /// shorter one, say so once, and write nothing longer until the
+    /// geometry changes.
+    private func noteConcealedWrite(_ length: CGFloat) {
+        let time = now()
+        recentWrites.append((time, length, controlFrames().hidden?.maxX))
+        recentWrites.removeAll { time.timeIntervalSince($0.at) > Self.oscillationWindow }
+        if recentWrites.count > 5 { recentWrites.removeFirst(recentWrites.count - 5) }
+        let rights = recentWrites.compactMap(\.right)
+        guard oscillationHold == nil, rights.count == recentWrites.count,
+              let first = rights.first, rights.allSatisfy({ abs($0 - first) <= Self.anchorSlack }),
+              let shorter = Self.alternatingPair(recentWrites.map(\.length)) else { return }
+        oscillationHold = (shorter, oscillationGeometry())
+        recentWrites = []
+        temporarySeat = (shorter, nil, false)
+        Self.log.notice("divider: lengths kept taking turns — holding \(shorter, privacy: .public)pt until the bar changes")
+        if length > shorter {
+            pendingLength = nil
+            shrinkWantedSince = nil
+            assign(.hidden, length: shorter)
+        }
+    }
+
+    /// The shorter of two lengths that alternate over the last five
+    /// writes (A, B, A, B, A); nil for anything else. Pure so a test
+    /// pins it.
+    nonisolated static func alternatingPair(_ lengths: [CGFloat]) -> CGFloat? {
+        guard lengths.count >= 5 else { return nil }
+        let last = Array(lengths.suffix(5))
+        let a = last[0], b = last[1]
+        guard abs(a - b) >= 1 else { return nil }
+        for (index, value) in last.enumerated() where abs(value - (index.isMultiple(of: 2) ? a : b)) >= 1 {
+            return nil
+        }
+        return min(a, b)
     }
 
     /// The bar colour `.blend` covers fill with: the last good sample,
