@@ -57,13 +57,12 @@ struct NotchIslandView: View {
     private var cardOnStage: Bool { toy.islandExpanded || toy.stage.cardStaged }
 
     var body: some View {
-        let summary = toy.islandSummary
         // The shape is the proposed size, whatever the faces inside ask
         // for: a face with a rigid width (the grown card's 320 points, a
         // wide idle row) is laid out in an overlay, so it can neither
         // widen the silhouette nor shrink it, and the clip below cuts it
         // to the shape the stage says.
-        Color.clear.overlay(alignment: .top) { faces(summary: summary) }
+        Color.clear.overlay(alignment: .top) { faces }
         // The soft foot sits over the faces too, while the shape is
         // still short of the content it uncovers.
         .overlay(alignment: .bottom) {
@@ -128,7 +127,7 @@ struct NotchIslandView: View {
     }
 
     /// The faces, stacked on the black.
-    private func faces(summary: NotchIslandSummary) -> some View {
+    private var faces: some View {
         ZStack(alignment: .top) {
             islandBackground
             if let notice = shownNotice ?? lastNotice {
@@ -159,6 +158,7 @@ struct NotchIslandView: View {
                     .padding(.top, toy.cardTopPad)
                     .environment(\.notchStage, toy.stage)
             } else {
+                let summary = toy.idleSummary
                 idle(summary: summary)
                     // A tap on the resting island grows the card — the
                     // face carries it, so a tap on a dot is a tap too.
@@ -230,7 +230,7 @@ struct NotchIslandView: View {
     @Environment(\.renderSnapshot) private var breathSnapshot
 
     private func idle(summary: NotchIslandSummary) -> some View {
-        let layout = toy.idleLayout
+        let layout = toy.idleLayout(for: summary)
         let notched = toy.notchDepth > 0
         let breath = Self.breathCadence(
             working: summary.working > 0, shown: toy.islandVisible, reduceMotion: reduceMotion,

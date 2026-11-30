@@ -2186,6 +2186,10 @@ public struct CoreState: Codable, Hashable, Sendable {
     /// `mainSessions` and `orphanAsks` as the third kind of row. A worker with
     /// no parent is already a main row, so it is not repeated here.
     public var askingWorkers: [CoreSession] {
+        Self.askingWorkers(in: sessions, asks: asks)
+    }
+
+    public static func askingWorkers(in sessions: [CoreSession], asks: [CoreAsk]) -> [CoreSession] {
         guard !asks.isEmpty else { return [] }
         let asking = Set(asks.compactMap(\.session).filter { !$0.isEmpty })
         return sessions.filter { $0.isChildWorker && asking.contains($0.id) }

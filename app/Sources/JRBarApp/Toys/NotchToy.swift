@@ -520,10 +520,17 @@ final class NotchToy: Toy {
 
     // MARK: Island
 
-    /// The capsule's contents, reduced by `NotchIsland` — the view reads
-    /// this and `core.sessions` is observed, so it never sits stale.
-    var islandSummary: NotchIslandSummary { NotchIsland.summarize(core.sessions + (core.state?.askingWorkers ?? []), asks: core.asks,
-        groups: core.state?.agentGroups ?? [], allSessions: core.allSessions) }
+    /// The capsule only observes the roster, groups and asks it displays.
+    var islandSummary: NotchIslandSummary { islandSummary(includeRows: true) }
+    var idleSummary: NotchIslandSummary { islandSummary(includeRows: false) }
+
+    private func islandSummary(includeRows: Bool) -> NotchIslandSummary {
+        let asks = core.asks
+        let allSessions = core.allSessions
+        let workers = CoreState.askingWorkers(in: allSessions, asks: asks)
+        return NotchIsland.summarize(core.sessions + workers, asks: asks,
+                                     groups: core.agentGroups, allSessions: allSessions, includeRows: includeRows)
+    }
 
     /// The island's on-screen frame — part of the band's shared hover
     /// region while the island is up.
@@ -759,8 +766,10 @@ final class NotchToy: Toy {
 
     /// What the resting island draws in its shoulders — the view and
     /// the frame read the same answer.
-    var idleLayout: NotchIdleLayout {
-        NotchIsland.idleLayout(islandSummary, media: idleMedia, earsDrawn: earsDrawn,
+    var idleLayout: NotchIdleLayout { idleLayout(for: idleSummary) }
+
+    func idleLayout(for summary: NotchIslandSummary) -> NotchIdleLayout {
+        NotchIsland.idleLayout(summary, media: idleMedia, earsDrawn: earsDrawn,
                                sensors: sensorIndicatorsEnabled ? sensorState : NotchSensorState())
     }
 
@@ -1588,14 +1597,15 @@ final class NotchToy: Toy {
             // Notched: each shoulder carries its own content, the slot
             // stays the notch. Notch-less: the floating pill wraps the
             // row.
-            let layout = idleLayout
+            let summary = idleSummary
+            let layout = idleLayout(for: summary)
             var idle = depth > 0
                 ? NotchIslandLayout.idleSize(
                     slotWidth: slot?.width ?? 0, notchDepth: depth,
                     leftShoulder: layout.windowShoulder, rightShoulder: layout.windowShoulder)
                 : NotchIslandLayout.floatingSize(
                     contentWidth: NotchIsland.idleContentWidth(
-                        islandSummary, media: idleMedia,
+                        summary, media: idleMedia,
                         sensors: sensorIndicatorsEnabled ? sensorState : NotchSensorState()))
             if islandHoverPeek && !settings.expandOnHover {
                 // The wink's frame half — a few points of grow under
