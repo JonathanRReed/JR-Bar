@@ -49,4 +49,12 @@ struct NotchReleasedCaptionTests {
         #expect(stale.forms == ["resets in 42m", "42m"])
         #expect(stale.reading?.resetFootnote == "in 42m")
     }
+
+    @Test func theCardsOwnWordsAreDecidedNotInherited() {
+        // The hint is 0.10.3's sentence (dfdda736). The header button was
+        // "Agent Overview" there; it now carries the window's one name.
+        #expect(NotchCardWords.flickHint
+            == "Flick an ear outward to hide it · swipe the bar sideways to bring it back")
+        #expect(NotchCardWords.agentsButton == "Agents")
+    }
 }

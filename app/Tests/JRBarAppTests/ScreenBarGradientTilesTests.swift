@@ -188,9 +188,12 @@ struct ScreenBarGradientTilesTests {
                             let expected = try renderer.draw(colors, locations: locations, frame: frame, tiles: nil,
                                                              opacity: opacity * glow, background: background)
                             if !sawHue && background == 0 {
-                                sawHue = stride(from: 0, to: expected.count, by: 4).contains {
-                                    expected[$0] != expected[$0 + 1] || expected[$0 + 1] != expected[$0 + 2]
+                                // Split for CI's Swift 6.3.3, which gives up type-checking the inline form.
+                                let tinted: (Int) -> Bool = { (index: Int) -> Bool in
+                                    let red = expected[index], green = expected[index + 1], blue = expected[index + 2]
+                                    return red != green || green != blue
                                 }
+                                sawHue = stride(from: 0, to: expected.count, by: 4).contains(where: tinted)
                             }
                             for tiles in layouts {
                                 framesCompared += 1

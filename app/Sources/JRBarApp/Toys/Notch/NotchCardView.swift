@@ -721,7 +721,7 @@ struct NotchCardView: View {
             Image(systemName: "hand.draw")
                 .font(.system(size: 10, weight: .medium)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                 .foregroundStyle(style.faintColor)
-            Text("Flick a mark outward to hide it · swipe the bar sideways to bring it back")
+            Text(NotchCardWords.flickHint)
                 .font(.system(size: 10)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                 .foregroundStyle(style.faintColor)
                 .fixedSize(horizontal: false, vertical: true)
@@ -998,7 +998,7 @@ struct NotchCardView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "square.grid.2x2")
                             .font(.system(size: 10, weight: .semibold)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
-                        Text(SurfaceWords.agents)
+                        Text(NotchCardWords.agentsButton)
                             .font(.system(size: 11, weight: .medium)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                     }
                     .foregroundStyle(style.subColor)
@@ -3204,4 +3204,14 @@ struct NotchProviderTile: View {
         .frame(width: size, height: size)
         .accessibilityLabel(style.name)
     }
+}
+
+/// The notch card's own words, pinned by `NotchReleasedCaptionTests` so a
+/// wording pass elsewhere cannot move them without someone deciding to.
+enum NotchCardWords {
+    /// What 0.10.3 drew. The thing flicked is one of the Screen Bar's ears.
+    static let flickHint = "Flick an ear outward to hide it · swipe the bar sideways to bring it back"
+    /// 0.10.3 said "Agent Overview". The window it opens is now named
+    /// Agents everywhere, and the button carries the window's name.
+    static let agentsButton = SurfaceWords.agents
 }

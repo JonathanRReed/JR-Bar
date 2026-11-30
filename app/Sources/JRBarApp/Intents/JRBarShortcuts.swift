@@ -107,7 +107,7 @@ struct JRBarShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AgentsNeedingMeIntent(), phrases: ["Who needs me in \(.applicationName)"],
                     shortTitle: "Agents needing me", systemImageName: "person.crop.circle.badge.exclamationmark")
-        AppShortcut(intent: OpenNextAskIntent(), phrases: ["Open the next ask in \(.applicationName)", "Answer the next ask in \(.applicationName)"],
+        AppShortcut(intent: OpenNextAskIntent(), phrases: ["Open the next ask in \(.applicationName)", "Show the next ask in \(.applicationName)"],
                     shortTitle: "Open the next ask", systemImageName: "questionmark.bubble")
         AppShortcut(intent: KeepAwakeIntent(), phrases: ["Keep me awake with \(.applicationName)"],
                     shortTitle: "Keep awake", systemImageName: "cup.and.saucer")
