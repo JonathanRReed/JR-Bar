@@ -18,6 +18,7 @@ from typing import Final
 
 from .ask_lifetime import ask_dismissal_key
 from .capacity_types import SourceKey
+from .claude_activity import ClaudeObservations
 from .provider_contracts import DiagnosticIdentifier
 from .provider_facts import (
     DEVIN_SUBAGENT_WORK_PREFIX,
@@ -602,6 +603,7 @@ class CanonicalOperatorState:
     work_order_marks: tuple[tuple[WorkKey, RetainedOrderMark], ...] = ()
     request_order_marks: tuple[tuple[RequestKey, RetainedOrderMark], ...] = ()
     source_order_floors: tuple[tuple[SourceKey, RetainedOrderMark], ...] = ()
+    claude_observations: ClaudeObservations = field(default_factory=ClaudeObservations)
 
     def __post_init__(self) -> None:
         for values, key_type, limit, key_source in (
@@ -2175,6 +2177,10 @@ def reduce_operator_state(
     # rather than reopen admission if a malformed/unbounded source set arrives.
     if len(floors) > MAX_CANONICAL_SOURCES:
         raise OperatorStateValidationError("ordering source coverage limit")
+    claude = previous.claude_observations
+    if semantic_allowed and batch.claude_activity is not None:
+        session, update = batch.claude_activity
+        claude = claude.apply(session.value, update, batch.watermark.occurred_at_epoch, clock.wall_epoch)
     candidate_state = CanonicalOperatorState(
         schema_version=_STATE_SCHEMA_VERSION,
         generation=previous.generation,
@@ -2188,6 +2194,7 @@ def reduce_operator_state(
         work_order_marks=tuple(sorted(work_marks.items(), key=lambda item: _work_sort_key(item[0]))),
         request_order_marks=tuple(sorted(request_marks.items(), key=lambda item: _request_sort_key(item[0]))),
         source_order_floors=tuple(sorted(floors.items(), key=lambda item: _source_sort_key(item[0]))),
+        claude_observations=claude,
     )
     state = (
         previous

@@ -28,6 +28,7 @@ from jrbar.hook_ingress_protocol import (
     encode_hook_ingress_request,
     submit_hook_ingress_for_decision,
 )
+from jrbar.providers import opencode_plugin_source_for_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
 SHIM = ROOT / "hook" / "build" / "jrbar-hook"
@@ -105,8 +106,8 @@ class _Broker(DecisionBroker):
     """The daemon's broker, signalling each park so a test waits on the
     event instead of polling."""
 
-    def __init__(self) -> None:
-        super().__init__(watching=lambda _facts, _pid: False)
+    def __init__(self, *, watching=lambda _facts, _pid: False, **kwargs) -> None:
+        super().__init__(watching=watching, **kwargs)
         self.parked_event = threading.Event()
         self.last_request_id: str | None = None
         self._parks = 0
@@ -135,6 +136,118 @@ class _Broker(DecisionBroker):
 
 def _broker() -> _Broker:
     return _Broker()
+
+
+_OPENCODE_PERMISSION_RUNNER = """
+import plugin from "./jrbar.js";
+const nativeEvent = JSON.parse(process.argv[2]);
+const child = process.argv[3] === "child";
+const replies = [];
+const spawn = Bun.spawn.bind(Bun);
+let complete;
+const finished = new Promise((resolve) => { complete = resolve; });
+Bun.spawn = (...args) => {
+  const process = spawn(...args);
+  process.exited.then(complete);
+  return process;
+};
+const stop = plugin.setup({
+  event: { async *subscribe() { yield nativeEvent; } },
+  session: { async get() { return child ? { parentID: "ses_main" } : {}; } },
+  permission: { async reply(reply) { replies.push(reply); } },
+});
+await finished;
+// A real shim closes stdout before exit. Let the plugin's stdout promise
+// and native reply run before printing what reached the fake server.
+await new Promise((resolve) => setImmediate(resolve));
+stop();
+console.log(JSON.stringify(replies));
+"""
+
+
+@pytest.mark.skipif(shutil.which("bun") is None, reason="OpenCode runs the plugin in Bun")
+@pytest.mark.parametrize(
+    ("scenario", "verb", "native_reply"),
+    [
+        ("approve", DecisionVerb.ALLOW, "once"),
+        ("deny", DecisionVerb.DENY, "reject"),
+        ("always", DecisionVerb.ALWAYS, "always"),
+        ("frontmost", DecisionVerb.ALLOW, "once"),
+        ("subagent_chosen", DecisionVerb.DENY, "reject"),
+        ("subagent_quiet", None, None),
+        ("daemon_down", None, None),
+        ("timeout", None, None),
+        ("no_save_pattern", None, None),
+    ],
+)
+def test_opencode_v2_native_permission_matrix(
+    scenario, verb, native_reply, shim, sock_dir, tmp_path,
+):
+    now = 0.0
+    broker = _Broker(clock=lambda: now, watching=lambda _facts, _pid: scenario == "frontmost")
+    seen = _Seen()
+    is_worker = scenario.startswith("subagent_")
+    session_id = "ses_worker" if is_worker else "ses_main"
+    permission = {
+        "type": "permission.asked",
+        "data": {
+            "id": "per_test",
+            "sessionID": session_id,
+            "action": "bash",
+            "resources": ["printf sample"],
+            "save": [] if scenario == "no_save_pattern" else ["printf *"],
+        },
+    }
+    (tmp_path / "jrbar.js").write_text(opencode_plugin_source_for_arguments([
+        str(shim), "--provider", "opencode", "--log", str(sock_dir / "opencode.jsonl"),
+    ]))
+    runner = tmp_path / "run.mjs"
+    runner.write_text(_OPENCODE_PERMISSION_RUNNER)
+    service = None if scenario == "daemon_down" else _service(
+        sock_dir, broker, seen, subagent_asks_alert=lambda: scenario != "subagent_quiet",
+    )
+    try:
+        with subprocess.Popen(
+            ["bun", str(runner), json.dumps(permission), "child" if is_worker else "main"],
+            cwd=tmp_path,
+            env={**os.environ, "HOME": str(tmp_path), "JRBAR_STATE_DIR": str(sock_dir)},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as process:
+            try:
+                if service is not None:
+                    assert seen.wait_for(1)
+                    forwarded = json.loads(seen[0].payload_text)
+                    assert forwarded["session_id"] == "ses_main"
+                    assert forwarded.get("agent_id") == (session_id if is_worker else None)
+                if scenario not in {"daemon_down", "subagent_quiet"}:
+                    request_id = broker.next_parked()
+                    assert request_id == "per_test"
+                    parked = broker.parked("opencode", request_id, work_id=session_id)
+                    assert parked is not None and parked.preview == "printf sample"
+                    assert parked.can_always_allow == (scenario != "no_save_pattern")
+                    if verb is not None:
+                        assert broker.decide("opencode", request_id, verb, work_id=session_id) is DecisionResult.SENT
+                    if scenario == "no_save_pattern":
+                        assert broker.decide("opencode", request_id, DecisionVerb.ALWAYS) is DecisionResult.UNSUPPORTED
+                        broker.release("opencode", request_id=request_id)
+                    if scenario == "timeout":
+                        now = 60.0
+                stdout, stderr = process.communicate(timeout=5)
+                assert process.returncode == 0, stderr.decode()
+                expected = [] if native_reply is None else [{
+                    "sessionID": session_id, "requestID": "per_test", "decision": native_reply,
+                }]
+                assert json.loads(stdout) == expected
+                assert broker.parked_count() == 0
+                assert not list(sock_dir.glob("*.pending.jsonl"))
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=5)
+    finally:
+        if service is not None:
+            assert service.close(timeout_seconds=2.0)
 
 
 def _spawn(shim: Path, sock_dir: Path, provider: str, payload: dict, *extra: str) -> subprocess.Popen:

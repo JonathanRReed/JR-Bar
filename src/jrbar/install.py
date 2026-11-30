@@ -611,7 +611,10 @@ def install_claude_hooks(
                 "command": decide_command,
                 "timeout": DECIDE_HOOK_TIMEOUT_SECONDS,
             }
-        cleaned.append({"matcher": "*", "hooks": [handler]})
+        entry: dict[str, Any] = {"hooks": [handler]}
+        if event_name not in {"TaskCreated", "TaskCompleted", "TeammateIdle"}:
+            entry["matcher"] = "*"
+        cleaned.append(entry)
         hooks[event_name] = cleaned
 
     changed = json.dumps(data, sort_keys=True) != original

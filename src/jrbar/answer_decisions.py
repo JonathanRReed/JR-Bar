@@ -26,9 +26,9 @@ One of four things ends the wait:
   daemon stops.
 
 Only a click decides. Nothing here ever answers on a timer, a rule or a
-default, and "Always allow" is a verb of its own: it echoes the agent's
-own ``permission_suggestions`` allow rules, never a mode change, and only
-for Claude (Codex fails closed on ``updatedPermissions`` today).
+default. "Always allow" uses Claude's own allow rules or OpenCode 2's
+native remember action when it offers a save pattern. Codex rejects
+``updatedPermissions``.
 
 Claude's AskUserQuestion is held too, as a choice rather than a yes: the
 card gets the questions and their options, and "answer" -- a verb of its
@@ -94,7 +94,7 @@ DECIDED_TOMBSTONE_CAP_SECONDS: Final = ASK_EXPIRES_UNANSWERED_SECONDS
 #: How long ``decide`` waits for the parked connection to write the line.
 DELIVERY_WAIT_SECONDS: Final = 2.0
 
-DECIDE_PROVIDERS: Final = frozenset({"claude", "codex"})
+DECIDE_PROVIDERS: Final = frozenset({"claude", "codex", "opencode"})
 #: Agents that ask their hooks BEFORE they show the prompt, so a hold hides
 #: the prompt from an owner who is at the terminal. Claude Code shows its
 #: prompt while the hook runs.
@@ -202,6 +202,11 @@ class PermissionFacts:
     choices: tuple[ChoiceQuestion, ...] = ()
     #: The sub-agent that raised the request, when the payload names one.
     agent_id: str | None = None
+    native_remember: bool = False
+
+    @property
+    def can_always_allow(self) -> bool:
+        return bool(self.always_rules) or self.native_remember
 
     @property
     def is_worker(self) -> bool:
@@ -297,6 +302,7 @@ def permission_facts(provider: object, payload_text: object) -> PermissionFacts 
         cwd=record.cwd if type(record.cwd) is str else None,
         choices=choices,
         agent_id=record.agent_id if type(record.agent_id) is str and record.agent_id else None,
+        native_remember=provider == "opencode" and raw.get("opencode_can_remember") is True,
     )
 
 
@@ -464,6 +470,7 @@ def decision_document(
     *,
     always_rules: Iterable[Mapping[str, Any]] = (),
     answered_input: Mapping[str, Any] | None = None,
+    native_remember: bool = False,
 ) -> dict[str, Any]:
     """The exact hookSpecificOutput each agent documents for its verdict.
 
@@ -472,7 +479,11 @@ def decision_document(
     ``updatedInput`` replaces the input rather than merging into it."""
     if provider not in DECIDE_PROVIDERS or type(verb) is not DecisionVerb:
         raise ValueError("invalid decision")
-    if verb is DecisionVerb.ANSWER:
+    if provider == "opencode" and verb is DecisionVerb.ALWAYS and native_remember:
+        # Internal verdict for the V2 plugin, which sends OpenCode's own
+        # "always" reply to the exact live request.
+        decision = {"behavior": "always"}
+    elif verb is DecisionVerb.ANSWER:
         if (
             provider not in CHOICE_PROVIDERS
             or not isinstance(answered_input, Mapping)
@@ -1084,7 +1095,7 @@ class DecisionBroker:
                 if self._decided_work_locked(provider, request_id, work_id) is not None:
                     return DecisionResult.ALREADY_DECIDED
                 return DecisionResult.NOT_PARKED
-            if verb is DecisionVerb.ALWAYS and not slot.facts.always_rules:
+            if verb is DecisionVerb.ALWAYS and not slot.facts.can_always_allow:
                 return DecisionResult.UNSUPPORTED
             answered_input = None
             if slot.facts.choices:
@@ -1103,6 +1114,7 @@ class DecisionBroker:
                     verb,
                     always_rules=slot.facts.always_rules,
                     answered_input=answered_input,
+                    native_remember=slot.facts.native_remember,
                 )
                 from .hook_ingress_protocol import encode_hook_decision
 
@@ -1303,7 +1315,7 @@ class DecisionBroker:
             request_id=facts.request_id,
             tool_name=facts.tool_name,
             hold_until_epoch=slot.hold_until_epoch,
-            can_always_allow=bool(facts.always_rules),
+            can_always_allow=facts.can_always_allow,
             preview=slot.preview,
             risk=slot.risk,
             decided=decided,
@@ -1672,7 +1684,11 @@ def answer_through_decision_lane(
         "answered": True,
         "delivered": True,
         "code": "sent",
-        "message": _SENT_MESSAGES[verb],
+        "message": (
+            "Sent OpenCode's Always allow choice."
+            if parked.provider == "opencode" and verb is DecisionVerb.ALWAYS
+            else _SENT_MESSAGES[verb]
+        ),
         # The hook printed the verdict; the agent's own stream closing the
         # request is still what proves it landed.
         "confirmation": "provider_pending",

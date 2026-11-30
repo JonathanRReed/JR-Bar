@@ -813,6 +813,13 @@ describes those events. OpenCode is MIT licensed. Version 1.19.3 points to
 commit [`e3c4eb242585dcd77be1a867391b7c25fd47ce52`](https://github.com/anomalyco/opencode/tree/e3c4eb242585dcd77be1a867391b7c25fd47ce52).
 No source code was copied.
 
+OpenCode's [plugin migration guide](https://opencode.ai/docs/build/plugins/migrate-v1)
+and [server plugin API](https://opencode.ai/docs/build/plugins/server), read
+2026-11-29, document the V1 `server` and V2 `setup` entry points and the
+V2 permission reply. JR-Bar checked the MIT-licensed OpenCode 2.4.3 CLI and
+the matching published plugin, client and schema packages. The package
+metadata did not identify a source commit.
+
 OpenClaw 2026.3.2's installed hook and session declarations document
 `event.sessionKey`, `context` and `SessionEntry.spawnedBy`. The
 [nesting reference](https://docs.openclaw.ai/tools/subagents/nesting), checked

@@ -3,8 +3,8 @@
 JR-Bar proves it owns an installed plugin by comparing the file with the exact
 text of the generation its marker names. Editing the template therefore
 strands every installed file unless the older generation stays recognised, so
-the file is versioned: v2 is the current template, v1 is frozen, and an install
-of either is detected, replaced by v2 and removed like any other. Nothing here
+the file is versioned: v3 is the current template. Earlier generations are
+detected, upgraded and removed like any other. Nothing here
 runs an install against a real ``~/.config/opencode``: every test takes a
 temporary home.
 """
@@ -57,6 +57,7 @@ from jrbar.providers import (
     OPENCODE_EVENTS,
     OPENCODE_PLUGIN_MARKER,
     _opencode_plugin_v1_source_for_arguments,
+    _opencode_plugin_v2_source_for_arguments,
     default_opencode_plugin_path,
     detect_opencode_plugin,
     legacy_opencode_plugin_source_for_arguments,
@@ -87,8 +88,8 @@ def home(tmp_path: Path) -> Path:
 # --- the generations ---------------------------------------------------------
 
 
-def test_the_current_template_carries_the_v2_marker() -> None:
-    assert OPENCODE_PLUGIN_MARKER == "jrbar-opencode-plugin-v2"
+def test_the_current_template_carries_the_v3_marker() -> None:
+    assert OPENCODE_PLUGIN_MARKER == "jrbar-opencode-plugin-v3"
     source = opencode_plugin_source_for_arguments(_arguments(Path("/synthetic/opencode.jsonl")))
     assert source.startswith(f"// {OPENCODE_PLUGIN_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(")
 
@@ -103,9 +104,13 @@ def test_the_frozen_v1_generator_equals_the_checked_in_copy() -> None:
     assert expected.startswith(f"// {_V1_MARKER}\n")
 
 
-def test_the_v1_and_v2_bodies_differ_so_an_install_can_be_told_apart() -> None:
+def test_earlier_generations_keep_their_exact_ownership() -> None:
     log = Path("/synthetic/opencode.jsonl")
-    assert _v1(log) != opencode_plugin_source(log, python_executable=sys.executable)
+    old = _opencode_plugin_v2_source_for_arguments(_arguments(log))
+    current = opencode_plugin_source(log, python_executable=sys.executable)
+    assert old != current and _v1(log) != current
+    assert managed_opencode_plugin_log_path(old) == log
+    assert managed_opencode_plugin_log_path(old + "// edited") is None
 
 
 def test_the_pre_rename_generator_derives_from_the_frozen_v1_body() -> None:
@@ -139,7 +144,7 @@ def test_a_v1_plugin_is_still_detected_as_installed(home: Path) -> None:
     assert managed_opencode_plugin_log_path(_v1(log)) == log
 
 
-def test_installing_over_v1_leaves_exactly_the_v2_source(home: Path) -> None:
+def test_installing_over_v1_leaves_exactly_the_current_source(home: Path) -> None:
     plugin = default_opencode_plugin_path(home)
     log = home / "state" / "opencode.jsonl"
     plugin.write_text(_v1(log))
@@ -157,7 +162,7 @@ def test_installing_over_v1_leaves_exactly_the_v2_source(home: Path) -> None:
     assert not second.changed
 
 
-def test_the_upgrade_refresh_replaces_a_v1_plugin_with_v2(home: Path) -> None:
+def test_the_upgrade_refresh_replaces_a_v1_plugin_with_the_current_source(home: Path) -> None:
     """A later app upgrade rewrites only detector-proven plugins, and v1 is proven."""
     plugin = default_opencode_plugin_path(home)
     log = home / ".local" / "state" / "jrbar" / "opencode.jsonl"
@@ -549,9 +554,10 @@ Bun.spawn = (_args, _options) => ({
   exited: Promise.resolve(0),
 });
 const { default: plugin } = await import("./jrbar.js");
+const hooks = await plugin.server();
 const events = await Bun.file("./events.json").json();
 for (const event of events) {
-  await plugin.event({ event });
+  await hooks.event({ event });
 }
 console.log(JSON.stringify(captured));
 """

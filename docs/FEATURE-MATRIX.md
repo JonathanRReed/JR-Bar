@@ -17,6 +17,10 @@ The [roadmap](ROADMAP.md) lists the remaining acceptance and release work.
 
 ## Sessions and intake
 
+The [provider support table](user/providers.md#watch-answer-jump-and-usage)
+lists what each integration can watch, answer and open, and which usage it
+reads.
+
 | Capability | Status | Default |
 | --- | --- | --- |
 | Hook intake through the compiled `jrbar-hook` shim (3 ms; queues to `<provider>.pending.jsonl` when no daemon listens; drained at start and every 30 s) | Implemented | Always |
@@ -28,6 +32,9 @@ The [roadmap](ROADMAP.md) lists the remaining acceptance and release work.
 | Hook doctor (`jrbar hooks doctor`; the per-provider hook status on Settings › Agents & Usage, which also says when hooks are turned off in the agent's own settings) | Implemented | Manual |
 | Chosen hook installation and reinstall/remove per provider (Settings › Agents & Usage); upgrades refresh owned integrations and preserve disabled flags | Implemented | Manual selection |
 | Codex trust hash computed locally for the exact command written | Implemented | Always |
+| Claude model, observed task progress, teammate idle reports and quota auto-resume outcomes on the core wire | Implemented, unverified live | With Claude hooks |
+| Local Claude health after server errors from three sessions in five minutes | Implemented on the core wire, unverified live | With Claude hooks |
+| OpenCode 2 permission replies through its native plugin API | Implemented for requests with one displayable resource. Agent sessions unverified live. | With OpenCode hooks and the compiled shim |
 | T3 Code read-only session projection (`jrbar integrations`) | Implemented, opt-in | Off |
 
 ## The app
