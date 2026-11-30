@@ -40,9 +40,10 @@ In a git worktree without its own `.venv`, use the main checkout's
 interpreter and point it at the worktree's sources:
 `PYTHONPATH=$PWD/src /path/to/JR-Bar/.venv/bin/python -m pytest …`.
 
-Render proofs for visible work: run the suite with `JRBAR_RENDER_PROOF=1`
-and `JRBAR_RENDER_PROOF_DIR=<a scratch folder>`. Then open every PNG you
-added and look at it before you call the work done.
+Run render proofs separately with `JRBAR_RENDER_PROOF_DIR=<a scratch folder> make proofs-smoke`.
+For one proof suite, use `swift test --no-parallel --filter <ProofSuite>`
+with `JRBAR_RENDER_PROOF=1` scoped to that command. Then open every PNG you added.
+Run the behaviour suites with the render flag unset.
 
 ## Never
 
