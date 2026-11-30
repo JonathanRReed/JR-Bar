@@ -38,7 +38,6 @@ struct SettingsFeatureDetail: View {
             FeatureCostLine(toy: toy)
             toy.controls.cardBodyStyle(flattenDisclosures: expandDisclosures)
         }
-        .environment(\.adaptiveSettingsRows, true)
         .environment(\.featureRowAnchors, true)
         .id(SettingsStore.cardAnchor(toy.id))
     }

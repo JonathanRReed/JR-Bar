@@ -82,6 +82,8 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
 }
 
 struct SettingsSheetContent: View {
+    /// The narrowest a Settings sheet gets; the window's own minimum is wider.
+    static let minimumWidth: CGFloat = 530
     let store: SettingsStore
     let sheet: SettingsSheet
 
@@ -125,11 +127,10 @@ struct SettingsSheetContent: View {
                 }
             }
         }
-        .frame(minWidth: 530, idealWidth: 650, minHeight: 360, idealHeight: 550)
+        .frame(minWidth: Self.minimumWidth, idealWidth: 650, minHeight: 360, idealHeight: 550)
         .background(JRBarTokens.Ink.content)
         .environment(store)
         .disclosureGroupStyle(SettingsDisclosureStyle())
-        .environment(\.adaptiveSettingsRows, true)
         .toggleStyle(CardToggleStyle())
         .controlSize(.small)
         .settingsChildSheets(store: store)

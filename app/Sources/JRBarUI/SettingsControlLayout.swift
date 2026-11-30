@@ -1,17 +1,9 @@
 import SwiftUI
 
-private struct AdaptiveSettingsRowsKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    public var adaptiveSettingsRows: Bool {
-        get { self[AdaptiveSettingsRowsKey.self] }
-        set { self[AdaptiveSettingsRowsKey.self] = newValue }
-    }
-}
-
-/// Keeps a control beside its explanation until the explanation needs more room.
+/// Every Settings row's layout: the control sits beside its explanation until
+/// the explanation would get narrower than 180 pt, then it drops below it, so
+/// a wide picker never squeezes a title into a column of single words. The
+/// row gives it two subviews, the explanation and one stack of controls.
 public struct SettingsControlLayout: Layout {
     public init() {}
 

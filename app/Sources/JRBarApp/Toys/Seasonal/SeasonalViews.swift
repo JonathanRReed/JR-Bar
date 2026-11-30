@@ -257,7 +257,6 @@ struct SeasonalSettingsSection: View {
                 }
             }
         }
-        .environment(\.adaptiveSettingsRows, true)
         .environment(\.featureRowAnchors, true)
         .id(SettingsStore.groupAnchor("Seasonal touches"))
     }
