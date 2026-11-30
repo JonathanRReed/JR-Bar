@@ -101,8 +101,10 @@ import Testing
         #expect(store.continueGraphScanIfDue(at: deadline.addingTimeInterval(100), visible: true) == nil)
     }
 
-    @Test func closeThenLatePartialThenReopenResumesCurrentUsage() async {
+    @Test func closeThenLatePartialThenReopenResumesCurrentUsage() async throws {
         let store = store()
+        store.graph = document(reading: 0, summary: "Previous graph")
+        store.graphLoadedAt = store.graphClock()
         let gate = OverviewUsageTests.GraphGate()
         store.fetchGraph = { try await gate.fetch($0, $1, $2) }
         let first = Task { await store.loadGraph() }
@@ -111,11 +113,12 @@ import Testing
         gate.answer(.success(document(reading: 2)))
         await first.value
         #expect(store.graphNextScanAt == nil)
+        #expect(store.graph?.summary == "Previous graph")
         store.resumeUsageOnOpen()
         await gate.settle(until: 1)
-        #expect(gate.asks.count == 2)
+        try #require(gate.asks.count == 2 && gate.waiting.count == 1)
         gate.answer(.success(document(reading: 0)))
-        for _ in 0..<1_000 where store.graphInFlight { await Task.yield() }
+        #expect(await yieldUntil { !store.graphInFlight })
         #expect(store.graphLoadedAt != nil)
     }
 

@@ -326,6 +326,7 @@ final class UsageCenterStore {
     @ObservationIgnored private var attempts: [String: Int] = [:]
     @ObservationIgnored private var historySequence: UInt64 = 0
     @ObservationIgnored private var historyRequests: [String: UInt64] = [:]
+    @ObservationIgnored private var historyTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var dirtyHistoryKeys: Set<String> = []
     private(set) var resetSaveFailure: String?
     @ObservationIgnored var readResetStatus: (Bool) async throws -> CoreReply
@@ -443,6 +444,13 @@ final class UsageCenterStore {
     func windowDidClose() {
         isOpen = false
         chartCache.discard()
+        for (key, task) in historyTasks {
+            historyRequests[key] = nil
+            dirtyHistoryKeys.insert(key)
+            loading.remove(key)
+            task.cancel()
+        }
+        historyTasks.removeAll()
         overviewRequest?.cancel()
         overviewRequest = nil
         overviewRequestID = nil
@@ -686,50 +694,63 @@ final class UsageCenterStore {
         if !needsRefresh, histories[key] != nil || loading.contains(key) { return nil }
         dirtyHistoryKeys.remove(key)
         if needsRefresh { attempts[key] = 0 }
-        loading.insert(key)
         errors[key] = nil
-        let request = beginHistoryRequest(key: key)
-        return Task { [weak self] in
-            guard let self else { return }
+        return startHistoryRead(key: key) { store, request in
             do {
-                let history = try await self.readHistory(provider.id, range)
-                guard self.historyRequests[key] == request else { return }
-                self.histories[key] = history
+                let history = try await store.readHistory(provider.id, range)
+                guard !Task.isCancelled, store.historyRequests[key] == request else { return }
+                store.histories[key] = history
                 // The daemon answered from what it had while its scan runs
                 // on: keep the skeleton and wait to be told it landed.
                 if history.partial {
-                    self.scanning.insert(key)
-                    self.retryCold(provider: provider, key: key, range: range, request: request)
+                    store.scanning.insert(key)
+                    store.retryCold(provider: provider, key: key, range: range, request: request)
                 } else {
-                    self.scanning.remove(key)
-                    self.attempts[key] = 0
+                    store.scanning.remove(key)
+                    store.attempts[key] = 0
                 }
             } catch {
-                guard self.historyRequests[key] == request else { return }
+                guard !Task.isCancelled, store.historyRequests[key] == request else { return }
                 // A cold scan can outlive even the long timeout. That is
                 // the core being slow, not the core being wrong: hold the
                 // skeleton, ask again, and only give up after a couple of
                 // tries. Anything else (a refusal, an unknown provider) is
                 // shown at once.
-                let cold = (error as? CoreClientError) == .timeout && self.histories[key] == nil
-                if cold, (self.attempts[key] ?? 0) < Self.coldRetries {
-                    self.scanning.insert(key)
-                    self.retryCold(provider: provider, key: key, range: range, request: request)
+                let cold = (error as? CoreClientError) == .timeout && store.histories[key] == nil
+                if cold, (store.attempts[key] ?? 0) < Self.coldRetries {
+                    store.scanning.insert(key)
+                    store.retryCold(provider: provider, key: key, range: range, request: request)
                 } else {
-                    self.scanning.remove(key)
-                    if self.histories[key] != nil { self.dirtyHistoryKeys.insert(key) }
-                    self.errors[key] = Self.describe(error)
+                    store.scanning.remove(key)
+                    if store.histories[key] != nil { store.dirtyHistoryKeys.insert(key) }
+                    store.errors[key] = Self.describe(error)
                 }
             }
-            self.loading.remove(key)
         }
     }
 
     /// A newer read owns this key, including its scan and loading state.
-    private func beginHistoryRequest(key: String) -> UInt64 {
+    @discardableResult
+    private func startHistoryRead(key: String,
+                                  _ read: @escaping @MainActor (UsageCenterStore, UInt64) async -> Void) -> Task<Void, Never> {
+        historyTasks[key]?.cancel()
         historySequence &+= 1
-        historyRequests[key] = historySequence
-        return historySequence
+        let request = historySequence
+        historyRequests[key] = request
+        loading.insert(key)
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.historyRequests[key] == request {
+                    self.historyTasks[key] = nil
+                    self.loading.remove(key)
+                    if Task.isCancelled { self.dirtyHistoryKeys.insert(key) }
+                }
+            }
+            if !Task.isCancelled { await read(self, request) }
+        }
+        historyTasks[key] = task
+        return task
     }
 
     /// Retry only the request that still owns the card.
@@ -745,11 +766,8 @@ final class UsageCenterStore {
             guard let self, self.isOpen, self.core.isLive, self.scanning.contains(key),
                   self.historyRequests[key] == request,
                   let owner = self.historyProviders.first(where: { $0.id == provider.id }) else { return }
-            self.loading.insert(key)
-            let next = self.beginHistoryRequest(key: key)
-            Task { [weak self] in
-                guard let self else { return }
-                await self.reload(provider: owner, key: key, range: range, request: next)
+            self.startHistoryRead(key: key) { store, next in
+                await store.reload(provider: owner, key: key, range: range, request: next)
             }
         }
     }
@@ -762,7 +780,7 @@ final class UsageCenterStore {
         do {
             let read = observeOnly ? readHistoryStatus : readHistory
             let history = try await read(provider.id, range)
-            guard historyRequests[key] == request else { return }
+            guard !Task.isCancelled, historyRequests[key] == request else { return }
             historyDisabled = false
             histories[key] = history
             errors[key] = nil
@@ -775,7 +793,7 @@ final class UsageCenterStore {
                 attempts[key] = 0
             }
         } catch {
-            guard historyRequests[key] == request else { return }
+            guard !Task.isCancelled, historyRequests[key] == request else { return }
             if (error as? CoreReplyError)?.isTokenHistoryDisabled == true {
                 historyDisabled = true
                 histories[key] = nil
@@ -789,7 +807,6 @@ final class UsageCenterStore {
                 errors[key] = Self.describe(error)
             }
         }
-        loading.remove(key)
     }
 
     /// Failure facts invalidate memory; observation checks for newer success without retrying work.
@@ -817,11 +834,8 @@ final class UsageCenterStore {
                 attempts[key] = 0
                 guard histories[key] != nil || errors[key] != nil || loading.contains(key) else { continue }
                 dirtyHistoryKeys.remove(key)
-                loading.insert(key)
-                let request = beginHistoryRequest(key: key)
-                Task { [weak self] in
-                    guard let self else { return }
-                    await self.reload(provider: provider, key: key, range: range, request: request, observeOnly: observeOnly)
+                startHistoryRead(key: key) { store, request in
+                    await store.reload(provider: provider, key: key, range: range, request: request, observeOnly: observeOnly)
                 }
             }
         }

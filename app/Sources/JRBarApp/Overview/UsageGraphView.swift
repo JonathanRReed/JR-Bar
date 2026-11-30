@@ -21,9 +21,41 @@ struct UsageGraphView: View {
     /// plugin on the Command Line Tools toolchain.
     @ViewState private var hoverDay: Int?
 
-    private var document: CoreUsageGraphDocument? { store.graph.map(UsageGraphView.displayDocument) }
-    private var graph: CoreUsageGraph? { document.map { UsageSourceReading.providerGraph($0.graph) } }
+    private var document: CoreUsageGraphDocument? { store.usagePresentation?.document }
+    private var graph: CoreUsageGraph? { store.usagePresentation?.graph }
     private var calendar: UsageChartCalendar { UsageChartCalendar(document?.graph ?? CoreUsageGraph()) }
+
+    struct Presentation: Sendable {
+        let source: CoreUsageGraphDocument
+        let document: CoreUsageGraphDocument
+        let graph: CoreUsageGraph
+        let comparison: UsageComparison?
+        let points: [Point]
+        let singletons: Set<String>
+        let limitDays: [(day: Int, providerId: String)]
+        let maximum: Double
+
+        nonisolated init(_ source: CoreUsageGraphDocument) {
+            self.source = source
+            document = UsageGraphView.displayDocument(source)
+            graph = UsageSourceReading.providerGraph(document.graph)
+            comparison = UsageComparison.make(graph)
+            points = UsageGraphView.splitPoints(graph)
+            var runs: [String: Int] = [:]
+            for point in points { runs[point.seriesId, default: 0] += 1 }
+            singletons = Set(runs.filter { $0.value == 1 }.keys)
+            limitDays = UsageGraphView.limitDays(graph)
+            maximum = UsageGraphView.chartMaximum(graph)
+        }
+
+        @concurrent
+        static func prepare(_ source: CoreUsageGraphDocument) async throws -> Self {
+            try Task.checkCancellation()
+            let presentation = Self(source)
+            try Task.checkCancellation()
+            return presentation
+        }
+    }
 
     /// Protocol percent history remains remaining quota. Presentation uses used quota.
     nonisolated static func displayDocument(_ document: CoreUsageGraphDocument) -> CoreUsageGraphDocument {
@@ -75,7 +107,8 @@ struct UsageGraphView: View {
                                    text: "The chart comes from the background service's local transcript scan.")
             } else if let error = store.graphError, graph == nil {
                 errorState(error)
-            } else if let graph {
+            } else if let presentation = store.usagePresentation {
+                let graph = presentation.graph
                 if graph.readingFiles > 0 {
                     HStack(spacing: 6) {
                         Image(systemName: "clock").foregroundStyle(.secondary)
@@ -108,7 +141,7 @@ struct UsageGraphView: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if let comparison = UsageComparison.make(graph) {
+                        if let comparison = presentation.comparison {
                             UsageComparisonView(graph: graph, comparison: comparison)
                             Picker("Presentation", selection: $store.graphComposition) {
                                 Text("Trends").tag(false)
@@ -124,10 +157,10 @@ struct UsageGraphView: View {
                                 }
                                 .opacity(store.graphLoading ? 0.45 : 1)
                             } else {
-                                chart(graph).opacity(store.graphLoading ? 0.45 : 1)
+                                chart(presentation).opacity(store.graphLoading ? 0.45 : 1)
                             }
                         } else {
-                            chart(graph).opacity(store.graphLoading ? 0.45 : 1)
+                            chart(presentation).opacity(store.graphLoading ? 0.45 : 1)
                             legend(graph)
                         }
                         if let summary = document?.summary, !summary.isEmpty {
@@ -252,7 +285,7 @@ struct UsageGraphView: View {
 
     /// One plotted point — a single (day, series-row, run) slot.
     /// Internal not private so the run-splitting is testable.
-    struct Point: Hashable {
+    struct Point: Hashable, Sendable {
         var day: Int
         var value: Double
         var providerId: String
@@ -306,18 +339,9 @@ struct UsageGraphView: View {
         return out.sorted { $0.day == $1.day ? $0.providerId < $1.providerId : $0.day < $1.day }
     }
 
-    /// A series that exists only as isolated days still needs a mark —
-    /// a one-point run draws no line.
-    private func runLengths(_ points: [Point]) -> [String: Int] {
-        var counts: [String: Int] = [:]
-        for point in points { counts[point.seriesId, default: 0] += 1 }
-        return counts
-    }
-
     @ViewBuilder
-    private func chart(_ graph: CoreUsageGraph) -> some View {
-        let points = Self.splitPoints(graph)
-        let singletons = Set(runLengths(points).filter { $0.value == 1 }.map(\.key))
+    private func chart(_ presentation: Presentation) -> some View {
+        let graph = presentation.graph
         VStack(alignment: .leading, spacing: 4) {
             Text(graph.periodLabel.isEmpty ? "Local activity" : graph.periodLabel)
                 .font(.system(size: 11, weight: .medium))
@@ -332,7 +356,7 @@ struct UsageGraphView: View {
                             Text("limit").jrbarType(.caption).foregroundStyle(.tertiary)
                         }
                 }
-                ForEach(points, id: \.self) { point in
+                ForEach(presentation.points, id: \.self) { point in
                     let accent = ProviderStyle.style(for: point.providerId).accent
                     LineMark(x: .value("Day", point.day), y: .value("Value", point.value),
                              series: .value("Series", point.seriesId))
@@ -341,7 +365,7 @@ struct UsageGraphView: View {
                     AreaMark(x: .value("Day", point.day), y: .value("Value", point.value),
                              series: .value("Series", point.seriesId), stacking: .unstacked)
                         .foregroundStyle(accent.opacity(0.10))
-                    if singletons.contains(point.seriesId) {
+                    if presentation.singletons.contains(point.seriesId) {
                         PointMark(x: .value("Day", point.day), y: .value("Value", point.value))
                             .foregroundStyle(accent)
                             .symbolSize(14)
@@ -349,7 +373,7 @@ struct UsageGraphView: View {
                 }
                 // The days a provider stood at its limit: a small mark on
                 // the limit in its colour, over the lines.
-                ForEach(Array(Self.limitDays(graph).enumerated()), id: \.offset) { _, hit in
+                ForEach(Array(presentation.limitDays.enumerated()), id: \.offset) { _, hit in
                     PointMark(x: .value("Day", hit.day), y: .value("Value", 100))
                         .foregroundStyle(ProviderStyle.style(for: hit.providerId).accent)
                         .symbol(.triangle)
@@ -363,7 +387,7 @@ struct UsageGraphView: View {
                 }
             }
             // Percent mode always shows its whole 0...100 range, even on a quiet one.
-            .chartYScale(domain: 0...Self.chartMaximum(graph))
+            .chartYScale(domain: 0...presentation.maximum)
             .chartXScale(domain: Self.xDomain(days: graph.days))
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
