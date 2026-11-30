@@ -59,6 +59,7 @@ DEFAULTS: Final[Mapping[str, object]] = MappingProxyType(
         "_core_linked_dot_plan_seen": None,
         "_core_linked_sent_mark": None,
         "_core_liveness_worker": None,
+        "_core_liveness_watch": None,
         "_core_pending_hints": None,
         "_core_presence": None,
         "_core_serve_server": None,

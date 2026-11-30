@@ -5776,20 +5776,10 @@ def build_headless_controller_class() -> type:
                 self._liveness_worker_sweep_at = self._runtime_worker_monotonic()
 
         def _core_update_liveness_watches(self, identities) -> None:
-            from .process_watch import ProcessExitSet
-
             with self._core_liveness_watch_lock:
-                if self._core_liveness_watch_closed:
-                    return
                 watch = self._core_liveness_watch
                 if watch is None and identities:
-                    try:
-                        watch = ProcessExitSet(lambda: self.performSelectorOnMainThread_withObject_waitUntilDone_(
-                            "coreLivenessExited:", None, False,
-                        ))
-                    except (AttributeError, OSError, RuntimeError):
-                        return  # The discovery deadline still covers this platform.
-                    self._core_liveness_watch = watch
+                    watch = self._core_start_kernel_watch()
             if watch is not None:
                 watch.update(identities)
 
@@ -5851,6 +5841,50 @@ def build_headless_controller_class() -> type:
                 and link.get("state") in {"linked", "failed"}
                 and self._core_linked.epoch is not None
                 and core_power.lid_closed(self) is not True
+        def _core_start_kernel_watch(self):
+            """Create the shared watch while holding the lifecycle lock."""
+            from .process_watch import ProcessExitSet
+
+            if self._core_liveness_watch_closed:
+                return None
+            try:
+                watch = ProcessExitSet(lambda: self.performSelectorOnMainThread_withObject_waitUntilDone_(
+                    "coreLivenessExited:", None, False,
+                ))
+            except (AttributeError, OSError, RuntimeError):
+                return None
+            self._core_liveness_watch = watch
+            return watch
+
+        def _set_device_inventory_active(self, active, *, now=None) -> None:
+            if active != self._device_inventory_active:
+                with self._core_liveness_watch_lock:
+                    watch = self._core_liveness_watch
+                    if watch is None and active:
+                        watch = self._core_start_kernel_watch()
+                    if watch is not None:
+                        watch.watch_mounts(self._core_mount_changed if active else None)
+            super()._set_device_inventory_active(active, now=now)
+
+        def _device_inventory_interval(self) -> float:
+            watch = self._core_liveness_watch
+            if watch is None or not watch.watching_mounts:
+                return super()._device_inventory_interval()
+            if self._device_inventory_stable_polls < 2:
+                return legacy.STATUS_BAR_DEVICE_POLL_SECONDS
+            return 30.0
+
+        def _core_mount_changed(self) -> None:
+            self.performSelectorOnMainThread_withObject_waitUntilDone_("coreMountChanged:", None, False)
+
+        def coreMountChanged_(self, _payload) -> None:
+            if not self._device_inventory_active or self._runtime_termination_started:
+                return
+            self._device_inventory_stable_polls = 0
+            self._device_inventory_fire_at = self._presentation_monotonic() + legacy.STATUS_BAR_DEVICE_POLL_SECONDS
+            self.reconcile_lid_observation()
+            self._device_inventory_timer_fired()
+
                 and bool(getattr(self.settings, "linked_dot_clock_correction", True))
             )
             if active and self._core_linked_sync_timer is None:

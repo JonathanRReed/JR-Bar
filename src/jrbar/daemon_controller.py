@@ -9076,19 +9076,15 @@ class StatusBarController(NSObject):
         )
         signature = device_connection_signature(list(devices))
         stable = same_candidates and signature == self.last_connected_device_signature
-        was_backed_off = (
-            self._device_inventory_stable_polls
-            >= DEVICE_INVENTORY_STABLE_POLLS_BEFORE_BACKOFF
-        )
+        previous_interval = self._device_inventory_interval()
         self._device_inventory_stable_polls = (
             self._device_inventory_stable_polls + 1 if stable else 0
         )
-        if (
-            self._device_inventory_stable_polls
-            >= DEVICE_INVENTORY_STABLE_POLLS_BEFORE_BACKOFF
-        ) != was_backed_off:
+        interval = self._device_inventory_interval()
+        if interval != previous_interval:
             # The cadence tier flipped -- the interval comparison in the
             # scheduler reconcile sees it and rebuilds the intent.
+            self._device_inventory_fire_at = self._presentation_monotonic() + interval
             self.reconcile_lid_observation()
         if stable:
             return

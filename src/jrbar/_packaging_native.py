@@ -10,6 +10,7 @@ from types import SimpleNamespace
 NATIVE_STEPS = ("native_process_info", "native_applications", "native_displays", "native_events",
                 "native_eventkit", "native_sound", "native_run_loop", "native_blocks",
                 "native_apple_http", "native_workspace", "native_battery", "native_libproc", "file_tree_watch",
+                "process_watch",
                 "keychain_read", "hid")
 
 
@@ -249,6 +250,18 @@ def exercise(snapshot):
     for name in NATIVE_STEPS:
         error = None
         try:
+def process_watch():
+    from .process_watch import ProcessExitSet
+
+    watcher = ProcessExitSet(lambda: None)
+    try:
+        assert watcher.watch_mounts(lambda: None)
+    finally:
+        watcher.close()
+        watcher._thread.join(timeout=2)
+    assert not watcher._thread.is_alive()
+
+
             globals()[name]()
         except Exception as failure:
             error = type(failure).__name__
