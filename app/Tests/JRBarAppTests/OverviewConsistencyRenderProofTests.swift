@@ -65,8 +65,15 @@ struct OverviewConsistencyRenderProofTests {
 
     private func nativeWindow(_ store: OverviewStore, name: String, dark: Bool) throws {
         let controller = OverviewWindowController(store: store)
-        let window = controller.makeWindow()
-        defer { window.close() }
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 1200, height: 800),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.toolbarStyle = .unified
+        controller.attachContent(to: window)
+        defer {
+            WindowContentLifecycle.detach(from: window)
+            window.close()
+        }
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.setFrame(NSRect(x: -20000, y: -20000, width: 1200, height: 800), display: false)
         let frame = try #require(window.contentView?.superview)

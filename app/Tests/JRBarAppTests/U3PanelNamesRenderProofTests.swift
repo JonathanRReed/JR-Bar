@@ -121,6 +121,29 @@ struct U3PanelNamesRenderProofTests {
     }
 
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
+    func quotaHistoryUsesTheSameDirection() throws {
+        let panel = PanelCompositionTests.store(usage: [PanelCompositionTests.usage()])
+        let store = OverviewStore(core: panel.core)
+        var graph = CoreUsageGraph()
+        graph.days = 7
+        graph.metric = "percent"
+        graph.periodLabel = "Last 7 days"
+        graph.labels = ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29"]
+        graph.providers = ["claude", "codex"]
+        graph.scaleMax = 100
+        graph.series = [
+            .init(providerId: "claude", values: [100, 90, 80, 58, 20, 0, 90]),
+            .init(providerId: "codex", values: [100, 95, 80, -1, 70, 65, 50]),
+        ]
+        store.graphMetric = "percent"
+        store.graphDays = 7
+        store.graph = CoreUsageGraphDocument(graph: graph, summary: "Remaining quota for Claude, Codex")
+        try WindowsRenderProofTests.write("u3-quota-history", size: CGSize(width: 1000, height: 720)) {
+            UsageGraphView(store: store)
+        }
+    }
+
+    @Test(.enabled(if: WindowsRenderProofTests.enabled))
     func otherChangedViews() throws {
         try WindowsRenderProofTests.write("u3-whats-new", size: CGSize(width: WhatsNewView.width, height: 780), plate: .glass) {
             WhatsNewView(entries: WhatsNewCatalog.entries, tryIt: { _ in nil }, onDone: {})
