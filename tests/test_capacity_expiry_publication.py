@@ -32,6 +32,8 @@ def method(filename, name, scope):
 
 
 def test_four_second_expiry_admits_unchanged_state_and_publishes_normal_lighting():
+    from jrbar._status_bar_production import _battery_refresh_facts
+
     clock = [20.0]
     frames, plans, notices, metrics = [], [], [], []
     status = AgentStatus("claude", "claude:session:fixture", "Claude", AgentMode.BLOCKED_ERROR,
@@ -50,6 +52,7 @@ def test_four_second_expiry_admits_unchanged_state_and_publishes_normal_lighting
         "time": time, "CoreDomain": CoreDomain, "RefreshAdmission": RefreshAdmission,
         "admit_refresh": admit_refresh, "FULL_REFRESH_HEARTBEAT_SECONDS": 15.0,
         "_LegacyStatusBarController": Legacy,
+        "_battery_refresh_facts": _battery_refresh_facts,
         "_legacy": SimpleNamespace(LED_DISPLAY_BATTERY="battery"),
     }
     observe = method("_status_bar_production.py", "_observe_refresh_state", production_scope)

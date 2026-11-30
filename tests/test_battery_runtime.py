@@ -14,8 +14,33 @@ from jrbar.battery import (
 )
 from jrbar.battery_runtime import (
     BATTERY_REASON_TIMED_OUT,
+    BatteryObservation,
     BatteryObservationService,
 )
+
+
+def test_battery_refresh_depends_on_reading_and_freshness(monkeypatch):
+    from jrbar import _status_bar_production as production
+
+    controller = production.JRStatusBarController()
+    controller._runtime_started = True
+    refreshes = []
+    controller.schedule_event_refresh = lambda: refreshes.append(True)
+    now = [5.0]
+    monkeypatch.setattr(production.time, "monotonic", lambda: now[0])
+    observation = BatteryObservation(BatterySnapshot(percent=30), 5.0, 5.0, None, False)
+    controller.applyBatteryObservation_(observation)
+    for tick in range(6, 16):
+        now[0] = float(tick)
+        controller.applyBatteryObservation_(replace(observation, observed_at=now[0], attempted_at=now[0]))
+    assert len(refreshes) == 1
+    assert controller._production_battery_observation.observed_at == 15.0
+
+    now[0] = 200.0
+    controller.applyBatteryObservation_(replace(observation, observed_at=now[0], attempted_at=now[0]))
+    assert len(refreshes) == 2
+    controller.applyBatteryObservation_(replace(observation, snapshot=BatterySnapshot(percent=29)))
+    assert len(refreshes) == 3
 
 
 def test_darwin_battery_snapshot_uses_the_registry_properties(monkeypatch):
