@@ -27,7 +27,7 @@ struct ScreenBarInstallHoldTests {
             view.mediaNow = { [unowned self] in self.now }
             view.installsHeld = { [unowned self] in self.held }
             view.afterDelay = { [unowned self] delay, work in self.looks.append((self.now + delay, work)) }
-            view.gradientRenderer = { [weak self] plan, width, reduced, displayFloor in
+            view.gradientRenderer = { [weak self] plan, width, reduced, displayFloor, _ in
                 await MainActor.run { self?.renders += 1 }
                 return ScreenBarGradientFrames.build(plan: plan, width: width, reduced: reduced, displayFloor: displayFloor)
             }

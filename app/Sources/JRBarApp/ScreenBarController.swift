@@ -1636,7 +1636,9 @@ final class ScreenBarController {
             return
         }
         if let plan {
-            if isShown { view.play(plan: plan, anchor: anchor) }
+            // Standalone programs have a daemon epoch too. The transfer
+            // identifies a mirror that must keep the strip's frame cadence.
+            if isShown { view.play(plan: plan, anchor: anchor, linked: stripTransfer != nil) }
             updateClock()
         } else {
             view.stopKeyframes()

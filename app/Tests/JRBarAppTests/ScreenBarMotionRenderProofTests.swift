@@ -75,7 +75,7 @@ struct ScreenBarMotionRenderProofTests {
             direct.display(colors: colors)
             // Keep the lead installed while its worker builds; sample its
             // actual values below rather than waiting on real time.
-            keyed.gradientRenderer = { plan, width, _, displayFloor in
+            keyed.gradientRenderer = { plan, width, _, displayFloor, _ in
                 ScreenBarGradientFrames.build(plan: plan, width: width, reduced: false, displayFloor: displayFloor)
             }
             keyed.play(plan: plan, anchor: CACurrentMediaTime() + 60)

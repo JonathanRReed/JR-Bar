@@ -251,7 +251,7 @@ struct ScreenBarKeyframePerformanceTests {
     func gradientHandoff() async throws {
         let gate = GradientGate()
         let controller = ScreenBarController(reduceMotionOverride: false,
-            gradientRenderer: { await gate.render($0, $1, $2, $3) })
+            gradientRenderer: { plan, width, reduced, floor, _ in await gate.render(plan, width, reduced, floor) })
         controller.apply(programText: "#10121F 250ms linear\n#000000 250ms linear\nrepeat")
         controller.show()
         defer { gate.finish(); controller.hide() }
@@ -273,7 +273,7 @@ struct ScreenBarKeyframePerformanceTests {
         let plan = try #require(LEDSKeyframePlan.render(sampler: sampler))
         let view = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 220, height: 24))
         view.relayout()
-        view.gradientRenderer = { await gate.render($0, $1, $2, $3) }
+        view.gradientRenderer = { plan, width, reduced, floor, _ in await gate.render(plan, width, reduced, floor) }
         view.play(plan: plan, anchor: CACurrentMediaTime())
         await gate.started()
         view.display(colors: [RGB(r: 1, g: 0, b: 0)], preservingPendingKeyframes: true)

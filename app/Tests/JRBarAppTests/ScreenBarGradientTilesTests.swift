@@ -55,7 +55,7 @@ struct ScreenBarGradientTilesTests {
         }
         let track = LEDSKeyframeTrack(offsetsMs: (0..<rows.count).map { $0 * 20 }, frames: rows)
         let plan = LEDSKeyframePlan(lead: nil, loop: track, loopStartMs: 0, finalCodes: rest)
-        view.gradientRenderer = { plan, width, _, floor in
+        view.gradientRenderer = { plan, width, _, floor, _ in
             ScreenBarGradientFrames.build(plan: plan, width: width, reduced: false, displayFloor: floor)
         }
         func colorAnimations(_ layer: CALayer) -> [CAKeyframeAnimation] {
