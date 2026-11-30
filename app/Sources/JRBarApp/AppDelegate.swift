@@ -195,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.appState.menuBarIconStyle = value
             self.persistAppState()
             self.refreshIconStyle()
+            self.rearmAskAgeTick()
         }
         providerList.onPresentationChange = { [weak self] in
             guard let self else { return }
@@ -1737,7 +1738,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store?.compactAwakeEligible = screenBar?.canCycleCompactAwake ?? false
         let usage = core?.isLive == true ? core?.usage ?? [] : []
         let listed = store?.statusSessions ?? []
-        let elapsedSince = listed.compactMap(\.since)
+        let elapsedSince = store?.statusElapsedSince(in: listed, iconStyle: statusItem?.iconStyle) ?? []
         let pendingUntil = screenBarSync.pending.map { $0.at.timeIntervalSince1970 + ScreenBarDaemonSync.pendingWindow }
         let failureTick = store?.nextFailureTick()
         let deadlines = listed.compactMap(\.snoozedUntil) + [pendingUntil, failureTick].compactMap { $0 }

@@ -840,10 +840,17 @@ final class PanelStore {
     var rows: [SessionRow] { currentRows.rows }
 
     /// The listed sessions supply the status item's snoozes and elapsed
-    /// deadlines. Orphan asks have neither field on their rows.
+    /// deadlines. Orphan asks have their own timestamps and no snooze.
     var statusSessions: [CoreSession] {
         guard core.isLive else { return [] }
         return core.sessions + CoreState.askingWorkers(in: core.allSessions, asks: core.asks)
+    }
+
+    func statusElapsedSince(in sessions: [CoreSession], iconStyle: StatusIconStyle?) -> [Double] {
+        let starts = sessions.compactMap(\.since)
+        guard iconStyle == .agents, core.isLive, !core.asks.isEmpty else { return starts }
+        let orphanStarts = core.state?.orphanAsks.compactMap(\.openedAt) ?? []
+        return starts + orphanStarts
     }
 
     private func buildRows(_ inputs: RowsInputs, sessions: [CoreSession]) -> RowsMemo {
