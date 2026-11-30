@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// Every Settings row's layout: the control sits beside its explanation until
-/// the explanation would get narrower than 180 pt, then it drops below it, so
-/// a wide picker never squeezes a title into a column of single words. The
-/// row gives it two subviews, the explanation and one stack of controls.
+/// the explanation would be squeezed narrower than it needs (at most 180 pt),
+/// then it drops below it, so a wide picker never squeezes a title into a
+/// column of single words and a short title keeps its control on its line.
+/// The row gives it two subviews, the explanation and one stack of controls.
 public struct SettingsControlLayout: Layout {
     public init() {}
 
@@ -22,7 +23,10 @@ public struct SettingsControlLayout: Layout {
         let width = max(0, proposal.width ?? 600)
         let controlWidth = min(width, subviews[1].sizeThatFits(.unspecified).width)
         let remaining = width - controlWidth - JRBarTokens.Space.md
-        let stacked = remaining < 180
+        // A short title ("Brightness") keeps its slider beside it; only words
+        // that would be squeezed below 180 pt move the control down.
+        let labelIdeal = subviews[0].sizeThatFits(.unspecified).width
+        let stacked = remaining < min(180, labelIdeal)
         let labelWidth = stacked ? width : remaining
         let label = subviews[0].sizeThatFits(ProposedViewSize(width: labelWidth, height: nil))
         let control = subviews[1].sizeThatFits(ProposedViewSize(width: controlWidth, height: nil))
