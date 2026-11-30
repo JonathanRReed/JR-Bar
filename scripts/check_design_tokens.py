@@ -215,7 +215,7 @@ def offenders(source: str, path: str = "") -> Counter[str]:
 
 
 PRODUCT_WORDS = re.compile(
-    r"\b(?:daemon|monitor|core\.sock|socket|lease|seal|lane|fit edge|spacer|divider|wing|ear|tray|housing|Overview|Control Center|Effect Studio|Lights Studio|Agent Overview)\b",
+    r"\b(?:daemon|monitor|core\.sock|sockets?|leases?|seals?|lanes?|fit edge|spacers?|dividers?|wings?|ears?|trays?|housing|Overview|Control Center|Effect Studio|Lights Studio|Agent Overview)\b",
     re.IGNORECASE,
 )
 UI_COPY = re.compile(

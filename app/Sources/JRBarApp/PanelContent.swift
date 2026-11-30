@@ -12,6 +12,7 @@ struct PanelComposition {
     static let memberHeight: CGFloat = 28
     static let sectionHeight: CGFloat = 28
     static let footerHeight: CGFloat = 44
+    let showsAgentHeading: Bool
     let asksHeight: CGFloat
     let askDetailHeight: CGFloat
     let usageLimit: Int
@@ -40,9 +41,11 @@ struct PanelComposition {
         let usageHeights = store.panelUsage.map { Self.usageHeight($0, connected: live) }
         let minimumUsage = store.editingProviders ? Self.rowHeight : usageHeights.first ?? Self.rowHeight
         let moreRoom: CGFloat = rows > 1 ? Self.sectionHeight : 0
-        let sectionLabels = Self.sectionHeight * 3
-        let editHint: CGFloat = store.editingProviders ? 56 : 0
-        let chrome = Self.rowHeight + banner + Self.footerHeight + editHint + sectionLabels + earlier + 3
+        showsAgentHeading = !agents.isEmpty || earlier > 0
+        let askLabel = asks.isEmpty ? 0 : Self.sectionHeight
+        let agentLabel = showsAgentHeading ? Self.sectionHeight : 0
+        let sectionLabels = askLabel + agentLabel + Self.sectionHeight
+        let chrome = Self.rowHeight + banner + Self.footerHeight + sectionLabels + earlier + 3
         let minimum = chrome + header + minimumUsage + moreRoom + minimumAsks + Self.rowHeight
         let target = max(CGFloat(store.screenHeight) * 0.85, minimum)
         let cap = min(CGFloat(store.screenHeight) - JRBarTokens.Space.md, target)
@@ -95,7 +98,9 @@ struct PanelComposition {
             ? CGFloat(min(rows, capacity)) * Self.rowHeight
             : usageHeights.prefix(capacity).reduce(CGFloat.zero, +)
         let overflow = rows > capacity ? Self.sectionHeight : 0
-        totalHeight = fixed + header + (rows == 0 ? Self.sectionHeight : max(Self.rowHeight, heights)) + overflow
+        let emptyUsageHeight: CGFloat = store.editingProviders ? Self.rowHeight : 0
+        let usageContentHeight = rows == 0 ? emptyUsageHeight : max(Self.rowHeight, heights)
+        totalHeight = fixed + header + usageContentHeight + overflow
     }
 
     /// The agents list's rows top to bottom as the scroll view stacks
@@ -135,9 +140,11 @@ struct PanelComposition {
         // A row with a button or a failure has its name, a status of up to
         // two lines (the rest is in its tooltip) and the button. With the
         // monitor down, the age line takes the status's second line.
-        if action || usage.availability == "failing" { return 96 + additional }
-        let stale = !connected || usage.isStale || ["missing_recent", "source_idle"].contains(usage.availability)
-        return (stale ? 64 : UsageGaugeRow.compactRowHeight) + additional
+        if action || usage.availability == "failing" {
+            return (usage.statusText == nil ? 66 : 96) + additional
+        }
+        let statusRoom: CGFloat = usage.statusText == nil ? 0 : 32
+        return UsageGaugeRow.compactRowHeight + additional + statusRoom
     }
 }
 
@@ -156,21 +163,28 @@ struct PanelAgentsSection: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            panelSectionTitle("Agents", trailing: store.findSummary)
+            if composition.showsAgentHeading { panelSectionTitle("Agents", trailing: store.findSummary) }
             ScrollViewReader { proxy in
                 SnapshotScrollView {
                     VStack(spacing: 0) {
                         if store.currentPanelAgents.isEmpty && (!store.earlierExpanded || store.earlierPanelAgents.isEmpty) {
                             HStack(spacing: JRBarTokens.Space.sm) {
                                 Text(emptyLabel)
-                                    .font(JRBarTokens.TypeStyle.body.font).foregroundStyle(JRBarTokens.Ink.secondary)
+                                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: JRBarTokens.Space.sm)
+                                if let summary = store.findSummary {
+                                    Text(summary).font(JRBarTokens.TypeStyle.caption.font)
+                                        .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).truncationMode(.middle)
+                                }
                                 if store.isLive && !store.hooksConnected && store.trimmedFindQuery.isEmpty {
                                     Button("Connect a Provider…") { store.openSettings(page: .agents) }
                                         .buttonStyle(.plain).font(JRBarTokens.TypeStyle.body.font)
                                         .foregroundStyle(JRBarTokens.Ink.accent)
                                 }
                             }
-                            .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight)
+                            .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight, alignment: .leading)
+                            .padding(.horizontal, JRBarTokens.Space.md)
                         }
                         ForEach(store.currentPanelAgents) { agent in PanelAgentView(agent: agent, store: store).id(agent.id) }
                         if hasEarlier { earlierDisclosure.id(PanelStore.earlierSelectionID) }
@@ -351,8 +365,10 @@ struct PanelProviderSection: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: JRBarTokens.Space.sm) {
-                SectionHeader("Usage")
-                if !store.editingProviders, let updated = store.usageUpdatedText {
+                if store.panelUsage.isEmpty && !store.editingProviders {
+                    Text("No usage readings").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
+                } else { SectionHeader("Usage") }
+                if !store.editingProviders, !store.panelUsage.isEmpty, let updated = store.usageUpdatedText {
                     Text(updated).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.tertiary)
                         .lineLimit(1).monospacedDigit()
                 }
@@ -371,12 +387,6 @@ struct PanelProviderSection: View {
             .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.sectionHeight)
             if store.editingProviders { editor }
             else {
-                if store.panelUsage.isEmpty {
-                    Text("No usage readings")
-                        .font(JRBarTokens.TypeStyle.caption.font)
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                        .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight)
-                }
                 ForEach(Array(store.panelUsage.prefix(composition.usageLimit)), id: \.identity) { usage in
                     ClockedReadout(clock: store.readoutClock) { _ in gauge(usage) }
                         .frame(height: PanelComposition.usageHeight(usage, connected: store.isLive))
@@ -465,6 +475,7 @@ struct PanelProviderSection: View {
                 let name = row.label == row.id ? ProviderPalette.displayName(for: row.id) : row.label
                 HStack(spacing: JRBarTokens.Space.sm) {
                     Image(systemName: "line.3.horizontal").foregroundStyle(JRBarTokens.Ink.tertiary)
+                        .help("Drag to reorder providers")
                         .onDrag { draggedProvider = row.id; return NSItemProvider(object: row.id as NSString) }
                         .accessibilityLabel("Reorder \(name)")
                     ProviderLogoTile(provider: row.id, dim: !row.enabled)
@@ -503,10 +514,6 @@ struct PanelProviderSection: View {
                 Button("Add providers…") { store.openSettings(page: .agents) }
                     .frame(height: PanelComposition.rowHeight)
             }
-            Text("Drag to reorder. Turn off Watch in \(SurfaceWords.settings) › Agents to stop collecting.")
-                .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, JRBarTokens.Space.md).frame(height: 56)
             if providers.count > composition.usageLimit {
                 Button(start + composition.usageLimit < providers.count ? "+\(providers.count - start - composition.usageLimit) more" : "Back to first") {
                     editPage = start + composition.usageLimit < providers.count ? editPage + 1 : 0

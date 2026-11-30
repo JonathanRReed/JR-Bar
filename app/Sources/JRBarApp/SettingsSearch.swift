@@ -184,7 +184,7 @@ enum SettingsSearch {
 
     private nonisolated static let listed: [SettingsSearchEntry] = [
         .init(.devices, "All lights", "Auto-dim"),
-        .init(.general, "Updates", "What’s New…"),
+        .init(.general, "Updates", SurfaceWords.whatsNew + "…"),
         .init(.agents, "Providers", "Repair Hook", keywords: ["install", "hooks"]),
         .init(.notifications, "Focus", "Focus rules"),
         .init(.notch, "", "Command palette", keywords: ["command bar", "hotkey", "keyboard shortcut"]),
@@ -318,7 +318,7 @@ enum SettingsSearch {
         .init(.devices, "Screen Bar", "In full screen", subtitle: "Hidden, shown but not over video, or always over full-screen apps."),
         .init(.devices, "Screen Bar", "Hide over these apps", subtitle: "The band steps aside while a listed app is in front.",
               keywords: ["exclude", "presentation", "keynote", "per app"]),
-        .init(.devices, "Screen Bar", "Notch wings", subtitle: "Status slots beside the notch: sessions on the left, the headline meter on the right."),
+        .init(.devices, "Screen Bar", "Marks", subtitle: "Agent status beside the notch."),
         .init(.devices, "Screen Bar", "Notch shape"),
         .init(.devices, "Screen Bar", "Corner radius", subtitle: "The bar's bottom corners, in points. Every notched MacBook measures about 8."),
         .init(.devices, "Screen Bar", "Mirror hardware strip", subtitle: "Play the strip's program on its clock; off, the bar renders its own display."),
@@ -327,7 +327,7 @@ enum SettingsSearch {
               keywords: ["camera", "video", "call", "motion"]),
         .init(.devices, "Screen Bar", "Gap width", subtitle: "How wide the band's gap at the notch is.",
               keywords: ["geometry", "notch"]),
-        .init(.devices, "Screen Bar", "Mark width", subtitle: "How far the band's wings run beside the notch.",
+        .init(.devices, "Screen Bar", "Mark width", subtitle: "How far the Screen Bar marks extend beside the notch.",
               keywords: ["geometry", "notch"]),
         .init(.devices, "Screen Bar", "Phase nudge", subtitle: "Shift the bar against the strip if the two are visibly out of step. Positive holds the bar back."),
         .init(.devices, "Screen Bar", "Minimum glow", subtitle: "Minimum brightness for lit colors. Zero leaves dim colors as they are."),

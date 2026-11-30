@@ -45,7 +45,7 @@ struct GeneralPage: View {
             .disabled(!store.updaterAvailable)
             .settingRowStyle()
             .id(SettingsStore.rowAnchor("Check automatically"))
-            SettingsNavigationRow("What’s New…") {
+            SettingsNavigationRow(SurfaceWords.whatsNew + "…") {
                 _ = Task { await AppCommandRouter.shared.perform(.window(.whatsNew)) }
             }
         }

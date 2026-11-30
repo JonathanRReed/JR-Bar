@@ -24,7 +24,7 @@ struct OverviewLink: Identifiable, Hashable, Sendable {
         var title: String {
             switch self {
             case .core: "Background service"
-            case .nodes: "Nodes"
+            case .nodes: "Computers"
             case .devices: "Devices"
             case .providers: "Providers"
             }

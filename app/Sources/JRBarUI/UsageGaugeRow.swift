@@ -322,7 +322,8 @@ public struct UsageGaugeRow: View {
                 } else {
                     compactContent
                 }
-                if status != nil && status != UsageStatus.noReading.word && status != UsageStatus.stale.word {
+                if status != nil && status != UsageStatus.noReading.word && status != UsageStatus.stale.word
+                    && !(provider.statusText == nil && provider.action?.isEmpty == false) {
                     compactReadingStatus.padding(.leading, 30)
                 }
                 actions.padding(.leading, 30)
@@ -364,6 +365,10 @@ public struct UsageGaugeRow: View {
                 }
             }
         }
+    }
+
+    public static func compactWidth(windowCount: Int, columnWidth: CGFloat) -> CGFloat {
+        compactIdentityWidth + 24 + CGFloat(max(1, windowCount)) * (columnWidth + 10)
     }
 
     public static func panelAdditionalHeight(_ provider: CoreProviderUsage) -> CGFloat {
@@ -420,7 +425,7 @@ public struct UsageGaugeRow: View {
                         .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(neutralInk.secondary)
                         .lineLimit(1).truncationMode(.middle)
                     if provider.instanceLabel == nil, let onEditAccount {
-                        Button("Edit", action: onEditAccount).buttonStyle(.plain)
+                        Button("Edit", action: onEditAccount).buttonStyle(.plain).foregroundStyle(Color.accentColor)
                             .font(JRBarTokens.TypeStyle.caption.font)
                             .fixedSize().help("Name this account")
                     }
@@ -581,6 +586,7 @@ private struct CompactUsageGaugeColumn: View {
                     Text(UsageNumber.used(used))
                         .font((UsageNumber.quotaTone(used, threshold: quotaAlertThreshold) == .normal ? JRBarTokens.TypeStyle.body : .headline).font).monospacedDigit()
                         .foregroundStyle(reading.stale ? neutralInk.stale : neutralInk.label)
+                        .fixedSize(horizontal: true, vertical: false)
                         .frame(width: UsageGaugeRow.compactPercentWidth, alignment: .trailing)
                     JRBarGauge(value: used, tint: quotaColor(used), stale: reading.stale, height: 4)
                 }

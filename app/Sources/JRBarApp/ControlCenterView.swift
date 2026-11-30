@@ -43,32 +43,42 @@ struct ControlCenterView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             GeometryReader { geometry in
-                let layout = geometry.size.width < 900 ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-                layout {
-                VStack(spacing: 16) {
-                    controls
-                    DeckDeviceChip(store: store)
-                    Spacer(minLength: 0)
-                    if store.hasDevice {
-                        PadIllustration(store: store)
-                    } else {
-                        DeckAbsentPad(store: store)
+                if geometry.size.width < 900 {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            padContents
+                            Divider()
+                            SessionSidebar(store: store).frame(height: 180)
+                        }
                     }
-                    BankPager(store: store)
-                    AuxBindingsEditor(store: store)
-                    Spacer(minLength: 0)
-                    footnote
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 18)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Divider()
-                SessionSidebar(store: store)
-                    .frame(width: geometry.size.width < 900 ? nil : 250, height: geometry.size.width < 900 ? 180 : nil)
+                } else {
+                    HStack(spacing: 0) {
+                        ScrollView { padContents }
+                        Divider()
+                        SessionSidebar(store: store).frame(width: 250)
+                    }
                 }
             }
         }
         .animation(PanelMotion.contents(reduced: store.reduceMotion), value: store.hasConflict)
+    }
+
+    private var padContents: some View {
+        VStack(spacing: 16) {
+            controls
+            DeckDeviceChip(store: store)
+            if store.hasDevice {
+                PadIllustration(store: store)
+            } else {
+                DeckAbsentPad(store: store)
+            }
+            BankPager(store: store)
+            AuxBindingsEditor(store: store)
+            footnote
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity)
     }
 
     /// The Python window's footnote and its observed-input line.

@@ -1,6 +1,7 @@
 import AppKit
 @testable import JRBarCore
 import JRBarUI
+import JRBarTestSupport
 import SwiftUI
 import Testing
 @testable import JRBarApp
@@ -12,7 +13,7 @@ struct U3PanelNamesRenderProofTests {
     func allRequestedPanelStates() throws {
         typealias Fixture = PanelCompositionTests
         let states = ["idle", "working", "one-ask", "several-asks", "failure", "near-limit", "at-limit",
-                      "offline", "no-providers", "ten-sessions", "long-names", "accounts", "unnamed-accounts", "stale"]
+                      "offline", "no-providers", "ten-sessions", "long-names", "accounts", "unnamed-accounts", "stale", "no-matches"]
         for state in states {
             let count = state == "ten-sessions" ? 10 : state == "idle" || state == "no-providers" ? 0 : 1
             var sessions = (0..<count).map { Fixture.session("claude:sample-\($0)", mode: state == "failure" ? "failed" : "working") }
@@ -26,7 +27,12 @@ struct U3PanelNamesRenderProofTests {
             var reading = Fixture.usage()
             if state == "near-limit" { reading.windows[0].usedPct = 99 }
             if state == "at-limit" { reading.windows[0].usedPct = 100 }
-            if state == "stale" { reading.readAt = Fixture.time - 7 * 3600; reading.availability = "missing_recent" }
+            if state == "stale" {
+                reading.readAt = Fixture.time - 7 * 3600
+                reading.availability = "missing_recent"
+                reading.action = "Reconnect Claude"
+                reading.actionKind = "resign_in"
+            }
             var readings = state == "no-providers" ? [] : [reading, Fixture.usage("codex")]
             if state == "accounts" || state == "unnamed-accounts" {
                 readings[0].instanceLabel = "Work"
@@ -40,6 +46,7 @@ struct U3PanelNamesRenderProofTests {
                 store.core.apply(.state(CoreState(generation: 2, health: .object(["hooks": .object(["claude": .string("missing")])]))))
             }
             if state == "offline" { store.core.handle(.disconnected(reason: "fixture")) }
+            if state == "no-matches" { store.find("missing") }
             if state == "failure", var facts = store.core.state {
                 facts.generation = 2
                 facts.aggregate.failed = 1
@@ -52,4 +59,95 @@ struct U3PanelNamesRenderProofTests {
             }
         }
     }
+
+    @Test(.enabled(if: WindowsRenderProofTests.enabled))
+    func namedWindowFrames() async throws {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let previous = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        var arguments = previous
+        arguments["usageCenter.provider"] = "overview"
+        defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        defer { defaults.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
+        let (core, process) = try await WindowsRenderProofTests.mock(startAt: 12)
+        defer { process.terminate(); core.stop() }
+        let usage = UsageCenterStore(core: core)
+        _ = usage.windowDidOpen()
+        defer { usage.windowDidClose() }
+        let history = HistoryStore(core: core)
+        history.windowDidOpen()
+        defer { history.windowDidClose() }
+        try await WindowsRenderProofTests.settle {
+            WindowsRenderProofTests.historiesLoaded(usage) && !history.rows.isEmpty
+        }
+        try await WindowsRenderProofTests.settle { usage.overviewGraph != nil || usage.overviewGraphError != nil }
+        try #require(usage.overviewGraph != nil)
+        let usageController = UsageCenterWindowController(store: usage)
+        let historyController = HistoryWindowController(store: history)
+        let usageWindow = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 1100, height: 1100),
+                                   styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        let historyWindow = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 760, height: 580),
+                                     styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        usageWindow.isReleasedWhenClosed = false
+        historyWindow.isReleasedWhenClosed = false
+        usageController.attachContent(to: usageWindow)
+        historyController.attachContent(to: historyWindow)
+        defer {
+            WindowContentLifecycle.detach(from: usageWindow)
+            WindowContentLifecycle.detach(from: historyWindow)
+            usageWindow.close()
+            historyWindow.close()
+        }
+        #expect(usageWindow.title == SurfaceWords.usageCenter)
+        #expect(historyWindow.title == SurfaceWords.history)
+        for dark in [false, true] {
+            try await writeNative(usageWindow, name: "u3-usage-summary", dark: dark)
+            try await writeNative(historyWindow, name: "u3-history-sessions", dark: dark)
+        }
+        let deck = DeckStore(core: core)
+        deck.windowDidOpen()
+        defer { deck.windowDidClose() }
+        for width: CGFloat in [720, 1000] {
+            try WindowsRenderProofTests.write("u3-creator-micro-\(Int(width))", size: CGSize(width: width, height: 560)) {
+                ControlCenterView(store: deck)
+            }
+        }
+        history.mode = .events
+        try await WindowsRenderProofTests.settle { !history.replay.events.isEmpty || history.replay.error != nil }
+        #expect(history.replay.error == nil)
+        for dark in [false, true] {
+            try await writeNative(historyWindow, name: "u3-history-events", dark: dark)
+        }
+    }
+
+    @Test(.enabled(if: WindowsRenderProofTests.enabled))
+    func otherChangedViews() throws {
+        try WindowsRenderProofTests.write("u3-whats-new", size: CGSize(width: WhatsNewView.width, height: 780), plate: .glass) {
+            WhatsNewView(entries: WhatsNewCatalog.entries, tryIt: { _ in nil }, onDone: {})
+        }
+        try WindowsRenderProofTests.write("u3-feature-heading", size: CGSize(width: 640, height: 100)) {
+            SettingsFeatureHeading(title: "Dock previews", symbol: "dock.rectangle",
+                                   purpose: "Preview windows from the Dock.", status: "Off") {
+                Toggle("Dock previews", isOn: .constant(false)).labelsHidden().toggleStyle(.switch)
+            }.padding(JRBarTokens.Space.lg)
+        }
+    }
+
+    private func writeNative(_ window: NSWindow, name: String, dark: Bool) async throws {
+        let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
+        window.appearance = appearance
+        let frame = try #require(window.contentView?.superview)
+        for _ in 0..<6 {
+            frame.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            await drainMainQueue()
+        }
+        #expect(!window.isVisible)
+        let bitmap = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
+        appearance.performAsCurrentDrawingAppearance { frame.cacheDisplay(in: frame.bounds, to: bitmap) }
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        try FileManager.default.createDirectory(at: WindowsRenderProofTests.directory, withIntermediateDirectories: true)
+        try png.write(to: WindowsRenderProofTests.directory.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
+    }
+
 }

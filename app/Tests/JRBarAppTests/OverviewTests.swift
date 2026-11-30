@@ -536,9 +536,9 @@ import JRBarCore
     @Test func chipLabelIncludesToneAndSubtitle() {
         let link = OverviewLink(
             id: "core", group: .core, symbol: "bolt",
-            title: "Core 0.9.8", subtitle: "connected",
+            title: "Background service 0.9.8", subtitle: "connected",
             tone: .good, facts: [])
-        #expect(OverviewView.chipLabel(link) == "Core: Core 0.9.8, connected, good")
+        #expect(OverviewView.chipLabel(link) == "Background service: Background service 0.9.8, connected, good")
     }
 }
 

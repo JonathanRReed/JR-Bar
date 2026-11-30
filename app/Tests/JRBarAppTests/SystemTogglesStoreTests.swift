@@ -231,7 +231,7 @@ import Testing
         fake.answer = .failed("the background service didn't answer.")
         store.apply(.keepAwake)
         await settle(state)
-        #expect(store.caption == "Awake: the monitor didn't answer.")
+        #expect(store.caption == "Awake: the background service didn't answer.")
         #expect(!state.awake.held, "the daemon may hold it: no second hold")
         #expect(assertions.taken == 0)
         #expect(!state.leaseUnsupported, "an error does not retire the lease for the connection")
@@ -240,7 +240,7 @@ import Testing
         store.apply(.keepAwake)
         await settle(state)
         #expect(fake.sent.count == 2)
-        #expect(store.caption != "Awake: the monitor didn't answer.")
+        #expect(store.caption != "Awake: the background service didn't answer.")
     }
 
     @Test func aHoldTakenWhileTheDaemonWasAwayBecomesItsLease() async throws {

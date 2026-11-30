@@ -714,7 +714,7 @@ final class EffectStudioStore {
             case .providers: return "Colours"
             case .mix: return "Mix"
             case .colours: return "State colours"
-            case .profiles: return "Profiles"
+            case .profiles: return "Calibration profiles"
             case .assignments: return "Assignments"
             case .scenes: return "Scenes"
             case .devices: return "Devices"

@@ -569,7 +569,7 @@ enum ScreenBarCameraHold {
     static func subtitle(cameraReadable: Bool) -> String {
         cameraReadable
             ? "While a camera is in use, the band stops moving. Asks stay a steady amber."
-            : "Needs a camera reading: turn on Mic & camera indicators under Notch & Shelf."
+            : "Needs a camera reading. Turn on Mic & camera indicators in Settings."
     }
 }
 

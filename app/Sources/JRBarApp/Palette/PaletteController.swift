@@ -212,7 +212,8 @@ final class PaletteController {
     /// nothing.
     var toastFeed: (@MainActor () -> String?)?
     /// The field's placeholder.
-    var prompt = "Search sessions, menu bar items and commands…"
+    static let defaultPrompt = "Search sessions, menu bar items and commands…"
+    var prompt = PaletteController.defaultPrompt
     /// False only in tests: the session runs — sources, rows, keys —
     /// with no window on anyone's screen.
     var presentsWindow = true

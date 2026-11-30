@@ -21,6 +21,8 @@ struct WordingTests {
     @Test func quotaNumbersNameTheirDirectionAndThreshold() {
         #expect(UsageNumber.used(42) == "42% used")
         #expect(UsageNumber.used(nil) == "No reading")
+        #expect(UsageNumber.missingReading(age: 7200) == "No reading for 2h")
+        #expect(UsageNumber.missingReading(age: nil) == "No reading")
         #expect(UsageNumber.quotaTone(18) == .normal)
         #expect(UsageNumber.quotaTone(90) == .attention)
         #expect(UsageNumber.quotaTone(99) == .attention)

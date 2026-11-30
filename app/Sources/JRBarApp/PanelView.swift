@@ -28,8 +28,8 @@ struct PanelView: View {
             ForEach(PanelComposition.sectionOrder, id: \.self) { section in
                 switch section {
                 case "Needs you":
-                    panelSectionTitle(section)
                     if !store.visibleAskRows.isEmpty || store.demoRow != nil {
+                        panelSectionTitle(section)
                         SnapshotScrollView {
                             VStack(spacing: 0) {
                                 if let demo = store.demoRow { AskRow(row: demo, store: store, detailHeight: composition.askDetailHeight) }
@@ -40,7 +40,8 @@ struct PanelView: View {
                         Text("Nothing needs you")
                             .font(JRBarTokens.TypeStyle.caption.font)
                             .foregroundStyle(JRBarTokens.Ink.secondary)
-                            .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight)
+                            .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight, alignment: .leading)
+                            .padding(.horizontal, JRBarTokens.Space.md)
                     }
                 case "Agents":
                     PanelAgentsSection(store: store, composition: composition)

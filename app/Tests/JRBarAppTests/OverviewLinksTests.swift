@@ -19,7 +19,7 @@ import JRBarCore
         s.inFlight = 2
         let link = OverviewLinkage.links(s).first { $0.group == .core }
         #expect(link?.tone == .good)
-        #expect(link?.title == "Core 0.9.8")
+        #expect(link?.title == "Background service 0.9.8")
         #expect(link?.facts.contains { $0.label == "Background service pid" && $0.value == "4242" } == true)
         #expect(link?.facts.contains { $0.label == "In flight" && $0.value == "2" } == true)
         #expect(link?.facts.contains { $0.label == "Connected for" } == true)

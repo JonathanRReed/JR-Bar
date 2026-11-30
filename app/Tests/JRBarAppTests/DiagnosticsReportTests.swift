@@ -50,7 +50,7 @@ import Testing
 
     @Test func twoDifferentBuildsAreSaidOutLoud() {
         let doctor: JSONValue = .object(["commit": .string("06980f0c")])
-        #expect(DiagnosticsReport.text(facts(doctor: doctor)).contains("WARNING: the app (1800c0a) and the monitor (06980f0) are different builds."))
+        #expect(DiagnosticsReport.text(facts(doctor: doctor)).contains("WARNING: the app (1800c0a) and the background service (06980f0) are different builds."))
         #expect(DiagnosticsReport.commitsDiffer(app: "1800c0a-dirty", daemon: "1800C0ACAFEF00D") == false)
         #expect(DiagnosticsReport.commitsDiffer(app: "unknown", daemon: "06980f0") == false)
         #expect(DiagnosticsReport.commitsDiffer(app: nil, daemon: "06980f0") == false)
@@ -58,7 +58,7 @@ import Testing
 
     @Test func anOfflineMonitorIsNamedNotGuessed() {
         let text = DiagnosticsReport.text(facts())
-        #expect(text.contains("not run — the monitor is not connected"))
+        #expect(text.contains("not run — the background service is not connected"))
         #expect(DiagnosticsReport.text(facts(doctor: .object(["error": .string("timed out")]))).contains("failed: timed out"))
     }
 

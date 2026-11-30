@@ -77,7 +77,7 @@ struct PaletteRenderProofTests {
                 model.inputText = "main — and flag anything touching the concealer"
             }
             for dark in [true, false] {
-                let palette = PaletteView(model: model, prompt: "Search menu bar, sessions and commands…",
+                let palette = PaletteView(model: model, prompt: PaletteController.defaultPrompt,
                                           onQueryChange: {}, onActivate: { _ in }, onRun: { _, _ in },
                                           onToggleActions: {}, snapshot: true)
                 let view = ZStack {

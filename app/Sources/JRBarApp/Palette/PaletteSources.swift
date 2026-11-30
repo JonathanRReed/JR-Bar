@@ -358,7 +358,7 @@ enum AgentPaletteRows {
         guard state.live else {
             var actions: [PaletteAction] = []
             if state.canRestart {
-                actions.append(PaletteAction(id: "restart", title: "Restart Background service",
+                actions.append(PaletteAction(id: "restart", title: "Restart the \(SurfaceWords.backgroundService)",
                                              symbol: "arrow.clockwise") {
                     verbs.restart()
                     return nil
@@ -370,7 +370,7 @@ enum AgentPaletteRows {
             })
             return [PaletteItem(
                 id: "agents.offline", title: MonitorWords.label, subtitle: state.connection,
-                keywords: ["daemon", "core", "restart", "sessions"],
+                keywords: ["daemon", "monitor", "core", "restart", "sessions"],
                 icon: .symbol("bolt.horizontal.circle.fill", .semantic(.failure)), kind: "JR-Bar", section: .sessions,
                 actions: actions)]
         }
@@ -715,7 +715,7 @@ enum ControlCenterPaletteRows {
             }
             return PaletteItem(
                 id: "system.\(toggle.rawValue)", title: title(of: toggle), subtitle: subtitle(of: toggle),
-                keywords: keywords(of: toggle),
+                keywords: keywords(of: toggle) + ["control center"],
                 icon: .symbol(toggle.symbol, tint(of: toggle)), tags: tags,
                 kind: "Mac", section: .controlCenter,
                 actions: [PaletteAction(id: "apply", title: verb, symbol: toggle.symbol) {
@@ -1040,10 +1040,10 @@ enum WindowPaletteRows {
             window("panel", "JR-Bar Panel", "Sessions, asks and the lights at a glance",
                    "menubar.dock.rectangle", .blue, keywords: ["dropdown", "menu"], run: verbs.panel),
             window("overview", SurfaceWords.agents, "Every session, scoped and searchable",
-                   "square.grid.2x2.fill", .indigo, keywords: ["roster", "sessions", "overview", "agent overview"], chord: .command("o"),
+                   "square.grid.2x2.fill", .indigo, keywords: ["roster", "sessions", "overview"], chord: .command("o"),
                    run: verbs.overview),
             window("usage", SurfaceWords.usageCenter, "Quotas, pace and history for every provider",
-                   "chart.bar.fill", .semantic(.done), keywords: ["quota", "limits", "cost"], chord: .command("u"),
+                   "chart.bar.fill", .semantic(.done), keywords: ["quota", "limits", "cost", "usage overview", "summary"], chord: .command("u"),
                    run: verbs.usageCenter),
             window("history", SurfaceWords.history, "What your agents did, newest first",
                    "clock.arrow.circlepath", .semantic(.neutral), keywords: ["log", "events"], chord: .command("y"),
@@ -1095,7 +1095,7 @@ enum WindowPaletteRows {
         case .utilities: return ["menu bar", "dock", "hide icons"]
         case .lighting: return ["colours", "colors", "scenes", "effects"]
         case .toys: return ["notch", "fold", "aquarium", "confetti", "buddy"]
-        case .notifications: return ["focus", "banners", "sounds", "escalation", "quiet hours"]
+        case .notifications: return ["focus", "banners", "sounds", "escalation", "quiet hours", "agent overview", "agent alerts"]
         case .remote: return ["peers", "mirror", "network", "other mac"]
         case .advanced: return ["debug", "reset", "logs", "diagnostics"]
         case .shortcuts: return ["hotkeys", "keyboard", "shortcut", "recorder", "chords"]

@@ -998,7 +998,7 @@ struct NotchCardView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "square.grid.2x2")
                             .font(.system(size: 10, weight: .semibold)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
-                        Text("Agent alerts")
+                        Text(SurfaceWords.agents)
                             .font(.system(size: 11, weight: .medium)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                     }
                     .foregroundStyle(style.subColor)

@@ -12,6 +12,10 @@ struct StatusMarkState: Equatable {
 
         var percent: String { StatusMarkWords.quota(provider: provider, used: used, estimated: estimated) }
         var spokenPercent: String { percent }
+        var spokenStatus: String {
+            guard let remaining else { return spokenPercent }
+            return "\(spokenPercent), runs out in \(remaining.dropLast(" left".count))"
+        }
     }
 
     var working = 0
@@ -19,19 +23,19 @@ struct StatusMarkState: Equatable {
     var failed = 0
     var quota: Quota?
 
-    private var attention: (text: String, speech: String, cap: StatusIconSpec.MarkCap)? {
+    private var attention: (text: String, cap: StatusIconSpec.MarkCap)? {
         if asks > 0 {
             let text = StatusMarkWords.asks(asks)
-            return (text, text + (asks == 1 ? " needs you" : " need you"), .attention)
+            return (text, .attention)
         }
         if failed > 0 {
-            return (StatusMarkWords.failed(failed), failed == 1 ? "1 session failed" : "\(failed) sessions failed", .failure)
+            return (StatusMarkWords.failed(failed), .failure)
         }
         if let quota, quota.alerts {
             if let remaining = quota.remaining {
-                return ("\(quota.provider) \(remaining)", "\(quota.provider) runs out in \(remaining.dropLast(" left".count))", .attention)
+                return ("\(quota.provider) \(remaining)", .attention)
             }
-            return (quota.percent, quota.spokenPercent, .attention)
+            return (quota.percent, .attention)
         }
         return nil
     }
@@ -40,7 +44,7 @@ struct StatusMarkState: Equatable {
         var parts = ["\(working) \(working == 1 ? "agent" : "agents") working"]
         if asks > 0 { parts.append(StatusMarkWords.asks(asks)) }
         if failed > 0 { parts.append("\(failed) \(failed == 1 ? "session" : "sessions") failed") }
-        if let quota, quota.alerts { parts.append(quota.spokenPercent) }
+        if let quota, quota.alerts { parts.append(quota.spokenStatus) }
         return parts.joined(separator: ", ") + "."
     }
 
@@ -49,7 +53,7 @@ struct StatusMarkState: Equatable {
         if style == .markNumbers {
             var parts = [StatusMarkWords.working(working), StatusMarkWords.asks(asks)]
             if failed > 0 { parts.append(StatusMarkWords.failed(failed)) }
-            let description = (parts + [quota?.spokenPercent].compactMap { $0 }).joined(separator: ", ") + "."
+            let description = (parts + [quota?.spokenStatus].compactMap { $0 }).joined(separator: ", ") + "."
             if let quota { parts.append(quota.percent) }
             return (parts.joined(separator: " · "), description, notice?.cap ?? .neutral)
         }

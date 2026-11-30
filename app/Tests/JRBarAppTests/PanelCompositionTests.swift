@@ -38,7 +38,7 @@ struct PanelCompositionTests {
         let readings = [Self.usage(), Self.usage("codex"), signIn,
                         Self.usage("gemini", availability: "failing", action: "Sign in…")]
         for reading in readings {
-            #expect(PanelComposition.usageHeight(reading, connected: false) >= 64)
+            #expect(PanelComposition.usageHeight(reading, connected: false) == PanelComposition.usageHeight(reading))
             for width: CGFloat in [320, 372] {
                 let row = UsageGaugeRow(provider: reading, name: ProviderPalette.displayName(for: reading.id),
                                         now: Self.time + 2460, connected: false, style: .panel, windowNames: ["5h", "7d"],
@@ -485,6 +485,12 @@ struct PanelCompositionTests {
                 }
             }
         }
+    }
+
+    @Test func emptySectionsHaveOneQuietLineEach() {
+        let composition = PanelComposition(store: Self.store())
+        #expect(!composition.showsAgentHeading)
+        #expect(composition.totalHeight == PanelComposition.rowHeight + PanelComposition.footerHeight + 3 * PanelComposition.sectionHeight + 3)
     }
 
     @Test func quietUntilTomorrowDoesNotEndThisMorning() {

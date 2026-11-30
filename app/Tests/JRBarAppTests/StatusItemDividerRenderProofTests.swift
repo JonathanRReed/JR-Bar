@@ -63,10 +63,10 @@ struct StatusItemDividerRenderProofTests {
         #expect(state.face(for: .mark).label == "Claude 92% used")
         state.quota = Self.forecast
         #expect(state.face(for: .mark).label == "Codex 4h left")
-        #expect(state.face(for: .mark).description == "Codex runs out in 4h.")
+        #expect(state.face(for: .mark).description == "2 agents working, Codex 94% used, runs out in 4h.")
         state.quota?.alerts = false
         #expect(state.face(for: .mark).label == nil)
-        #expect(state.face(for: .markNumbers).label == "2 working · 0 asks · Codex 94%")
+        #expect(state.face(for: .markNumbers).label == "2 working · 0 asks · Codex 94% used")
     }
 
     @Test func quotaReadsTheTightestCurrentWindowAndUsesTheSharedForecast() throws {
@@ -159,7 +159,7 @@ struct StatusItemDividerRenderProofTests {
         for (name, appearanceName, contrast) in appearances {
             let appearance = try #require(NSAppearance(named: appearanceName))
             for scale in [1, 2] {
-                let image = NSImage(size: NSSize(width: 440, height: 508), flipped: false) { rect in
+                let image = NSImage(size: NSSize(width: 650, height: 900), flipped: false) { rect in
                     let dark = name.hasPrefix("dark")
                     (dark ? NSColor.black : NSColor(white: contrast ? 1 : 0.96, alpha: 1)).setFill()
                     rect.fill()
@@ -187,7 +187,7 @@ struct StatusItemDividerRenderProofTests {
         let spec = sample.spec()
         let mark = StatusIconRenderer.shared.image(for: spec)
         let width = StatusItemController.paintedLength(imageWidth: mark.size.width, label: sample.label)
-        let x = 338 - width
+        let x = 548 - width
         drawText(sample.name, x: 9, center: y + 12, font: .systemFont(ofSize: 10), color: .secondaryLabelColor)
         drawText("«", x: x - 21, center: y + 12, font: .systemFont(ofSize: 16, weight: .semibold), color: ink)
         let frame = CGRect(x: x, y: y + (24 - mark.size.height) / 2, width: mark.size.width, height: mark.size.height)
@@ -203,9 +203,9 @@ struct StatusItemDividerRenderProofTests {
         if let wifi = NSImage(systemSymbolName: "wifi", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 14, weight: .medium)) {
             let size = wifi.size
-            drawImage(wifi, in: CGRect(x: 348, y: y + (24 - size.height) / 2, width: size.width, height: size.height), tint: ink)
+            drawImage(wifi, in: CGRect(x: 558, y: y + (24 - size.height) / 2, width: size.width, height: size.height), tint: ink)
         }
-        drawText("2:10 PM", x: 373, center: y + 12, font: .menuBarFont(ofSize: 13), color: ink)
+        drawText("2:10 PM", x: 583, center: y + 12, font: .menuBarFont(ofSize: 13), color: ink)
     }
 
     private static func drawImage(_ image: NSImage, in frame: CGRect, tint: NSColor?) {
@@ -228,8 +228,8 @@ struct StatusItemDividerRenderProofTests {
     }
 
     private static func drawMenu(_ menu: NSMenu, y: CGFloat) {
-        let rows = menu.items.filter { !$0.isHidden && !$0.isSeparatorItem && !$0.title.isEmpty }.prefix(6)
-        let frame = CGRect(x: 96, y: y, width: 230, height: 131)
+        let rows = menu.items.filter { !$0.isHidden && !$0.isSeparatorItem && !$0.title.isEmpty }
+        let frame = CGRect(x: 96, y: y, width: 450, height: CGFloat(rows.count) * 20 + 12)
         NSColor.windowBackgroundColor.setFill()
         NSBezierPath(roundedRect: frame, xRadius: 8, yRadius: 8).fill()
         for (index, item) in rows.enumerated() {

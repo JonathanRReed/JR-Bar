@@ -28,7 +28,6 @@ struct SettingsFeatureHeading<Control: View>: View {
             VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
                 Text(title).jrbarType(.heading)
                     .accessibilityAddTraits(.isHeader)
-                Text(purpose).jrbarType(.callout).foregroundStyle(.secondary)
                 Text(status).jrbarType(.callout).foregroundStyle(.secondary)
                     .accessibilityLabel("\(title): \(status)")
             }

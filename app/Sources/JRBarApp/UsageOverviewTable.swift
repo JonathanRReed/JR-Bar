@@ -19,7 +19,7 @@ struct UsageOverviewTable: View {
     var body: some View {
         _ = store.tableBoundary
         let columnWidth = UsageOverviewHeader.columnWidth(for: windows)
-        let quotaWidth = max(360, 200 + CGFloat(windows.count) * (columnWidth + 10))
+        let quotaWidth = UsageGaugeRow.compactWidth(windowCount: windows.count, columnWidth: columnWidth)
         return VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
             Text(SurfaceWords.summary).font(JRBarTokens.TypeStyle.title1.font)
             if let tightest = tightestLine { Text(tightest).font(JRBarTokens.TypeStyle.callout.font) }

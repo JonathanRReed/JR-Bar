@@ -685,7 +685,8 @@ final class SettingsStore {
             }
         }
         for (chapter, toy) in cards {
-            entries.append(SettingsSearchEntry(chapter, toy.name, toy.name, subtitle: toy.blurb, card: toy.id))
+            entries.append(SettingsSearchEntry(chapter, toy.name, toy.name, subtitle: toy.blurb,
+                                               keywords: toy.id == "agents" ? ["agent overview", "overview"] : [], card: toy.id))
             entries += toy.searchRows.map {
                 SettingsSearchEntry(chapter, toy.name, $0.title, subtitle: $0.hint,
                                     keywords: $0.keywords, card: toy.id)
