@@ -248,7 +248,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         menu.delegate = self
         update(state: .idle, detail: "Starting")
         setFeed(description: StatusMenuLines.lightsStarting)
-        setCore(description: StatusMenuLines.monitor(.connecting(attempt: 1), hasState: false))
+        setCore(connection: .connecting(attempt: 1), hasState: false, isLive: false)
     }
 
     /// Fires when the status item's menu opens — the app uses it to poke
@@ -1127,13 +1127,20 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     /// The background service line, whole (`StatusMenuLines.monitor`).
-    func setCore(description: String) {
+    func setCore(connection: CoreModel.Connection, hasState: Bool, isLive: Bool,
+                 supervisor: CoreSupervisor.State? = nil) {
+        let hidesSummary: Bool
+        if case .connecting = connection { hidesSummary = !hasState }
+        else { hidesSummary = false }
+        if headerItem.isHidden != hidesSummary {
+            headerItem.isHidden = hidesSummary
+            detailItem.isHidden = hidesSummary
+            feedItem.isHidden = hidesSummary
+        }
+        let monitor = StatusMenuLines.monitor(connection, hasState: hasState, supervisor: supervisor)
+        let description = hasState && !isLive ? "\(monitor) · Last known state" : monitor
         guard description != lastCoreDescription else { return }
         lastCoreDescription = description
-        let starting = description == MonitorWords.connection(.connecting(attempt: 1), hasState: false)
-        headerItem.isHidden = starting
-        detailItem.isHidden = starting
-        feedItem.isHidden = starting
         coreItem.attributedTitle = Self.infoLine(description)
     }
 

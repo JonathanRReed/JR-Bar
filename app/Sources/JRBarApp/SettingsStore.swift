@@ -440,9 +440,33 @@ final class SettingsStore {
         didSet {
             guard menuBarIconStyle != oldValue else { return }
             onSetMenuBarIconStyle?(menuBarIconStyle)
-            if !copyingImportedIconStyle { set("menu_bar_icon_style", .string(menuBarIconStyle)) }
+            guard !copyingIconStyle else { return }
+            menuBarIconStyleNeedsSync = true
+            syncMenuBarIconStyleIfConnected()
         }
     }
+
+    func seedMenuBarIconStyle(_ style: StatusIconStyle) {
+        copyMenuBarIconStyle(style)
+        menuBarIconStyleNeedsSync = style != .mark
+        syncMenuBarIconStyleIfConnected()
+    }
+
+    /// Take the latest local choice once the socket is ready. A reconnect
+    /// with no new local choice has nothing to write.
+    func syncMenuBarIconStyleIfConnected() {
+        guard menuBarIconStyleNeedsSync, core.connection.isConnected else { return }
+        menuBarIconStyleNeedsSync = false
+        set("menu_bar_icon_style", .string(menuBarIconStyle))
+    }
+
+    private func copyMenuBarIconStyle(_ style: StatusIconStyle) {
+        menuBarIconStyleNeedsSync = false
+        copyingIconStyle = true
+        menuBarIconStyle = style.rawValue
+        copyingIconStyle = false
+    }
+
     let providerList: ProviderListStore
     var menuBarProviders: MenuBarProviderPreferences {
         get { providerList.preferences }
@@ -452,7 +476,8 @@ final class SettingsStore {
         }
     }
 
-    @ObservationIgnored private var copyingImportedIconStyle = false
+    @ObservationIgnored private var copyingIconStyle = false
+    @ObservationIgnored private var menuBarIconStyleNeedsSync = false
     /// Persists the choice; wired to `AppState` by the delegate.
     var onSetMenuBarIconStyle: (@MainActor (String) -> Void)?
 
@@ -2007,9 +2032,7 @@ final class SettingsStore {
                 if styleLanded, let importedStyle {
                     // This write already landed. Copy it to the picker and
                     // status item without sending it to the background service again.
-                    self.copyingImportedIconStyle = true
-                    self.menuBarIconStyle = importedStyle.rawValue
-                    self.copyingImportedIconStyle = false
+                    self.copyMenuBarIconStyle(importedStyle)
                 }
                 done.append("\(plan.writes.count - refused.count) background service settings")
                 if !refused.isEmpty { problems.append("refused " + refused.joined(separator: ", ")) }

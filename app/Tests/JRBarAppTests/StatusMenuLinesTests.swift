@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import JRBarApp
@@ -8,6 +9,40 @@ import Testing
 @Suite("Status menu lines")
 struct StatusMenuLinesTests {
     static let now: Double = 1_790_000_000
+
+    @MainActor @Test func summaryVisibilityUsesConnectionAndState() throws {
+        _ = NSApplication.shared
+        let controller = StatusItemController(desktop: DesktopServices())
+        defer { controller.tearDown() }
+        controller.update(state: .working, detail: "2 working")
+        controller.setFeed(description: "Lights · Sample")
+        let items = controller.preparedMenu().items
+        try #require(items.count > 4)
+        let summary = [items[1], items[2], items[4]]
+        let monitor = items[3]
+        func summaryVisibility() -> [Bool] { summary.map { !$0.isHidden } }
+
+        #expect(summaryVisibility() == [false, false, false])
+        #expect(monitor.attributedTitle?.string == MonitorWords.starting)
+
+        controller.setCore(connection: .connecting(attempt: 3), hasState: false, isLive: false)
+        #expect(summaryVisibility() == [false, false, false])
+        #expect(monitor.attributedTitle?.string == MonitorWords.reconnecting)
+
+        controller.setCore(connection: .connecting(attempt: 3), hasState: true, isLive: false)
+        #expect(summaryVisibility() == [true, true, true])
+        #expect(monitor.attributedTitle?.string == MonitorWords.reconnecting + " · Last known state")
+        #expect(summary[0].attributedTitle?.string == "JR-Bar · Working")
+        #expect(summary[1].attributedTitle?.string.contains("2 working") == true)
+        #expect(summary[2].attributedTitle?.string == "Lights · Sample")
+
+        controller.setCore(connection: .connected, hasState: true, isLive: true)
+        #expect(monitor.attributedTitle?.string == "Background service · Connected")
+
+        controller.setCore(connection: .disconnected(reason: "synthetic disconnect"), hasState: false, isLive: false)
+        #expect(summaryVisibility() == [true, true, true])
+        #expect(monitor.attributedTitle?.string == "Background service unavailable")
+    }
 
     @Test func monitorLinesUseTheSharedWords() {
         #expect(StatusMenuLines.monitor(.connected, hasState: true) == "Background service · Connected")
