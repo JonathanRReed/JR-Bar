@@ -616,7 +616,8 @@ private struct MenuBarRehidePicker: View {
     var body: some View {
         let seconds = utility.settings().rehideSeconds
         let durations = Set([3, 10, seconds]).sorted()
-        let selection = Binding(get: { choice }, set: select)
+        // A closure, not the method: Swift 6.3.3 crashes on a method-reference setter.
+        let selection = Binding(get: { choice }, set: { value in select(value) })
         LabeledContent {
             Picker("Hide again after", selection: selection) {
                 ForEach(durations, id: \.self) { value in

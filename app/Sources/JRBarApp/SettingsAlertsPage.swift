@@ -84,7 +84,10 @@ private struct FollowFocusRow: View {
             SettingsRow(row.title, subtitle: denied ? "Allow Focus Status in System Settings to follow Focus." : nil) {
                 Toggle(row.title, isOn: Binding(
                     get: { store.values.bool(SettingsPath(row.path)) ?? false },
-                    set: setEnabled
+                    // A closure, not the method itself: Swift 6.3.3 (CI's
+                    // compiler) crashes generating code for a Bool binding
+                    // whose setter is a method reference.
+                    set: { value in setEnabled(value) }
                 ))
                 .labelsHidden()
                 .toggleStyle(.switch)
