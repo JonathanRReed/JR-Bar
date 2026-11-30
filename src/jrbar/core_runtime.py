@@ -5330,13 +5330,13 @@ def build_headless_controller_class() -> type:
             self._core_prev_asks: dict[str, Any] | None = None
             self._core_prev_devices: dict[str, bool] | None = None
             self._core_extras: dict[str, tuple[float, SessionExtras]] = {}
+            self._core_process_records_seen: dict[str, tuple[object, float]] = {}
             # Rows whose last lookup found a live pid the process table had
             # not seen yet; the table worker's next read expires them.
             self._core_extras_awaiting_table: set[str] = set()
-            # Keyed by (pid, process start epoch), not pid alone: a reused
-            # pid must not inherit the previous owner's terminal. Entries
-            # die with the process; the dict is pruned when it grows.
-            self._core_terminal_by_pid: dict[tuple[int, float | None], dict[str, Any] | None] = {}
+            # PID, start and table capture time fence both reuse and a
+            # changed ancestor chain. The dict is pruned when it grows.
+            self._core_terminal_by_pid: dict[tuple[int, float | None, float], dict[str, Any] | None] = {}
             # Reads the process table off the run loop (never a ``ps`` here).
             self._core_process_table = None
             # Names a run-loop stall while it happens (jrbar.run_loop_watchdog).
@@ -8632,6 +8632,7 @@ def build_headless_controller_class() -> type:
                 # policy for a cache this cheap to refill.
                 self._core_extras.clear()
                 self._core_extras_awaiting_table.clear()
+                self._core_process_records_seen.clear()
             stamp = time.monotonic()
             if table_has_it:
                 self._core_extras_awaiting_table.discard(status.agent_id)
@@ -8741,8 +8742,9 @@ def build_headless_controller_class() -> type:
                         record = None
                     else:
                         alive = record.ended_at_epoch is None and pid_exists(record.pid)
-                        process_alive = bool(alive)
+                        process_alive = True if alive else None
                         if record.ended_at_epoch is not None:
+                            process_alive = False
                             provider_ended = record.end_reason == "hook"
                         if alive:
                             pid = record.pid
@@ -8756,8 +8758,13 @@ def build_headless_controller_class() -> type:
             terminal = None
             settled = True
             if pid is not None:
+                seen = self._core_process_records_seen
+                previous = seen.get(status.agent_id)
+                if previous is None or previous[0] != record:
+                    previous = seen[status.agent_id] = (record, time.monotonic())
                 terminal, settled = self._core_terminal_for_pid(
-                    pid, started_at_epoch=getattr(record, "started_at_epoch", None)
+                    pid, started_at_epoch=getattr(record, "started_at_epoch", None),
+                    observed_after=previous[1], exact=getattr(record, "start_is_exact", False),
                 )
             extras = SessionExtras(
                 pid=pid,
@@ -8794,7 +8801,8 @@ def build_headless_controller_class() -> type:
             return name, cwd
 
         def _core_terminal_for_pid(
-            self, pid: int, *, started_at_epoch: float | None = None
+            self, pid: int, *, started_at_epoch: float | None = None,
+            observed_after: float, exact: bool,
         ) -> tuple[dict[str, Any] | None, bool]:
             """``(terminal, settled)`` for a live pid, from the last process
             table and never a fork: the terminal app the process runs under
@@ -8807,13 +8815,14 @@ def build_headless_controller_class() -> type:
             from .process_registry import START_TOLERANCE_SECONDS, cached_process_table
 
             cached = cached_process_table()
-            table = cached[1] if cached is not None else None
+            table = cached[1] if cached is not None and cached[0] > observed_after else None
             entry = table.get(pid) if table else None
             if (
                 entry is not None
                 and started_at_epoch is not None
                 and entry.started_at_epoch is not None
-                and abs(entry.started_at_epoch - started_at_epoch) > START_TOLERANCE_SECONDS
+                and abs(entry.started_at_epoch - started_at_epoch)
+                > (0.0 if exact and entry.start_is_exact else START_TOLERANCE_SECONDS)
             ):
                 entry = None
             if entry is None:
@@ -8822,7 +8831,7 @@ def build_headless_controller_class() -> type:
                 except Exception:
                     pass
                 return None, False
-            key = (pid, entry.started_at_epoch)
+            key = (pid, entry.started_at_epoch, cached[0])
             if key in self._core_terminal_by_pid:
                 return self._core_terminal_by_pid[key], True
             terminal: dict[str, Any] = {}

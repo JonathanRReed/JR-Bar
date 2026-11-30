@@ -259,6 +259,7 @@ def register_shim_process(request: HookIngressRequest) -> None:
             request.payload_text,
             start_pid=request.ppid,
             start_pid_started=request.ppid_start,
+            queued_at_epoch=request.queued_at_epoch,
         )
     except Exception:
         pass
@@ -279,7 +280,7 @@ def _note_session_end_without_process(request: HookIngressRequest) -> None:
             return
         from .process_registry import note_hook_payload
 
-        note_hook_payload(request.provider, request.payload_text)
+        note_hook_payload(request.provider, request.payload_text, queued_at_epoch=request.queued_at_epoch)
     except Exception:
         pass
 

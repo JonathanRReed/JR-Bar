@@ -23,7 +23,7 @@ def test_claude_late_hooks_do_not_reopen_an_ended_session(tmp_path):
     first = pr.ProcessEntry(100, 1, 5.0, "claude")
     next_process = pr.ProcessEntry(101, 1, 200.0, "claude")
     ended = replace(pr.record_agent_process(*key, first, state_dir=tmp_path),
-                    ended_at_epoch=100.0, end_reason="hook", end_delivered=True)
+                    recorded_at_epoch=5.0, ended_at_epoch=100.0, end_reason="hook", end_delivered=True)
     pr.write_record(ended, state_dir=tmp_path)
 
     def note(event, **extra):
@@ -40,6 +40,8 @@ def test_claude_late_hooks_do_not_reopen_an_ended_session(tmp_path):
     reopened = pr.load_record(*key, state_dir=tmp_path)
     assert reopened.pid == 101 and reopened.ended_at_epoch is None and not reopened.end_delivered
     note("UserPromptSubmit", occurred_at_epoch=201.0)
+    assert pr.load_record(*key, state_dir=tmp_path) == reopened
+    note("SessionEnd", occurred_at_epoch=100.0)
     assert pr.load_record(*key, state_dir=tmp_path) == reopened
 
 
@@ -537,11 +539,12 @@ def test_an_orphaned_frame_that_is_not_a_session_end_registers_nothing(
     assert noted == []
 
     # Only the event itself goes through, with no start pid.
-    register_shim_process(_orphaned({"hook_event_name": "SessionEnd", "session_id": "s2"}))
+    request = _orphaned({"hook_event_name": "SessionEnd", "session_id": "s2"})
+    register_shim_process(replace(request, queued_at_epoch=120.0))
     assert len(noted) == 1
     (args, kwargs) = noted[0]
     assert args[0] == "codex" and '"SessionEnd"' in args[1]
-    assert kwargs == {}
+    assert kwargs == {"queued_at_epoch": 120.0}
     assert not list(pr.registry_dir(tmp_path / "jrbar").glob("**/*.json"))
 
 

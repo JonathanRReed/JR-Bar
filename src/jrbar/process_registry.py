@@ -450,7 +450,8 @@ def process_is_live(
         return False, "process_exited"
     if record.started_at_epoch is not None:
         started = process_start_epoch(record.pid)
-        if started is not None and abs(started - record.started_at_epoch) > START_TOLERANCE_SECONDS:
+        tolerance = 0.0 if sys.platform == "darwin" and record.start_is_exact else START_TOLERANCE_SECONDS
+        if started is not None and abs(started - record.started_at_epoch) > tolerance:
             return False, "pid_reused"
     return True, "alive"
 
@@ -557,6 +558,7 @@ def note_hook_payload(
     table_loader=list_processes,
     start_pid: int | None = None,
     start_pid_started: float | None = None,
+    queued_at_epoch: float | None = None,
 ) -> None:
     """Register the agent process behind one hook payload.
 
@@ -579,6 +581,9 @@ def note_hook_payload(
         return
     event = str(payload.get("hook_event_name") or "")
     existing = load_record(provider, session_id, state_dir=state_dir)
+    occurred = queued_at_epoch if queued_at_epoch is not None else payload.get("occurred_at_epoch")
+    if existing is not None and type(occurred) in {float, int} and occurred < existing.recorded_at_epoch:
+        return
     if event == "SessionEnd":
         # ``end_reason`` is what tells a provider's own end apart from the
         # liveness sweep's synthetic one, and the app reads it to decide
@@ -609,18 +614,20 @@ def note_hook_payload(
     if provider == "claude" and existing is not None and existing.ended_at_epoch is not None:
         if event not in {"SessionStart", "UserPromptSubmit"} or payload.get("source") == "compact":
             return
-        occurred = payload.get("occurred_at_epoch")
-        if isinstance(occurred, (float, int)) and occurred <= existing.ended_at_epoch:
+        if type(occurred) in {float, int} and occurred <= existing.ended_at_epoch:
             return
     table = table_loader()
     if start_pid is not None:
+        if start_pid not in table and table_loader is list_processes:
+            table = list_processes(fresh=True)
         origin = table.get(start_pid)
         if origin is None:
             return
         if (
             start_pid_started is not None
             and origin.started_at_epoch is not None
-            and abs(origin.started_at_epoch - start_pid_started) > START_TOLERANCE_SECONDS
+            and abs(origin.started_at_epoch - start_pid_started)
+            > (0.0 if origin.start_is_exact else START_TOLERANCE_SECONDS)
         ):
             return
     entry = discover_agent_process(provider, start_pid=start_pid, table=table)

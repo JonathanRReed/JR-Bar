@@ -276,8 +276,16 @@ class SessionEnergySampler:
         self._last: EnergySample | None = None
 
     def _sample(self, sessions: list[tuple[str, str, str]]) -> tuple[EnergySample, dict[str, str]]:
+        records = {}
+        for _, provider, session_id in sessions:
+            if (provider, session_id) in records or provider in SHARED_HOST_PROVIDERS:
+                continue
+            try:
+                records[provider, session_id] = self._record_loader(provider, session_id)
+            except Exception:
+                records[provider, session_id] = None
         table = self._table_reader()
-        roots, providers = live_roots(sessions, table, record_loader=self._record_loader)
+        roots, providers = live_roots(sessions, table, record_loader=lambda provider, sid: records.get((provider, sid)))
         return sample_sessions(roots, table, at=self._clock()), providers
 
     def measure(self, sessions: Iterable[tuple[str, str, str]]) -> dict[str, object]:
