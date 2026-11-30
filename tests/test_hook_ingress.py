@@ -673,6 +673,30 @@ def test_a_connection_past_every_worker_slot_is_answered_refused_full(
             assert service.close(timeout_seconds=1.0)
 
 
+def test_sequential_connections_reuse_one_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with tempfile.TemporaryDirectory(prefix="jrb-reuse-", dir="/tmp") as directory:
+        served = []
+        service = HookIngressService(process=lambda _: None, socket_path=Path(directory) / "hooks.sock",
+                                     rejection_path=tmp_path / "rejections.jsonl")
+        original = service._handle_connection
+
+        def handle(connection):
+            served.append(threading.current_thread())
+            return original(connection)
+
+        monkeypatch.setattr(service, "_handle_connection", handle)
+        service.start()
+        try:
+            for index in range(12):
+                assert submit_hook_ingress(_request(f"fixture-{index}"), socket_path=service.socket_path) is (
+                    HookIngressDisposition.ACCEPTED
+                )
+            assert len(served) == 12 and len(set(served)) == 1
+        finally:
+            assert service.close(timeout_seconds=3)
+        assert not served[0].is_alive()
+
+
 def _probe_service(tmp_path: Path) -> tuple[HookIngressService, Path]:
     """A service to drive by hand: nothing listens, so a test calls
     ``_handle_connection`` itself over a socketpair and nothing races."""
