@@ -5,6 +5,21 @@ import Testing
 
 @Suite("Status item icon renderer", .renderProofAppearance)
 struct StatusIconRendererTests {
+    @Test("session replacement reuses the image while an ask changes it")
+    func identitiesDoNotChangeTheImage() {
+        let renderer = StatusIconRenderer()
+        let first = StatusIconSpec(style: .agents, sessions: [SessionDot(id: "first", state: .working)])
+        let image = renderer.image(for: first)
+        for index in 0..<500 {
+            let next = StatusIconSpec(style: .agents, sessions: [SessionDot(id: "next-\(index)", state: .working)])
+            #expect(renderer.image(for: next) === image)
+        }
+        #expect(renderer.cachedCount == 1)
+        let ask = StatusIconSpec(style: .agents, sessions: [SessionDot(id: "first", state: .ask)])
+        #expect(renderer.image(for: ask) !== image)
+        #expect(renderer.cachedCount == 2)
+    }
+
     static func pixels(_ image: NSImage) -> [UInt8] {
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 36, pixelsHigh: 36, bitsPerSample: 8, samplesPerPixel: 4,
                                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!

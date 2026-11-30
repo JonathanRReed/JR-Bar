@@ -223,7 +223,7 @@ public struct StatusIconSpec: Hashable, Sendable {
     /// Fractions are bucketed to 2 % so a slowly moving window does not
     /// rebuild the image every state message; the breathing phase to a
     /// quarter, so 2 Hz costs three cached images rather than a stream.
-    var cacheKey: StatusIconSpec {
+    public var cacheKey: StatusIconSpec {
         var key = self
         key.meters = meters.map { meter in
             var bucketed = meter
@@ -233,6 +233,11 @@ public struct StatusIconSpec: Hashable, Sendable {
         let animating = (style.isMeters && dot.animates)
             || (style == .agents && sessions.contains { $0.state.breathes && !$0.dimmed })
         key.phase = animating ? (phase * 4).rounded() / 4 : 0
+        // Session ids route actions and tooltips outside the image. A
+        // swapped session with the same dot can keep the same pixels.
+        key.sessions = sessions.map {
+            SessionDot(id: "", state: $0.state, accentHex: $0.accentHex, dimmed: $0.dimmed)
+        }
         return key
     }
 
