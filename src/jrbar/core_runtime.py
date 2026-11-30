@@ -5371,6 +5371,8 @@ def build_headless_controller_class() -> type:
             # holds live hooks behind it (hook_pending).
             self._core_backlog_gate: threading.Event | None = None
             self._core_visual_expiry_timer = None
+            self._core_provider_health_timer = None
+            self._core_provider_health_at = None
             self._core_visual_expiry_at = None
             self._core_linked_sync_timer = None
             self._core_workspace_retry_timer = None
@@ -6219,6 +6221,9 @@ def build_headless_controller_class() -> type:
             live ask's wait and hold, or an escalation under way. Those keep
             publishing on every refresh, admitted or not."""
             if self._core_prev_asks:
+                return True
+            provider_health_at = getattr(self, "_core_provider_health_at", None)
+            if provider_health_at is not None and provider_health_at <= time.time():
                 return True
             stage = getattr(self, "current_escalation_stage", 0)
             try:
@@ -8056,6 +8061,7 @@ def build_headless_controller_class() -> type:
             for name in (
                 "_core_visual_expiry_timer", "_core_linked_sync_timer", "_core_workspace_retry_timer",
                 "_core_settings_timer", "_core_deck_timer", "_core_supervision_timer", "_core_event_refresh_timer",
+                "_core_provider_health_timer",
             ):
                 timer = getattr(self, name, None)
                 setattr(self, name, None)
@@ -8154,6 +8160,29 @@ def build_headless_controller_class() -> type:
 
         # -- publishing --------------------------------------------------------
 
+        def _core_arm_provider_health(self, now: float) -> None:
+            state = getattr(self, "current_operator_state", None)
+            observations = getattr(state, "claude_observations", None)
+            deadline = observations.next_health_change_at(now) if observations is not None else None
+            if deadline == getattr(self, "_core_provider_health_at", None):
+                return
+            previous = getattr(self, "_core_provider_health_timer", None)
+            if previous is not None:
+                previous.invalidate()
+                self._core_provider_health_timer = None
+            self._core_provider_health_at = deadline
+            if deadline is not None:
+                self._core_provider_health_timer = _schedule_timer(
+                    max(0.001, deadline - now), self, "coreProviderHealthTick:", False,
+                )
+
+        def coreProviderHealthTick_(self, timer) -> None:
+            if timer is not self._core_provider_health_timer:
+                return
+            self._core_provider_health_timer = None
+            self._core_provider_health_at = None
+            self._core_publish_state()
+
         def _core_publish_state(self) -> None:
             if getattr(self, "_core_in_refresh", False):
                 # Inside a refresh the tail publishes once; a mid-pipeline
@@ -8168,6 +8197,7 @@ def build_headless_controller_class() -> type:
             except Exception:
                 legacy.log_status_bar(f"core: state projection failed: {traceback.format_exc(limit=6)}")
                 return
+            self._core_arm_provider_health(document["now"] if "now" in document else time.time())
             with self._core_lock:
                 previous = self._core_documents.get("state")
                 if previous is not None and doc_significant_equal("state", previous, document):
