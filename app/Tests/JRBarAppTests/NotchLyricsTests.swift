@@ -67,14 +67,23 @@ struct NotchLyricsTests {
     }
 
     @Test("the cache holds its cap, oldest out")
-    func diskCap() {
-        let cache = LyricsDiskCache(url: tempURL())
+    func diskCap() throws {
+        // A full cache on disk stands in for `cap` earlier lookups, written
+        // once instead of rewriting the growing file on every store.
+        let url = tempURL()
         let start = Date(timeIntervalSince1970: 1_000)
-        for i in 0...LyricsDiskCache.cap {
-            cache.store(nil, for: "k\(i)", now: start.addingTimeInterval(Double(i)))
+        var full: [String: LyricsDiskCache.Stored] = [:]
+        for i in 0..<LyricsDiskCache.cap {
+            full["k\(i)"] = LyricsDiskCache.Stored(lines: nil, at: start.addingTimeInterval(Double(i)))
         }
+        try JSONEncoder().encode(full).write(to: url)
+        let cache = LyricsDiskCache(url: url)
+        #expect(cache.lookup("k0", now: start) == .some(nil), "the full cache loaded from disk")
+        let newest = LyricsDiskCache.cap
+        cache.store(nil, for: "k\(newest)", now: start.addingTimeInterval(Double(newest)))
         #expect(cache.lookup("k0", now: start) == nil, "the oldest fell out")
         #expect(cache.lookup("k\(LyricsDiskCache.cap)", now: start) == .some(nil))
+        #expect(LyricsDiskCache(url: url).lookup("k0", now: start) == nil, "the file kept the cap too")
     }
 
     @Test("a known track answers from disk; the switch off answers nothing")
