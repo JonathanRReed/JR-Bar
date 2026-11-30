@@ -6217,14 +6217,19 @@ def build_headless_controller_class() -> type:
             return result
 
         def _core_time_driven_state_live(self) -> bool:
-            """Whether the documents move with the clock alone right now: a
-            live ask's wait and hold, or an escalation under way. Those keep
-            publishing on every refresh, admitted or not."""
+            """Clock changes that still owe a state frame after a quiet refresh."""
             if self._core_prev_asks:
                 return True
             provider_health_at = getattr(self, "_core_provider_health_at", None)
             if provider_health_at is not None and provider_health_at <= time.time():
                 return True
+            last_state = getattr(self, "_core_documents", {}).get("state") or {}
+            providers = (last_state.get("usage") or {}).get("providers", ())
+            if providers:
+                now = time.time()
+                if any(not window["elapsed"] and window["resets_at"] is not None and window["resets_at"] <= now
+                       for provider in providers for window in provider["windows"]):
+                    return True
             stage = getattr(self, "current_escalation_stage", 0)
             try:
                 value = stage() if callable(stage) else int(stage or 0)

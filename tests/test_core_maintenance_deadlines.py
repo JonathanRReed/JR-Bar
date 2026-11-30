@@ -193,3 +193,17 @@ def test_provider_health_changes_on_its_deadline_with_no_sessions(monkeypatch):
     assert len(timers) == 2 and frames[-1]["health"] == {}
     assert controller._core_provider_health_timer is None
     assert not controller._core_time_driven_state_live()
+
+
+def test_quiet_recovery_owes_one_state_frame_when_a_quota_window_elapses(monkeypatch):
+    controller, clock, _ = rig(monkeypatch)
+    monkeypatch.setattr(core_runtime.time, "time", lambda: clock[0], raising=False)
+    controller._core_prev_asks = {}
+    controller.current_escalation_stage = lambda: 0
+    window = {"resets_at": 101.0, "elapsed": False}
+    controller._core_documents = {"state": {"usage": {"providers": [{"windows": [window]}]}}}
+    assert not controller._core_time_driven_state_live()
+    clock[0] = 101.0
+    assert controller._core_time_driven_state_live()
+    window["elapsed"] = True
+    assert not controller._core_time_driven_state_live()
