@@ -43,17 +43,18 @@ struct FoundationComponentsTests {
         let b = UsageGaugeReading(window: week, provider: provider, now: now, locale: locale, timeZone: zone)
         #expect(a.percentUsed == 42)
         #expect(b.percentUsed == 18)
-        #expect(a.footnote == "in 42m")
-        #expect(b.footnote == "Sat 8:00\u{202F}AM")
+        #expect(a.footnote == "Resets in 42m")
+        #expect(b.footnote == "Resets Sat 8:00\u{202F}AM")
     }
 
     @Test func resetFormattingUsesClockLocaleAndDay() {
         // Thursday 1 January 2026, 13:00 UTC.
         let clock = 1_767_272_400.0
-        #expect(UsageGaugeReading.resetTime(clock + 6000, now: clock, locale: locale, timeZone: zone) == "2:40\u{202F}PM")
-        #expect(UsageGaugeReading.resetTime(clock + 86400, now: clock, locale: locale, timeZone: zone) == "Fri 1:00\u{202F}PM")
+        #expect(UsageGaugeReading.resetTime(clock + 6000, now: clock, locale: locale, timeZone: zone) == "Resets at 2:40\u{202F}PM")
+        #expect(UsageGaugeReading.resetTime(clock + 86400, now: clock, locale: locale, timeZone: zone) == "Resets Fri 1:00\u{202F}PM")
+        // Copy remains English; the locale selects the clock convention only.
         let german = UsageGaugeReading.resetTime(clock + 6000, now: clock, locale: Locale(identifier: "de_DE"), timeZone: zone)
-        #expect(german == "14:40")
+        #expect(german == "Resets at 14:40")
         #expect(UsageGaugeReading.interval(59) == "59s")
         #expect(UsageGaugeReading.interval(10800) == "3h")
         #expect(UsageGaugeReading.interval(259200) == "3d")
@@ -79,7 +80,7 @@ struct FoundationComponentsTests {
             let reading = UsageGaugeReading(window: window, provider: provider, now: now)
             #expect(reading.stale)
             #expect(reading.percentUsed == 42)
-            #expect(reading.footnote == "in 42m")
+            #expect(reading.footnote == "Resets in 42m")
             #expect(UsageGaugeReading.age(provider: provider, now: now, snapshotReceivedAt: now) == "Read 2m ago")
             provider.readAt = nil
             provider.lastGoodAgeSeconds = 2400
