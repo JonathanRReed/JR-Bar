@@ -643,6 +643,53 @@ def test_recording_batches_expiry_but_applies_policy_changes_immediately(monkeyp
     assert writer.close(timeout_seconds=2)
 
 
+def test_indexed_history_migrates_before_expiry_and_deletes_by_instance(tmp_path, monkeypatch):
+    from jrbar import usage_percent_history
+    from jrbar.percent_history_store import read_rows
+
+    target = tmp_path / "usage-percent-history.sqlite3"
+    old = target.with_suffix(".jsonl")
+    rows = [
+        dict(provider_id="claude", source_instance_id=instance, lane_id="weekly",
+             remaining_percent=percent, observed_at_epoch=epoch)
+        for instance, percent, epoch in (
+            ("default", 55, NOW_EPOCH - 7 * 86400), ("default", 53, NOW_EPOCH),
+            ("other", 70, NOW_EPOCH), ("expired", 40, NOW_EPOCH - 9 * 86400),
+        )
+    ]
+    assert append_percent_observations(old, rows) == len(rows)
+    monkeypatch.setattr(usage_percent_history, "default_percent_history_path", lambda: target)
+    options = {"days": 7, "period_label": "Fixture", "now": datetime.fromtimestamp(NOW_EPOCH)}
+    before = usage_percent_history.shared_percent_graph_model(**options)
+    policy = _retention(("claude", "default", 7), ("claude", "other", 7), ("claude", "expired", 30))
+    assert append_percent_observations(target, [], retention_projection=policy, now_epoch=NOW_EPOCH) == 0
+    assert not old.exists()
+    assert usage_percent_history.shared_percent_graph_model(**options) == before
+    inode = target.stat().st_ino
+    shortened = _retention(("claude", "default", 7), ("claude", "expired", 7))
+    append_percent_observations(target, [], retention_projection=shortened, now_epoch=NOW_EPOCH + 1)
+    assert target.stat().st_ino == inode
+    assert read_rows(target) == [("claude", "default", "weekly", 53.0, NOW_EPOCH)]
+
+
+def test_failed_index_migration_preserves_legacy_rows(tmp_path, monkeypatch):
+    from jrbar import percent_history_store
+
+    target = tmp_path / "usage-percent-history.sqlite3"
+    old = target.with_suffix(".jsonl")
+    row = dict(provider_id="claude", source_instance_id="default", lane_id="weekly",
+               remaining_percent=55, observed_at_epoch=NOW_EPOCH)
+    append_percent_observations(old, [row])
+
+    def fail(*args, **kwargs):
+        raise OSError("fixture disk failure")
+
+    monkeypatch.setattr(percent_history_store, "write_rows", fail)
+    with pytest.raises(OSError, match="fixture disk failure"):
+        append_percent_observations(target, [])
+    assert json.loads(old.read_text()) == row
+
+
 @pytest.mark.parametrize("with_retention", [False, True])
 def test_append_separates_a_torn_tail_from_the_next_record(tmp_path, with_retention):
     target = tmp_path / "history.jsonl"
