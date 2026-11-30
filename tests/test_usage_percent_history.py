@@ -690,6 +690,37 @@ def test_failed_index_migration_preserves_legacy_rows(tmp_path, monkeypatch):
     assert json.loads(old.read_text()) == row
 
 
+def test_corrupt_index_falls_back_and_legacy_survives_until_rebuild_commits(tmp_path, monkeypatch):
+    from jrbar import percent_history_store
+
+    target = tmp_path / "usage-percent-history.sqlite3"
+    legacy = target.with_suffix(".jsonl")
+    row = dict(provider_id="claude", source_instance_id="default", lane_id="weekly",
+               remaining_percent=55, observed_at_epoch=NOW_EPOCH)
+    append_percent_observations(legacy, [row])
+    target.write_bytes(b"damaged database fixture")
+    target.chmod(0o600)
+    assert percent_history_store.read_rows(target) is None
+
+    write = percent_history_store._write_rows
+
+    def fail_rebuild(path, *args, **kwargs):
+        if not path.exists():
+            raise OSError("fixture disk failure")
+        return write(path, *args, **kwargs)
+
+    with monkeypatch.context() as failed:
+        failed.setattr(percent_history_store, "_write_rows", fail_rebuild)
+        with pytest.raises(OSError, match="fixture disk failure"):
+            append_percent_observations(target, [])
+    assert json.loads(legacy.read_text()) == row
+    assert len(tuple(tmp_path.glob("*.corrupt-*"))) == 1
+
+    append_percent_observations(target, [])
+    assert percent_history_store.read_rows(target) == [("claude", "default", "weekly", 55.0, NOW_EPOCH)]
+    assert not legacy.exists()
+
+
 @pytest.mark.parametrize("with_retention", [False, True])
 def test_append_separates_a_torn_tail_from_the_next_record(tmp_path, with_retention):
     target = tmp_path / "history.jsonl"

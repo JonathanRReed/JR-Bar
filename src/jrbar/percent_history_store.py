@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -11,6 +12,7 @@ from .private_io import (
     _require_leaf_identity,
     _require_private_leaf,
     ensure_private_file,
+    quarantine_private_file,
 )
 
 _MAX_BYTES = 32 * 1024 * 1024
@@ -21,6 +23,16 @@ _SAMPLES = (
 )
 _EXPIRY = "CREATE INDEX expiry ON samples (epoch)"
 _SCHEMA = {("table", "samples", _SAMPLES), ("index", "expiry", _EXPIRY)}
+_SIDECARS = ("-journal", "-wal", "-shm")
+
+
+class _InvalidHistorySchema(sqlite3.DatabaseError):
+    pass
+
+
+def _corrupt(error: sqlite3.DatabaseError) -> bool:
+    code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+    return isinstance(error, _InvalidHistorySchema) or code in {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
 
 
 @contextmanager
@@ -33,7 +45,7 @@ def _connect(path: Path, *, write: bool):
             raise FileNotFoundError(target)
         if owned.st_size > _MAX_BYTES:
             raise OSError("percent history exceeds its storage cap")
-        for suffix in ("-journal", "-wal", "-shm"):
+        for suffix in _SIDECARS:
             sidecar = target.with_name(name + suffix)
             info = _require_private_leaf(sidecar, parent, sidecar.name)
             if info is not None and info.st_size > _MAX_BYTES:
@@ -55,7 +67,7 @@ def _connect(path: Path, *, write: bool):
                 db.execute(_EXPIRY)
                 schema = _SCHEMA
             if schema and schema != _SCHEMA:
-                raise sqlite3.DatabaseError("unexpected percent history schema")
+                raise _InvalidHistorySchema("unexpected percent history schema")
             yield db if schema else None
             if write:
                 db.commit()
@@ -68,10 +80,37 @@ def read_rows(path: Path) -> list[tuple] | None:
                 return db.execute("SELECT provider,instance,lane,percent,epoch FROM samples ORDER BY epoch").fetchall()
     except FileNotFoundError:
         pass
+    except sqlite3.DatabaseError as error:
+        if not _corrupt(error):
+            raise
     return None
 
 
 def write_rows(path: Path, rows: list[tuple], *, cutoffs: dict | None, cap: int) -> None:
+    ensure_private_file(path)
+    with _private_parent(path, tighten=True) as (target, parent, name):
+        fcntl.flock(parent, fcntl.LOCK_EX)
+        original = _require_private_leaf(target, parent, name)
+        try:
+            _write_rows(target, rows, cutoffs=cutoffs, cap=cap)
+        except sqlite3.DatabaseError as error:
+            if not _corrupt(error) or original is None:
+                raise
+            # Check sidecars before moving anything. The indexed reader
+            # falls back to the legacy file until this replacement commits.
+            files = [(target, original)]
+            for suffix in _SIDECARS:
+                sidecar = target.with_name(name + suffix)
+                info = _require_private_leaf(sidecar, parent, sidecar.name)
+                if info is not None:
+                    files.append((sidecar, info))
+            for damaged, info in files:
+                if quarantine_private_file(damaged, expected_identity=(info.st_dev, info.st_ino)) is None:
+                    raise
+            _write_rows(target, rows, cutoffs=cutoffs, cap=cap)
+
+
+def _write_rows(path: Path, rows: list[tuple], *, cutoffs: dict | None, cap: int) -> None:
     with _connect(path, write=True) as db:
         if cutoffs is not None:
             identities = db.execute("SELECT DISTINCT provider,instance FROM samples").fetchall()
