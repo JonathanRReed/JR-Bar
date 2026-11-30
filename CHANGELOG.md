@@ -2,6 +2,46 @@
 
 All notable changes to JR-Bar are documented here.
 
+## Unreleased
+
+This round makes JR-Bar calmer and lighter: the menu bar icon is one small mark that only adds words when something needs you, the Menu Bar utility hides items again on macOS 27.3 and stays hidden, the Screen Bar no longer hangs a black lip under the menu bar, Settings is six pages, and the app and the monitor use about half the memory they did.
+
+- The menu bar icon is one mark, 17 points wide, where the meters took 84. It breathes while agents work and adds words only when something needs you: "1 ask", "1 failed", or the tightest quota once it passes its alert, as "Claude 92%" or "Codex 4h left". The picker keeps four styles: Mark, Mark and numbers, Session dots and Usage meters. A saved Usage meters style moves to Mark once; choosing Usage meters again sticks. The meters with a percentage, the glyph, the ring, the orbit and No icon are gone, and a settings file that names one of them opens as the nearest style that remains.
+- JR-Bar no longer draws its own ‹ beside macOS's «. The chevron looked like a button and only ever opened the panel. Show Hidden Items is the first row of the icon's menu and of the panel's ⋯ menu while something is hidden; hovering or scrolling over the empty stretch still shows them.
+- The Menu Bar utility hides items again on macOS 27.3. The system's new pills beside the notch come and go, and JR-Bar had learned from one of them an edge it could never unlearn, so everything left of the icon was drawn. It now measures the bar each time it looks: the notch, the front app's menus, the pills' widths and the room macOS's « needs.
+- A screen recording, which shifts the whole menu bar for a few seconds whenever a Dock preview takes a picture, no longer teaches the Menu Bar utility anything. Two or three of them in a row used to be enough to bring hidden items back.
+- When the bar has no room for the icon, the icon comes back first: the hidden side gives up room in steps until the mark is drawn, a label is dropped before the mark is, and the card and the icon's menu say that macOS cannot fit it. The saved list of hidden apps is never rewritten while the icon is missing.
+- The Menu Bar utility stops re-measuring every few seconds. macOS 27.3 sends a screen notice when nothing about the displays has changed, and each one reset the utility; a notice now has to show a different display, size, scale or notch.
+- JR-Bar reads other apps' menu bar items when one changes, not on a timer. It used to list them every 2 to 30 seconds; it now waits for a launch, a quit, an app switch or the item's own notice, and reads every five minutes only while something is hidden.
+- The Screen Bar sits flush with the menu bar when its light is off. A black lip used to hang five or six points under the bar across the notch and both ears. The light is now a line two points high under the notch, and an ear is only as wide as its mark and is not drawn when it has nothing to show.
+- A dim Screen Bar light is a thin line in its own colour instead of a brown smear. Minimum glow means one thing now: the least brightness a lit colour is drawn at on the screen. It never changes what the SidePulse Pro or the PulseDot show.
+- An ear shrinks to the room an app's menus leave it. It used to close when a menu title reached it.
+- Settings is six pages: General, Agents, Alerts, Lights, Notch & Tools and Toys, with one Advanced sheet for everything else and a sheet for each light under Lights. Nothing was removed, and search finds every control where it now lives, including inside Advanced.
+- The Menu Bar, Dock, Notch, Keep Awake, Confetti and other cards show their everyday controls first and keep the rest under More options. The Menu Bar card was 3,152 points tall; closed it is 722.
+- While the background service is down, each window says so once, in a banner with Restart. Settings used to repeat "Reconnect to change this setting." under every row.
+- The panel keeps one order: Needs you, Agents, Usage. Agents and Usage used to swap places depending on whether anything was running. An empty section is one quiet line.
+- A quota says what its number is: "42% used". A bar near its limit takes the alert colour and one at its limit the failure colour, with the number always beside it.
+- Each window has one name. The Agents window was called Overview in some places and Control Center in others; the Usage Center's first tab is Summary; the background process is "the background service" wherever a person reads it. The old names still find things in the palette and in jrbar:// links.
+- A Claude Code row says what Claude reports about itself: the task it is on ("task 4 of 5"), the model after a switch, and when a teammate has gone idle.
+- When three Claude sessions fail on a server error within five minutes, the Usage block says Claude looks unwell, for a while. Nothing is fetched to learn it.
+- OpenCode 2 loads JR-Bar's plugin (version 1 still does), and an OpenCode 2 permission ask can be answered from JR-Bar: Approve, Deny, and Always allow where OpenCode offers it.
+- Setup asks for one permission, Notifications, where it listed thirteen. Watching agents and answering them needs none. Every other permission is asked by the feature that needs it, when you turn that feature on.
+- Follow Focus reads whether a Focus is on without Full Disk Access. Rules for a Focus by name still need it, as their own choice.
+- A Wi-Fi rule that names a network asks for Location itself; a rule for any Wi-Fi change works without it.
+- Tab reaches the panel's controls, and the controls that only answered a click or a drag on the panel and the notch card have keyboard and VoiceOver actions.
+- Fold gives back its memory when the lid has been still for a few seconds. It kept three full-screen pictures ready, about 69 MB, for as long as the app ran, and reads the lid less often while it is not moving.
+- Closing the Agents window, the Usage Center, Studio, History or Settings releases what the window held. A toy or utility that is switched off builds nothing at launch.
+- The app does its reading of the background service's updates off the main thread, and the notch, the playing bars and the status mark animate without the app redrawing them.
+- Keep Awake and the closed-lid hold share one helper. There were two, each holding the same assertion.
+- The background service reads the battery itself instead of starting a helper each time, and no longer walks the whole token history every minute: it reads a provider's history when that provider's files change, in a short-lived helper whose memory goes back to the Mac when it finishes.
+- A long first read of old transcripts no longer freezes the background service. It could stop answering for twelve seconds; the read is taken in pieces with everything else served in between.
+- A quiet background service wakes less than once a second. It notices a finished session and a quit app when they happen instead of checking every few seconds.
+- A feature that is off loads nothing in the background service: the status server, the phone alert, webhooks, remote Macs, calendar and reminders.
+- The download is 30 MB, from 37, and the installed app 60 MB, from 99. The app no longer ships a table of symbol names that only a debugger reads.
+- The Shelf no longer crashes when a file's picture finishes loading while the tray is being drawn.
+- Creator Micro keeps its board when a session in the list has no project.
+- `make test` runs the everyday tests and `make test-full` all of them. The whole Python suite takes about three minutes where it took far longer, and the Swift suite about a minute.
+
 ## 0.10.3
 
 JR-Bar 0.10.3 turns the Aquarium into an idle game with repainted fish, makes Fold shade like the iPhone Duo, opens Dock previews on the windows' pictures at once, keeps Claude Code sessions truthful through background jobs and compaction, and cuts the app's processor time to about a quarter of what 0.10.2 used while agents work.
