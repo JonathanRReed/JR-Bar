@@ -30,6 +30,7 @@ PATTERNS = {
     "token-math": re.compile(r"/\s*1_000(?:_000)*(?![\d_])"),
     "monitor-wording": re.compile(r'"(?:Monitor (?:offline|disconnected|not connected)|The monitor is not (?:connected|reachable|answering|running)|core is not connected)|[Dd]isconnected · |Monitor Not Connected|"Monitor: '),
     "ui-name": re.compile(r'"[^"\n]*(?:Effect Studio|Lights Studio|One at a Time|Status Only|Global Mix|Blend mode)[^"\n]*"|"Blend"'),
+    "quota-relative-time": re.compile(r'% used[^"\n]*(?: · |, )in [0-9]|% used[^"\n]*[0-9]+[mh] left'),
     "usage-direction": re.compile(r'% left|percent[^"\n]*\) left'),
     "quota-tone": re.compile(r'JRBarTokens\.Ink\.attention'),
     "secondary-button": re.compile(r'\bPillButton(?:Style|Body)\b'),
@@ -191,19 +192,13 @@ def offenders(source: str, path: str = "") -> Counter[str]:
             continue
         if kind in {"currency-table", "token-math"} and path.endswith("JRBarCore/Wording.swift"):
             continue
-        if kind == "monitor-wording" and path.endswith("JRBarCore/StatusWords.swift"):
-            continue
         # The client's raw disconnect reasons go to the log and Diagnostics;
         # StatusWords turns them into the words people read.
         if kind == "socket-words" and path.endswith(("JRBarCore/StatusWords.swift", "JRBarCore/CoreClient.swift")):
             continue
-        if kind == "ui-name" and ("/Notch/" in path or "/Utilities/MenuBar/" in path or path.endswith("/WhatsNewCatalog.swift")):
-            continue
-        if kind == "usage-direction" and path.endswith(("/StatusIconRenderer.swift", "/StatusItemController.swift", "/ClaudeStatusLineSection.swift")):
-            continue
         if kind == "quota-tone" and ("/Notch/" in path or path.endswith("JRBarUI/StatusBadge.swift")):
             continue
-        text_checks = {"retired-page", "error-words", "reason-code-words", "raw-code-words", "block-meter", "spaced-percent", "elapsed-unit", "fixed-clock", "missing-clock-minutes", "currency-table", "monitor-wording", "ui-name", "usage-direction", "socket-words"}
+        text_checks = {"quota-relative-time", "retired-page", "error-words", "reason-code-words", "raw-code-words", "block-meter", "spaced-percent", "elapsed-unit", "fixed-clock", "missing-clock-minutes", "currency-table", "monitor-wording", "ui-name", "usage-direction", "socket-words"}
         for match in pattern.finditer(text if kind in text_checks else code):
             line = source.count("\n", 0, match.start())
             if line in exception_lines:

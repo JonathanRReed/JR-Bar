@@ -39,7 +39,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
     public var forecastHelp: String {
         [forecast?.headline(now: Date(timeIntervalSince1970: timestamp), timeZone: timeZone, locale: locale),
          forecast.flatMap { SessionAwarePace.roomText($0, now: timestamp) },
-         resetFootnote.isEmpty ? nil : (elapsed ? resetFootnote : "Resets \(resetFootnote)")].compactMap { $0 }.joined(separator: ". ")
+         resetFootnote.isEmpty ? nil : resetFootnote].compactMap { $0 }.joined(separator: ". ")
     }
     private let spokenTitle: String
     private let resetAt: Double?
@@ -606,7 +606,8 @@ private struct CompactUsageGaugeColumn: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Text(reading.stale ? reading.readingAge : (reading.footnoteForms.last ?? reading.footnote))
-                .fixedSize(horizontal: true, vertical: false)
+                .fixedSize(horizontal: reading.forecast != nil, vertical: false)
+                .frame(width: reading.forecast == nil ? 0 : nil)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .hidden().accessibilityHidden(true)
                 .overlay(alignment: .trailing) {
@@ -614,6 +615,7 @@ private struct CompactUsageGaugeColumn: View {
                         ForEach(Array((reading.stale ? [reading.readingAge] : reading.footnoteForms).enumerated()), id: \.offset) { _, form in
                             Text(form).fixedSize(horizontal: true, vertical: false)
                         }
+                        Text(reading.footnote).lineLimit(1).truncationMode(.tail)
                     }
                 }
                 .font(JRBarTokens.TypeStyle.caption.font)

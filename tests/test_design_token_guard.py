@@ -162,9 +162,9 @@ def test_wording_and_notch_exceptions_are_narrow():
     assert offenders(source, "app/Sources/JRBarApp/SettingsView.swift")
     assert not offenders('func currencySymbol() {}', "app/Sources/JRBarCore/Wording.swift")
     assert offenders('func currencySymbol() {}', "app/Sources/JRBarApp/Other.swift")
-    assert not offenders('let label = "Monitor not connected"', "app/Sources/JRBarCore/StatusWords.swift")
+    assert offenders('let label = "Monitor not connected"', "app/Sources/JRBarCore/StatusWords.swift")
     assert not offenders('let paint = model.red + model.green')
-    assert not offenders('Text("42% left")', "app/Sources/JRBarUI/StatusIconRenderer.swift")
+    assert offenders('Text("42% left")', "app/Sources/JRBarUI/StatusIconRenderer.swift")
     assert offenders('Text("42% left")', "app/Sources/JRBarApp/UsageProviderDetail.swift")
 
 
@@ -396,3 +396,8 @@ def test_user_docs_use_plain_prose_and_keep_support_identifiers():
     # unchanged identifier, not a new UI label. Prose uses protected settings.
     recovery = (root / "docs/user/recovery.md").read_text()
     assert recovery.count("`JR-Bar settings seal`") == 1
+
+
+def test_quota_duration_names_its_event():
+    assert offenders('Text("42% used · in 40m")')
+    assert not offenders('Text("42% used · resets in 40m")')

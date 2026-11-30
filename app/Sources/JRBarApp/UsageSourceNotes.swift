@@ -100,7 +100,7 @@ enum UsageSourceNotes {
             return "\(window.longName) \(reading)"
         }
         let reset = UsageTime.resetLine(stamp, now: now.timeIntervalSince1970, fix: fix)
-        let caption = stamp <= now.timeIntervalSince1970 ? reset : "Resets \(reset)"
+        let caption = reset
         return "\(window.longName) \(reading) · \(caption)"
     }
 }

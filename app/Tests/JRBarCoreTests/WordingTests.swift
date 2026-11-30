@@ -84,14 +84,14 @@ struct WordingTests {
         let later = UsageTime.resetLine(reset, now: now, locale: Locale(identifier: "en_US"), timeZone: zone)
         #expect(later.contains(":00"))
         #expect(UsageTime.resetLine(now - 60, now: now) == "Reset 1m ago")
-        #expect(UsageTime.runsOut(at: now + 42 * 60, now: now) == "Runs out in 42m")
+        #expect(UsageTime.runsOut(at: now + 42 * 60, now: now) == "Runs out in about 42m")
     }
 
     @Test func countdownsUseWholeMinutesAndShortColumns() {
-        #expect(UsageTime.resetLine(3418, now: 0) == "in 57m")
-        #expect(UsageTime.resetLine(61, now: 0) == "in 2m")
-        #expect(UsageTime.resetLine(1, now: 0) == "now")
-        #expect(UsageTime.resetLine(30, now: 0) == "in 1m")
+        #expect(UsageTime.resetLine(3418, now: 0) == "Resets in 57m")
+        #expect(UsageTime.resetLine(61, now: 0) == "Resets in 2m")
+        #expect(UsageTime.resetLine(1, now: 0) == "Resets now")
+        #expect(UsageTime.resetLine(30, now: 0) == "Resets in 1m")
         #expect(UsageWindowLabel.column("7d Fable") == "Fable 7d")
         #expect(UsageWindowLabel.column("Gemini Weekly") == "Gemini 7d")
         #expect(UsageWindowLabel.column("Claude + GPT 5-Hour") == "Claude+GPT 5h")

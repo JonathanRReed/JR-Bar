@@ -211,7 +211,7 @@ public struct UsageForecast: Hashable, Sendable {
     static func resetPhrase(_ epoch: Double, now: Date, timeZone: TimeZone = .current) -> String {
         let line = UsageTime.resetLine(epoch, now: now.timeIntervalSince1970, timeZone: timeZone)
         if epoch <= now.timeIntervalSince1970 { return line.prefix(1).lowercased() + line.dropFirst() }
-        return "resets \(line)"
+        return line.prefix(1).lowercased() + line.dropFirst()
     }
 
     /// "in 1h 12m", "in 4m", "now", "2 d ago" is never needed: resets are ahead.

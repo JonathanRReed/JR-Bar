@@ -138,7 +138,7 @@ struct UsageForecastSurfaceTests {
         provider.windows[0].forecast = CoreUsageForecast(exhaustsAt: Self.stamp + 40 * 60, pace: "ahead", ratePctPerHour: 45)
         let section = PanelProviderSection(store: panel, composition: PanelComposition(store: panel))
         let soon = section.gauge(provider).reading(for: provider.windows[0])
-        #expect(soon.footnote == "Runs out in 40m")
+        #expect(soon.footnote == "Runs out in about 40m")
         provider.windows[0].resetsAt = Self.stamp - 1
         let reset = section.gauge(provider).reading(for: provider.windows[0])
         #expect(reset.elapsed)
@@ -153,7 +153,7 @@ struct UsageForecastSurfaceTests {
             verdict: .runsOut(exhaustsAt: at), ratePctPerHour: 1, source: .daemon)
         let reading = UsageGaugeReading(window: window, provider: CoreProviderUsage(id: "codex", windows: [window]),
             now: Self.stamp, locale: Locale(identifier: "en_US"), timeZone: TimeZone(secondsFromGMT: 0)!, forecast: forecast)
-        #expect(reading.footnote == "Runs out in 1d")
+        #expect(reading.footnote == "Runs out in about 1d")
         forecast.runOutStyle = .clock
         let clockReading = UsageGaugeReading(window: window, provider: CoreProviderUsage(id: "codex", windows: [window]),
             now: Self.stamp, locale: Locale(identifier: "en_US"), timeZone: TimeZone(secondsFromGMT: 0)!, forecast: forecast)
@@ -190,7 +190,7 @@ struct UsageForecastSurfaceTests {
         panel.core.apply(.state(CoreState(sessions: panel.core.sessions, usage: CoreUsage(providers: [provider]))))
         let meter = try #require(UsageCenterStore.notchMeters(core: panel.core, now: panel.now).first)
         let caption = NotchMeterCaption(meter: meter, now: panel.now, locale: Locale(identifier: "en_US"))
-        #expect(caption.text?.replacingOccurrences(of: "\u{202F}", with: " ") == "Runs out in 2h")
+        #expect(caption.text?.replacingOccurrences(of: "\u{202F}", with: " ") == "Runs out in about 2h")
         var baseline = meter
         baseline.forecast = nil
         let card = NotchCardView(model: Self.notchModel(), style: .island, width: 320)
@@ -208,7 +208,7 @@ struct UsageForecastSurfaceTests {
         provider.windows[0].forecast = CoreUsageForecast(exhaustsAt: at - 80 * 60, pace: "ahead", ratePctPerHour: 45)
         panel.core.apply(.state(CoreState(sessions: panel.core.sessions, usage: CoreUsage(providers: [provider]))))
         let soon = try #require(UsageCenterStore.notchMeters(core: panel.core, now: panel.now).first)
-        #expect(NotchMeterCaption(meter: soon, now: panel.now).text == "Runs out in 40m")
+        #expect(NotchMeterCaption(meter: soon, now: panel.now).text == "Runs out in about 40m")
     }
 
     @Test func notchUsageRemainsOptional() throws {

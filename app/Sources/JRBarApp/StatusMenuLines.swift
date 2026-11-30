@@ -14,7 +14,7 @@ struct StatusMarkState: Equatable {
         var spokenPercent: String { percent }
         var spokenStatus: String {
             guard let remaining else { return spokenPercent }
-            return "\(spokenPercent), runs out in \(remaining.dropLast(" left".count))"
+            return "\(spokenPercent), \(remaining)"
         }
     }
 
@@ -156,7 +156,7 @@ enum StatusMenuLines {
             }
             var line = "\(lead) \(UsageNumber.used(used))"
             if let resets = window.resetsAt {
-                line += " · resets " + UsageTime.resetLine(resets, now: now, locale: locale, timeZone: timeZone)
+                line += " · " + UsageTime.resetLine(resets, now: now, locale: locale, timeZone: timeZone)
             }
             return line + tail
         }

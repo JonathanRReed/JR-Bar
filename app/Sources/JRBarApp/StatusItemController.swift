@@ -1074,6 +1074,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     func setCore(description: String) {
         guard description != lastCoreDescription else { return }
         lastCoreDescription = description
+        let starting = description == MonitorWords.connection(.connecting(attempt: 1), hasState: false)
+        headerItem.isHidden = starting
+        detailItem.isHidden = starting
+        feedItem.isHidden = starting
         coreItem.attributedTitle = Self.infoLine(description)
     }
 

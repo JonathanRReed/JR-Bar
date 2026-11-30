@@ -339,7 +339,7 @@ public enum QuotaAlertWords {
         guard let resetsAt = window?.resetsAt, resetsAt > now else {
             return (title, "The Usage Center shows when it resets.")
         }
-        return (title, "Resets " + UsageTime.resetLine(resetsAt, now: now) + ".")
+        return (title, UsageTime.resetLine(resetsAt, now: now) + ".")
     }
 
     /// "80% used" from the daemon's "80%"; anything else as sent.

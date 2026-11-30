@@ -12,7 +12,7 @@ struct U3PanelNamesRenderProofTests {
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
     func allRequestedPanelStates() throws {
         typealias Fixture = PanelCompositionTests
-        let states = ["idle", "working", "facts", "one-ask", "several-asks", "failure", "near-limit", "at-limit",
+        let states = ["idle", "working", "facts", "one-ask", "several-asks", "failure", "near-limit", "at-limit", "forecast",
                       "offline", "no-providers", "ten-sessions", "long-names", "accounts", "unnamed-accounts", "stale", "no-matches"]
         for state in states {
             let count = state == "ten-sessions" ? 10 : state == "idle" || state == "no-providers" ? 0 : 1
@@ -29,6 +29,7 @@ struct U3PanelNamesRenderProofTests {
                         summary: "Run the sample tests?", answerable: true, request: "request-\($0)", preview: "make test")
             }
             var reading = Fixture.usage()
+            if state == "forecast" { reading.forecast = CoreUsageForecast(exhaustsAt: Fixture.time + 600, pace: "fast") }
             if state == "near-limit" { reading.windows[0].usedPct = 99 }
             if state == "at-limit" { reading.windows[0].usedPct = 100 }
             if state == "stale" {

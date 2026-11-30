@@ -180,3 +180,22 @@ struct RunOutSurfaceTests {
         }
     }
 }
+
+extension RunOutSurfaceTests {
+    @Test func resetCaptionsNameTheEventAcrossSurfaces() throws {
+        let (panel, _, original) = UsageForecastSurfaceTests.fixture("runs out")
+        var provider = original
+        let now = panel.now.timeIntervalSince1970
+        provider.forecast = nil
+        provider.windows[0].resetsAt = now + 2400
+        let window = try #require(provider.windows.first)
+        let expected = UsageTime.resetLine(now + 2400, now: now)
+        #expect(expected == "Resets in 40m")
+        let reading = UsageGaugeReading(window: window, provider: provider, now: now)
+        #expect(reading.footnote == expected)
+        #expect(reading.accessibilityLabel.contains("Resets in"))
+        #expect(UsageCenterStore.resetText(window, of: provider, now: panel.now) == expected)
+        #expect(StatusMenuLines.usage([provider], live: true, now: now).first?.contains(expected) == true)
+        #expect(UsageTime.countdown(to: now + 2400, now: panel.now) == "resets in 40m")
+    }
+}

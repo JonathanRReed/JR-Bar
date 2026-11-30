@@ -32,7 +32,7 @@ struct UsageForecastTests {
         #expect(forecast.isCritical)
         #expect(forecast.remainingPct == 0)
         #expect(forecast.pace == "ahead")
-        #expect(forecast.headline(now: Date(timeIntervalSince1970: Self.now), timeZone: Self.utc) == "Used up: the 5h window resets \(UsageTime.resetLine(Self.now + 4500, now: Self.now, timeZone: Self.utc))")
+        #expect(forecast.headline(now: Date(timeIntervalSince1970: Self.now), timeZone: Self.utc) == "Used up: the 5h window \(UsageTime.resetLine(Self.now + 4500, now: Self.now, timeZone: Self.utc).replacingOccurrences(of: "Resets", with: "resets"))")
     }
 
     @Test("runs out before the reset: local linear extrapolation")
@@ -50,7 +50,7 @@ struct UsageForecastTests {
         #expect(forecast.source == .local)
         #expect(forecast.isCritical)
         let headline = forecast.headline(now: Date(timeIntervalSince1970: Self.now), timeZone: Self.utc)
-        #expect(headline.hasPrefix("Runs out in 40m"))
+        #expect(headline.hasPrefix("Runs out in about 40m"))
         #expect(headline.hasSuffix("at this pace for the 5h window"))
     }
 
