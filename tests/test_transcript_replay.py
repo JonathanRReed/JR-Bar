@@ -139,7 +139,7 @@ def test_failed_chunk_leaves_last_watermark_and_later_scans_run(replay_rig, monk
     assert [request["known_signature"] for request in requests] == ["prior scan"]
     while queued:
         queued.popleft()()
-    assert ingested[-7:] == [3, 4, 5, 6, 7, 8, "newer"]
+    assert ingested == [*range(9), "newer"]
     assert controller.transcript_watermark == 3
     assert controller.transcript_fallback_signature == "newer"
     assert log == ["transcript fallback replay interrupted: RuntimeError"]

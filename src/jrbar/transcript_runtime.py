@@ -36,6 +36,8 @@ class TranscriptReplay:
     cutoff: datetime | None
     index: int = 0
     failure_logged: bool = False
+    pending_watermark: datetime | None = None
+    pending_edge: tuple | None = None
 
 
 @dataclass(frozen=True, slots=True)
