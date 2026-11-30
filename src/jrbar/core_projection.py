@@ -26,6 +26,7 @@ from .completion_visibility import (
     filter_visible_sessions,
 )
 from .models import AgentMode
+from .operator_state import CanonicalOperatorState
 from .provider_facts import WorkKey
 
 PROTOCOL_VERSION: Final = 1
@@ -816,13 +817,15 @@ class _OperatorIndex:
     __slots__ = ("live_requests_by_work_key", "works_by_key")
 
     def __init__(self, operator_state: object) -> None:
-        works = getattr(operator_state, "works", ()) or ()
-        works_by_key: dict[object, object] = {}
-        for work in works:
-            key = getattr(work, "key", None)
-            if key is not None and key not in works_by_key:
-                works_by_key[key] = work
-        self.works_by_key = works_by_key
+        if type(operator_state) is CanonicalOperatorState:
+            self.works_by_key = operator_state.works_by_key
+        else:
+            works_by_key: dict[object, object] = {}
+            for work in getattr(operator_state, "works", ()) or ():
+                key = getattr(work, "key", None)
+                if key is not None and key not in works_by_key:
+                    works_by_key[key] = work
+            self.works_by_key = works_by_key
         live: dict[object, object] = {}
         for request in getattr(operator_state, "requests", ()) or ():
             key = getattr(request, "key", None)

@@ -4,11 +4,13 @@ from dataclasses import replace
 
 import pytest
 
+from jrbar import collector
 from jrbar.capacity_types import SourceKey
 from jrbar.collector import LiveAgentMonitor, _operator_state_from_document, _state_to_document
 from jrbar.hook_ingress import AppOwnedHookIngressProcessor
 from jrbar.hook_ingress_protocol import HookIngressRequest
 from jrbar.ipc import _hint_from_wire, _hint_to_payload, _replay_admission, _ReplayAdmission
+from jrbar.models import AgentMode
 from jrbar.operator_state import (
     BootIdentifier,
     ClockSample,
@@ -183,6 +185,140 @@ def test_hook_for_another_session_reuses_an_unchanged_closed_request():
     ).state
 
     assert updated.requests[0] is request
+
+
+def test_pre_tool_event_reuses_the_retained_request_order_table():
+    state = seed(batch(NOW - 10, request=ProviderRequestState.RESOLVED))
+    ((key, mark),) = state.request_order_marks
+    history = tuple(
+        (RequestKey(key.work_key, RequestIdentifier(f"history:{i:03}")), mark)
+        for i in range(512)
+    )
+    state = replace(state, request_order_marks=history)
+
+    after = reduce_operator_state(state, batch(NOW + 1), clock=clock(NOW + 1, 11)).state
+
+    assert after.request_order_marks is history
+    assert after.requests is state.requests
+
+
+def test_activity_only_batch_reuses_untouched_work_rows():
+    state = seed(batch(NOW - 10))
+    incoming = replace(batch(NOW + 1), work_facts=())
+
+    result = reduce_operator_state(state, incoming, clock=clock(NOW + 1, 11))
+
+    assert result.state.works is state.works
+    assert result.state.works_by_key is state.works_by_key
+    assert result.changed_works == frozenset()
+
+
+def test_live_snapshot_projects_only_the_touched_work_again(monkeypatch):
+    now = clock()
+    monitor = LiveAgentMonitor(clock_sampler=lambda: now)
+    finished = tuple(
+        seed(batch(NOW - 7_200, f"finished:{i}", WorkLifecycle.COMPLETED)).works[0]
+        for i in range(64)
+    )
+    monitor.operator_state = replace(empty_operator_state(), works=finished)
+    monitor.ingest_batch(batch(NOW - 2, "live:one"))
+    monitor.ingest_batch(batch(NOW - 1, "live:two"))
+    projected = []
+    project = collector.agent_status_from_canonical_work
+
+    def count(work, **kwargs):
+        projected.append(work.key.work_id.value)
+        return project(work, **kwargs)
+
+    monkeypatch.setattr(collector, "agent_status_from_canonical_work", count)
+    first = monitor.snapshot()
+    assert set(projected) == {"live:one", "live:two"}
+    assert len(projected) == 2
+    projected.clear()
+    now = clock(NOW + 1, 11)
+    monitor.ingest_batch(batch(NOW + 1, "live:two"))
+    second = monitor.snapshot()
+
+    assert projected == ["live:two"]
+    assert len(second.operator_state.works) == 66
+    assert {row.agent_id for row in second.statuses} == {row.agent_id for row in first.statuses}
+
+
+def test_projection_keeps_an_old_request_until_it_closes():
+    monitor = LiveAgentMonitor(clock_sampler=clock)
+    waiting = batch(NOW - 7200, lifecycle=WorkLifecycle.WAITING, request=ProviderRequestState.LIVE)
+    monitor.ingest_batch(waiting)
+    assert monitor.snapshot().statuses[0].mode is AgentMode.WAITING_FOR_INPUT
+    monitor.ingest_batch(batch(NOW - 1, "session:other"))
+    assert any(row.is_hard_ask for row in monitor.snapshot().statuses)
+
+    monitor.ingest_batch(batch(NOW, lifecycle=WorkLifecycle.COMPLETED, request=ProviderRequestState.RESOLVED))
+    snapshot = monitor.snapshot()
+    assert all(not row.is_hard_ask for row in (*snapshot.statuses, *snapshot.stale_statuses))
+    assert any(row.mode is AgentMode.COMPLETED for row in snapshot.stale_statuses)
+
+
+def test_new_worker_can_bring_an_old_finished_parent_back_into_presence():
+    monitor = LiveAgentMonitor(clock_sampler=clock)
+    parent = batch(NOW - 7200, "session:parent", WorkLifecycle.COMPLETED)
+    monitor.ingest_batch(parent)
+    assert monitor.snapshot().statuses == ()
+    child = batch(NOW - 1, "worker:one")
+    child = replace(child, work_facts=(replace(child.work_facts[0], parent_key=parent.work_facts[0].key),))
+    monitor.ingest_batch(child)
+
+    snapshot = monitor.snapshot()
+    rows = {row.agent_id: row for row in snapshot.statuses}
+    assert rows["codex:session:session:parent"].mode is AgentMode.WORKING
+    assert snapshot.agent_group_resolution.groups[0].members == (
+        "codex:agent:worker:one", "codex:session:session:parent",
+    )
+
+
+def test_finished_row_ages_out_at_the_existing_presence_boundary():
+    now = clock()
+    monitor = LiveAgentMonitor(clock_sampler=lambda: now)
+    monitor.ingest_batch(batch(NOW - collector.PRESENCE_HORIZON_SECONDS, lifecycle=WorkLifecycle.COMPLETED))
+    initial = monitor.snapshot()
+    assert len(initial.statuses) + len(initial.stale_statuses) == 1
+
+    now = clock(NOW + 1, 11)
+    later = monitor.snapshot()
+    assert later.statuses == later.stale_statuses == ()
+    assert later.operator_state.works is initial.operator_state.works
+
+
+def test_cached_projection_rechecks_process_proof_at_the_presence_boundary(monkeypatch):
+    monkeypatch.setattr(collector.time, "time", lambda: NOW)
+    monitor = LiveAgentMonitor(clock_sampler=clock)
+    monitor.ingest_batch(batch(NOW - 7200))
+    assert monitor.snapshot().statuses == ()
+    assert "codex:session:session:one" in monitor.liveness_statuses_by_key()
+
+    monitor.note_live_sessions((("codex", "session:one"),))
+    assert monitor.snapshot().statuses[0].mode is AgentMode.WORKING
+    monitor.note_live_sessions(())
+    assert monitor.snapshot().statuses == ()
+
+
+def test_clean_idle_checkpoints_do_not_serialize_again(tmp_path, monkeypatch):
+    elapsed = 1_000.0
+    monkeypatch.setattr(collector.time, "monotonic", lambda: elapsed)
+    monitor = LiveAgentMonitor(latest_state_path=tmp_path / "latest.json", clock_sampler=clock)
+    monitor.ingest_batch(batch(NOW))
+    initial = monitor.latest_state_path.read_bytes()
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("clean idle tick serialized the restore checkpoint")
+
+    with monkeypatch.context() as idle:
+        idle.setattr(collector, "_serialize_latest_state", unexpected)
+        for _ in range(3):
+            elapsed += collector.LATEST_STATE_WRITE_INTERVAL_SECONDS
+            monitor.snapshot()
+            monitor.maybe_write_latest_state()
+
+    assert monitor.latest_state_path.read_bytes() == initial
 
 
 def test_order_history_ties_retire_the_same_key_at_capacity(monkeypatch):
