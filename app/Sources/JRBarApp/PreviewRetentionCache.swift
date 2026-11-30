@@ -8,6 +8,11 @@ struct PreviewRetentionCache<Key: Hashable, Value> {
     private var stamp: UInt64 = 0
     private(set) var bytes = 0
 
+    init(countLimit: Int, byteLimit: Int) {
+        self.countLimit = countLimit
+        self.byteLimit = byteLimit
+    }
+
     var count: Int { entries.count }
 
     mutating func value(for key: Key) -> Value? {
