@@ -673,6 +673,36 @@ def test_a_connection_past_every_worker_slot_is_answered_refused_full(
             assert service.close(timeout_seconds=1.0)
 
 
+def test_a_connection_still_unread_at_shutdown_is_answered_refused_closed(tmp_path: Path) -> None:
+    """At shutdown a connection waiting for a reader used to be closed
+    without a word, which the C shim reads as delivered: that hook was lost
+    instead of spooled. It now hears refused_closed. A connection a reader
+    already took is that reader's to answer, so shutdown says nothing to it."""
+    service = HookIngressService(
+        process=lambda _request_value: None,
+        rejection_path=tmp_path / "rejections.jsonl",
+        backlog_cleared=lambda: None,
+    )
+    waiting_server, waiting_client = socket.socketpair()
+    reading_server, reading_client = socket.socketpair()
+    try:
+        waiting_client.settimeout(1.0)
+        reading_client.settimeout(1.0)
+        waiting_client.sendall(encode_hook_ingress_request(_request("never-read")))
+        with service._server_lock:
+            service._server_running = True
+            service._connections.update({waiting_server, reading_server})
+            service._pending_connections.append(waiting_server)
+        assert service._stop_server(time.monotonic() + 1.0)
+        assert waiting_client.recv(64) == b"refused_closed\n"
+        assert reading_client.recv(64) == b""
+        snapshot = service.snapshot()
+        assert snapshot.refused_closed == 1 and snapshot.submitted == 1
+    finally:
+        for end in (waiting_server, waiting_client, reading_server, reading_client):
+            end.close()
+
+
 def test_sequential_connections_reuse_one_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with tempfile.TemporaryDirectory(prefix="jrb-reuse-", dir="/tmp") as directory:
         served = []

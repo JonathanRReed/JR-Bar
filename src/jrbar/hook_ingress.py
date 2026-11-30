@@ -241,6 +241,17 @@ def _replay_arguments(request: HookIngressRequest) -> dict[str, object]:
     return {"logged_at": hook_logged_at(queued_at), "refresh": False}
 
 
+def _answer_unread(connection: socket.socket, disposition: HookIngressDisposition) -> None:
+    """One answer line to a connection whose frame is never read. Never
+    blocks: a fresh socket's send buffer takes one short line, and a peer
+    already gone costs nothing."""
+    try:
+        connection.setblocking(False)
+        connection.send(encode_hook_ingress_response(disposition))
+    except OSError:
+        pass
+
+
 def register_shim_process(request: HookIngressRequest) -> None:
     """The compiled shim cannot walk the process table itself; it sends its
     parent pid and the daemon registers the agent process here. Requests
@@ -920,14 +931,7 @@ class HookIngressService:
             self._increment("refused_full")
             self._refused_since_idle = True
         try:
-            # Never block the accept loop: a fresh socket's send buffer
-            # takes one short line, and a peer already gone costs nothing.
-            connection.setblocking(False)
-            connection.send(
-                encode_hook_ingress_response(HookIngressDisposition.REFUSED_FULL)
-            )
-        except OSError:
-            pass
+            _answer_unread(connection, HookIngressDisposition.REFUSED_FULL)
         finally:
             connection.close()
 
@@ -1189,6 +1193,9 @@ class HookIngressService:
             connections = tuple(self._connections)
             self._connections.clear()
             workers = (*self._connection_workers, *self._decision_workers)
+            # Accepted but never read. A bare close reads as delivered to the
+            # C shim, so each is answered refused_closed first and spooled.
+            unread = frozenset(self._pending_connections)
             self._pending_connections.clear()
             thread = self._server_thread
             wakeup = self._accept_wakeup
@@ -1198,6 +1205,8 @@ class HookIngressService:
                 # live descriptor rather than a possibly-recycled fd.
                 wakeup.wake()
             for connection in connections:
+                if connection in unread:
+                    _answer_unread(connection, HookIngressDisposition.REFUSED_CLOSED)
                 try:
                     connection.shutdown(socket.SHUT_RDWR)
                 except OSError:
@@ -1206,6 +1215,12 @@ class HookIngressService:
                     connection.close()
                 except OSError:
                     pass
+        if unread:
+            with self._condition:
+                for _connection in unread:
+                    self._sequence += 1
+                    self._increment("submitted")
+                    self._increment("refused_closed")
         current = threading.current_thread()
         if thread is not None and thread is not current:
             thread.join(max(0.0, deadline - self._now()))
