@@ -16,7 +16,7 @@ inactive flags and custom managed log paths.
 
 - what its config runs today;
 - the CLI's version, beside the range JR-Bar has been checked against;
-- whether the sockets answer;
+- whether the connections work;
 - whether the agent's own settings have turned its hooks off, which leaves
   them installed but silent.
 
@@ -59,7 +59,7 @@ names the file under `config_path` and says `"config_home": "environment"`.
 The app starts its background service with the environment the app itself has, and a
 variable exported only in your shell profile is not in it when the app opens
 from Finder or at login. Set it with `launchctl setenv CLAUDE_CONFIG_DIR
-<folder>` and open JR-Bar again, or run `jrbar agent-monitor install claude`
+<folder>` and open JR-Bar again, or run `jrbar agent-background service install claude`
 from the shell that has it. Other account homes you list under
 `provider_extra_homes` are read for usage only; JR-Bar installs no hooks into
 them.
@@ -134,11 +134,11 @@ lights anything.
 
 When a card's window is nearly spent (90 percent or more used) and another
 provider you use has at least half of the same kind of window left, the card
-adds one line of numbers: "Codex has 82% left this 5h window." It only states
+adds one line of numbers: "Codex has 18% used this 5h window." It only states
 the fact. JR-Bar never switches anything for you, and a provider with no quota
 source, a signed-out provider or a window that has already reset is never
 quoted. If the other provider's reading is the last good one kept while a new
-read fails, the line says so: "Codex had 80% left this 5h window (stale, read
+read fails, the line says so: "Codex had 20% used this 5h window (stale, read
 2h 13m ago)."
 
 ### Devin browser sessions

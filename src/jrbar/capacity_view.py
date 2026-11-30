@@ -41,6 +41,7 @@ from .capacity_types import (
 )
 from .duration_words import duration
 from .reset_policy import derive_reset_countdown
+from .wording import quota_used_from_remaining
 
 # Two is not a layout budget and raising it changes nothing. The card is fed
 # `CapacityProjection.binding_lanes`, which `capacity_authority` hard-caps at
@@ -126,14 +127,6 @@ def _safe_semantic_name(authority: LaneAuthority) -> str:
         QuotaHorizon.LONG: "Long window",
         QuotaHorizon.OTHER: "Capacity window",
     }[authority.lane.horizon]
-
-
-def _percent_number(value: float) -> str:
-    if value == 0.0:
-        return "0%"
-    if 0.0 < value < 1.0:
-        return "<1%"
-    return f"{value:.0f}%"
 
 
 def _relative_suffix(observed_at: object, now: float) -> str | None:
@@ -463,7 +456,7 @@ class ManualRefreshStatusModel:
 
 
 def format_remaining(value: CapacityValue) -> str:
-    """Format only typed percent-remaining truth."""
+    """Display used quota from typed remaining facts. Keep the legacy API name."""
     if type(value) is not CapacityValue:
         raise TypeError("value must be CapacityValue")
     state = value.state
@@ -475,7 +468,7 @@ def format_remaining(value: CapacityValue) -> str:
         return "Partial"
     if value.remaining is None:
         return "Unavailable"
-    text = f"{_percent_number(value.remaining)} left"
+    text = quota_used_from_remaining(value.remaining)
     return f"{text}, partial" if state is ObservationState.PARTIAL else text
 
 
@@ -900,7 +893,9 @@ def _history_rows(
                 if summary.confirmed_reset_cycle_count == 1
                 else f"{summary.confirmed_reset_cycle_count} confirmed resets"
             )
-            text = f"{observations}, {resets}, {_percent_number(minimum)} to {_percent_number(maximum)} left"
+            low = quota_used_from_remaining(maximum)
+            high = quota_used_from_remaining(minimum)
+            text = f"{observations}, {resets}, {low} to {high}"
         rows.append(
             CapacityHistoryRowModel(
                 label=_HISTORY_LABEL[item.interval],

@@ -183,7 +183,7 @@ def test_a_lane_turning_critical_reaches_the_app_as_a_quota_pace_event__and_2_mo
     assert fields["remaining_percent"] == 30.0
     assert fields["resets_at"] == base + 2.5 * hour
     assert base < fields["runs_out_at"] < fields["resets_at"]
-    assert fields["detail"].startswith("30% left · runs out around ")
+    assert fields["detail"].startswith("70% used · runs out around ")
     assert " · resets " in fields["detail"]
 
     # --- scenario: the same window is not news twice

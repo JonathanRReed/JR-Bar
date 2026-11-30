@@ -116,7 +116,7 @@ def test_summary_shows_only_the_tightest_quota_and_reset__and_2_more() -> None:
         False,
     )
     row = project_usage_menu(state, now=1000).rows[0]
-    assert row.detail == "Weekly 36% left · resets in 33m"
+    assert row.detail == "Weekly 64% used · resets in 33m"
     assert row.usage_detail == "175 tokens · 2 models · est. $1.25"
 
 
@@ -132,7 +132,7 @@ def test_refreshing_state_has_stable_title__and_2_more() -> None:
         ProviderUsageState((snapshot("claude", "5-hour", 74),), 1000, 1100, False),
         now=1000,
     ).rows[0]
-    assert row.lane_lines == ("5-hour · 74% left · resets in 33m · surplus",)
+    assert row.lane_lines == ("5-hour · 26% used · resets in 33m · surplus",)
 
     # The meter option no longer changes a line: there is no bar to draw.
     from jrbar.provider_usage_settings import MenuUsageDisplay
@@ -174,7 +174,7 @@ def test_lane_without_percent_still_lists_its_reset__and_2_more() -> None:
             show_meters=False, show_totals=False, show_cost=False
         ),
     ).rows[0]
-    assert quiet.lane_lines == ("5-hour · 74% left · resets in 33m · surplus",)
+    assert quiet.lane_lines == ("5-hour · 26% used · resets in 33m · surplus",)
     assert quiet.usage_detail is None
 
     no_cost = project_usage_menu(
@@ -229,7 +229,7 @@ def test_hidden_instances_hide_only_the_matching_source_instance__and_2_more() -
     )
 
     assert [row.source_instance_id for row in projection.rows] == ["personal"]
-    assert projection.rows[0].title == "Claude · 36% left"
+    assert projection.rows[0].title == "Claude · 64% used"
     assert "personal@example.invalid" not in repr(projection)
 
     # --- scenario: lanes_past_their_threshold_are_flagged_for_alert_rendering
@@ -259,8 +259,8 @@ def test_hidden_instances_hide_only_the_matching_source_instance__and_2_more() -
     )
     projection = project_usage_menu(state, now=1000)
     assert len(projection.rows) == 2
-    assert projection.rows[0].title == "Claude · Account 1 · 36% left"
-    assert projection.rows[1].title == "Claude · Account 2 · 72% left"
+    assert projection.rows[0].title == "Claude · Account 1 · 64% used"
+    assert projection.rows[1].title == "Claude · Account 2 · 28% used"
     assert "@example.invalid" not in repr(projection)
     assert {row.source_instance_id for row in projection.rows} == {"personal", "work"}
 
@@ -294,7 +294,7 @@ def test_menu_uses_exact_profile_labels_in_rows_and_aggregate_title__and_2_more(
 
     projection = project_usage_menu(state, now=1000, visual=visual)
 
-    assert projection.rows[0].title == "Claude · 36% left"
+    assert projection.rows[0].title == "Claude · 64% used"
     assert projection.title == "Usage · Claude 36% · resets in 33m"
     assert "· work" not in projection.title
 
@@ -325,7 +325,7 @@ def test_menu_uses_exact_profile_labels_in_rows_and_aggregate_title__and_2_more(
 
     projection = project_usage_menu(state, now=1000, visual=visual)
 
-    assert projection.rows[0].title == "Claude · 36% left"
+    assert projection.rows[0].title == "Claude · 64% used"
     assert "personal" not in repr(projection)
 
     # --- scenario: menu_never_exposes_opaque_account_or_internal_source_ids
@@ -351,7 +351,7 @@ def test_menu_uses_exact_profile_labels_in_rows_and_aggregate_title__and_2_more(
 
     assert raw_account not in repr(projection)
     assert raw_source not in repr(projection)
-    assert projection.rows[0].title == "Codex · 42% left"
+    assert projection.rows[0].title == "Codex · 58% used"
 
 
 
@@ -376,7 +376,7 @@ def test_single_account_email_is_absent_from_the_compact_projection__and_2_more(
         now=1000,
     )
 
-    assert projection.rows[0].title == "Grok · 95% left"
+    assert projection.rows[0].title == "Grok · 5% used"
     assert email not in repr(projection)
 
     # --- scenario: multiple_accounts_use_user_aliases_without_exposing_account_labels
@@ -413,8 +413,8 @@ def test_single_account_email_is_absent_from_the_compact_projection__and_2_more(
     )
 
     assert [row.title for row in projection.rows] == [
-        "Claude · Personal · 36% left",
-        "Claude · Work · 72% left",
+        "Claude · Personal · 64% used",
+        "Claude · Work · 28% used",
     ]
     assert "@example.com" not in repr(projection)
 
@@ -475,8 +475,8 @@ def test_privacy_mode_keeps_multiple_aliased_accounts_distinguishable__and_2_mor
     projection = project_usage_menu(state, now=1000, visual=visual, privacy_mode=True)
 
     assert [row.title for row in projection.rows] == [
-        "Claude · Account 1 · 36% left",
-        "Claude · Account 2 · 72% left",
+        "Claude · Account 1 · 64% used",
+        "Claude · Account 2 · 28% used",
     ]
     assert "Personal" not in repr(projection)
     assert "Work" not in repr(projection)
@@ -711,14 +711,14 @@ def _titles(*snapshots):
 
 def test_a_stale_reading_says_so_on_the_row_itself__and_2_more() -> None:
     # --- scenario: a_stale_reading_says_so_on_the_row_itself
-    """The title IS the glance -- "Codex · 48% left" is a claim about
+    """The title IS the glance -- "Codex · 52% used" is a claim about
     right now. Marking only the submenu detail hid staleness one level
     down: reported as "am i on the latest version its out of date for
     codex" against a figure three days old that looked current here."""
     stale = snapshot(
         "codex", "Weekly", 48, state=ProviderSourceState.STALE, action="Run Codex"
     )
-    assert _titles(stale) == ["Codex · 48% left · stale"]
+    assert _titles(stale) == ["Codex · 52% used · stale"]
 
     # --- scenario: a_broken_sign_in_says_reconnect_not_stale
     """Both mean "last-known, not live", but the owner can act on
@@ -731,15 +731,15 @@ def test_a_stale_reading_says_so_on_the_row_itself__and_2_more() -> None:
         ),
         reason_code="authentication_required",
     )
-    assert _titles(expired) == ["Claude · 71% left · reconnect"]
+    assert _titles(expired) == ["Claude · 29% used · reconnect"]
 
     # A sign-in that may not read usage is a reconnect too, not a bare stale.
     unpermitted = dataclasses.replace(expired, reason_code="usage_permission_missing")
-    assert _titles(unpermitted) == ["Claude · 71% left · reconnect"]
+    assert _titles(unpermitted) == ["Claude · 29% used · reconnect"]
 
     # --- scenario: a_live_reading_carries_no_marker
     fresh = snapshot("devin", "Weekly", 100)
-    assert _titles(fresh) == ["Devin · 100% left"]
+    assert _titles(fresh) == ["Devin · 0% used"]
 
 
 

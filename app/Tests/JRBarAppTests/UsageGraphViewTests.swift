@@ -83,11 +83,18 @@ import JRBarCore
         // The daemon's percent series is the day's lowest REMAINING percent:
         // 100 is an untouched quota and 0 is a spent one.
         var percent = graph(series: [
-            series("claude", values: [40, 0, -1, 0.3, 12]),
+            series("claude", values: [40, 0, -1, 0.03, 12]),
             series("claude", instance: "work", values: [0, 0, 3, 5, 6]),
             series("codex", values: [100, 100, 100, 99.7, 100]),
         ], days: 5)
         percent.metric = "percent"
+        let original = CoreUsageGraphDocument(graph: percent, summary: "Remaining quota for Claude")
+        percent = UsageGraphView.displayDocument(original).graph
+        #expect(original.graph.series[0].values == [40, 0, -1, 0.03, 12])
+        #expect(percent.series[0].values[0] == 60)
+        #expect(percent.series[0].values[2] == -1)
+        #expect(UsageGraphView.displayDocument(original).summary == "Quota used for Claude")
+        #expect(UsageGraphView.valueLabel(42, metric: "percent") == "42% used")
         let hits = UsageGraphView.limitDays(percent)
         // One mark per provider per day, even with two accounts spent; a
         // full quota is never "at its limit".
@@ -166,7 +173,7 @@ import JRBarCore
         #expect(UsageGraphView.axisLabel(2, metric: "sessions") == "2")
         #expect(UsageGraphView.axisLabel(0.5, metric: "tokens") == nil)
         #expect(UsageGraphView.axisLabel(1_500_000, metric: "tokens") == "1.5M")
-        #expect(UsageGraphView.axisLabel(100, metric: "percent") == "100%")
+        #expect(UsageGraphView.axisLabel(100, metric: "percent") == "100% used")
         #expect(UsageGraphView.axisLabel(1e300, metric: "tokens") != nil, "a huge tick is words, not a trap")
     }
 
@@ -188,7 +195,7 @@ import JRBarCore
 
     @Test func theEmptyChartExplainsItsOwnMetric() {
         #expect(UsageGraphView.emptyExplanation(metric: "percent").contains("quota"))
-        #expect(UsageGraphView.emptyExplanation(metric: "tokens").contains("transcripts"))
+        #expect(UsageGraphView.emptyExplanation(metric: "tokens") == "No local activity in this range.")
         #expect(UsageGraphView.noHistoryText(metric: "percent") == "no quota history")
         #expect(UsageGraphView.noHistoryText(metric: "tokens") == "no local history")
     }

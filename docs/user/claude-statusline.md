@@ -31,7 +31,7 @@ was there before.
 One line, in numbers and words:
 
 ```text
-JR-Bar · 2 working · 1 needs you · 5h 58% left
+JR-Bar · 2 working · 1 needs you · 5h 42% used
 ```
 
 To keep the reading without showing the line, turn off **Show JR-Bar's

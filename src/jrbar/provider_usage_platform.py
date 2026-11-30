@@ -9,6 +9,7 @@ from enum import Enum
 from typing import Final
 
 from .provider_instances import ProviderInstanceError, ProviderInstanceKey
+from .wording import quota_used_from_remaining
 
 _PROVIDER_ID = re.compile(r"[a-z][a-z0-9-]{0,31}\Z")
 _LANE_ID = re.compile(r"[a-z0-9][a-z0-9._:-]{0,127}\Z")
@@ -575,7 +576,7 @@ def provider_status_line(snapshot: ProviderUsageSnapshot) -> str:
     if snapshot.state in {ProviderSourceState.READY, ProviderSourceState.STALE}:
         lane = most_constrained_lane(snapshot)
         if lane is not None:
-            state_text = f"{lane.label} {lane.remaining_percent:.0f}% left"
+            state_text = f"{lane.label} {quota_used_from_remaining(lane.remaining_percent)}"
             if snapshot.state is ProviderSourceState.STALE:
                 state_text += " · stale"
     return f"{label} · {state_text}"

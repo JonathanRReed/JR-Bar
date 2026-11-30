@@ -24,7 +24,7 @@ kind ``statusline``. This module is where it lands, and it is careful:
   and says so ("via Claude Code").
 
 The daemon also writes ``statusline.txt`` for the shim to print: one line
-such as ``JR-Bar · 2 working · 1 needs you · 5h 58% left``, numbers and
+such as ``JR-Bar · 2 working · 1 needs you · 5h 42% used``, numbers and
 words only.
 
 Install and uninstall (``jrbar agent-monitor install claude-statusline``)
@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from .provider_usage_platform import ProviderSourceState, ProviderUsageSnapshot, UsageLane
+from .wording import quota_used
 
 STATUSLINE_SOURCE_ID = "claude-statusline"
 STATUSLINE_TEXT_NAME = "statusline.txt"
@@ -349,7 +350,7 @@ def snapshot_from_reading(
 
 
 def statusline_text(state: dict[str, Any]) -> str:
-    """``JR-Bar · 2 working · 1 needs you · 5h 58% left`` from the core
+    """``JR-Bar · 2 working · 1 needs you · 5h 42% used`` from the core
     state document. Numbers and words only, never a block-character bar."""
     aggregate = state.get("aggregate") if isinstance(state.get("aggregate"), dict) else {}
     parts = ["JR-Bar"]
@@ -372,7 +373,7 @@ def statusline_text(state: dict[str, Any]) -> str:
                 continue
             used = _number(window.get("used_pct"))
             if used is not None:
-                parts.append(f"5h {max(0.0, 100.0 - used):.0f}% left")
+                parts.append(f"5h {quota_used(used)}")
         break
     text = " · ".join(parts)
     encoded = text.encode("utf-8")[:MAX_TEXT_BYTES]

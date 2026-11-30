@@ -219,7 +219,7 @@ def test_the_text_is_words_and_numbers() -> None:
         "usage": {"providers": [{"id": "claude", "instance": "default",
                                   "windows": [{"id": "five-hour", "used_pct": 42.0}]}]},
     }
-    assert statusline_text(state) == "JR-Bar · 2 working · 1 needs you · 5h 58% left"
+    assert statusline_text(state) == "JR-Bar · 2 working · 1 needs you · 5h 42% used"
     assert statusline_text({"aggregate": {}}) == "JR-Bar · idle"
 
 

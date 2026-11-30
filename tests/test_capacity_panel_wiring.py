@@ -140,7 +140,7 @@ def test_the_why_panel_carries_a_capacity_section_after_a_real_refresh(controlle
     section = _capacity_section(target.why_panel_body())
     assert "Codex" in section
     assert "5-hour" in section
-    assert "15% left" in section
+    assert "85% used" in section
 
 
 def _drifted_spark_snapshot(status_bar):
@@ -209,10 +209,10 @@ def test_a_refused_window_is_named_in_the_panel_not_merely_counted__and_1_more(c
 
     section = _capacity_section(target.why_panel_body())
     detail_lines = [line.strip() for line in section.splitlines()]
-    assert "5-hour .............................. 60% left" in section
+    assert "5-hour .............................. 40% used" in section
     # The withheld lane's own number renders fine -- that is exactly why the
     # refusal has to be printed as well.
-    assert "Spark ............................... 3% left" in section
+    assert "Spark ............................... 97% used" in section
     assert "Not applicable · Healthy · Scope is not supported" in detail_lines
     assert "unknown_effect" not in section
 
@@ -230,9 +230,9 @@ def test_a_refused_window_is_named_in_the_panel_not_merely_counted__and_1_more(c
     _run_codex_refresh(target, status_bar, _limits(85.0))
 
     section = _capacity_section(target.why_panel_body())
-    lane_rows = [line for line in section.splitlines() if "% left" in line]
+    lane_rows = [line for line in section.splitlines() if "% used" in line]
     assert len(lane_rows) >= 2, section
-    assert "15% left" in section
+    assert "85% used" in section
 
     reason = "not tied to a known account yet"
     assert section.lower().count(reason) == 1, section

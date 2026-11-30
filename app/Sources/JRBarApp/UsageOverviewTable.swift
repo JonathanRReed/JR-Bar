@@ -172,7 +172,7 @@ struct UsageOverviewHeader: View {
     }
 
     static func columnWidth(for names: [String]) -> CGFloat {
-        max(UsageGaugeRow.columnWidth, ceil(names.map { width(of: titleLines(for: $0)) }.max() ?? 0))
+        max(UsageGaugeRow.columnWidth + JRBarTokens.Space.xxxl, ceil(names.map { width(of: titleLines(for: $0)) }.max() ?? 0))
     }
 
     var body: some View {
@@ -206,8 +206,13 @@ struct UsageOverviewChart: View {
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")
         parser.timeZone = .current
-        parser.dateFormat = "yyyy-MM-dd"
-        guard let date = parser.date(from: raw) else { return raw }
+        parser.defaultDate = Date(timeIntervalSince1970: 946_684_800)
+        var parsed: Date?
+        for format in ["yyyy-MM-dd", "MM/dd"] {
+            parser.dateFormat = format
+            if let date = parser.date(from: raw) { parsed = date; break }
+        }
+        guard let date = parsed else { return raw }
         return date.formatted(Date.FormatStyle().month(.abbreviated).day())
     }
 

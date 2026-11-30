@@ -40,7 +40,7 @@ def test_instances_with_the_same_reset_alert_independently():
     fields = _pace_event_fields(SimpleNamespace(snapshots=(home_low, work_low)), *second[0], now=NOW)
     assert fields["remaining_percent"] == 10
     assert fields["instance"] == "work"
-    assert fields["detail"].startswith("10% left")
+    assert fields["detail"].startswith("90% used")
 
 
 def test_changing_the_account_does_not_borrow_the_previous_alert():
