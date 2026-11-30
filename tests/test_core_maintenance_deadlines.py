@@ -200,6 +200,7 @@ def test_quiet_recovery_owes_one_state_frame_when_a_quota_window_elapses(monkeyp
     monkeypatch.setattr(core_runtime.time, "time", lambda: clock[0], raising=False)
     controller._core_prev_asks = {}
     controller.current_escalation_stage = lambda: 0
+    assert not controller._core_time_driven_state_live()
     window = {"resets_at": 101.0, "elapsed": False}
     controller._core_documents = {"state": {"usage": {"providers": [{"windows": [window]}]}}}
     assert not controller._core_time_driven_state_live()

@@ -6223,7 +6223,7 @@ def build_headless_controller_class() -> type:
             provider_health_at = getattr(self, "_core_provider_health_at", None)
             if provider_health_at is not None and provider_health_at <= time.time():
                 return True
-            last_state = getattr(self, "_core_documents", {}).get("state") or {}
+            last_state = (getattr(self, "_core_documents", None) or {}).get("state") or {}
             providers = (last_state.get("usage") or {}).get("providers", ())
             if providers:
                 now = time.time()
