@@ -189,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         self.settingsWindow = settingsWindow
         // The menu bar style is the app's own: seed the picker from
         // `app-state.json` and write every choice straight back to it.
-        settingsStore.menuBarIconStyle = StatusIconStyle(setting: appState.menuBarIconStyle).rawValue
+        settingsStore.seedMenuBarIconStyle(StatusIconStyle(setting: appState.menuBarIconStyle))
         settingsStore.onSetMenuBarIconStyle = { [weak self] value in
             guard let self else { return }
             self.appState.menuBarIconStyle = value
@@ -1678,6 +1678,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func coreDidChange() {
         guard let core, let statusItem else { return }
+        settingsStore?.syncMenuBarIconStyleIfConnected()
         let changes = coreRefresh.take(core)
         let settingsChanged = !changes.intersection([.settings, .connection]).isEmpty
         if settingsChanged, let providerList = store?.providerList {
