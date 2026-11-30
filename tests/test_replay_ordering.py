@@ -1,6 +1,7 @@
 """Event ordering survives replay, while activity ages from arrival."""
 import json
 from dataclasses import replace
+from datetime import datetime, timezone
 
 import pytest
 
@@ -10,7 +11,7 @@ from jrbar.collector import LiveAgentMonitor, _operator_state_from_document, _st
 from jrbar.hook_ingress import AppOwnedHookIngressProcessor
 from jrbar.hook_ingress_protocol import HookIngressRequest
 from jrbar.ipc import _hint_from_wire, _hint_to_payload, _replay_admission, _ReplayAdmission
-from jrbar.models import AgentMode
+from jrbar.models import AgentMode, AgentStatus
 from jrbar.operator_state import (
     BootIdentifier,
     ClockSample,
@@ -256,6 +257,68 @@ def test_projection_keeps_an_old_request_until_it_closes():
     snapshot = monitor.snapshot()
     assert all(not row.is_hard_ask for row in (*snapshot.statuses, *snapshot.stale_statuses))
     assert any(row.mode is AgentMode.COMPLETED for row in snapshot.stale_statuses)
+
+
+def test_startup_replayed_completions_stay_out_of_the_live_merge(tmp_path, monkeypatch):
+    from jrbar import daemon_controller
+    from jrbar.hook import _normalized_hook_record
+    from jrbar.provider_adapters import normalized_provider_record_to_payload
+
+    stamp = datetime.fromtimestamp(NOW - 7200, timezone.utc)
+    path = tmp_path / "codex.jsonl"
+    with path.open("w") as stream:
+        for i in range(32):
+            row = _normalized_hook_record("codex", {
+                "logged_at": stamp.isoformat(),
+                "event": {"hook_event_name": "Stop", "session_id": f"finished:{i}"},
+            })
+            stream.write(json.dumps(normalized_provider_record_to_payload(row)) + "\n")
+    monkeypatch.setattr(daemon_controller, "detect_log_path", lambda _provider: path)
+    monitor = LiveAgentMonitor(clock_sampler=clock)
+    assert daemon_controller.replay_recent_debug_logs(monitor, providers=("codex",)) == 32
+    monitor.ingest_batch(batch(NOW - 1, "active:one"))
+    monitor.replace_external_statuses("t3code", (AgentStatus(
+        "codex", "codex:session:active:one", "Synthetic task", AgentMode.WORKING,
+        stamp, "PreToolUse", session_id="active:one", session_title="Synthetic task",
+        t3_thread_id="fixture-thread",
+    ),))
+    merged = []
+    original = collector._merged_status_candidates
+
+    def observe(statuses):
+        inputs = tuple(statuses)
+        merged.extend(row.agent_id for row in inputs)
+        return original(inputs)
+
+    monkeypatch.setattr(collector, "_merged_status_candidates", observe)
+    snapshot = monitor.snapshot()
+
+    assert set(merged) == {"codex:session:active:one"}
+    assert len(monitor._compatibility_statuses_by_agent_id) == 32
+    assert snapshot.statuses[0].session_title == "Synthetic task"
+    assert snapshot.statuses[0].t3_thread_id == "fixture-thread"
+
+
+def test_old_canonical_completion_still_blocks_a_conflicting_working_row(monkeypatch):
+    monkeypatch.setattr(collector.time, "time", lambda: NOW)
+    monitor = LiveAgentMonitor(clock_sampler=clock)
+    monitor.ingest_batch(batch(NOW - 7200, "finished", WorkLifecycle.COMPLETED))
+    monitor.note_live_sessions((("codex", "finished"),))
+    row = AgentStatus(
+        "codex", "codex:session:finished", "Synthetic task", AgentMode.WORKING,
+        datetime.fromtimestamp(NOW - 7300, timezone.utc), "PreToolUse",
+        session_id="finished", t3_thread_id="fixture-thread",
+    )
+    monitor.replace_external_statuses("t3code", (row,))
+    assert monitor.snapshot().statuses == ()
+    assert monitor.liveness_statuses_by_key() == {}
+
+    monitor.replace_external_statuses("t3code", (
+        replace(row, updated_at=datetime.fromtimestamp(NOW - 1, timezone.utc)),
+    ))
+    snapshot = monitor.snapshot()
+    assert snapshot.statuses[0].mode is AgentMode.WORKING
+    assert snapshot.statuses[0].t3_thread_id == "fixture-thread"
 
 
 def test_new_worker_can_bring_an_old_finished_parent_back_into_presence():
