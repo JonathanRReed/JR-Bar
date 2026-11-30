@@ -194,6 +194,17 @@ struct CoreSupervisorTests {
         spawnThread.start()
         #expect(await runEntered.wait(), "spawn never reached run()")
 
+        let stateRead = TestSignal()
+        let read = Task { @MainActor in
+            #expect(supervisor.state == .idle)
+            stateRead.signal()
+        }
+        defer {
+            releaseRun.signal()
+            read.cancel()
+        }
+        try #require(await stateRead.wait(), "the main actor could not read state while launch was held")
+
         // stop() must wait out the in-flight spawn, then kill the child.
         let stopDone = TestSignal()
         let stopEntered = TestSignal()

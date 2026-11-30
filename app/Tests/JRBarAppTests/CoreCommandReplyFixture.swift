@@ -78,6 +78,11 @@ final class CoreCommandReplyFixture {
         try await core.send(name, args: args)
     }
 
+    func usageTraffic(_ step: String) async throws {
+        let reply = try await send("fixture_usage_traffic", args: ["step": .string(step)])
+        try #require(reply.ok)
+    }
+
     func seed(_ batch: String) async throws {
         let clear = Task { try await core.clearCompletedNow() }
         try await pending(1)
@@ -117,7 +122,7 @@ def pending_changed():
 for line in stream:
     request = json.loads(line)
     name, args = request.get('name'), request.get('args', {})
-    if name in ('clear_completed', 'undo_clear', 'quiet', 'quiet_lease', 'scene_lease', 'list_effects', 'list_assignments', 'set_assignment', 'set_setting', 'clear_assignment', 'what_plays', 'preview_fleet', 'preview_program', 'export_effect_pack', 'import_effect_pack', 'remove_effect_pack'):
+    if name in ('clear_completed', 'undo_clear', 'quiet', 'quiet_lease', 'scene_lease', 'list_effects', 'list_assignments', 'set_assignment', 'set_setting', 'clear_assignment', 'what_plays', 'preview_fleet', 'preview_program', 'export_effect_pack', 'import_effect_pack', 'remove_effect_pack', 'usage_history', 'usage_graph', 'fixture_decode'):
         pending.append(request)
         pending_changed()
     elif name == 'fixture_wait_pending':
@@ -131,6 +136,31 @@ for line in stream:
         reply(held, args.get('result', result), args.get('error'), args.get('message'))
         reply(request)
         pending_changed()
+    elif name == 'fixture_usage_traffic':
+        step = args['step']
+        if step == 'seed':
+            generation = 2
+            send({'t': 'state', 'v': 1, 'generation': generation, 'sessions': [],
+                  'usage': {'providers': [{'id': 'claude', 'state': 'ready'}]}})
+            send({'t': 'settings', 'v': 1, 'generation': 1, 'document': {'usage_graph_days': 30}})
+        elif step == 'flood':
+            for _ in range(256):
+                generation += 1
+                send({'t': 'state_delta', 'v': 1, 'base_generation': generation - 1, 'generation': generation,
+                      'slices': {'health': {'generation': generation, 'value': {'tick': generation}}}})
+        elif step == 'finish':
+            held = pending.pop(0)
+            # A bad peer exceeds the 1 MiB contract. Read through the rejected
+            # frame and then accept a large reply within the same contract.
+            reply(held, {'padding': 'x' * (3 << 20)})
+            if held['name'] == 'usage_history':
+                reply(held, {'provider': 'claude', 'range': '30d', 'records': 30000,
+                             'days': [{'date': '2026-11-%02d' % d, 'tokens_in': 42} for d in range(1, 31)],
+                             'padding': list(range(120000))})
+            else:
+                reply(held, {'graph': {'days': 30, 'series': [{'provider_id': 'claude', 'values': [42] * 30}]},
+                             'summary': 'Synthetic usage', 'padding': list(range(120000))})
+        reply(request)
     elif name == 'list_history':
         reply(request, {'rows': []})
     else:

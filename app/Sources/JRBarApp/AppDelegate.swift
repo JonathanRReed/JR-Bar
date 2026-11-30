@@ -1073,6 +1073,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Set once a quit has begun, so nothing starts the daemon behind it.
     private var isQuitting = false
+    private let coreLifecycle = DispatchQueue(label: "jrbar.core.lifecycle", qos: .userInitiated)
 
     /// The modes a quit's nested loop may be turning in while it waits for
     /// the daemon.
@@ -1088,7 +1089,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         isQuitting = true
         workspaceReporter?.stop()
         SingleInstanceLock.markQuitting(instanceLockFD)
-        guard let supervisor, supervisor.state != .stopped, supervisor.state != .idle else {
+        guard let supervisor else {
             Self.shutdownLog.notice("quit.immediate")
             return .terminateNow
         }
@@ -1096,7 +1097,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Self.shutdownLog.notice("status-item.remove.begin")
         statusItem?.tearDown()
         Self.shutdownLog.notice("status-item.remove.end")
-        DispatchQueue.global(qos: .userInitiated).async {
+        coreLifecycle.async {
             Self.shutdownLog.notice("core.stop.begin")
             supervisor.stop(gracePeriod: 3.0)
             Self.shutdownLog.notice("core.stop.end")
@@ -1155,9 +1156,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // The item leaves the bar now, not when the process ends behind
         // the daemon's grace.
         statusItem?.tearDown()
-        // The child gets SIGTERM and three seconds before SIGKILL.
-        supervisor?.stop(gracePeriod: 3.0)
-        Self.shutdownLog.notice("cleanup.supervisor.end")
         core?.stop()
         Self.shutdownLog.notice("cleanup.transport.end")
         // Everything this instance owned is down: hand the lock back so
@@ -1225,9 +1223,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self?.coreDidChange()
             }
         }
-        store.onRestartCore = { [weak supervisor] in supervisor?.restart() }
+        let restart: @MainActor () -> Void = { [weak self, weak supervisor] in
+            guard let self, let supervisor, !self.isQuitting else { return }
+            self.coreLifecycle.async { supervisor.restart() }
+        }
+        store.onRestartCore = restart
         settingsStore?.onRestartService = store.onRestartCore
-        watchAuthentication(of: core, supervisor: supervisor)
+        watchAuthentication(of: core, restart: restart)
         store.supervisorState = .idle
         core.appendLocalLog(level: "supervisor", "supervising \(description)")
         // The Keychain read for the seal key is a synchronous call; it is made
@@ -1235,7 +1237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         sealHolder.warm { [weak self, weak supervisor] in
             DispatchQueue.main.async {
                 guard let self, let supervisor, !self.isQuitting else { return }
-                supervisor.start()
+                self.coreLifecycle.async { supervisor.start() }
             }
         }
     }
@@ -1244,21 +1246,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// authenticate the connection, the app restarts it once (a fresh child, a
     /// fresh secret) and otherwise leaves `core.authState` and the log to say
     /// why; another daemon holding the socket is not ours to restart.
-    private func watchAuthentication(of core: CoreModel, supervisor: CoreSupervisor) {
+    private func watchAuthentication(of core: CoreModel, restart: @escaping @MainActor () -> Void) {
         var restarts = 0
         core.onAuthenticated = { [weak self] in
             restarts = 0
             self?.sealCoordinator?.authenticationSucceeded()
             self?.workspaceReporter?.connected()
         }
-        sealCoordinator?.onNeedsDaemonRestart = { [weak supervisor] in supervisor?.restart() }
-        core.onAuthRefused = { [weak supervisor, weak core] reason in
+        sealCoordinator?.onNeedsDaemonRestart = restart
+        core.onAuthRefused = { [weak core] reason in
             switch reason {
             case .proofRejected, .noReply, .daemonOffersNoChallenge:
-                guard let supervisor, restarts < 1 else { return }
+                guard restarts < 1 else { return }
                 restarts += 1
                 core?.appendLocalLog(level: "supervisor", "restarting the background service once to give it a fresh secret")
-                supervisor.restart()
+                restart()
             case .peerIsNotOurDaemon:
                 break
             }

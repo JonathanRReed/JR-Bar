@@ -12,8 +12,7 @@ import CoreGraphics
 enum OnScreenWindows {
     /// The frames in the window list's own space: top-left origin at the
     /// primary display's top edge, y growing down.
-    @MainActor
-    static func quartzFrames() -> [CGRect] {
+    nonisolated static func quartzFrames() -> [CGRect] {
         let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                               kCGNullWindowID) as? [[String: Any]] ?? []
         return frames(in: info, ownPID: ProcessInfo.processInfo.processIdentifier)
@@ -29,7 +28,7 @@ enum OnScreenWindows {
 
     /// The filter, pure: normal-level windows of other processes that
     /// can be seen, in list order (front to back).
-    static func frames(in info: [[String: Any]], ownPID: Int32) -> [CGRect] {
+    nonisolated static func frames(in info: [[String: Any]], ownPID: Int32) -> [CGRect] {
         info.compactMap { entry in
             guard (entry[kCGWindowLayer as String] as? Int) == 0,
                   (entry[kCGWindowOwnerPID as String] as? Int32) != ownPID,
@@ -51,10 +50,8 @@ enum OnScreenWindows {
     /// from its accessibility list: the window list only knows the Dock
     /// as one screen-sized window. nil without Accessibility permission,
     /// or when the Dock doesn't answer within a quarter of a second.
-    @MainActor
-    static func dockBar() -> CGRect? {
-        guard AXIsProcessTrusted(), let pid = AppleDockReader.dockPID(),
-              let list = AppleDockReader.dockList(pid: pid) else { return nil }
+    nonisolated static func dockBar(pid: pid_t) -> CGRect? {
+        guard AXIsProcessTrusted(), let list = AppleDockReader.dockList(pid: pid) else { return nil }
         AXUIElementSetMessagingTimeout(list, 0.25)
         return AppleDockReader.frame(of: list)
     }

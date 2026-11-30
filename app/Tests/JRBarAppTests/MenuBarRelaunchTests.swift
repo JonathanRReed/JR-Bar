@@ -201,16 +201,19 @@ struct MenuBarRelaunchTests {
         return try String(contentsOf: url, encoding: .utf8)
     }
 
-    @Test("the quit says it is quitting first, stops the utility and the item before the daemon's grace, and the lock last")
+    @Test("quit takes the item down before stopping the daemon off the main thread")
     func quitOrder() throws {
         let text = try source("AppDelegate.swift")
         let quit = try #require(text.range(of: "func applicationWillTerminate"))
         let shouldQuit = try #require(text.range(of: "func applicationShouldTerminate"))
         let deferredBody = String(text[shouldQuit.lowerBound..<quit.lowerBound])
         let earlyMarker = try #require(deferredBody.range(of: "SingleInstanceLock.markQuitting(instanceLockFD)"))
+        let earlyItem = try #require(deferredBody.range(of: "statusItem?.tearDown()"))
+        let lifecycle = try #require(deferredBody.range(of: "coreLifecycle.async"))
         let deferredGrace = try #require(deferredBody.range(of: "supervisor.stop(gracePeriod: 3.0)"))
         #expect(earlyMarker.lowerBound < deferredGrace.lowerBound,
                 "a relaunch must see the quitting lock before the daemon's deferred stop")
+        #expect(earlyItem.lowerBound < lifecycle.lowerBound && lifecycle.lowerBound < deferredGrace.lowerBound)
         let body = String(text[quit.lowerBound...])
         func at(_ needle: String) throws -> String.Index {
             try #require(body.range(of: needle), "\(needle) is missing from the quit").lowerBound
@@ -218,12 +221,12 @@ struct MenuBarRelaunchTests {
         let marked = try at("SingleInstanceLock.markQuitting")
         let utility = try at("menuBar.stop(forQuit: true)")
         let item = try at("statusItem?.tearDown()")
-        let grace = try at("supervisor?.stop(gracePeriod: 3.0)")
+        let transport = try at("core?.stop()")
         let lock = try at("SingleInstanceLock.release(instanceLockFD)")
         #expect(marked < utility)
         #expect(utility < item)
-        #expect(item < grace, "the icon leaves with the quit, not behind the daemon's three seconds")
-        #expect(grace < lock)
+        #expect(item < transport && transport < lock)
+        #expect(!body.contains("supervisor?.stop("))
     }
 
     @Test("the launch waits out a quitting predecessor, and opening the running app again brings it up")

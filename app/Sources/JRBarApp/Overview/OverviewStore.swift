@@ -496,7 +496,7 @@ final class OverviewStore {
 
     func windowDidClose() {
         windowOpen = false
-        invalidateGraphContinuation()
+        cancelGraphLoad()
         rosterEventFollowUp = false
         dismissComparison()
         clock?.invalidate()
@@ -1569,7 +1569,8 @@ final class OverviewStore {
     }
     var pane: Pane = .roster {
         didSet {
-            if oldValue != pane { invalidateGraphContinuation() }
+            if oldValue == .usage, pane != .usage { cancelGraphLoad() }
+            else if oldValue != pane { invalidateGraphContinuation() }
         }
     }
 
@@ -1655,7 +1656,11 @@ final class OverviewStore {
     /// The `usage_graph` document — the shared-axis multi-provider
     /// chart the daemon computes from local transcripts. The pane asks
     /// per-request: a pick here never rewrites the stored settings.
-    var graph: CoreUsageGraphDocument?
+    private(set) var usagePresentation: UsageGraphView.Presentation?
+    var graph: CoreUsageGraphDocument? {
+        get { usagePresentation?.source }
+        set { usagePresentation = newValue.map(UsageGraphView.Presentation.init) }
+    }
     var graphLoading = false
     var graphError: String?
     private(set) var graphHistoryDisabled = false
@@ -1690,6 +1695,7 @@ final class OverviewStore {
     var graphRequestKey: String?
     /// One graph request at a time, followed by the latest changed pick.
     @ObservationIgnored private(set) var graphInFlight = false
+    @ObservationIgnored private var graphRead: Task<UsageGraphView.Presentation, Error>?
     @ObservationIgnored private var graphFollowUp = false
     @ObservationIgnored private var graphContinuationGeneration: UInt64 = 0
     @ObservationIgnored private var graphQueuedContinuation: UInt64?
@@ -1729,6 +1735,15 @@ final class OverviewStore {
         graphContinuationGeneration &+= 1
         graphQueuedContinuation = nil
         graphNextScanAt = nil
+    }
+
+    private func cancelGraphLoad() {
+        invalidateGraphContinuation()
+        graphFollowUp = false
+        if let graphRead {
+            graphLoadedAt = nil
+            graphRead.cancel()
+        }
     }
 
     @discardableResult
@@ -1778,6 +1793,7 @@ final class OverviewStore {
         }
         graphInFlight = true
         defer {
+            graphRead = nil
             graphInFlight = false
             graphLoading = false
         }
@@ -1787,19 +1803,31 @@ final class OverviewStore {
             let key = graphPickKey
             let continuationGeneration = graphContinuationGeneration
             graphRequestKey = key
-            let outcome: Result<CoreUsageGraphDocument, Error>
+            let read = Task {
+                let document = try await fetchGraph(days, metric, providers)
+                return try await UsageGraphView.Presentation.prepare(document)
+            }
+            graphRead = read
+            let outcome: Result<UsageGraphView.Presentation, Error>
             do {
-                outcome = .success(try await fetchGraph(days, metric, providers))
+                outcome = .success(try await withTaskCancellationHandler {
+                    try await read.value
+                } onCancel: {
+                    read.cancel()
+                })
             } catch {
                 outcome = .failure(error)
             }
+            if Task.isCancelled { return }
             // Picks that moved and came back leave this reply current.
-            if graphFollowUp, graphPickKey == key { graphFollowUp = false }
+            if graphFollowUp, graphPickKey == key, !read.isCancelled { graphFollowUp = false }
             if graphFollowUp { continue }
+            guard !read.isCancelled else { return }
             switch outcome {
-            case .success(let document):
+            case .success(let presentation):
+                let document = presentation.source
                 graphHistoryDisabled = false
-                graph = document
+                usagePresentation = presentation
                 graphLoadedAt = document.graph.readingFiles > 0 ? nil : graphClock()
                 if document.graph.readingFiles > 0,
                    continuationGeneration == graphContinuationGeneration, pane == .usage {
@@ -1808,6 +1836,7 @@ final class OverviewStore {
                 graphError = nil
                 refreshGraphProviderOptions()
             case .failure(let error):
+                if error is CancellationError { return }
                 if (error as? CoreReplyError)?.isTokenHistoryDisabled == true {
                     graphHistoryDisabled = true
                     graph = nil

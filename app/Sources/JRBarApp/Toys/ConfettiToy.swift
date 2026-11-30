@@ -34,6 +34,7 @@ final class ConfettiToy: Toy {
     /// of them — the single-burst policy holds per screen.
     @ObservationIgnored private let lifecycleHandles = FeatureLifecycleHandles()
     @ObservationIgnored private var windows: [ConfettiWindow] = []
+    @ObservationIgnored private var landingRead: Task<Void, Never>?
     @ObservationIgnored private var isShutdown = false
 
     /// Nothing runs between bursts; a burst's windows close themselves.
@@ -681,12 +682,31 @@ final class ConfettiToy: Toy {
         }
         // Rest lands on windows and the Dock: read where they are once,
         // for every screen — the Dock only when one sits along a bottom.
-        let rest = plan.recipe.landing == .rest
-        let quartz = rest ? OnScreenWindows.quartzFrames() : []
+        guard plan.recipe.landing == .rest else {
+            present(plan, on: targets, windows: [], dock: nil)
+            return
+        }
         let dockShown = targets.contains { screen in
             screen.map { $0.visibleFrame.minY > $0.frame.minY } ?? false
         }
-        let dock = rest && dockShown ? OnScreenWindows.dockBar() : nil
+        let dockPID = dockShown ? AppleDockReader.dockPID() : nil
+        landingRead = Task { [weak self] in
+            let (windows, dock) = await Self.readLanding(dockPID: dockPID)
+            guard let self, !Task.isCancelled else { return }
+            self.landingRead = nil
+            self.present(plan, on: targets, windows: windows, dock: dock)
+        }
+    }
+
+    @concurrent
+    nonisolated private static func readLanding(dockPID: pid_t?) async -> ([CGRect], CGRect?) {
+        let windows = OnScreenWindows.quartzFrames()
+        let dock = dockPID.flatMap { OnScreenWindows.dockBar(pid: $0) }
+        return (windows, dock)
+    }
+
+    private func present(_ plan: (recipe: ConfettiBurst.Recipe, look: ConfettiLook),
+                         on targets: [NSScreen?], windows quartz: [CGRect], dock: CGRect?) {
         let icon = store?.iconFrame()
         let meter = ConfettiDrawMeter()
         self.meter = meter
@@ -719,6 +739,8 @@ final class ConfettiToy: Toy {
     }
 
     private func stopBurst() {
+        landingRead?.cancel()
+        landingRead = nil
         for window in windows { window.close() }
         windows.removeAll()
         finishBurst()
