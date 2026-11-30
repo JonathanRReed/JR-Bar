@@ -194,7 +194,6 @@ struct CardToggleStyle: ToggleStyle {
 
 /// A card-body labelled row: the form's own layout, with a row's air.
 struct CardLabeledContentStyle: LabeledContentStyle {
-    @Environment(\.adaptiveSettingsRows) private var adaptive
     @Environment(\.auditSettingsRows) private var auditRows
 
     @ViewBuilder func makeBody(configuration: Configuration) -> some View {
@@ -209,12 +208,9 @@ struct CardLabeledContentStyle: LabeledContentStyle {
     }
 
     private func row(_ configuration: Configuration) -> some View {
-        let layout = adaptive
-            ? AnyLayout(SettingsControlLayout())
-            : AnyLayout(HStackLayout(spacing: SettingsMetrics.m))
-        return layout {
+        return SettingsControlLayout {
             configuration.label.frame(maxWidth: .infinity, alignment: .leading)
-            configuration.content
+            HStack(spacing: JRBarTokens.Space.sm) { configuration.content }
         }
         .padding(.vertical, SettingsMetrics.rowPadding)
     }

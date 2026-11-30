@@ -208,13 +208,17 @@ struct StreamDeckCard: View {
             SettingsFoldRow(store, id: SettingsFold.streamDeck, title: SurfaceWords.settings,
                             subtitle: "Share status with local tools and copy its access key.") {
                 SettingsNavigationRow(SettingsHome.localTools.linkTitle) { store.revealHome(.localTools) }
-                Toggle("Answer from a key", isOn: Binding(
-                    get: { store.values.bool("serve_answer_enabled") ?? false },
-                    set: { enabled in
-                        if enabled { confirmingAnswers = true }
-                        else { store.set("serve_answer_enabled", .bool(false)) }
-                    }))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // A switch row like every other on/off here; turning it on still asks first.
+                SettingsRow("Answer from a key", subtitle: "A key you press can approve, deny or pick an answer.") {
+                    Toggle("Answer from a key", isOn: Binding(
+                        get: { store.values.bool("serve_answer_enabled") ?? false },
+                        set: { enabled in
+                            if enabled { confirmingAnswers = true }
+                            else { store.set("serve_answer_enabled", .bool(false)) }
+                        }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
                     .disabled(!store.isLive)
                     .confirmationDialog("Allow Stream Deck keys to answer asks?", isPresented: WindowPresenter.presentation($confirmingAnswers),
                                         titleVisibility: .visible) {
@@ -773,7 +777,6 @@ private struct QuickTogglesGroup: View {
                 SettingsNavigationRow(SettingsHome.keepAwakeDisplay.linkTitle) { store.revealHome(.keepAwakeDisplay) }
             }
         }
-        .environment(\.adaptiveSettingsRows, true)
         .id(SettingsStore.groupAnchor("Quick toggles"))
     }
 

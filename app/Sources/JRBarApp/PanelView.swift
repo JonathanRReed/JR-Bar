@@ -1168,12 +1168,15 @@ struct ToastView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
+                // Full width inside the panel's gutter: a short capsule over a
+                // row left that row's words showing at both ends.
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous).fill(.regularMaterial))
                 .background(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                     .fill(Color(nsColor: .windowBackgroundColor).opacity(0.96)))
                 .overlay(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                     .strokeBorder(.primary.opacity(0.10), lineWidth: 0.5))
-                .padding(.horizontal, 14)
+                .padding(.horizontal, JRBarTokens.Space.sm)
                 .padding(.bottom, 40)
                 .transition(reduced ? .opacity : .opacity.combined(with: .offset(y: 6)))
                 .id(text)

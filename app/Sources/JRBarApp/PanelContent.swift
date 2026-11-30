@@ -152,6 +152,12 @@ struct PanelAgentsSection: View {
 
     private var hasEarlier: Bool { !store.earlierPanelAgents.isEmpty || store.hiddenCount > 0 }
 
+    /// The empty line's shorter wording, for the narrow panel: the banner
+    /// above already names the background service.
+    private var emptyLabelShort: String {
+        store.isLive ? emptyLabel : "Agents appear once it connects"
+    }
+
     private var emptyLabel: String {
         if !store.isLive { return "Agents appear when the background service connects" }
         if !store.trimmedFindQuery.isEmpty { return "No matching agents" }
@@ -167,9 +173,11 @@ struct PanelAgentsSection: View {
                     VStack(spacing: 0) {
                         if store.currentPanelAgents.isEmpty && (!store.earlierExpanded || store.earlierPanelAgents.isEmpty) {
                             HStack(spacing: JRBarTokens.Space.sm) {
-                                Text(emptyLabel)
-                                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
-                                    .lineLimit(1)
+                                ViewThatFits(in: .horizontal) {
+                                    Text(emptyLabel).fixedSize()
+                                    Text(emptyLabelShort).lineLimit(1)
+                                }
+                                .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
                                 Spacer(minLength: JRBarTokens.Space.sm)
                                 if let summary = store.findSummary {
                                     Text(summary).font(JRBarTokens.TypeStyle.caption.font)

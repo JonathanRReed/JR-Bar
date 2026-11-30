@@ -59,7 +59,7 @@ struct UsageShortWindowRenderProofTests {
             if name == "owner" {
                 let codex = try #require(providers.first)
                 let window = try #require(codex.windows.first)
-                #expect(section.gauge(codex).reading(for: window).footnote == "Runs out in 2d 4h")
+                #expect(section.gauge(codex).reading(for: window).footnote == "Runs out in about 2d 4h")
             }
             for width: CGFloat in [320, 372] {
                 for dark in [false, true] {

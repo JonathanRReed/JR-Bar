@@ -156,7 +156,6 @@ public extension EnvironmentValues {
 public struct SettingsRow<Control: View>: View {
     @Environment(\.jrbarInk) private var neutralInk
     @Environment(\.auditSettingsRows) private var auditRows
-    @Environment(\.adaptiveSettingsRows) private var adaptive
     public let title: String
     public let subtitle: String?
     private let control: Control
@@ -178,16 +177,13 @@ public struct SettingsRow<Control: View>: View {
     }
 
     private var row: some View {
-        let layout = adaptive
-            ? AnyLayout(SettingsControlLayout())
-            : AnyLayout(HStackLayout(spacing: JRBarTokens.Space.md))
-        return layout {
+        SettingsControlLayout {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).jrbarType(.body)
                 if let subtitle { Text(subtitle).jrbarType(.caption).foregroundStyle(neutralInk.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            control.controlSize(.small)
+            HStack(spacing: JRBarTokens.Space.sm) { control }.controlSize(.small)
         }
         .foregroundStyle(neutralInk.label)
         .settingsRowInsets()

@@ -53,7 +53,8 @@ struct ConsistencyRenderProofTests {
                        "no-quota-source", 320)
             try render(UsageOverviewTable(store: center, showCost: true, select: { _ in }), "usage-overview", 1000)
             try render(UsageProviderDetail(provider: usage.providers[0], store: center, showCost: true), "usage-detail", 780)
-            for page in [SettingsStore.Page.devices, .integrations, .utilities, .agents, .remote] {
+            // The pages a person can reach; retired names open General.
+            for page in SettingsStore.Page.sidebarPages {
                 try render(SettingsPageContainer(store: fixture.settings, page: page), "settings-\(page.rawValue)", 620)
             }
             try render(EffectStudioView(store: studio), "studio-mix", 1160)

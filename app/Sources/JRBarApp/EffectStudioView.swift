@@ -783,6 +783,7 @@ struct EffectAssignmentsPane: View {
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(JRBarTokens.Space.md)
             .background(JRBarTokens.Ink.group, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))
             if store.scenePacksSupported {
@@ -1063,7 +1064,8 @@ struct DevicePlaybackRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(store.targetTitle(for: assignment)).jrbarType(.callout).lineLimit(1)
                     if let note = store.assignmentNote(assignment) {
-                        Text(note).foregroundStyle(Tone.neutral.color).jrbarType(.caption).lineLimit(1)
+                        Text(note).foregroundStyle(Tone.neutral.color).jrbarType(.caption)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true).help(note)
                     }
                 }
                 Spacer(minLength: 4)
@@ -1113,7 +1115,9 @@ struct AssignmentRow: View {
                     }
                 }
                 if let note {
-                    Text(note).foregroundStyle(Tone.neutral.color).jrbarType(.caption).lineLimit(1)
+                    // A note is a sentence: it wraps rather than stopping mid-word.
+                    Text(note).foregroundStyle(Tone.neutral.color).jrbarType(.caption)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true).help(note)
                 }
             }
             Spacer()
