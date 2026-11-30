@@ -271,7 +271,6 @@ def test_a_t3_parent_waiting_on_its_delegate_is_not_ended_twice(tmp_path: Path) 
     for two and a half minutes."""
     desk = Desk(tmp_path)
     parent = f"claude:session:{PARENT}"
-    child = f"codex:session:{CHILD}"
     desk.hook("claude", "SessionStart", PARENT, pid=4100, source="startup")
     desk.hook("claude", "UserPromptSubmit", PARENT, pid=4100, prompt="go")
     desk.wait(5)
