@@ -5,6 +5,7 @@ import os
 import sys
 import time
 from dataclasses import replace
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,100 @@ from jrbar.hook_ingress import HookIngressRequest, register_shim_process
 
 def _table(*rows):
     return {pid: pr.ProcessEntry(pid, ppid, started, command) for pid, ppid, started, command in rows}
+
+
+def test_new_sessions_share_one_table_read_after_watch_registration(tmp_path):
+    processes = _table((100, 1, 900.0, "claude"))
+    observed = []
+
+    def read():
+        observed.append(("read", set(processes)))
+        return dict(processes)
+
+    def watch(identities):
+        observed.append(("watch", set(identities)))
+
+    ticks = count(1000)
+    sweeper = pr.ProcessSweeper(
+        state_dir=tmp_path, table_loader=read, claude_index_loader=dict,
+        monotonic=lambda: next(ticks) / 100, watch_processes=watch,
+    )
+    sessions = [("claude", "old-session")]
+    pr.record_agent_process(*sessions[0], processes[100], state_dir=tmp_path)
+    assert sweeper.classify(sessions) == ([], frozenset(sessions))
+
+    # All the new records were written after the sweeper's private read.
+    for pid in range(200, 224):
+        key = ("claude", f"session-{pid}")
+        processes[pid] = pr.ProcessEntry(pid, 1, 1002.0, "claude")
+        pr.record_agent_process(*key, processes[pid], state_dir=tmp_path)
+        sessions.append(key)
+    assert sweeper.classify(sessions) == ([], frozenset(sessions))
+    assert sweeper.classify(sessions) == ([], frozenset(sessions))
+    assert observed == [
+        ("watch", {100}), ("read", {100}),
+        ("watch", set(processes)), ("read", set(processes)),
+    ]
+    assert all(pr.load_record(*key, state_dir=tmp_path).ended_at_epoch is None for key in sessions)
+
+
+@pytest.mark.parametrize("refuse_watch", [False, True])
+def test_first_negative_read_follows_the_watch_attempt(tmp_path, refuse_watch):
+    processes = _table((1, 0, 0.0, "launchd"), (110, 1, 90.0, "claude"))
+    ticks = count(1000)
+    order = []
+
+    def read():
+        order.append("read")
+        return dict(processes)
+
+    def watch(identities):
+        if 110 in identities:
+            order.append("watch refused" if refuse_watch else "watch found process gone")
+        if not refuse_watch:
+            processes.pop(110, None)
+
+    sweeper = pr.ProcessSweeper(
+        state_dir=tmp_path, table_loader=read, claude_index_loader=dict,
+        monotonic=lambda: next(ticks) / 100, watch_processes=watch,
+    )
+    old = ("claude", "old")
+    new = ("claude", "new")
+    pr.record_agent_process(*old, processes[1], state_dir=tmp_path)
+    assert not sweeper.sweep([old])
+    pr.record_agent_process(*new, processes[110], state_dir=tmp_path)
+    if refuse_watch:
+        processes.pop(110)
+    dead = sweeper.sweep([old, new])
+    assert [(d.record.session_id, d.reason) for d in dead] == [("new", "process_exited")]
+    assert order == ["read", "watch refused" if refuse_watch else "watch found process gone", "read"]
+
+
+def test_sweeper_cannot_end_a_replacement_record_for_a_reused_pid(tmp_path):
+    old = pr.ProcessEntry(110, 1, 100.100, "claude", start_is_exact=True)
+    replacement = replace(old, started_at_epoch=100.200)
+    key = ("claude", "same-session")
+    pr.record_agent_process(*key, old, state_dir=tmp_path)
+    writes = []
+
+    def read():
+        if not writes:
+            writes.append(pr.record_agent_process(*key, replacement, state_dir=tmp_path))
+        return {110: replacement}
+
+    ticks = count(1000)
+    sweeper = pr.ProcessSweeper(
+        state_dir=tmp_path, table_loader=read, claude_index_loader=dict,
+        monotonic=lambda: next(ticks) / 100,
+    )
+    assert sweeper.classify([key]) == ([], frozenset())
+    assert pr.load_record(*key, state_dir=tmp_path) == writes[0]
+    assert sweeper.classify([key]) == ([], frozenset({key}))
+
+    # A real reuse a fraction of a second later still proves the old,
+    # exact process identity gone when the record has not been replaced.
+    pr.record_agent_process(*key, old, state_dir=tmp_path)
+    assert [d.reason for d in sweeper.sweep([key])] == ["pid_reused"]
 
 
 def test_list_processes_parses_lstart_and_comm_with_spaces__and_2_more() -> None:

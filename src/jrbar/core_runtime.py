@@ -5836,9 +5836,6 @@ def build_headless_controller_class() -> type:
             try:
                 if self.reap_dead_agent_processes():
                     self.schedule_event_refresh(urgent=True)
-                sweeper = getattr(self, "_process_sweeper", None)
-                if sweeper is not None:
-                    self._core_update_liveness_watches(sweeper.exit_watch_identities)
             finally:
                 self._liveness_worker_sweep_at = self._runtime_worker_monotonic()
 

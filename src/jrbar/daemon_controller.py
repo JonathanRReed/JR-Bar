@@ -6267,7 +6267,7 @@ class StatusBarController(NSObject):
 
         sweeper = getattr(self, "_process_sweeper", None)
         if sweeper is None:
-            sweeper = ProcessSweeper()
+            sweeper = ProcessSweeper(watch_processes=getattr(self, "_core_update_liveness_watches", None))
             self._process_sweeper = sweeper
         try:
             candidates = getattr(self.monitor, "liveness_statuses_by_key", None)
