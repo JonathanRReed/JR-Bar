@@ -88,7 +88,6 @@ final class DecorativeBarLayers: CompositorMotionView {
     }
 
     static let period = Double.pi / 3.2
-    static let samples = 120
     private var config: Config?
     private var bars: [CAShapeLayer] = []
     private static let key = "playing"
@@ -116,6 +115,13 @@ final class DecorativeBarLayers: CompositorMotionView {
         return Capsule(style: .continuous).path(in: rect).cgPath
     }
 
+    static func track(index: Int, config: Config, phase: TimeInterval, on layer: CALayer) -> CAKeyframeAnimation {
+        let steps = CompositorLoop.stepCount(period: period, interval: config.interval)
+        let paths = (0..<steps).map { path(index: index, phase: Double($0) * period / Double(steps), config: config) }
+        return CompositorLoop.animation(keyPath: "path", values: paths, period: period,
+                                        interval: config.interval, phase: phase, on: layer)
+    }
+
     override func updateMotion() {
         guard let config else { return }
         let phase = CompositorLoop.phase(period: Self.period)
@@ -125,12 +131,7 @@ final class DecorativeBarLayers: CompositorMotionView {
                 continue
             }
             guard bar.animation(forKey: Self.key) == nil else { continue }
-            let paths = (0...Self.samples).map {
-                Self.path(index: index, phase: Double($0) * Self.period / Double(Self.samples), config: config)
-            }
-            let animation = CompositorLoop.animation(keyPath: "path", values: paths, period: Self.period,
-                                                     interval: config.interval, phase: phase, on: bar)
-            bar.add(animation, forKey: Self.key)
+            bar.add(Self.track(index: index, config: config, phase: phase, on: bar), forKey: Self.key)
         }
     }
 }

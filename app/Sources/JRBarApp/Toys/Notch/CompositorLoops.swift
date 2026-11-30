@@ -4,6 +4,10 @@ import SwiftUI
 
 @MainActor
 enum CompositorLoop {
+    static func stepCount(period: TimeInterval, interval: TimeInterval) -> Int {
+        max(1, Int((period / interval + 1e-9).rounded(.down)))
+    }
+
     static func animation(keyPath: String, values: [Any], period: TimeInterval, interval: TimeInterval,
                           phase: TimeInterval, on layer: CALayer) -> CAKeyframeAnimation {
         let animation = CAKeyframeAnimation(keyPath: keyPath)
@@ -11,7 +15,8 @@ enum CompositorLoop {
         animation.duration = period
         animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) - phase
         animation.repeatCount = .infinity
-        animation.calculationMode = .linear
+        animation.calculationMode = .discrete
+        animation.keyTimes = (0...values.count).map { NSNumber(value: Double($0) / Double(values.count)) }
         let fps = Float(1 / interval)
         animation.preferredFrameRateRange = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
         return animation
@@ -43,7 +48,10 @@ class CompositorMotionView: NSView {
         NotificationCenter.default.removeObserver(self)
     }
 
-    var motionVisible: Bool { !displayAsleep && window?.isVisible == true && !isHiddenOrHasHiddenAncestor }
+    var motionVisible: Bool {
+        !displayAsleep && !isHiddenOrHasHiddenAncestor &&
+            window?.isVisible == true && window?.occlusionState.contains(.visible) == true
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -120,8 +128,15 @@ final class NotchBreathLayer: CompositorMotionView {
         0.85 + 0.15 * (1 - cos(phase * 2 * .pi / period)) / 2
     }
 
-    static func phases() -> [Double] {
-        (0...samples).map { opacity(at: Double($0) * period / Double(samples)) }
+    static func phases(steps: Int = samples, includesSeam: Bool = true) -> [Double] {
+        (0..<(steps + (includesSeam ? 1 : 0))).map { opacity(at: Double($0) * period / Double(steps)) }
+    }
+
+    static func track(interval: TimeInterval, phase: TimeInterval, on layer: CALayer) -> CAKeyframeAnimation {
+        let steps = CompositorLoop.stepCount(period: period, interval: interval)
+        let values = phases(steps: steps, includesSeam: false)
+        return CompositorLoop.animation(keyPath: "opacity", values: values, period: period, interval: interval,
+                                        phase: phase, on: layer)
     }
 
     override func updateMotion() {
@@ -131,9 +146,7 @@ final class NotchBreathLayer: CompositorMotionView {
             return
         }
         guard layer.animation(forKey: Self.key) == nil else { return }
-        let animation = CompositorLoop.animation(keyPath: "opacity", values: Self.phases(), period: Self.period,
-                                                  interval: interval, phase: CompositorLoop.phase(period: Self.period),
-                                                  on: layer)
+        let animation = Self.track(interval: interval, phase: CompositorLoop.phase(period: Self.period), on: layer)
         layer.add(animation, forKey: Self.key)
     }
 }
