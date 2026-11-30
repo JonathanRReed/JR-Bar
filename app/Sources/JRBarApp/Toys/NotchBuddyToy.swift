@@ -1629,7 +1629,7 @@ private struct BuddyControlsView: View {
                     }
                 }
             }
-            SettingsFeatureMoreOptions(id: toy.id, subtitle: "Mini mode, band color, captions and walks.") {
+            SettingsFeatureMoreOptions(id: toy.id) {
                 Toggle(isOn: toy.presentationBinding) {
                     SettingLabel(title: "Mini", subtitle: "Show only the status dot, docked or floating.")
                 }

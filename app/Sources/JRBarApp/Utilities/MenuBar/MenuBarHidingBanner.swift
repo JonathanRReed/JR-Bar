@@ -1,4 +1,5 @@
 import JRBarCore
+import JRBarUI
 import SwiftUI
 
 /// The top of the Menu Bar card: one line that says whether hiding works,
@@ -8,6 +9,7 @@ import SwiftUI
 /// never more than one click from every item showing.
 struct MenuBarHidingBanner: View {
     let status: MenuBarHidingStatus
+    var summary: String? = nil
     let onFix: (MenuBarHidingStatus.Fix) -> Void
 
     var body: some View {
@@ -18,12 +20,15 @@ struct MenuBarHidingBanner: View {
                 .foregroundStyle(tint)
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text(status.headline)
-                    .font(.callout.weight(.semibold))
-                Text(status.detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let summary {
+                    Text(summary)
+                        .jrbarType(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(status.headline).font(.callout.weight(.semibold))
+                    Text(status.detail).font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 actions
                     .padding(.top, SettingsMetrics.xs)
             }
@@ -37,7 +42,7 @@ struct MenuBarHidingBanner: View {
             RoundedRectangle(cornerRadius: SettingsMetrics.panelRadius, style: .continuous)
                 .strokeBorder(tint.opacity(0.25), lineWidth: 0.5))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Hiding status: \(status.headline)")
+        .accessibilityLabel(summary ?? status.headline)
     }
 
     @ViewBuilder

@@ -239,21 +239,6 @@ import JRBarCore
         #expect(!partial.seasonal && !partial.momentStyles)
     }
 
-    /// A search for Amount or Hang time opens Adjust, so the row it named
-    /// shows; any other hit, or one in another card, leaves it folded.
-    @Test func searchOpensAdjust() throws {
-        let catalog = try #require(ToySearchCatalog.rows["confetti"]).map(\.title)
-        for title in ConfettiAdjustDisclosure.rows {
-            #expect(catalog.contains(title), "\(title) is a search row")
-            let hit = SettingsSearchEntry(.toys, "Confetti", title, card: "confetti")
-            #expect(ConfettiAdjustDisclosure.opens(for: hit, card: "confetti"))
-            #expect(!ConfettiAdjustDisclosure.opens(for: hit, card: "aquarium"))
-        }
-        let origin = SettingsSearchEntry(.toys, "Confetti", "Origin", card: "confetti")
-        #expect(!ConfettiAdjustDisclosure.opens(for: origin, card: "confetti"))
-        #expect(!ConfettiAdjustDisclosure.opens(for: nil, card: "confetti"))
-    }
-
     /// A burst's glyphs are set as type on its first frame and kept: a
     /// later frame drawn with them matches one that sets them afresh, and
     /// new glyphs (a palette pick in the card's preview) are set again.
@@ -298,18 +283,15 @@ import JRBarCore
         #expect(marks.resolves == 2, "a new palette's glyphs are set again")
     }
 
-    /// A search opens Adjust once. Folding the card and opening it again
-    /// shows the same reveal and the same hit, and leaves Adjust as the
-    /// person left it; the next search opens it again.
-    @MainActor @Test func aSearchOpensAdjustOnce() {
-        let toy = ConfettiToy()
-        let hangTime = SettingsSearchEntry(.toys, "Confetti", "Hang time", card: "confetti")
-        #expect(!ConfettiAdjustDisclosure.take(0, hit: nil, on: toy), "the card's first showing")
-        #expect(ConfettiAdjustDisclosure.take(1, hit: hangTime, on: toy), "the search opens it")
-        #expect(!ConfettiAdjustDisclosure.take(1, hit: hangTime, on: toy), "the card opened again")
-        #expect(ConfettiAdjustDisclosure.take(2, hit: hangTime, on: toy), "a new search")
-        let origin = SettingsSearchEntry(.toys, "Confetti", "Origin", card: "confetti")
-        #expect(!ConfettiAdjustDisclosure.take(3, hit: origin, on: toy))
-        #expect(!ConfettiAdjustDisclosure.take(nil, hit: hangTime, on: toy), "no settings store")
+    @MainActor @Test func searchOpensTimingWithoutOpeningAmount() throws {
+        let store = SettingsStore(core: CoreModel())
+        let rows = try #require(ToySearchCatalog.rows["confetti"])
+        for (title, opens) in [("Hang time", true), ("Amount", false), ("From", false)] {
+            let row = try #require(rows.first { $0.title == title })
+            let hit = SettingsSearchEntry(.toys, "Confetti", row.title, card: "confetti")
+            store.openFolds.removeAll()
+            store.reveal(hit)
+            #expect(store.isFoldOpen(SettingsFeatureOptions.fold("confetti")) == opens)
+        }
     }
 }

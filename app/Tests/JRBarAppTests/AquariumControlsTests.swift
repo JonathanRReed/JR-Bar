@@ -73,29 +73,20 @@ struct AquariumControlsTests {
         withExtendedLifetime(store) {}
     }
 
-    @Test("every Fine-tune title the reveal opens for is a searchable row, the swim rows included")
-    func fineTuneTitles() {
-        let listed = Set((ToySearchCatalog.rows["aquarium"] ?? []).map(\.title))
-        for title in AquariumControlsView.fineTuneTitles {
-            #expect(listed.contains(title), "\(title) is searchable")
-        }
-    }
-
-    @Test("a search hit inside the aquarium card names its row to the store")
-    func revealRow() {
+    @Test("Search opens the aquarium options without changing the tank")
+    func searchOpensMoreOptions() throws {
         let core = CoreModel()
         let settings = SettingsStore(core: core)
         let toys = ToysStore(core: core, settings: settings, state: ToysState(),
                              cardModel: makeTestCardModel(), notchRuntimeEnabled: false)
+        defer { toys.shutdown() }
         settings.toys = toys
-        #expect(toys.revealRow == nil)
-        let hit = SettingsSearch.search("bubbles", in: settings.searchEntries).first
-        #expect(hit?.card == "aquarium")
-        settings.reveal(hit!)
-        #expect(toys.revealRow == "Bubbles")
-        #expect(AquariumControlsView.fineTuneTitles.contains(toys.revealRow ?? ""))
-        settings.reveal(SettingsSearchEntry(.notifications, "Power", "Lid closed"))
-        #expect(toys.revealRow == nil, "a row outside a card opens nothing")
+        let before = toys.state.aquarium
+        let hit = try #require(SettingsSearch.search("bubbles", in: settings.searchEntries).first)
+        settings.reveal(hit)
+        #expect(settings.sheet == .feature("aquarium"))
+        #expect(settings.isFoldOpen(SettingsFeatureOptions.fold("aquarium")))
+        #expect(toys.state.aquarium == before)
     }
 
     @Test("Always day and Always night pin the water; Follow Light & Dark eases its flips")

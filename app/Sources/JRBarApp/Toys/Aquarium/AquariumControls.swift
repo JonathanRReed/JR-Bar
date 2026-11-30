@@ -3,81 +3,51 @@ import AppKit
 import JRBarCore
 import SwiftUI
 
-/// The Aquarium card (docs/TOYS.md): what's in the tank, then four rows
-/// most people touch — the Look, Labels, Day & night and Sound — a
-/// folded Fine-tune for the numbers, and the tank outside its window.
-/// A Settings search that lands on a Fine-tune row opens it.
+/// Motion and battery settings, with tank and display options one level down.
 struct AquariumControlsView: View {
     let toy: AquariumToy
-    @ViewState private var fineTune: Bool
-
-    init(toy: AquariumToy, fineTune: Bool = false) {
-        self.toy = toy
-        _fineTune = ViewState(initialValue: fineTune)
-    }
-
-    /// The rows that live inside Fine-tune — a search hit on one opens
-    /// it. The swim rows (pace, size, speed) sit there too.
-    static let fineTuneTitles: Set<String> = [
-        "Fish at once", "Raised fish stay", "Plankton", "Bubbles", "Scenery", "Visitors",
-        "Swim pace", "Fish size", "Swimming speed",
-        "Fill screen", "Live wallpaper", "Screensaver", "Clock on the screensaver",
-    ]
+    var fineTune = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
-            SettingGroup("Tank") {
-                LabeledContent {
-                    TankSwatch(themeID: toy.game.themeID, substrateID: toy.game.substrateID)
-                } label: {
-                    SettingLabel(title: "In the tank", subtitle: toy.fact)
-                }
-
-                Text(toy.activitySummary)
-                    .jrbarType(.callout)
-                    .accessibilityLabel(toy.activitySummary)
-                Text(AquariumActivityPresentation.rewardHelp)
-                    .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-            }
-            SettingGroup("Appearance") {
-                lookRow
+            SettingGroup("Motion") {
                 motionRow
                 Toggle(isOn: bind(\.restOnBattery)) {
                     SettingLabel(title: "Rest on battery",
-                        subtitle: "Keep the scenery still on battery while fish continue swimming.")
-                }
-                labelsRow
-                dayNightRow
-                Toggle(isOn: bind(\.sound)) {
-                    SettingLabel(title: "Sound",
-                        subtitle: "Play tank sounds at the volume set in Alerts & Sounds. Respects Focus, quiet hours and calls.")
+                        subtitle: "Keep scenery still while fish swim.")
                 }
             }
-            SettingsGroup {
-                DisclosureGroup(isExpanded: $fineTune) {
-                    SettingGroup("Fish and scenery") { fineTuneRows }
-                    SettingGroup("Outside the window") { outsideRows }
-                } label: {
-                    SettingsMoreOptionsLabel(subtitle: "Fish, scenery, wallpaper and screensaver choices.")
-                }
-                .padding(.top, 2)
-            }
-        }
-        .toggleStyle(CardToggleStyle())
-        .labeledContentStyle(CardLabeledContentStyle())
-        .onChange(of: revealKey, initial: true) {
-            if let row = toy.store?.revealRow, Self.fineTuneTitles.contains(row) {
-                fineTune = true
-            }
-        }
-    }
+            SettingsFeatureMoreOptions(id: toy.id, initiallyExpanded: fineTune) {
+                SettingGroup("Tank") {
+                    LabeledContent {
+                        TankSwatch(themeID: toy.game.themeID, substrateID: toy.game.substrateID)
+                    } label: {
+                        SettingLabel(title: "In the tank", subtitle: toy.fact)
+                    }
 
-    /// Changes with every search reveal, so the same row picked twice
-    /// still opens Fine-tune.
-    private var revealKey: Int { toy.store?.settings.revealRequest ?? 0 }
+                    Text(toy.activitySummary)
+                        .jrbarType(.callout)
+                        .accessibilityLabel(toy.activitySummary)
+                    Text(AquariumActivityPresentation.rewardHelp)
+                        .jrbarType(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                SettingGroup("Appearance") {
+                    lookRow
+                    labelsRow
+                    dayNightRow
+                    Toggle(isOn: bind(\.sound)) {
+                        SettingLabel(title: "Sound",
+                            subtitle: "Play tank sounds at the volume set in Alerts & Sounds. Respects Focus, quiet hours and calls.")
+                    }
+                }
+                SettingGroup("Fish and scenery") { fineTuneRows }
+                SettingGroup("Outside the window") { outsideRows }
+            }
+        }
+        .cardBodyStyle()
+    }
 
     // MARK: Main rows
 

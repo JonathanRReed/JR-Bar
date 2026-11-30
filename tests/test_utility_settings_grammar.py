@@ -73,9 +73,9 @@ def test_dynamic_explanations_are_allowed():
 
 def test_dock_has_named_sections_and_searchable_widget_rows():
     card = (APP / "Utilities/Dock/DockUtilityCard.swift").read_text()
-    for title in ["Previews", "App widgets", "Switchers", "Folders", "Exclusions"]:
+    for title in ["Previews", "App widgets", "Switching windows and apps", "Folders", "Switching and exclusions"]:
         assert f'SettingGroup("{title}")' in card
-    assert 'SettingsFeatureMoreOptions(id: "dock"' in card
+    assert 'SettingsFeatureMoreOptions(id: utility.id)' in card
     search = (APP / "Toys/ToySearchRows.swift").read_text().split('"dock": [', 1)[1].split('"agents": [', 1)[0]
     for title in [
         "Calendar preview", "Calendar view", "Music player",

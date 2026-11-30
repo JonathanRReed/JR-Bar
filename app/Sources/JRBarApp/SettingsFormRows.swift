@@ -75,6 +75,8 @@ enum SettingsFormRows {
         subtitle: "Bluetooth access shows device connections, and other system alerts still work without it.",
         keywords: ["permission", "Bluetooth access"], card: "notch",
         hint: "Shown when Notch and System alerts are on.")
+    nonisolated static let previewHoliday = SettingsSearchEntry(
+        .toys, "Seasonal touches", "Preview holiday", keywords: ["holiday", "decorations"], card: "seasonal")
     nonisolated static let dockAccessibility = SettingsSearchEntry(
         .utilities, "Dock", "Manage Dock access", subtitle: SetupPermission.accessibility.enables,
         keywords: ["Dock previews", "Accessibility", "permission"], card: "dock",

@@ -56,6 +56,10 @@ final class ToysStore {
     /// The island asks the fold whether its overlay owns the screen.
     /// Found in `toys`, not stored: `FoldToy` takes `store: self` in its
     /// init, so it can't sit in a stored property.
+    var settingsToys: [any Toy] {
+        toys.filter { !($0 is FoldToy) || LidAngleSensor.isPresent }
+    }
+
     var fold: FoldToy? { toys.lazy.compactMap { $0 as? FoldToy }.first }
 
     /// The event coordinator feeds it quota resets (the submarine).
@@ -249,16 +253,6 @@ final class ToysStore {
         let focus = core.state?.focus
         return ToysHush.reason(mode: focus?.mode, source: focus?.source, until: focus?.until,
                                onCall: onCall, now: now)
-    }
-
-    // MARK: Search into a card
-
-    /// The card row a Settings search just landed on, by its title — a
-    /// card that folds rows away (the Aquarium's Fine-tune) opens to
-    /// show it. nil when the hit isn't inside a card.
-    var revealRow: String? {
-        guard let hit = settings.searchHit, hit.card != nil else { return nil }
-        return hit.title
     }
 
     // MARK: The aquarium's shop

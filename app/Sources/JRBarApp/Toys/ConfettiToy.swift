@@ -165,7 +165,6 @@ final class ConfettiToy: Toy {
     @ObservationIgnored var sounds: SoundPlayer?
     /// The last Settings search reveal the card's Adjust acted on, kept
     /// here because the card's rows are gone while it's folded.
-    @ObservationIgnored var adjustReveal: Int?
 
     init() {}
 

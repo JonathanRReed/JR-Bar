@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import JRBarCore
+import JRBarUI
 import SwiftUI
 
 /// What the "Your bar" card shows under the divider engine: the apps by
@@ -101,7 +102,7 @@ struct MenuBarPositionDiagram: View {
         }
         .padding(.horizontal, 8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("The JR-Bar icon, the divider")
+        .accessibilityLabel("JR-Bar")
     }
 
     private func lane(_ entries: [MenuBarPositionContent.Entry], caption: String, hint: String,
@@ -140,9 +141,9 @@ struct MenuBarPositionDiagram: View {
             .opacity(dimmed ? 0.8 : 1)
             .help(entry.name)
             .contextMenu {
-                Button("How to hide \(entry.name)") { onAsk(entry, .hidden) }
-                Button("How to keep \(entry.name) shown") { onAsk(entry, .shown) }
-                Button("Always hidden (cover where it sits)") { onAsk(entry, .alwaysHidden) }
+                Button("Move left of the JR-Bar icon") { onAsk(entry, .hidden) }
+                Button("Move right of the JR-Bar icon") { onAsk(entry, .shown) }
+                Button("Always hide \(entry.name)") { onAsk(entry, .alwaysHidden) }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(entry.name)
