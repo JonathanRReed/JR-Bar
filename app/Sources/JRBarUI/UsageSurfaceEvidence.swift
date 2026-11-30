@@ -28,8 +28,9 @@ public struct UsageForecastEvidence: PreferenceKey {
     }
 }
 
-/// The form a panel usage row chose: "named" ("42% used"), "bare" ("42%"),
-/// either with " compact" when its reset captions went short, or "overflow".
+/// The form a panel usage row chose: "named" ("42% used"), "labelled" ("42%"
+/// under "5h used") or "bare", each with " compact" when its reset captions
+/// went short, or "overflow".
 public struct UsagePanelFormEvidence: PreferenceKey {
     public static let defaultValue: [String: String] = [:]
     public static func reduce(value: inout [String: String], nextValue: () -> [String: String]) {

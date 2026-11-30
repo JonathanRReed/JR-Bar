@@ -54,14 +54,25 @@ public struct UsageGaugeReading: Equatable, Sendable {
                                                           timeZone: timeZone, style: style, captionStyle: .compact)
         } else if !captionIsReset || !compact {
             forms = [footnote]
-        } else if let resetAt {
-            let short = UsageTime.resetLine(resetAt, now: timestamp, locale: locale, timeZone: timeZone, captionStyle: .compact)
-            forms = [short]
-            if short.hasPrefix("Reset ") { forms.append(String(short.dropFirst("Reset ".count))) }
-            if let day = UsageTime.resetDay(resetAt, now: timestamp, locale: locale, timeZone: timeZone) { forms.append(day) }
         } else {
-            forms = footnote == "Waiting for a new reading" ? ["Awaiting reading", "Waiting"] : [footnote]
+            forms = Array(resetForms.dropFirst())
         }
+        var unique: [String] = []
+        for form in forms where !form.isEmpty && !unique.contains(form) { unique.append(form) }
+        return unique.isEmpty ? [footnote] : unique
+    }
+
+    /// The reset line from its named wording to the day alone: "Resets Tue
+    /// 9:13 AM", "Tue 9:13 AM", "Tue"; a passed reset drops "Reset".
+    public var resetForms: [String] {
+        guard let resetAt else {
+            return resetFootnote == "Waiting for a new reading"
+                ? [resetFootnote, "Awaiting reading", "Waiting"] : [resetFootnote]
+        }
+        let short = UsageTime.resetLine(resetAt, now: timestamp, locale: locale, timeZone: timeZone, captionStyle: .compact)
+        var forms = [resetFootnote, short]
+        if short.hasPrefix("Reset ") { forms.append(String(short.dropFirst("Reset ".count))) }
+        if let day = UsageTime.resetDay(resetAt, now: timestamp, locale: locale, timeZone: timeZone) { forms.append(day) }
         var unique: [String] = []
         for form in forms where !form.isEmpty && !unique.contains(form) { unique.append(form) }
         return unique
@@ -376,9 +387,9 @@ public struct UsageGaugeRow: View {
     }
 
     /// Inline window labels keep both single-window and paired rows self-contained.
-    /// The cells give way by rule rather than overflow: each caption takes its
-    /// longest wording that fits, and when a bar would drop under its minimum the
-    /// word "used" moves from the numbers up into the window labels.
+    /// The cells give way by rule rather than overflow: reset captions go short
+    /// together, then the word "used" moves from the numbers up into every
+    /// window label, and only when a label cannot hold it does the row drop it.
     private var panelWindows: some View {
         HStack(alignment: .top, spacing: 10) {
             ProviderLogoTile(provider: provider.id, accent: tileAccent)
@@ -386,7 +397,8 @@ public struct UsageGaugeRow: View {
             ViewThatFits(in: .horizontal) {
                 panelCells(.named, compactCaptions: false)
                 panelCells(.named, compactCaptions: true)
-                panelCells(.bare, compactCaptions: false)
+                panelCells(.labelled, compactCaptions: false)
+                panelCells(.labelled, compactCaptions: true)
                 panelCells(.bare, compactCaptions: true)
                 panelCells(.bare, compactCaptions: true, overflow: true)
             }
@@ -619,7 +631,8 @@ public struct UsageGaugeRow: View {
 /// text is cut. `overflow` is the last resort for strings nobody planned for;
 /// tests prove no real reading reaches it.
 struct PanelUsageCell: View {
-    enum NumberForm: String, Sendable { case named, bare }
+    /// "42% used" under "5h"; "42%" under "5h used"; "42%" under "5h".
+    enum NumberForm: String, Sendable { case named, labelled, bare }
     static let minimumBarWidth: CGFloat = 28
     static let labelHeight: CGFloat = 14
     private static let cellHeight: CGFloat = 32
@@ -636,7 +649,7 @@ struct PanelUsageCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            FittingText(forms: labelForms, alignment: .leading, truncates: overflow)
+            label
                 .font(JRBarTokens.TypeStyle.caption.font)
                 .foregroundStyle(neutralInk.secondary)
                 .frame(height: Self.labelHeight, alignment: .leading)
@@ -656,9 +669,17 @@ struct PanelUsageCell: View {
         }
     }
 
-    /// A bare number carries "used" in its label; a long label lets it go.
-    private var labelForms: [String] {
-        form == .bare && reading.percentUsed != nil ? ["\(title) used", title] : [title]
+    /// Only the labelled form asks for its labels' width, so that every
+    /// window in the row says "used" or none does. Otherwise a long pool name
+    /// ("Standard Monthly") never decides the form: it truncates, with the
+    /// row's words in its tooltip.
+    @ViewBuilder private var label: some View {
+        if form == .labelled && reading.percentUsed != nil && !overflow {
+            FittingText(forms: ["\(title) used"], alignment: .leading)
+        } else {
+            Text(title).lineLimit(1).truncationMode(.tail)
+                .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func quotaColor(_ used: Double) -> Color {
@@ -811,10 +832,10 @@ private struct CompactUsageGaugeColumn: View {
                 .hidden().accessibilityHidden(true)
                 .overlay(alignment: .trailing) {
                     ViewThatFits(in: .horizontal) {
-                        ForEach(Array((reading.stale ? [reading.readingAge] : reading.footnoteForms).enumerated()), id: \.offset) { _, form in
+                        ForEach(Array(captionForms.enumerated()), id: \.offset) { _, form in
                             Text(form).fixedSize(horizontal: true, vertical: false)
                         }
-                        Text(reading.footnote).lineLimit(1).truncationMode(.tail)
+                        Text(captionForms.last ?? reading.footnote).lineLimit(1).truncationMode(.tail)
                     }
                 }
                 .font(JRBarTokens.TypeStyle.caption.font)
@@ -826,6 +847,16 @@ private struct CompactUsageGaugeColumn: View {
         .help(reading.forecastHelp)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(reading.accessibilityLabel)
+    }
+
+    /// The named caption first, then the short reset wordings the panel uses,
+    /// so a narrow table cell says "Dec 19 10:55 PM" or "Dec 19", never "Resets Dec 19 at 1…".
+    private var captionForms: [String] {
+        var forms: [String] = []
+        for form in reading.captionForms(compact: false) + reading.captionForms(compact: true) where !forms.contains(form) {
+            forms.append(form)
+        }
+        return forms
     }
 
     private var captionColor: Color {
@@ -845,6 +876,10 @@ private struct UsageGaugeColumn: View {
     let compact: Bool
     let pace: Double?
 
+    /// Six windows side by side keep whole words: "Resets Feb 4 at 2:00 AM"
+    /// gives way to "Feb 4 2:00 AM", then "Feb 4".
+    private var resetForms: [String] { reading.resetForms.isEmpty ? [""] : reading.resetForms }
+
     private func quotaColor(_ used: Double) -> Color {
         switch UsageNumber.quotaTone(used, threshold: quotaAlertThreshold) {
         case .normal: accent
@@ -856,8 +891,10 @@ private struct UsageGaugeColumn: View {
     var body: some View {
         VStack(alignment: compact ? .trailing : .leading, spacing: 4) {
             if !compact {
-                Text("\(reading.title) used").font(JRBarTokens.TypeStyle.callout.font)
-                    .foregroundStyle(neutralInk.secondary).lineLimit(1)
+                // "used" goes before the window's name does.
+                FittingText(forms: ["\(reading.title) used", reading.title], alignment: .leading)
+                    .font(JRBarTokens.TypeStyle.callout.font)
+                    .foregroundStyle(neutralInk.secondary)
             }
             if let used = reading.percentUsed {
                 Text(UsageNumber.used(used))
@@ -869,8 +906,9 @@ private struct UsageGaugeColumn: View {
                     .font((reading.elapsed ? JRBarTokens.TypeStyle.headline : .caption).font).lineLimit(1)
                     .foregroundStyle(reading.elapsed ? JRBarTokens.Ink.reset : neutralInk.secondary)
             }
-            Text(reading.resetFootnote).font(JRBarTokens.TypeStyle.caption.font)
-                .foregroundStyle(neutralInk.secondary).lineLimit(1)
+            FittingText(forms: resetForms, alignment: compact ? .trailing : .leading)
+                .font(JRBarTokens.TypeStyle.caption.font)
+                .foregroundStyle(neutralInk.secondary)
         }
         .frame(maxWidth: .infinity, alignment: compact ? .trailing : .leading)
         .accessibilityElement(children: .ignore)

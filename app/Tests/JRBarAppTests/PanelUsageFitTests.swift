@@ -118,7 +118,7 @@ struct PanelUsageFitTests {
         #expect(shown.size.height <= PanelComposition.usageHeight(value.provider),
                 "\(value.label) at \(Int(width)): \(shown.size.height) is taller than its reservation")
         // Reset captions in one row keep one wording: named in a named form.
-        if let form, form == "named" || form == "bare" {
+        if let form, ["named", "labelled", "bare"].contains(form) {
             for (id, reading) in shown.readings where reading.captionIsReset {
                 #expect(shown.captions[id]?.text ?? "" == reading.footnote,
                         "\(value.label) at \(Int(width)): \(id) went short in a named row")
@@ -148,6 +148,8 @@ struct PanelUsageFitTests {
                 #expect(three.provider.panelColumns.count == 2)
                 check(three, width: width)
                 check(Self.makeCase(provider: "cursor", names: ["Monthly"], states: [state], used: used), width: width)
+                check(Self.makeCase(provider: "antigravity", names: ["Gemini 5h", "Argon 7d"], states: [state], used: used), width: width)
+                check(Self.makeCase(provider: "factory", names: ["Standard 5h", "Standard Monthly"], states: [state], used: used), width: width)
             }
         }
     }
@@ -166,11 +168,28 @@ struct PanelUsageFitTests {
     @Test func theOwnersTwoWindowRowGoesShortAtTheNarrowWidth() {
         let owner = Self.makeCase(provider: "claude", names: ["5h", "7d"], states: [.resetsSoon, .resetsThisWeek], used: 81)
         let narrow = evidence(owner, width: 320)
-        #expect(narrow.form[owner.provider.identity] == "bare compact")
+        #expect(narrow.form[owner.provider.identity] == "labelled compact")
         #expect(narrow.captions.values.map { $0.text.replacingOccurrences(of: "\u{202F}", with: " ") }.sorted() == ["Wed 2:13 PM", "in 40m"].sorted())
         let wide = evidence(owner, width: 372)
         #expect(wide.form[owner.provider.identity] == "named")
         #expect(wide.captions.values.map { $0.text.replacingOccurrences(of: "\u{202F}", with: " ") }.sorted() == ["Resets Wed 2:13 PM", "Resets in 40m"].sorted())
+    }
+
+    /// One rule for every reset caption: the panel, the Usage Center table and
+    /// the provider detail all step down from the named line to the day alone.
+    @Test func resetFormsStepDownToTheDay() throws {
+        let later = Self.makeCase(provider: "factory", names: ["Standard Monthly"], states: [.resetsLater], used: 31)
+        let window = try #require(later.provider.windows.first)
+        let reading = UsageGaugeReading(window: window, provider: later.provider, now: Self.now,
+                                        locale: Self.locale, timeZone: Self.zone)
+        let forms = reading.resetForms.map { $0.replacingOccurrences(of: "\u{202F}", with: " ") }
+        #expect(forms.first?.hasPrefix("Resets ") == true)
+        #expect(forms.last == "Oct 11")
+        #expect(forms.count >= 3)
+        let week = Self.makeCase(provider: "claude", names: ["7d"], states: [.resetsThisWeek], used: 31)
+        let weekReading = UsageGaugeReading(window: try #require(week.provider.windows.first), provider: week.provider,
+                                            now: Self.now, locale: Self.locale, timeZone: Self.zone)
+        #expect(weekReading.resetForms.last == "Wed")
     }
 
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
