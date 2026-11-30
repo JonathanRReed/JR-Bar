@@ -6,6 +6,57 @@ import Testing
 @Suite("State slices on the wire")
 @MainActor
 struct CoreStateDeltaTests {
+    @Test("quiet deltas merge without crossing asks, events or a taken slot")
+    func coalescedDeliveryBarriers() throws {
+        var accumulator = CoreStateAccumulator()
+        accumulator.replace(CoreState(generation: 1, sessions: [CoreSession(id: "a", provider: "claude")]))
+        func update(_ generation: Int, _ slices: String) throws -> CoreStateAccumulator.Update {
+            let frame = try CoreCodec.decode(line: """
+            {"t":"state_delta","v":1,"generation":\(generation),"base_generation":\(generation - 1),"slices":{\(slices)}}
+            """)
+            guard case .stateDelta(let delta) = frame else {
+                throw CoreCodecError.malformed("expected state delta")
+            }
+            let decoded = try accumulator.apply(delta)
+            return try #require(decoded)
+        }
+        let roster = try update(2, #""sessions":{"generation":2,"changes":{"a":{"mode":"working"}},"removed":[],"order":["a"]}"#)
+        let health = try update(3, #""health":{"generation":3,"value":{"fixture":true}}"#)
+        let open = try update(4, #""sessions":{"generation":4,"changes":{"a":{"ask":{"request":"fixture"}}},"removed":[],"order":["a"]}"#)
+        let close = try update(5, #""sessions":{"generation":5,"changes":{"a":{"ask":null}},"removed":[],"order":["a"]}"#)
+        let settled = try update(6, "")
+        let afterEvent = try update(7, "")
+        let afterDrain = try update(8, "")
+        #expect(!open.canCoalesce && !close.canCoalesce)
+        #expect(open.state.sessions.first?.ask?.id == "fixture")
+
+        var delivery = CoreStateDelivery()
+        let firstSlot = delivery.enqueue(roster)
+        let first = try #require(firstSlot)
+        let healthSlot = delivery.enqueue(health)
+        #expect(healthSlot == nil)
+        let openedSlot = delivery.enqueue(open)
+        let opened = try #require(openedSlot)
+        let closedSlot = delivery.enqueue(close)
+        let closed = try #require(closedSlot)
+        let priorSlot = delivery.enqueue(settled)
+        let prior = try #require(priorSlot)
+        delivery.seal()
+        let laterSlot = delivery.enqueue(afterEvent)
+        let later = try #require(laterSlot)
+        let merged = try #require(first.take())
+        #expect(merged.state.generation == 3 && merged.changed == [.sessions, .health])
+        #expect(opened.take()?.state.sessions.first?.ask?.id == "fixture")
+        let closedUpdate = try #require(closed.take())
+        #expect(closedUpdate.state.sessions.first?.ask == nil)
+        #expect(prior.take()?.state.generation == 6)
+        #expect(later.take()?.state.generation == 7)
+        #expect(later.take() == nil)
+        let lastSlot = delivery.enqueue(afterDrain)
+        let last = try #require(lastSlot)
+        #expect(last.take()?.state.generation == 8)
+    }
+
     @Test("roster fields and nested health edits preserve other facts")
     func edits() throws {
         let core = CoreModel()

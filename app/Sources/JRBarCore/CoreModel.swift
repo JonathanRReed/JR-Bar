@@ -5,7 +5,48 @@ import Synchronization
 /// Each socket reader owns its delta baseline. The callback captures this
 /// reference, and the accumulator stays behind the lock.
 private final class CoreReaderState: Sendable {
-    let accumulator = Mutex(CoreStateAccumulator())
+    struct State {
+        var accumulator = CoreStateAccumulator()
+        var delivery = CoreStateDelivery()
+    }
+    let state = Mutex(State())
+}
+
+/// Adjacent quiet deltas can share one main-queue delivery. A barrier
+/// seals that slot so the queued delivery cannot consume frames after it.
+struct CoreStateDelivery {
+    final class Slot: Sendable {
+        private let pending: Mutex<CoreStateAccumulator.Update?>
+
+        init(_ update: CoreStateAccumulator.Update) { pending = Mutex(update) }
+
+        func replace(with update: CoreStateAccumulator.Update) -> Bool {
+            pending.withLock { previous in
+                guard let old = previous else { return false }
+                previous = .init(state: update.state, changed: old.changed.union(update.changed), canCoalesce: true)
+                return true
+            }
+        }
+
+        func take() -> CoreStateAccumulator.Update? {
+            pending.withLock { update in
+                defer { update = nil }
+                return update
+            }
+        }
+    }
+
+    private var tail: Slot?
+
+    /// A new slot needs a main-queue delivery. A reused slot already has one.
+    mutating func enqueue(_ update: CoreStateAccumulator.Update) -> Slot? {
+        if update.canCoalesce, tail?.replace(with: update) == true { return nil }
+        let slot = Slot(update)
+        tail = update.canCoalesce ? slot : nil
+        return slot
+    }
+
+    mutating func seal() { tail = nil }
 }
 
 public struct CoreSettingsFrame: Hashable, Sendable {
@@ -209,33 +250,38 @@ public final class CoreModel {
         let generation = clientGeneration
         let readerState = CoreReaderState()
         let client = CoreClient(socketPath: socketPath, replyClock: replyClock, auth: authSecret) { [weak self] event, frame in
-            switch event {
-            case .message(.stateDelta(let delta)):
-                do {
-                    guard let update = try readerState.accumulator.withLock({ try $0.apply(delta) }) else { return }
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, self.clientGeneration == generation else { return }
-                        self.publish(update)
+            readerState.state.withLock { reader in
+                switch event {
+                case .message(.stateDelta(let delta)):
+                    do {
+                        guard let update = try reader.accumulator.apply(delta),
+                              let slot = reader.delivery.enqueue(update) else { return }
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.clientGeneration == generation, let next = slot.take() else { return }
+                            self.publish(next)
+                        }
+                    } catch {
+                        reader.accumulator.reject()
+                        reader.delivery.seal()
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.clientGeneration == generation else { return }
+                            self.rejectDelta(error)
+                        }
                     }
-                } catch {
-                    readerState.accumulator.withLock { $0.reject() }
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, self.clientGeneration == generation else { return }
-                        self.rejectDelta(error)
-                    }
+                    return
+                case .message(.state(let state)):
+                    reader.accumulator.replace(state, frame: frame)
+                case .connecting, .disconnected:
+                    reader.accumulator = CoreStateAccumulator()
+                case .stateRejected, .message(.unknown(type: "state", version: _)),
+                     .message(.unknown(type: "state_delta", version: _)):
+                    reader.accumulator.reject()
+                default: break
                 }
-                return
-            case .message(.state(let state)):
-                readerState.accumulator.withLock { $0.replace(state, frame: frame) }
-            case .connecting, .disconnected:
-                readerState.accumulator.withLock { $0 = CoreStateAccumulator() }
-            case .stateRejected, .message(.unknown(type: "state", version: _)),
-                 .message(.unknown(type: "state_delta", version: _)):
-                readerState.accumulator.withLock { $0.reject() }
-            default: break
-            }
-            DispatchQueue.main.async { [weak self] in
-                self?.handle(event, generation: generation)
+                reader.delivery.seal()
+                DispatchQueue.main.async { [weak self] in
+                    self?.handle(event, generation: generation)
+                }
             }
         }
         self.client = client
@@ -1359,7 +1405,7 @@ public final class CoreModel {
         }
     }
 
-    private func publish(_ update: CoreStateAccumulator.Update) {
+    func publish(_ update: CoreStateAccumulator.Update) {
         _state = update.state
         applySlices(update.state, changed: update.changed)
         stateRevision &+= 1

@@ -7,6 +7,7 @@ struct CoreStateAccumulator {
     struct Update: Sendable {
         let state: CoreState
         let changed: Set<CoreState.CodingKeys>
+        let canCoalesce: Bool
     }
 
     private var state: CoreState?
@@ -96,8 +97,16 @@ struct CoreStateAccumulator {
         rawSlices = slices
         rawSessions = sessions
         generations = accepted
+        // Usage carries sample history; other slices can carry transient
+        // state. Only quiet roster and health updates can replace one another.
+        // An ask can also ride on a session without an asks slice.
+        let canCoalesce = changed.isSubset(of: [.sessions, .health])
+            && next.asks.isEmpty && state?.asks.isEmpty == true
+            && (!changed.contains(.sessions)
+                || (!next.sessions.contains { $0.ask != nil }
+                    && state?.sessions.contains { $0.ask != nil } == false))
         state = next
-        return Update(state: next, changed: changed)
+        return Update(state: next, changed: changed, canCoalesce: canCoalesce)
     }
 
     private static let patchable: Set<CoreState.CodingKeys> = [
