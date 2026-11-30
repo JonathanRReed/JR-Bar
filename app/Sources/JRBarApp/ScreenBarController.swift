@@ -187,6 +187,7 @@ final class ScreenBarController {
     /// band at all, whose edges park and restart its clocks.
     private var visibility = ScreenBarVisibility()
     var isLiveOnScreen: Bool { visibility.live }
+    var onWillReveal: (@MainActor () -> Void)?
     /// Every edge of "somebody can see the band": the hover poll
     /// (`ScreenBarInteraction.setParked`) follows it.
     var onLiveChange: (@MainActor (Bool) -> Void)?
@@ -785,7 +786,10 @@ final class ScreenBarController {
                                 duration: Self.fadeSeconds, reduced: reduceMotion)
     }
 
+    var contentOpacity: Float { view.layer?.opacity ?? 0 }
+
     func show() {
+        guard !isShown else { return }
         visibility.occluded = false
         if panel == nil {
             panel = ScreenBarPanel(frame: view.frame)
@@ -797,11 +801,11 @@ final class ScreenBarController {
         visibility.shown = true
         reposition()
         visibility.steppedAside = wantsVideoGuard()
-        fadeVisibility(to: steppedAsideForVideo ? 0 : 1, from: 0)
+        fadeVisibility(to: 0, from: 0)
         WindowPresenter.automatic.order(panel)
         updateNoticeMonitors()
         updateAppMenuWatch()
-        settleVisibility()
+        settleVisibility(animateReveal: true)
         present()
     }
 
@@ -907,19 +911,36 @@ final class ScreenBarController {
     /// A visibility fact moved: on an edge of "somebody can see it", the
     /// island watch, the hover poll, the frame clock and the ears'
     /// timelines start or park together.
-    private func settleVisibility() {
+    private func settleVisibility(animateReveal: Bool = false) {
+        if !visibility.shown || visibility.occluded || visibility.displayAsleep {
+            fadeVisibility(to: 0, from: 0)
+        }
+        let edge = visibility.settle()
+        if edge == true { onWillReveal?() }
         updateAccessibility()
         syncPlanAdmission()
-        guard let live = visibility.settle() else { return }
+        guard let live = edge, live == visibility.live else { return }
         view.wingsLive = live
         syncIslandWatch()
         present()
         onLiveChange?(live)
+        // An ordered-in window may return on a Space before AppKit sends
+        // its occlusion notification. Its layer stays clear until the
+        // reveal callback has installed the current wings.
+        if live, visibility.live {
+            view.layoutSubtreeIfNeeded()
+            fadeVisibility(to: 1, from: animateReveal ? 0 : 1)
+        }
     }
 
     @objc private func occlusionChanged(_ note: Notification) {
-        guard isShown, panel.isVisible else { return }
-        visibility.occluded = !panel.occlusionState.contains(.visible)
+        guard isShown, let panel else { return }
+        setOccluded(!panel.occlusionState.contains(.visible))
+    }
+
+    func setOccluded(_ occluded: Bool) {
+        guard occluded != visibility.occluded else { return }
+        visibility.occluded = occluded
         settleVisibility()
     }
 
@@ -1031,9 +1052,9 @@ final class ScreenBarController {
         visibility.steppedAside = want
         if want { peek.hide() }
         publishStatus()
-        settleVisibility()
+        settleVisibility(animateReveal: true)
         onGeometryChange?()
-        fadeVisibility(to: want ? 0 : 1)
+        if want, !visibility.occluded, !visibility.displayAsleep { fadeVisibility(to: 0) }
     }
 
     /// Whether `pid` has an ordinary on-screen window filling `screen`: its

@@ -496,11 +496,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // Nobody can see the band — asleep, or stepped aside for a video:
         // the hover poll parks with the band's own clocks.
+        screenBar.onWillReveal = { [weak self] in
+            self?.refreshScreenBarFacts()
+            self?.rearmAskAgeTick()
+        }
         screenBar.onLiveChange = { [weak self, weak interaction, weak screenBar, weak notch = toysStore.notch] live in
             notch?.island?.setShoulderInput(live ? screenBar?.shoulderScreenPath : nil)
             notch?.bandHandlesHover = live
             interaction?.setParked(!live)
-            if live { self?.refreshScreenBarFacts() }
             self?.rearmAskAgeTick()
         }
         interaction.onWingDismiss = { [weak screenBar] side in screenBar?.dismissWing(side) }
