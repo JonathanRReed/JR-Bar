@@ -857,7 +857,8 @@ def test_creator_output_builds_session_slots_only_for_session_frames(monkeypatch
     )
     runtime = OptionalIntegrationRuntime(target, settings_loader=lambda: None)
     board = deck_control_center.DeckSessionBoard().snapshot()
-    monkeypatch.setattr(deck_control_center, "refresh_deck_board", lambda target: board_reads.append(target) or board)
+    monkeypatch.setattr(deck_control_center, "refresh_deck_board",
+                        lambda target, *, statuses: board_reads.append((target, statuses)) or board)
 
     assert not runtime.publish_creator_output(AgentMode.WORKING)
     runtime._creator_service = SimpleNamespace(
@@ -871,5 +872,28 @@ def test_creator_output_builds_session_slots_only_for_session_frames(monkeypatch
 
     target._deck_control_settings.session_mode = True
     assert runtime.publish_creator_output(AgentMode.WORKING)
-    assert board_reads == [target]
-    assert [signal for _, signal, _ in frames] == ["quota_warning", "reset", None, None]
+    projected_statuses = (object(),)
+    assert runtime.publish_creator_output(AgentMode.WORKING, statuses=projected_statuses)
+    assert board_reads == [(target, None), (target, projected_statuses)]
+    assert [signal for _, signal, _ in frames] == ["quota_warning", "reset", None, None, None]
+
+
+def test_creator_output_reuses_the_projected_roster_instead_of_reading_monitor():
+    from jrbar.deck_session_board import DeckSessionBoard
+    from jrbar.settings import AgentMonitorSettings
+
+    reads = []
+    target = SimpleNamespace(
+        settings=AgentMonitorSettings(),
+        _deck_control_settings=SimpleNamespace(session_mode=True),
+        _deck_session_board=DeckSessionBoard(),
+        _deck_board_ready=True,
+        _deck_board_store=SimpleNamespace(submit=lambda _: None),
+        monitor=SimpleNamespace(current_statuses_by_key=lambda: reads.append(True) or {}),
+    )
+    runtime = OptionalIntegrationRuntime(target, settings_loader=lambda: None)
+    runtime._creator_service = SimpleNamespace(submit=lambda *_, **__: True)
+    assert runtime.publish_creator_output(AgentMode.WORKING)
+    assert reads == [True]
+    assert runtime.publish_creator_output(AgentMode.WORKING, statuses=())
+    assert reads == [True]

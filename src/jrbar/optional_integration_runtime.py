@@ -684,6 +684,7 @@ class OptionalIntegrationRuntime:
         mode: AgentMode,
         *,
         signal: str | None = None,
+        statuses=None,
     ) -> bool:
         with self._lock:
             if self._closed:
@@ -708,7 +709,7 @@ class OptionalIntegrationRuntime:
             from .creator_micro_lighting import creator_micro_session_frame
             from .deck_control_center import refresh_deck_board
 
-            board = refresh_deck_board(self._target)
+            board = refresh_deck_board(self._target, statuses=statuses)
             frame = creator_micro_session_frame(board, colors=colors if type(colors) is ColorSettings else None,
                                                 brightness=brightness)
         return bool(submit(mode, signal=signal, frame=frame))

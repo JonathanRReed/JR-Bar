@@ -572,7 +572,7 @@ class _FakeRuntime:
     def wait_until_stopped(self, timeout: float) -> bool:
         return True
 
-    def publish_creator_output(self, mode, *, signal=None) -> bool:
+    def publish_creator_output(self, mode, *, signal=None, statuses=None) -> bool:
         self.published += 1
         return True
 
