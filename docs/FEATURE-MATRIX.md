@@ -65,7 +65,7 @@ reads.
 | SidePulse Pro and Dot output: atomic `LEDS.LED` writes through the presentation compiler and firmware parser; priority-aware write queue | Implemented | On when mounted |
 | Pro + Dot linked: both written in one command, the Dot replays the strip at `linked_dot_scale` (0.3) | Implemented | On |
 | `PulseDot` (first-batch Dot firmware) recognised as a 2-LED Dot | Implemented | Automatic |
-| Screen Bar: one band under the notch, the strip's program phase-locked, raised-cosine blend, 60 Hz display link that pauses when static; hover pill; band click pins its card; the left session mark opens the session; Alcove capsule following; over full screen | Implemented | On |
+| Screen Bar: one band under the notch and out to each drawn ear, the strip's program phase-locked, raised-cosine blend, 60 Hz display link that pauses when static; hover pill; band click pins its card; the left session mark opens the session; Alcove capsule following; over full screen | Implemented | On |
 | Per-device display mode (agent, battery, studio, quota runway), brightness, auto-brightness, provider pin, asks-only | Implemented | Agent status |
 | Colour calibration per device: RGB gains, resting glow and brightness, guided sheet with named patches and a held live preview (`preview_calibration`/`end_calibration_preview`), Dot-to-strip matching, applied through the background service | Implemented | Uncalibrated |
 | Global brightness; idle dim; sleep dim; auto-off | Implemented | 100 %, on |

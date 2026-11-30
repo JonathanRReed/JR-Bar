@@ -568,6 +568,15 @@ public enum ScreenBarGeometry {
         return NotchPixelGrid.snapOut(frame, scale: scale)
     }
 
+    /// What the resting light sits under: the cutout, widened to the outer
+    /// edge of each ear that is drawn. An ear already stops short of the
+    /// menu title or status item beside it, so the light does too.
+    public static func restingLightSpan(under notch: CGRect, left: CGRect?, right: CGRect?) -> CGRect {
+        let minX = min(notch.minX, left?.minX ?? notch.minX)
+        let maxX = max(notch.maxX, right?.maxX ?? notch.maxX)
+        return CGRect(x: minX, y: notch.minY, width: maxX - minX, height: notch.height)
+    }
+
     public static func restingBand(under notch: CGRect, scale: CGFloat,
                                    leftInset: CGFloat, rightInset: CGFloat) -> ScreenBarCoupling {
         let scale = NotchPixelGrid.sanitized(scale)

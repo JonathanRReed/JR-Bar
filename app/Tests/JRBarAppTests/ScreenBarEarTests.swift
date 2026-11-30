@@ -93,18 +93,42 @@ struct ScreenBarEarTests {
         cornerRadius: NotchSilhouetteGeometry.maximumExpandedRadius)
 
     @Test(arguments: [true, false])
-    func restingLightStaysUnderTheCutout(islandVisible: Bool) throws {
+    func restingLightRunsOutToTheEarThatIsDrawn(islandVisible: Bool) throws {
         let view = makeView()
         view.wings.right = ScreenBarWingSlot(text: "Working", provider: "codex")
         if islandVisible { view.islandFrame = CGRect(x: 157.5, y: 32, width: 185, height: 32) }
         view.relayout()
         let tray = try #require(view.trayRect)
+        let ear = try #require(view.rightWingRect)
         let backing = try #require(view.housingRect)
         #expect(view.bandRect.maxY == tray.minY)
         #expect(view.bandRect.height == ScreenBarGeometry.restingBandHeight)
-        #expect(backing.minX >= 157.5 && backing.maxX <= 342.5)
+        // The side with an ear reaches the ear's outer edge; the side
+        // without one stays in under the cutout's corner.
+        #expect(backing.minX >= 157.5)
+        #expect(backing.maxX == ear.maxX && backing.maxX == tray.maxX)
         #expect(backing.minY == tray.minY - ScreenBarGeometry.restingLipDepth)
-        #expect(view.bandRect.maxX < tray.maxX)
+        #expect(view.bandRect.maxX > 342.5 && view.bandRect.maxX < tray.maxX)
+        #expect(view.bandRect.minX > 157.5)
+    }
+
+    @Test func restingLightSpansBothEarsAndFollowsThemAway() throws {
+        let view = makeView()
+        let work = ScreenBarWingSlot(text: "Working", provider: "claude")
+        view.wings = ScreenBarWings(left: work, right: work)
+        view.relayout()
+        let left = try #require(view.leftWingRect)
+        let right = try #require(view.rightWingRect)
+        let tray = try #require(view.trayRect)
+        let backing = try #require(view.housingRect)
+        #expect(backing.minX == left.minX && backing.maxX == right.maxX)
+        #expect(view.bandRect.minX > tray.minX && view.bandRect.minX < left.maxX)
+        #expect(view.bandRect.maxX < tray.maxX && view.bandRect.maxX > right.minX)
+        let wide = view.bandRect.width
+        view.wings = ScreenBarWings(left: nil, right: nil)
+        view.relayout()
+        #expect(view.bandRect.width < wide - left.width - right.width)
+        #expect(view.bandRect.minX > left.maxX && view.bandRect.maxX < right.minX)
     }
 
     @Test func aGrownCardKeepsTheLightAtItsFoot() {

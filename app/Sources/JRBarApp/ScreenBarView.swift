@@ -414,7 +414,11 @@ final class ScreenBarView: NSView {
         if resting {
             let notch = ScreenBarGeometry.restingNotchRect(in: size, geometry: wingGeometry)
             let bareInset = min(notchCornerRadius, max(0, (notch.width - 20) / 2))
-            let coupling = ScreenBarGeometry.restingBand(under: notch, scale: wingGeometry.backingScale,
+            // The light runs the tray's whole foot: out to the outer edge
+            // of an ear that is drawn, and in under the cutout's round
+            // corner on a side with none.
+            let reach = ScreenBarGeometry.restingLightSpan(under: notch, left: leftWingRect, right: rightWingRect)
+            let coupling = ScreenBarGeometry.restingBand(under: reach, scale: wingGeometry.backingScale,
                 leftInset: leftWingRect == nil ? bareInset : 0,
                 rightInset: rightWingRect == nil ? bareInset : 0)
             rect = coupling.band

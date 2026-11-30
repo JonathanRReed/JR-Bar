@@ -190,7 +190,9 @@ struct ScreenBarCoupledLayoutTests {
             #expect(view.bandRect.maxY == min(shape.minY, tray.minY))
             let body = NotchSilhouetteGeometry.body(of: shape, notchWidth: 185, notchDepth: 32)
             if height == 32 {
-                #expect(view.housingRect?.width == 185)
+                // At rest the lip runs the tray's foot, ears included.
+                #expect(tray.width > 185)
+                #expect(view.housingRect?.width == tray.width)
             } else {
                 #expect(view.housingRect?.width == max(body.width, tray.width))
             }

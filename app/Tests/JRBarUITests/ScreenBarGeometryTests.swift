@@ -683,12 +683,27 @@ extension ScreenBarGeometryTests {
                     for (leftEar, rightEar) in [(left, right), (nil, right), (left, nil), (nil, nil)] as [(CGRect?, CGRect?)] {
                         let tray = ScreenBarGeometry.restingTrayRect(in: panel.size, geometry: geometry,
                                                                      left: leftEar, right: rightEar)
-                        let lip = ScreenBarGeometry.restingBand(under: local, scale: scale,
+                        let reach = ScreenBarGeometry.restingLightSpan(under: local, left: leftEar, right: rightEar)
+                        let lip = ScreenBarGeometry.restingBand(under: reach, scale: scale,
                             leftInset: leftEar == nil ? 3 : 0, rightInset: rightEar == nil ? 3 : 0)
                         #expect(tray.minY >= local.minY - 1e-6)
                         #expect(lip.band.maxY == tray.minY)
                         #expect(lip.housing.minY >= local.minY - 3 - 1e-6)
-                        #expect(lip.housing.minX >= local.minX - 1e-6 && lip.housing.maxX <= local.maxX + 1e-6)
+                        // The light runs the tray's foot and no further: out to
+                        // an ear that is drawn, never onto the title or the
+                        // status item that ear stopped short of.
+                        #expect(lip.housing.minX >= tray.minX - 1e-6 && lip.housing.maxX <= tray.maxX + 1e-6)
+                        #expect(lip.housing.minX >= title.maxX - 1e-6 && lip.housing.maxX <= statusItem.minX + 1e-6)
+                        if let leftEar {
+                            #expect(abs(lip.housing.minX - leftEar.minX) < 1e-6)
+                        } else {
+                            #expect(lip.housing.minX >= local.minX - 1e-6)
+                        }
+                        if let rightEar {
+                            #expect(abs(lip.housing.maxX - rightEar.maxX) < 1e-6)
+                        } else {
+                            #expect(lip.housing.maxX <= local.maxX + 1e-6)
+                        }
                         #expect(lip.housing.contains(lip.band))
                         for frame in [panel, tray, lip.band, lip.housing, left, right] {
                             for edge in [frame.minX, frame.minY, frame.maxX, frame.maxY] {
