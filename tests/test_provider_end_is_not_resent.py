@@ -60,6 +60,8 @@ class Desk:
         self.resent: list[dict] = []
         self.finished: list[str] = []
         self.previous_modes: dict[str, AgentMode] = {}
+        # While set, every synthetic end the sweep writes fails (a wedged disk).
+        self.wedged = False
 
     def log(self, provider: str) -> Path:
         return self.logs / f"{provider}.jsonl"
@@ -87,6 +89,8 @@ class Desk:
         """One liveness sweep and one completion check, as the daemon runs them."""
 
         def deliver(provider, _log, payload, **_kw):
+            if self.wedged:
+                raise OSError("disk wedged")
             body = json.loads(payload)
             if body.get("hook_event_name") == "SessionEnd":
                 self.resent.append(body)
@@ -379,3 +383,130 @@ def test_a_sweep_end_that_failed_is_still_retried_through_the_real_path(tmp_path
         )
     assert [body["hook_event_name"] for body in desk.resent] == ["SessionEnd"]
     assert agent not in desk.live_candidates()
+
+
+# --------------------------------------------------------------------------
+# A held-back repeat costs nothing (R9 S1)
+
+
+def _sweep_end_that_failed(desk: Desk) -> str:
+    """A Claude session whose process died with no SessionEnd, and whose
+    sweep-written end failed to land. Returns its agent id."""
+    desk.hook("claude", "SessionStart", PARENT, pid=4100, source="startup")
+    desk.hook("claude", "UserPromptSubmit", PARENT, pid=4100, prompt="go")
+    desk.wait(5)
+    del desk.table[4100]
+    desk.wedged = True
+    desk.wait(5)
+    desk.wedged = False
+    assert desk.resent == []
+    return f"claude:session:{PARENT}"
+
+
+def test_a_failed_end_lands_on_the_first_sweep_after_t3_lets_go(tmp_path: Path) -> None:
+    """R9's case. T3 lists the dead session as working, with fresh stamps,
+    for ten minutes. The held-back repeat used to count each try and double
+    its wait, so the end landed 330 s after T3 let go (up to 900 s)."""
+    desk = Desk(tmp_path)
+    agent = _sweep_end_that_failed(desk)
+    for _ in range(120):
+        desk.now += 5
+        desk.t3(_t3_row("claude", PARENT, AgentMode.WORKING, "PreToolUse", desk.now))
+        desk.sweep()
+    assert desk.resent == []
+    assert ("claude", PARENT) not in desk.sweeper._reemitted_at
+
+    desk.t3()
+    released = desk.now
+    desk.wait(5)
+    assert [body["occurred_at_epoch"] < released for body in desk.resent] == [True]
+    assert desk.now - released == 5.0
+    assert agent not in desk.live_candidates()
+    desk.wait(600)
+    assert len(desk.resent) == 1
+
+
+def test_a_long_hold_then_a_lift_sends_once_per_retry_window(tmp_path: Path) -> None:
+    """Hundreds of held sweeps leave no backoff behind. After the lift the end
+    goes out at once, and a delivery that fails again waits its window."""
+    table = {1: LAUNCHD, 300: pr.ProcessEntry(300, 1, 5.0, "codex")}
+    clock = [1000.0]
+    sweeper = pr.ProcessSweeper(
+        state_dir=tmp_path, table_loader=lambda: dict(table), claude_index_loader=dict, clock=lambda: clock[0],
+    )
+    pr.record_agent_process("codex", "s", table[300], state_dir=tmp_path, now=10.0)
+    del table[300]
+    assert len(sweeper.sweep([("codex", "s")])) == 1  # its write fails
+    ended_at = pr.load_record("codex", "s", state_dir=tmp_path).ended_at_epoch
+    for _ in range(720):  # an hour of sweeps, each with something newer heard
+        clock[0] += 5.0
+        assert sweeper.classify([("codex", "s")], heard={("codex", "s"): clock[0]})[0] == []
+    assert sweeper._reemitted_at == {}
+
+    clock[0] += 5.0
+    lifted = {("codex", "s"): ended_at - 1.0}
+    assert [d.repeat for d in sweeper.classify([("codex", "s")], heard=lifted)[0]] == [True]
+    # Not acknowledged (it failed again): the next try waits its full window.
+    clock[0] += pr.REEMIT_AFTER_SECONDS
+    assert sweeper.classify([("codex", "s")], heard=lifted)[0] == []
+    clock[0] += pr.REEMIT_AFTER_SECONDS
+    assert len(sweeper.classify([("codex", "s")], heard=lifted)[0]) == 1
+
+
+def test_a_hold_that_never_lifts_never_replays_the_old_end(tmp_path: Path) -> None:
+    """The session really started its next turn: T3 keeps it working, and
+    the new process registers a new record. The old end is never sent, and
+    the new turn never reads as finished."""
+    desk = Desk(tmp_path)
+    agent = _sweep_end_that_failed(desk)
+    finished_before = list(desk.finished)
+    for _ in range(60):
+        desk.now += 5
+        desk.t3(_t3_row("claude", PARENT, AgentMode.WORKING, "UserPromptSubmit", desk.now))
+        desk.sweep()
+    desk.hook("claude", "SessionStart", PARENT, pid=4200, source="resume")
+    desk.hook("claude", "UserPromptSubmit", PARENT, pid=4200, prompt="next")
+    for _ in range(720):
+        desk.now += 5
+        desk.t3(_t3_row("claude", PARENT, AgentMode.WORKING, "UserPromptSubmit", desk.now))
+        desk.sweep()
+    record = pr.load_record("claude", PARENT, state_dir=desk.state)
+    assert record.pid == 4200 and record.ended_at_epoch is None
+    assert desk.resent == []
+    assert desk.finished == finished_before
+    assert agent in desk.live_candidates()
+
+
+def test_two_records_of_one_session_keep_their_own_holds(tmp_path: Path) -> None:
+    """A hold belongs to the end it holds back. Two providers' records under
+    one session id are held or sent apart; and when a session's old record
+    is replaced, the new record's end is judged by its own time."""
+    table = {1: LAUNCHD, 300: pr.ProcessEntry(300, 1, 5.0, "claude"), 301: pr.ProcessEntry(301, 1, 5.0, "codex")}
+    clock = [1000.0]
+    sweeper = pr.ProcessSweeper(
+        state_dir=tmp_path, table_loader=lambda: dict(table), claude_index_loader=dict, clock=lambda: clock[0],
+    )
+    pr.record_agent_process("claude", "s", table[300], state_dir=tmp_path, now=10.0)
+    pr.record_agent_process("codex", "s", table[301], state_dir=tmp_path, now=10.0)
+    del table[300], table[301]
+    assert len(sweeper.sweep([("claude", "s"), ("codex", "s")])) == 2  # both fail
+    clock[0] += pr.REEMIT_AFTER_SECONDS
+    heard = {("claude", "s"): clock[0], ("codex", "s"): 0.0}
+    said = sweeper.classify([("claude", "s"), ("codex", "s")], heard=heard)[0]
+    assert [(d.record.provider, d.repeat) for d in said] == [("codex", True)]
+    assert set(sweeper._reemitted_at) == {("codex", "s")}
+
+    # The Claude record is replaced: a new process, dead and failed in turn.
+    clock[0] += 600.0
+    table[302] = pr.ProcessEntry(302, 1, clock[0] - 5.0, "claude")
+    pr.record_agent_process("claude", "s", table[302], state_dir=tmp_path, now=clock[0] - 5.0)
+    del table[302]
+    stamp_of_old_turn = clock[0] - 300.0
+    assert len(sweeper.classify([("claude", "s")], heard={("claude", "s"): stamp_of_old_turn})[0]) == 1
+    ended_at = pr.load_record("claude", "s", state_dir=tmp_path).ended_at_epoch
+    clock[0] += pr.REEMIT_AFTER_SECONDS
+    # Heard before this end: not a hold. Heard after it: held, at no cost.
+    assert len(sweeper.classify([("claude", "s")], heard={("claude", "s"): stamp_of_old_turn})[0]) == 1
+    clock[0] += 2 * pr.REEMIT_AFTER_SECONDS
+    assert sweeper.classify([("claude", "s")], heard={("claude", "s"): ended_at + 1.0})[0] == []
+    assert len(sweeper.classify([("claude", "s")], heard={("claude", "s"): ended_at - 1.0})[0]) == 1

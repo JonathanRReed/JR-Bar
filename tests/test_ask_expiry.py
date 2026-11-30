@@ -32,7 +32,7 @@ class _Sweeper:
     def __init__(self, alive: bool) -> None:
         self.alive = alive
 
-    def classify(self, sessions):
+    def classify(self, sessions, **_kw):
         live = frozenset(sessions) if self.alive else frozenset()
         return [], live
 
