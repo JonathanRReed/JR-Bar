@@ -294,6 +294,8 @@ public struct UsageGaugeRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var hasAccountEditor: Bool { provider.instanceLabel == nil && onEditAccount != nil }
+
     private var compact: some View {
         VStack(alignment: .leading, spacing: 6) {
             if provider.availability == "not_found" {
@@ -309,7 +311,7 @@ public struct UsageGaugeRow: View {
                     }
                 }
             } else {
-                if let onOpen {
+                if let onOpen, !hasAccountEditor {
                     Button(action: onOpen) {
                         compactContent
                             .frame(minHeight: Self.compactRowHeight - JRBarTokens.Space.xs)
@@ -412,7 +414,13 @@ public struct UsageGaugeRow: View {
         let parts = name.components(separatedBy: " · ")
         return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 3) {
-                Text(parts[0]).font(JRBarTokens.TypeStyle.callout.font).lineLimit(1)
+                if hasAccountEditor, let onOpen {
+                    Button(parts[0], action: onOpen).buttonStyle(.plain)
+                        .font(JRBarTokens.TypeStyle.callout.font).lineLimit(1)
+                        .help("Show provider usage").accessibilityLabel(name).accessibilityValue(accessibilityValue)
+                } else {
+                    Text(parts[0]).font(JRBarTokens.TypeStyle.callout.font).lineLimit(1)
+                }
                 if let incident = provider.incident, !incident.isEmpty {
                     Image(systemName: "exclamationmark.triangle")
                         .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(Tone.failure.color)
@@ -427,7 +435,7 @@ public struct UsageGaugeRow: View {
                     if provider.instanceLabel == nil, let onEditAccount {
                         Button("Edit", action: onEditAccount).buttonStyle(.plain).foregroundStyle(Color.accentColor)
                             .font(JRBarTokens.TypeStyle.caption.font)
-                            .fixedSize().help("Name this account")
+                            .fixedSize().help("Name this account").accessibilityLabel("Name \(name)")
                     }
                 }
             }
