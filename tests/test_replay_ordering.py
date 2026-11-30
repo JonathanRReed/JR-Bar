@@ -12,6 +12,8 @@ from jrbar.ipc import _hint_from_wire, _hint_to_payload, _replay_admission, _Rep
 from jrbar.operator_state import (
     BootIdentifier,
     ClockSample,
+    RequestPhase,
+    RetainedOrderMark,
     active_work_went_silent,
     empty_operator_state,
     reduce_operator_state,
@@ -105,6 +107,117 @@ def test_unopened_resolution_retains_order_without_materializing_request():
     assert len(state.request_order_marks) == 1
     state = replay(state, batch(NOW - 20, request=ProviderRequestState.LIVE))
     assert state.requests == ()
+
+
+def test_live_hook_leaves_fresh_order_history_unsorted_by_age(monkeypatch):
+    state = seed(batch(NOW - 10, request=ProviderRequestState.RESOLVED))
+    ((key, mark),) = state.request_order_marks
+    history = tuple(
+        (RequestKey(key.work_key, RequestIdentifier(f"history:{i}")), mark)
+        for i in range(512)
+    )
+    state = replace(state, request_order_marks=history)
+    formatted = []
+    constructed = []
+    format_key = RequestKey.__repr__
+    validate_mark = RetainedOrderMark.__post_init__
+
+    def record_format(key):
+        formatted.append(key)
+        return format_key(key)
+
+    def record_construction(mark):
+        constructed.append(mark)
+        validate_mark(mark)
+
+    monkeypatch.setattr(RequestKey, "__repr__", record_format)
+    monkeypatch.setattr(RetainedOrderMark, "__post_init__", record_construction)
+    result = reduce_operator_state(state, batch(NOW + 1), clock=clock(NOW + 1, 11))
+
+    assert dict(result.state.request_order_marks) == dict(history)
+    assert result.state.works[0].observed_at_epoch == NOW + 1
+    assert not formatted
+    assert len(constructed) == 1
+
+
+def test_one_new_order_mark_retires_the_oldest_at_capacity_without_formatting_keys(monkeypatch):
+    state = seed(batch(NOW - 10, request=ProviderRequestState.RESOLVED))
+    ((key, mark),) = state.request_order_marks
+    history = tuple(
+        (
+            RequestKey(key.work_key, RequestIdentifier(f"history:{i}")),
+            replace(mark, observed_at_epoch=NOW - 1000 + i),
+        )
+        for i in range(512)
+    )
+    monkeypatch.setattr("jrbar.operator_state.MAX_CANONICAL_REQUESTS", len(history))
+    state = replace(state, request_order_marks=history)
+    formatted = []
+    format_key = RequestKey.__repr__
+
+    def record_format(key):
+        formatted.append(key)
+        return format_key(key)
+
+    monkeypatch.setattr(RequestKey, "__repr__", record_format)
+    incoming = batch(NOW + 1, request=ProviderRequestState.RESOLVED)
+    result = reduce_operator_state(state, incoming, clock=clock(NOW + 1, 11)).state
+
+    oldest, retained = history[0]
+    assert len(result.request_order_marks) == len(history)
+    assert oldest not in dict(result.request_order_marks)
+    assert key in dict(result.request_order_marks)
+    assert result.source_order_floors == ((SOURCE, retained),)
+    assert not formatted
+
+
+def test_hook_for_another_session_reuses_an_unchanged_closed_request():
+    state = seed(batch(NOW - 20, request=ProviderRequestState.LIVE))
+    closed = batch(NOW - 10, request=ProviderRequestState.RESOLVED)
+    state = reduce_operator_state(state, closed, clock=clock()).state
+    (request,) = state.requests
+    assert request.phase is RequestPhase.RESOLVED
+
+    updated = reduce_operator_state(
+        state, batch(NOW + 1, "session:two"), clock=clock(NOW + 1, 11),
+    ).state
+
+    assert updated.requests[0] is request
+
+
+def test_order_history_ties_retire_the_same_key_at_capacity(monkeypatch):
+    monkeypatch.setattr("jrbar.operator_state.MAX_CANONICAL_REQUESTS", 2)
+    state = seed(batch(NOW - 10, request=ProviderRequestState.RESOLVED))
+    ((key, mark),) = state.request_order_marks
+    sibling = RequestKey(key.work_key, RequestIdentifier("request:one-extra"))
+    state = replace(state, request_order_marks=((sibling, mark), (key, mark)))
+    incoming = batch(NOW + 1, "session:two", request=ProviderRequestState.RESOLVED)
+
+    result = reduce_operator_state(state, incoming, clock=clock(NOW + 1, 11)).state
+
+    retained = dict(result.request_order_marks)
+    assert key not in retained
+    assert retained[sibling] == mark
+    assert result.source_order_floors == ((SOURCE, mark),)
+
+
+@pytest.mark.parametrize("expire", [False, True])
+def test_order_history_compaction_keeps_the_same_coverage(monkeypatch, expire):
+    monkeypatch.setattr("jrbar.operator_state.MAX_CANONICAL_REQUESTS", 2)
+    old = NOW - (1800 if expire else 20)
+    state = seed(batch(old, "session:one", request=ProviderRequestState.RESOLVED))
+    state = reduce_operator_state(state, batch(old + 10, "session:two", request=ProviderRequestState.RESOLVED),
+                                  clock=clock()).state
+    incoming = batch(NOW + 1, request=None if expire else ProviderRequestState.RESOLVED, identity="session:three")
+    result = reduce_operator_state(state, incoming, clock=clock(NOW + 1, 11)).state
+
+    assert tuple(key.work_key.work_id.value for key, _ in result.request_order_marks) == (
+        ("session:two",) if expire else ("session:three", "session:two")
+    )
+    ((source, floor),) = result.source_order_floors
+    assert source == SOURCE
+    assert floor.watermark.occurred_at_epoch == old
+    assert floor.authority == ObservationAuthority.DIRECT_PROVIDER_OBSERVATION
 
 
 def test_replayed_request_age_starts_at_arrival():

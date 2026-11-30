@@ -14,6 +14,8 @@ import time
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import total_ordering
+from heapq import nsmallest
+from itertools import chain
 from typing import Final
 
 from .ask_lifetime import ask_dismissal_key
@@ -175,6 +177,7 @@ CANONICAL_WORK_RETENTION_SECONDS: Final = 24 * 3_600.0
 # A request used to be held at one hour (REQUEST_LIVE_GRACE_SECONDS), which
 # is how an ask read "Ask" at 59 minutes and idle at 61.
 MAX_CANONICAL_REQUESTS: Final = 1_000
+ORDER_MARK_RETENTION_SECONDS: Final = 1_800
 MAX_EVENTS_PER_REDUCTION: Final = 2_000
 MAX_REDUCER_DIAGNOSTICS: Final = 16
 MAX_REDUCER_DIAGNOSTIC_COUNT: Final = 2_000
@@ -1097,23 +1100,38 @@ def _determine_continuity(
     diagnostics: dict[str, int],
 ) -> _ContinuityDecision:
     source_timing = {item.source_key: item for item in previous._source_timing}
-    observed_by_source = {source: watermark.occurred_at_epoch for source, watermark in previous.source_watermarks}
-    for _, mark in (*previous.work_order_marks, *previous.request_order_marks, *previous.source_order_floors):
-        source = mark.watermark.source_key
-        observed_by_source[source] = max(observed_by_source.get(source, 0), mark.observed_at_epoch)
-    live_sources = frozenset(
-        source
-        for source, watermark in previous.source_watermarks
-        if clock.wall_epoch - observed_by_source[source]
-        <= PRESENCE_HORIZON_SECONDS
-    ) | {batch.source_key}
-
-    if _clock_discontinuous(previous.last_clock, clock):
+    discontinuous = _clock_discontinuous(previous.last_clock, clock)
+    if discontinuous:
         affected = _known_sources(previous) | {batch.source_key}
         source_timing = {
             source: _SourceTimingState(source, clock.monotonic_seconds, 0)
             for source in affected
         }
+    # Only quarantined sources can drive the global continuity report.
+    # Check retained arrival stamps for those whose provider clock is old.
+    live_sources = {batch.source_key}
+    stale_sources = set()
+    if source_timing:
+        for source, watermark in previous.source_watermarks:
+            if source not in source_timing or source == batch.source_key:
+                continue
+            if clock.wall_epoch - watermark.occurred_at_epoch <= PRESENCE_HORIZON_SECONDS:
+                live_sources.add(source)
+            else:
+                stale_sources.add(source)
+    if stale_sources:
+        for _, mark in chain(
+            previous.work_order_marks, previous.request_order_marks, previous.source_order_floors
+        ):
+            source = mark.watermark.source_key
+            if source in stale_sources and clock.wall_epoch - mark.observed_at_epoch <= PRESENCE_HORIZON_SECONDS:
+                live_sources.add(source)
+                stale_sources.remove(source)
+                if not stale_sources:
+                    break
+    live_sources = frozenset(live_sources)
+
+    if discontinuous:
         diagnostics["clock_discontinuity"] = 1
         return _continuity_decision(
             source_timing,
@@ -1556,9 +1574,11 @@ def reduce_operator_state(
     request_marks = dict(previous.request_order_marks)
     floors = dict(previous.source_order_floors)
     for work in previous.works:
-        work_marks.setdefault(work.key, RetainedOrderMark(work.watermark, work.observation_authority, work.observed_at_epoch))
+        if work.key not in work_marks:
+            work_marks[work.key] = RetainedOrderMark(work.watermark, work.observation_authority, work.observed_at_epoch)
     for request in previous.requests:
-        request_marks.setdefault(request.key, RetainedOrderMark(request.watermark, request._observation_authority, request.observed_at_epoch))
+        if request.key not in request_marks:
+            request_marks[request.key] = RetainedOrderMark(request.watermark, request._observation_authority, request.observed_at_epoch)
     retained_source_watermark = source_watermarks.get(batch.source_key)
 
     decision = _determine_continuity(
@@ -1591,13 +1611,14 @@ def reduce_operator_state(
         ),
         default=None,
     )
-    retained_authorities = [mark.authority for mark in (*work_marks.values(), *request_marks.values())
-                            if mark.watermark.source_key == batch.source_key]
-    if replay_needs_coverage and retained_authorities:
-        current_source_authority = max(*retained_authorities, current_source_authority or retained_authorities[0])
-    floor = floors.get(batch.source_key)
-    if replay_needs_coverage and floor is not None:
-        current_source_authority = max(floor.authority, current_source_authority or floor.authority)
+    if replay_needs_coverage:
+        retained_authorities = [mark.authority for mark in chain(work_marks.values(), request_marks.values())
+                                if mark.watermark.source_key == batch.source_key]
+        if retained_authorities:
+            current_source_authority = max(*retained_authorities, current_source_authority or retained_authorities[0])
+        floor = floors.get(batch.source_key)
+        if floor is not None:
+            current_source_authority = max(floor.authority, current_source_authority or floor.authority)
     authority_blocked = (
         current_source_authority is not None
         and batch.observation_authority < current_source_authority
@@ -2009,16 +2030,20 @@ def reduce_operator_state(
         ):
             eligible += elapsed_delta
         actionable = request.request_kind is not RequestKind.UNKNOWN and request.next_actor is NextActor.USER
-        requests[key] = replace(
-            request,
-            phase=phase,
-            source_freshness=freshness,
-            acknowledgement_eligibility=_request_eligibility(
-                phase,
-                actionable=actionable,
-            ),
-            eligible_elapsed_seconds=eligible,
-        )
+        eligibility = _request_eligibility(phase, actionable=actionable)
+        if (
+            phase is not request.phase
+            or freshness is not request.source_freshness
+            or eligibility is not request.acknowledgement_eligibility
+            or eligible != request.eligible_elapsed_seconds
+        ):
+            requests[key] = replace(
+                request,
+                phase=phase,
+                source_freshness=freshness,
+                acknowledgement_eligibility=eligibility,
+                eligible_elapsed_seconds=eligible,
+            )
 
     # Secondary resolutions and child retirement can update truth outside
     # the fact loops. Retain their accepted order before any truth eviction.
@@ -2155,12 +2180,37 @@ def reduce_operator_state(
         )
         sorted_events = sorted_events[:MAX_EVENTS_PER_REDUCTION]
 
-    for marks, limit in ((work_marks, MAX_CANONICAL_WORKS), (request_marks, MAX_CANONICAL_REQUESTS)):
-        ordered = sorted(marks, key=lambda key: (marks[key].observed_at_epoch, str(key)))
-        excess = max(0, len(ordered) - limit)
+    for marks, limit, key_order in (
+        (work_marks, MAX_CANONICAL_WORKS, _work_sort_key),
+        (request_marks, MAX_CANONICAL_REQUESTS, _request_sort_key),
+    ):
+        excess = max(0, len(marks) - limit)
+        if not excess and decision.clock_quarantine:
+            continue
+        # At capacity, find the oldest cutoff before sorting by the full
+        # key. Include every tie so compaction picks the same survivors.
+        cutoff = (
+            nsmallest(excess, (mark.observed_at_epoch for mark in marks.values()))[-1]
+            if excess else -1
+        )
+        candidates = (
+            key
+            for key, mark in marks.items()
+            if mark.observed_at_epoch <= cutoff
+            or (
+                not decision.clock_quarantine
+                and clock.wall_epoch - mark.observed_at_epoch > ORDER_MARK_RETENTION_SECONDS
+            )
+        )
+        # The validated ASCII identifiers sort in the same order as their
+        # old dataclass repr, including when one is a prefix of another.
+        ordered = sorted(candidates, key=lambda key: (marks[key].observed_at_epoch, key_order(key)))
         for index, key in enumerate(ordered):
             mark = marks[key]
-            expired = not decision.clock_quarantine and clock.wall_epoch - mark.observed_at_epoch > 1800
+            expired = (
+                not decision.clock_quarantine
+                and clock.wall_epoch - mark.observed_at_epoch > ORDER_MARK_RETENTION_SECONDS
+            )
             if index >= excess and not expired:
                 continue
             source = mark.watermark.source_key
@@ -2168,10 +2218,15 @@ def reduce_operator_state(
             watermark = (mark.watermark if floor is None or
                          compare_watermarks(mark.watermark, floor.watermark) is WatermarkOrder.NEWER
                          else floor.watermark)
-            floors[source] = RetainedOrderMark(
-                watermark, mark.authority if floor is None else max(mark.authority, floor.authority),
-                max(mark.observed_at_epoch, floor.observed_at_epoch if floor is not None else 0),
-            )
+            authority = mark.authority if floor is None else max(mark.authority, floor.authority)
+            observed = max(mark.observed_at_epoch, floor.observed_at_epoch if floor is not None else 0)
+            if (
+                floor is None
+                or watermark is not floor.watermark
+                or authority != floor.authority
+                or observed != floor.observed_at_epoch
+            ):
+                floors[source] = RetainedOrderMark(watermark, authority, observed)
             del marks[key]
     # Source coverage cannot be silently discarded. Refuse the reduction
     # rather than reopen admission if a malformed/unbounded source set arrives.
@@ -2181,9 +2236,12 @@ def reduce_operator_state(
     if semantic_allowed and batch.claude_activity is not None:
         session, update = batch.claude_activity
         claude = claude.apply(session.value, update, batch.watermark.occurred_at_epoch, clock.wall_epoch)
-    candidate_state = CanonicalOperatorState(
+    # A moved clock already changes the state. Validate the new generation
+    # once instead of constructing a temporary state just to compare it.
+    same_clock = clock == previous.last_clock
+    state = CanonicalOperatorState(
         schema_version=_STATE_SCHEMA_VERSION,
-        generation=previous.generation,
+        generation=previous.generation if same_clock else previous.generation + 1,
         works=tuple(works.values()),
         requests=tuple(requests.values()),
         source_watermarks=tuple(source_watermarks.items()),
@@ -2196,37 +2254,30 @@ def reduce_operator_state(
         source_order_floors=tuple(sorted(floors.items(), key=lambda item: _source_sort_key(item[0]))),
         claude_observations=claude,
     )
-    state = (
-        previous
-        if candidate_state == previous
-        else replace(candidate_state, generation=previous.generation + 1)
-    )
+    if same_clock:
+        state = previous if state == previous else replace(state, generation=previous.generation + 1)
 
     invalidations: set[InvalidationDomain] = set()
-    old_work_map = {work.key: work for work in previous.works}
-    new_work_map = {work.key: work for work in state.works}
     if any(
-        key not in old_work_map
-        or old_work_map[key].lifecycle != work.lifecycle
-        or old_work_map[key].parent_key != work.parent_key
-        for key, work in new_work_map.items()
-    ) or set(old_work_map) != set(new_work_map):
+        key not in previous_works
+        or previous_works[key].lifecycle != work.lifecycle
+        or previous_works[key].parent_key != work.parent_key
+        for key, work in works.items()
+    ) or previous_works.keys() != works.keys():
         invalidations.add(InvalidationDomain.LIFECYCLE)
     if any(
-        key not in old_work_map
-        or old_work_map[key].source_health != work.source_health
-        or old_work_map[key].source_freshness != work.source_freshness
-        or old_work_map[key].timing_uncertain != work.timing_uncertain
-        for key, work in new_work_map.items()
+        key not in previous_works
+        or previous_works[key].source_health != work.source_health
+        or previous_works[key].source_freshness != work.source_freshness
+        or previous_works[key].timing_uncertain != work.timing_uncertain
+        for key, work in works.items()
     ) or previous.timing_uncertain_sources != state.timing_uncertain_sources:
         invalidations.add(InvalidationDomain.SOURCE_HEALTH)
 
-    old_request_map = {request.key: request for request in previous.requests}
-    new_request_map = {request.key: request for request in state.requests}
-    if old_request_map != new_request_map or any(
-        old_work_map.get(key) is not None
-        and old_work_map[key].request_keys != work.request_keys
-        for key, work in new_work_map.items()
+    if previous_requests != requests or any(
+        key in previous_works
+        and previous_works[key].request_keys != work.request_keys
+        for key, work in works.items()
     ):
         invalidations.add(InvalidationDomain.MAILBOX)
     if any(
