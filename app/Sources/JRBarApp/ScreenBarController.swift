@@ -538,7 +538,10 @@ final class ScreenBarController {
     /// second of slack to ride other wakeups, not the 4 Hz it once did.
     private var islandWatch: Timer?
     private static let islandWatchInterval: TimeInterval = 1.0
-    private static let parkedWatchInterval: TimeInterval = 2.0
+    /// The parked watch is a backstop for a notice macOS never sent; wake,
+    /// display and Space changes re-read at once. Ten seconds keeps a
+    /// hidden bar from waking the app more than it needs to.
+    private static let parkedWatchInterval: TimeInterval = 10.0
     private struct DisplayPlacement: Equatable {
         let id: CGDirectDisplayID
         let frame: NSRect
