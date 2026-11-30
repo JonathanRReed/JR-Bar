@@ -5,7 +5,7 @@ import ServiceManagement
 import Testing
 @testable import JRBarApp
 
-@Suite("Login item state", .serialized, .timeLimit(.minutes(2)))
+@Suite("Login item state", .serialized, .hangGuard)
 @MainActor
 struct LoginItemStateTests {
     private final class Probe: @unchecked Sendable {

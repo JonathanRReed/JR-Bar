@@ -8,7 +8,7 @@ import QuartzCore
 import Testing
 @testable import JRBarApp
 
-@Suite("Screen Bar precomputed light", .serialized, .renderProofAppearance)
+@Suite("Screen Bar precomputed light", .serialized, .renderProofAppearance, .hangGuard)
 struct ScreenBarKeyframePerformanceTests {
     @Test("linked keyframes follow raw PWM light at every sampled instant")
     func transferredCurve() throws {

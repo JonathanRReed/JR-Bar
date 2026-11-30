@@ -6,13 +6,10 @@ import Testing
 
 @MainActor
 @Suite("Usage history native socket", .temporaryDirectory, .serialized,
-       .enabled(if: ProcessInfo.processInfo.environment["JRBAR_HISTORY_RPC_PROBE"] == "1"))
+       .enabled(if: ProcessInfo.processInfo.environment["JRBAR_HISTORY_RPC_PROBE"] == "1"), .hangGuard)
 struct UsageHistorySocketTests {
     private func until(_ predicate: () -> Bool) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(10))
-        while !predicate(), clock.now < deadline, !Task.isCancelled { await Task.yield() }
-        try #require(predicate(), "Native history round trip did not reach the expected state")
+        try #require(await yieldUntil(predicate), "Native history round trip did not reach the expected state")
     }
 
     @Test("background failure, explicit retry and cached refresh cross the socket without automatic work")

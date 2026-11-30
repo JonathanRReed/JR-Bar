@@ -6,7 +6,7 @@ import Testing
 /// display asleep and the full-screen video step-aside settles once,
 /// and the hover poll stops on the edge down and re-arms on the edge
 /// back. No panel is shown and no timer is waited on.
-@Suite("Screen Bar parking")
+@Suite("Screen Bar parking", .hangGuard)
 @MainActor
 struct ScreenBarParkingTests {
     @Test("each fact's edge settles once; the clocks run only while somebody can see the band")

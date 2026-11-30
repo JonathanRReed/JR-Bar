@@ -6,7 +6,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("History clear and Undo recovery", .serialized, .timeLimit(.minutes(2)), .renderProofAppearance)
+@Suite("History clear and Undo recovery", .serialized, .hangGuard, .renderProofAppearance)
 struct HistoryClearRecoveryTests {
     @Test("Clear reports a refusal without refreshing it away")
     func clearRefusalIsVisible() async throws {

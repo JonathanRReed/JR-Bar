@@ -226,7 +226,7 @@ extension DockSharedWorkerTests {
 /// A hover preview's window read runs on the preview lane; the card lands
 /// on main when it answers, or is dropped when the pointer has moved on.
 @MainActor
-@Suite("Dock preview, off the main thread")
+@Suite("Dock preview, off the main thread", .hangGuard)
 struct DockPreviewAsyncTests {
     @Test("a show returns before the read finishes, and presents nothing until it lands")
     func showDoesNotWaitOnTheRead() {
@@ -534,7 +534,7 @@ struct DockPreviewAsyncTests {
 // MARK: - The live refresh
 
 @MainActor
-@Suite("Dock preview live refresh, off the main thread")
+@Suite("Dock preview live refresh, off the main thread", .hangGuard)
 struct DockPreviewLiveRefreshTests {
     /// A preview that has landed with two windows, the lane idle.
     private func landed() -> Bench {
@@ -618,7 +618,7 @@ struct DockPreviewLiveRefreshTests {
 /// Every card verb writes through the preview lane and lands its result
 /// by the card's id, on the generation it was pressed under.
 @MainActor
-@Suite("Dock preview verbs, off the main thread")
+@Suite("Dock preview verbs, off the main thread", .hangGuard)
 struct DockPreviewVerbAsyncTests {
     private static let liveTitle = "✳ Build the thing"
 
@@ -1012,7 +1012,7 @@ struct DockPreviewVerbAsyncTests {
 /// Minimize all, close all, shake and the swipe each run as one job on
 /// the preview lane and land their marks by card id.
 @MainActor
-@Suite("Dock preview bulk verbs, off the main thread")
+@Suite("Dock preview bulk verbs, off the main thread", .hangGuard)
 struct DockPreviewBulkVerbTests {
     private func landed(titles: [String]) -> (Bench, DockPreviewActions) {
         let bench = Bench()
@@ -1173,7 +1173,7 @@ struct DockPreviewBulkVerbTests {
 // MARK: - The Dock's own tiles
 
 @MainActor
-@Suite("Dock tile reads, off the main thread")
+@Suite("Dock tile reads, off the main thread", .hangGuard)
 struct DockTileReadTests {
     /// A Dock list of two tiles at the screen's AX top-left, wide enough
     /// that a point on either is inside the list's reach.

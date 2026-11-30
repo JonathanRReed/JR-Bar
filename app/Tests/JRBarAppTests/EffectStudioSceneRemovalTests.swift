@@ -8,7 +8,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Studio scene and removal ownership", .serialized, .timeLimit(.minutes(2)), .renderProofAppearance)
+@Suite("Studio scene and removal ownership", .serialized, .hangGuard, .renderProofAppearance)
 struct EffectStudioSceneRemovalTests {
     @Test("automatic scene facts change the displayed scene without changing its saved selection")
     func automaticSceneFactIsDisplayed() async throws {
@@ -381,9 +381,7 @@ struct EffectStudioSceneRemovalTests {
         var completed = false
         let observer = Task { await task.value; completed = true }
         defer { observer.cancel() }
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !completed, clock.now < deadline {
+        while !completed, !Task.isCancelled {
             let reply = try await fixture.core.send("fixture_pending")
             let requests = reply.result?["requests"]?.arrayValue ?? []
             if let index = requests.firstIndex(where: { $0.objectValue?["name"]?.stringValue == "list_assignments" }) {

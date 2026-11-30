@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("History read acknowledgements")
+@Suite("History read acknowledgements", .hangGuard)
 struct HistoryLoadTests {
     private func makeStore() -> HistoryStore {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-history-test.sock")
@@ -105,13 +105,7 @@ private final class HistoryReadGate {
     }
 
     func waitUntilStarted() async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !started {
-            guard !Task.isCancelled, clock.now < deadline else { return false }
-            await Task.yield()
-        }
-        return !Task.isCancelled
+        await yieldUntil { started }
     }
 
     func finish(_ rows: [CoreHistoryRow]) {

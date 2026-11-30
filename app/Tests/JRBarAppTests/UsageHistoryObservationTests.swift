@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Usage history failure observations", .serialized)
+@Suite("Usage history failure observations", .serialized, .hangGuard)
 struct UsageHistoryObservationTests {
     private static let message = "Local history could not be refreshed. Try again."
 
@@ -37,10 +37,7 @@ struct UsageHistoryObservationTests {
     }
 
     private func until(_ predicate: () -> Bool) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !predicate(), clock.now < deadline, !Task.isCancelled { await Task.yield() }
-        try #require(predicate(), "Expected history transition did not complete")
+        try #require(await yieldUntil(predicate), "Expected history transition did not complete")
     }
 
     @Test("a later cold or cached scan failure is observed without another scan", arguments: [false, true])

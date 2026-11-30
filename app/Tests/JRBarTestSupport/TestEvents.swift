@@ -73,23 +73,4 @@ public final class TestSignal: Sendable {
         for await _ in events.stream { return true }
         return false
     }
-
-    /// The clock only bounds a missing callback. The signal drives progress.
-    public func wait(for timeout: Duration) async -> Bool {
-        let expired = TestSignal()
-        let alarm = DispatchWorkItem { expired.signal() }
-        let parts = timeout.components
-        let delay = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay, execute: alarm)
-        defer { alarm.cancel() }
-        return await withTaskGroup(of: Bool.self) { group in
-            group.addTask { await self.wait() }
-            group.addTask {
-                _ = await expired.wait()
-                return false
-            }
-            defer { group.cancelAll() }
-            return await group.next() ?? false
-        }
-    }
 }

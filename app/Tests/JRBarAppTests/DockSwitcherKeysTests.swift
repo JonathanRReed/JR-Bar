@@ -5,6 +5,7 @@ import Testing
 
 /// The switcher's keyboard: layout-correct type-ahead, the keys an open
 /// strip owns, and the pointer gate behind hover-selects.
+@Suite(.hangGuard)
 @MainActor
 struct DockSwitcherKeysTests {
     @Test("type-ahead spells through the user's layout — Dvorak and AZERTY, not US positions")

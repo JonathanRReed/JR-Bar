@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Usage history reply order")
+@Suite("Usage history reply order", .hangGuard)
 struct UsageHistoryLoadOrderTests {
     private func makeStore() -> UsageCenterStore {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-usage-read-order.sock")
@@ -358,13 +358,7 @@ private final class UsageHistoryReadGate {
     }
 
     func waitUntilStarted() async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !started {
-            guard !Task.isCancelled, clock.now < deadline else { return false }
-            await Task.yield()
-        }
-        return !Task.isCancelled
+        await yieldUntil { started }
     }
 
     func finish(_ history: UsageHistory) {

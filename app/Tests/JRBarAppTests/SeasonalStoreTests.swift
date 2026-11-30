@@ -9,7 +9,7 @@ import Testing
 /// Seasonal touches' live half: off costs nothing, on reads once, and
 /// reads again only when the day turns or the calendar database changes.
 /// Every source here is synthetic: no real calendar or contact is read.
-@Suite("Seasonal store")
+@Suite("Seasonal store", .hangGuard)
 @MainActor
 struct SeasonalStoreTests {
     @Test func disabledSeasonReleasesItsBand() {

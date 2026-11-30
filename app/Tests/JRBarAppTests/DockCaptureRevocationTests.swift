@@ -6,7 +6,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Dock capture revocation", .serialized)
+@Suite("Dock capture revocation", .serialized, .hangGuard)
 struct DockCaptureRevocationTests {
     @Test func noScreenCaptureProbeWhenThumbnailsAreOff() {
         let preferences = DockEnhancePreferences()
@@ -44,10 +44,7 @@ struct DockCaptureRevocationTests {
         }
 
         func waitUntilEntered() async -> Bool {
-            let clock = ContinuousClock()
-            let deadline = clock.now.advanced(by: .seconds(5))
-            while !entered, clock.now < deadline { await Task.yield() }
-            return entered
+            await yieldUntil { entered }
         }
     }
 

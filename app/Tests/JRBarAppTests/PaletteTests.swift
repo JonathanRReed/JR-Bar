@@ -157,7 +157,7 @@ struct PaletteTests {
 
     /// The matcher as it read before folding: every field lowercased and
     /// copied per call. The folded one must score exactly the same.
-    private static func unfoldedScore(_ query: String, _ candidate: String) -> Int? {
+    nonisolated private static func unfoldedScore(_ query: String, _ candidate: String) -> Int? {
         let qs = Array(query.lowercased().filter { !$0.isWhitespace })
         guard !qs.isEmpty else { return 0 }
         let cs = Array(candidate.lowercased())
@@ -186,7 +186,17 @@ struct PaletteTests {
         return total - cs.count / 4
     }
 
-    private static func unfoldedMatch(_ item: PaletteItem, query: String) -> PaletteRanking.Match? {
+    /// `row` without a log, for checks that run off the main actor.
+    nonisolated private static func plainRow(_ id: String, _ title: String, subtitle: String?,
+                                             keywords: [String], verbs: [String]) -> PaletteItem {
+        PaletteItem(
+            id: id, title: title, subtitle: subtitle, keywords: keywords,
+            icon: .symbol("circle", .gray), kind: "Test", section: .menuBar,
+            actions: verbs.map { verb in PaletteAction(id: verb.lowercased(), title: verb, symbol: "circle") { nil } },
+            urgent: false, opensActions: false)
+    }
+
+    nonisolated private static func unfoldedMatch(_ item: PaletteItem, query: String) -> PaletteRanking.Match? {
         let floor = 3 * query.filter { !$0.isWhitespace }.count
         var best: PaletteRanking.Match?
         func consider(_ value: Int?, verb: String? = nil) {
@@ -215,8 +225,10 @@ struct PaletteTests {
         }
     }
 
+    /// Pure ranking over 60,000 row and query pairs: it runs off the main
+    /// actor so it does not hold up the suites that need the main thread.
     @Test("folded ranking scores every random row exactly as the unfolded matcher did")
-    func foldedParity() {
+    nonisolated func foldedParity() {
         // Plain letters and digits, the word breaks, capitals, accents
         // precomposed and combining, a German ß, emoji with a skin tone
         // and a flag — every kind of character a menu title carries.
@@ -231,7 +243,7 @@ struct PaletteTests {
             let verbs = (0..<Int.random(in: 0...3, using: &rng)).map { _ in text(2...8) }
             let keywords = (0..<Int.random(in: 0...3, using: &rng)).map { _ in text(3...10) }
             let subtitle = Bool.random(using: &rng) ? text(4...24) : nil
-            rows.append(row("r\(index)", text(1...20), subtitle: subtitle, keywords: keywords, verbs: verbs))
+            rows.append(Self.plainRow("r\(index)", text(1...20), subtitle: subtitle, keywords: keywords, verbs: verbs))
         }
         var matched = 0
         for _ in 0..<200 {

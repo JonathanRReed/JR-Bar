@@ -8,7 +8,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Dock native previews", .serialized, .timeLimit(.minutes(2)))
+@Suite("Dock native previews", .serialized, .hangGuard)
 struct DockNativePreviewTests {
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
 

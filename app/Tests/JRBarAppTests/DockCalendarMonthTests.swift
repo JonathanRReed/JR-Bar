@@ -7,7 +7,7 @@ import SwiftUI
 import Testing
 @testable import JRBarApp
 
-@Suite("Dock calendar month", .timeLimit(.minutes(2)))
+@Suite("Dock calendar month", .hangGuard)
 struct DockCalendarMonthTests {
     static let locales = ["en_US", "en_GB", "de_DE", "ja_JP"]
 

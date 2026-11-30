@@ -85,8 +85,11 @@ let package = Package(
         .executable(name: "JRBarApp", targets: ["JRBarApp"]),
     ],
     targets: [
-        .target(name: "JRBarTestSupport", path: "Tests/JRBarTestSupport",
+        .target(name: "JRBarTestSupport", dependencies: ["JRBarTestPacing"], path: "Tests/JRBarTestSupport",
                 swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),
+        // Bounds how many tests run at once, so main-actor tests do not
+        // queue by the thousand behind one main thread (see pacing.c).
+        .target(name: "JRBarTestPacing", path: "Tests/JRBarTestPacing"),
         // Pure Swift LEDS DSL model, parser and sampler. No AppKit.
         .target(name: "JRBarLEDS"),
         // The core daemon protocol: NDJSON over a Unix socket, Codable

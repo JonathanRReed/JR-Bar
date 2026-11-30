@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Keep Awake handover intent")
+@Suite("Keep Awake handover intent", .hangGuard)
 struct KeepAwakeHandoverTests {
     @MainActor
     private final class Replies {

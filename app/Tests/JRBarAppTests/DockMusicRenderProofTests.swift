@@ -6,7 +6,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Dock Music render proofs", .serialized, .renderProofAppearance)
+@Suite("Dock Music render proofs", .serialized, .renderProofAppearance, .hangGuard)
 struct DockMusicRenderProofTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
     func cards() async throws {

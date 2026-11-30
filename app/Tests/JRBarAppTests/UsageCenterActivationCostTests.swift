@@ -8,7 +8,7 @@ import Testing
 
 @MainActor
 @Suite("Synthetic Usage Center activation cost", .temporaryDirectory, .serialized,
-       .enabled(if: ProcessInfo.processInfo.environment["JRBAR_USAGE_ACTIVATION_PROBE"] == "1"), .renderProofAppearance)
+       .enabled(if: ProcessInfo.processInfo.environment["JRBAR_USAGE_ACTIVATION_PROBE"] == "1"), .renderProofAppearance, .hangGuard)
 struct UsageCenterActivationCostTests {
     private struct Sample: Encodable {
         let days: Int
@@ -26,10 +26,7 @@ struct UsageCenterActivationCostTests {
     }
 
     private func until(_ predicate: () -> Bool) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(10))
-        while !predicate(), clock.now < deadline, !Task.isCancelled { await Task.yield() }
-        try #require(predicate(), "Synthetic activation did not reach its expected state")
+        try #require(await yieldUntil(predicate), "Synthetic activation did not reach its expected state")
     }
 
     @Test(arguments: [7, 365])

@@ -6,7 +6,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Provider settings discovery", .serialized, .renderProofAppearance)
+@Suite("Provider settings discovery", .serialized, .renderProofAppearance, .hangGuard)
 struct SettingsProviderSearchTests {
     private func connectedCore() -> CoreModel {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-provider-search-\(UUID().uuidString).sock")
@@ -22,10 +22,7 @@ struct SettingsProviderSearchTests {
     }
 
     private func until(_ predicate: () -> Bool) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !predicate(), clock.now < deadline, !Task.isCancelled { await Task.yield() }
-        try #require(predicate(), "Provider metadata did not reach its expected state")
+        try #require(await yieldUntil(predicate), "Provider metadata did not reach its expected state")
     }
 
     @Test("Factory can be found before metadata loads or while offline", arguments: ["Factory", "Factory API key"])

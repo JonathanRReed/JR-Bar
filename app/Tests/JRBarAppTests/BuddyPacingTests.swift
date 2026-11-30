@@ -7,7 +7,7 @@ import JRBarCore
 /// The buddy's energy budget: the session list is reduced once per
 /// document, not once per frame, and the timeline draws at 30 fps while
 /// anything moves and a slow breath's worth while nothing does.
-@Suite("Buddy pacing")
+@Suite("Buddy pacing", .hangGuard)
 @MainActor
 struct BuddyPacingTests {
     private let t0 = Date(timeIntervalSince1970: 1_700_000_000)

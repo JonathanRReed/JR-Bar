@@ -5,7 +5,7 @@ import os
 import Testing
 @testable import JRBarApp
 
-@Suite("Shared calendar reader", .timeLimit(.minutes(2)))
+@Suite("Shared calendar reader", .hangGuard)
 struct ShelfCalendarReaderTests {
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
 

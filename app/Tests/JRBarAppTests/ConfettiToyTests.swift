@@ -5,7 +5,7 @@ import JRBarCore
 @testable import JRBarApp
 
 /// Confirmed quota resets use the core policy on every provider lane.
-@Suite struct ConfettiToyTests {
+@Suite(.hangGuard) struct ConfettiToyTests {
     @Test(arguments: ["weekly", "antigravity-weekly", "five-hour", "daily", "monthly"])
     func quotaLaneFires(lane: String) {
         let event = CoreEvent(id: "reset", kind: "quota_reset", provider: "codex", lane: lane)
@@ -28,7 +28,7 @@ import JRBarCore
 /// The burst's motion (`ConfettiPhysics`): spray, then flutter. These
 /// replace the tests that pinned the old quadratic-drag model on purpose
 /// — that model is gone, not loosened.
-@Suite struct ConfettiPhysicsTests {
+@Suite(.hangGuard) struct ConfettiPhysicsTests {
     @Test func sprayStartsAtZeroAndApproachesItsReach() {
         #expect(ConfettiPhysics.spray(v0: 1200, tau: 0.2, t: 0) == 0)
         let reach = 1200 * 0.2
@@ -137,7 +137,7 @@ import JRBarCore
 
 /// The burst as a whole: how many pieces, how long it lives, what the
 /// settings do to it.
-@Suite @MainActor struct ConfettiBurstTests {
+@Suite(.hangGuard) @MainActor struct ConfettiBurstTests {
     /// Size sets the count, scaled by the screen's area and the Amount;
     /// a bigger screen gets more, capped so a 5K display stays cheap.
     @Test func countFollowsSizeAreaAndAmount() {

@@ -6,7 +6,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite struct U5BehaviorTests {
+@Suite(.hangGuard) struct U5BehaviorTests {
     @Test func historyCompletionDuringAChartReadLoadsTheNewestChart() async throws {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-u5-graph.sock")
         core.handle(.connected)

@@ -14,7 +14,7 @@ import JRBarUI
 /// 2×, so a human can eyeball the whole set side by side. Off by
 /// default; set `JRBAR_RENDER_PROOF=1` to write PNGs into
 /// `JRBAR_RENDER_PROOF_DIR` (default /tmp/windows-proof).
-@Suite("Windows render proof", .serialized, .renderProofAppearance)
+@Suite("Windows render proof", .serialized, .renderProofAppearance, .hangGuard)
 @MainActor
 struct WindowsRenderProofTests {
     nonisolated static var enabled: Bool { ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" }
@@ -333,14 +333,13 @@ struct WindowsRenderProofTests {
         return (core, process)
     }
 
-    /// Waits for `condition`, up to ten seconds; past that the proof fails
-    /// instead of hanging the whole run.
+    /// Waits for `condition`, letting queued main-queue work run between
+    /// checks. No clock bounds it: the suite's `.hangGuard` does, and a
+    /// cancelled wait fails the proof instead of passing it.
     static func settle(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(10))
-        while !condition(), !Task.isCancelled {
-            guard clock.now < deadline else {
-                Issue.record("The condition did not hold within ten seconds", sourceLocation: sourceLocation)
+        while !condition() {
+            guard !Task.isCancelled else {
+                Issue.record("The condition did not hold before the test was cancelled", sourceLocation: sourceLocation)
                 throw CancellationError()
             }
             await drainMainQueue()

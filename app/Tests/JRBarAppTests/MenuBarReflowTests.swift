@@ -4,7 +4,7 @@ import Testing
 import JRBarCore
 @testable import JRBarApp
 
-@Suite("Menu Bar reflow freshness")
+@Suite("Menu Bar reflow freshness", .hangGuard)
 @MainActor
 struct MenuBarReflowTests {
     @MainActor private final class Clock {

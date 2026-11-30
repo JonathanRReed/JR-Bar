@@ -7,7 +7,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Dock preview size table and render proofs", .serialized, .renderProofAppearance)
+@Suite("Dock preview size table and render proofs", .serialized, .renderProofAppearance, .hangGuard)
 struct DockPreviewSizeTests {
     struct Card {
         let name: String
@@ -92,11 +92,25 @@ struct DockPreviewSizeTests {
         return host.fittingSize
     }
 
+    /// Every card's fitting size at every preview size, laid out once and
+    /// shared by the table and the sparse-card checks: each layout is a
+    /// hosting view on the main thread, and both tests read the same ones.
+    private static var measured: [DockPreviewSize: [(card: Card, size: CGSize)]] = [:]
+
+    private func measurements(at size: DockPreviewSize) -> [(card: Card, size: CGSize)] {
+        if let cached = Self.measured[size] { return cached }
+        var fresh: [(card: Card, size: CGSize)] = []
+        for card in cards() {
+            let view = card.view.environment(\.dockPreviewSize, size)
+            fresh.append((card: card, size: measure(view)))
+        }
+        Self.measured[size] = fresh
+        return fresh
+    }
+
     @Test func table() {
         for size in DockPreviewSize.allCases {
-            for card in cards() {
-                let view = card.view.environment(\.dockPreviewSize, size)
-                let measured = measure(view)
+            for (card, measured) in measurements(at: size) {
                 #expect(abs(measured.width - size.contentWidth) <= 0.5, "\(card.name) at \(size): \(measured)")
                 let limit = card.isMonth ? size.monthHeightLimit : size.widgetSize.height
                 #expect(measured.height > 0 && measured.height <= limit + 0.5,
@@ -108,8 +122,8 @@ struct DockPreviewSizeTests {
     @Test func sparseCardsDoNotReserveTheFullHeight() throws {
         for size in DockPreviewSize.allCases {
             var heights: [String: CGFloat] = [:]
-            for card in cards() {
-                heights[card.name] = measure(card.view.environment(\.dockPreviewSize, size)).height
+            for (card, measured) in measurements(at: size) {
+                heights[card.name] = measured.height
             }
             for name in ["reminders-loading", "shortcuts-empty"] {
                 let height = try #require(heights[name])

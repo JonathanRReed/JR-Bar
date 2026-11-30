@@ -4,7 +4,7 @@ import JRBarCore
 import Testing
 @testable import JRBarApp
 
-@Suite @MainActor struct MenuBarItemHotkeysTests {
+@Suite(.hangGuard) @MainActor struct MenuBarItemHotkeysTests {
     private func item(_ identifier: String? = "status", pid: Int32 = 101,
                       protected: Bool = false) -> MenuBarItem {
         MenuBarItem(id: "fixture", ownerPID: pid, ownerName: "Fixture",

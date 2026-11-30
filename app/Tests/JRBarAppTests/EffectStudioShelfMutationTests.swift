@@ -5,7 +5,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Studio shelf mutations", .serialized, .timeLimit(.minutes(2)))
+@Suite("Studio shelf mutations", .serialized, .hangGuard)
 struct EffectStudioShelfMutationTests {
     @Test("rapid saves retain both programs before settings echoes")
     func rapidSaves() async throws {

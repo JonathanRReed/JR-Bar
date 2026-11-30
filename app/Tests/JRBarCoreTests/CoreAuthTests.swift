@@ -7,7 +7,7 @@ import Testing
 /// The app's side of "Who may send what" (docs/CORE-PROTOCOL.md): the secret,
 /// its hand-off to the daemon it starts, and the client's `auth` exchange
 /// against a stand-in daemon on a temporary socket. Synthetic data only.
-@Suite("Core socket authentication", .serialized, .timeLimit(.minutes(1)))
+@Suite("Core socket authentication", .serialized, .hangGuard)
 struct CoreAuthTests {
     static let vectorSecret = Data((0..<32).map { UInt8($0) })
 

@@ -5,7 +5,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Setup usage read ownership", .serialized, .renderProofAppearance)
+@Suite("Setup usage read ownership", .serialized, .renderProofAppearance, .hangGuard)
 struct SetupUsageReadOwnershipTests {
     @MainActor
     private final class Gate<Value: Sendable> {
@@ -35,10 +35,7 @@ struct SetupUsageReadOwnershipTests {
     }
 
     private func until(_ predicate: () -> Bool) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !predicate(), clock.now < deadline, !Task.isCancelled { await Task.yield() }
-        try #require(predicate(), "Synthetic Setup request did not start")
+        try #require(await yieldUntil(predicate), "Synthetic Setup request did not start")
     }
 
     @Test("an admitted consent action retires metadata loading before the old reply returns",

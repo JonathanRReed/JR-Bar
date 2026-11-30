@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import JRBarTestSupport
 import Testing
 @testable import JRBarCore
 
@@ -10,7 +11,7 @@ final class MockDeckEventLog {
     var values: [CoreEvent] = []
 }
 
-@Suite("Mock deck round trips", .serialized, .timeLimit(.minutes(2)))
+@Suite("Mock deck round trips", .serialized, .hangGuard)
 struct MockDeckRoundTripTests {
     @Test("state.deck arrives; approve, press, pin, bank, rail, plan/apply/restore, input check, settings, clear absent")
     @MainActor

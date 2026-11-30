@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Usage pending choices")
+@Suite("Usage pending choices", .hangGuard)
 struct UsagePendingChoiceTests {
     private func store() -> UsageCenterStore {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-choice-\(UUID().uuidString).sock")
@@ -146,11 +146,7 @@ struct UsagePendingChoiceTests {
         #expect(store.range == .quarter)
         #expect(store.lastError?.hasPrefix("Range not saved:") == true)
         try #require(store.isLoading(provider) || store.history(for: provider) != nil)
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while store.history(for: provider) == nil, clock.now < deadline {
-            await Task.yield()
-        }
+        _ = await yieldUntil { store.history(for: provider) != nil }
         #expect(requestedRanges.contains(.quarter))
         #expect(store.history(for: provider)?.range == UsageHistoryRange.quarter.rawValue)
     }
@@ -182,13 +178,7 @@ private final class SettingWriteGate {
     }
 
     func waitUntilStarted() async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !started {
-            guard !Task.isCancelled, clock.now < deadline else { return false }
-            await Task.yield()
-        }
-        return true
+        await yieldUntil { started }
     }
 
     func finish(_ reply: CoreReply) {

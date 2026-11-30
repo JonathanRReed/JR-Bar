@@ -6,7 +6,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Fold far-frame recovery")
+@Suite("Fold far-frame recovery", .hangGuard)
 struct FoldFarFrameRecoveryTests {
     init() async {
         await withCheckedContinuation { continuation in

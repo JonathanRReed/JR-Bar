@@ -6,7 +6,7 @@ import JRBarCore
 /// Answering an ask from any surface: which verbs an ask can take, what
 /// a pick puts on the wire, what the line after it says, and the shared
 /// desk that sends Always allow and a held question's answers.
-@Suite("Ask answers")
+@Suite("Ask answers", .hangGuard)
 @MainActor
 struct AskAnswersTests {
     static let session = "claude:session:s1"

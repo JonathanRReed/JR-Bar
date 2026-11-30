@@ -7,6 +7,7 @@ import Testing
 /// The Dock preview's agent half: which card hosts which session, what
 /// Close all may touch, and the refusals of the desk its ask rows
 /// answer through.
+@Suite(.hangGuard)
 @MainActor
 struct DockPreviewAgentTests {
     static let ghostty = "com.mitchellh.ghostty"

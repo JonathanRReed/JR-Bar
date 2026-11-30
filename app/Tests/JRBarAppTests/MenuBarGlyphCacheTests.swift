@@ -9,7 +9,7 @@ import JRBarCore
 /// The Item Bar's photographed glyphs: lifting a glyph off the bar,
 /// rejecting mid-fade frames, filing per item and appearance, and the
 /// native-width tiles they buy.
-@Suite("Menu Bar — the glyph cache", .temporaryDirectory)
+@Suite("Menu Bar — the glyph cache", .temporaryDirectory, .hangGuard)
 struct MenuBarGlyphCacheTests {
     typealias Raster = MenuBarGlyphProcessing.Raster
 

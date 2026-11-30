@@ -5,7 +5,7 @@ import JRBarTestSupport
 import Testing
 @testable import JRBarApp
 
-@Suite("Shelf calendar permissions", .serialized, .timeLimit(.minutes(2)))
+@Suite("Shelf calendar permissions", .serialized, .hangGuard)
 @MainActor
 struct ShelfCalendarPermissionTests {
     @Test("stop cancels calendar work queued behind another read")

@@ -9,7 +9,7 @@ import Testing
 /// utility's preview holds the Dock out waits for the hold. No system
 /// call is made — the driver and the defaults are fakes.
 @MainActor
-@Suite struct SystemTogglesStoreTests {
+@Suite(.hangGuard) struct SystemTogglesStoreTests {
     /// A Dock that records what it was told.
     final class FakeDock: DockAutohideDriver {
         var isAutohideEnabled = false

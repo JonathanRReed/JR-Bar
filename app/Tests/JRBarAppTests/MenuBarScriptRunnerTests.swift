@@ -5,7 +5,7 @@ import Testing
 @testable import JRBarApp
 import JRBarCore
 
-@Suite("Menu Bar script ownership", .temporaryDirectory, .serialized, .timeLimit(.minutes(2)))
+@Suite("Menu Bar script ownership", .temporaryDirectory, .serialized, .hangGuard)
 struct MenuBarScriptRunnerTests {
     private final class Receipts: @unchecked Sendable {
         private let lock = NSLock()

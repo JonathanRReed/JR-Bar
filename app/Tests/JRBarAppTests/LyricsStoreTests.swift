@@ -8,7 +8,7 @@ import JRBarCore
 /// (a record that omits it or serves a string can't sink the whole
 /// `/api/search` array) and `durationSeconds` never traps on a
 /// server-supplied absurdity.
-@Suite(.temporaryDirectory, .timeLimit(.minutes(2))) struct LyricsStoreTests {
+@Suite(.temporaryDirectory, .hangGuard) struct LyricsStoreTests {
 
     @MainActor
     @Test("memory misses expire while playing and after reset", arguments: [false, true])
@@ -114,10 +114,7 @@ import JRBarCore
         }
 
         func waitFor(_ target: Int) async -> Bool {
-            let clock = ContinuousClock()
-            let deadline = clock.now.advanced(by: .seconds(5))
-            while count < target, clock.now < deadline { await Task.yield() }
-            return count >= target
+            await yieldUntil { count >= target }
         }
     }
 

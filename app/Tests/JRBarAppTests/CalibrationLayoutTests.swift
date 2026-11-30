@@ -12,18 +12,15 @@ struct CalibrationLayoutTests {
     func expandedReferencePatchHasHorizontalMargins(size: CGSize) throws {
         let rig = Self.host(size: size, dark: true)
         defer { rig.window.contentView = nil; rig.window.close() }
-        let referenceBitmap = try Self.bitmap(rig.host)
-        let scale = CGFloat(referenceBitmap.pixelsWide) / size.width
+        let referenceBitmap = try #require(TestPixels(Self.bitmap(rig.host)))
+        let scale = CGFloat(referenceBitmap.width) / size.width
         var longestStart = 0
         var longestEnd = 0
-        for y in 0..<referenceBitmap.pixelsHigh {
+        for y in 0..<referenceBitmap.height {
             var start: Int?
-            for x in 0...referenceBitmap.pixelsWide {
-                let pixel = x < referenceBitmap.pixelsWide
-                    ? referenceBitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) : nil
-                let white = pixel.map {
-                    min($0.redComponent, $0.greenComponent, $0.blueComponent) >= 246.0 / 255.0
-                } ?? false
+            for x in 0...referenceBitmap.width {
+                let pixel = x < referenceBitmap.width ? referenceBitmap[x, y] : nil
+                let white = pixel.map { min($0.red, $0.green, $0.blue) >= 246 } ?? false
                 if white, start == nil {
                     start = x
                 } else if !white, let runStart = start {
@@ -37,7 +34,7 @@ struct CalibrationLayoutTests {
         }
         #expect(CGFloat(longestEnd - longestStart) / scale >= 120, "White reference patch is missing")
         #expect(CGFloat(longestStart) / scale >= 16, "White reference patch crosses the left content margin")
-        #expect(CGFloat(referenceBitmap.pixelsWide - longestEnd) / scale >= 16,
+        #expect(CGFloat(referenceBitmap.width - longestEnd) / scale >= 16,
                 "White reference patch crosses the right content margin")
     }
 

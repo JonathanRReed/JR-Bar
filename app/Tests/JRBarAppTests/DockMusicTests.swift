@@ -6,7 +6,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Dock Music player", .serialized)
+@Suite("Dock Music player", .serialized, .hangGuard)
 struct DockMusicTests {
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
 

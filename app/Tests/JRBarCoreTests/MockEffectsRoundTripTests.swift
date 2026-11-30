@@ -7,7 +7,7 @@ import Testing
 /// command through the real client: usage_history, refresh_usage,
 /// list_effects, render_effect, list_assignments, set_assignment and
 /// clear_assignment, export_effect_pack and import_effect_pack.
-@Suite("Mock core round trips", .temporaryDirectory, .serialized, .timeLimit(.minutes(2)))
+@Suite("Mock core round trips", .temporaryDirectory, .serialized, .hangGuard)
 struct MockEffectsRoundTripTests {
     @MainActor
     static func connectedModel(socket: String) async throws -> CoreModel {

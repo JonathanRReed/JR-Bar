@@ -41,7 +41,7 @@ struct ExternalFileActionTests {
         #expect(validations.withLock { $0 } == 4)
     }
 
-    @Test("attachment requests read replacements and reject deletions without waiting for preview expiry", .timeLimit(.minutes(1)))
+    @Test("attachment requests read replacements and reject deletions without waiting for preview expiry", .hangGuard)
     func currentAttachment() async throws {
         let root = TestTemporaryDirectory.currentURL.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -66,7 +66,7 @@ struct ExternalFileActionTests {
         #expect(await metadata.attachment(url) == nil)
     }
 
-    @Test("an explicit local symlink resolves but an automatic probe does not follow it", .timeLimit(.minutes(1)))
+    @Test("an explicit local symlink resolves but an automatic probe does not follow it", .hangGuard)
     func explicitSymlink() async throws {
         let root = TestTemporaryDirectory.currentURL.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -95,7 +95,7 @@ struct ExternalFileActionTests {
         #expect(!ExternalFilePolicy(home: "/Users/synthetic").allows(root))
     }
 
-    @Test("completed icons replace a Shelf placeholder even when no thumbnail exists", .timeLimit(.minutes(1)))
+    @Test("completed icons replace a Shelf placeholder even when no thumbnail exists", .hangGuard)
     func shelfIconCompletion() async throws {
         let entered = TestSignal(), gate = TestGate()
         let metadata = ExternalFileMetadata(reader: { _ in ExternalFileSnapshot(available: true) }, iconReader: { _ in

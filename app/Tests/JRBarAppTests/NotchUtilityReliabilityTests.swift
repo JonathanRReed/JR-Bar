@@ -4,7 +4,7 @@ import SwiftUI
 import Testing
 @testable import JRBarApp
 
-@Suite("Notch utility reliability", .temporaryDirectory, .serialized, .timeLimit(.minutes(2)), .renderProofAppearance)
+@Suite("Notch utility reliability", .temporaryDirectory, .serialized, .hangGuard, .renderProofAppearance)
 @MainActor
 struct NotchUtilityReliabilityTests {
     private func storeURL() -> URL {

@@ -3,7 +3,7 @@ import Testing
 @testable import JRBarApp
 @testable import JRBarCore
 
-@Suite("Session Open origins and entry points", .timeLimit(.minutes(2)))
+@Suite("Session Open origins and entry points", .hangGuard)
 @MainActor
 struct T3OpenMatrixTests {
     enum Origin: String, CaseIterable, Sendable {

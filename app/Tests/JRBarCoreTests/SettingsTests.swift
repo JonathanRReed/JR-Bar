@@ -1,10 +1,11 @@
 import Foundation
+import JRBarTestSupport
 import Testing
 @testable import JRBarCore
 
 /// The settings document: path access over a partial document, the key
 /// catalogue against the seeded mock, and `set_setting` round-trips.
-@Suite("Settings document", .timeLimit(.minutes(2)))
+@Suite("Settings document", .hangGuard)
 struct SettingsDocumentTests {
     @Test("paths parse keys and array indexes")
     func paths() {
@@ -101,7 +102,7 @@ struct SettingsDocumentTests {
     }
 }
 
-@Suite("Settings against the mock", .serialized, .timeLimit(.minutes(2)))
+@Suite("Settings against the mock", .serialized, .hangGuard)
 struct SettingsMockTests {
     @Test("every catalogue key is in the seeded mock document")
     @MainActor

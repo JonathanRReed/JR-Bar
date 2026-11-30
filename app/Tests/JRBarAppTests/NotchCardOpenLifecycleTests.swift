@@ -3,7 +3,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Notch glass card open lifecycle")
+@Suite("Notch glass card open lifecycle", .hangGuard)
 struct NotchCardOpenLifecycleTests {
     private func presenter() -> NotchCardPresenter {
         let presenter = NotchCardPresenter(model: makeTestCardModel())

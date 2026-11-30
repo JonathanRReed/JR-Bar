@@ -7,7 +7,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("History timeline cache", .timeLimit(.minutes(2)), .renderProofAppearance)
+@Suite("History timeline cache", .hangGuard, .renderProofAppearance)
 struct HistoryTimelineCacheTests {
     private func store() -> HistoryStore {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + UUID().uuidString + ".sock")
