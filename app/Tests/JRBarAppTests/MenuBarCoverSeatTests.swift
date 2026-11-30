@@ -1,0 +1,341 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import Testing
+@testable import JRBarApp
+import JRBarCore
+
+/// A cover never stands in JR-Bar's own seat. The seat is the blank
+/// stretch the spacer claims plus the icon; nothing else is drawn there,
+/// so a cover in it reads as a gray box beside the «. Every trigger that
+/// could put one there is pinned here: a stale frame read inside the
+/// seat, a length write from any path, a re-created item, and the colour
+/// probe whose capture shifts the whole bar. Every clock is cranked by
+/// hand; nothing sleeps.
+@Suite("Menu Bar — covers stay out of our own seat")
+struct MenuBarCoverSeatTests {
+    private let row = CGRect(x: 0, y: 0, width: 1512, height: 33)
+    private let right: CGFloat = 1123
+    private let glyph: CGFloat = 17
+
+    private func item(_ id: String, x: CGFloat, w: CGFloat = 28) -> MenuBarItem {
+        var item = MenuBarItem(id: id, ownerPID: 500, ownerName: id,
+                               bounds: CGRect(x: x, y: 4, width: w, height: 24), title: nil, windowID: 1)
+        item.bundleID = "app.\(id.lowercased())"
+        return item
+    }
+
+    private func seat(_ length: CGFloat) -> CGRect {
+        CGRect(x: right - length, y: 0, width: length, height: 24)
+    }
+
+    private func clear(of control: CGRect, _ ranges: [ClosedRange<CGFloat>]) -> Bool {
+        ranges.allSatisfy { $0.upperBound <= control.minX + 0.5 || $0.lowerBound >= control.maxX - 0.5 }
+    }
+
+    // MARK: The plan
+
+    @Test("no seat length, item place, section or reveal puts a cover inside our own seat",
+          arguments: [17, 80, 151, 223] as [CGFloat])
+    func noCoverInsideTheSeat(length: CGFloat) {
+        let control = seat(length)
+        var places: [(String, CGFloat)] = [
+            ("straddle", control.minX - 12),
+            ("left", control.minX - 60),
+            ("right", control.maxX + 8),
+            ("ink", control.maxX - glyph + 2),
+        ]
+        if control.width - glyph >= 38 { places.append(("blank", control.minX + 6)) }
+        let sections: [MenuBarItemSection?] = [nil, .hidden, .alwaysHidden]
+        let reveals: [Set<MenuBarItemSection>] = [[], [.hidden], [.hidden, .alwaysHidden]]
+        for (name, x) in places {
+            for section in sections {
+                for revealed in reveals {
+                    for swap in [false, true] {
+                        let candidate = item("App", x: x)
+                        let plan = MenuBarItemHider.plan(
+                            items: [candidate], sections: section.map { ["App": $0] } ?? [:], row: row,
+                            controls: MenuBarControlFrames(hidden: control, hiddenGlyph: glyph),
+                            fitEdge: 902, revealed: revealed, caps: MenuBarSpacerCaps(hidden: 50),
+                            coverShown: swap)
+                        let all = plan.hiddenCovers + plan.alwaysHiddenCovers + plan.shownCovers
+                        #expect(clear(of: control, all),
+                                "seat \(length), \(name), \(String(describing: section)), \(revealed), swap \(swap): \(all)")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test("an item straddling the seat's left edge is covered only up to the edge")
+    func straddlingItemIsClippedAtTheSeat() {
+        let control = seat(80)
+        let plan = MenuBarItemHider.plan(
+            items: [item("App", x: control.minX - 12)], sections: [:], row: row,
+            controls: MenuBarControlFrames(hidden: control, hiddenGlyph: glyph),
+            fitEdge: 902, caps: MenuBarSpacerCaps(hidden: 50))
+        #expect(plan.hiddenCovers == [(control.minX - 12)...control.minX])
+    }
+
+    @Test("a short spacer still covers what it leaves drawn left of the seat")
+    func shortSpacerStillCoversLeftOfTheSeat() {
+        let control = seat(80)
+        let plan = MenuBarItemHider.plan(
+            items: [item("App", x: control.minX - 60)], sections: [:], row: row,
+            controls: MenuBarControlFrames(hidden: control, hiddenGlyph: glyph),
+            fitEdge: 902, caps: MenuBarSpacerCaps(hidden: 50))
+        #expect(plan.hidden.map(\.id) == ["App"])
+        #expect(plan.hiddenCovers == [(control.minX - 60)...(control.minX - 32)])
+    }
+
+    @Test("an override right of the seat is still covered where it stands")
+    func overrideRightOfTheSeatIsCovered() {
+        let control = seat(151)
+        let plan = MenuBarItemHider.plan(
+            items: [item("App", x: 1130)], sections: ["App": .hidden], row: row,
+            controls: MenuBarControlFrames(hidden: control, hiddenGlyph: glyph), fitEdge: 902)
+        #expect(plan.hiddenCovers == [1130...1158])
+    }
+
+    // MARK: The shutter's clip
+
+    @Test("clipping takes out only the cut, and drops slivers")
+    func rangesWithoutACut() {
+        let ranges: [ClosedRange<CGFloat>] = [900...960, 990...1019, 1130...1158]
+        #expect(MenuBarShutter.ranges(ranges, without: 972...1123) == [900...960, 1130...1158])
+        #expect(MenuBarShutter.ranges(ranges, without: 940...1000) == [900...940, 1000...1019, 1130...1158])
+        #expect(MenuBarShutter.ranges(ranges, without: 957...1016) == [900...957, 1130...1158],
+                "the 3 pt left of 990–1019 is a sliver")
+        #expect(MenuBarShutter.ranges(ranges, without: 0...10) == ranges)
+        #expect(MenuBarShutter.ranges([], without: 0...2000).isEmpty)
+    }
+
+    @Test("a length change keeps the right edge: the seat spans the old frame and the new one",
+          arguments: [(151, 80), (80, 151), (17, 223), (223, 17)] as [(CGFloat, CGFloat)])
+    func seatAcrossALengthChange(from: CGFloat, to: CGFloat) {
+        let before = seat(from)
+        let spanned = StatusItemController.seat(from: before, length: to)
+        #expect(spanned.maxX == right)
+        #expect(spanned.minX == right - max(from, to))
+        #expect(spanned.minY == before.minY && spanned.height == before.height)
+    }
+
+    // MARK: The colour probe
+
+    private func sample(_ hex: String, at: TimeInterval, context: String = "screen|dark")
+        -> MenuBarItemHider.BlendSample {
+        MenuBarItemHider.BlendSample(hex: hex, at: Date(timeIntervalSince1970: at), context: context)
+    }
+
+    @Test("a sample stands for its context; only age, a new context or nothing at all asks for a capture")
+    func blendCachePolicy() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let life = MenuBarItemHider.blendSampleLife
+        let fresh = MenuBarItemHider.blendState(sample: sample("#101010", at: 10_000 - 60), context: "screen|dark",
+                                                failedAt: nil, now: now)
+        #expect(fresh.hex == "#101010" && !fresh.probe, "a minute-old sample is not a reason to capture")
+        let old = MenuBarItemHider.blendState(sample: sample("#101010", at: 10_000 - life - 1), context: "screen|dark",
+                                              failedAt: nil, now: now)
+        #expect(old.hex == "#101010" && old.probe, "an old sample stands in while it is read again")
+        let moved = MenuBarItemHider.blendState(sample: sample("#101010", at: 9_999), context: "screen|light",
+                                                failedAt: nil, now: now)
+        #expect(moved.hex == "#101010" && moved.probe)
+        let none = MenuBarItemHider.blendState(sample: nil, context: "screen|dark", failedAt: nil, now: now)
+        #expect(none.hex.isEmpty && none.probe)
+        let failed = MenuBarItemHider.blendState(sample: nil, context: "screen|dark",
+                                                 failedAt: now.addingTimeInterval(-5), now: now)
+        #expect(failed.hex.isEmpty && !failed.probe, "a failed capture is not retried every pass")
+        let retry = MenuBarItemHider.blendState(
+            sample: nil, context: "screen|dark",
+            failedAt: now.addingTimeInterval(-MenuBarItemHider.blendRetryDelay), now: now)
+        #expect(retry.probe)
+    }
+
+    @Test("the probe reads our own blank stretch first")
+    func probePrefersOurBlankStretch() throws {
+        let control = seat(151)
+        let probe = try #require(MenuBarItemHider.blendProbeRect(
+            runs: [900...928], row: row, itemFrames: [control], control: control, glyph: glyph))
+        #expect(probe.minX >= control.minX && probe.maxX <= control.maxX - glyph)
+        #expect(probe.width == 22)
+    }
+
+    @Test("with no blank stretch the probe skips any listed item, pill, run or our seat")
+    func probeAvoidsEverythingListed() throws {
+        let control = seat(glyph)
+        // Left strip 874–896 hits a drawn hidden item; right strip 932–954 is clear.
+        let probe = try #require(MenuBarItemHider.blendProbeRect(
+            runs: [900...928], row: row,
+            itemFrames: [CGRect(x: 880, y: 4, width: 20, height: 24), control],
+            control: control, glyph: glyph))
+        #expect(probe.minX == 932)
+        // Both strips taken: no probe rather than a sample of an icon.
+        #expect(MenuBarItemHider.blendProbeRect(
+            runs: [900...928], row: row,
+            itemFrames: [CGRect(x: 880, y: 4, width: 20, height: 24), CGRect(x: 940, y: 4, width: 49, height: 24)],
+            control: control, glyph: glyph) == nil)
+        // A stale frame inside our seat blocks nothing.
+        let wide = CGRect(x: 1090, y: 0, width: 20, height: 24)
+        let beside = try #require(MenuBarItemHider.blendProbeRect(
+            runs: [1060...1086], row: row,
+            itemFrames: [CGRect(x: 1092, y: 4, width: 10, height: 24)], control: wide, glyph: 20))
+        #expect(beside.minX == 1034)
+    }
+
+    // MARK: The live hider
+
+    @MainActor
+    private final class Host: MenuBarBoundaryHost {
+        var frame: CGRect? = CGRect(x: 1084, y: 0, width: 39, height: 24)
+        var boundaryFrame: CGRect? { frame }
+        var boundaryGlyphLength: CGFloat = 39
+        var spacers: [CGFloat] = []
+        func setBoundarySpacer(_ length: CGFloat) { spacers.append(length) }
+        var onBoundaryClick: (@MainActor () -> Void)?
+        var onBoundarySeatChange: (@MainActor (CGRect?) -> Void)?
+        var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
+        var hiddenCount = 0
+        var barAppearance: NSAppearance? { nil }
+    }
+
+    @MainActor
+    private final class Rig {
+        let utility = MenuBarUtility()
+        let host = Host()
+        var settings = MenuBarSettings(enabled: true)
+        var items: [MenuBarItem] = []
+        var captures = 0
+        var now = Date(timeIntervalSince1970: 50_000)
+    }
+
+    @MainActor
+    private func makeRig(material: MenuBarSettings.CoverMaterial,
+                         capture: (@MainActor (CGRect) async -> CGImage?)? = nil) -> Rig {
+        let rig = Rig()
+        rig.items = [item("Right", x: 1130)]
+        rig.settings.sections = ["Right": .hidden]
+        rig.settings.coverMaterial = material
+        let utility = rig.utility
+        utility.settings = { rig.settings }
+        utility.onSettingsChange = { rig.settings = $0 }
+        utility.host = rig.host
+        utility.engineClock = { 1_000 }
+        utility.leftButtonDown = { false }
+        utility.dragRows = { [self.row] }
+        utility.hider.rowRect = { self.row }
+        utility.hider.listingIsComplete = { true }
+        utility.hider.listItems = { rig.items }
+        utility.hider.guessedFitEdge = { 902 }
+        utility.hider.edgeKey = { "seat" }
+        utility.hider.spacerCeiling = { .infinity }
+        utility.hider.shuttersSuppressed = false
+        utility.hider.now = { rig.now }
+        utility.hider.captureBar = { rect in
+            rig.captures += 1
+            return await capture?(rect)
+        }
+        utility.hider.onPlan = { [weak utility] plan in utility?.lastPlan = plan }
+        return rig
+    }
+
+    private static func solid(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> CGImage? {
+        let context = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.setFillColor(red: red, green: green, blue: blue, alpha: 1)
+        context?.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        return context?.makeImage()
+    }
+
+    @MainActor
+    @Test("every seat change from the host clips the standing covers at once; a re-created item takes them all down")
+    func seatChangesClipStandingCovers() {
+        let rig = makeRig(material: .menu)
+        let hider = rig.utility.hider
+        hider.reconcile()
+        hider.reconcile()
+        #expect(hider.standingCovers == [1130...1158])
+        // A length write grows the seat over part of the cover.
+        rig.host.onBoundarySeatChange?(CGRect(x: 1084, y: 0, width: 56, height: 24))
+        #expect(hider.standingCovers == [1140...1158])
+        // Over all of it.
+        rig.host.onBoundarySeatChange?(CGRect(x: 1084, y: 0, width: 120, height: 24))
+        #expect(hider.standingCovers.isEmpty)
+        hider.reconcile()
+        #expect(hider.standingCovers == [1130...1158], "the next plan paints it again where it belongs")
+        // The item is re-created: its place is unknown.
+        rig.host.onBoundarySeatChange?(nil)
+        #expect(hider.standingCovers.isEmpty)
+        #expect(rig.captures == 0, "the material look reads nothing")
+    }
+
+    @MainActor
+    @Test("a blend cover waits for its first colour instead of painting gray, then the colour stands without new captures")
+    func blendWaitsForItsColour() async {
+        let rig = makeRig(material: .blend, capture: { _ in Self.solid(16 / 255, 32 / 255, 48 / 255) })
+        let hider = rig.utility.hider
+        hider.reconcile()
+        hider.reconcile()
+        #expect(hider.standingCovers.isEmpty, "no material stand-in while the colour is on its way")
+        await hider.blendProbeTask?.value
+        #expect(hider.standingCovers == [1130...1158])
+        #expect(hider.coverAppearance.blendHex == "#102030")
+        // Ten minutes of passes, one a second.
+        for _ in 0..<590 {
+            rig.now += 1
+            hider.reconcile()
+        }
+        await hider.blendProbeTask?.value
+        // The first colour, plus at most the one re-read the hider's own
+        // start-up settle asks for — not one every 1.5 s (that was 393).
+        #expect(rig.captures <= 2, "each capture lights the recording indicator and shifts the bar")
+        #expect(hider.coverAppearance.blendHex == "#102030")
+        // Past the sample's life it is read once more; the old colour
+        // stands while it is.
+        let settled = rig.captures
+        rig.now += MenuBarItemHider.blendSampleLife
+        hider.reconcile()
+        #expect(hider.standingCovers == [1130...1158])
+        await hider.blendProbeTask?.value
+        #expect(rig.captures == settled + 1)
+    }
+
+    @MainActor
+    @Test("a failed probe falls back to the material once and does not capture again every pass")
+    func failedProbeFallsBackQuietly() async {
+        let rig = makeRig(material: .blend, capture: { _ in nil })
+        let hider = rig.utility.hider
+        hider.reconcile()
+        await hider.blendProbeTask?.value
+        #expect(hider.standingCovers == [1130...1158])
+        #expect(hider.coverAppearance.blendHex.isEmpty)
+        let after = rig.captures
+        rig.now += 1
+        hider.reconcile()
+        rig.now += 1
+        hider.reconcile()
+        await hider.blendProbeTask?.value
+        #expect(rig.captures == after)
+        rig.now += MenuBarItemHider.blendRetryDelay
+        hider.reconcile()
+        await hider.blendProbeTask?.value
+        #expect(rig.captures == after + 1, "tried again after the retry delay")
+    }
+
+    @MainActor
+    @Test("the probe reads our own blank stretch when the seat has one")
+    func liveProbeReadsOurBlankStretch() async {
+        var asked: [CGRect] = []
+        let rig = makeRig(material: .blend, capture: { rect in
+            asked.append(rect)
+            return Self.solid(0, 0, 0)
+        })
+        rig.host.frame = CGRect(x: 972, y: 0, width: 151, height: 24)
+        rig.host.boundaryGlyphLength = 17
+        let hider = rig.utility.hider
+        hider.reconcile()
+        await hider.blendProbeTask?.value
+        #expect(asked.count == 1)
+        #expect(asked.first.map { $0.minX >= 972 && $0.maxX <= 1123 - 17 } == true)
+    }
+}

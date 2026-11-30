@@ -105,7 +105,8 @@ struct MenuBarDividerCalmTests {
     }
 
     @MainActor
-    @Test func blankReservationDoesNotProtectAHiddenItem() {
+    @Test("a frame read inside our own blank stretch stays hidden but is never covered; once the shorter seat lands and the item is listed left of it, it is")
+    func blankReservationHidesWithoutACoverInsideIt() {
         let utility = MenuBarUtility()
         let host = Host()
         host.frame = CGRect(x: 900, y: 0, width: 223, height: 24)
@@ -116,8 +117,15 @@ struct MenuBarDividerCalmTests {
             fitEdge: 902, caps: MenuBarSpacerCaps(hidden: 50),
             protectedFrames: utility.hider.protectedFrames())
         #expect(plan.hidden.map(\.id) == ["Hidden"])
-        #expect(plan.hiddenCovers == [1000...1028])
-        #expect(!plan.hiddenCovers.contains { $0.overlaps(1084...1123) })
+        #expect(plan.hiddenCovers.isEmpty, "nothing but our own item is drawn in our seat: a cover there is a gray box")
+        // The 50 pt seat lands; macOS draws the item left of it.
+        host.frame = CGRect(x: 1073, y: 0, width: 50, height: 24)
+        let landed = MenuBarItemHider.plan(
+            items: [item("Hidden", x: 1040)], sections: [:], row: row,
+            controls: MenuBarControlFrames(hidden: host.frame, hiddenGlyph: 39),
+            fitEdge: 902, caps: MenuBarSpacerCaps(hidden: 50),
+            protectedFrames: utility.hider.protectedFrames())
+        #expect(landed.hiddenCovers == [1040...1068])
     }
 
     @MainActor

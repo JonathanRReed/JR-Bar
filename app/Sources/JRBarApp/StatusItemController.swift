@@ -71,6 +71,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// folded in — what `redraw` decided, kept so a spacer change can
     /// re-fold without re-deciding.
     private var naturalImage: NSImage?
+    /// The plain mark, worn instead of the chosen face while the Menu Bar
+    /// utility's seat is too narrow for that face (a crowded bar during
+    /// recovery). The chosen style itself never changes.
+    private var markFallback: (spec: StatusIconSpec, image: NSImage)?
     private var naturalWidth: CGFloat = 0
     /// What the button wears when it is the icon — the natural image, or
     /// the folded composite with a spacer out. `dressButton` decides
@@ -88,6 +92,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private var foldedCache = FoldedIconCache()
     var onBoundaryClick: (@MainActor () -> Void)?
     var onBoundaryWidthChange: (@MainActor () -> Void)?
+    var onBoundarySeatChange: (@MainActor (CGRect?) -> Void)?
     var showHiddenItemsAction: (@MainActor () -> Void)?
     var canShowHiddenItems: (@MainActor () -> Bool)?
     var boundaryRoomNotice: (@MainActor () -> String?)?
@@ -483,6 +488,9 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         markBar.removeFromSuperlayer()
         labelClip.removeFromSuperlayer()
         Self.log.error("status item: recreating (\(reason, privacy: .public)), placement reset \(resetPlacement, privacy: .public)")
+        // The new item lands wherever the bar seats it: nothing standing
+        // on the old seat's account is right any more.
+        onBoundarySeatChange?(nil)
         statusItem.button?.target = nil
         statusItem.button?.action = nil
         desktop.removeStatusItem(statusItem)
@@ -588,18 +596,38 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         boundaryFrame.map { Self.boundaryInkFrame($0, glyphWidth: boundaryGlyphLength, spacer: boundarySpacer) }
     }
 
-    var minimumBoundaryGlyphLength: CGFloat {
+    /// The chosen face's own width: the mark, the numbers, the meters or
+    /// the agents' dots.
+    private var styleFaceWidth: CGFloat {
         naturalWidth > 0 ? naturalWidth : StatusIconRenderer.markSize.width
+    }
+
+    /// The narrowest the item can be: the plain mark. On a crowded bar the
+    /// seat can fall below a wider face, and the mark stands in for it
+    /// rather than the icon going missing (R7 N5).
+    var minimumBoundaryGlyphLength: CGFloat {
+        min(styleFaceWidth, StatusIconRenderer.markSize.width)
+    }
+
+    /// Whether the chosen face fits the seat; the plain mark is worn
+    /// when it does not.
+    nonisolated static func wearsChosenFace(seat: CGFloat?, faceWidth: CGFloat) -> Bool {
+        seat.map { $0 >= faceWidth } ?? true
+    }
+
+    private var wornFaceWidth: CGFloat {
+        Self.wearsChosenFace(seat: managedBoundaryLength, faceWidth: styleFaceWidth)
+            ? styleFaceWidth : minimumBoundaryGlyphLength
     }
 
     var desiredBoundaryGlyphLength: CGFloat {
         let label = Self.labelWidth(currentLabel)
         let margin = managedBoundaryLength != nil && label > 0 ? Self.labelReturnRoom : 0
-        return minimumBoundaryGlyphLength + label + margin
+        return styleFaceWidth + label + margin
     }
 
     var boundaryGlyphLength: CGFloat {
-        let width = minimumBoundaryGlyphLength + visibleLabelWidth
+        let width = wornFaceWidth + visibleLabelWidth
         return min(width, managedBoundaryLength ?? .infinity)
     }
 
@@ -652,7 +680,19 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private func syncLength() {
         let length = managedBoundaryLength
             ?? Self.itemLength(spacer: boundarySpacer, contentWidth: boundaryGlyphLength)
-        if statusItem.length != length { statusItem.length = length }
+        guard statusItem.length != length else { return }
+        let before = boundaryFrame
+        statusItem.length = length
+        onBoundarySeatChange?(before.map { Self.seat(from: $0, length: length) })
+    }
+
+    /// Where the item stands across a length change: the bar packs it
+    /// from its right edge, so the new seat ends where the old one did.
+    /// Both seats are given — the bar reflows on its own beat, and the
+    /// item is drawn somewhere in their span until it lands. Quartz.
+    nonisolated static func seat(from frame: CGRect, length: CGFloat) -> CGRect {
+        let width = max(0, length)
+        return frame.union(CGRect(x: frame.maxX - width, y: frame.minY, width: width, height: frame.height))
     }
 
     /// The image and title share one measured width with the divider.
@@ -671,9 +711,11 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     private func refold() {
         let label = Self.labelWidth(currentLabel)
-        visibleLabelWidth = Self.fittedBoundaryLabel(wanted: label, mark: minimumBoundaryGlyphLength,
+        visibleLabelWidth = Self.fittedBoundaryLabel(wanted: label, mark: wornFaceWidth,
             seat: managedBoundaryLength, wasVisible: visibleLabelWidth > 0)
-        guard let button = statusItem.button, let source = naturalImage else { return }
+        guard let button = statusItem.button, let chosen = naturalImage else { return }
+        let source = Self.wearsChosenFace(seat: managedBoundaryLength, faceWidth: styleFaceWidth)
+            ? chosen : markFallbackImage()
         if let length = managedBoundaryLength {
             boundarySpacer = managedBoundaryRevealed ? 0 : max(0, length - boundaryGlyphLength)
         }
@@ -692,6 +734,15 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         dressButton()
         syncLength()
         refreshFaceLayers(button)
+    }
+
+    /// The plain mark in the current cap, rendered once per cap.
+    private func markFallbackImage() -> NSImage {
+        let spec = Self.faceSpec(style: .mark, markCap: currentSpec?.markCap ?? .neutral)
+        if let fallback = markFallback, fallback.spec == spec { return fallback.image }
+        let image = renderer.image(for: spec)
+        markFallback = (spec, image)
+        return image
     }
 
     private func refreshFaceLayers(_ button: NSStatusBarButton) {
