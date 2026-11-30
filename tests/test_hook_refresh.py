@@ -192,9 +192,10 @@ def test_refresh_preserves_openclaw_global_and_entry_disable(tmp_path: Path) -> 
     assert explicit["entries"]["jrbar-status"]["enabled"] is True
 
 
-def test_refresh_reuses_one_custom_log_without_duplication(tmp_path: Path) -> None:
+def test_refresh_reuses_one_custom_log_without_duplication(tmp_path: Path, monkeypatch) -> None:
     import jrbar.install as install
 
+    monkeypatch.setattr(install, "_claude_hook_version", lambda: (2, 1, 251))
     state = tmp_path / "state"
     custom = tmp_path / "custom" / "claude-events.jsonl"
     config = tmp_path / ".claude" / "settings.json"

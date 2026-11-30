@@ -36,7 +36,8 @@ def shim(tmp_path: Path, monkeypatch) -> Path:
     return path
 
 
-def test_claude_permission_request_runs_the_decide_lane__and_2_more(tmp_path: Path, shim: Path) -> None:
+def test_claude_permission_request_runs_the_decide_lane__and_2_more(tmp_path: Path, shim: Path, monkeypatch) -> None:
+    monkeypatch.setattr("jrbar.install._claude_hook_version", lambda: (2, 1, 251))
     config = tmp_path / "settings.json"
     log = tmp_path / "state" / "claude.jsonl"
     config.write_text(json.dumps({"hooks": {"PermissionRequest": [

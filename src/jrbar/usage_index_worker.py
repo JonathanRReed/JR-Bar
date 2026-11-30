@@ -17,6 +17,7 @@ from .env import env_value
 
 IN_PROCESS_ENV = "JRBAR_USAGE_INDEX_IN_PROCESS"
 WORKER_STALL_SECONDS = 30.0
+WORKER_MAX_SECONDS = 300.0
 MAX_REQUEST_BYTES = 128 * 1024
 MAX_REPLY_BYTES = 4 * 1024 * 1024
 _PROGRESS = b"\x1e"
@@ -34,17 +35,22 @@ class _WorkerStalled(UsageIndexUnavailable):
     pass
 
 
-def _read_worker(child, request: bytes, promote, *, clock=time.monotonic) -> bytes:
+def _read_worker(child, request: bytes, promote, *, clock=time.monotonic, end_by=None) -> bytes:
     """Exchange a bounded request and reply, with a deadline renewed by work."""
     reply = bytearray()
-    deadline = clock() + WORKER_STALL_SECONDS
+    started = clock()
+    end_by = started + WORKER_MAX_SECONDS if end_by is None else end_by
+    deadline = started + WORKER_STALL_SECONDS
     with selectors.DefaultSelector() as selector:
         for pipe, event in ((child.stdin, selectors.EVENT_WRITE), (child.stdout, selectors.EVENT_READ),
                             (child.stderr, selectors.EVENT_READ)):
             os.set_blocking(pipe.fileno(), False)
             selector.register(pipe, event)
         while selector.get_map():
-            remaining = deadline - clock()
+            now = clock()
+            if now >= end_by:
+                raise UsageIndexUnavailable("Usage index worker exceeded its time limit")
+            remaining = min(end_by, deadline) - now
             if remaining <= 0:
                 raise _WorkerStalled("Usage index worker stopped making progress")
             for key, _ in selector.select(remaining):
@@ -72,18 +78,20 @@ def _read_worker(child, request: bytes, promote, *, clock=time.monotonic) -> byt
                         child.send_signal(signal.SIGUSR2)
                         promote = None
     try:
-        if child.wait(timeout=max(0.0, deadline - clock())) != 0:
+        if child.wait(timeout=max(0.0, min(end_by, deadline) - clock())) != 0:
             raise UsageIndexUnavailable("Usage index worker failed")
     except subprocess.TimeoutExpired as error:
+        if clock() >= end_by:
+            raise UsageIndexUnavailable("Usage index worker exceeded its time limit") from error
         raise _WorkerStalled("Usage index worker did not exit") from error
     return bytes(reply)
 
 
-def _worker_attempt(command, environment, request: bytes, promote) -> bytes:
+def _worker_attempt(command, environment, request: bytes, promote, *, end_by: float) -> bytes:
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, env=environment) as child:
         try:
-            return _read_worker(child, request, promote)
+            return _read_worker(child, request, promote, end_by=end_by)
         finally:
             if child.poll() is None:
                 child.kill()
@@ -100,16 +108,21 @@ def _run(job, settings, *, interactive=lambda: True) -> dict:
         command.extend(("-m", "jrbar"))
         environment["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent) + os.pathsep + environment.get("PYTHONPATH", "")
     command.append("usage-index")
+    end_by = time.monotonic() + WORKER_MAX_SECONDS
     try:
         # A replacement opens the same incremental index. Committed rows and
         # file offsets survive, and SQLite rolls back only the unfinished write.
         for attempt in range(2):
+            if time.monotonic() >= end_by:
+                raise UsageIndexUnavailable("Usage index worker exceeded its time limit")
             foreground = interactive()
             request = json.dumps({**document, "interactive": foreground}, allow_nan=False).encode()
             if len(request) > MAX_REQUEST_BYTES:
                 raise ValueError("usage index request is too large")
             try:
-                payload = _worker_attempt(command, environment, request, None if foreground else interactive)
+                payload = _worker_attempt(
+                    command, environment, request, None if foreground else interactive, end_by=end_by
+                )
                 break
             except _WorkerStalled:
                 if attempt == 1:

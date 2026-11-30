@@ -189,7 +189,8 @@ def reap_dead_agents(
     synthesized = 0
     failed = 0
     for item in dead:
-        for payload in synthetic_end_payloads(item, rows):
+        delivery_failed = False
+        for payload in synthetic_end_payloads(item, rows, now=item.record.ended_at_epoch):
             try:
                 process_payload(
                     item.record.provider,
@@ -199,6 +200,13 @@ def reap_dead_agents(
                 )
                 synthesized += 1
             except Exception:
+                failed += 1
+                delivery_failed = True
+        acknowledge = getattr(sweeper, "acknowledge_end", None)
+        if not delivery_failed and callable(acknowledge):
+            try:
+                acknowledge(item.record)
+            except OSError:
                 failed += 1
     idled = 0
     for status, changed_at in _idle_claude_turns(

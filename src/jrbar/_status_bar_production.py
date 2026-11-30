@@ -334,12 +334,10 @@ else:
                 self._transcript_replay = None
                 self._transcript_pending_batch = None
                 return
-            start = replay.index
             try:
                 self._apply_transcript_replay_chunk(replay)
             except BaseException as error:
                 self._transcript_replay = None
-                replay.index = start
                 self._transcript_replay_retry = replay
                 if not replay.failure_logged:
                     replay.failure_logged = True
@@ -347,22 +345,21 @@ else:
                 raise
 
         def _apply_transcript_replay_chunk(self, replay: TranscriptReplay) -> None:
-            newest = getattr(self, "transcript_watermark", None)
-            accepted = 0
-            edge = self._event_refresh_edge()
             records = replay.batch.records
             start = replay.index
+            if replay.pending_edge is None:
+                replay.pending_edge = self._event_refresh_edge()
             end = min(len(records), start + TRANSCRIPT_CHUNK_RECORDS)
             deadline = time.thread_time() + TRANSCRIPT_CHUNK_CPU_SECONDS
             for index in range(start, end):
                 if index > start and time.thread_time() >= deadline:
                     break
                 record = records[index]
-                replay.index = index + 1
                 logged_at = getattr(record, "logged_at", None)
                 if logged_at is None or (
                     replay.cutoff is not None and logged_at <= replay.cutoff
                 ):
+                    replay.index = index + 1
                     continue
                 try:
                     self.monitor.ingest_record(record)
@@ -370,14 +367,20 @@ else:
                     _legacy.log_status_bar(
                         "transcript fallback record refused: ingest_failed"
                     )
+                    replay.index = index + 1
                     continue
-                accepted += 1
-                if newest is None or logged_at > newest:
-                    newest = logged_at
-            if accepted:
+                replay.index = index + 1
+                if replay.pending_watermark is None or logged_at > replay.pending_watermark:
+                    replay.pending_watermark = logged_at
+            if replay.pending_watermark is not None:
                 self.monitor.statuses_by_key = self.monitor.current_statuses_by_key()
-            if accepted and getattr(self, "_runtime_started", False):
-                self.schedule_event_refresh(urgent=edge != self._event_refresh_edge())
+                if getattr(self, "_runtime_started", False):
+                    self.schedule_event_refresh(urgent=replay.pending_edge != self._event_refresh_edge())
+                prior = getattr(self, "transcript_watermark", None)
+                if prior is None or replay.pending_watermark > prior:
+                    self.transcript_watermark = replay.pending_watermark
+                replay.pending_watermark = None
+            replay.pending_edge = None
             if replay.index < len(records):
                 # A timer yields to queued commands and already due hook refreshes.
                 self.performSelector_withObject_afterDelay_("applyTranscriptReplayChunk:", replay, 0.0)
@@ -388,8 +391,6 @@ else:
                 self.transcript_fallback_signature = replay.batch.signature
                 self._transcript_replay = None
                 self._transcript_pending_batch = None
-            if accepted:
-                self.transcript_watermark = newest
 
         def _intake_service(self) -> IntakeProbeService:
             service = getattr(self, "_production_intake_service", None)

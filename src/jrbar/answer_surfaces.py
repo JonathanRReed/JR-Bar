@@ -245,6 +245,8 @@ def _ancestry_in_table(pid: object, table: Mapping[int, Any]) -> bool:
 def process_table_holding(
     pid: object,
     process_table: Callable[[], Mapping[int, Any]] | None = None,
+    *,
+    after_record: bool = False,
 ) -> Mapping[int, Any]:
     """The process table, with ``pid``'s whole ancestry in it while it runs.
 
@@ -264,7 +266,7 @@ def process_table_holding(
         except Exception:
             return {}
 
-    table = load(False)
+    table = load(after_record)
     if _ancestry_in_table(pid, table):
         return table
     return load(True)
@@ -1100,7 +1102,18 @@ def _live_host(
     pid = getattr(extras, "pid", None)
     if type(pid) is not int or pid <= 1:
         return None
-    table = process_table_holding(pid, process_table)
+    started_at = getattr(extras, "started_at", None)
+    table = (
+        process_table_holding(pid, process_table, after_record=True)
+        if started_at is not None else process_table_holding(pid, process_table)
+    )
+    if started_at is not None:
+        from .process_registry import START_TOLERANCE_SECONDS
+
+        entry = table.get(pid)
+        current_start = getattr(entry, "started_at_epoch", None)
+        if current_start is None or abs(current_start - started_at) > START_TOLERANCE_SECONDS:
+            return None
     app_name, bundle_id, in_tmux = host_from_ancestry(pid, table)
     if bundle_id is None and not in_tmux:
         # The walk found no app above the process (an app this build does
@@ -1524,7 +1537,7 @@ def resume_ended_session(
             alive = True  # unknown is not "ended": never start a second copy on a guess
         if alive:
             pid = getattr(record, "pid", None)
-            table = process_table_holding(pid, process_table)
+            table = process_table_holding(pid, process_table, after_record=True)
             from .answer_local import tty_for_pid
 
             app_name, bundle_id, in_tmux = host_from_ancestry(pid, table)

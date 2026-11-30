@@ -3,6 +3,9 @@
 import json
 from datetime import datetime, timezone
 
+import pytest
+
+from jrbar import install
 from jrbar.collector import LiveAgentMonitor
 from jrbar.core_projection import build_state_document, project_session_rows
 from jrbar.hook import HookProcessingOutcome, process_hook_payload
@@ -87,7 +90,8 @@ def test_claude_activity_projects_observations_without_changing_work(tmp_path):
     assert health(expires) is None
 
 
-def test_claude_hook_refresh_keeps_global_disable_and_foreign_hooks(tmp_path):
+def test_claude_hook_refresh_keeps_global_disable_and_foreign_hooks(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "_claude_hook_version", lambda: (2, 1, 251))
     config = tmp_path / "settings.json"
     log = tmp_path / "claude.jsonl"
     foreign = {"matcher": "", "hooks": [{"type": "command", "command": "/usr/bin/true"}]}
@@ -105,3 +109,29 @@ def test_claude_hook_refresh_keeps_global_disable_and_foreign_hooks(tmp_path):
         handler = settings["hooks"][event][-1]["hooks"][0]
         assert "--provider claude" in handler["command"]
         assert "onFailure" not in handler and "--decide" not in handler["command"]
+
+
+@pytest.mark.parametrize("version, supported", [
+    (None, ()),
+    ("2.1.32", ()),
+    ("2.1.33", ("TaskCompleted", "TeammateIdle")),
+    ("2.1.84", ("TaskCompleted", "TeammateIdle", "TaskCreated")),
+    ("2.1.250", ("TaskCompleted", "TeammateIdle", "TaskCreated")),
+    ("2.1.251", ("TaskCompleted", "TeammateIdle", "TaskCreated", "PostModelSwitch")),
+])
+def test_claude_installs_only_supported_activity_hooks(tmp_path, monkeypatch, version, supported):
+    from jrbar import hook_compatibility
+
+    config = tmp_path / "settings.json"
+    log = tmp_path / "claude.jsonl"
+    with monkeypatch.context() as modern:
+        modern.setattr(install, "_claude_hook_version", lambda: (2, 1, 332))
+        install_claude_hooks(config_path=config, log_path=log)
+    monkeypatch.setattr(
+        hook_compatibility, "installed_versions",
+        lambda binaries: {"claude": {"version": version}} if version is not None else {},
+    )
+    install_claude_hooks(config_path=config, log_path=log)
+    hooks = json.loads(config.read_text())["hooks"]
+    assert set(hooks) & install._CLAUDE_ACTIVITY_HOOK_MINIMUMS.keys() == set(supported)
+    assert "PermissionRequest" in hooks

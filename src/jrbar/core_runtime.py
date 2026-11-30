@@ -5330,13 +5330,13 @@ def build_headless_controller_class() -> type:
             self._core_prev_asks: dict[str, Any] | None = None
             self._core_prev_devices: dict[str, bool] | None = None
             self._core_extras: dict[str, tuple[float, SessionExtras]] = {}
+            self._core_process_records_seen: dict[str, tuple[object, float]] = {}
             # Rows whose last lookup found a live pid the process table had
             # not seen yet; the table worker's next read expires them.
             self._core_extras_awaiting_table: set[str] = set()
-            # Keyed by (pid, process start epoch), not pid alone: a reused
-            # pid must not inherit the previous owner's terminal. Entries
-            # die with the process; the dict is pruned when it grows.
-            self._core_terminal_by_pid: dict[tuple[int, float | None], dict[str, Any] | None] = {}
+            # PID, start and table capture time fence both reuse and a
+            # changed ancestor chain. The dict is pruned when it grows.
+            self._core_terminal_by_pid: dict[tuple[int, float | None, float], dict[str, Any] | None] = {}
             # Reads the process table off the run loop (never a ``ps`` here).
             self._core_process_table = None
             # Names a run-loop stall while it happens (jrbar.run_loop_watchdog).
@@ -5371,6 +5371,8 @@ def build_headless_controller_class() -> type:
             # holds live hooks behind it (hook_pending).
             self._core_backlog_gate: threading.Event | None = None
             self._core_visual_expiry_timer = None
+            self._core_provider_health_timer = None
+            self._core_provider_health_at = None
             self._core_visual_expiry_at = None
             self._core_linked_sync_timer = None
             self._core_workspace_retry_timer = None
@@ -5836,9 +5838,6 @@ def build_headless_controller_class() -> type:
             try:
                 if self.reap_dead_agent_processes():
                     self.schedule_event_refresh(urgent=True)
-                sweeper = getattr(self, "_process_sweeper", None)
-                if sweeper is not None:
-                    self._core_update_liveness_watches(sweeper.exit_watch_identities)
             finally:
                 self._liveness_worker_sweep_at = self._runtime_worker_monotonic()
 
@@ -6218,11 +6217,19 @@ def build_headless_controller_class() -> type:
             return result
 
         def _core_time_driven_state_live(self) -> bool:
-            """Whether the documents move with the clock alone right now: a
-            live ask's wait and hold, or an escalation under way. Those keep
-            publishing on every refresh, admitted or not."""
+            """Clock changes that still owe a state frame after a quiet refresh."""
             if self._core_prev_asks:
                 return True
+            provider_health_at = getattr(self, "_core_provider_health_at", None)
+            if provider_health_at is not None and provider_health_at <= time.time():
+                return True
+            last_state = (getattr(self, "_core_documents", None) or {}).get("state") or {}
+            providers = (last_state.get("usage") or {}).get("providers", ())
+            if providers:
+                now = time.time()
+                if any(not window["elapsed"] and window["resets_at"] is not None and window["resets_at"] <= now
+                       for provider in providers for window in provider["windows"]):
+                    return True
             stage = getattr(self, "current_escalation_stage", 0)
             try:
                 value = stage() if callable(stage) else int(stage or 0)
@@ -8059,6 +8066,7 @@ def build_headless_controller_class() -> type:
             for name in (
                 "_core_visual_expiry_timer", "_core_linked_sync_timer", "_core_workspace_retry_timer",
                 "_core_settings_timer", "_core_deck_timer", "_core_supervision_timer", "_core_event_refresh_timer",
+                "_core_provider_health_timer",
             ):
                 timer = getattr(self, name, None)
                 setattr(self, name, None)
@@ -8157,6 +8165,29 @@ def build_headless_controller_class() -> type:
 
         # -- publishing --------------------------------------------------------
 
+        def _core_arm_provider_health(self, now: float) -> None:
+            state = getattr(self, "current_operator_state", None)
+            observations = getattr(state, "claude_observations", None)
+            deadline = observations.next_health_change_at(now) if observations is not None else None
+            if deadline == getattr(self, "_core_provider_health_at", None):
+                return
+            previous = getattr(self, "_core_provider_health_timer", None)
+            if previous is not None:
+                previous.invalidate()
+                self._core_provider_health_timer = None
+            self._core_provider_health_at = deadline
+            if deadline is not None:
+                self._core_provider_health_timer = _schedule_timer(
+                    max(0.001, deadline - now), self, "coreProviderHealthTick:", False,
+                )
+
+        def coreProviderHealthTick_(self, timer) -> None:
+            if timer is not self._core_provider_health_timer:
+                return
+            self._core_provider_health_timer = None
+            self._core_provider_health_at = None
+            self._core_publish_state()
+
         def _core_publish_state(self) -> None:
             if getattr(self, "_core_in_refresh", False):
                 # Inside a refresh the tail publishes once; a mid-pipeline
@@ -8171,6 +8202,7 @@ def build_headless_controller_class() -> type:
             except Exception:
                 legacy.log_status_bar(f"core: state projection failed: {traceback.format_exc(limit=6)}")
                 return
+            self._core_arm_provider_health(document["now"] if "now" in document else time.time())
             with self._core_lock:
                 previous = self._core_documents.get("state")
                 if previous is not None and doc_significant_equal("state", previous, document):
@@ -8600,6 +8632,7 @@ def build_headless_controller_class() -> type:
                 # policy for a cache this cheap to refill.
                 self._core_extras.clear()
                 self._core_extras_awaiting_table.clear()
+                self._core_process_records_seen.clear()
             stamp = time.monotonic()
             if table_has_it:
                 self._core_extras_awaiting_table.discard(status.agent_id)
@@ -8709,8 +8742,9 @@ def build_headless_controller_class() -> type:
                         record = None
                     else:
                         alive = record.ended_at_epoch is None and pid_exists(record.pid)
-                        process_alive = bool(alive)
+                        process_alive = True if alive else None
                         if record.ended_at_epoch is not None:
+                            process_alive = False
                             provider_ended = record.end_reason == "hook"
                         if alive:
                             pid = record.pid
@@ -8724,8 +8758,13 @@ def build_headless_controller_class() -> type:
             terminal = None
             settled = True
             if pid is not None:
+                seen = self._core_process_records_seen
+                previous = seen.get(status.agent_id)
+                if previous is None or previous[0] != record:
+                    previous = seen[status.agent_id] = (record, time.monotonic())
                 terminal, settled = self._core_terminal_for_pid(
-                    pid, started_at_epoch=getattr(record, "started_at_epoch", None)
+                    pid, started_at_epoch=getattr(record, "started_at_epoch", None),
+                    observed_after=previous[1], exact=getattr(record, "start_is_exact", False),
                 )
             extras = SessionExtras(
                 pid=pid,
@@ -8762,7 +8801,8 @@ def build_headless_controller_class() -> type:
             return name, cwd
 
         def _core_terminal_for_pid(
-            self, pid: int, *, started_at_epoch: float | None = None
+            self, pid: int, *, started_at_epoch: float | None = None,
+            observed_after: float, exact: bool,
         ) -> tuple[dict[str, Any] | None, bool]:
             """``(terminal, settled)`` for a live pid, from the last process
             table and never a fork: the terminal app the process runs under
@@ -8775,13 +8815,14 @@ def build_headless_controller_class() -> type:
             from .process_registry import START_TOLERANCE_SECONDS, cached_process_table
 
             cached = cached_process_table()
-            table = cached[1] if cached is not None else None
+            table = cached[1] if cached is not None and cached[0] > observed_after else None
             entry = table.get(pid) if table else None
             if (
                 entry is not None
                 and started_at_epoch is not None
                 and entry.started_at_epoch is not None
-                and abs(entry.started_at_epoch - started_at_epoch) > START_TOLERANCE_SECONDS
+                and abs(entry.started_at_epoch - started_at_epoch)
+                > (0.0 if exact and entry.start_is_exact else START_TOLERANCE_SECONDS)
             ):
                 entry = None
             if entry is None:
@@ -8790,7 +8831,7 @@ def build_headless_controller_class() -> type:
                 except Exception:
                     pass
                 return None, False
-            key = (pid, entry.started_at_epoch)
+            key = (pid, entry.started_at_epoch, cached[0])
             if key in self._core_terminal_by_pid:
                 return self._core_terminal_by_pid[key], True
             terminal: dict[str, Any] = {}

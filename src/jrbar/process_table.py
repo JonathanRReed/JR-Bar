@@ -134,5 +134,7 @@ def read_process_table(*, library=None, terminals=None, launch_reader=launch_pat
         if after is None or (after.start_sec, after.start_usec) != (info.start_sec, info.start_usec):
             continue
         started = info.start_sec + info.start_usec / 1_000_000
-        table[pid] = ProcessEntry(pid, info.ppid, started, command, ttys.get(info.ttydev), executable)
+        table[pid] = ProcessEntry(
+            pid, info.ppid, started, command, ttys.get(info.ttydev), executable, start_is_exact=True
+        )
     return table

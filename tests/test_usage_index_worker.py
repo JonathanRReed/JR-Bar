@@ -90,7 +90,7 @@ def test_frozen_parent_reexecutes_the_helper_and_env_can_roll_back(monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.delenv(usage_index_worker.IN_PROCESS_ENV, raising=False)
 
-    def run(command, environment, request, promote):
+    def run(command, environment, request, promote, *, end_by):
         requests.append(command)
         assert json.loads(request)["interactive"] is True
         assert promote is None
@@ -104,8 +104,8 @@ def test_frozen_parent_reexecutes_the_helper_and_env_can_roll_back(monkeypatch):
     assert usage_index_worker.in_process()
 
 
-@pytest.mark.parametrize("reports_progress", [False, True])
-def test_worker_deadline_follows_progress_and_promotes_a_warm_child(monkeypatch, reports_progress):
+@pytest.mark.parametrize("reports_progress, ceiling", [(False, 300), (True, 300), (True, 50)])
+def test_worker_deadline_follows_progress_and_promotes_a_warm_child(monkeypatch, reports_progress, ceiling):
     from jrbar.usage_index_worker import _PROGRESS, _read_worker, _WorkerStalled
 
     now = [0.0]
@@ -137,7 +137,7 @@ def test_worker_deadline_follows_progress_and_promotes_a_warm_child(monkeypatch,
 
         def select(self, remaining):
             next_event = next(arrivals, None)
-            if next_event is None:
+            if next_event is None or next_event[0] > now[0] + remaining:
                 now[0] += remaining
                 return []
             moment, fd, data[0] = next_event
@@ -149,7 +149,11 @@ def test_worker_deadline_follows_progress_and_promotes_a_warm_child(monkeypatch,
     monkeypatch.setattr(os, "set_blocking", lambda *_: None)
     monkeypatch.setattr(os, "write", lambda fd, request: len(request))
     monkeypatch.setattr(os, "read", lambda *_: data[0])
-    if reports_progress:
+    if ceiling == 50:
+        with pytest.raises(usage_index_worker.UsageIndexUnavailable, match="exceeded its time limit"):
+            _read_worker(child, b"request", lambda: now[0] >= 25, clock=lambda: now[0], end_by=ceiling)
+        assert now[0] == 50 and sent == [signal.SIGUSR2]
+    elif reports_progress:
         assert _read_worker(child, b"request", lambda: now[0] >= 25, clock=lambda: now[0]) == b"{}"
         assert now[0] == 59 and sent == [signal.SIGUSR2]
     else:
@@ -163,9 +167,9 @@ def test_stalled_worker_restarts_on_its_committed_index(history_fixture, monkeyp
     real = usage_index_worker._worker_attempt
     inputs = []
 
-    def attempt(command, environment, request, promote):
-        payload = real(command, environment, request, promote)
-        inputs.append((request, payload))
+    def attempt(command, environment, request, promote, *, end_by):
+        payload = real(command, environment, request, promote, end_by=end_by)
+        inputs.append((request, payload, end_by))
         if len(inputs) == 1:
             # Fault after the child committed its index but before the
             # daemon received a complete reply.

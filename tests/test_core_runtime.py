@@ -4345,7 +4345,8 @@ def test_a_state_build_never_forks_ps_on_the_run_loop__and_1_more(cleared, monke
         ),
     )
     monkeypatch.setattr(process_registry, "pid_exists", lambda pid: True)
-    monkeypatch.setattr(process_registry, "_table_cache", None)
+    stale_table = {me: process_registry.ProcessEntry(me, 1, None, "/usr/bin/node", "/dev/ttys001")}
+    monkeypatch.setattr(process_registry, "_table_cache", (time.monotonic() - 1, stale_table))
     controller = cleared
     asked: list[bool] = []
     controller._core_process_table = SimpleNamespace(request=lambda: asked.append(True) or True)

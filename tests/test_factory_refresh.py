@@ -158,7 +158,7 @@ def test_no_connection_makes_no_remote_request(context, remote):
 
 
 @pytest.mark.parametrize("status", [400, 401, 429, 503])
-def test_refresh_failures_are_sanitized_and_preserve_tokens(context, remote, status):
+def test_refresh_failures_are_quiet_and_back_off_for_a_new_collector(context, remote, status, caplog):
     home, store = context
     state, http = remote
     connect_refresh_only(home, store)
@@ -171,13 +171,20 @@ def test_refresh_failures_are_sanitized_and_preserve_tokens(context, remote, sta
     assert saved["refresh_token"] == before["refresh_token"]
     assert not state["requests"]
     count = len(state["refreshes"])
-    collect_factory(preference(), observed_at=1001, credentials=store, http_json=http)
+    restarted = type(store)(backend=store._backend)
+    assert collect_factory(preference(), observed_at=1001, credentials=restarted, http_json=http).reason_code == result.reason_code
+    assert saved["refresh_retry_at"] == 1060
+    assert len(state["refreshes"]) == count
+    for disabled in (preference(enabled=False), preference(usage_consented=False)):
+        assert not collect_factory(disabled, observed_at=1060, credentials=restarted, http_json=http).lanes
+    assert len(state["refreshes"]) == count
+    assert "Factory renewal failed" not in caplog.text
     if status in {400, 401}:
         assert result.reason_code == "factory_refresh_invalid_grant"
         assert saved["refresh_rejected"]
-        assert len(state["refreshes"]) == count
     else:
         assert not saved.get("refresh_rejected")
+        collect_factory(preference(), observed_at=1060, credentials=restarted, http_json=http)
         assert len(state["refreshes"]) == count + 1
 
 
@@ -376,6 +383,7 @@ def replace_browser_refresh(database, value):
 
 
 def test_superseded_refresh_recovers_current_browser_once_without_writes(context, remote, monkeypatch, caplog):
+    caplog.set_level("DEBUG", logger="jrbar.factory_refresh")
     home, store = context
     state, http = remote
     database, _ = connect_refresh_only(home, store)

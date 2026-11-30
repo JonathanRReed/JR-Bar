@@ -19,7 +19,8 @@ def _nested(command: str) -> dict[str, object]:
     return {"matcher": "*", "hooks": [{"type": "command", "command": command}]}
 
 
-def test_detect_log_path_never_adopts_a_pre_rename_log__and_2_more(tmp_path: Path) -> None:
+def test_detect_log_path_never_adopts_a_pre_rename_log__and_2_more(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(install, "_claude_hook_version", lambda: (2, 1, 251))
     # --- scenario: detect_log_path_never_adopts_a_pre_rename_log
     old_log = tmp_path / OLD_STATE / "claude.jsonl"
     settings = tmp_path / ".claude" / "settings.json"

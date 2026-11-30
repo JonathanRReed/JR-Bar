@@ -19,6 +19,7 @@ installed still get a pid.
 from __future__ import annotations
 
 import errno
+import fcntl
 import json
 import math
 import os
@@ -106,6 +107,8 @@ class AgentProcessRecord:
     recorded_at_epoch: float
     ended_at_epoch: float | None = None
     end_reason: str | None = None
+    start_is_exact: bool = False
+    end_delivered: bool = False
 
     def to_payload(self) -> dict[str, Any]:
         return {
@@ -119,6 +122,8 @@ class AgentProcessRecord:
             "recorded_at_epoch": self.recorded_at_epoch,
             "ended_at_epoch": self.ended_at_epoch,
             "end_reason": self.end_reason,
+            "start_is_exact": self.start_is_exact,
+            "end_delivered": self.end_delivered,
         }
 
     @classmethod
@@ -143,6 +148,8 @@ class AgentProcessRecord:
             recorded_at_epoch=float(payload.get("recorded_at_epoch") or 0.0),
             ended_at_epoch=float(ended) if isinstance(ended, (int, float)) else None,
             end_reason=str(payload["end_reason"]) if payload.get("end_reason") else None,
+            start_is_exact=payload.get("start_is_exact") is True,
+            end_delivered=payload.get("end_delivered") is True,
         )
 
 
@@ -158,6 +165,7 @@ class ProcessEntry:
     tty: str | None = None
     # Resolved executable identity, separate from the exec-time launch path.
     executable: str | None = None
+    start_is_exact: bool = False
 
     @property
     def basename(self) -> str:
@@ -239,9 +247,10 @@ def list_processes(runner=subprocess.run, *, fresh: bool = False) -> dict[int, P
         at, table = _table_cache
         if time.monotonic() - at < TABLE_CACHE_SECONDS:
             return table
+    captured_at = time.monotonic()
     table = _list_processes_uncached(runner)
     if cacheable and table:
-        _table_cache = (time.monotonic(), table)
+        _table_cache = (captured_at, table)
     return table
 
 
@@ -432,7 +441,8 @@ def process_is_live(
         if (
             record.started_at_epoch is not None
             and entry.started_at_epoch is not None
-            and abs(entry.started_at_epoch - record.started_at_epoch) > START_TOLERANCE_SECONDS
+            and abs(entry.started_at_epoch - record.started_at_epoch)
+            > (0.0 if record.start_is_exact and entry.start_is_exact else START_TOLERANCE_SECONDS)
         ):
             return False, "pid_reused"
         return True, "alive"
@@ -440,7 +450,8 @@ def process_is_live(
         return False, "process_exited"
     if record.started_at_epoch is not None:
         started = process_start_epoch(record.pid)
-        if started is not None and abs(started - record.started_at_epoch) > START_TOLERANCE_SECONDS:
+        tolerance = 0.0 if sys.platform == "darwin" and record.start_is_exact else START_TOLERANCE_SECONDS
+        if started is not None and abs(started - record.started_at_epoch) > tolerance:
             return False, "pid_reused"
     return True, "alive"
 
@@ -499,15 +510,29 @@ def record_agent_process(
         command=entry.command[:512],
         cwd=cwd,
         recorded_at_epoch=time.time() if now is None else now,
+        start_is_exact=entry.start_is_exact,
     )
     write_record(record, state_dir=state_dir)
     return record
 
 
-def write_record(record: AgentProcessRecord, *, state_dir: Path | None = None) -> None:
+def write_record(
+    record: AgentProcessRecord,
+    *,
+    state_dir: Path | None = None,
+    replacing: AgentProcessRecord | None = None,
+) -> bool:
     path = record_path(record.provider, record.session_id, state_dir)
     ensure_private_directory(path.parent)
-    atomic_private_write(path, json.dumps(record.to_payload(), separators=(",", ":")))
+    descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        if replacing is not None and load_record(record.provider, record.session_id, state_dir=state_dir) != replacing:
+            return False
+        atomic_private_write(path, json.dumps(record.to_payload(), separators=(",", ":")))
+        return True
+    finally:
+        os.close(descriptor)
 
 
 def load_record(
@@ -533,6 +558,7 @@ def note_hook_payload(
     table_loader=list_processes,
     start_pid: int | None = None,
     start_pid_started: float | None = None,
+    queued_at_epoch: float | None = None,
 ) -> None:
     """Register the agent process behind one hook payload.
 
@@ -555,6 +581,9 @@ def note_hook_payload(
         return
     event = str(payload.get("hook_event_name") or "")
     existing = load_record(provider, session_id, state_dir=state_dir)
+    occurred = queued_at_epoch if queued_at_epoch is not None else payload.get("occurred_at_epoch")
+    if existing is not None and type(occurred) in {float, int} and occurred < existing.recorded_at_epoch:
+        return
     if event == "SessionEnd":
         # ``end_reason`` is what tells a provider's own end apart from the
         # liveness sweep's synthetic one, and the app reads it to decide
@@ -572,6 +601,7 @@ def note_hook_payload(
                     end_reason="hook",
                 ),
                 state_dir=state_dir,
+                replacing=existing,
             )
         return
     if provider in SHARED_HOST_PROVIDERS:
@@ -581,15 +611,23 @@ def note_hook_payload(
         return
     if existing is not None and existing.ended_at_epoch is None and event != "SessionStart":
         return
+    if provider == "claude" and existing is not None and existing.ended_at_epoch is not None:
+        if event not in {"SessionStart", "UserPromptSubmit"} or payload.get("source") == "compact":
+            return
+        if type(occurred) in {float, int} and occurred <= existing.ended_at_epoch:
+            return
     table = table_loader()
     if start_pid is not None:
+        if start_pid not in table and table_loader is list_processes:
+            table = list_processes(fresh=True)
         origin = table.get(start_pid)
         if origin is None:
             return
         if (
             start_pid_started is not None
             and origin.started_at_epoch is not None
-            and abs(origin.started_at_epoch - start_pid_started) > START_TOLERANCE_SECONDS
+            and abs(origin.started_at_epoch - start_pid_started)
+            > (0.0 if origin.start_is_exact else START_TOLERANCE_SECONDS)
         ):
             return
     entry = discover_agent_process(provider, start_pid=start_pid, table=table)
@@ -768,32 +806,48 @@ class ProcessSweeper:
         table_loader=list_processes,
         claude_index_loader=claude_session_index,
         clock=time.time,
+        monotonic=time.monotonic,
+        watch_processes=None,
     ) -> None:
         self.state_dir = state_dir
         self._table_loader = table_loader
         self._claude_index_loader = claude_index_loader
         self._clock = clock
-        self._last_sweep_at = 0.0
+        self._monotonic = monotonic
+        self._watch_processes = watch_processes
+        self._watch_identities: dict[int, int] = {}
+        self._records_armed_at: dict[AgentProcessRecord, float] = {}
+        self._table_captured_at = float("-inf")
         self._table: dict[int, ProcessEntry] = {}
         self._needs_fresh_table = False
-        self.exit_watch_identities: dict[int, int] = {}
         # When a recorded death was last said again, and how many times.
         self._reemitted_at: dict[tuple[str, str], tuple[float, int]] = {}
 
-    def _refresh_table(self) -> dict[int, ProcessEntry]:
-        now = self._clock()
-        force = self._needs_fresh_table
+    def _refresh_table(self, *, armed_at: float) -> dict[int, ProcessEntry]:
+        now = self._monotonic()
+        force = self._needs_fresh_table or self._table_captured_at <= armed_at
         self._needs_fresh_table = False
-        if force or now - self._last_sweep_at >= SWEEP_MIN_INTERVAL_SECONDS or not self._table:
-            self._table = dict(list_processes(fresh=True) if force and self._table_loader is list_processes else self._table_loader())
-            self._last_sweep_at = now
+        if force or now - self._table_captured_at >= SWEEP_MIN_INTERVAL_SECONDS or not self._table:
+            self._table = dict(
+                list_processes(fresh=True) if self._table_loader is list_processes else self._table_loader()
+            )
+            self._table_captured_at = now
         return self._table
+
+    def _update_watches(self, identities: dict[int, int]) -> None:
+        if identities != self._watch_identities:
+            if self._watch_processes is not None:
+                self._watch_processes(identities)
+            self._watch_identities = identities
 
     def refresh_before_next_sweep(self) -> None:
         self._needs_fresh_table = True
 
     def sweep(self, sessions: Iterable[tuple[str, str]]) -> list[DeadAgentProcess]:
         return self.classify(sessions)[0]
+
+    def acknowledge_end(self, ended: AgentProcessRecord) -> None:
+        write_record(replace(ended, end_delivered=True), state_dir=self.state_dir, replacing=ended)
 
     def classify(
         self, sessions: Iterable[tuple[str, str]]
@@ -809,14 +863,10 @@ class ProcessSweeper:
         treat membership as "still running" and absence as "no idea".
         """
 
-        self.exit_watch_identities.clear()
         wanted = [(p, s) for p, s in dict.fromkeys(sessions) if p and s]
         if not wanted:
-            return [], frozenset()
-        table = self._refresh_table()
-        if not table:
-            # Cannot see the process table: never declare anything dead --
-            # and never vouch for anything either.
+            self._records_armed_at.clear()
+            self._update_watches({})
             return [], frozenset()
         claude_index: dict[str, ProcessEntry] | None = None
         dead: list[DeadAgentProcess] = []
@@ -825,6 +875,7 @@ class ProcessSweeper:
         for key in list(self._reemitted_at):
             if key not in wanted_keys:
                 del self._reemitted_at[key]
+        records: list[AgentProcessRecord] = []
         for provider, session_id in wanted:
             if provider in SHARED_HOST_PROVIDERS:
                 # The pid on file is the shared host's, alive by design --
@@ -842,7 +893,35 @@ class ProcessSweeper:
                     )
             if record is None:
                 continue
+            records.append(record)
+
+        # Observing the durable record here also works for records written
+        # by earlier builds or before reboot. Try to arm every new identity
+        # before reading the table, even when kqueue cannot watch that PID.
+        active = [record for record in records if record.ended_at_epoch is None]
+        previous = self._records_armed_at
+        identities = {
+            record.pid: (
+                self._watch_identities[record.pid]
+                if record in previous and record.pid in self._watch_identities
+                else round(record.started_at_epoch * 1_000_000)
+            )
+            for record in active
+            if record.started_at_epoch is not None and math.isfinite(record.started_at_epoch)
+        }
+        self._update_watches(identities)
+        armed_at = self._monotonic()
+        self._records_armed_at = {record: previous.get(record, armed_at) for record in active}
+        table = self._refresh_table(armed_at=max(self._records_armed_at.values(), default=float("-inf")))
+        if not table:
+            return [], frozenset()
+
+        resolved: dict[int, int] = {}
+        for record in records:
+            provider, session_id = record.provider, record.session_id
             if record.ended_at_epoch is not None:
+                if record.end_delivered:
+                    continue
                 # Already recorded dead, yet still claimed live past the
                 # grace window: the terminal event never landed. Say it
                 # again -- each caller that keeps listing the session is
@@ -863,11 +942,22 @@ class ProcessSweeper:
                 entry = table.get(record.pid)
                 started = entry.started_at_epoch if entry is not None else None
                 if started is not None:
-                    self.exit_watch_identities[record.pid] = round(started * 1_000_000)
+                    resolved[record.pid] = round(started * 1_000_000)
+                elif record.pid in identities:
+                    resolved[record.pid] = identities[record.pid]
+                continue
+            if self._table_captured_at <= self._records_armed_at[record]:
+                if record.pid in identities:
+                    resolved[record.pid] = identities[record.pid]
                 continue
             ended = replace(record, ended_at_epoch=self._clock(), end_reason=reason)
-            write_record(ended, state_dir=self.state_dir)
-            dead.append(DeadAgentProcess(ended, reason))
+            if write_record(ended, state_dir=self.state_dir, replacing=record):
+                dead.append(DeadAgentProcess(ended, reason))
+        self._update_watches(resolved)
+        armed_at = self._monotonic()
+        for record in active:
+            if record.pid in resolved and resolved[record.pid] != identities.get(record.pid):
+                self._records_armed_at[record] = armed_at
         return dead, frozenset(live)
 
 

@@ -100,15 +100,15 @@ def _exchange(session, expected, credentials, http_json):
                 _check_current(credentials, expected)
                 result = _post_refresh(client, session, http_json, None)
         except ProviderHttpError as error:
-            _LOG.warning("Factory renewal failed status=%d error=%s", error.status, error.error_code)
+            _LOG.debug("Factory renewal failed status=%d error=%s", error.status, error.error_code)
             if error.status not in {400, 401}:
                 raise FactoryRenewalFailure(error.status, error.error_code) from None
             if index + 1 < len(WORKOS_CLIENT_IDS):
                 continue
             raise FactoryRenewalRejected(error.status, error.error_code) from None
         if not isinstance(result, dict) or not _text(result.get("access_token")) or not _text(result.get("refresh_token")):
-            _LOG.warning("Factory renewal failed status=200 error=invalid_response")
-            raise ValueError("invalid Factory renewal")
+            _LOG.debug("Factory renewal failed status=200 error=invalid_response")
+            raise FactoryRenewalFailure(200, "invalid_response")
         updated = {key: value for key, value in session.items() if not key.startswith("refresh_")}
         updated.update(access_token=result["access_token"], refresh_token=result["refresh_token"], client_id=client)
         _save(credentials, expected, updated)
@@ -117,21 +117,33 @@ def _exchange(session, expected, credentials, http_json):
     raise AssertionError("no Factory clients")
 
 
+def _backoff(session, expected, credentials, error, *, now, rejected):
+    failures = min(session.get("refresh_failures", 0) + 1, 20)
+    delay = min(60 * 2 ** (failures - 1), 900)
+    updated = {**session, "refresh_rejected": rejected, "refresh_error": error.error_code,
+               "refresh_status": error.status, "refresh_failures": failures, "refresh_retry_at": now + delay}
+    _save(credentials, expected, updated)
+
+
 def renew(session, expected, credentials, http_json, *, now, source_instance_id="default"):
     """Try the saved token, then one consented browser re-read, with persisted backoff."""
     from .factory_session import read_browser_session, refresh_recovery_allowed
 
     if session["consent_version"] != 2:
         raise FactoryRenewalRejected(401, "unknown_error")
-    rejected = FactoryRenewalRejected(session.get("refresh_status", 401), session.get("refresh_error", "unknown_error"))
-    if session.get("refresh_rejected"):
-        if now < session.get("refresh_retry_at", 0):
-            raise rejected
-    else:
+    status = session.get("refresh_status", 401)
+    code = session.get("refresh_error", "unknown_error")
+    rejected = FactoryRenewalRejected(status, code) if status in {400, 401} else None
+    if now < session.get("refresh_retry_at", 0):
+        raise rejected or FactoryRenewalFailure(status, code)
+    if not session.get("refresh_rejected"):
         try:
             return _exchange(session, expected, credentials, http_json)
         except FactoryRenewalRejected as error:
             rejected = error
+        except FactoryRenewalFailure as error:
+            _backoff(session, expected, credentials, error, now=now, rejected=False)
+            raise
     _check_current(credentials, expected)
     # Version 2 consent includes this profile's three fields even when legacy
     # access-only background repair is disabled. Never scan other profiles.
@@ -146,9 +158,10 @@ def renew(session, expected, credentials, http_json, *, now, source_instance_id=
                 return _exchange(candidate, expected, credentials, http_json)
             except FactoryRenewalRejected as error:
                 rejected = error
-    failures = min(session.get("refresh_failures", 0) + 1, 20)
-    delay = min(60 * 2 ** (failures - 1), 900)
-    updated = {**session, "refresh_rejected": True, "refresh_error": rejected.error_code,
-               "refresh_status": rejected.status, "refresh_failures": failures, "refresh_retry_at": now + delay}
-    _save(credentials, expected, updated)
+            except FactoryRenewalFailure as error:
+                _backoff(session, expected, credentials, error, now=now, rejected=True)
+                raise
+    if rejected is None:
+        rejected = FactoryRenewalRejected(401, "invalid_grant")
+    _backoff(session, expected, credentials, rejected, now=now, rejected=True)
     raise rejected

@@ -131,7 +131,7 @@ class ClaudeObservations:
         return replace(self, sessions=tuple(sessions.items())[-_SESSION_LIMIT:])
 
     def health_document(self, now: float) -> dict:
-        errors = sorted((at for _, at in self.server_errors if now - _ERROR_WINDOW < at <= now), reverse=True)
+        errors = sorted(self._recent_errors(now), reverse=True)
         if len(errors) < _ERROR_THRESHOLD:
             return {}
         return {"claude": {
@@ -139,3 +139,10 @@ class ClaudeObservations:
             "sessions": len(errors),
             "expires_at": errors[_ERROR_THRESHOLD - 1] + _ERROR_WINDOW,
         }}
+
+    def _recent_errors(self, now: float) -> list[float]:
+        return [at for _, at in self.server_errors if at <= now < at + _ERROR_WINDOW]
+
+    def next_health_change_at(self, now: float) -> float | None:
+        errors = self._recent_errors(now)
+        return min(errors) + _ERROR_WINDOW if len(errors) >= _ERROR_THRESHOLD else None

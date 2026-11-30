@@ -64,6 +64,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <sysexits.h>
 #include <signal.h>
 #include <time.h>
 #include <unistd.h>
@@ -872,9 +873,7 @@ int main(int argc, char **argv) {
         free(payload);
         return 0;
     }
-    /* OpenCode's live decision payload contains a resource preview. Its
-     * normal event bridge spools identifiers only. Keep this preview out
-     * of the fallback file and let OpenCode keep its own prompt. */
+    /* OpenCode's bridge retries refusals with an identifiers-only event. */
     int transient = decide && !strcmp(provider, "opencode");
     if (result != 0 && !transient) queue_pending(dir, provider, ppid, ppid_start, queued_at, payload, len, deadline);
     if (reply) {
@@ -884,5 +883,6 @@ int main(int argc, char **argv) {
         free(reply);
     }
     if (cursor) puts("{}");
+    if (transient && result != 0) return EX_TEMPFAIL;
     return 0;
 }

@@ -153,3 +153,58 @@ def test_quiet_recovery_reads_inputs_without_stepping_live_clocks(monkeypatch):
     controller.last_snapshot.statuses = ("fixture session",)
     assert not controller._core_recover_quiet_inputs()
     assert len(calls) == 4
+
+
+def test_provider_health_changes_on_its_deadline_with_no_sessions(monkeypatch):
+    from jrbar import claude_statusline_source
+    from jrbar.claude_activity import ClaudeObservations
+
+    controller, clock, timers = rig(monkeypatch)
+    monkeypatch.setattr(core_runtime, "time", SimpleNamespace(
+        time=lambda: clock[0], monotonic=lambda: clock[0],
+    ))
+    controller.init()
+    monkeypatch.setattr(claude_statusline_source, "publish_statusline_text", lambda *_: None)
+    controller.last_snapshot = SimpleNamespace(statuses=(), stale_statuses=())
+    controller._core_prev_asks = {}
+    frames = []
+    controller._core = SimpleNamespace(publish_state=frames.append)
+    observations = ClaudeObservations(server_errors=tuple(
+        (str(index), 95.0 + index) for index in range(4)
+    ))
+    controller.current_operator_state = SimpleNamespace(claude_observations=observations)
+
+    def state_document():
+        return {"t": "state", "now": clock[0], "health": observations.health_document(clock[0])}
+
+    controller._core_build_state = state_document
+    controller._core_publish_state()
+    controller._core_publish_state()
+    assert len(timers) == 1 and len(frames) == 1
+    assert frames[0]["health"]["claude"]["sessions"] == 4
+
+    clock[0] += timers[-1].delay
+    assert controller._core_time_driven_state_live()
+    controller.coreProviderHealthTick_(timers[-1])
+    assert frames[-1]["health"]["claude"]["sessions"] == 3
+
+    clock[0] += timers[-1].delay
+    controller.coreProviderHealthTick_(timers[-1])
+    assert len(timers) == 2 and frames[-1]["health"] == {}
+    assert controller._core_provider_health_timer is None
+    assert not controller._core_time_driven_state_live()
+
+
+def test_quiet_recovery_owes_one_state_frame_when_a_quota_window_elapses(monkeypatch):
+    controller, clock, _ = rig(monkeypatch)
+    monkeypatch.setattr(core_runtime.time, "time", lambda: clock[0], raising=False)
+    controller._core_prev_asks = {}
+    controller.current_escalation_stage = lambda: 0
+    assert not controller._core_time_driven_state_live()
+    window = {"resets_at": 101.0, "elapsed": False}
+    controller._core_documents = {"state": {"usage": {"providers": [{"windows": [window]}]}}}
+    assert not controller._core_time_driven_state_live()
+    clock[0] = 101.0
+    assert controller._core_time_driven_state_live()
+    window["elapsed"] = True
+    assert not controller._core_time_driven_state_live()
