@@ -4,7 +4,7 @@ import JRBarTestSupport
 import Testing
 @testable import JRBarApp
 
-@Suite("Background file lookups", .temporaryDirectory, .serialized, .timeLimit(.minutes(1)))
+@Suite("Background file lookups", .temporaryDirectory, .serialized)
 @MainActor
 struct BackgroundFileLookupTests {
     private final class Deadline: @unchecked Sendable {
@@ -16,6 +16,24 @@ struct BackgroundFileLookupTests {
 
     @Test("a blocked bundle read leaves Dock targets and main actor responsive")
     func blockedDockLookup() async throws {
+        try await Self.checkBlockedLookup { cache, url in
+            await MainActor.run {
+                let frame = CGRect(x: 0, y: 0, width: 40, height: 40)
+                let tile = DockAXItem(element: AXUIElementCreateSystemWide(), frame: frame,
+                                      title: "Synthetic", url: url, kind: .app)
+                for _ in 0..<50 {
+                    let targets = DockEnhanceController.quickQuitTargets([tile], running: ["example.app"]) {
+                        cache.value(for: $0)
+                    }
+                    #expect(targets.isEmpty)
+                }
+            }
+        }
+    }
+
+    nonisolated static func checkBlockedLookup(
+        whileBlocked: @Sendable (BackgroundLookupCache<URL, String>, URL) async -> Void = { _, _ in }
+    ) async throws {
         let entered = TestSignal(), finished = TestSignal()
         let gate = TestGate(), deadline = Deadline()
         let cache = BackgroundLookupCache<URL, String>(limit: 1,
@@ -28,21 +46,16 @@ struct BackgroundFileLookupTests {
             })
         defer { gate.signal() }
         let url = URL(fileURLWithPath: "/Applications/Synthetic.app")
-        let tile = DockAXItem(element: AXUIElementCreateSystemWide(),
-                             frame: CGRect(x: 0, y: 0, width: 40, height: 40), title: "Synthetic", url: url, kind: .app)
-        let first = DockEnhanceController.quickQuitTargets([tile], running: ["example.app"], resolve: { cache.value(for: $0) })
-        #expect(first.isEmpty)
-        #expect(await entered.wait())
-        for _ in 0..<50 {
-            #expect(DockEnhanceController.quickQuitTargets([tile], running: ["example.app"], resolve: { cache.value(for: $0) }).isEmpty)
-        }
+        #expect(cache.value(for: url) == nil)
+        try #require(await entered.wait(for: .seconds(15)))
+        await whileBlocked(cache, url)
         // The deadline returns while the worker is still held. Late results
         // cannot become quick-quit targets after the lookup timed out.
         deadline.fire()
-        #expect(await finished.wait())
+        try #require(await finished.wait(for: .seconds(15)))
         #expect(await cache.resolve(url) == nil)
         gate.signal()
-        #expect(await finished.wait())
+        try #require(await finished.wait(for: .seconds(15)))
         #expect(cache.value(for: url) == nil)
     }
 
@@ -57,7 +70,7 @@ struct BackgroundFileLookupTests {
         #expect(targets.isEmpty)
     }
 
-    @Test("protected paths submit no reads until that exact item joins the Shelf")
+    @Test("protected paths submit no reads until that exact item joins the Shelf", .timeLimit(.minutes(1)))
     func protectedPathsNeedShelfMembership() async {
         let read = TestSignal()
         let metadata = ExternalFileMetadata(home: "/Users/synthetic", reader: { _ in
@@ -79,7 +92,7 @@ struct BackgroundFileLookupTests {
         #expect(await read.wait())
     }
 
-    @Test("expired work retains its lane instead of spawning more blocked reads")
+    @Test("expired work retains its lane instead of spawning more blocked reads", .timeLimit(.minutes(1)))
     func boundedWorkers() async {
         let entered = TestSignal(), completed = TestSignal(), gate = TestGate(), deadline = Deadline()
         let cache = BackgroundLookupCache<Int, Int>(limit: 1,
@@ -117,7 +130,7 @@ struct BackgroundFileLookupTests {
         #expect(probes == 0)
     }
 
-    @Test("removing and re-adding a Shelf path retires its previous cached grant")
+    @Test("removing and re-adding a Shelf path retires its previous cached grant", .timeLimit(.minutes(1)))
     func shelfGrantIsRetired() async throws {
         let reads = TestEvents<ExternalFileMetadata.Request>()
         let metadata = ExternalFileMetadata(home: "/Users/synthetic", reader: { request in
@@ -136,7 +149,7 @@ struct BackgroundFileLookupTests {
         #expect(first.grant != nil && second.grant != nil && first.grant != second.grant)
     }
 
-    @Test("an unregistered app keeps its declared bundle icon")
+    @Test("an unregistered app keeps its declared bundle icon", .timeLimit(.minutes(1)))
     func declaredBundleIcon() async throws {
         let root = TestTemporaryDirectory.currentURL.appendingPathComponent("jrbar-icon-\(UUID().uuidString)")
         let app = root.appendingPathComponent("Synthetic.app")

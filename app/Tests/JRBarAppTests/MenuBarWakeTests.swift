@@ -194,15 +194,17 @@ struct MenuBarWakeTests {
     }
 
     @MainActor
-    @Test("an event requests fresh listings and ends without a timer or polling", .timeLimit(.minutes(1)),
+    @Test("an event requests fresh listings and ends without a timer or polling",
           arguments: [false, true])
-    func scheduledCheck(incomplete: Bool) async {
+    func scheduledCheck(incomplete: Bool) async throws {
         let rig = makeRig()
-        defer { rig.hider.stop(); rig.hider.onWakeVerdictChange = nil }
+        defer { rig.hider.stop() }
         settle(rig)
-        let events = AsyncStream<MenuBarWakeRecovery.Verdict>.makeStream()
-        rig.hider.onWakeVerdictChange = { events.continuation.yield(rig.hider.wake.verdict) }
-        rig.hider.wakeSleep = { seconds in rig.seconds += seconds }
+        var beats = 0
+        rig.hider.wakeSleep = { seconds in
+            beats += 1
+            rig.seconds += seconds
+        }
         rig.hider.listingIsComplete = { !incomplete }
         var refreshes = 0
         rig.hider.refreshListingAfterReflow = {
@@ -211,12 +213,13 @@ struct MenuBarWakeTests {
             return !incomplete
         }
         rig.hider.noteBarReformed("fixture")
-        for await verdict in events.stream {
-            if verdict == .clear || verdict == .unverified {
-                #expect(verdict == (incomplete ? .unverified : .clear))
-                break
-            }
-        }
+        // The wake task can take at most five steps, and both of its
+        // suspension points use fixtures. Waiting for it measures progress
+        // without assigning a wall-clock budget to the main-actor queue.
+        let check = try #require(rig.hider.wakeTask)
+        await check.value
+        #expect(rig.hider.wake.verdict == (incomplete ? .unverified : .clear))
+        #expect(beats == (incomplete ? 5 : 1))
         #expect(refreshes == (incomplete ? 4 : 1))
         #expect(!rig.hider.wake.isOpen)
     }

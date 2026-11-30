@@ -17,10 +17,13 @@ struct NotchMeterCaptionFitTests {
         }.prefix(3).map(\.id)
     }
 
-    @Test(arguments: Set(ProviderID.aliases.values).sorted(), states)
-    func everyProviderAndState(provider: String, state: String) async throws {
-        let (meter, now) = try Self.makeMeter(provider: provider, state: state)
-        try await check([meter], now: now)
+    @Test(arguments: Set(ProviderID.aliases.values).sorted())
+    func everyProviderAndState(provider: String) async throws {
+        let rows = try Self.states.map { state in
+            let (meter, now) = try Self.makeMeter(provider: provider, state: state)
+            return CaptionCase(meters: [meter], now: now)
+        }
+        try await check(rows)
     }
 
     @Test(arguments: ["runs out", "imminent", "comfortable", "mixed kinds", "mixed run outs", "unequal countdowns", "incident"])
@@ -207,20 +210,46 @@ struct NotchMeterCaptionFitTests {
             .fittingSize.width
     }
 
+    // Caption strings repeat across providers and both widths. Measure a
+    // string once with the test's fixed type size, independent of the row.
+    private static var captionWidths: [String: CGFloat] = [:]
+
+    private static func captionWidth(_ text: String) -> CGFloat {
+        if let width = captionWidths[text] { return width }
+        let width = textWidth(text, size: 10)
+        captionWidths[text] = width
+        return width
+    }
+
+    private struct CaptionCase {
+        let meters: [NotchIslandMeter]
+        let now: Date
+    }
+
     private func check(_ meters: [NotchIslandMeter], now: Date) async throws {
+        try await check([CaptionCase(meters: meters, now: now)])
+    }
+
+    private func check(_ cases: [CaptionCase]) async throws {
         let card = NotchCardView(model: UsageForecastSurfaceTests.notchModel(), style: .island, width: 320)
         for width: CGFloat in [288, 348] {
-            var captions: [String: String] = [:]
-            var widths: [String: CGFloat] = [:]
-            var fonts: [String: CGFloat] = [:]
-            let row = card.meterRows(meters, now: now)
-                .frame(width: width)
-                .onPreferenceChange(NotchMeterCaptionEvidence.self) { captions = $0 }
-                .onPreferenceChange(NotchMeterCaptionWidthEvidence.self) { widths = $0 }
-                .onPreferenceChange(NotchMeterCaptionFontEvidence.self) { fonts = $0 }
-                .environment(\.renderSnapshot, true)
-            let host = NSHostingView(rootView: row)
-            let size = CGSize(width: width, height: CGFloat(meters.count) * 24)
+            var captions: [Int: [String: String]] = [:]
+            var widths: [Int: [String: CGFloat]] = [:]
+            var fonts: [Int: [String: CGFloat]] = [:]
+            let rows = VStack(spacing: 0) {
+                ForEach(cases.indices, id: \.self) { index in
+                    let fixture = cases[index]
+                    card.meterRows(fixture.meters, now: fixture.now)
+                        .frame(width: width)
+                        .onPreferenceChange(NotchMeterCaptionEvidence.self) { captions[index] = $0 }
+                        .onPreferenceChange(NotchMeterCaptionWidthEvidence.self) { widths[index] = $0 }
+                        .onPreferenceChange(NotchMeterCaptionFontEvidence.self) { fonts[index] = $0 }
+                }
+            }
+            .environment(\.renderSnapshot, true)
+            let host = NSHostingView(rootView: rows)
+            let count = cases.reduce(0) { $0 + $1.meters.count }
+            let size = CGSize(width: width, height: CGFloat(count) * 24)
             let window = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: width, height: size.height),
                 styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -233,42 +262,51 @@ struct NotchMeterCaptionFitTests {
                 CATransaction.flush()
                 await drainMainQueue()
             }
-            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
             #expect(!window.isVisible)
             #expect(host.fittingSize.width == width)
-            var sharedForms: [NotchMeterCaption.Kind: Int] = [:]
-            for meter in meters {
-                let caption = NotchMeterCaption(meter: meter, now: now)
-                guard caption.text != nil else { continue }
-                let available = try #require(widths[meter.id])
-                let fitting = caption.forms.firstIndex { Self.textWidth($0, size: 10) <= available + 0.5 }
-                    ?? (caption.forms.count - 1)
-                sharedForms[caption.kind] = max(sharedForms[caption.kind] ?? 0, fitting)
-            }
-            let runOutPrefixes = meters.compactMap { meter -> String? in
-                guard NotchMeterCaption(meter: meter, now: now).kind == .runOut,
-                      let text = captions[meter.id] else { return nil }
-                return text.hasPrefix("Runs out ") ? "Runs out" : "Out"
-            }
-            #expect(Set(runOutPrefixes).count <= 1)
-            for meter in meters {
-                if NotchMeterCaption(meter: meter, now: now).text != nil {
-                    let shown = try #require(captions[meter.id])
-                    let available = try #require(widths[meter.id])
-                    let font = try #require(fonts[meter.id])
-                    let text = NSHostingView(rootView: Text(shown).font(.system(size: font)).monospacedDigit().fixedSize())
-                    let caption = NotchMeterCaption(meter: meter, now: now)
-                    #expect(caption.help.contains(try #require(caption.text)))
-                    let shared = try #require(sharedForms[caption.kind])
-                    #expect(shown == caption.forms[shared])
-                    #expect(font == 10)
-                    #expect(text.fittingSize.width <= available + 0.5,
-                        "\(meter.provider), row \(width): '\(shown)' needs \(text.fittingSize.width), slot has \(available)")
-                } else {
-                    #expect(captions[meter.id] == nil)
-                }
+            for (index, fixture) in cases.enumerated() {
+                try check(fixture, captions: captions[index] ?? [:], widths: widths[index] ?? [:],
+                          fonts: fonts[index] ?? [:], width: width)
             }
         }
+    }
+
+    private func check(_ fixture: CaptionCase, captions: [String: String], widths: [String: CGFloat],
+                       fonts: [String: CGFloat], width: CGFloat) throws {
+        let meters = fixture.meters
+        let now = fixture.now
+        var sharedForms: [NotchMeterCaption.Kind: Int] = [:]
+        for meter in meters {
+            let caption = NotchMeterCaption(meter: meter, now: now)
+            guard caption.text != nil else { continue }
+            let available = try #require(widths[meter.id])
+            let fitting = caption.forms.firstIndex { Self.captionWidth($0) <= available + 0.5 }
+                ?? (caption.forms.count - 1)
+            sharedForms[caption.kind] = max(sharedForms[caption.kind] ?? 0, fitting)
+        }
+        let runOutPrefixes = meters.compactMap { meter -> String? in
+            guard NotchMeterCaption(meter: meter, now: now).kind == .runOut,
+                  let text = captions[meter.id] else { return nil }
+            return text.hasPrefix("Runs out ") ? "Runs out" : "Out"
+        }
+        #expect(Set(runOutPrefixes).count <= 1)
+        for meter in meters {
+            if NotchMeterCaption(meter: meter, now: now).text != nil {
+                let shown = try #require(captions[meter.id])
+                let available = try #require(widths[meter.id])
+                let font = try #require(fonts[meter.id])
+                let caption = NotchMeterCaption(meter: meter, now: now)
+                #expect(caption.help.contains(try #require(caption.text)))
+                let shared = try #require(sharedForms[caption.kind])
+                #expect(shown == caption.forms[shared])
+                #expect(font == 10)
+                let needed = Self.captionWidth(shown)
+                #expect(needed <= available + 0.5,
+                    "\(meter.provider), row \(width): '\(shown)' needs \(needed), slot has \(available)")
+            } else {
+                #expect(captions[meter.id] == nil)
+            }
+        }
+
     }
 }

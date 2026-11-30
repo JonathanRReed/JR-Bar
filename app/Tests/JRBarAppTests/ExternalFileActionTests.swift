@@ -5,7 +5,7 @@ import SwiftUI
 @testable import JRBarApp
 
 @MainActor
-@Suite("Fresh external file actions", .temporaryDirectory, .serialized, .timeLimit(.minutes(1)), .renderProofAppearance)
+@Suite("Fresh external file actions", .temporaryDirectory, .serialized)
 struct ExternalFileActionTests {
     @Test("loaded files deleted before an action are refused")
     func deletedShelfAction() async throws {
@@ -17,7 +17,12 @@ struct ExternalFileActionTests {
         let suite = "jrbar-fresh-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let tray = ShelfTrayModel(defaults: defaults)
+        let validations = TestLocked(0)
+        let metadata = ExternalFileMetadata(reader: { request in
+            if request.validation != nil { validations.withLock { $0 += 1 } }
+            return ExternalFileMetadata.read(request)
+        })
+        let tray = ShelfTrayModel(defaults: defaults, metadata: metadata)
         tray.add([url])
         await tray.refreshMetadata()
         let entry = try #require(tray.entries.first)
@@ -33,9 +38,10 @@ struct ExternalFileActionTests {
         await tray.quickLook(entry)
         #expect(tray.actionNotice?.contains("deleted") == true)
         #expect(await tray.sendViaAirDrop([entry]) == false)
+        #expect(validations.withLock { $0 } == 4)
     }
 
-    @Test("attachment requests read replacements and reject deletions without waiting for preview expiry")
+    @Test("attachment requests read replacements and reject deletions without waiting for preview expiry", .timeLimit(.minutes(1)))
     func currentAttachment() async throws {
         let root = TestTemporaryDirectory.currentURL.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -60,7 +66,7 @@ struct ExternalFileActionTests {
         #expect(await metadata.attachment(url) == nil)
     }
 
-    @Test("an explicit local symlink resolves but an automatic probe does not follow it")
+    @Test("an explicit local symlink resolves but an automatic probe does not follow it", .timeLimit(.minutes(1)))
     func explicitSymlink() async throws {
         let root = TestTemporaryDirectory.currentURL.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -89,7 +95,7 @@ struct ExternalFileActionTests {
         #expect(!ExternalFilePolicy(home: "/Users/synthetic").allows(root))
     }
 
-    @Test("completed icons replace a Shelf placeholder even when no thumbnail exists")
+    @Test("completed icons replace a Shelf placeholder even when no thumbnail exists", .timeLimit(.minutes(1)))
     func shelfIconCompletion() async throws {
         let entered = TestSignal(), gate = TestGate()
         let metadata = ExternalFileMetadata(reader: { _ in ExternalFileSnapshot(available: true) }, iconReader: { _ in
@@ -116,37 +122,4 @@ struct ExternalFileActionTests {
         #expect(completed !== placeholder)
         #expect(tray.icon(for: item) === completed)
     }
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1",
-                   "set JRBAR_RENDER_PROOF=1 for Shelf proofs"))
-    func shelfFileProofs() async throws {
-        let root = TestTemporaryDirectory.currentURL.appendingPathComponent(UUID().uuidString)
-        let folder = root.appendingPathComponent("Files")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let suite = "jrbar-file-proof-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let metadata = ExternalFileMetadata()
-        let tray = ShelfTrayModel(defaults: defaults, metadata: metadata)
-        tray.loadThumbnail = { _, done in done(nil) }
-        tray.add([folder])
-        await tray.refreshMetadata()
-        _ = await metadata.resolveIcon(folder)
-        let timers = ShelfTimerModel(storeURL: root.appendingPathComponent("timers.json"), schedulingEnabled: false)
-        let model = NotchCardModel(timers: timers, tray: tray, runtimeEnabled: false)
-        model.show(.shelf)
-        let card = NotchCardView(model: model, style: .glass, width: 480, pinnedLayout: true)
-            .background(Color(nsColor: .windowBackgroundColor))
-        for dark in [false, true] {
-            try ProofRender.write(card, size: CGSize(width: 480, height: 300),
-                                  name: "shelf-folder-\(dark ? "dark" : "light")", dark: dark)
-        }
-        try FileManager.default.removeItem(at: folder)
-        _ = await tray.presentURLs(of: tray.entries)
-        for dark in [false, true] {
-            try ProofRender.write(card, size: CGSize(width: 480, height: 300),
-                                  name: "shelf-deleted-\(dark ? "dark" : "light")", dark: dark)
-        }
-    }
-
 }

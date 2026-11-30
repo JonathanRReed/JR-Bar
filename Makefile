@@ -49,12 +49,14 @@ test-portable:
 swift-test:
 	"$(PYTHON)" scripts/check_temp_leaks.py --swift
 
-# The render-proof suites, which the normal run skips, drawn into a
-# throwaway folder so a stale expectation fails here instead of on the day
-# someone needs a proof. Set JRBAR_RENDER_PROOF_DIR yourself to keep the PNGs.
+# Run render proofs in their own serial invocation. Do not export the
+# render flag into the behaviour suite. Keep the PNGs by setting the
+# directory, and pass --skip-build in SWIFT_PROOF_TEST_FLAGS after a build.
+SWIFT_PROOF_TEST_FLAGS ?=
 proofs-smoke:
 	@dir="$${JRBAR_RENDER_PROOF_DIR:-$$(mktemp -d "$${TMPDIR:-/tmp}/jrbar-proofs-smoke.XXXXXX")}"; \
-	cd app && JRBAR_RENDER_PROOF=1 JRBAR_RENDER_PROOF_DIR="$$dir" swift test --no-parallel --filter 'RenderProof'; status=$$?; \
+	cd app && JRBAR_RENDER_PROOF=1 JRBAR_RENDER_PROOF_DIR="$$dir" swift test $(SWIFT_PROOF_TEST_FLAGS) --no-parallel \
+	  --filter 'RenderProof|NotchReleaseParityTests|StatusBreathTrackTests/markPixels|ScreenBarKeyframePerformanceTests/linkedRender'; status=$$?; \
 	if [ -z "$$JRBAR_RENDER_PROOF_DIR" ]; then rm -rf "$$dir"; fi; exit $$status
 
 package:

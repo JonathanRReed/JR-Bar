@@ -4,10 +4,9 @@ import IOKit.pwr_mgt
 import Testing
 @testable import JRBarApp
 
-@MainActor
-@Suite("Shared Keep Awake display choice", .serialized, .timeLimit(.minutes(1)))
-struct KeepAwakeDisplayChoiceTests {
-    @Test func displayFactsMustBelongToThisConnectionAndUseTheNewestGeneration() {
+@Suite("Keep Awake display frame ordering", .timeLimit(.minutes(1)))
+struct KeepAwakeDisplayFactsTests {
+    @Test static func displayFactsMustBelongToThisConnectionAndUseTheNewestGeneration() {
         let settings = CoreSettings(generation: 2, document: .object(["keep_display_awake": .bool(false)]))
         let old = CoreSettingsFrame(settings: settings, stream: "old", connectionRevision: 1)
         let current = CoreSettingsFrame(settings: settings, stream: "current", connectionRevision: 2)
@@ -26,7 +25,11 @@ struct KeepAwakeDisplayChoiceTests {
         #expect(SystemTogglesStore.State.latestDisplayChoice(frame: newer, connection: 2,
                                                             stream: "current", receipt: receipt) == false)
     }
+}
 
+@MainActor
+@Suite("Shared Keep Awake display choice", .serialized, .timeLimit(.minutes(1)))
+struct KeepAwakeDisplayChoiceTests {
     @Test(arguments: [false, true])
     func handoverWaitsForTheDisplaySaveAttempt(saved: Bool) async throws {
         let suite = ScratchDefaults.suiteName("display-handover-order")

@@ -324,7 +324,7 @@ final class MenuBarItemHider {
         }
     }
     var onWakeVerdictChange: (@MainActor () -> Void)?
-    private var wakeTask: Task<Void, Never>?
+    private(set) var wakeTask: Task<Void, Never>?
     private var wakeGenerationFloor = -1
     private var wakePassFloor = -1
     var wakeSleep: @MainActor (TimeInterval) async -> Void = { seconds in

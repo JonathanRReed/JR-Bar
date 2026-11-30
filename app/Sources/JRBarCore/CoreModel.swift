@@ -2,6 +2,12 @@ import Foundation
 import Observation
 import Synchronization
 
+/// Each socket reader owns its delta baseline. The callback captures this
+/// reference, and the accumulator stays behind the lock.
+private final class CoreReaderState: Sendable {
+    let accumulator = Mutex(CoreStateAccumulator())
+}
+
 public struct CoreSettingsFrame: Hashable, Sendable {
     public let settings: CoreSettings
     public let stream: String?
@@ -201,18 +207,18 @@ public final class CoreModel {
         guard client == nil else { return }
         clientGeneration &+= 1
         let generation = clientGeneration
-        let readerState = Mutex(CoreStateAccumulator())
+        let readerState = CoreReaderState()
         let client = CoreClient(socketPath: socketPath, replyClock: replyClock, auth: authSecret) { [weak self] event, frame in
             switch event {
             case .message(.stateDelta(let delta)):
                 do {
-                    guard let update = try readerState.withLock({ try $0.apply(delta) }) else { return }
+                    guard let update = try readerState.accumulator.withLock({ try $0.apply(delta) }) else { return }
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.clientGeneration == generation else { return }
                         self.publish(update)
                     }
                 } catch {
-                    readerState.withLock { $0.reject() }
+                    readerState.accumulator.withLock { $0.reject() }
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.clientGeneration == generation else { return }
                         self.rejectDelta(error)
@@ -220,12 +226,12 @@ public final class CoreModel {
                 }
                 return
             case .message(.state(let state)):
-                readerState.withLock { $0.replace(state, frame: frame) }
+                readerState.accumulator.withLock { $0.replace(state, frame: frame) }
             case .connecting, .disconnected:
-                readerState.withLock { $0 = CoreStateAccumulator() }
+                readerState.accumulator.withLock { $0 = CoreStateAccumulator() }
             case .stateRejected, .message(.unknown(type: "state", version: _)),
                  .message(.unknown(type: "state_delta", version: _)):
-                readerState.withLock { $0.reject() }
+                readerState.accumulator.withLock { $0.reject() }
             default: break
             }
             DispatchQueue.main.async { [weak self] in

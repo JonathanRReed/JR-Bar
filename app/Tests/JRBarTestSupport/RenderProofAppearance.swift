@@ -27,6 +27,7 @@ public struct RenderProofAppearanceTrait: SuiteTrait, TestTrait, TestScoping {
                              performing function: @Sendable () async throws -> Void) async throws {
         if ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" {
             try await RenderProofAppearance.pinDefaultAccent()
+            await Task.yield()
         }
         try await function()
     }
