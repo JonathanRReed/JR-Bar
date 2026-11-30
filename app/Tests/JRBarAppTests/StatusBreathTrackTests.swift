@@ -27,12 +27,14 @@ struct StatusBreathTrackTests {
         let layer = CountingLayer()
         layer.speed = 0
         StatusBreathTrack.setMarkBreathing(true, on: layer)
-        let animation = try #require(layer.animation(forKey: "status-mark-breath") as? CABasicAnimation)
+        let animation = try #require(layer.animation(forKey: "status-mark-breath") as? CAKeyframeAnimation)
         #expect(animation.keyPath == "opacity")
-        #expect(animation.duration * 2 == 1.6)
-        #expect(animation.fromValue as? Double == 1)
-        #expect(animation.toValue as? Double == 0.6)
-        #expect(animation.autoreverses && animation.repeatCount == .infinity)
+        #expect(animation.duration == 1.6)
+        #expect(animation.calculationMode == .discrete)
+        #expect(animation.values?.count == 16)
+        #expect(animation.keyTimes?.count == 17)
+        #expect(animation.preferredFrameRateRange.maximum == 10)
+        #expect(animation.repeatCount == .infinity)
         #expect(animation.delegate == nil)
         for frame in 0..<600 {
             layer.timeOffset = Double(frame) / 60
@@ -42,6 +44,43 @@ struct StatusBreathTrackTests {
         #expect(layer.drawingCallbacks == 0)
         StatusBreathTrack.setMarkBreathing(false, on: layer)
         #expect(layer.animationKeys()?.isEmpty != false)
+    }
+
+    @Test("all sixteen status mark stops match the continuous breath at their phases")
+    func markPixels() throws {
+        let animation = StatusBreathTrack.markAnimation()
+        let values = try #require(animation.values as? [Double])
+        let image = try #require(StatusBreathTrack.raster(StatusIconRenderer.markBar(ink: .white), scale: 2))
+        let width = image.width
+        let height = image.height
+        func canvas(width: Int, height: Int) throws -> CGContext {
+            try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        }
+        func render(alpha: Double) throws -> Data {
+            let context = try canvas(width: width, height: height)
+            context.setAlpha(alpha)
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return Data(bytes: try #require(context.data), count: height * width * 4)
+        }
+        let proof = try canvas(width: width * values.count, height: height * 2)
+        for (step, value) in values.enumerated() {
+            let time = Double(step) * 0.1
+            let continuous = 1 - 0.5 * min(time, 1.6 - time)
+            #expect(try render(alpha: value) == render(alpha: continuous))
+            for (row, alpha) in [continuous, value].enumerated() {
+                proof.setAlpha(alpha)
+                proof.draw(image, in: CGRect(x: step * width, y: row * height, width: width, height: height))
+            }
+        }
+        #expect(values.min() == 0.6 && values.max() == 1)
+        if ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" {
+            let output = NSBitmapImageRep(cgImage: try #require(proof.makeImage()))
+            let png = try #require(output.representation(using: .png, properties: [:]))
+            try FileManager.default.createDirectory(at: ProofRender.directory, withIntermediateDirectories: true)
+            try png.write(to: ProofRender.directory.appendingPathComponent("status-mark-breath-steps.png"))
+        }
     }
 
     @Test("four compositor frames carry the old two-per-second status pixels")
