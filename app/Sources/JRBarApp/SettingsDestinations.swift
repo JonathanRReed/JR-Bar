@@ -67,7 +67,7 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
         case .devices:
             if entry.group == "Dimming" || entry.group == "Auto-dim details" { return .dimming }
             if entry.group == "Stream Deck" { return .remote }
-            if entry.group == "Screen Bar", !["Screen Bar", "In full screen", "Hide over these apps"].contains(entry.title) {
+            if entry.group == SurfaceWords.screenBar, ![SurfaceWords.screenBar, "In full screen", "Hide over these apps"].contains(entry.title) {
                 return .screenBar
             }
             return nil
@@ -87,7 +87,7 @@ struct SettingsSheetContent: View {
         switch sheet {
         case .advanced: return "Advanced"
         case .device: return nil
-        case .creatorMicro: return "Creator Micro"
+        case .creatorMicro: return SurfaceWords.creatorMicro
         case .feature(let id): return store.cardToy(id)?.name ?? "Options"
         case .holidayOptions: return "Holidays"
         }

@@ -4,6 +4,18 @@ import Testing
 
 @Suite("Shared wording")
 struct WordingTests {
+    @Test func surfaceNamesHaveOneSpelling() {
+        let names = [SurfaceWords.statusItem, SurfaceWords.panel, SurfaceWords.screenBar,
+            SurfaceWords.notchIsland, SurfaceWords.agents, SurfaceWords.usageCenter, SurfaceWords.summary,
+            SurfaceWords.history, SurfaceWords.studio, SurfaceWords.creatorMicro, SurfaceWords.palette,
+            SurfaceWords.settings, SurfaceWords.toys, SurfaceWords.macControls, SurfaceWords.shelfSwitches,
+            SurfaceWords.whatsNew, SurfaceWords.backgroundService]
+        let expected = ["Status item", "Panel", "Screen Bar", "Notch island", "Agents", "Usage Center",
+            "Summary", "History", "Studio", "Creator Micro", "Command Palette", "Settings", "Toys",
+            "Mac controls", "Shelf switches", "What's New", "background service"]
+        #expect(names == expected)
+    }
+
     @Test func eventStampsUseThePersonsClockAndNameOtherDays() {
         let us = Locale(identifier: "en_US")
         let utc = TimeZone(identifier: "UTC")!

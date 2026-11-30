@@ -557,7 +557,7 @@ struct LEDSStudioView: View {
                                     ledCount: 2, style: .dots, dotSize: 18, spacing: 12)
                         .frame(width: 120)
                 }
-                previewBlock("Screen Bar") {
+                previewBlock(SurfaceWords.screenBar) {
                     LEDStripPreview(program: program, ledCount: 8, style: .band, dotSize: 8)
                 }
                 playButtons

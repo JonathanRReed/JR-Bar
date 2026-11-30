@@ -39,7 +39,7 @@ struct CalibrationSheet: View {
 
     private var device: SettingsStore.DeviceEntry? { store.deviceEntries.first { $0.id == deviceID } }
     private var isScreenBar: Bool { deviceID == "virtual:status-bar" || device?.kind == "screen_bar" }
-    private var deviceName: String { device?.name ?? (isScreenBar ? "Screen Bar" : deviceID) }
+    private var deviceName: String { device?.name ?? (isScreenBar ? SurfaceWords.screenBar : deviceID) }
     /// The header tile's glyph: the band, the Dot or the strip.
     private var deviceSymbol: String {
         if isScreenBar { return "rectangle.topthird.inset.filled" }

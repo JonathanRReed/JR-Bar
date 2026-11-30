@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// The panel uses complete usage rows. Extra providers open in Usage Center.
 @MainActor
 struct PanelComposition {
-    static let sectionOrder = ["Needs you", "Agents", "Usage"]
+    static let sectionOrder = ["Needs you", SurfaceWords.agents, "Usage"]
     static let width: CGFloat = 372
     static let rowHeight: CGFloat = 44
     static let memberHeight: CGFloat = 28
@@ -130,16 +130,12 @@ struct PanelComposition {
         return used
     }
 
-    /// A row's height. With the monitor down every reading is stale and its
-    /// row adds a "Stale · Read 41m ago" line, so `connected: false` gives
-    /// it the stale row's room.
+    /// Stale ages occupy the reset slot. Only recovery messages and actions add height.
     static func usageHeight(_ usage: CoreProviderUsage, connected: Bool = true) -> CGFloat {
         let additional = UsageGaugeRow.panelAdditionalHeight(usage)
         if usage.availability == "not_found" { return UsageGaugeRow.compactRowHeight }
         let action = usage.action?.isEmpty == false
-        // A row with a button or a failure has its name, a status of up to
-        // two lines (the rest is in its tooltip) and the button. With the
-        // monitor down, the age line takes the status's second line.
+        // Custom recovery messages keep two lines. Their full text is in the tooltip.
         if action || usage.availability == "failing" {
             return (usage.statusText == nil ? 66 : 96) + additional
         }
@@ -163,7 +159,7 @@ struct PanelAgentsSection: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if composition.showsAgentHeading { panelSectionTitle("Agents", trailing: store.findSummary) }
+            if composition.showsAgentHeading { panelSectionTitle(SurfaceWords.agents, trailing: store.findSummary) }
             ScrollViewReader { proxy in
                 SnapshotScrollView {
                     VStack(spacing: 0) {
@@ -465,7 +461,7 @@ struct PanelProviderSection: View {
             HStack {
                 Spacer()
                 Text("Menu bar").frame(width: 58)
-                Text("Panel").frame(width: 48)
+                Text(SurfaceWords.panel).frame(width: 48)
             }
             .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
             .padding(.horizontal, JRBarTokens.Space.md).frame(height: 20)

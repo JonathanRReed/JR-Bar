@@ -281,7 +281,7 @@ extension SettingsStore.Chapter {
         case .usage: return SettingsStore.groupAnchor("Usage")
         case .sounds: return SettingsStore.groupAnchor("Event sounds")
         case .lighting: return SettingsStore.groupAnchor("Provider colours")
-        case .toys: return SettingsStore.groupAnchor("Toys")
+        case .toys: return SettingsStore.groupAnchor(SurfaceWords.toys)
         case .advanced: return SettingsStore.groupAnchor("Advanced")
         default: return nil
         }

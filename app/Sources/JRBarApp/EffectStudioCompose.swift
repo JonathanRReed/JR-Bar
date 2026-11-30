@@ -1,3 +1,4 @@
+import JRBarCore
 import JRBarUI
 import AppKit
 import JRBarLEDS
@@ -171,7 +172,7 @@ struct ComposeSheet: View {
                     LEDStripPreview(program: analysis.compiled.program, ledCount: 2, style: .dots, dotSize: 14, spacing: 9)
                         .frame(width: 70)
                 }
-                preview("Screen Bar") {
+                preview(SurfaceWords.screenBar) {
                     LEDStripPreview(program: analysis.compiled.program, ledCount: 8, style: .band, dotSize: 7)
                         .frame(width: 150)
                 }

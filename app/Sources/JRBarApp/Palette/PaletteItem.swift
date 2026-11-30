@@ -34,7 +34,7 @@ struct PaletteSection: Hashable, Sendable {
     static let usage = PaletteSection(id: "usage", title: "Usage", order: 55)
     static let automation = PaletteSection(id: "automation", title: "Profiles & rules", order: 60)
     /// Feed the tank, the tank itself, Confetti.
-    static let toys = PaletteSection(id: "toys", title: "Toys", order: 70)
+    static let toys = PaletteSection(id: "toys", title: SurfaceWords.toys, order: 70)
     static let open = PaletteSection(id: "open", title: "Open", order: 80)
     static let settings = PaletteSection(id: "settings", title: SurfaceWords.settings, order: 90)
     /// History's matches for a query, after everything the palette already knew.

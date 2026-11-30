@@ -719,7 +719,7 @@ final class PanelStore {
             let total = state.mainSessions.count
             return total == 0 ? "No agents running" : (total == 1 ? "1 agent, quiet" : "\(total) agents, quiet")
         }
-        return Self.countLine(parts: parts, headerWord: "Agents", total: state.mainSessions.count)
+        return Self.countLine(parts: parts, headerWord: SurfaceWords.agents, total: state.mainSessions.count)
     }
 
     /// What the header and the status item's tooltip say while the monitor's
@@ -1773,7 +1773,7 @@ final class PanelStore {
         switch kind {
         case "pro": return "Pro"
         case "dot": return "Dot"
-        case "screen_bar": return "Screen Bar"
+        case "screen_bar": return SurfaceWords.screenBar
         default: return "Light device"
         }
     }

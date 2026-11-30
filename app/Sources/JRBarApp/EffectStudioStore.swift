@@ -633,7 +633,7 @@ final class EffectStudioStore {
     /// Bar — always on screen, so an effect can be auditioned with no
     /// hardware at all (`preview_program` takes the `screen_bar` surface).
     var playSurface: (surface: String, ledCount: Int, name: String) {
-        previewSurface ?? ("screen_bar", ScreenBarGeometry.ledCount, "Screen Bar")
+        previewSurface ?? ("screen_bar", ScreenBarGeometry.ledCount, SurfaceWords.screenBar)
     }
 
     /// Whether a preview on `surface` needs the one-time hardware consent:
@@ -975,7 +975,7 @@ final class EffectStudioStore {
         guard let target = assignment.targetID else { return "Everywhere" }
         switch assignment.scope {
         case .device:
-            if target == "screen-bar" { return "Screen Bar" }
+            if target == "screen-bar" { return SurfaceWords.screenBar }
             return core.devices.first { $0.id == target }?.name ?? target
         case .provider:
             return ProviderStyle.style(for: target).name

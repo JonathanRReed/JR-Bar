@@ -41,11 +41,11 @@ final class SettingsStore {
         var title: String {
             switch self {
             case .general: return "General"
-            case .agents: return "Agents"
+            case .agents: return SurfaceWords.agents
             case .alerts: return "Alerts"
             case .devices: return "Lights"
             case .utilities: return "Notch & Tools"
-            case .toys: return "Toys"
+            case .toys: return SurfaceWords.toys
             case .shortcuts: return "Shortcuts"
             case .remote: return "Remote"
             case .notch: return "Notch & Tools"
@@ -190,12 +190,12 @@ final class SettingsStore {
         var title: String {
             switch self {
             case .general: return "General"
-            case .agents: return "Agents"
+            case .agents: return SurfaceWords.agents
             case .usage: return "Usage"
             case .devices: return "Lights"
             case .utilities: return "Utilities"
             case .lighting: return "Lighting"
-            case .toys: return "Toys"
+            case .toys: return SurfaceWords.toys
             case .notifications: return "Alerts"
             case .sounds: return "Sounds"
             case .shortcuts: return "Shortcuts"
@@ -886,7 +886,7 @@ final class SettingsStore {
 
     private func groupFolds(holding entry: SettingsSearchEntry) -> [String] {
         switch (entry.chapter, entry.group) {
-        case (.devices, "Creator Micro"): return [SettingsFold.creatorMicro]
+        case (.devices, SurfaceWords.creatorMicro): return [SettingsFold.creatorMicro]
         case (.devices, "Stream Deck"): return [SettingsFold.streamDeck]
         case (.lighting, "Provider colours"): return [SettingsFold.providerColours]
         case (.shortcuts, "Actions"): return [SettingsFold.shortcutActions]
@@ -2364,7 +2364,7 @@ enum SettingsFold {
 
     /// Rows listed in search that live inside one of those disclosures.
     static let nested: [(chapter: SettingsStore.Chapter, group: String, titles: Set<String>, fold: String)] = [
-        (.devices, "Screen Bar", ["Gap width", "Mark width", "Notch wings", "Notch shape", "Corner radius"], screenBarAdvanced),
+        (.devices, SurfaceWords.screenBar, ["Gap width", "Mark width", "Notch wings", "Notch shape", "Corner radius"], screenBarAdvanced),
         (.devices, "Pro & Dot", ["Keep in step", "Sync tolerance"], dotClock),
     ]
 }

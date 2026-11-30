@@ -42,7 +42,7 @@ enum DeviceConnectionState: String, CaseIterable {
         switch kind {
         case "pro": "SidePulse"
         case "dot": "PulseDot"
-        case "screen_bar": "Screen Bar"
+        case "screen_bar": SurfaceWords.screenBar
         case "deck": "Creator Micro 2"
         default: fallback ?? "Device"
         }

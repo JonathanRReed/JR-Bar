@@ -160,7 +160,7 @@ struct EffectSituationPanel: View {
                         ForEach(store.providerTargets, id: \.id) { Text($0.label).tag($0.id) }
                     }
                     picker("Where", selection: $surface) {
-                        Text("Screen Bar").tag("screen-bar")
+                        Text(SurfaceWords.screenBar).tag("screen-bar")
                         ForEach(store.deviceTargets, id: \.id) { Text($0.label).tag($0.id) }
                     }
                 }

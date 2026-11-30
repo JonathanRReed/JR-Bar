@@ -447,7 +447,7 @@ struct EffectInspectorPane: View {
     static func surfaceName(_ surface: String) -> String {
         switch surface {
         case "status_bar": return "menu bar"
-        case "screen_bar": return "Screen Bar"
+        case "screen_bar": return SurfaceWords.screenBar
         case "sidepulse_pro": return "Pro"
         case "sidepulse_dot": return "Dot"
         case "glance_light": return "glance"
@@ -961,7 +961,7 @@ struct EffectLiveOutput: View {
 
     private static func label(_ name: String) -> String {
         switch name {
-        case "screen_bar": return "Screen Bar"
+        case "screen_bar": return SurfaceWords.screenBar
         case "pro": return "SidePulse Pro"
         case "hardware": return "SidePulse"
         case "dot": return "SidePulse Dot"

@@ -49,10 +49,10 @@ struct ScreenBarSettingsCard: View {
     let device: SettingsStore.DeviceEntry?
 
     var body: some View {
-        SettingGroup("Screen Bar") {
+        SettingGroup(SurfaceWords.screenBar) {
             Provided(store, "virtual_status_device_enabled") {
-                SettingsRow("Screen Bar") {
-                    Toggle("Screen Bar", isOn: enabled).labelsHidden().toggleStyle(.switch)
+                SettingsRow(SurfaceWords.screenBar) {
+                    Toggle(SurfaceWords.screenBar, isOn: enabled).labelsHidden().toggleStyle(.switch)
                 }
             }
             ScreenBarCard(store: store, device: device)
@@ -477,7 +477,7 @@ struct ScreenBarOptions: View {
         }
         if let device {
             SettingGroup("Light") {
-                DeviceReceiptRow(store: store, deviceID: device.id, deviceName: "Screen Bar")
+                DeviceReceiptRow(store: store, deviceID: device.id, deviceName: SurfaceWords.screenBar)
                 DeviceHardwareSettings(store: store, device: device)
             }
         }

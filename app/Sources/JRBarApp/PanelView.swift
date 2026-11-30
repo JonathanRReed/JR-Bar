@@ -37,13 +37,13 @@ struct PanelView: View {
                             }
                         }.frame(height: composition.asksHeight)
                     } else {
-                        Text("Nothing needs you")
+                        Text(store.isLive ? "Nothing needs you" : "Asks unavailable")
                             .font(JRBarTokens.TypeStyle.caption.font)
                             .foregroundStyle(JRBarTokens.Ink.secondary)
                             .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight, alignment: .leading)
                             .padding(.horizontal, JRBarTokens.Space.md)
                     }
-                case "Agents":
+                case SurfaceWords.agents:
                     PanelAgentsSection(store: store, composition: composition)
                 default:
                     Hairline()
@@ -987,7 +987,7 @@ struct PanelDevicesRow: View {
         if store.core.lights?.linked == true, store.core.lights?.hardware != nil {
             barHelp += " · in step with the strip"
         }
-        result.append(("screen_bar", "Screen Bar", barShown, barHelp, bar == nil ? "not reported" : (barShown ? "shown" : "hidden")))
+        result.append(("screen_bar", SurfaceWords.screenBar, barShown, barHelp, bar == nil ? "not reported" : (barShown ? "shown" : "hidden")))
         return result.map { (id: $0.0, name: $0.1, present: $0.2, help: $0.3, state: $0.4) }
     }
 

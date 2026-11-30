@@ -214,7 +214,7 @@ struct PaletteSourcesTests {
         #expect(items.map(\.id) == ["quiet.1h", "quiet.morning", "quiet.forever"])
         let hour = items[0]
         #expect(hour.title == "Quiet for 1 hour")
-        #expect(hour.subtitle == "Pause alerts — pauses banners and sounds")
+        #expect(hour.subtitle == "Pause alerts")
         #expect(hour.primary?.title == "Pause alerts for 1 hour")
         #expect(hour.actions.count == PanelStore.quietModes.count)
         _ = hour.primary?.run()
@@ -392,7 +392,7 @@ struct PaletteSourcesTests {
         #expect(row.id == "quiet.typed")
         #expect(row.title == "Quiet for 45 minutes")
         let ends = PanelStore.clockTime(now.addingTimeInterval(45 * 60))
-        #expect(row.subtitle == "Pause alerts — pauses banners and sounds, until \(ends)")
+        #expect(row.subtitle == "Pause alerts until \(ends)")
         #expect(row.primary?.title == "Pause alerts for 45 minutes")
         #expect(row.actions.count == PanelStore.quietModes.count)
         _ = row.primary?.run()

@@ -346,7 +346,7 @@ public enum LightExplainer {
 
     static func details(lights: CoreLights, context: Context, kind: LightWhy) -> [LightExplanation.Detail] {
         var result: [LightExplanation.Detail] = []
-        for (key, label) in [("hardware", "Hardware"), ("screen_bar", "Screen Bar"), ("dot", "Dot")] {
+        for (key, label) in [("hardware", "Hardware"), ("screen_bar", SurfaceWords.screenBar), ("dot", "Dot")] {
             guard let surface = lights.surfaces[key] else { continue }
             var parts: [String] = []
             if let leds = surface.ledCount { parts.append("\(leds) LEDs") }

@@ -47,7 +47,7 @@ extension EffectStudioStore {
             case "Role": target = (.devices, "dot_role")
             case "Also glow for finished runs": target = (.devices, "dot_role_include_completions")
             default:
-                let device = settings.deviceEntries.first { entry.group != "Screen Bar" || $0.kind == "screen_bar" }
+                let device = settings.deviceEntries.first { entry.group != SurfaceWords.screenBar || $0.kind == "screen_bar" }
                 let paths = ["Display": "led_display", "Pin to": "provider_pin", "Asks only": "signal_policy", "Mix": "blend_mode"]
                 target = (.devices, "\(device?.prefix ?? "devices.0").\(paths[entry.title] ?? "led_display")")
             }

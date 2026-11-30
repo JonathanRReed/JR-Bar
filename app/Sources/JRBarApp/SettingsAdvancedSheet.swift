@@ -756,7 +756,7 @@ private struct QuickTogglesGroup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
             SettingsFeatureHeading(
-                title: "Shelf switches", symbol: "switch.2",
+                title: SurfaceWords.shelfSwitches, symbol: "switch.2",
                 purpose: "Choose the shelf's controls and their keyboard shortcuts.",
                 status: "\(toggles.strip.count) of \(SystemToggle.allCases.count) controls shown")
             SettingGroup("Quick toggles") {

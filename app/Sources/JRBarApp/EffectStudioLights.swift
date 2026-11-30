@@ -177,7 +177,7 @@ final class EffectStudioLights {
 
 
     func deviceName(_ id: String) -> String {
-        if id == "virtual:status-bar" { return "Screen Bar" }
+        if id == "virtual:status-bar" { return SurfaceWords.screenBar }
         if let device = settings.deviceEntries.first(where: { $0.id == id }) { return device.name }
         if let device = core.devices.first(where: { $0.id == id }) {
             return device.name ?? (device.kind == "dot" ? "PulseDot" : "SidePulse Pro")
@@ -284,7 +284,7 @@ final class EffectStudioLights {
                     "led_count": .number(8),
                 ], as: StudioFleetPreview.self)
                 guard revision == self.playRevision, sourceKey == self.previewKey, !Task.isCancelled else { return }
-                self.auditions["Screen Bar"] = screen
+                self.auditions[SurfaceWords.screenBar] = screen
                 var programs = [("screen_bar", screen.program)]
                 for device in devices {
                     let preview = try await self.core.request("preview_fleet", args: [

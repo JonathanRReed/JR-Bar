@@ -2,6 +2,13 @@ import Foundation
 
 /// Names shown in windows, menus, search, accessibility and documentation.
 public enum SurfaceWords {
+    public static let statusItem = "Status item"
+    public static let panel = "Panel"
+    public static let screenBar = "Screen Bar"
+    public static let notchIsland = "Notch island"
+    public static let toys = "Toys"
+    public static let macControls = "Mac controls"
+    public static let shelfSwitches = "Shelf switches"
     public static let agents = "Agents"
     public static let summary = "Summary"
     public static let usageCenter = "Usage Center"

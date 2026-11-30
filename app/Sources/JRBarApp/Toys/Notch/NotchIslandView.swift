@@ -165,7 +165,7 @@ struct NotchIslandView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { toy.islandTapped() }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Notch island")
+                    .accessibilityLabel(SurfaceWords.notchIsland)
                     .accessibilityValue(summary.statusLine + mediaSpokenSuffix + sensorSpokenSuffix)
                     .accessibilityHint("Opens the notch card")
                     .accessibilityAddTraits(.isButton)

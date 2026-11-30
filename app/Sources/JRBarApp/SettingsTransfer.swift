@@ -23,7 +23,7 @@ struct SettingsBundle: Equatable, Sendable {
             case .monitor: return "Background service settings"
             case .devices: return "Devices"
             case .utilities: return "Utilities"
-            case .toys: return "Toys"
+            case .toys: return SurfaceWords.toys
             case .preferences: return "Shortcuts, sounds and app preferences"
             }
         }
@@ -474,7 +474,7 @@ struct SettingsBundle: Equatable, Sendable {
             throw ReadError.malformedPage("Utilities")
         }
         if pageContent(bundle.toys, matching: toyFields) == .malformed {
-            throw ReadError.malformedPage("Toys")
+            throw ReadError.malformedPage(SurfaceWords.toys)
         }
         for (key, item) in value[Keys.preferences.rawValue]?.objectValue ?? [:] where travels(key) {
             bundle.preferences[key] = item

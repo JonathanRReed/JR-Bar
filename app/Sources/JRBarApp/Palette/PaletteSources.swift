@@ -422,15 +422,6 @@ struct QuietPaletteVerbs {
 }
 
 enum QuietPaletteRows {
-    /// What each mode does, in the words the footer's help uses.
-    static let modeLines: [String: String] = [
-        "pause": "hides everything",
-        "dim": "stills the lights",
-        "mute": "pauses banners and sounds",
-        "asks_only": "lets only asks through",
-        "dark": "pauses alerts and turns lights off",
-    ]
-
     /// The panel's presets — 30 minutes, an hour, four, until 08:00 —
     /// each running the remembered mode on Return, with every other
     /// mode one ⌘K away; plus End quiet while a quiet this palette or
@@ -463,7 +454,7 @@ enum QuietPaletteRows {
             let title = preset.id == "1h" ? "Quiet for \(preset.label)" : "Quiet \(preset.label)"
             items.append(PaletteItem(
                 id: "quiet.\(preset.id)", title: title,
-                subtitle: "\(current.label) — \(modeLines[current.id] ?? "quiet")",
+                subtitle: current.label,
                 keywords: ["dnd", "do not disturb", "pause", "mute", "silence", "snooze"],
                 icon: .symbol("moon.zzz.fill", .purple), kind: "Quiet", section: .quiet,
                 actions: modeActions(leading: current.id, phrase: phrase, seconds: preset.seconds, verbs: verbs)))
@@ -507,7 +498,7 @@ enum QuietPaletteRows {
         let preset = fixedPresets.first { $0.seconds == asked.seconds }
         return [PaletteItem(
             id: "quiet.\(preset?.id ?? "typed")", title: "Quiet for \(label)",
-            subtitle: "\(lead.label) — \(modeLines[lead.id] ?? "quiet"), until \(ends)",
+            subtitle: "\(lead.label) until \(ends)",
             icon: .symbol("moon.zzz.fill", .purple), kind: "Quiet", section: .quiet,
             actions: modeActions(leading: lead.id, phrase: "for \(label)", seconds: asked.seconds, verbs: verbs))]
     }
@@ -572,7 +563,7 @@ enum LightsPaletteRows {
                 opensActions: true))
         }
         items.append(PaletteItem(
-            id: "lights.screenBar", title: "Screen Bar",
+            id: "lights.screenBar", title: SurfaceWords.screenBar,
             subtitle: "The light under the notch",
             keywords: ["band", "notch", "light"],
             icon: .symbol("rectangle.topthird.inset.filled", .blue),
