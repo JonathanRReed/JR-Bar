@@ -1552,7 +1552,7 @@ private struct BuddyControlsView: View {
             SettingGroup("Character") {
                 // One way to choose: the tiles. A menu beside them repeated
                 // the same choice.
-                SettingLabel(title: "Character",
+                SettingsInformationRow(title: "Character",
                     subtitle: toy.miniMode
                         ? "Mini shows only the status dot. Turn Mini off to pick one."
                         : "Who lives in your notch.")

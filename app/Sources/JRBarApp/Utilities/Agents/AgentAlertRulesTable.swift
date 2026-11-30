@@ -14,7 +14,7 @@ struct AgentAlertRulesTable: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
-            SettingLabel(title: "Alert rules",
+            SettingsInformationRow(title: "Alert rules",
                          subtitle: "Choose which events each provider can announce. Unchanged rules follow Alerts & Sounds.")
             let providers = utility.alertProviders
             if providers.isEmpty {

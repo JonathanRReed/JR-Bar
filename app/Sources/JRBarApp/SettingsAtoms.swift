@@ -195,12 +195,24 @@ struct CardToggleStyle: ToggleStyle {
 /// A card-body labelled row: the form's own layout, with a row's air.
 struct CardLabeledContentStyle: LabeledContentStyle {
     @Environment(\.adaptiveSettingsRows) private var adaptive
+    @Environment(\.auditSettingsRows) private var auditRows
 
-    func makeBody(configuration: Configuration) -> some View {
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if auditRows {
+            Group(subviews: configuration.content) { controls in
+                row(configuration).preference(key: SettingsRowsMissingControls.self,
+                    value: controls.isEmpty ? ["Labeled row without a control"] : [])
+            }
+        } else {
+            row(configuration)
+        }
+    }
+
+    private func row(_ configuration: Configuration) -> some View {
         let layout = adaptive
             ? AnyLayout(SettingsControlLayout())
             : AnyLayout(HStackLayout(spacing: SettingsMetrics.m))
-        layout {
+        return layout {
             configuration.label.frame(maxWidth: .infinity, alignment: .leading)
             configuration.content
         }
@@ -823,6 +835,7 @@ struct SettingLabel: View {
     let title: String
     var subtitle: String? = nil
     @Environment(\.isEnabled) private var isEnabled
+    var isInformation = false
     @Environment(\.featureRowAnchors) private var featureRowAnchors
 
     var body: some View {
@@ -842,6 +855,16 @@ struct SettingLabel: View {
             }
         }
         .modifier(FeatureRowAnchor(title: title, enabled: featureRowAnchors))
+        .containerValue(\.settingsLabelWithoutRow, isInformation ? nil : title)
+    }
+}
+
+struct SettingsInformationRow: View {
+    let title: String
+    var subtitle: String? = nil
+
+    var body: some View {
+        SettingLabel(title: title, subtitle: subtitle, isInformation: true)
     }
 }
 

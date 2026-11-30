@@ -15,13 +15,12 @@ struct DockSettingsRenderProofTests {
         let fixture = try SettingsRenderProofTests.fixture()
         defer { fixture.toys.shutdown() }
         let sizes: [(name: String, width: CGFloat, height: CGFloat)] = [
-            ("default", 610, 620), ("minimum", 430, 420),
+            ("default", 650, 550), ("minimum", 530, 360),
         ]
-        fixture.settings.page = .utilities
-        fixture.settings.subpage = "dock"
+        fixture.settings.openFeature("dock")
         for size in sizes {
             for dark in [false, true] {
-                let page = SettingsPageContainer(store: fixture.settings, page: .utilities)
+                let page = SettingsSheetContent(store: fixture.settings, sheet: .feature("dock"))
                     .environment(\.renderSnapshot, true).jrbarAccessibility(reduceMotion: true)
                 let bitmap = try SettingsRenderProofTests.snapshot(
                     page, size: CGSize(width: size.width, height: size.height), dark: dark)
@@ -31,6 +30,9 @@ struct DockSettingsRenderProofTests {
                 let name = "dock-\(size.name)-viewport-\(dark ? "dark" : "light").png"
                 try png.write(to: directory.appendingPathComponent(name))
                 fixture.settings.openFolds.insert(SettingsFeatureOptions.fold("dock"))
+                for section in SettingsFeatureOptions.sectionTitles["dock"] ?? [] {
+                    fixture.settings.setFold(SettingsFeatureOptions.section("dock", section), open: true)
+                }
                 let full = VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
                     SettingsFeatureDetail(toy: fixture.utilities.dock, expandDisclosures: true)
                 }.padding(JRBarTokens.Space.xl).environment(fixture.settings)
@@ -46,7 +48,7 @@ struct DockSettingsRenderProofTests {
             let content = VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
                 SettingsFeatureDetail(toy: fixture.utilities.dock)
             }.padding(JRBarTokens.Space.xl).environment(fixture.settings)
-            try await U5Proof.render(content, name: "dock-permissions-minimum", width: 430, dark: dark)
+            try await U5Proof.render(content, name: "dock-permissions-minimum", width: 530, dark: dark)
             for size in DockPreviewSize.allCases {
                 try await U5Proof.render(
                     DockSettingsWidgetSample(size: size).padding(JRBarTokens.Space.md),

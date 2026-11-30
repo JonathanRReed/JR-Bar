@@ -485,7 +485,7 @@ enum MenuBarEarChoice: CaseIterable, Sendable {
         switch self {
         case .keep: return "Keep it on the menu bar"
         case .tuckAway: return "Hide it behind the icon — a hover or the peek brings it back"
-        case .always: return "Always hidden — only the Item Bar and this peek reach it"
+        case .always: return "Always hidden — only the \(SurfaceWords.hiddenItemsList) and this peek reach it"
         }
     }
 }
@@ -890,7 +890,7 @@ struct MenuBarBarView: View {
         .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.3), lineWidth: 0.5))
         .frame(height: MenuBarBarLayout.tileSize)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Item Bar search")
+        .accessibilityLabel("\(SurfaceWords.hiddenItemsList) search")
     }
 
     private func itemLabel(for item: MenuBarItem) -> String {

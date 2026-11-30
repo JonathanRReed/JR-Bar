@@ -780,7 +780,7 @@ final class SettingsStore {
             expandedCards.insert(card)
             if card == "agents", entry.advancedGroup == nil {
                 openFolds.insert(SettingsFold.agentAlerts)
-            } else if card != "agents", card != "keepAwake", card != "seasonal",
+            } else if card != "agents", card != "seasonal",
                       entry.title != SettingsWords.hideMenuBarItems, entry.title != SettingsWords.dockPreviews,
                       cardToy(card)?.name != entry.title {
                 sheet = .feature(card)
@@ -879,6 +879,7 @@ final class SettingsStore {
         var folds = groupFolds(holding: entry)
         if SettingsFeatureOptions.contains(entry) {
             if let card = entry.card { folds.append(SettingsFeatureOptions.fold(card)) }
+            if let section = SettingsFeatureOptions.section(holding: entry) { folds.append(section) }
         }
         if entry.card == "agents", entry.title == "Alert rules", let utilities {
             folds += utilities.agents.alertProviders.map(SettingsFeatureOptions.agentProvider)
@@ -2211,6 +2212,7 @@ final class SettingsStore {
         sheet = nil
         subpage = nil
         reveal(SettingsSearchEntry(.utilities, "Keep Awake", "Keep Awake", card: "keepAwake"))
+        openFeature("keepAwake")
     }
 
     func revealStateFolder() {

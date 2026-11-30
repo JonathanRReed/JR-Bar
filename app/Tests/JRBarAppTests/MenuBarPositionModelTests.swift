@@ -52,7 +52,7 @@ struct MenuBarPositionModelTests {
         #expect(MenuBarPositionCopy.guide(name: "Shottr", to: .shown, parked: false)
                 .contains("right of the JR-Bar icon to keep it shown"))
         #expect(MenuBarPositionCopy.guide(name: "Shottr", to: .shown, parked: true)
-                .contains("Item Bar"))
+                .contains(SurfaceWords.hiddenItemsList))
         #expect(MenuBarPositionCopy.cannotMove.contains("can't move another app's icon"))
         #expect(MenuBarPositionCopy.remainder(count: 1).contains("1 hidden item doesn't fit"))
         #expect(MenuBarPositionCopy.remainder(count: 3).contains("3 hidden items don't fit"))

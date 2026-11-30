@@ -106,7 +106,7 @@ struct MenuBarHidingStatus: Equatable, Sendable {
             case .hideEverything:
                 return MenuBarHidingStatus(
                     tone: .note, headline: "Everything is tucked away",
-                    detail: i.overlayNote ?? "Every app waits in the Item Bar. Your picks are kept.",
+                    detail: i.overlayNote ?? "Every app waits in the \(SurfaceWords.hiddenItemsList). Your picks are kept.",
                     fix: .showEverything, fixTitle: "Show everything",
                     offersShowEverything: false)
             }
@@ -129,7 +129,7 @@ struct MenuBarHidingStatus: Equatable, Sendable {
         if !i.accessibilityGranted {
             return MenuBarHidingStatus(
                 tone: .warning, headline: "Accessibility is off",
-                detail: "Without it the Item Bar can't press hidden items for you, and the list can go stale.",
+                detail: "Without it the \(SurfaceWords.hiddenItemsList) can't press hidden items for you, and the list can go stale.",
                 fix: .openAccessibility, fixTitle: "Open Settings",
                 offersShowEverything: true)
         }

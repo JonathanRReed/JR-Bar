@@ -92,8 +92,8 @@ struct SettingsNotchToolsPage: View {
                 SettingsFeatureRow(store: store, toy: utilities.menuBar, title: SettingsWords.hideMenuBarItems)
                 SettingsFeatureRow(store: store, toy: utilities.dock, title: SettingsWords.dockPreviews)
             }
+            SettingsFeatureRow(store: store, toy: KeepAwakeUtility.shared)
         }
-        SettingsFeatureDetail(toy: KeepAwakeUtility.shared)
         if let menuBar = store.utilities?.menuBar,
            let binding = menuBar.resolvedHotkeyBindings().first(where: { $0.action == .commandBar }) {
             SettingsGroup {

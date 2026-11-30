@@ -45,7 +45,7 @@ enum MenuBarCombinedMenu {
             MenuBarMenuEntry(kind: .toggleHidden(revealed: hiddenRevealed),
                              title: hiddenRevealed ? "Hide Items Again"
                                                    : "Reveal Hidden Items"),
-            MenuBarMenuEntry(kind: .openBar, title: "Open Item Bar"),
+            MenuBarMenuEntry(kind: .openBar, title: "Open \(SurfaceWords.hiddenItemsList)"),
         ]
         let covered = plan.hidden + plan.alwaysHidden
         guard !covered.isEmpty else { return entries }

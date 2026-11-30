@@ -16,3 +16,11 @@ public extension SettingsWords {
     static let dockPreviews = "Dock previews"
     static let menuBarDragHelp = "Hold ⌘ and drag an item to the left of the JR-Bar icon to hide it."
 }
+
+// U5 utility and toy card labels.
+public extension SettingsWords {
+    static let hideItemsInPlace = "Hide items where they are"
+    static let hiddenItemBackground = "Hidden area background"
+    static let reopenMenuBarApps = "Quit and reopen menu bar apps"
+    static let hiddenItemsListPosition = "Open " + SurfaceWords.hiddenItemsList + " at"
+}

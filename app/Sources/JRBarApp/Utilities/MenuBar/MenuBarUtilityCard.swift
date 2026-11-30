@@ -50,19 +50,63 @@ struct MenuBarUtilityControls: View {
                 providerPicker
             }
             SettingsFeatureMoreOptions(id: utility.id, initiallyExpanded: showAdvanced) {
-                SettingGroup("Showing hidden items") { revealOptions }
-                SettingGroup("Display rules") { displayRules }
-                SettingGroup("Cover appearance") { covers }
-                SettingGroup("Custom spacing") { customSpacing }
-                SettingGroup("Temporary changes") { managerControls }
-                MenuBarProfilesControls(utility: utility)
-                MenuBarAutomationControls(utility: utility)
-                SettingGroup("What JR-Bar sees") { diagnostics }
+                SettingsFeatureOptionSection(card: utility.id, title: "Showing items", summary: showingSummary, initiallyExpanded: showAdvanced) {
+                    SettingGroup("How items appear") { revealOptions }
+                    SettingGroup("Items blocked by the notch or menus") { displayRules }
+                    SettingGroup("Show or hide items now") { managerControls }
+                }
+                SettingsFeatureOptionSection(card: utility.id, title: "Appearance", summary: appearanceSummary, initiallyExpanded: showAdvanced) {
+                    SettingGroup("Hidden item appearance") { covers }
+                    SettingGroup("Spacing") { customSpacing }
+                }
+                SettingsFeatureOptionSection(card: utility.id, title: "Shortcuts and rules", summary: automationSummary, initiallyExpanded: showAdvanced) {
+                    MenuBarAutomationControls(utility: utility)
+                }
+                SettingsFeatureOptionSection(card: utility.id, title: "Profiles", summary: profileSummary, initiallyExpanded: showAdvanced) {
+                    MenuBarProfilesControls(utility: utility)
+                    deskProfileEditor
+                    displayProfileEditor
+                }
+                SettingsFeatureOptionSection(card: utility.id, title: "Troubleshooting", summary: utility.accessibilityGranted ? "See what JR-Bar can read" : "Accessibility access is off", initiallyExpanded: showAdvanced) {
+                    diagnostics
+                }
             }
         }
         .onAppear {
             if !renderSnapshot { utility.refreshListing() }
         }
+    }
+
+    private var showingSummary: String {
+        let settings = utility.settings()
+        let method = settings.revealStyle == .bar ? SurfaceWords.hiddenItemsList : "On the menu bar"
+        let count = [settings.revealOnHover, settings.revealOnClick, settings.revealOnScroll].filter { $0 }.count
+        return "\(method) · \(count) ways to show items"
+    }
+
+    private var appearanceSummary: String {
+        let s = utility.settings()
+        let baseline = MenuBarSettings()
+        let changed = s.itemSpacing != baseline.itemSpacing || s.barUnderlay != baseline.barUnderlay
+            || s.coverMaterial != baseline.coverMaterial || s.coverTint != baseline.coverTint
+            || s.coverRoundness != baseline.coverRoundness || s.showCoverSeparator != baseline.showCoverSeparator
+            || !s.sections.isEmpty
+        return changed ? "Custom spacing or appearance" : "Default spacing and appearance"
+    }
+
+    private var automationSummary: String {
+        let keys = utility.resolvedHotkeyBindings().filter(\.enabled).count
+        let settings = utility.settings()
+        let rules = settings.triggerRules.filter(\.enabled).count + settings.curation.stateRules.filter(\.enabled).count
+        let shortcutCount = keys == 1 ? "1 shortcut set" : "\(keys) shortcuts set"
+        let ruleCount = rules == 0 ? "no rules on" : rules == 1 ? "1 rule on" : "\(rules) rules on"
+        return shortcutCount + " · " + ruleCount
+    }
+
+    private var profileSummary: String {
+        let count = utility.settings().profiles.count
+        if count == 0 { return "No saved layouts" }
+        return count == 1 ? "1 saved layout" : "\(count) saved layouts"
     }
 
     private var hidingBanner: some View {
@@ -124,7 +168,7 @@ struct MenuBarUtilityControls: View {
             ExternalProviderOption(name: "Ice", value: MenuBarProvider.ice, installed: ExternalProviders.ice.installed)
             ExternalProviderOption(name: "Hidden Bar", value: MenuBarProvider.hiddenBar, installed: ExternalProviders.hiddenBar.installed)
         } label: {
-            SettingLabel(title: "Use another app",
+            SettingLabel(title: "Menu bar manager",
                          subtitle: "Choosing another app opens it and pauses JR-Bar’s hiding.")
         }
         .pickerStyle(.menu)
@@ -150,7 +194,7 @@ struct MenuBarUtilityControls: View {
                     ValueText(text: SettingsStore.seconds(utility.settings().rehideSeconds))
                 }
             } label: {
-                SettingLabel(title: "Click and scroll delay",
+                SettingLabel(title: "Delay after clicking or scrolling",
                     subtitle: "Deliberate reveals use this timer. Hover has its own delay.")
             }
         }
@@ -163,31 +207,31 @@ struct MenuBarUtilityControls: View {
         }
         Picker(selection: utility.bind(\.revealStyle)) {
             Text("On the bar").tag(MenuBarSettings.RevealStyle.inline)
-            Text("Item Bar").tag(MenuBarSettings.RevealStyle.bar)
+            Text(SurfaceWords.hiddenItemsList).tag(MenuBarSettings.RevealStyle.bar)
         } label: {
-            SettingLabel(title: "Reveal style",
+            SettingLabel(title: "Show hidden items in",
                 subtitle:
-                    "Reveal items in place, or in a separate row below the menu bar. Items that do not fit always use the Item Bar."
+                    "Reveal items in place, or in a separate row below the menu bar. Items that do not fit always use the \(SurfaceWords.hiddenItemsList)."
             )
         }
         .pickerStyle(.segmented)
         .padding(.vertical, SettingsMetrics.rowPadding)
         Toggle(isOn: utility.bind(\.hideShownWhileRevealing)) {
-            SettingLabel(title: "Hide shown items while revealing",
+            SettingLabel(title: "Only show hidden items when opened",
                 subtitle: "Show only hidden items while a reveal is open.")
         }
         Toggle(isOn: utility.bind(\.showForUpdates)) {
-            SettingLabel(title: "Show for updates",
+            SettingLabel(title: "Show items when they update",
                 subtitle: showForUpdatesNote)
         }
         LabeledContent {
-            Button("Show Item Bar") { utility.bar.toggle() }
+            Button("Open " + SurfaceWords.hiddenItemsList) { utility.bar.toggle() }
                 .controlSize(.small)
                 .help(
-                    "For keyboard search, choose Item Bar under Reveal style and use the Toggle hidden items shortcut. Escape clears the filter."
+                    "For keyboard search, choose \(SurfaceWords.hiddenItemsList) under Reveal style and use the Show Hidden Items shortcut. Escape clears the filter."
                 )
         } label: {
-            SettingLabel(title: "Hidden items as tiles",
+            SettingLabel(title: SurfaceWords.hiddenItemsList,
                 subtitle: "Open hidden menu bar items from a row of tiles.")
         }
         MenuBarItemBarAnchorRow(utility: utility)
@@ -197,50 +241,38 @@ struct MenuBarUtilityControls: View {
                 symbol: "photo")
         }
 
-        if utility.hidingStatus.fix != .openAccessibility {
-            if !utility.accessibilityGranted {
-                HStack(spacing: SettingsMetrics.s) {
-                    CardNote(
-                        "Allow Accessibility to list menu bar items and open them from the Item Bar.",
-                        symbol: "exclamationmark.triangle.fill", tint: .orange)
-                    Spacer(minLength: SettingsMetrics.s)
-                    Button("Open Settings") { utility.openAccessibilitySettings() }
-                        .controlSize(.small)
-                }
-                .padding(.top, SettingsMetrics.s)
-            }
-        }
+
     }
 
     @ViewBuilder private var displayRules: some View {
         Toggle(isOn: utility.bind(\.hideUnderNotch)) {
             SettingLabel(title: "Keep items out of the notch",
                 subtitle:
-                    "Move items covered by the notch into the hidden section so you can reach them in the Item Bar."
+                    "Move items covered by the notch into the hidden section so you can reach them in the \(SurfaceWords.hiddenItemsList)."
             )
         }
         Toggle(isOn: utility.bind(\.hideOnMenuOverlap)) {
             SettingLabel(title: "Hide items under app menus",
-                subtitle: "Hide items covered by the front app's menus. They remain available in the Item Bar.")
+                subtitle: "Hide items covered by the front app's menus. They remain available in the \(SurfaceWords.hiddenItemsList).")
         }
-        Toggle(isOn: utility.bind(\.barUnderlay)) {
-            SettingLabel(title: "Tint the whole bar",
-                subtitle: "The cover's material and tint drawn under the full menu bar row, on every display.")
-        }
-        deskProfileEditor
-        displayProfileEditor
+
     }
 
     @ViewBuilder private var covers: some View {
         if hideable.isEmpty {
-            CardNote("No items to customize yet. Allow Accessibility to list your menu bar apps.")
+            let message = utility.accessibilityGranted
+                ? "No menu bar items are listed yet."
+                : "Allow Accessibility to choose individual menu bar items."
+            CardNote(message, symbol: "info.circle")
+                .modifier(FeatureRowAnchor(title: SettingsWords.hideItemsInPlace))
+        } else {
+            SettingsInformationRow(title: SettingsWords.hideItemsInPlace,
+                                   subtitle: "Choose which listed items to hide without dragging them.")
+            ForEach(hideable, id: \.id) { item in overrideRow(item) }
         }
-        SettingLabel(title: "Cover in place",
-            subtitle: "Cover and Always mask an item where it sits. Auto follows its position in the menu bar."
-        )
-        .padding(.vertical, SettingsMetrics.xs)
-        ForEach(hideable, id: \.id) { item in
-            overrideRow(item)
+        Toggle(isOn: utility.bind(\.barUnderlay)) {
+            SettingLabel(title: "Tint the whole bar",
+                subtitle: "Apply the background and tint across the menu bar on every display.")
         }
         appearanceControls
             .cardHeading()
@@ -269,6 +301,12 @@ struct MenuBarUtilityControls: View {
     }
 
     @ViewBuilder private var diagnostics: some View {
+        SettingsInformationRow(title: "What JR-Bar sees", subtitle: "Check which items the menu bar reports.")
+        if !utility.accessibilityGranted && utility.hidingStatus.fix != .openAccessibility {
+            SettingsRow("Accessibility", subtitle: "Allow JR-Bar to list and open items here.") {
+                Button("Open Settings…") { utility.openAccessibilitySettings() }
+            }
+        }
         if utility.dividerHintShown {
             MenuBarDividerHint { utility.dismissDividerHint() }
                 .padding(.bottom, SettingsMetrics.xs)
@@ -298,7 +336,7 @@ struct MenuBarUtilityControls: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.trailing)
         } label: {
-            SettingLabel(title: "Hiding items", subtitle: "What is hiding menu bar items right now.")
+            SettingsInformationRow(title: "Hiding items", subtitle: "What is hiding menu bar items right now.")
         }
         if !utility.runningRivals.isEmpty {
             rivalsGuard
@@ -381,9 +419,9 @@ struct MenuBarUtilityControls: View {
                     get: { utility.effectiveSection(for: item) },
                     set: { utility.setCoverOverride($0, for: item.id) }
                 )) {
-                    Text("Auto").tag(MenuBarItemSection.shown)
-                    Text("Cover").tag(MenuBarItemSection.hidden)
-                    Text("Always").tag(MenuBarItemSection.alwaysHidden)
+                    Text("By position").tag(MenuBarItemSection.shown)
+                    Text("Hide here").tag(MenuBarItemSection.hidden)
+                    Text("Always hide").tag(MenuBarItemSection.alwaysHidden)
                 } label: { EmptyView() }
                 .labelsHidden()
                 .pickerStyle(.segmented)
@@ -408,7 +446,7 @@ struct MenuBarUtilityControls: View {
                         (item.title.map { "\(item.displayName) · \($0)" } ?? item.displayName))
                     .disabled(utility.searchNameKey(for: item) == nil)
             } label: {
-                SettingLabel(title: "Search name", subtitle: "Find this item by that name in the Item Bar.")
+                SettingLabel(title: "Search name", subtitle: "Find this item by that name in the \(SurfaceWords.hiddenItemsList).")
             }
             if utility.searchNameKey(for: item) == nil {
                 Text("This item does not expose a unique stable identity.")
@@ -502,7 +540,7 @@ struct MenuBarUtilityControls: View {
     private var appearanceControls: some View {
         LabeledContent {
             Picker(selection: utility.bind(\.coverMaterial)) {
-                Text("Blend in").tag(MenuBarSettings.CoverMaterial.blend)
+                Text("Match the menu bar").tag(MenuBarSettings.CoverMaterial.blend)
                 Text("Menu").tag(MenuBarSettings.CoverMaterial.menu)
                 Text("HUD").tag(MenuBarSettings.CoverMaterial.hud)
                 Text("Popover").tag(MenuBarSettings.CoverMaterial.popover)
@@ -512,11 +550,11 @@ struct MenuBarUtilityControls: View {
             .pickerStyle(.menu)
             .fixedSize()
         } label: {
-            SettingLabel(title: "Cover material",
-                         subtitle: "The blur style a cover draws with.")
+            SettingLabel(title: SettingsWords.hiddenItemBackground,
+                         subtitle: "Choose the background where items are hidden.")
         }
         Toggle(isOn: utility.bindCoverTintEnabled()) {
-            SettingLabel(title: "Tint the cover", subtitle: "Add a color to the panels that cover hidden items.")
+            SettingLabel(title: "Tint hidden areas", subtitle: "Add color behind hidden items.")
         }
         if !utility.settings().coverTint.isEmpty {
             LabeledContent {
@@ -526,7 +564,7 @@ struct MenuBarUtilityControls: View {
                 .labelsHidden()
                 .controlSize(.small)
             } label: {
-                SettingLabel(title: "Tint color", subtitle: "The color behind covered menu bar items.")
+                SettingLabel(title: "Tint color", subtitle: "The color behind hidden items.")
             }
             LabeledContent {
                 HStack(spacing: 10) {
@@ -535,7 +573,7 @@ struct MenuBarUtilityControls: View {
                     ValueText(text: "\(Int((utility.settings().coverTintOpacity * 100).rounded()))%")
                 }
             } label: {
-                SettingLabel(title: "Tint strength", subtitle: "How strongly the cover color shows through.")
+                SettingLabel(title: "Tint strength", subtitle: "How strongly the tint shows through.")
             }
         }
         LabeledContent {
@@ -546,10 +584,10 @@ struct MenuBarUtilityControls: View {
                 ValueText(text: "\(Int(utility.settings().coverRoundness)) pt")
             }
         } label: {
-            SettingLabel(title: "Rounded ends", subtitle: "Round the ends of the cover panels by this many points.")
+            SettingLabel(title: "Rounded ends", subtitle: "Set how rounded the ends of hidden areas look.")
         }
         Toggle(isOn: utility.bind(\.showCoverSeparator)) {
-            SettingLabel(title: "Edge separators", subtitle: "Draw a line along each cover panel's edge.")
+            SettingLabel(title: "Edge separators", subtitle: "Draw a line at the ends of hidden areas.")
         }
     }
 }
@@ -616,7 +654,7 @@ private struct MenuBarProfilesControls: View {
     @ViewState private var showEditor = false
 
     var body: some View {
-        SettingLabel(title: "Profiles",
+        SettingsInformationRow(title: "Profiles",
                      subtitle: "A look plus what it changes about your bar. Apps you hide on your bar stay hidden in every profile that doesn't say otherwise.")
             .cardHeading()
 
@@ -707,9 +745,9 @@ private struct MenuBarProfilesControls: View {
                     utility.setProfileDelta(section, forItem: subject.key, profileID: profile.id)
                 })) {
                 Text("Your bar").tag(MenuBarItemSection?.none)
-                Text("Auto").tag(MenuBarItemSection?.some(.shown))
-                Text("Cover").tag(MenuBarItemSection?.some(.hidden))
-                Text("Always").tag(MenuBarItemSection?.some(.alwaysHidden))
+                Text("By position").tag(MenuBarItemSection?.some(.shown))
+                Text("Hide here").tag(MenuBarItemSection?.some(.hidden))
+                Text("Always hide").tag(MenuBarItemSection?.some(.alwaysHidden))
             } label: { EmptyView() }
             .labelsHidden()
             .pickerStyle(.menu)
@@ -786,7 +824,7 @@ private struct MenuBarWhileRulesControls: View {
 
     var body: some View {
         let rules = utility.settings().curation.stateRules
-        SettingLabel(title: "While…",
+        SettingsInformationRow(title: "While a condition holds",
                      subtitle: "Apply these choices while a condition holds, then restore your saved choices.")
             .cardHeading()
         ForEach(rules) { rule in
@@ -818,7 +856,7 @@ private struct MenuBarWhileRulesControls: View {
         VStack(alignment: .leading, spacing: SettingsMetrics.s) {
             FlowLayout(spacing: SettingsMetrics.s) {
                 RuleWord("While")
-                Toggle("Reverse condition", isOn: $negated)
+                Toggle("When the condition is false", isOn: $negated)
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .help("Apply the rule while the condition is false, such as while away from a Wi-Fi network.")
@@ -872,7 +910,7 @@ private struct MenuBarWhileRulesControls: View {
             FlowLayout(spacing: SettingsMetrics.s) {
                 RuleWord("Hold")
                 Picker(selection: $barEffect) {
-                    Text("Tuck everything away").tag("quiet")
+                    Text(MenuBarOptionWords.hideAllWhileActiveTitle).tag("quiet")
                     Text("Show everything").tag("show")
                     Text("Leave the bar").tag("none")
                 } label: { EmptyView() }
@@ -997,15 +1035,11 @@ private struct MenuBarAutomationControls: View {
     }
 
     var body: some View {
-        SettingLabel(title: "Automate",
-                     subtitle: "The command bar, global hotkeys, and rules that fire on their own.")
-            .cardHeading()
-
         LabeledContent {
             Button(commandBarTitle) { utility.openCommandBar() }
                 .controlSize(.small)
         } label: {
-            SettingLabel(title: "Command bar",
+            SettingLabel(title: SurfaceWords.palette,
                          subtitle: "Find asks, sessions, menu bar items and app commands by typing their names.")
         }
 
@@ -1015,7 +1049,7 @@ private struct MenuBarAutomationControls: View {
             Button("Open Shortcuts") { utility.onOpenShortcuts?() }
                 .buttonStyle(.link)
         } label: {
-            SettingLabel(title: "Hotkeys",
+            SettingLabel(title: "Keyboard shortcuts",
                          subtitle: "\(utility.resolvedHotkeyBindings().filter(\.enabled).count) of \(utility.resolvedHotkeyBindings().count) on. Record or switch them off on Shortcuts.")
         }
 
@@ -1048,7 +1082,7 @@ private struct MenuBarAutomationControls: View {
     @ViewBuilder
     private var rulesSection: some View {
         let rules = utility.settings().triggerRules
-        SettingLabel(title: "Rules",
+        SettingsInformationRow(title: "Rules",
                      subtitle: "Run an action when the chosen event happens.")
             .cardHeading()
         ForEach(rules) { rule in
@@ -1264,7 +1298,7 @@ private struct MenuBarAutomationControls: View {
     /// The order is the hand's: a ⌘-drag, as macOS has always allowed.
     @ViewBuilder
     private var orderNote: some View {
-        SettingLabel(title: "Order", subtitle: "⌘-drag items to order them.")
+        SettingsInformationRow(title: "Order", subtitle: "⌘-drag items to order them.")
     }
 }
 

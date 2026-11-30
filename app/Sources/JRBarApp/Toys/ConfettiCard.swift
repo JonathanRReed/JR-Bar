@@ -192,8 +192,10 @@ private struct ConfettiWhenSection: View {
                 SettingLabel(title: "Quota resets", subtitle: "A connected provider's quota window refills.")
             }
 
-            Toggle(isOn: toy.bind(\.triggers.sessionCompleted)) {
-                SettingLabel(title: "A run finishes", subtitle: "Celebrate when an agent finishes its run.")
+            if let settings = toy.store?.settings {
+                SettingsNavigationRow("A run finishes", subtitle: "Choose completion effects in Alerts.") {
+                    settings.reveal(SettingsFormRows.lightSweepWhenARunFinishes.search)
+                }
             }
 
         } else {

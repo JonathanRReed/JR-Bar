@@ -36,7 +36,7 @@ Replaces Ice and Bartender 7. Both are reference apps only: Ice is GPL-3,
 Bartender is closed — **clean-room**, no code, no verbatim assets.
 
 > **Status — what is built.** The positional section model, the
-> override covers, the reveal gestures, the Item Bar (live
+> override covers, the reveal gestures, the Hidden Items List (live
 > tiles + `AXPress` click-through), the per-item override pickers, the
 > ⌘⇧K command bar, hotkeys, triggers, profiles, cover appearance, and
 > the provider picker —
@@ -57,7 +57,7 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > the reveal first so the item is drawn and can be dragged. Revealing
 > (the blank bar left of the icon, a hover, a scroll, or the
 > hotkey) draws the hidden items on the bar for the rehide delay; what the
-> run right of the notch cannot hold at once waits in the Item Bar, which
+> run right of the notch cannot hold at once waits in the Hidden Items List, which
 > opens by itself when a reveal leaves items parked. Research and sources:
 > [archive/research/2026-10-07-menu-bar-ice-model.md](archive/research/2026-10-07-menu-bar-ice-model.md).
 >
@@ -145,7 +145,7 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > scrolls keep their own timer; open menus keep the items visible.
 > **Show Hidden Items** appears first in the icon's right-click menu
 > and the panel's More menu when items are tucked away. The action
-> follows the Menu Bar reveal style. The in-bar style opens the Item Bar
+> follows the Menu Bar reveal style. The in-bar style opens the Hidden Items List
 > for items that still do not fit. There is exactly one
 > status item of ours on purpose: a second one (the old always-hidden
 > control, `···`) swapped places with the boundary on every reflow —
@@ -178,18 +178,19 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 
 ### The model, and what the card says about it
 
-Each app with a menu bar item is **Shown** (right of the icon),
-**Hidden** (left of it) or **Always hidden** (a cover where it sits, the one
-section that is an override, since a second status item of ours swaps sides
-on every reflow). The card opens with "Your bar": the model in one
-sentence, a live diagram of the bar (Hidden, the icon, Shown), the
-engine, the old list as suggestions while any are left, and what JR-Bar
-sees. To show hidden items, use **Show Hidden Items**, hover or click on
-the blank bar, or use ⌘⌥B. The Item Bar opens when a reveal leaves items
-parked. Always-hidden items open from the Item Bar's tiles or the
-reveal-always-hidden hotkey. Nothing is hidden
-until the person drags it, and an app that launches later is shown where
-macOS puts it.
+The **Your bar** diagram shows what is hidden to the left of the JR-Bar icon
+and what stays shown to its right. Hold ⌘ and drag items across the icon to
+change sides. In **More options › Appearance**, you can also hide a listed
+item where it is or keep it hidden when other items are shown.
+
+Use **Show Hidden Items**, hover or click on the empty part of the bar, or use
+the shortcut you set. The **Hidden Items List** opens when some items do not
+fit. Always-hidden items are available there or through their own shortcut.
+
+**More options** opens with five sections folded. Open **Showing items** for
+gestures and temporary changes, **Appearance** for background and spacing,
+**Shortcuts and rules** for keys and automation, **Profiles** for saved
+layouts, or **Troubleshooting** to see what JR-Bar can read.
 
 The card's first line is `MenuBarHidingBanner`, the one answer to "is
 hiding working": `MenuBarHidingStatus.assess` over the engine's health,
@@ -203,7 +204,7 @@ state names itself and carries its fix, in this order:
 | Show everything / Hide all standing | what stands, until when | Hide my picks again / Show everything |
 | Start grace | starting up | |
 | A rival manager runs | two managers fight | Quit it |
-| No Accessibility | the Item Bar cannot press items | Open Settings |
+| No Accessibility | the Hidden Items List cannot press items | Open Settings |
 | The bar is too full for the icon | macOS holds N items in its « overflow; at least K must leave the bar | |
 | Nothing left of the icon | hold ⌘ and drag an item left of the icon (or the icon itself right, when it is at the bar's left end) | |
 | Healthy | Hiding N items left of the icon, and how to reach them | |
@@ -245,18 +246,17 @@ and the pointer is the person's.
   (`record:`). A listing that changes on its own is never taken for a
   drag: no press, no record.
 - **Never silent.** A drop says what happened for four seconds under the
-  icon, in the Item Bar's own glass, including the cases where nothing
+  icon, in the Hidden Items List's own glass, including the cases where nothing
   changed sides.
-- **Drag a tile out of the Item Bar** onto the bar to move its app: the
-  drag is the Item Bar's own session, the pointer is the person's, and a
+- **Drag a tile out of the Hidden Items List** onto the bar to move its app: the
+  drag is the Hidden Items List's own session, the pointer is the person's, and a
   drop on either side of the icon is answered with the ⌘-drag that does the
   move. JR-Bar never moves another app's item itself.
-Also in this pass: **Item Bar opens at** the icon or the pointer
-(`itemBarAt`), **Tuck
-away: When you switch apps** (`RehideMode.focusChange`, Ice's smart
+Also in this pass: **Open Hidden Items List at** the icon or the pointer
+(`itemBarAt`), **Hide again after: When I switch apps** (`RehideMode.focusChange`, Ice's smart
 rehide), keep-awake rule actions (keep awake for N minutes, until
 released, or let the Mac sleep — the Keep Awake card's own hold), and
-**Relaunch menu bar apps** under the spacing dial: items take a new
+**Quit and reopen menu bar apps** under the spacing dial: items take a new
 spacing only as their apps relaunch, so a confirm lists the apps it will
 quit and reopen. It never runs on its own and never touches Apple's.
 
@@ -266,14 +266,13 @@ quit and reopen. It never runs on its own and never touches Apple's.
   of the icon — packed off by its spacer, reveal via the blank stretch
   or a gesture), **always-hidden** (an override only: a cover where the
   item sits, hidden even while the run is revealed, reachable through
-  the Item Bar). **Built.**
-- Reveal triggers, all on by default: **Hover the blank stretch**, **Click
-  the blank stretch**, **Scroll over the bar**, and two hotkeys (Item Bar
+  the Hidden Items List). **Built.**
+- Reveal triggers, all on by default: **Show on hover**, **Show on click**, **Scroll over the bar**, and two hotkeys (Hidden Items List
   toggle ⌘⌥B, reveal Always hidden ⌘⌥⇧B; both off until you turn them on).
-  **Tuck away** picks how a reveal ends: After a delay (1 to 15 s, default
+  **Hide again after** picks how a reveal ends: After a delay (1 to 15 s, default
   4), When you click elsewhere, or When you switch apps. The delay re-arms
-  while the pointer is on the bar or the open Item Bar. **Built.**
-- **Item Bar**: a floating panel under the menu bar (Liquid Glass — it floats)
+  while the pointer is on the bar or the open Hidden Items List. **Built.**
+- **Hidden Items List**: a floating panel under the menu bar (Liquid Glass — it floats)
   listing hidden items as tiles. **Built**: owner-icon tiles, `AXPress`
   click-through (reaches covered and system-parked items), ⌘-click pulls a
   tile up a section. Without Accessibility, or when the item can no longer
@@ -284,12 +283,11 @@ quit and reopen. It never runs on its own and never touches Apple's.
   the bar; without Screen Recording a tile shows the glyph photographed
   while it was drawn, or the app's icon (see docs/TOY-PARITY.md).
 - An item that sits under the notch or under the front app's menus is
-  planned as hidden, because macOS leaves it behind the glass; the Item Bar
+  planned as hidden, because macOS leaves it behind the glass; the Hidden Items List
   lists it. The switches are **Keep items out of the notch** and **Hide items
   under app menus** under More, on by default.
   **Built** (see docs/TOY-PARITY.md).
-- **Item search / Command bar**: ⌘⇧K, the icon's menu, or the Command bar
-  button under Advanced › Automate. It is JR-Bar's one palette, so the
+- **Command Palette**: ⌘⇧K, the icon's menu, or the button in More options › Shortcuts and rules. It is JR-Bar's one palette, so the
   menu bar items (shown and hidden) sit beside asks and sessions, the front
   app's menus, quiet, lights and windows; Return runs the pick. It also
   carries the bar's verbs: set an app's section, reveal, Hide all, Show all,
@@ -299,7 +297,7 @@ quit and reopen. It never runs on its own and never touches Apple's.
   Advanced: **Item spacing** (System, Tight 4 pt, Compact 8 pt, Roomy 14 pt)
   and **Custom spacing** (0 to 24 pt). It writes `NSStatusItemSpacing` and
   `NSStatusItemSelectionPadding` for the current host, so items take it only
-  as their apps relaunch (the Relaunch row above). macOS may ignore it for
+  as their apps reopen. Appearance has a **Quit and reopen menu bar apps** action. macOS may ignore it for
   items that fix their own width. JR-Bar draws no spacer
   items of its own: it has one status item, and the divider is that item's own width.
 - **Profiles**: named layouts (the section picks, the cover look, the reveal
@@ -374,7 +372,7 @@ record. The hotkeys are held only while the utility runs (the ⌘⇧K palette ke
 is parked and still opens the palette when it is off). While one recorder is
 listening, another no longer hands the keys back to the system. Seven actions,
 with these defaults: the ⌘⇧K command bar
-(on); Item Bar toggle ⌘⌥B, reveal Always hidden ⌘⌥⇧B, Hide all ⌘⌥⇧H, Show
+(on); Hidden Items List toggle ⌘⌥B, reveal Always hidden ⌘⌥⇧B, Hide all ⌘⌥⇧H, Show
 all ⌘⌥H, next profile ⌃⌥⌘→ and previous profile ⌃⌥⌘← (all off until you turn
 them on). A key another app already owns is named, not taken.
 
@@ -665,7 +663,7 @@ shelf apps** switch is the way out.
 
 - Glass only on what floats. Anything growing from the notch is black.
 - One surface per role: the notch card IS the island when the Notch utility
-  is on. Hidden items list in the glass Item Bar under the menu bar, and the
+  is on. Hidden items list in the glass Hidden Items List under the menu bar, and the
   Screen Bar's right ear hangs a black peek of the same tiles from the notch.
 - `ScreenBarGeometry` is the single source of notch truth for all of them.
 - The Screen Bar band keeps its own colour; nothing tints it from the menu
@@ -675,11 +673,11 @@ shelf apps** switch is the way out.
 
 | Feature | Needs | Without it |
 | --- | --- | --- |
-| Hiding the apps you picked, the Item Bar's app-icon tiles | nothing extra | full |
+| Hiding the apps you picked, the Hidden Items List's app-icon tiles | nothing extra | full |
 | Seeing which items sit on the bar (tiles, search, the rows on the card) | Accessibility | the list and the tiles go blind; hiding itself still works |
-| Live tiles in Item Bar | Screen Recording | the photographed glyph or the app's icon instead |
+| Live tiles in Hidden Items List | Screen Recording | the photographed glyph or the app's icon instead |
 | ⌘-drag across the icon, read once after the drop | Accessibility | drags go unheard; the pickers still work |
-| Item Bar click-through to the real item, search opening an item | Accessibility | a click raises the owning app instead |
+| Hidden Items List click-through to the real item, search opening an item | Accessibility | a click raises the owning app instead |
 | Wi-Fi network name (named Wi-Fi rules) | Location | named rules never fire |
 | Focus (Focus rules) | Focus Status, asked when you add a Focus rule | Focus rules never fire |
 | Other apps holding the Mac awake | nothing (public IOKit read) | — |

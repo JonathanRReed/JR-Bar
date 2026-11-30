@@ -47,11 +47,11 @@ enum SettingsFormRows {
     nonisolated static let showInPanel = SettingsSearchEntry(.agents, "Providers", "Show in panel", keywords: ["Panel"])
     nonisolated static let alertStyle = SettingsSearchEntry(.notifications, "Alerts", "Alert style", subtitle: "Quiet, Balanced or Loud: the finish banner, the quota alerts and how far an ignored ask escalates, set together.", keywords: ["Alerts profile"])
     nonisolated static let bannerWhenARunFinishes = SettingsFormField(search: SettingsSearchEntry(.notifications, "Completion", "Banner when a run finishes", subtitle: "A macOS banner when a main session finishes; needs the system notification permission.", keywords: ["Notification banner"]), path: "completion_notification_enabled")
-    nonisolated static let lightSweepWhenARunFinishes = SettingsFormField(search: SettingsSearchEntry(.notifications, "Completion", "Light sweep when a run finishes", subtitle: "Sweeps the bar in the finishing agent's colour when a session completes.", keywords: ["Completion sweep"]), path: "completion_sweep_enabled")
+    nonisolated static let lightSweepWhenARunFinishes = SettingsFormField(search: SettingsSearchEntry(.notifications, "Completion", "When a run finishes", keywords: ["Completion sweep", "Light sweep when a run finishes", "Confetti on completion"]), path: "completion_sweep_enabled")
     nonisolated static let whileQuiet = SettingsFormField(search: SettingsSearchEntry(.notifications, "Quiet hours", "While quiet"), path: "dnd_schedule_mode")
     nonisolated static let dimTo = SettingsFormField(search: SettingsSearchEntry(.notifications, "Quiet hours", "Dim to"), path: "dnd_dim_fraction")
     nonisolated static let from = SettingsSearchEntry(.notifications, "Quiet hours", "From")
-    nonisolated static let quietHours = SettingsFormField(search: SettingsSearchEntry(.notifications, "Quiet hours", "Quiet hours", subtitle: "The lights quiet down between the hours below.", keywords: ["Schedule"]), path: "dnd_schedule_enabled")
+    nonisolated static let quietHours = SettingsFormField(search: SettingsSearchEntry(.notifications, "Quiet hours", "Quiet hours", subtitle: "Use the schedule set in Advanced.", keywords: ["Schedule"]), path: "dnd_schedule_enabled")
     nonisolated static let bannerWhenASessionGoesQuiet = SettingsFormField(search: SettingsSearchEntry(.notifications, "Silent sessions", "Banner when a session goes quiet", subtitle: "One banner for each quiet stretch, a local notification only. Off unless you turn it on; the Loud profile does."), path: "silent_session_banner_enabled")
     nonisolated static let loudestStage = SettingsFormField(search: SettingsSearchEntry(.notifications, "Escalation", "Loudest stage", subtitle: "How far an ignored ask may escalate."), path: "escalation_tier")
     nonisolated static let rampAfter = SettingsFormField(search: SettingsSearchEntry(.notifications, "Escalation", "Ramp after"), path: "escalation_ramp_seconds")
@@ -102,7 +102,7 @@ enum SettingsFormRows {
     nonisolated static let glowForDueReminders = SettingsFormField(search: SettingsSearchEntry(.notifications, "Calendar & reminders", "Glow for due reminders", subtitle: "The lights glow when a reminder falls due.",
               keywords: ["reminders", "due"]), path: "reminder_alerts_enabled")
     nonisolated static let alertAtThresholds = SettingsFormField(search: SettingsSearchEntry(.usage, "Quota alerts", "Alert at thresholds", subtitle: "A nudge, then a warning, as a usage window fills."), path: "quota_alerts_enabled")
-    nonisolated static let thresholds = SettingsSearchEntry(.usage, "Quota alerts", "Thresholds", subtitle: "The two percentages where the nudge and the warning fire.",
+    nonisolated static let thresholds = SettingsSearchEntry(.usage, "Quota alerts", "Quota alert at", subtitle: "The two percentages where the nudge and the warning fire.",
               keywords: ["nudge", "warn", "percent"])
     nonisolated static let jrBarSounds = SettingsSearchEntry(.sounds, "Volume", "JR-Bar sounds", subtitle: "One volume for every JR-Bar sound.",
               keywords: ["volume", "loudness"])

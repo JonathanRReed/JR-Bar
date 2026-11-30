@@ -47,7 +47,7 @@ public struct SettingsControlLayout: Layout {
         guard subviews.count == 2 else { return }
         let measured = measure(ProposedViewSize(width: bounds.width, height: nil), subviews: subviews)
         let labelY = measured.stacked ? bounds.minY : bounds.midY - measured.label.height / 2
-        let controlX = measured.stacked ? bounds.minX : bounds.maxX - measured.control.width
+        let controlX = bounds.maxX - measured.control.width
         let controlY =
             measured.stacked
             ? bounds.minY + measured.label.height + JRBarTokens.Space.sm

@@ -549,7 +549,7 @@ public enum MenuBarRuleEffect: Equatable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .quietBar: return "tuck everything away"
+        case .quietBar: return MenuBarOptionWords.hideAllWhileActive
         case .showEverything: return "show everything"
         case .useProfile(let name): return "use “\(name)”"
         case .ledScene(let scene): return "the \(scene) scene"
