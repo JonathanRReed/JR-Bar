@@ -762,10 +762,17 @@ final class PanelStore {
     /// Clock, health and quota updates do not change session rows.
     private struct RowsInputs: Equatable {
         let live: Bool
-        let sessions: [CoreSession]
+        let sessionRevision: UInt64
         let asks: [CoreAsk]
         let settings: CoreSettings?
         let usage: [String: SessionUsage]
+
+    }
+
+    private struct RowMemo {
+        let session: CoreSession
+        let pinnedAsk: CoreAsk?
+        let row: SessionRow
     }
 
     /// One computation of `rows` and the cuts the panel takes of it, kept
@@ -774,13 +781,15 @@ final class PanelStore {
     private final class RowsMemo {
         let inputs: RowsInputs
         let rows: [SessionRow]
+        let byID: [String: RowMemo]
         lazy var askRows: [SessionRow] = rows.filter { $0.ask != nil }
         /// The find query's cut: the rows it keeps, split for the list.
         var cut: RowCut?
 
-        init(inputs: RowsInputs, rows: [SessionRow]) {
+        init(inputs: RowsInputs, rows: [SessionRow], byID: [String: RowMemo]) {
             self.inputs = inputs
             self.rows = rows
+            self.byID = byID
         }
     }
 
@@ -804,12 +813,19 @@ final class PanelStore {
     /// How many times `rows` was built — a test hook proving the memo
     /// holds across reads and lets go on an input change.
     @ObservationIgnored private(set) var rowsComputations = 0
+    @ObservationIgnored private(set) var rowProjections = 0
+    var retainedRowProjections: Int { rowsMemo?.byID.count ?? 0 }
+    func discardRowProjections() { rowsMemo = nil }
+    #if DEBUG
+    @ObservationIgnored var onPanelBody: (() -> Void)?
+    #endif
 
     private var currentRows: RowsMemo {
-        let inputs = RowsInputs(live: core.isLive, sessions: core.allSessions, asks: core.asks, settings: core.settings,
-                                usage: sessionUsage.usage)
+        let sessions = core.allSessions
+        let inputs = RowsInputs(live: core.isLive, sessionRevision: core.sessionRevision,
+                                asks: core.asks, settings: core.settings, usage: sessionUsage.usage)
         if let memo = rowsMemo, memo.inputs == inputs { return memo }
-        let memo = RowsMemo(inputs: inputs, rows: Self.buildRows(inputs))
+        let memo = buildRows(inputs, sessions: sessions)
         rowsComputations += 1
         rowsMemo = memo
         return memo
@@ -823,9 +839,16 @@ final class PanelStore {
     /// sessions' usage or liveness, however often it is read.
     var rows: [SessionRow] { currentRows.rows }
 
-    private static func buildRows(_ inputs: RowsInputs) -> [SessionRow] {
-        guard inputs.live else { return [] }
-        let state = CoreState(sessions: inputs.sessions, asks: inputs.asks)
+    /// The listed sessions supply the status item's snoozes and elapsed
+    /// deadlines. Orphan asks have neither field on their rows.
+    var statusSessions: [CoreSession] {
+        guard core.isLive else { return [] }
+        return core.sessions + CoreState.askingWorkers(in: core.allSessions, asks: core.asks)
+    }
+
+    private func buildRows(_ inputs: RowsInputs, sessions: [CoreSession]) -> RowsMemo {
+        guard inputs.live else { return RowsMemo(inputs: inputs, rows: [], byID: [:]) }
+        let state = CoreState(sessions: sessions, asks: inputs.asks)
         let document = inputs.settings.map { SettingsDocument($0.document) }
         let pinned = Dictionary(state.asks.compactMap { ask in ask.session.map { ($0, ask) } }, uniquingKeysWith: { first, _ in first })
         // A provider's style is one lookup per provider per build — the
@@ -849,7 +872,6 @@ final class PanelStore {
             SessionRow(orphanAsk: $0, document: document,
                        style: style(for: SessionRow.orphanProvider(of: $0)))
         }.filter { seenOrphans.insert($0.id).inserted }
-        let usage = inputs.usage
         // A sub-agent's ask, published only while sub-agent asks are on and
         // counted in the header like any other, gets a row of its own: its
         // own session, carrying the same Approve and Deny as a main
@@ -858,10 +880,21 @@ final class PanelStore {
         // own). With the setting off no worker ask is published and none of
         // these rows exist.
         let listed: [CoreSession] = state.mainSessions + state.askingWorkers
+        let previous = rowsMemo?.inputs.settings == inputs.settings ? rowsMemo?.byID : nil
+        var byID: [String: RowMemo] = [:]
         let built: [SessionRow] = listed.map { session in
-            var row = SessionRow(session: session, pinnedAsk: pinned[session.id],
+            let ask = pinned[session.id]
+            let usage = inputs.usage[session.id]
+            if let cached = previous?[session.id], cached.session == session,
+               cached.pinnedAsk == ask, cached.row.usage == usage {
+                byID[session.id] = cached
+                return cached.row
+            }
+            var row = SessionRow(session: session, pinnedAsk: ask,
                                  document: document, style: style(for: session.provider))
-            row.usage = usage[session.id]
+            row.usage = usage
+            byID[session.id] = RowMemo(session: session, pinnedAsk: ask, row: row)
+            rowProjections += 1
             return row
         }
         let rows: [SessionRow] = built + orphans
@@ -874,12 +907,13 @@ final class PanelStore {
         func askAge(_ row: SessionRow) -> Double {
             row.ask?.openedAt ?? row.since?.timeIntervalSince1970 ?? .greatestFiniteMagnitude
         }
-        return rows.sorted { a, b in
+        let sorted = rows.sorted { a, b in
             let ra = rank(a), rb = rank(b)
             if ra != rb { return ra < rb }
             if ra == 0 { return askAge(a) < askAge(b) }
             return (a.since ?? .distantPast) > (b.since ?? .distantPast)
         }
+        return RowsMemo(inputs: inputs, rows: sorted, byID: byID)
     }
 
     /// The row the Screen Bar names — a live ask first, then a failure,
@@ -1053,7 +1087,7 @@ final class PanelStore {
     /// the clock moves, so without it the ring would wait for unrelated
     /// activity. Working providers use the same wake for their next turn;
     /// one provider needs no wake.
-    func nextAskAgeTick(now suppliedNow: Double? = nil) -> Double? {
+    func nextAskAgeTick(now suppliedNow: Double? = nil, includeEarMarks: Bool = true) -> Double? {
         let now = suppliedNow ?? providerClock()
         // Use the captured clock for both selection and scheduling. A later
         // focus read followed by this earlier time would reset the carousel.
@@ -1062,14 +1096,20 @@ final class PanelStore {
         let holdUntil = pick?.ask.flatMap { $0.isHeldForDecision ? $0.decision?.holdUntil : nil }
         let askTick = Self.nextAskAgeTick(opened: opened, now: now, finalSeconds: escalationFinalSeconds,
                                         holdUntil: holdUntil)
-        _ = screenBarEarMarks(at: now)
-        let awakeTick = compactAwakeCarousel.nextChange
-        let failureTick = core.sessions.filter { $0.signalsFailure(at: now) }
-            .compactMap { $0.failureSignalUntil ?? ($0.updatedAt ?? $0.since).map { $0 + 5 } }.min()
+        if includeEarMarks { _ = screenBarEarMarks(at: now) }
+        let awakeTick = includeEarMarks ? compactAwakeCarousel.nextChange : nil
+        let failureTick = nextFailureTick(now: now)
         guard rows.allSatisfy({ $0.ask == nil }), failureTick == nil, manualWorkingFocus == nil else {
             return [askTick, awakeTick, failureTick].compactMap { $0 }.min()
         }
         return [askTick, awakeTick, workingProviderCarousel.nextChange].compactMap { $0 }.min()
+    }
+
+    func nextFailureTick(now suppliedNow: Double? = nil) -> Double? {
+        guard core.isLive else { return nil }
+        let now = suppliedNow ?? providerClock()
+        return core.sessions.lazy.filter { $0.signalsFailure(at: now) }
+            .compactMap { $0.failureSignalUntil ?? ($0.updatedAt ?? $0.since).map { $0 + 5 } }.min()
     }
 
     /// When the hook's hold on the focus pick's ask lapses — a moment the

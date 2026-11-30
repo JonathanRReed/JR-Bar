@@ -695,33 +695,30 @@ final class NotchIslandWindow: NSPanel {
         measureCard(width: width, pinnedLayout: false)
     }
 
-    /// Lays the probe out as the grown card before the card is pinned —
-    /// the hover's pause, or once after launch — so the grow's own frame
-    /// measures a card the probe already built rather than building it.
-    /// The window's own face is untouched.
+    /// Warms the card's SwiftUI layout before the first grow. The probe
+    /// goes away after measurement so a resting island has no card graph.
     func prewarmExpandedCard(width: CGFloat) {
         _ = measureCard(width: width, pinnedLayout: true)
     }
+
+    #if DEBUG
+    var onHeightProbe: ((NSView) -> Void)?
+    #endif
 
     private func measureCard(width: CGFloat, pinnedLayout: Bool) -> CGFloat {
         guard let toy else { return 0 }
         let view = NotchCardView(model: toy.cardModel, style: .island, width: width,
                                  pinnedLayout: pinnedLayout)
-        // One probe for the window's life — `reconcile` re-measures on
-        // every sessions doc, and a fresh hosting view per pass is a
-        // whole SwiftUI tree built to be thrown away.
-        let probe: NSHostingView<NotchCardView>
-        if let existing = heightProbe {
-            existing.rootView = view
-            probe = existing
-        } else {
-            probe = NSHostingView(rootView: view)
-            heightProbe = probe
+        return autoreleasepool {
+            let probe = NSHostingView(rootView: view)
+            probe.layoutSubtreeIfNeeded()
+            let height = max(1, probe.fittingSize.height)
+            #if DEBUG
+            onHeightProbe?(probe)
+            #endif
+            return height
         }
-        probe.layoutSubtreeIfNeeded()
-        return max(1, probe.fittingSize.height)
     }
-    private var heightProbe: NSHostingView<NotchCardView>?
 
     /// A resize that keeps the top edge pinned: the caller hands a frame
     /// that already hangs from the screen's top, so the ease is only the

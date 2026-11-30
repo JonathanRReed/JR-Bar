@@ -500,6 +500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             notch?.island?.setShoulderInput(live ? screenBar?.shoulderScreenPath : nil)
             notch?.bandHandlesHover = live
             interaction?.setParked(!live)
+            if live { self?.refreshScreenBarFacts() }
             self?.rearmAskAgeTick()
         }
         interaction.onWingDismiss = { [weak screenBar] side in screenBar?.dismissWing(side) }
@@ -1672,20 +1673,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func coreDidChange() {
         guard let core, let statusItem else { return }
-        store?.providerList.synchronize()
         let changes = coreRefresh.take(core)
-        if core.isLive, !changes.intersection([.settings, .connection]).isEmpty, let providerList = store?.providerList {
-            Task { await providerList.refresh() }
+        let settingsChanged = !changes.intersection([.settings, .connection]).isEmpty
+        if settingsChanged, let providerList = store?.providerList {
+            providerList.synchronize()
+            if core.isLive { Task { await providerList.refresh() } }
         }
         let media = store?.media.flatMap { $0.playing ? $0.bundleIdentifier : nil }
         let mediaChanged = store?.media != lastRefreshMedia
         lastRefreshMedia = store?.media
         let rosterChanged = !changes.intersection([.roster, .settings, .connection]).isEmpty
         if rosterChanged || changes.contains(.usage) || mediaChanged {
-            screenBar?.updateAccessibility()
-            screenBar?.wings = store?.screenBarWings ?? .empty
-            screenBar?.earMarks = store?.screenBarEarMarks ?? ScreenBarEarMarks()
             screenBar?.nowPlaying = media
+            refreshScreenBarFacts()
             rearmAskAgeTick()
         }
         if changes.contains(.devices) { screenBar?.hardware = core.isLive ? core.devices : nil }
@@ -1701,8 +1701,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if !changes.intersection([.roster, .usage, .devices, .connection]).isEmpty {
             utilitiesStore?.menuBar.coreFactsChanged()
         }
-        if rosterChanged || changes.contains(.usage) { refreshIconStyle() }
-        if !changes.intersection([.settings, .connection]).isEmpty {
+        let usageChanged = settingsChanged || changes.contains(.usage)
+        if rosterChanged || usageChanged { refreshIconStyle(refreshUsage: usageChanged) }
+        if settingsChanged {
             refreshAlcoveFollowing()
             refreshScreenBarGlow()
             refreshScreenBarGeometry()
@@ -1712,6 +1713,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // This also reads local motion and Alcove state. Its own program
         // and description guards keep identical inputs quiet.
         refreshLights()
+    }
+
+    private func refreshScreenBarFacts() {
+        guard let screenBar, screenBar.isLiveOnScreen, let store else { return }
+        screenBar.wings = store.screenBarWings
+        screenBar.updateAccessibility()
     }
 
     /// One task refreshes timed UI at its next boundary. Stable state frames
@@ -1726,14 +1733,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         defer { rearmingAskAgeTick = false }
         store?.compactAwakeEligible = screenBar?.canCycleCompactAwake ?? false
         let usage = core?.isLive == true ? core?.usage ?? [] : []
-        let rows = store?.rows ?? []
-        let elapsedSince = rows.compactMap { $0.since?.timeIntervalSince1970 }
+        let listed = store?.statusSessions ?? []
+        let elapsedSince = listed.compactMap(\.since)
         let pendingUntil = screenBarSync.pending.map { $0.at.timeIntervalSince1970 + ScreenBarDaemonSync.pendingWindow }
-        let deadlines = rows.compactMap(\.snoozedUntil) + [pendingUntil].compactMap { $0 }
-        let next = AppCoreRefresh.nextTick(askTick: store?.nextAskAgeTick(), usage: usage,
+        let failureTick = store?.nextFailureTick()
+        let deadlines = listed.compactMap(\.snoozedUntil) + [pendingUntil, failureTick].compactMap { $0 }
+        let bandVisible = screenBar?.isLiveOnScreen == true
+        let cardVisible = interaction?.card.isShown == true
+        let askTick = bandVisible || cardVisible ? store?.nextAskAgeTick(includeEarMarks: bandVisible) : nil
+        let next = AppCoreRefresh.nextTick(askTick: askTick, usage: usage,
                                           elapsedSince: elapsedSince, deadlines: deadlines,
                                           now: Date().timeIntervalSince1970)
-        screenBar?.earMarks = store?.screenBarEarMarks ?? ScreenBarEarMarks()
+        if bandVisible { screenBar?.earMarks = store?.screenBarEarMarks ?? ScreenBarEarMarks() }
         guard next != askAgeTickAt || askAgeTick == nil || next == nil else { return }
         askAgeTick?.cancel()
         askAgeTick = nil
@@ -1748,8 +1759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.reconcileScreenBarSetting()
             self.refreshAggregate()
             self.refreshIconStyle()
-            self.screenBar?.wings = self.store?.screenBarWings ?? .empty
-            self.screenBar?.earMarks = self.store?.screenBarEarMarks ?? ScreenBarEarMarks()
+            self.refreshScreenBarFacts()
             self.interaction?.card.geometryChanged()
             self.rearmAskAgeTick()
         }
@@ -1794,14 +1804,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         screenBar.hiddenApps = document?.strings("screen_bar_hidden_apps") ?? []
     }
 
+    private struct StatusSummary: Equatable {
+        let state: AgentAggregateState
+        let detail: String
+        let snoozed: Int
+    }
+    private var lastStatusSummary: StatusSummary?
+
     private func refreshAggregate() {
         guard let store, let statusItem else { return }
-        statusItem.update(state: store.aggregate, detail: store.headerCounts)
-        let now = Date()
-        statusItem.setSnoozed(store.rows.filter { $0.isSnoozed(now: now) }.count)
+        let now = Date().timeIntervalSince1970
+        let snoozed = store.statusSessions.lazy.filter { ($0.snoozedUntil ?? -.infinity) > now }.count
+        let summary = StatusSummary(state: store.aggregate, detail: store.headerCounts, snoozed: snoozed)
+        guard summary != lastStatusSummary else { return }
+        if summary.state != lastStatusSummary?.state || summary.detail != lastStatusSummary?.detail {
+            statusItem.update(state: summary.state, detail: summary.detail)
+        }
+        if summary.snoozed != lastStatusSummary?.snoozed { statusItem.setSnoozed(summary.snoozed) }
+        lastStatusSummary = summary
     }
 
-    private func refreshIconStyle() {
+    private func refreshIconStyle(refreshUsage: Bool = true) {
         guard let core, let statusItem, let store else { return }
         let document = core.settings.map { SettingsDocument($0.document) }
         let style = StatusIconStyle(setting: appState.menuBarIconStyle)
@@ -1816,7 +1839,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                    quota: StatusMenuLines.tightestQuota(usage, core: core, threshold: threshold, now: now))
         }
         statusItem.setIconStyle(style, mark: mark)
-        refreshMeters(preferred: preferred, usage: usage)
+        if refreshUsage {
+            refreshMeters(preferred: preferred, usage: usage)
+        } else if style.isMeters {
+            statusItem.dotState = dotState()
+        }
         if style == .agents { refreshSessionDots() }
         // The state is the source of truth for the stage-2 pulse (an app
         // launched mid-escalation never saw the event).

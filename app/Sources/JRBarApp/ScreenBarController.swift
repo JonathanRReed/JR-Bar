@@ -186,6 +186,7 @@ final class ScreenBarController {
     /// Shown, asleep, stepped aside — and whether anybody can see the
     /// band at all, whose edges park and restart its clocks.
     private var visibility = ScreenBarVisibility()
+    var isLiveOnScreen: Bool { visibility.live }
     /// Every edge of "somebody can see the band": the hover poll
     /// (`ScreenBarInteraction.setParked`) follows it.
     var onLiveChange: (@MainActor (Bool) -> Void)?
@@ -1676,17 +1677,17 @@ final class ScreenBarController {
     /// move the light still reaches VoiceOver.
     var focusProvider: (@MainActor () -> ScreenBarFocus?)?
     func updateAccessibility() {
-        let summary = focusProvider?().map { "\($0.label) — \($0.word.lowercased())" }
-        view.setAccessibilityLabel(lastRejection == nil
-            ? "Screen Bar — \(summary ?? "agent status light")"
-            : "Screen Bar — \(summary ?? "agent status light"); a program was refused, showing the last safe one")
         let live = visibility.live && (panel?.isVisible ?? false) && !view.bandRect.isEmpty
         view.setAccessibilityElement(live)
-        view.onAccessibilityPress = { [weak self] in self?.onAccessibilityPress?() ?? false }
         guard live else {
             view.setAccessibilityCustomActions([])
             return
         }
+        let summary = focusProvider?().map { "\($0.label) — \($0.word.lowercased())" }
+        view.setAccessibilityLabel(lastRejection == nil
+            ? "Screen Bar — \(summary ?? "agent status light")"
+            : "Screen Bar — \(summary ?? "agent status light"); a program was refused, showing the last safe one")
+        view.onAccessibilityPress = { [weak self] in self?.onAccessibilityPress?() ?? false }
         var actions: [NSAccessibilityCustomAction] = []
         if let slot = effectiveWings.left, view.leftWingRect != nil {
             actions.append(NSAccessibilityCustomAction(name: "Activate left ear, \(slot.text)") { [weak self] in
