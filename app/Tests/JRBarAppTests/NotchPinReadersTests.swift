@@ -8,7 +8,7 @@ import JRBarCore
 /// the microphone, the calendar's next events, the sensor poll. Each
 /// still reads only when it used to — the calendar only while the card
 /// is pinned — and a read that lands after the card folded is dropped.
-@Suite("Notch pin readers", .serialized)
+@Suite("Notch pin readers", .serialized, .hangGuard)
 @MainActor
 struct NotchPinReadersTests {
     private final class Calls: @unchecked Sendable {

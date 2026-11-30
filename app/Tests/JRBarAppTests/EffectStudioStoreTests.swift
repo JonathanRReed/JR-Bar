@@ -10,7 +10,7 @@ import Testing
 /// preview plays; and the math that keeps every LED of a wide device on
 /// screen.
 @MainActor
-@Suite struct EffectStudioLibraryTests {
+@Suite(.hangGuard) struct EffectStudioLibraryTests {
     static func makeEffect(_ id: String, label: String? = nil, meaning: String = "general",
                            pack: String? = nil, fallback: String? = nil,
                            parameters: [EffectParameter] = [],
@@ -121,7 +121,7 @@ import Testing
 /// The store against a dead socket: parameter edits, the selection the
 /// sheet writes, and the preview fallbacks never touch the wire.
 @MainActor
-@Suite struct EffectStudioStoreTests {
+@Suite(.hangGuard) struct EffectStudioStoreTests {
     static func makeStore() -> EffectStudioStore {
         UserDefaults.standard.removeObject(forKey: "effectStudioSelection")
         return EffectStudioStore(core: CoreModel(socketPath: "/nonexistent.sock"))
@@ -203,7 +203,7 @@ import Testing
 /// under test (`tests/test_effect_parameters_live.py` holds the daemon to
 /// the knobs themselves).
 @MainActor
-@Suite struct EffectStudioRenderTests {
+@Suite(.hangGuard) struct EffectStudioRenderTests {
     static func comet() -> EffectDefinition {
         let head = EffectParameter(name: "head_width", type: .integer, defaultValue: .number(1), minimum: 1, maximum: 4)
         return EffectStudioLibraryTests.makeEffect("comet", parameters: [head],
@@ -257,7 +257,7 @@ import Testing
 /// What the Assign sheet opens on for a provider: what that provider
 /// already plays, and always as a loop.
 @MainActor
-@Suite struct EffectStudioProviderDraftTests {
+@Suite(.hangGuard) struct EffectStudioProviderDraftTests {
     static func breathe() -> EffectDefinition {
         let duration = EffectParameter(name: "duration_seconds", type: .number, defaultValue: .number(2.2),
                                        minimum: 0.5, maximum: 10)

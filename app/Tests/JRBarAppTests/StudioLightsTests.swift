@@ -5,7 +5,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Studio light plans", .serialized, .timeLimit(.minutes(2)))
+@Suite("Studio light plans", .serialized, .hangGuard)
 struct StudioLightsTests {
     private func preview(_ program: String = "#0088FF") -> StudioFleetPreview {
         StudioFleetPreview(program: program, label: "Two providers", played: "cycle",

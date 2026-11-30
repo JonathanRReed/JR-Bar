@@ -7,7 +7,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Setup recovery", .serialized, .timeLimit(.minutes(2)), .renderProofAppearance)
+@Suite("Setup recovery", .serialized, .hangGuard, .renderProofAppearance)
 struct SetupRecoveryTests {
     @MainActor
     private final class PermissionGate {
@@ -41,10 +41,7 @@ struct SetupRecoveryTests {
     }
 
     private func until(_ predicate: () -> Bool) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !predicate(), clock.now < deadline, !Task.isCancelled { await Task.yield() }
-        try #require(predicate(), "Synthetic Setup operation did not reach its expected state")
+        try #require(await yieldUntil(predicate), "Synthetic Setup operation did not reach its expected state")
     }
 
     @Test("a UI probe cannot suppress a launch review of a lost grant")

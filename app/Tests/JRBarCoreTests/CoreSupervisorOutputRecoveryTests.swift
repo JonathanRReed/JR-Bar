@@ -4,7 +4,7 @@ import JRBarTestSupport
 import Testing
 @testable import JRBarCore
 
-@Suite("Core supervisor output recovery", .serialized)
+@Suite("Core supervisor output recovery", .serialized, .hangGuard)
 struct CoreSupervisorOutputRecoveryTests {
     private final class Capture: @unchecked Sendable {
         private let lock = NSLock()
@@ -30,10 +30,7 @@ struct CoreSupervisorOutputRecoveryTests {
     }
 
     private func until(_ predicate: @Sendable () -> Bool) async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !predicate(), clock.now < deadline, !Task.isCancelled { await Task.yield() }
-        return predicate()
+        await yieldUntil(predicate)
     }
 
     @Test("Restart does not wait for an inherited output writer to close", arguments: ["stdout", "stderr", "both", "none"])

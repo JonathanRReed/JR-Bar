@@ -4,7 +4,7 @@ import os
 import Testing
 @testable import JRBarApp
 
-@Suite("App-wide EventKit ownership", .timeLimit(.minutes(2)))
+@Suite("App-wide EventKit ownership", .hangGuard)
 @MainActor
 struct ShelfEventStoreTests {
     enum Consumer: CaseIterable, Sendable {

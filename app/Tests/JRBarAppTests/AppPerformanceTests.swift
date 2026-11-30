@@ -8,7 +8,7 @@ import Testing
 @testable import JRBarCore
 @testable import JRBarApp
 
-@Suite("App state performance", .serialized)
+@Suite("App state performance", .serialized, .hangGuard)
 @MainActor
 struct AppPerformanceTests {
     final class Ticket: @unchecked Sendable {

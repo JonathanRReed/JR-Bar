@@ -6,7 +6,7 @@ import SwiftUI
 import Testing
 @testable import JRBarApp
 
-@Suite("Panel names render proofs", .serialized, .renderProofAppearance)
+@Suite("Panel names render proofs", .serialized, .renderProofAppearance, .hangGuard)
 @MainActor
 struct U3PanelNamesRenderProofTests {
     @Test(.enabled(if: WindowsRenderProofTests.enabled))

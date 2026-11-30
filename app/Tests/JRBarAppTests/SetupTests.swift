@@ -12,7 +12,7 @@ import SwiftUI
 /// mappings — all against an injected `SetupModel`, so no test touches
 /// TCC, EventKit, UserNotifications or a socket.
 @MainActor
-@Suite(.temporaryDirectory) struct SetupStoreTests {
+@Suite(.temporaryDirectory, .hangGuard) struct SetupStoreTests {
     /// Records everything the store sends through the model and the
     /// persist closure.
     final class Recorder {
@@ -367,7 +367,7 @@ import SwiftUI
 /// `setup.json`: the tolerant decode, the XDG-aware default location,
 /// and the round-trip the launch gate reads.
 @MainActor
-@Suite(.temporaryDirectory) struct SetupStateFileTests {
+@Suite(.temporaryDirectory, .hangGuard) struct SetupStateFileTests {
     @Test func roundTripThroughJSON() throws {
         let state = SetupState(completedSteps: ["welcome", "agents"],
                                skippedSteps: ["permissions"],
@@ -415,7 +415,7 @@ import SwiftUI
 /// The walkthrough's window: what waits for it to go, and the Screen
 /// Bar's story on its first step (the retired first-run card's).
 @MainActor
-@Suite(.temporaryDirectory) struct SetupWindowTests {
+@Suite(.temporaryDirectory, .hangGuard) struct SetupWindowTests {
     final class Ran { var count = 0 }
 
     @Test func whatWaitsForSetupRunsAtOnceWhenItIsNotUp() {

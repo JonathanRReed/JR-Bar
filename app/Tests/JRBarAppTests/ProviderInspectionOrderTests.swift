@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Provider inspection reply order")
+@Suite("Provider inspection reply order", .hangGuard)
 struct ProviderInspectionOrderTests {
     private func store() -> UsageCenterStore {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-provider-order-\(UUID().uuidString).sock")
@@ -84,13 +84,7 @@ private final class ProviderReadGate {
     }
 
     func waitUntilStarted() async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !started {
-            guard !Task.isCancelled, clock.now < deadline else { return false }
-            await Task.yield()
-        }
-        return true
+        await yieldUntil { started }
     }
 
     func finish(_ rows: [ProviderRow]) {

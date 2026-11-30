@@ -8,7 +8,7 @@ import Testing
 @testable import JRBarApp
 @testable import JRBarCore
 
-@Suite("Panel composition", .serialized, .renderProofAppearance)
+@Suite("Panel composition", .serialized, .renderProofAppearance, .hangGuard)
 @MainActor
 struct PanelCompositionTests {
     static let time: Double = 1_790_000_000

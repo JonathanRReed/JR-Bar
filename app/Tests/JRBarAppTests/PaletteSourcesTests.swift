@@ -8,7 +8,7 @@ import Testing
 /// The palette's rows past the menu bar: what each source says, which
 /// verbs it offers where, and that each verb lands on the owning
 /// store's path. Nothing here opens a window or touches the system.
-@Suite("Palette sources")
+@Suite("Palette sources", .hangGuard)
 @MainActor
 struct PaletteSourcesTests {
     @MainActor
@@ -812,9 +812,7 @@ struct PaletteSourcesTests {
             overview: {}, usageCenter: { _ in }, history: {}, effects: {}, deck: {}, replay: {},
             panel: {}, checkForUpdates: {}, settings: { _ in })
         windows.whatsNew()
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while opened.isEmpty, clock.now < deadline, !Task.isCancelled { await Task.yield() }
+        _ = await yieldUntil { !opened.isEmpty }
         #expect(opened == [.whatsNew])
         #expect(AppCommand.parse(URL(string: "jrbar://window/whats-new")!) == .window(.whatsNew))
     }

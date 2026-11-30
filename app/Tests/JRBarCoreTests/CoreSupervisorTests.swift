@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarCore
 
 /// Drives the supervisor with tiny shell scripts and a scaled-down backoff.
-@Suite("Core supervisor", .serialized, .timeLimit(.minutes(1)))
+@Suite("Core supervisor", .serialized, .hangGuard)
 struct CoreSupervisorTests {
     static func wait(until condition: @escaping @Sendable () -> Bool) async -> Bool {
         while !condition(), !Task.isCancelled { await Task.yield() }

@@ -8,7 +8,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Optional feature teardown", .temporaryDirectory, .serialized)
+@Suite("Optional feature teardown", .temporaryDirectory, .serialized, .hangGuard)
 struct FeatureLifecycleTests {
     private func stopped(_ resources: [String: Int], feature: String) {
         #expect(resources.values.allSatisfy { $0 == 0 }, "\(feature): \(resources)")

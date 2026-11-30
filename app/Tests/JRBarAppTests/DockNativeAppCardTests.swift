@@ -17,7 +17,7 @@ final class SyntheticDockShortcutsReader: DockShortcutsReading {
 }
 
 @MainActor
-@Suite("Dock native app cards", .serialized, .timeLimit(.minutes(2)))
+@Suite("Dock native app cards", .serialized, .hangGuard)
 struct DockNativeAppCardTests {
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
     static var calendar: Calendar {

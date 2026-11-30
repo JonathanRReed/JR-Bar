@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import JRBarApp
 
-@Suite("Shelf Copy Text ordering", .temporaryDirectory, .timeLimit(.minutes(2)))
+@Suite("Shelf Copy Text ordering", .temporaryDirectory, .hangGuard)
 @MainActor
 struct ShelfCopyTextOrderTests {
     private actor Reader {

@@ -10,7 +10,7 @@ import JRBarCore
 /// covers an ask's buttons. The daemon is a staged `send` on the toy's
 /// own desk, wired the way the app delegate wires the shared one;
 /// `islandVisible` stands in for a notched screen.
-@Suite("Notch ask flow")
+@Suite("Notch ask flow", .hangGuard)
 @MainActor
 struct NotchAskFlowTests {
     private static let session = "claude:s1"

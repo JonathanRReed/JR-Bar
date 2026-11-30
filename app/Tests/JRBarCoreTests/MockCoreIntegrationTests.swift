@@ -6,7 +6,7 @@ import Testing
 
 /// Launches `scripts/mock-core.py --once` on a temporary socket, connects the
 /// real client, and checks the observable model fills in.
-@Suite("Mock core integration", .serialized, .timeLimit(.minutes(1)))
+@Suite("Mock core integration", .serialized, .hangGuard)
 struct MockCoreIntegrationTests {
     static var scriptURL: URL {
         URL(fileURLWithPath: #filePath)

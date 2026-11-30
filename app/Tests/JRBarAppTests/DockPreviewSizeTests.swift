@@ -7,7 +7,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Dock preview size table and render proofs", .serialized, .renderProofAppearance)
+@Suite("Dock preview size table and render proofs", .serialized, .renderProofAppearance, .hangGuard)
 struct DockPreviewSizeTests {
     struct Card {
         let name: String

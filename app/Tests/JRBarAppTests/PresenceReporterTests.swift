@@ -7,7 +7,7 @@ import Testing
 /// The reporter between the notch's sensor monitor and the daemon: what
 /// it sends and when, whether it asks the monitor to run, and the call
 /// fact it hands the toys. The daemon is a closure that records.
-@Suite("Presence reporter", .temporaryDirectory, .timeLimit(.minutes(2)))
+@Suite("Presence reporter", .temporaryDirectory, .hangGuard)
 @MainActor
 struct PresenceReporterTests {
     /// The daemon side: connected or not, its presence document, and

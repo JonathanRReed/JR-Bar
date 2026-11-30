@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import JRBarApp
 
-@Suite("HAL listener ownership")
+@Suite("HAL listener ownership", .hangGuard)
 struct HALPropertyListenersTests {
     private typealias Key = HALPropertyListeners.Key
     private final class Fake {

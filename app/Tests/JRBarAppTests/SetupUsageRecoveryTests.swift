@@ -8,7 +8,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Setup usage recovery", .serialized, .renderProofAppearance)
+@Suite("Setup usage recovery", .serialized, .renderProofAppearance, .hangGuard)
 struct SetupUsageRecoveryTests {
     @MainActor
     private final class ReadGate<Value: Sendable> {
@@ -38,10 +38,7 @@ struct SetupUsageRecoveryTests {
     final class Detection { var found = false }
 
     private func until(_ predicate: () -> Bool) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(5))
-        while !predicate(), clock.now < deadline, !Task.isCancelled { await Task.yield() }
-        try #require(predicate(), "Synthetic Setup usage read did not settle")
+        try #require(await yieldUntil(predicate), "Synthetic Setup usage read did not settle")
     }
 
     @Test("the live adapter preserves a provider-list failure instead of returning an empty offer list")

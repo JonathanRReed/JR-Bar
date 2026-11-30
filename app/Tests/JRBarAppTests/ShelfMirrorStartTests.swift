@@ -5,7 +5,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Mirror queued start ownership", .timeLimit(.minutes(2)))
+@Suite("Mirror queued start ownership", .hangGuard)
 struct ShelfMirrorStartTests {
     private final class Driver: ShelfMirrorSessionDriver, @unchecked Sendable {
         let entered = TestSignal()

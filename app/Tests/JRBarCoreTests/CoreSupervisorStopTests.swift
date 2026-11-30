@@ -4,7 +4,7 @@ import JRBarTestSupport
 import Testing
 @testable import JRBarCore
 
-@Suite("Core supervisor overlapping stops", .serialized, .timeLimit(.minutes(1)))
+@Suite("Core supervisor overlapping stops", .serialized, .hangGuard)
 struct CoreSupervisorStopTests {
     final class Launches: @unchecked Sendable {
         private let lock = NSLock()

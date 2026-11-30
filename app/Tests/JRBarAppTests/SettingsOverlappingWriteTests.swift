@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Settings overlapping writes")
+@Suite("Settings overlapping writes", .hangGuard)
 struct SettingsOverlappingWriteTests {
     private let ambient = "auto_dim.ambient"
     private let floor = "auto_dim.ambient.min_fraction"
@@ -34,10 +34,7 @@ struct SettingsOverlappingWriteTests {
         }
 
         func waitFor(_ count: Int) async -> Bool {
-            let clock = ContinuousClock()
-            let deadline = clock.now.advanced(by: .seconds(5))
-            while requests.count < count, clock.now < deadline { await Task.yield() }
-            return requests.count >= count
+            await yieldUntil { requests.count >= count }
         }
 
         func answer(_ index: Int, ok: Bool = true) {

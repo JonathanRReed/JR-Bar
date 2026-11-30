@@ -2,7 +2,7 @@ import Foundation
 import JRBarTestSupport
 import Testing
 
-@Suite("Owned test signals", .timeLimit(.minutes(1)))
+@Suite("Owned test signals", .hangGuard)
 struct TestSignalTests {
     @Test("a callback before its waiter stays buffered")
     func bufferedSignal() async {

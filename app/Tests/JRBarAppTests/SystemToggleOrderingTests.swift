@@ -5,7 +5,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("System toggle ordering", .timeLimit(.minutes(2)))
+@Suite("System toggle ordering", .hangGuard)
 struct SystemToggleOrderingTests {
     @MainActor
     @Observable final class Replies {

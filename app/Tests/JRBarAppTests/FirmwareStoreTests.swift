@@ -97,7 +97,7 @@ final class FakeFirmwareLink {
 /// The store that holds the Firmware group and its sheet. It must read the
 /// firmware status only at the three moments the design allows, and send
 /// `firmware_update` only from the open confirmation sheet.
-@Suite("Firmware store")
+@Suite("Firmware store", .hangGuard)
 @MainActor
 struct FirmwareStoreTests {
     private func make(_ link: FakeFirmwareLink = FakeFirmwareLink()) -> (FirmwareStore, FakeFirmwareLink) {

@@ -7,7 +7,7 @@ import Testing
 /// for a running local session the daemon could not find, and a
 /// refusal line whenever nothing came to the front. Every reply is
 /// staged; nothing here reaches a daemon or raises a window.
-@Suite("Session opener")
+@Suite("Session opener", .hangGuard)
 @MainActor
 struct SessionOpenerTests {
     @MainActor

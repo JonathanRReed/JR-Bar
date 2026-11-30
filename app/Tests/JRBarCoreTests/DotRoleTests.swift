@@ -1,8 +1,9 @@
 import Foundation
+import JRBarTestSupport
 import Testing
 @testable import JRBarCore
 
-@Suite("The Dot's role", .timeLimit(.minutes(2)))
+@Suite("The Dot's role", .hangGuard)
 struct DotRoleTests {
     @Test("cached Dot facts do not claim an active role while disconnected")
     func offlineReadout() {
@@ -366,7 +367,7 @@ struct DotRoleTests {
     }
 }
 
-@Suite("The Dot's role against the mock", .serialized, .timeLimit(.minutes(2)))
+@Suite("The Dot's role against the mock", .serialized, .hangGuard)
 struct DotRoleMockTests {
     @Test("writing dot_role republishes lights with the role the Dot is playing")
     @MainActor

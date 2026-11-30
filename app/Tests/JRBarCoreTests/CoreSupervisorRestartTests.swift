@@ -1,9 +1,10 @@
 import Darwin
 import Foundation
+import JRBarTestSupport
 import Testing
 @testable import JRBarCore
 
-@Suite("Core supervisor restart recovery", .serialized)
+@Suite("Core supervisor restart recovery", .serialized, .hangGuard)
 struct CoreSupervisorRestartTests {
     private final class Log: @unchecked Sendable {
         private let lock = NSLock()
@@ -45,10 +46,7 @@ struct CoreSupervisorRestartTests {
     }
 
     private func until(_ predicate: @Sendable () -> Bool) async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(6))
-        while !predicate(), clock.now < deadline, !Task.isCancelled { await Task.yield() }
-        return predicate()
+        await yieldUntil(predicate)
     }
 
     @Test("Restart replaces a ready child that ignores termination without waiting on the caller")

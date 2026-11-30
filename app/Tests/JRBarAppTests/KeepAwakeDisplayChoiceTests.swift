@@ -4,7 +4,7 @@ import IOKit.pwr_mgt
 import Testing
 @testable import JRBarApp
 
-@Suite("Keep Awake display frame ordering", .timeLimit(.minutes(1)))
+@Suite("Keep Awake display frame ordering", .hangGuard)
 struct KeepAwakeDisplayFactsTests {
     @Test static func displayFactsMustBelongToThisConnectionAndUseTheNewestGeneration() {
         let settings = CoreSettings(generation: 2, document: .object(["keep_display_awake": .bool(false)]))
@@ -28,7 +28,7 @@ struct KeepAwakeDisplayFactsTests {
 }
 
 @MainActor
-@Suite("Shared Keep Awake display choice", .serialized, .timeLimit(.minutes(1)))
+@Suite("Shared Keep Awake display choice", .serialized, .hangGuard)
 struct KeepAwakeDisplayChoiceTests {
     @Test(arguments: [false, true])
     func handoverWaitsForTheDisplaySaveAttempt(saved: Bool) async throws {

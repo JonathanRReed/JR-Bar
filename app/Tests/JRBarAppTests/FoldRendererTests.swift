@@ -10,7 +10,7 @@ import Testing
 /// Metal syntax error. This suite compiles it on the real GPU and runs
 /// real offscreen draws, so a broken shader — or a blur uniform that
 /// never reaches the fragment — fails here, not on screen.
-@Suite @MainActor struct FoldRendererTests {
+@Suite(.hangGuard) @MainActor struct FoldRendererTests {
     init() async {
         await withCheckedContinuation { continuation in
             FoldShaderCache.shared.prewarm(pixelFormat: .bgra8Unorm) { continuation.resume() }
@@ -530,7 +530,7 @@ import Testing
 }
 
 /// The shaders compile once and off the main thread.
-@Suite struct FoldShaderCacheTests {
+@Suite(.hangGuard) struct FoldShaderCacheTests {
     private final class Record: @unchecked Sendable {
         let lock = NSLock()
         var onMain: [Bool] = []

@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Factory browser connection")
+@Suite("Factory browser connection", .hangGuard)
 struct FactoryBrowserConnectionTests {
     private let profile = FactorySessionProfile(browser: "zen", profile: "synthetic.default", label: "Zen · synthetic.default")
 
@@ -448,7 +448,7 @@ struct FactoryBrowserConnectionTests {
 }
 
 @MainActor
-@Suite("Factory renewal connection state")
+@Suite("Factory renewal connection state", .hangGuard)
 struct FactoryRenewalConnectionTests {
     private func savedProfile() -> FactorySessionProfile {
         var profile = FactorySessionProfile(browser: "zen", profile: "synthetic.default", label: "Zen · synthetic.default")

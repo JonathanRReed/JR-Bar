@@ -8,7 +8,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Studio workspace render proofs", .serialized, .timeLimit(.minutes(3)), .renderProofAppearance)
+@Suite("Studio workspace render proofs", .serialized, .hangGuard, .renderProofAppearance)
 struct StudioWorkspaceRenderProofTests {
     init() throws {
         if ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" { try U5Proof.pinDefaultAccent() }

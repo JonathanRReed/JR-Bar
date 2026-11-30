@@ -7,7 +7,7 @@ import Testing
 /// A loopback Unix socket that accepts connections and optionally speaks
 /// the greeting, for exercising CoreClient's deadlines against a daemon
 /// that misbehaves in specific ways.
-@Suite("Core client deadlines", .serialized, .timeLimit(.minutes(1)))
+@Suite("Core client deadlines", .serialized, .hangGuard)
 struct CoreClientTests {
     final class StubCoreSocket: @unchecked Sendable {
         let path: String

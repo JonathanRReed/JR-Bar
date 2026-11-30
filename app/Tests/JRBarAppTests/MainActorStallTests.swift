@@ -5,7 +5,7 @@ import Testing
 @Suite("Main actor stall regression", .temporaryDirectory)
 struct MainActorStallTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_MAIN_ACTOR_STALL"] == "1"),
-          .timeLimit(.minutes(3)))
+          .hangGuard)
     func fileReadersAndBarChecksSurviveNinetySeconds() async throws {
         let entered = TestSignal()
         let independentChecksFinished = TestLocked(false)
@@ -16,7 +16,7 @@ struct MainActorStallTests {
             #expect(independentChecksFinished.withLock { $0 }, "the worker checks must finish during the stall")
             return started.duration(to: .now)
         }
-        guard await entered.wait(for: .seconds(15)) else {
+        guard await entered.wait() else {
             blocker.cancel()
             _ = await blocker.value
             Issue.record("The main-actor blocker did not enter")

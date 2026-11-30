@@ -27,7 +27,7 @@ struct SetupRequestOrderTests {
         func answer(_ call: Int, _ value: Value) { pending[call - 1].resume(returning: value) }
     }
 
-    @Test(.timeLimit(.minutes(2)))
+    @Test(.hangGuard)
     func anOlderPermissionReadCannotReplaceANewerGrant() async {
         let gate = Gate<[SetupPermission: SetupPermissionStatus]>()
         var model = SetupModel()
@@ -44,7 +44,7 @@ struct SetupRequestOrderTests {
         #expect(store.status(of: .camera) == .granted)
     }
 
-    @Test(.timeLimit(.minutes(2)))
+    @Test(.hangGuard)
     func aPermissionActionRunsOnceAndCanRetryAfterItFinishes() async {
         let gate = Gate<Void>()
         var calls = 0
@@ -109,7 +109,7 @@ struct SetupRequestOrderTests {
         #expect(row.statusColor != JRBarUI.Tone.live.color)
     }
 
-    @Test(.timeLimit(.minutes(2)))
+    @Test(.hangGuard)
     func aUsageReadStartedBeforeTurningOffCannotTurnTheRowBackOn() async {
         let gate = Gate<[SetupUsageOffer]>()
         var model = SetupModel()
@@ -138,7 +138,7 @@ struct SetupRequestOrderTests {
         #expect(store.turnOffUsage(for: "claude") == nil)
     }
 
-    @Test(.timeLimit(.minutes(2)))
+    @Test(.hangGuard)
     func aDoctorRefreshRequestedDuringAReadRunsAfterward() async throws {
         let gate = Gate<CoreReply>()
         let doctor = HooksDoctorModel()
@@ -202,7 +202,7 @@ struct SetupRequestOrderTests {
         #expect(!doctor.loading)
     }
 
-    @Test(.timeLimit(.minutes(2)))
+    @Test(.hangGuard)
     func recheckSendsOnlyTheDoctorCommandAndRefusesBusyOrOfflineReads() async throws {
         let doctor = HooksDoctorModel()
         let gate = Gate<CoreReply>()

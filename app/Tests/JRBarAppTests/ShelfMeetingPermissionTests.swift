@@ -5,7 +5,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Meeting watcher permissions", .serialized)
+@Suite("Meeting watcher permissions", .serialized, .hangGuard)
 struct ShelfMeetingPermissionTests {
     private func event(start: Date) -> ShelfCalendarModel.Event {
         ShelfCalendarModel.Event(title: "Synthetic meeting", start: start,

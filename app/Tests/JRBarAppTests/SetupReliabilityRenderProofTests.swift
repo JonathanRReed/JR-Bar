@@ -81,7 +81,7 @@ struct SetupReliabilityRenderProofTests {
         }
     }
 
-    @Test(.enabled(if: WindowsRenderProofTests.enabled), .timeLimit(.minutes(2)))
+    @Test(.enabled(if: WindowsRenderProofTests.enabled), .hangGuard)
     func aPermissionRequestDisablesOnlyItsRow() async throws {
         var resume: CheckedContinuation<Void, Never>?
         var model = SetupModel()

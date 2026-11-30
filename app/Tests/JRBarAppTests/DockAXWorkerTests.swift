@@ -5,7 +5,7 @@ import Testing
 @testable import JRBarApp
 
 // These suites deliberately block the shared queues, so they must not overlap.
-@Suite("Dock shared worker queues", .serialized, .timeLimit(.minutes(2)))
+@Suite("Dock shared worker queues", .serialized, .hangGuard)
 struct DockSharedWorkerTests {}
 
 extension DockSharedWorkerTests {
@@ -14,7 +14,7 @@ extension DockSharedWorkerTests {
 /// worker. Nothing here creates a real event tap — a live session tap in
 /// a test run could swallow the keyboard — so the thread is proven with
 /// a plain run-loop source standing in for the tap's.
-@Suite("Dock off the main thread", .timeLimit(.minutes(2)))
+@Suite("Dock off the main thread", .hangGuard)
 struct DockAXWorkerTests {
     /// What the stand-in source saw: which thread ran it, and a signal
     /// per run. Written on the tap thread, read after the signal.

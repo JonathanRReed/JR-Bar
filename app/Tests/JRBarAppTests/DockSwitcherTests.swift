@@ -742,7 +742,7 @@ struct DockSwitcherTests {
 /// the real `CGEvent.tapCreate` is never reached, so a Terminal with
 /// Accessibility cannot leave a key tap standing that eats ⌥⇥ for the run.
 @MainActor
-@Suite("Switcher key tap revival")
+@Suite("Switcher key tap revival", .hangGuard)
 struct SwitcherTapReviveTests {
     /// How many times the tap was asked for, and what it answers with.
     private final class TapFactory {

@@ -2,7 +2,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Command reply fixture thresholds", .timeLimit(.minutes(2)))
+@Suite("Command reply fixture thresholds", .hangGuard)
 struct CoreCommandReplyFixtureTests {
     @Test("a waiter accepts a count already beyond its threshold")
     func passedThreshold() async throws {

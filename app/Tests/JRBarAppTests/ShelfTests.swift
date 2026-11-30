@@ -84,7 +84,7 @@ import JRBarCore
         #expect(tray.evictionNotice == nil)
     }
 
-    @Test(.timeLimit(.minutes(2)))
+    @Test(.hangGuard)
     func aToolWithMuchToSayStillEnds() async {
         // More than a pipe holds (64 KB) on stderr: read only after exit,
         // the tool blocks on its write and Compress waits forever.

@@ -3,7 +3,7 @@ import Testing
 @testable import JRBarApp
 @testable import JRBarCore
 
-@Suite("Agent watching replies")
+@Suite("Agent watching replies", .hangGuard)
 @MainActor
 struct AgentWatchingReplyTests {
     private static let session = "codex:synthetic"

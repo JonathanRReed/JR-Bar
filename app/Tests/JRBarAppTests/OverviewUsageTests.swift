@@ -7,7 +7,7 @@ import JRBarCore
 /// read, and re-sorting when a reading lands — without re-sorting on
 /// every tick when the order does not depend on it.
 @MainActor
-@Suite struct OverviewUsageTests {
+@Suite(.hangGuard) struct OverviewUsageTests {
     private static func entry(_ id: String) -> CoreRosterEntry {
         CoreRosterEntry(session: CoreSession(id: id, provider: "claude", mode: "working", lifecycle: "active"),
                         schema: 1, visibility: "live")

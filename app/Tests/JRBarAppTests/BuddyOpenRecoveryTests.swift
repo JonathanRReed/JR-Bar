@@ -7,7 +7,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Buddy open recovery", .timeLimit(.minutes(2)), .renderProofAppearance)
+@Suite("Buddy open recovery", .hangGuard, .renderProofAppearance)
 struct BuddyOpenRecoveryTests {
     @MainActor
     private final class Replies {

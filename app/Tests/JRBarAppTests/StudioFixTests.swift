@@ -6,7 +6,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Studio restored controls", .serialized, .timeLimit(.minutes(2)))
+@Suite("Studio restored controls", .serialized, .hangGuard)
 struct StudioFixTests {
     static let comet = EffectDefinition(id: "comet", label: "Comet", meaning: "provider animation: comet",
         parameters: [EffectParameter(name: "duration_seconds", type: .number, defaultValue: 2.2, minimum: 0.5, maximum: 10),

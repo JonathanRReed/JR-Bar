@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarCore
 
 @MainActor
-@Suite("Provider credential editor")
+@Suite("Provider credential editor", .hangGuard)
 struct ProviderCredentialEditorTests {
     @MainActor
     final class Recorder {
@@ -218,7 +218,7 @@ struct ProviderCredentialEditorTests {
 }
 
 @MainActor
-@Suite("Provider credential removal lifetime")
+@Suite("Provider credential removal lifetime", .hangGuard)
 struct ProviderCredentialRemovalLifetimeTests {
     @Test("a dismissed removal cannot publish a late acknowledgement")
     func heldRemove() async {
@@ -243,7 +243,7 @@ struct ProviderCredentialRemovalLifetimeTests {
 }
 
 @MainActor
-@Suite("Provider source choices")
+@Suite("Provider source choices", .hangGuard)
 struct ProviderSourceOptionsTests {
     private func row(_ provider: String = "kimi", instance: String = "default", options: [String: String] = [:]) throws -> ProviderRow {
         let document: [String: Any] = ["id": provider, "instance": instance, "options": options,

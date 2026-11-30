@@ -10,7 +10,7 @@ import UserNotifications
 /// Here, the hook doctor's line, and "quiet while watching" taking the
 /// daemon's tab-level word. Nothing here opens a window, plays a sound
 /// or reaches a daemon.
-@Suite("Ask surfaces")
+@Suite("Ask surfaces", .hangGuard)
 @MainActor
 struct AskSurfacesTests {
     @MainActor

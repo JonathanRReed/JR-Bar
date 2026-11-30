@@ -6,7 +6,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite("Test window safety", .timeLimit(.minutes(2)), .renderProofAppearance)
+@Suite("Test window safety", .hangGuard, .renderProofAppearance)
 struct WindowPresenterTests {
     @Test("Swift Testing is detected without an environment flag")
     func detectsRunner() {

@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarApp
 
 @MainActor
-@Suite struct OverviewGraphContinuationTests {
+@Suite(.hangGuard) struct OverviewGraphContinuationTests {
     private func store() -> OverviewStore {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-graph-progress-fixture.sock")
         core.handle(.connected)

@@ -4,7 +4,7 @@ import JRBarTestSupport
 import Testing
 @testable import JRBarApp
 
-@Suite("Shared provider list", .serialized, .timeLimit(.minutes(1)))
+@Suite("Shared provider list", .serialized, .hangGuard)
 @MainActor
 struct ProviderListStoreTests {
     func row(_ id: String = "claude", enabled: Bool = true, consent: Bool = false, hidden: Bool = false) throws -> ProviderRow {
