@@ -604,7 +604,7 @@ def test_worker_identities_never_consume_retained_primary_capacity__and_2_more()
             "codex:session:activity",
             mode,
             tool_name=tool_name,
-            cwd="/Users/jonathan/Secret Folder",
+            cwd="/Users/me/Secret Folder",
             message="approve token sk-private-value",
         )
 
@@ -615,7 +615,7 @@ def test_worker_identities_never_consume_retained_primary_capacity__and_2_more()
         "codex:session:ordinary",
         AgentMode.TOOL_RUNNING,
         tool_name="custom_analysis_v2",
-        cwd="/Users/jonathan/Secret Folder",
+        cwd="/Users/me/Secret Folder",
         message="authorization Bearer private-value",
     )
     suspicious = _status(

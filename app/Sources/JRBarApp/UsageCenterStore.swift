@@ -1423,7 +1423,7 @@ final class UsageCenterStore {
         }
     }
 
-    /// "Max 20× · jonathan@… · Official reading" from whatever the daemon knows.
+    /// "Max 20× · account1@… · Official reading" from whatever the daemon knows.
     static func accountLine(_ provider: CoreProviderUsage, history: UsageHistory?) -> String {
         let account = provider.account ?? history?.account
         var parts: [String] = []

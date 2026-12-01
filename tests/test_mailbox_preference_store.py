@@ -774,7 +774,7 @@ def test_v2_save_rereads_and_restores_previous_bytes_on_verification_failure(
 
 def test_v2_store_excludes_secret_shaped_extended_attributes(tmp_path: Path) -> None:
     target = tmp_path / "state" / "mailbox-preferences-v2.json"
-    sentinel = "Bearer sk-private /Users/jonathan/Secret command"
+    sentinel = "Bearer sk-private /Users/me/Secret command"
 
     @dataclass(frozen=True, slots=True)
     class ExtendedPreference(CanonicalMailboxPreference):

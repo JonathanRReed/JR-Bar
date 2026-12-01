@@ -124,7 +124,7 @@ enum NotchFilmstripRender {
                 toy.noteMedia(NotchSurfaceRenderProofTests.media())
                 let old = try ProofRender.render(scene(size: sample.size), size: canvas, scale: 1.5, settle: 0.05)
                 var next = NotchSurfaceRenderProofTests.media()
-                next.title = "Midnight City (Remastered Live)"
+                next.title = "Harbour Light (Remastered Live)"
                 toy.noteMedia(next)
                 let new = try ProofRender.render(scene(size: sample.size), size: canvas, scale: 1.5, settle: 0.05)
                 let levels = NotchMotion.trackSwapLevels(since: sample.t)

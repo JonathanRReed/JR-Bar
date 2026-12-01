@@ -231,10 +231,10 @@ struct WindowsRenderProofTests {
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
     func panelLive() async throws {
         let liveSessions = [
-            CoreSession(id: "claude:menubar", provider: "claude", label: "Menu bar and icon layout audit",
+            CoreSession(id: "claude:gardens", provider: "claude", label: "Garden plot and trellis sketch",
                         cwd: "/Users/me/Downloads/JR-Bar", mode: "working", since: Self.t - 5, workers: 1),
-            CoreSession(id: "codex:inkling", provider: "codex", label: "Improve Inkling suggestions",
-                        cwd: "/Users/me/Downloads/inkling", mode: "working", since: Self.t - 15),
+            CoreSession(id: "codex:lantern", provider: "codex", label: "Improve Lantern suggestions",
+                        cwd: "/Users/me/Downloads/lantern", mode: "working", since: Self.t - 15),
         ]
         let liveUsage = CoreUsage(refreshedAt: Self.t - 39, providers: [
             CoreProviderUsage(id: "codex", windows: [
@@ -262,11 +262,11 @@ struct WindowsRenderProofTests {
                                               sessions: liveSessions, devices: Self.devices, usage: liveUsage,
                                               power: armedLid, hiddenCount: 2))
         store.sessionUsage.apply(SessionUsageDocument(sessions: [
-            "claude:menubar": SessionUsage(provider: "claude", model: "claude-opus-4-5",
+            "claude:gardens": SessionUsage(provider: "claude", model: "claude-opus-4-5",
                                            contextTokens: 88_000, contextWindow: 200_000),
-            "codex:inkling": SessionUsage(provider: "codex", model: "gpt-5.1-codex",
+            "codex:lantern": SessionUsage(provider: "codex", model: "gpt-5.1-codex",
                                           contextTokens: 178_000, contextWindow: 200_000),
-        ]), asked: ["claude:menubar", "codex:inkling"])
+        ]), asked: ["claude:gardens", "codex:lantern"])
         await drainMainQueue()
         try Self.write("panel-live", size: Self.panelSize(store), plate: .glass) { Self.panel(store) }
         #expect(store.headerCounts == "2 working")
@@ -279,10 +279,10 @@ struct WindowsRenderProofTests {
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
     func panelQuiet() throws {
         let quietSessions = [
-            CoreSession(id: "claude:menubar", provider: "claude", label: "Menu bar and icon layout audit",
+            CoreSession(id: "claude:gardens", provider: "claude", label: "Garden plot and trellis sketch",
                         cwd: "/Users/me/Downloads/JR-Bar", mode: "working", since: Self.t - 65 * 60, workers: 1),
-            CoreSession(id: "codex:inkling", provider: "codex", label: "Improve Inkling suggestions",
-                        cwd: "/Users/me/Downloads/inkling", mode: "working", since: Self.t - 15),
+            CoreSession(id: "codex:lantern", provider: "codex", label: "Improve Lantern suggestions",
+                        cwd: "/Users/me/Downloads/lantern", mode: "working", since: Self.t - 15),
             CoreSession(id: "gemini:notes", provider: "gemini", label: "release notes",
                         cwd: "/Users/me/src/notes", mode: "idle", since: Self.t - 600),
         ]

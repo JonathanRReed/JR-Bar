@@ -255,48 +255,48 @@ struct AlcoveEventsTests {
         #expect(AlcoveMedia.summarize([:]) == nil)
         #expect(AlcoveMedia.summarize(["kMRMediaRemoteNowPlayingInfoTitle": "   "]) == nil)
         let media = AlcoveMedia.summarize([
-            "kMRMediaRemoteNowPlayingInfoTitle": "Papillon",
-            "kMRMediaRemoteNowPlayingInfoArtist": "The Editors",
+            "kMRMediaRemoteNowPlayingInfoTitle": "Daybreak",
+            "kMRMediaRemoteNowPlayingInfoArtist": "The Wayline",
             "kMRMediaRemoteNowPlayingInfoPlaybackRate": NSNumber(value: 1.0),
             "kMRMediaRemoteNowPlayingInfoArtworkData": Data([0x89, 0x50]),
         ])
-        #expect(media?.title == "Papillon")
-        #expect(media?.artist == "The Editors")
+        #expect(media?.title == "Daybreak")
+        #expect(media?.artist == "The Wayline")
         #expect(media?.playing == true)
         #expect(media?.artworkData == Data([0x89, 0x50]))
-        #expect(media?.displayLine == "Papillon — The Editors")
+        #expect(media?.displayLine == "Daybreak — The Wayline")
         let paused = AlcoveMedia.summarize(
-            ["kMRMediaRemoteNowPlayingInfoTitle": "Papillon",
+            ["kMRMediaRemoteNowPlayingInfoTitle": "Daybreak",
              "kMRMediaRemoteNowPlayingInfoPlaybackRate": NSNumber(value: 0.0)])
         #expect(paused?.playing == false)
         // The app's is-playing answer beats a missing rate; no signal at
         // all reads as paused.
-        let forced = AlcoveMedia.summarize(["kMRMediaRemoteNowPlayingInfoTitle": "Papillon"],
+        let forced = AlcoveMedia.summarize(["kMRMediaRemoteNowPlayingInfoTitle": "Daybreak"],
                                            isPlaying: true)
         #expect(forced?.playing == true)
-        #expect(AlcoveMedia.summarize(["kMRMediaRemoteNowPlayingInfoTitle": "Papillon"])?.playing == false)
-        #expect(forced?.displayLine == "Papillon", "no artist — just the title")
+        #expect(AlcoveMedia.summarize(["kMRMediaRemoteNowPlayingInfoTitle": "Daybreak"])?.playing == false)
+        #expect(forced?.displayLine == "Daybreak", "no artist — just the title")
     }
 
     @Test("the adapter's JSON line reduces like the info dict it stands in for")
     func adapterSummarize() {
         #expect(AlcoveMedia.summarize(adapter: [:]) == nil)
-        #expect(AlcoveMedia.summarize(adapter: ["artist": "The Editors"]) == nil,
+        #expect(AlcoveMedia.summarize(adapter: ["artist": "The Wayline"]) == nil,
                 "a payload with no title is still nothing")
         let media = AlcoveMedia.summarize(adapter: [
-            "title": "Papillon",
-            "artist": "The Editors",
+            "title": "Daybreak",
+            "artist": "The Wayline",
             "playing": true,
             "bundleIdentifier": "com.apple.Music",
             "artworkData": Data([0x89, 0x50]).base64EncodedString(),
         ])
-        #expect(media?.title == "Papillon")
-        #expect(media?.artist == "The Editors")
+        #expect(media?.title == "Daybreak")
+        #expect(media?.artist == "The Wayline")
         #expect(media?.playing == true)
         #expect(media?.bundleIdentifier == "com.apple.Music")
         #expect(media?.artworkData == Data([0x89, 0x50]))
         // Garbage artwork base64 is shrugged off, not fatal.
-        #expect(AlcoveMedia.summarize(adapter: ["title": "Papillon",
+        #expect(AlcoveMedia.summarize(adapter: ["title": "Daybreak",
                                               "artworkData": "%%%"])?.artworkData == nil)
     }
 
@@ -304,14 +304,14 @@ struct AlcoveEventsTests {
     func musicPlayerInfoSummarize() {
         #expect(AlcoveMedia.summarize(musicPlayerInfo: [:]) == nil)
         #expect(AlcoveMedia.summarize(musicPlayerInfo: ["Player State": "Stopped",
-                                                       "Name": "Papillon"]) == nil,
+                                                       "Name": "Daybreak"]) == nil,
                 "a stopped player holds no track")
         let media = AlcoveMedia.summarize(musicPlayerInfo: [
-            "Name": "Papillon", "Artist": "The Editors", "Player State": "Playing"])
-        #expect(media?.title == "Papillon")
+            "Name": "Daybreak", "Artist": "The Wayline", "Player State": "Playing"])
+        #expect(media?.title == "Daybreak")
         #expect(media?.playing == true)
         #expect(media?.bundleIdentifier == "com.apple.Music")
-        #expect(AlcoveMedia.summarize(musicPlayerInfo: ["Name": "Papillon",
+        #expect(AlcoveMedia.summarize(musicPlayerInfo: ["Name": "Daybreak",
                                                        "Player State": "Paused"])?.playing == false)
     }
 
@@ -423,7 +423,7 @@ struct AlcoveEventsTests {
         s.working = 2
         s.workingProviders = ["claude", "codex"]
         let base = NotchIsland.idleContentWidth(s)
-        let media = AlcoveMedia(title: "Papillon", playing: true)
+        let media = AlcoveMedia(title: "Daybreak", playing: true)
         #expect(NotchIsland.idleContentWidth(s, media: media)
                 == base + NotchIsland.mediaSeparatorWidth + NotchIsland.mediaContentWidth)
         #expect(NotchIsland.idleContentWidth(s, media: nil) == base)
@@ -587,7 +587,7 @@ extension AlcoveEventsTests {
     func summarizeTimes() {
         let stamp = Date().timeIntervalSinceReferenceDate - 5
         let media = AlcoveMedia.summarize([
-            "kMRMediaRemoteNowPlayingInfoTitle": "Papillon",
+            "kMRMediaRemoteNowPlayingInfoTitle": "Daybreak",
             "kMRMediaRemoteNowPlayingInfoPlaybackRate": NSNumber(value: 1),
             "kMRMediaRemoteNowPlayingInfoDuration": NSNumber(value: 210.5),
             "kMRMediaRemoteNowPlayingInfoElapsedTime": NSNumber(value: 12.0),
@@ -599,7 +599,7 @@ extension AlcoveEventsTests {
         // A zero duration is no duration — the slider hides rather than
         // divide by nothing.
         let noLen = AlcoveMedia.summarize([
-            "kMRMediaRemoteNowPlayingInfoTitle": "Papillon",
+            "kMRMediaRemoteNowPlayingInfoTitle": "Daybreak",
             "kMRMediaRemoteNowPlayingInfoDuration": NSNumber(value: 0),
         ])
         #expect(noLen?.duration == nil)

@@ -1154,9 +1154,9 @@ for (const event of [
                 {
                     "hookEventName": "notification",
                     "sessionId": "019f7724-da8c-7df0-b41d-bda99e0cac9f",
-                    "workspaceRoot": "/Users/pero/git/ai_food/",
+                    "workspaceRoot": "/Users/me/git/sample_app/",
                     "transcriptPath": (
-                        "/Users/pero/.grok/sessions/%2FUsers%2Fpero%2Fgit%2Fai_food/"
+                        "/Users/me/.grok/sessions/%2FUsers%2Fme%2Fgit%2Fsample_app/"
                         "019f7724-da8c-7df0-b41d-bda99e0cac9f/updates.jsonl"
                     ),
                     "notificationType": "idle_prompt",
@@ -1171,11 +1171,11 @@ for (const event of [
         self.assertEqual(record.event_name, "Notification")
         status = collector_module.status_from_event(
             record,
-            collector_module.StatusMetadata(cwd=record.cwd, title="ai_food"),
+            collector_module.StatusMetadata(cwd=record.cwd, title="sample_app"),
         )
         self.assertIsNotNone(status)
         self.assertEqual(status.mode, AgentMode.COMPLETED)
-        self.assertEqual(status.display_name, "ai_food (019f7724)")
+        self.assertEqual(status.display_name, "sample_app (019f7724)")
 
     def test_claude_waiting_notification_still_requires_input(self) -> None:
         record = parse_log_line(
@@ -1206,7 +1206,7 @@ for (const event of [
                     "hookEventName": "notification",
                     "sessionId": "grok-session",
                     "workspaceRoot": "/tmp/project",
-                    "transcriptPath": "/Users/pero/.grok/sessions/project/grok-session/updates.jsonl",
+                    "transcriptPath": "/Users/me/.grok/sessions/project/grok-session/updates.jsonl",
                     "notificationType": "idle_prompt",
                     "message": "Turn complete",
                 }
@@ -1607,7 +1607,7 @@ for (const event of [
             updated_at=datetime.now(timezone.utc),
             event_name="Notification",
             session_id="1ca4348e-2aec-4147-9e81-d7d56364d257",
-            cwd="/Users/pero/pgit/sdstatus_bitbang",
+            cwd="/Users/me/pgit/sdstatus_bitbang",
             origin="Claude in VS Code",
         )
         fake = SimpleNamespace(
@@ -1628,7 +1628,7 @@ for (const event of [
             )
 
         open_terminal.assert_called_once_with(
-            "cd /Users/pero/pgit/sdstatus_bitbang && claude --resume 1ca4348e-2aec-4147-9e81-d7d56364d257"
+            "cd /Users/me/pgit/sdstatus_bitbang && claude --resume 1ca4348e-2aec-4147-9e81-d7d56364d257"
         )
         self.assertEqual(
             fake.settings.session_open_action("claude", "Claude in VS Code"),
@@ -3457,8 +3457,8 @@ for (const event of [
 
         # --- scenario: sleep_helper_sudoers_rule_is_narrow
         self.assertEqual(
-            sleep_helper_sudoers_rule("pero"),
-            "pero ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1\n",
+            sleep_helper_sudoers_rule("me"),
+            "me ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1\n",
         )
         with self.assertRaises(ValueError):
             sleep_helper_sudoers_rule("bad user")
@@ -4304,7 +4304,7 @@ for (const event of [
                     "event": {
                         "hook_event_name": "PreToolUse",
                         "session_id": session_id,
-                        "cwd": "/Users/pero/pgit/a1plotter",
+                        "cwd": "/Users/me/pgit/a1plotter",
                         "tool_name": "Bash",
                         "tool_input": {"command": server_command},
                     },
@@ -4314,7 +4314,7 @@ for (const event of [
                     "event": {
                         "hook_event_name": "PermissionRequest",
                         "session_id": session_id,
-                        "cwd": "/Users/pero/pgit/a1plotter",
+                        "cwd": "/Users/me/pgit/a1plotter",
                         "tool_name": "Bash",
                         "tool_input": {"command": server_command},
                     },
@@ -4324,7 +4324,7 @@ for (const event of [
                     "event": {
                         "hook_event_name": "PreToolUse",
                         "session_id": session_id,
-                        "cwd": "/Users/pero/pgit/a1plotter",
+                        "cwd": "/Users/me/pgit/a1plotter",
                         "tool_name": "Bash",
                         "tool_input": {"command": curl_command},
                     },
@@ -4334,7 +4334,7 @@ for (const event of [
                     "event": {
                         "hook_event_name": "PostToolUse",
                         "session_id": session_id,
-                        "cwd": "/Users/pero/pgit/a1plotter",
+                        "cwd": "/Users/me/pgit/a1plotter",
                         "tool_name": "Bash",
                         "tool_input": {"command": curl_command},
                         "tool_response": "{}",
@@ -4364,7 +4364,7 @@ for (const event of [
                     "event": {
                         "hook_event_name": "PreToolUse",
                         "session_id": session_id,
-                        "cwd": "/Users/pero/pgit/a1plotter",
+                        "cwd": "/Users/me/pgit/a1plotter",
                         "tool_name": "Bash",
                         "tool_input": {"command": command},
                     },
@@ -4374,7 +4374,7 @@ for (const event of [
                     "event": {
                         "hook_event_name": "PermissionRequest",
                         "session_id": session_id,
-                        "cwd": "/Users/pero/pgit/a1plotter",
+                        "cwd": "/Users/me/pgit/a1plotter",
                         "tool_name": "Bash",
                         "tool_input": {"command": command},
                     },
@@ -4384,7 +4384,7 @@ for (const event of [
                     "event": {
                         "hook_event_name": "PostToolUse",
                         "session_id": session_id,
-                        "cwd": "/Users/pero/pgit/a1plotter",
+                        "cwd": "/Users/me/pgit/a1plotter",
                         "tool_name": "Bash",
                         "tool_input": {"command": command},
                         "tool_response": "{}",
@@ -4495,7 +4495,7 @@ for (const event of [
                                 "type": "turn_context",
                                 "payload": {
                                     "turn_id": "turn-1",
-                                    "cwd": "/Users/pero/pgit/sidepulse",
+                                    "cwd": "/Users/me/pgit/sidepulse",
                                 },
                             }
                         ),
@@ -5240,7 +5240,7 @@ for (const event of [
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             session_id = "e289f361-f64f-415e-8dd3-01ed835f7869"
-            path = root / "-Users-pero-pgit-sdrgb" / f"{session_id}.jsonl"
+            path = root / "-Users-me-pgit-sample" / f"{session_id}.jsonl"
             path.parent.mkdir(parents=True)
             now = datetime.now(timezone.utc).isoformat()
             path.write_text(
@@ -5251,7 +5251,7 @@ for (const event of [
                                 "timestamp": now,
                                 "type": "user",
                                 "sessionId": session_id,
-                                "cwd": "/Users/pero/pgit/sdrgb",
+                                "cwd": "/Users/me/pgit/sdrgb",
                                 "message": {
                                     "role": "user",
                                     "content": "make a pull request",
@@ -5263,7 +5263,7 @@ for (const event of [
                                 "timestamp": now,
                                 "type": "assistant",
                                 "sessionId": session_id,
-                                "cwd": "/Users/pero/pgit/sdrgb",
+                                "cwd": "/Users/me/pgit/sdrgb",
                                 "message": {
                                     "role": "assistant",
                                     "stop_reason": "tool_use",
@@ -5306,7 +5306,7 @@ for (const event of [
                         "timestamp": old.isoformat(),
                         "type": "user",
                         "sessionId": session_id,
-                        "cwd": "/Users/pero/pgit/sdrgb",
+                        "cwd": "/Users/me/pgit/sdrgb",
                         "message": {
                             "role": "user",
                             "content": "keep going",
@@ -5341,7 +5341,7 @@ for (const event of [
                                 "timestamp": old.isoformat(),
                                 "type": "user",
                                 "sessionId": session_id,
-                                "cwd": "/Users/pero/pgit/sdrgb",
+                                "cwd": "/Users/me/pgit/sdrgb",
                                 "message": {
                                     "role": "user",
                                     "content": "it's ok, done",
@@ -5353,7 +5353,7 @@ for (const event of [
                                 "timestamp": (old + timedelta(seconds=10)).isoformat(),
                                 "type": "assistant",
                                 "sessionId": session_id,
-                                "cwd": "/Users/pero/pgit/sdrgb",
+                                "cwd": "/Users/me/pgit/sdrgb",
                                 "message": {
                                     "role": "assistant",
                                     "stop_reason": "end_turn",
@@ -5483,7 +5483,7 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
                                 "event": {
                                     "hook_event_name": "UserPromptSubmit",
                                     "session_id": session_id,
-                                    "cwd": "/Users/pero/pgit/sidepulse",
+                                    "cwd": "/Users/me/pgit/sidepulse",
                                     "prompt": prompt,
                                 },
                             }
@@ -5494,7 +5494,7 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
                                 "event": {
                                     "hook_event_name": "PreToolUse",
                                     "session_id": session_id,
-                                    "cwd": "/Users/pero/pgit/sidepulse",
+                                    "cwd": "/Users/me/pgit/sidepulse",
                                     "tool_name": "Bash",
                                 },
                             }
@@ -5544,7 +5544,7 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
                                 "event": {
                                     "hook_event_name": "UserPromptSubmit",
                                     "session_id": session_id,
-                                    "cwd": "/Users/pero/pgit/sidepulse",
+                                    "cwd": "/Users/me/pgit/sidepulse",
                                     "prompt": "Why are we burning so much CPU",
                                 },
                             }
@@ -5555,7 +5555,7 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
                                 "event": {
                                     "hook_event_name": "PreToolUse",
                                     "session_id": session_id,
-                                    "cwd": "/Users/pero/pgit/sidepulse",
+                                    "cwd": "/Users/me/pgit/sidepulse",
                                     "tool_name": "Bash",
                                 },
                             }
@@ -5607,7 +5607,7 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
                                 "updated_at": now.isoformat(),
                                 "event_name": "UserPromptSubmit",
                                 "session_id": session_id,
-                                "cwd": "/Users/pero/pgit/sidepulse",
+                                "cwd": "/Users/me/pgit/sidepulse",
                             }
                         ],
                     }
@@ -5635,7 +5635,7 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
                                 "logged_at": "2026-06-22T07:20:00Z",
                                 "hook_event_name": "UserPromptSubmit",
                                 "session_id": session_id,
-                                "cwd": "/Users/pero/pgit/sdstatus_bitbang",
+                                "cwd": "/Users/me/pgit/sdstatus_bitbang",
                                 "prompt": "convert these videos to mp4",
                             }
                         ),
@@ -5644,7 +5644,7 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
                                 "logged_at": "2026-06-22T07:24:05Z",
                                 "hook_event_name": "UserPromptSubmit",
                                 "session_id": session_id,
-                                "cwd": "/Users/pero/pgit/sdstatus_bitbang",
+                                "cwd": "/Users/me/pgit/sdstatus_bitbang",
                                 "prompt": "<task-notification><status>completed</status></task-notification>",
                             }
                         ),
@@ -5696,7 +5696,7 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
                 updated_at=datetime.now(timezone.utc),
                 event_name="PreToolUse",
                 session_id="1ca4348e-2aec-4147-9e81-d7d56364d257",
-                cwd="/Users/pero/pgit/example",
+                cwd="/Users/me/pgit/example",
                 origin=origin,
             )
 
@@ -5730,7 +5730,7 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
             updated_at=datetime.now(timezone.utc),
             event_name="Notification",
             session_id="1ca4348e-2aec-4147-9e81-d7d56364d257",
-            cwd="/Users/pero/pgit/sdstatus_bitbang",
+            cwd="/Users/me/pgit/sdstatus_bitbang",
         )
 
         # No session of Claude.app's own store matches (the sandbox has
@@ -5738,7 +5738,7 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
         self.assertEqual(session_deep_link(status), "claude://")
         self.assertEqual(
             session_resume_command(status),
-            "cd /Users/pero/pgit/sdstatus_bitbang && claude --resume 1ca4348e-2aec-4147-9e81-d7d56364d257",
+            "cd /Users/me/pgit/sdstatus_bitbang && claude --resume 1ca4348e-2aec-4147-9e81-d7d56364d257",
         )
         self.assertEqual(
             session_vscode_link(status),

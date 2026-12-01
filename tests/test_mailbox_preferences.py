@@ -573,7 +573,7 @@ def test_woke_ids_use_current_stable_mailbox_order__and_1_more() -> None:
     assert result.woke_agent_ids == (first.agent_id, second.agent_id)
 
     # --- scenario: preference_output_cannot_copy_raw_payload_or_infer_identity_from_display_text
-    secret = "Bearer-sk-private-/Users/jonathan/Secret"
+    secret = "Bearer-sk-private-/Users/me/Secret"
     row = _row(
         "codex:session:safe-id",
         LifecycleMode.IDLE,

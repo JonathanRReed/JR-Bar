@@ -26,10 +26,10 @@ def test_defaults_are_disabled_and_exclude_agent_activity__and_2_more() -> None:
     original = default_provider_sync_settings().with_device_id("mac-mini")
     updated = original.with_peer(
         peer_id="macbook",
-        host="jonathan@macbook.tailnet.example",
+        host="person@macbook.tailnet.example",
         remote_path="~/.local/state/sidepulse/provider-sync/local.packet",
-        known_hosts="/Users/jonathan/.ssh/known_hosts",
-        identity_file="/Users/jonathan/.ssh/id_ed25519",
+        known_hosts="/Users/me/.ssh/known_hosts",
+        identity_file="/Users/me/.ssh/id_ed25519",
         secret_account="pairing-macbook",
     )
     assert original.peers == ()

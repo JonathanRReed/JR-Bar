@@ -103,7 +103,7 @@ import Testing
         let model = ShelfUtilityModel()
         let speakers = CoreAudioOutputs.Device(id: 41, name: "MacBook Pro Speakers",
                                                transport: kAudioDeviceTransportTypeBuiltIn)
-        let airpods = CoreAudioOutputs.Device(id: 77, name: "Jonathan's AirPods Pro",
+        let airpods = CoreAudioOutputs.Device(id: 77, name: "Rosalind's AirPods Pro",
                                               transport: kAudioDeviceTransportTypeBluetooth)
         final class Route { var current: AudioDeviceID = 41; var writes: [AudioDeviceID] = [] }
         let route = Route()
@@ -129,7 +129,7 @@ import Testing
         let model = ShelfUtilityModel()
         let speakers = CoreAudioOutputs.Device(id: 41, name: "MacBook Pro Speakers",
                                                transport: kAudioDeviceTransportTypeBuiltIn)
-        let airpods = CoreAudioOutputs.Device(id: 77, name: "Jonathan's AirPods Pro",
+        let airpods = CoreAudioOutputs.Device(id: 77, name: "Rosalind's AirPods Pro",
                                               transport: kAudioDeviceTransportTypeBluetooth)
         final class Route {
             var devices: [CoreAudioOutputs.Device] = []
