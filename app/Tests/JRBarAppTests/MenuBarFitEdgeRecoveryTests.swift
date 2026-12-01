@@ -86,6 +86,8 @@ struct MenuBarFitEdgeRecoveryTests {
         hider.barShowing = { true }
         hider.barIsVisible = { true }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.spacerCeiling = { .infinity }
         hider.listingIsScanned = { false }
         func settle() {
@@ -111,7 +113,7 @@ struct MenuBarFitEdgeRecoveryTests {
         }
     }
 
-    @Test("a forty-point shortfall recovers in one episode of bounded steps", arguments: [false, true])
+    @Test("a forty-point shortfall recovers: the icon comes back first, then climbs to within one step of the room, inside the write budget", arguments: [false, true])
     func oversizeRecovery(offRow: Bool) {
         let hider = MenuBarItemHider()
         var length: CGFloat = 43
@@ -136,15 +138,22 @@ struct MenuBarFitEdgeRecoveryTests {
         hider.barShowing = { true }
         hider.barIsVisible = { true }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.spacerCeiling = { .infinity }
         hider.listingIsScanned = { false }
 
-        for _ in 0..<40 { clock += 1.1; hider.reconcile() }
-        #expect(writes == [219, 211, 203, 195, 187, 179])
-        #expect(length == maxFits)
+        // The plan's first ask overshoots; the icon comes back at the last
+        // length that drew and climbs, each step drawn before the next
+        // (pass 3's guarantees; the old 8 pt walk down is gone).
+        for _ in 0..<60 { clock += 1.1; hider.reconcile() }
+        #expect(writes.first == 219)
+        #expect(length <= maxFits && length > maxFits - MenuBarItemHider.overflowStep, "\(writes)")
+        #expect(writes.count <= MenuBarWriteBudget.perMinute, "\(writes)")
+        let settled = writes.count
         for _ in 0..<15 { clock += 1.1; hider.reconcile() }
-        #expect(writes.count == 6)
-        #expect(parkedEpisodes == 1)
+        #expect(writes.count == settled, "quiet once it has found the room")
+        #expect(parkedEpisodes >= 1)
     }
 
     @Test("three recording captures leave the resting reservation and correction intact",
@@ -175,15 +184,23 @@ struct MenuBarFitEdgeRecoveryTests {
         hider.barShowing = { true }
         hider.barIsVisible = { true }
         hider.shuttersSuppressed = true
+        // The indicator shows exactly while the bar is shifted.
+        hider.recordingIndicatorShown = { shift != 0 }
         hider.spacerCeiling = { .infinity }
         hider.listingIsScanned = { false }
         func ticks(_ seconds: Int) {
             for _ in 0..<seconds { clock += 1; hider.reconcile() }
         }
-        ticks(20)
+        // Long enough to climb to the room and for a verified rest to turn
+        // the cap into the lesson (pass 3).
+        ticks(60)
         let restingLength = length
         let learnedEdge = hider.fitEdge
-        #expect(restingLength == (confirmedShortfall ? 115 : 155))
+        if confirmedShortfall {
+            #expect(restingLength <= 115 && restingLength > 115 - MenuBarItemHider.overflowStep)
+        } else {
+            #expect(restingLength == 155)
+        }
         for _ in 0..<3 {
             shift = 56
             ticks(5)
@@ -214,13 +231,19 @@ struct MenuBarFitEdgeRecoveryTests {
         hider.barShowing = { true }
         hider.barIsVisible = { true }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.spacerCeiling = { .infinity }
         hider.listingIsScanned = { false }
-        for _ in 0..<30 { clock += 1; hider.reconcile() }
-        #expect(length == 179)
+        // Climbed to within one step of the room, then a verified rest
+        // turns the cap into the lesson.
+        for _ in 0..<60 { clock += 1; hider.reconcile() }
+        #expect(length <= 179 && length > 179 - MenuBarItemHider.overflowStep)
         #expect(hider.fitEdgeLearned)
         trueRoom = 219
-        for _ in 0..<70 { clock += 1; hider.reconcile() }
+        // The rest probe finds the room again (its wait doubles after a
+        // failed step, so give it time).
+        for _ in 0..<1_500 { clock += 1; hider.reconcile() }
         #expect(length == 219)
         #expect(!hider.fitEdgeLearned)
     }
@@ -244,6 +267,8 @@ struct MenuBarFitEdgeRecoveryTests {
         hider.barShowing = { true }
         hider.barIsVisible = { true }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.spacerCeiling = { .infinity }
         hider.listingIsScanned = { false }
         hider.glyphWidthChanged(to: 104)
@@ -283,6 +308,8 @@ struct MenuBarFitEdgeRecoveryTests {
         hider.setControlLength = { _, value in writes.append(value); placed = value }
         hider.listingIsScanned = { false }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.barShowing = { true }
         hider.spacerCeiling = { .infinity }
         hider.now = { Date(timeIntervalSinceReferenceDate: seconds) }
@@ -392,6 +419,8 @@ struct MenuBarFitEdgeRecoveryTests {
         hider.barIsVisible = { true }
         hider.listingIsScanned = { false }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.spacerCeiling = { .infinity }
         func passes(_ count: Int) {
             for _ in 0..<count { clock += 1.1; hider.reconcile() }
@@ -432,6 +461,8 @@ struct MenuBarFitEdgeRecoveryTests {
         hider.barIsVisible = { true }
         hider.listingIsScanned = { false }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.spacerCeiling = { .infinity }
         func passes(_ count: Int) {
             for _ in 0..<count { clock += 1; hider.reconcile() }
@@ -439,17 +470,20 @@ struct MenuBarFitEdgeRecoveryTests {
 
         // Settled at 115, then a verified rest (`restRefreshDelay`) turns
         // the park's cap into the lesson that a pill change keeps.
-        passes(25 + Int(MenuBarItemHider.restRefreshDelay))
-        #expect(length == 115)
+        passes(45 + Int(MenuBarItemHider.restRefreshDelay))
+        #expect(length <= 115 && length > 115 - MenuBarItemHider.overflowStep)
         #expect(hider.fitEdgeLearned)
+        let settledLength = length
         let before = writes.count
         widths = [49, 40]
         passes(12)
-        #expect(length == 61)
+        // The added pill's 40 + 14 pt come straight off the learned seat.
+        #expect(length == settledLength - 54)
         #expect(hider.fitEdgeLearned)
         widths = [49]
         passes(12)
-        #expect(Array(writes.dropFirst(before)) == [61, 115])
+        #expect(Array(writes.dropFirst(before)) == [settledLength - 54, settledLength],
+                "one write each way: the lesson outlives the pill change")
         #expect(packed().visibleApps == 0)
     }
 
@@ -473,6 +507,8 @@ struct MenuBarFitEdgeRecoveryTests {
         hider.barIsVisible = { true }
         hider.listingIsScanned = { false }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.reconcile()
         #expect(writes.isEmpty)
         for _ in 0..<10 { clock += 1; hider.reconcile() }
@@ -502,6 +538,8 @@ struct MenuBarFitEdgeRecoveryTests {
         hider.controlFrames = { MenuBarControlFrames() }
         hider.listItems = { [] }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.start()
         defer { hider.stop() }
         hider.displaysChanged()

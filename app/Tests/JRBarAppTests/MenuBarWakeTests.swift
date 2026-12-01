@@ -85,6 +85,8 @@ struct MenuBarWakeTests {
         hider.guessedFitEdge = { 902 }
         hider.edgeKey = { "wake" }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.spacerCeiling = { .infinity }
         hider.ourPID = 1
         hider.now = { Date(timeIntervalSinceReferenceDate: rig.seconds) }
