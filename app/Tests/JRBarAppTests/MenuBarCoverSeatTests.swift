@@ -127,7 +127,7 @@ struct MenuBarCoverSeatTests {
         MenuBarItemHider.BlendSample(hex: hex, at: Date(timeIntervalSince1970: at), context: context)
     }
 
-    @Test("a sample stands for its whole context; a new context reads once, a failure retries once")
+    @Test("a sample stands for its whole context; a new context reads once; a failure waits for the next context")
     func blendCachePolicy() {
         let now = Date(timeIntervalSince1970: 10_000)
         let fresh = MenuBarItemHider.blendState(sample: sample("#101010", at: 10_000 - 86_400),
@@ -141,10 +141,10 @@ struct MenuBarCoverSeatTests {
         let failed = MenuBarItemHider.blendState(sample: nil, context: "screen|dark",
                                                  failure: ("screen|dark", 1, now.addingTimeInterval(-5)), now: now)
         #expect(failed.hex.isEmpty && !failed.probe, "a failed capture is not retried every pass")
-        let retry = MenuBarItemHider.blendState(
+        let later = MenuBarItemHider.blendState(
             sample: nil, context: "screen|dark",
-            failure: ("screen|dark", 1, now.addingTimeInterval(-MenuBarItemHider.blendRetryDelay)), now: now)
-        #expect(retry.probe, "one retry")
+            failure: ("screen|dark", 1, now.addingTimeInterval(-3_600)), now: now)
+        #expect(!later.probe, "no retry on a timer: the next context reads again")
         let spent = MenuBarItemHider.blendState(
             sample: nil, context: "screen|dark",
             failure: ("screen|dark", 2, now.addingTimeInterval(-3_600)), now: now)
@@ -193,7 +193,14 @@ struct MenuBarCoverSeatTests {
         var boundaryFrame: CGRect? { frame }
         var boundaryGlyphLength: CGFloat = 39
         var spacers: [CGFloat] = []
-        func setBoundarySpacer(_ length: CGFloat) { spacers.append(length) }
+        /// The item follows its spacer from its right edge, as the real
+        /// status item does.
+        func setBoundarySpacer(_ length: CGFloat) {
+            spacers.append(length)
+            guard let current = frame else { return }
+            let width = boundaryGlyphLength + length
+            frame = CGRect(x: current.maxX - width, y: current.minY, width: width, height: current.height)
+        }
         var onBoundaryClick: (@MainActor () -> Void)?
         var onBoundarySeatChange: (@MainActor (CGRect?) -> Void)?
         var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
@@ -209,6 +216,7 @@ struct MenuBarCoverSeatTests {
         var items: [MenuBarItem] = []
         var captures = 0
         var now = Date(timeIntervalSince1970: 50_000)
+        var appearance = "dark"
     }
 
     @MainActor
@@ -227,6 +235,8 @@ struct MenuBarCoverSeatTests {
         utility.dragRows = { [self.row] }
         utility.hider.rowRect = { self.row }
         utility.hider.listingIsComplete = { true }
+        // A window-list rig: every pass is a fresh look, no AX refresh.
+        utility.hider.listingIsScanned = { false }
         utility.hider.listItems = { rig.items }
         utility.hider.guessedFitEdge = { 902 }
         utility.hider.edgeKey = { "seat" }
@@ -239,6 +249,7 @@ struct MenuBarCoverSeatTests {
         }
         utility.hider.onPlan = { [weak utility] plan in utility?.lastPlan = plan }
         utility.hider.wakeSleep = { _ in }
+        utility.hider.barAppearanceName = { rig.appearance }
         return rig
     }
 
@@ -274,61 +285,58 @@ struct MenuBarCoverSeatTests {
     }
 
     @MainActor
+    private func passes(_ count: Int, _ rig: Rig) async {
+        for _ in 0..<count {
+            rig.now += 1
+            rig.utility.hider.reconcile()
+            if let task = rig.utility.hider.blendProbeTask { await task.value }
+        }
+    }
+
+    @MainActor
     @Test("a blend cover waits for its first colour instead of painting gray, then the colour stands without new captures")
     func blendWaitsForItsColour() async {
         let rig = makeRig(material: .blend, capture: { _ in Self.solid(16 / 255, 32 / 255, 48 / 255) })
         let hider = rig.utility.hider
         hider.reconcile()
-        hider.reconcile()
         #expect(hider.standingCovers.isEmpty, "no material stand-in while the colour is on its way")
-        await hider.blendProbeTask?.value
+        // The capture waits for a settled seat; the cover paints once the
+        // colour has landed and the bar has settled after our capture.
+        await passes(12, rig)
+        #expect(rig.captures == 1)
         #expect(hider.standingCovers == [1130...1158])
         #expect(hider.coverAppearance.blendHex == "#102030")
-        // Ten minutes of passes, one a second.
-        for _ in 0..<590 {
-            rig.now += 1
-            hider.reconcile()
-        }
-        await hider.blendProbeTask?.value
-        // The first colour, plus at most the one re-read the hider's own
-        // start-up settle asks for — not one every 1.5 s (that was 393),
-        // and none on a timer.
-        #expect(rig.captures <= 2, "each capture lights the recording indicator and shifts the bar")
+        // Ten minutes of passes, one a second: no capture on a timer.
+        await passes(600, rig)
+        #expect(rig.captures == 1, "each capture lights the recording indicator")
         #expect(hider.coverAppearance.blendHex == "#102030")
-        // A re-formed bar (here a Space change) reads it once more; the
-        // old colour stands while it is read.
-        let settled = rig.captures
-        hider.noteBarReformed("a test Space", light: true)
-        for _ in 0..<10 {
-            rig.now += 1
-            hider.reconcile()
+        // A new colour context (the bar's appearance changed) reads it once
+        // more; the old colour stands while it is read.
+        rig.appearance = "light"
+        for _ in 0..<12 {
+            await passes(1, rig)
             #expect(hider.standingCovers == [1130...1158])
         }
-        await hider.blendProbeTask?.value
-        #expect(rig.captures == settled + 1)
+        #expect(rig.captures == 2)
         #expect(hider.coverAppearance.blendHex == "#102030")
     }
 
     @MainActor
-    @Test("a failed probe falls back to the material once and does not capture again every pass")
+    @Test("a failed probe falls back to the material once and never captures again on a timer")
     func failedProbeFallsBackQuietly() async {
         let rig = makeRig(material: .blend, capture: { _ in nil })
         let hider = rig.utility.hider
-        hider.reconcile()
-        await hider.blendProbeTask?.value
+        await passes(12, rig)
+        #expect(rig.captures == 1)
         #expect(hider.standingCovers == [1130...1158])
-        #expect(hider.coverAppearance.blendHex.isEmpty)
-        let after = rig.captures
-        rig.now += 1
-        hider.reconcile()
-        rig.now += 1
-        hider.reconcile()
-        await hider.blendProbeTask?.value
-        #expect(rig.captures == after)
-        rig.now += MenuBarItemHider.blendRetryDelay
-        hider.reconcile()
-        await hider.blendProbeTask?.value
-        #expect(rig.captures == after + 1, "tried again after the retry delay")
+        #expect(hider.coverAppearance.blendHex.isEmpty, "the material stands in")
+        await passes(600, rig)
+        #expect(rig.captures == 1, "no retry on a timer")
+        // The next context (the bar's appearance changed) reads once more.
+        rig.appearance = "light"
+        await passes(12, rig)
+        #expect(rig.captures == 2)
+        #expect(hider.standingCovers == [1130...1158], "a failed read never takes the cover down")
     }
 
     @MainActor
@@ -341,9 +349,7 @@ struct MenuBarCoverSeatTests {
         })
         rig.host.frame = CGRect(x: 972, y: 0, width: 151, height: 24)
         rig.host.boundaryGlyphLength = 17
-        let hider = rig.utility.hider
-        hider.reconcile()
-        await hider.blendProbeTask?.value
+        await passes(12, rig)
         #expect(asked.count == 1)
         #expect(asked.first.map { $0.minX >= 972 && $0.maxX <= 1123 - 17 } == true)
     }

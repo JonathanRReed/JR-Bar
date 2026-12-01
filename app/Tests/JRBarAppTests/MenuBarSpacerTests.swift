@@ -187,6 +187,8 @@ struct MenuBarSpacerTests {
         hider.guessedFitEdge = { self.fitEdge }
         hider.edgeKey = { "test" }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.settings = { MenuBarSettings(enabled: true) }
         hider.setControlLength = { section, length in box.writes.append((section, length)) }
         hider.now = Self.fastClock()
@@ -406,10 +408,16 @@ struct MenuBarSpacerTests {
         hider.reconcile()
         #expect(writes().map(\.1) == [122])
         hider.reconcile()
-        #expect(writes().map(\.1) == [122, 114])
-        frames.hidden = CGRect(x: 910, y: 0, width: 114, height: 24)
+        // Two off-row samples: the icon comes back first, at the last
+        // length it was seen drawn at (this host never showed 122).
+        let shortened = writes().map(\.1)
+        #expect(shortened.count == 2)
+        #expect((shortened.last ?? 122) < 122)
+        frames.hidden = CGRect(x: 1024 - (shortened.last ?? 0), y: 0, width: shortened.last ?? 0, height: 24)
         settle(hider)
-        #expect(writes().map(\.1) == [122, 114])
+        // From there it may climb, each step drawn before the next, but it
+        // never asks for the length that failed again.
+        #expect(writes().map(\.1).dropFirst().allSatisfy { $0 < 122 }, "\(writes().map(\.1))")
     }
 
     @MainActor
@@ -472,6 +480,8 @@ struct MenuBarSpacerTests {
         hider.edgeKey = { "1512x982" }
         hider.listingGeneration = { generation }
         hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        hider.recordingIndicatorShown = { false }
         hider.settings = { MenuBarSettings(enabled: true) }
         hider.now = Self.fastClock()
         settle(hider)
@@ -1001,6 +1011,8 @@ struct MenuBarSpacerTests {
         utility.hider.guessedFitEdge = { 902 }
         utility.hider.edgeKey = { "test" }
         utility.hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        utility.hider.recordingIndicatorShown = { false }
         utility.hider.listingIsComplete = { true }
         utility.hider.listItems = { [self.item("Left", x: 1000), self.item("Right", x: 1130)] }
         utility.hider.now = Self.fastClock()
@@ -1029,6 +1041,8 @@ struct MenuBarSpacerTests {
         utility.hider.listItems = { [self.item("A", x: 100)] }
         utility.hider.rowRect = { self.row }
         utility.hider.shuttersSuppressed = true
+        // An unshifted bar: the recording indicator is known absent.
+        utility.hider.recordingIndicatorShown = { false }
         utility.hider.reconcile()
         utility.reveal.onReveal()
         #expect(utility.bar.isOpen)

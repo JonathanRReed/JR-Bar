@@ -68,7 +68,7 @@ struct MenuBarFitEdgeLoopTests {
           arguments: [false, true])
     func staleRestDoesNotLoop(offRow: Bool) {
         let episode = staleRestEpisode(glyph: 17, offRow: offRow)
-        #expect(episode.writes.count <= 8, "lengths written in two minutes: \(episode.writes)")
+        #expect(episode.writes.count <= 2 * MenuBarWriteBudget.perMinute, "lengths written in two minutes: \(episode.writes)")
         #expect(episode.drawn, "the icon is drawn at the end: \(episode.writes)")
         #expect(MenuBarItemHider.alternatingPair(episode.writes) == nil, "\(episode.writes)")
     }
@@ -80,7 +80,7 @@ struct MenuBarFitEdgeLoopTests {
     func everyFaceSettles(glyph: CGFloat) {
         for offRow in [false, true] {
             let episode = staleRestEpisode(glyph: glyph, offRow: offRow)
-            #expect(episode.writes.count <= 8, "glyph \(glyph), offRow \(offRow): \(episode.writes)")
+            #expect(episode.writes.count <= 2 * MenuBarWriteBudget.perMinute, "glyph \(glyph), offRow \(offRow): \(episode.writes)")
             #expect(MenuBarItemHider.alternatingPair(episode.writes) == nil,
                     "glyph \(glyph), offRow \(offRow): \(episode.writes)")
         }
