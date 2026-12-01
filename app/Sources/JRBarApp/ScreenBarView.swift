@@ -50,6 +50,9 @@ final class ScreenBarView: NSView {
     }
 
     var earRecoveryReduceMotionOverride: Bool?
+    /// A test's own answer for Reduce Motion where the light's plan is
+    /// built; nil reads the Mac's setting.
+    var lightReduceMotionOverride: Bool?
     private let lightLayer = CALayer()
     private var usesRestingLight = false
     private var restingOpacity: Float = 0
@@ -781,7 +784,7 @@ final class ScreenBarView: NSView {
         gradientWorker = Task { @MainActor [weak self] in
             while let self, self.isPlayingKeyframes, let request = self.lastPlay {
                 let generation = self.gradientGeneration
-                let reduced = Self.reduceMotion
+                let reduced = self.lightReduceMotionOverride ?? Self.reduceMotion
                 let frames: ScreenBarGradientFrames
                 if let cached = self.preparedGradient, cached.plan == request.plan,
                    cached.width == request.width, cached.reduced == reduced, cached.displayFloor == request.displayFloor,

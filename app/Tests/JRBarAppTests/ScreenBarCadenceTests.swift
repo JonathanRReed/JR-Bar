@@ -42,9 +42,23 @@ struct ScreenBarCadenceTests {
         return own + (layer.sublayers ?? []).flatMap { animations($0) }
     }
 
+    @Test("with Reduce Motion the light is held and nothing animates")
+    func reducedMotionInstallsNothing() async throws {
+        let view = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 220, height: 24))
+        view.lightReduceMotionOverride = true
+        view.relayout()
+        let root = try #require(view.layer)
+        view.play(plan: plan(from: 100, to: 120, duration: 1_000), anchor: CACurrentMediaTime())
+        await view.waitForKeyframes()
+        #expect(animations(root).isEmpty)
+    }
+
     @Test("a linked band keeps its timing and a solid repeat installs no animation")
     func screenBarInstallation() async throws {
         let view = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 220, height: 24))
+        // The host's Reduce Motion setting must not decide this: with it
+        // on, the light is held and no animation is installed at all.
+        view.lightReduceMotionOverride = false
         view.relayout()
         let root = try #require(view.layer)
         let anchor = CACurrentMediaTime()

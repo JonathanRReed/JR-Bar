@@ -126,7 +126,8 @@ struct T3CodeRow: View {
         if isRunning || status?.installed == true {
             SettingsNavigationRow("T3 Code", subtitle: line) { ExternalProviders.t3Code.open() }
         } else {
-            SettingsRow("T3 Code", subtitle: line) { EmptyView() }
+            // Nothing to open: the row is a fact, not a control.
+            SettingsInformationRow(title: "T3 Code", subtitle: line)
         }
     }
 }
