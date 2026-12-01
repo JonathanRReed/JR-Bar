@@ -407,8 +407,9 @@ final class MenuBarUtility: Toy {
         reveal.onHide = { [weak self] in
             self?.bar.close()
             // The inline reveal's run folds here — and a deliberate
-            // per-item pull still owes its fold-back under `.bar`.
-            self?.hider.hide()
+            // per-item pull still owes its fold-back under `.bar`. The
+            // rehide clock is not a person: its write pays the budget.
+            self?.hider.hide(by: .automatic)
         }
         bar.items = { [weak self] in self?.barItems() ?? [] }
         bar.glyphFace = { [weak self] item in self?.glyphFace(for: item) }

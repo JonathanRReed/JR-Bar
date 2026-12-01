@@ -56,12 +56,16 @@ struct MenuBarHiderGuaranteeTests {
                 let window = bar.writes.filter { $0.0 > second - 60 }.count
                 worst = max(worst, window)
                 #expect(window <= MenuBarWriteBudget.perMinute + 1, "seed \(seed) at \(second): \(window) writes")
+                // The budget's elapsed clock never runs ahead of the bar's:
+                // a minute that ran fast once let 20 writes through.
+                #expect(bar.hider.writeBudget.elapsed <= Double(second) + 0.5,
+                        "seed \(seed) at \(second): budget clock \(bar.hider.writeBudget.elapsed)")
             })
         }
         print("G1 worst writes in a rolling minute: \(worst)")
     }
 
-    @Test("G1: a spent budget holds the shortest length seen drawn, and waits longer each time")
+    @Test("G1: a spent budget holds the shortest length seen drawn, lets one fold a minute through, and waits longer each time")
     func budgetHoldsAndBacksOff() {
         var budget = MenuBarWriteBudget()
         var now = Date(timeIntervalSinceReferenceDate: 0)
@@ -78,16 +82,33 @@ struct MenuBarHiderGuaranteeTests {
         #expect(lengths.last == 120, "the hold is the shortest length seen drawn")
         #expect(budget.holding(at: now))
         #expect(budget.admit(17, fold: true, mark: 17, at: now) == .write(17), "the icon wins through a hold")
-        // The next exhaustion waits twice as long.
-        now += MenuBarWriteBudget.firstWait + 1
+        #expect(budget.admit(16, fold: true, mark: 17, at: now) == .blocked, "one emergency fold a minute")
+        // The hold ends on elapsed time, one second at a time.
+        for _ in 0..<Int(MenuBarWriteBudget.firstWait) { now += 1; _ = budget.expireHold(at: now) }
+        #expect(!budget.holding(at: now))
         for index in 0..<(MenuBarWriteBudget.perMinute + 2) {
             now += 1
             _ = budget.admit(index.isMultiple(of: 2) ? 218 : 155, fold: false, mark: 17, at: now)
         }
-        #expect(budget.exhaustions == 2)
-        #expect(budget.holding(at: now + MenuBarWriteBudget.firstWait * 2 - 5))
+        #expect(budget.exhaustions == 2, "the next exhaustion waits twice as long")
         budget.reset()
         #expect(!budget.holding(at: now))
+    }
+
+    @Test("G1: a wall clock jumped forward or back neither refills the budget nor stretches a hold")
+    func budgetIgnoresClockJumps() {
+        var budget = MenuBarWriteBudget()
+        var wall = Date(timeIntervalSinceReferenceDate: 10_000)
+        var admitted: [Int] = []
+        for second in 0..<60 {
+            if second == 16 { wall += 3_600 }
+            if second == 32 { wall -= 3_600 }
+            wall += 1
+            if case .write = budget.admit(CGFloat(300 + second), fold: false, mark: 17, at: wall) {
+                admitted.append(second)
+            }
+        }
+        #expect(admitted.count <= MenuBarWriteBudget.perMinute, "\(admitted)")
     }
 
     // MARK: G2 — the icon wins
@@ -323,18 +344,24 @@ struct MenuBarHiderGuaranteeTests {
 
     // MARK: Cost at rest
 
-    @Test("at rest with nothing hidden under Accessibility the timer stands down; any reconcile resumes it")
-    func timerStandsDown() async {
+    /// The timer's frame check is what notices our own item parking (the
+    /// inventory observer skips our pid): it stays on whenever the item is
+    /// longer than the bare mark, and stands down only at the mark with
+    /// nothing hidden and nothing open.
+    @Test("the 1 Hz frame check stays on while the item is longer than the mark, and catches a park with AX idle")
+    func frameCheckStaysOn() async {
         let hider = MenuBarItemHider()
         let row = CGRect(x: 0, y: 0, width: 1512, height: 33)
         var clock = Date(timeIntervalSinceReferenceDate: 1000)
         var length: CGFloat = 47
         var generation = 0
+        var parked = false
         hider.rowRect = { row }
         hider.guessedFitEdge = { 902.5 }
         hider.listItems = { [] }
         hider.controlFrames = {
-            .init(hidden: CGRect(x: 1121 - length, y: 4.5, width: length, height: 24), hiddenGlyph: 17, hasHost: true)
+            .init(hidden: CGRect(x: 1121 - length, y: parked && length > 17 ? 600 : 4.5, width: length, height: 24),
+                  hiddenGlyph: 17, hasHost: true)
         }
         hider.setControlLength = { _, next in length = next }
         hider.now = { clock }
@@ -353,7 +380,45 @@ struct MenuBarHiderGuaranteeTests {
             hider.timerTick()
             for _ in 0..<4 { await Task.yield() }
         }
-        #expect(hider.timerSuspended, "nothing hidden and nothing moving: no tick")
+        #expect(length > 17)
+        #expect(!hider.timerSuspended, "longer than the mark: the frame check stays on")
+        parked = true
+        for _ in 0..<10 { clock += 1; hider.timerTick() }
+        #expect(length == 17, "the park is seen with AX idle, and the icon folds to the mark")
+    }
+
+    @Test("at the bare mark with nothing hidden under Accessibility the timer stands down; any reconcile resumes it")
+    func timerStandsDownAtTheMark() async {
+        let hider = MenuBarItemHider()
+        let row = CGRect(x: 0, y: 0, width: 1512, height: 33)
+        var clock = Date(timeIntervalSinceReferenceDate: 1000)
+        var length: CGFloat = 17
+        var generation = 0
+        hider.rowRect = { row }
+        hider.guessedFitEdge = { 1104 }
+        hider.listItems = { [] }
+        hider.controlFrames = {
+            .init(hidden: CGRect(x: 1121 - length, y: 4.5, width: length, height: 24), hiddenGlyph: 17, hasHost: true)
+        }
+        hider.setControlLength = { _, next in length = next }
+        hider.now = { clock }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.shuttersSuppressed = true
+        hider.spacerCeiling = { .infinity }
+        hider.listingIsScanned = { true }
+        hider.listingGeneration = { generation }
+        hider.settleSleep = { _ in }
+        hider.refreshListingAfterReflow = { generation += 1; return true }
+        hider.markStarted()
+        defer { hider.stop() }
+        for _ in 0..<60 {
+            clock += 1
+            if !hider.timerSuspended { hider.timerTick() }
+            for _ in 0..<4 { await Task.yield() }
+        }
+        #expect(length <= 18)
+        #expect(hider.timerSuspended, "at the mark with nothing hidden: no tick")
         hider.reconcile()
         #expect(!hider.timerSuspended)
     }

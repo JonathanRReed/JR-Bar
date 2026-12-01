@@ -490,12 +490,13 @@ extension MenuBarUtility {
                                          watch: Set(settings().curation.updateWatch))
         guard !sections.isEmpty else { return }
         let seconds = settings().rehideSeconds
-        hider.reveal(sections)
+        // Show-for-updates is automatic, and so is its timed fold-back.
+        hider.reveal(sections, by: .automatic)
         updateHideTask?.cancel()
         updateHideTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
             guard !Task.isCancelled else { return }
-            self?.hider.hide()
+            self?.hider.hide(by: .automatic)
         }
     }
 
