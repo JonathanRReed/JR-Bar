@@ -487,6 +487,10 @@ final class HistoryStore {
         PaletteVerbScope.ticket?.hear(text)
         let token = UUID()
         noticeToken = token
+        // A store built without scheduling (tests) keeps its notice: its
+        // five seconds are wall time, and a busy Mac can spend them
+        // before a test reads the line.
+        guard schedulingEnabled else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.noticeLife) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.noticeToken == token else { return }
