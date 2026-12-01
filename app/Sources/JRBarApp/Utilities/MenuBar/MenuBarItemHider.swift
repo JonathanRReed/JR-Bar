@@ -280,12 +280,17 @@ final class MenuBarItemHider {
     /// needs two passes in a row to agree (see `request`).
     private(set) var pendingLength: CGFloat?
     /// When the last length went out; the next waits `writeCooldown`.
-    private var lastWriteAt: Date = .distantPast
+    private var lastWriteAt: MenuBarElapsed?
     /// A reveal or a hide writes on the very next pass — the person is
     /// waiting on it. Set by `reveal`/`hide`, spent by the next write.
     private var writeAtOnce = false
-    /// Test seam for the cooldown clock.
-    var now: @MainActor () -> Date = { Date() }
+    /// The wall clock: only for what is shown or logged (a colour sample's
+    /// date). Every decision runs on `elapsedNow()`; a test that sets no
+    /// `elapsedSource` cranks this and the elapsed clock follows it.
+    var now: @MainActor () -> Date = { Date() } {
+        didSet { wallInjected = true }
+    }
+    private var wallInjected = false
     private struct RestingSeat {
         let right: CGFloat
         let neighbors: [MenuBarItem]
@@ -293,8 +298,8 @@ final class MenuBarItemHider {
     private var restingSeat: RestingSeat?
     private var restMaxX: CGFloat? { restingSeat?.right }
     private var planningMaxX: CGFloat?
-    private var learningAfter: Date = .distantPast
-    private var missingSince: Date?
+    private var learningAfter: MenuBarElapsed?
+    private var missingSince: MenuBarElapsed?
     private var missingRight: CGFloat?
     /// The one limit on the divider's length below what the plan would
     /// claim: set by a park, by a fold to the mark, or by the backstop.
@@ -315,7 +320,7 @@ final class MenuBarItemHider {
         var kind: Kind
     }
     private(set) var seatCap: SeatCap?
-    private var stableSince: Date?
+    private var stableSince: MenuBarElapsed?
     /// The right edge of the last seat drawn on this geometry: what the
     /// plan measures from, so recovery measures from it too. A resting
     /// edge read on a shifted bar disagreed with the plan by the shift,
@@ -334,7 +339,7 @@ final class MenuBarItemHider {
     /// pass: past `restRefreshDelay` it becomes the rest. A recording
     /// shift lasts a few seconds, so a rest is never read off a shifted
     /// bar, and only a rest teaches a correction.
-    private var restCandidate: (right: CGFloat, since: Date)?
+    private var restCandidate: (right: CGFloat, since: MenuBarElapsed)?
     nonisolated static let restRefreshDelay: TimeInterval = 15
     /// What our own length write cannot move: the screen, the measured
     /// base edge and pill room, and which items stand right of the icon.
@@ -346,7 +351,7 @@ final class MenuBarItemHider {
     private var lastReading: (right: CGFloat, length: CGFloat?)?
     private var independentMoves = 0
     /// Concealed lengths written lately, for the oscillation backstop.
-    private var recentWrites: [(at: Date, length: CGFloat, geometry: String, moves: Int)] = []
+    private var recentWrites: [(at: MenuBarElapsed, length: CGFloat, geometry: String, moves: Int)] = []
     /// The backstop's hold, when the cap is one.
     var oscillationHold: (length: CGFloat, geometry: String)? {
         seatCap.flatMap { $0.kind == .held ? ($0.length, $0.geometry) : nil }
@@ -376,28 +381,33 @@ final class MenuBarItemHider {
     nonisolated static let iconPassesWhileRecording = 6
     /// Since when the bare mark, folded to, has been drawn still; past
     /// `markSettle` it may grow, one drawn step at a time.
-    private var markDrawnSince: Date?
+    private var markDrawnSince: MenuBarElapsed?
     nonisolated static let markSettle: TimeInterval = 4
     /// The length that last failed to draw while climbing back; nil when
     /// the climb heads for the plan's length, halving the way each step.
     private var climbCeiling: CGFloat?
     /// The step being tried, and when the drawn steps may go on.
     private var climbTrial: CGFloat?
-    private var climbDrawnSince: Date?
+    private var climbDrawnSince: MenuBarElapsed?
     nonisolated static let climbSettle: TimeInterval = 2
     /// G3: from our own capture's start until the bar has been still
     /// after it, nothing is learned, judged, written or repainted.
-    private var captureQuietUntil: Date?
+    private var captureQuietUntil: MenuBarElapsed?
     nonisolated static let captureSettle: TimeInterval = 3
-    private var captureTimes: [Date] = []
+    private var captureTimes: [MenuBarElapsed] = []
     /// A person's gesture asked for the next write.
     private var personWritePending = false
-    /// The elapsed clock: monotonic in production (`elapsedSource`), and in
-    /// tests derived from `now()` with each step clamped, so a wall clock
-    /// jumped forward or back moves no budget, quota or hold.
-    var elapsedSource: (@MainActor () -> TimeInterval)?
-    private var derivedElapsed: (wall: Date, elapsed: TimeInterval)?
-    private var derivedStep: TimeInterval = 1
+    /// The one clock every timestamp and every wait in the hider runs on:
+    /// monotonic in production (`elapsedSource`, the system's uptime, set
+    /// by `start`), so a wall clock jumped forward or back moves no budget,
+    /// quota, hold, lease or timer. A test that cranks `now()` and sets no
+    /// source gets elapsed time derived from its wall clock, which never
+    /// runs backwards and believes no jump past `MenuBarElapsedClock.maxStep`.
+    /// A new source continues the same timeline.
+    var elapsedSource: (@MainActor () -> TimeInterval)? {
+        didSet { elapsedClock.rebase() }
+    }
+    private var elapsedClock = MenuBarElapsedClock()
     /// A colour context the hourly quota refused: only an event, never the
     /// timer, may capture it later.
     private var parkedContext: String?
@@ -418,7 +428,7 @@ final class MenuBarItemHider {
     nonisolated static let correctionProbeDelay: TimeInterval = 300
 
     /// Since when a shorter length has been wanted.
-    private var shrinkWantedSince: Date?
+    private var shrinkWantedSince: MenuBarElapsed?
     private var measuredFitEdge: CGFloat?
     private var measuredPillRoom: CGFloat?
     private var measuredBaseEdge: CGFloat?
@@ -565,12 +575,11 @@ final class MenuBarItemHider {
     func start() {
         guard !started else { return }
         started = true
-        if elapsedSource == nil {
+        if elapsedSource == nil, !wallInjected {
             elapsedSource = { ProcessInfo.processInfo.systemUptime }
-            writeBudget = MenuBarWriteBudget(trustsClock: true)
         }
         displayLayout = readDisplayLayout()
-        learningAfter = now().addingTimeInterval(MenuBarUtility.startSettle)
+        learningAfter = elapsedNow() + MenuBarUtility.startSettle
         noteBarReformed("the divider started")
         startTimer()
         observers.append(NotificationCenter.default.addObserver(
@@ -751,15 +760,15 @@ final class MenuBarItemHider {
         guard let frame, let last = tickFrame,
               abs(frame.maxX - last.maxX) <= 0.5, abs(frame.width - last.width) <= 0.5,
               abs(frame.minY - last.minY) <= 0.5 else { return false }
-        let time = now()
+        let time = elapsedNow()
         let probeDue = (seatCap != nil || fitCorrection > 0)
-            && (stableSince.map { time.timeIntervalSince($0) >= probeWait - Self.writeCooldown } ?? true)
+            && (stableSince.map { time - $0 >= probeWait - Self.writeCooldown } ?? true)
         // Split for the CI compiler's type checker (Swift 6.3.3).
         let settled = restingSeat != nil && revealed.isEmpty && !wake.isOpen
         let nothingPending = pendingLength == nil && shrinkWantedSince == nil && retrySeat == nil
         let nothingRunning = settleTask == nil && pointerTask == nil && !blendProbeInFlight
         let nothingJudged = missingSince == nil && overflowStreak == 0 && pendingSeatSpan == nil
-        let quietSinceWrite = time.timeIntervalSince(lastWriteAt) >= Self.restRefreshDelay
+        let quietSinceWrite = lastWriteAt.map { time - $0 >= Self.restRefreshDelay } ?? true
         // A colour context that changed under standing covers (appearance,
         // Reduce Transparency) needs a pass even at a quiet bar.
         let colourCurrent = standingCovers.isEmpty || blendContext() == lastPaintedContext
@@ -868,7 +877,7 @@ final class MenuBarItemHider {
         lastConcealedEdgeKey = nil
         writtenHiddenRevealed = nil
         pendingLength = nil
-        lastWriteAt = .distantPast
+        lastWriteAt = nil
         resetRecoveryEvidence()
         noteBarReformed("the divider host changed")
         scheduleSettle()
@@ -919,8 +928,7 @@ final class MenuBarItemHider {
         if actor == .person { personActed() }
         revealed.formUnion(sections)
         MenuBarItemLister.noteBarActivity()
-        writeAtOnce = true
-        reconcile()
+        writeOnce()
         scheduleSettle()
     }
 
@@ -930,10 +938,33 @@ final class MenuBarItemHider {
         if actor == .person { personActed() }
         revealed = []
         MenuBarItemLister.noteBarActivity()
-        writeAtOnce = true
-        reconcile()
+        writeOnce()
         scheduleSettle()
     }
+
+    /// The one pass a reveal or a hide asks for, written at once. Its
+    /// permission — to skip the damping, and a person's to pass the budget
+    /// — is for this request alone: written, a no-op at a width already in
+    /// place, or refused, it ends here, so no later automatic write
+    /// inherits it. Deferred while the pointer holds the bar, it goes with
+    /// the request to the one pass that runs at the drop, and ends there.
+    private func writeOnce() {
+        writeAtOnce = true
+        reconcile()
+        if pointerTask != nil, pointerHolds() {
+            deferredRequest = (writeAtOnce, personWritePending)
+        }
+        retireRequest()
+    }
+
+    private func retireRequest() {
+        writeAtOnce = false
+        personWritePending = false
+    }
+
+    /// A reveal or hide deferred for the pointer, and whether it was a
+    /// person's; the pass at the drop takes it.
+    private var deferredRequest: (atOnce: Bool, person: Bool)?
 
     /// A person acted: in one step the budget's hold and backoff lift, the
     /// cap that rode on the hold goes with it, any climb or retry in hand is
@@ -1013,7 +1044,15 @@ final class MenuBarItemHider {
             guard let self, !Task.isCancelled else { return }
             self.pointerTask = nil
             Self.log.notice("drag: the bar is still again — reading it once")
-            self.reconcile()
+            if let request = self.deferredRequest {
+                self.deferredRequest = nil
+                self.writeAtOnce = request.atOnce
+                self.personWritePending = request.person
+                self.reconcile()
+                self.retireRequest()
+            } else {
+                self.reconcile()
+            }
         }
         return true
     }
@@ -1097,7 +1136,8 @@ final class MenuBarItemHider {
         // learned or written by the geometry rules, and the covers stay.
         let quiet = captureLeaseHeld()
         if canRecover, controls.hasHost, !quiet {
-            let canLearn = !openForRecovery && !wake.isOpen && now() >= learningAfter
+            let settledSinceStart = learningAfter.map { elapsedNow() >= $0 } ?? true
+            let canLearn = !openForRecovery && !wake.isOpen && settledSinceStart
             reconcileSeat(controls: controls, row: row, items: items, missing: missing,
                           canLearn: canLearn, revealed: openForRecovery)
         } else {
@@ -1234,7 +1274,6 @@ final class MenuBarItemHider {
         // capture for a few seconds: wait that out, still bounded.
         let passesAllowed = recordingIndicatorShown() == true ? Self.iconPassesWhileRecording : Self.iconPasses
         guard unseenPasses >= passesAllowed, written.map({ $0 > mark + 1 }) ?? true else { return }
-        unseenPasses = 0
         // What failed is the ceiling of the climb back, unless the bar
         // was moved by something else meanwhile.
         if let written, written > mark + 1 { climbCeiling = min(climbCeiling ?? written, written) }
@@ -1247,6 +1286,9 @@ final class MenuBarItemHider {
         pendingLength = nil
         shrinkWantedSince = nil
         assign(.hidden, length: mark, fold: true)
+        // The budget never refuses a fold to the mark; should anything else
+        // have, the count stands and the next pass folds again.
+        if let folded = assignedLengths[.hidden], abs(folded - mark) < 1 { unseenPasses = 0 }
     }
 
     /// G2's climb: from a drawn seat, the next step is half the way to the
@@ -1281,37 +1323,45 @@ final class MenuBarItemHider {
                                  glyph: controls.hiddenGlyph)
     }
 
-    /// The elapsed clock as a date: monotonic in production, derived from
-    /// `now()` with each step clamped to `MenuBarWriteBudget.maxStep`
-    /// otherwise, so no wall-clock jump moves a budget, quota or hold.
-    func elapsedNow() -> Date {
-        if let source = elapsedSource { return Date(timeIntervalSinceReferenceDate: source()) }
-        let wall = now()
-        guard let last = derivedElapsed else {
-            derivedElapsed = (wall, wall.timeIntervalSinceReferenceDate)
-            return wall
-        }
-        let step = MenuBarWriteBudget.believed(wall.timeIntervalSince(last.wall), last: derivedStep)
-        if step > 0 { derivedStep = step }
-        derivedElapsed = (wall, last.elapsed + step)
-        return Date(timeIntervalSinceReferenceDate: last.elapsed + step)
+    /// Now, on the hider's one clock (see `elapsedSource`).
+    func elapsedNow() -> MenuBarElapsed {
+        if let source = elapsedSource { return elapsedClock.read(monotonic: source()) }
+        return elapsedClock.read(wall: now())
     }
 
     /// G3, the capture lease: held from scheduling a capture until the
-    /// backend has answered — however late, a deadline only asks it to
-    /// cancel — and the bar has then been still for `captureSettle`. While
-    /// it is held no cover moves, no automatic length is written but a fold
-    /// toward the icon, and no other capture starts.
+    /// backend has answered and the bar has then been still for
+    /// `captureSettle`. At `blendProbeDeadline` the backend is asked to
+    /// cancel; at `blendLeaseLimit` the capture is abandoned and the lease
+    /// lets go, so a backend that never answers cannot freeze the bar.
+    /// While it is held no cover moves, no automatic length is written but
+    /// a fold toward the icon, and no other capture starts.
     func captureLeaseHeld() -> Bool {
         let time = elapsedNow()
         if blendProbeInFlight {
-            if time.timeIntervalSince(blendProbeStartedAt) >= Self.blendProbeDeadline {
+            // The deadlines count from the moment the backend was asked.
+            if let asked = blendProbeStartedAt, time - asked >= Self.blendLeaseLimit {
+                abandonCapture(at: time)
+                return false
+            }
+            if let asked = blendProbeStartedAt, time - asked >= Self.blendProbeDeadline {
                 blendProbeTask?.cancel()
             }
             return true
         }
         guard let until = captureQuietUntil else { return false }
         return time < until
+    }
+
+    /// The capture in flight never answered: let the lease go, discard what
+    /// it may still bring, and treat its context as failed — the cover
+    /// keeps the last good colour or the material.
+    private func abandonCapture(at time: MenuBarElapsed) {
+        Self.log.error("cover colour: the capture never answered — abandoned; the cover keeps its safe colour")
+        abandonedProbe = (blendProbeSerial, time)
+        blendProbeSerial += 1
+        blendProbeInFlight = false
+        noteBlendFailure(context: blendProbeContext)
     }
 
     /// A hold that ran out ends here, and what rode on it goes with it.
@@ -1409,7 +1459,7 @@ final class MenuBarItemHider {
     // MARK: When the bar re-forms
 
     /// The clock the wake rules run on: the hider's own, so a test cranks it.
-    private var wakeClock: TimeInterval { now().timeIntervalSinceReferenceDate }
+    private var wakeClock: TimeInterval { elapsedNow().seconds }
 
     /// The Mac, its displays or the session came back, a display changed or
     /// a Space did: the bar is being rebuilt and every app puts its items
@@ -1621,7 +1671,7 @@ final class MenuBarItemHider {
         let right = observedRight(items: items, row: row)
         let atRest = right.flatMap { current in restMaxX.map { abs(current - $0) <= Self.anchorSlack } } ?? false
         let fresh = generation > floor && (!scanned || hasFreshControlListing || (!isRunning && atRest))
-        let time = now()
+        let time = elapsedNow()
         if !revealed, seatCap?.revealed == true {
             seatCap = nil
             overflowStreak = 0
@@ -1657,7 +1707,7 @@ final class MenuBarItemHider {
             // AppKit's own frame, so it needs no fresh AX listing.
             if !revealed {
                 if let candidate = restCandidate, abs(candidate.right - frame.maxX) <= Self.anchorSlack {
-                    let settled = time.timeIntervalSince(candidate.since) >= Self.restRefreshDelay
+                    let settled = time - candidate.since >= Self.restRefreshDelay
                     let moved = restMaxX.map { abs($0 - frame.maxX) > Self.anchorSlack } ?? true
                     if settled, moved || atRest {
                         let neighbors = items.filter {
@@ -1681,7 +1731,7 @@ final class MenuBarItemHider {
             episodeSteps = 0
             // The budget runs on the elapsed clock only; a wall date here
             // read as a jump each time and ran its minute fast.
-            writeBudget.noteDrawn(frame.width, at: elapsedNow())
+            writeBudget.noteDrawn(frame.width, at: time)
             if seatCap != nil, seatCap?.right == nil {
                 seatCap?.right = frame.maxX
             }
@@ -1690,7 +1740,7 @@ final class MenuBarItemHider {
             if seatCap?.kind == .mark {
                 let since = markDrawnSince ?? time
                 markDrawnSince = since
-                guard time.timeIntervalSince(since) >= Self.markSettle else { return }
+                guard time - since >= Self.markSettle else { return }
                 let target = plannedLength(frame: frame, controls: controls)
                 climbTrial = nil
                 retrySeat = nil
@@ -1714,7 +1764,7 @@ final class MenuBarItemHider {
             if let trial = climbTrial, abs(frame.width - trial) <= 1 {
                 let since = climbDrawnSince ?? time
                 climbDrawnSince = since
-                guard time.timeIntervalSince(since) >= Self.climbSettle else { return }
+                guard time - since >= Self.climbSettle else { return }
                 climbTrial = nil
                 climbDrawnSince = nil
                 retrySeat = nil
@@ -1744,7 +1794,7 @@ final class MenuBarItemHider {
                ceiling - floor > Self.overflowStep {
                 let since = climbDrawnSince ?? time
                 climbDrawnSince = since
-                if time.timeIntervalSince(since) >= Self.climbSettle {
+                if time - since >= Self.climbSettle {
                     climbDrawnSince = nil
                     _ = climbStep(frame: frame, controls: controls,
                                   target: plannedLength(frame: frame, controls: controls))
@@ -1769,7 +1819,7 @@ final class MenuBarItemHider {
             let since = stableSince ?? time
             stableSince = since
             guard fitCorrection > 0 || seatCap != nil,
-                  time.timeIntervalSince(since) >= probeWait,
+                  time - since >= probeWait,
                   let edge = measuredFitEdge else { return }
             let target = Self.spacerLength(controlFrame: frame, fitEdge: edge, cap: spacerCeiling(),
                                            glyph: controls.minimumGlyph)
@@ -1807,7 +1857,7 @@ final class MenuBarItemHider {
                 scheduleSettle(refreshListing: true)
             }
         }
-        guard overflowStreak == 2, time.timeIntervalSince(lastWriteAt) >= Self.writeCooldown else { return }
+        guard overflowStreak == 2, lastWriteAt.map({ time - $0 >= Self.writeCooldown }) ?? true else { return }
         // The old coordinate can bound a fold for newly measured chrome.
         // It still cannot prove that the bar is at rest.
         let available = (right ?? lastDrawnRight ?? restMaxX).flatMap { anchor in
@@ -1836,7 +1886,7 @@ final class MenuBarItemHider {
         // drawn length is our overshoot: nothing to wait out.
         let overshoot = lastDrawnLength.map { asked > $0 + 1 } ?? false
         if right == nil, !initialPark, !measuredShrink, retrySeat == nil, !overshoot,
-           time.timeIntervalSince(since) < Self.shrinkHold { return }
+           time - since < Self.shrinkHold { return }
         overflowStreak = 0
         if initialPark {
             Self.log.notice("divider: starting seat is parked; trying the mark")
@@ -1923,20 +1973,21 @@ final class MenuBarItemHider {
         }
         // A held budget writes nothing; the agreement the plan builds up
         // stands, so the write goes out the moment the hold ends.
-        if writeBudget.holding(at: elapsedNow()) {
+        let time = elapsedNow()
+        if writeBudget.holding(at: time) {
             if let pending = pendingLength, abs(pending - rounded) < 1 { return }
             pendingLength = rounded
             return
         }
         if holdShrink, let current = assignedLengths[.hidden], rounded < current {
             // A shorter spacer waits out `shrinkHold` — see there.
-            let since = shrinkWantedSince ?? now()
+            let since = shrinkWantedSince ?? time
             shrinkWantedSince = since
-            guard now().timeIntervalSince(since) >= Self.shrinkHold else { return }
+            guard time - since >= Self.shrinkHold else { return }
         } else {
             shrinkWantedSince = nil
         }
-        guard now().timeIntervalSince(lastWriteAt) >= Self.writeCooldown else { return }
+        guard lastWriteAt.map({ time - $0 >= Self.writeCooldown }) ?? true else { return }
         if let pending = pendingLength, abs(pending - rounded) < 1 {
             pendingLength = nil
             assign(.hidden, length: rounded)
@@ -1970,7 +2021,6 @@ final class MenuBarItemHider {
         // whatever asked for it — a rule's overlay, a timed rehide and a
         // re-seat included. Only a person's gesture and the documented
         // lifecycle writes (`exempt`: stop's restore) do not.
-        _ = asked
         if section == .hidden, !person, !exempt {
             let mark = controlFrames().minimumGlyph
             let clock = elapsedNow()
@@ -1979,6 +2029,16 @@ final class MenuBarItemHider {
             case .blocked:
                 return
             case .write(let admitted):
+                if fold, admitted < rounded - 0.5 {
+                    // A spent budget writes a fold as a fold to the bare
+                    // mark: from there the only way up is the checked climb.
+                    seatCap = SeatCap(length: admitted, right: nil, revealed: false,
+                                      geometry: listingIsComplete() ? independentGeometry : "incomplete",
+                                      kind: .mark)
+                    markDrawnSince = nil
+                    climbTrial = nil
+                    retrySeat = nil
+                }
                 if !held, writeBudget.holding(at: clock) {
                     Self.log.notice("divider: the write budget is spent — holding \(admitted, privacy: .public)pt for a while")
                     // A fold to the mark keeps its cap: after a fold the
@@ -2010,7 +2070,7 @@ final class MenuBarItemHider {
         lastControlRefreshAttempt = nil
         lengthWrittenAtGeneration = listingGeneration()
         lengthWrittenAtPass = passes
-        lastWriteAt = now()
+        lastWriteAt = elapsedNow()
         setControlLength(section, rounded)
         if widthChanged {
             Self.log.debug("divider length: \(rounded, privacy: .public)pt")
@@ -2031,10 +2091,10 @@ final class MenuBarItemHider {
     /// clear the count. Hold the shorter length as the cap, say so once;
     /// the cap's own rules let it go.
     private func noteConcealedWrite(_ length: CGFloat) {
-        let time = now()
+        let time = elapsedNow()
         recentWrites.append((time, length, independentGeometry, independentMoves))
         recentWrites.removeAll {
-            time.timeIntervalSince($0.at) > Self.oscillationWindow
+            time - $0.at > Self.oscillationWindow
                 || $0.geometry != independentGeometry || $0.moves != independentMoves
         }
         if recentWrites.count > 5 { recentWrites.removeFirst(recentWrites.count - 5) }
@@ -2078,10 +2138,11 @@ final class MenuBarItemHider {
         var context: String
     }
     private var blendSample: BlendSample?
-    /// The context the last failed capture was in, how many failed, when.
-    private var blendFailure: (context: String, count: Int, at: Date)?
+    /// The context the last failed capture was in, and how many failed.
+    private var blendFailure: (context: String, count: Int)?
     private var blendProbeInFlight = false
-    private var blendProbeStartedAt: Date = .distantPast
+    /// When the backend was asked for the capture in flight.
+    private var blendProbeStartedAt: MenuBarElapsed?
     /// Bumped by a re-form and by a timed-out capture: a capture that
     /// lands from an older one is discarded.
     private var blendEpoch = 0
@@ -2096,9 +2157,22 @@ final class MenuBarItemHider {
     /// The probe in flight, for a test to wait on.
     private(set) var blendProbeTask: Task<Void, Never>?
 
-    /// A capture that has not answered by then has failed.
+    /// A capture that has not answered by then has failed: the backend is
+    /// asked to cancel.
     nonisolated static let blendProbeDeadline: TimeInterval = 10
-    /// How long a failed capture waits before its one retry in a context.
+    /// A capture that has still not answered by then is abandoned: the
+    /// lease lets go, the covers keep their safe colour, and its result,
+    /// should it ever come, colours nothing.
+    nonisolated static let blendLeaseLimit: TimeInterval = 20
+    /// After an abandoned capture, no other starts until the backend has
+    /// answered it or this long has passed.
+    nonisolated static let abandonedCaptureBackoff: TimeInterval = 900
+    /// The capture abandoned at `blendLeaseLimit` and when; nil once its
+    /// backend answers.
+    private var abandonedProbe: (serial: Int, at: MenuBarElapsed)?
+    private var blendProbeContext = ""
+    /// The wait R10's retry test gives a failed capture. There is no timed
+    /// retry: a failed context is read again only when the context changes.
     nonisolated static let blendRetryDelay: TimeInterval = 30
 
     /// What a `.blend` cover fills with now, and whether to read the bar.
@@ -2107,8 +2181,7 @@ final class MenuBarItemHider {
     /// capture; a failed one is not retried on a timer — the next context
     /// (a re-form, an appearance change) reads again. Pure so a test pins it.
     nonisolated static func blendState(sample: BlendSample?, context: String,
-                                       failure: (context: String, count: Int, at: Date)?,
-                                       now: Date) -> (hex: String, probe: Bool) {
+                                       failure: (context: String, count: Int)?) -> (hex: String, probe: Bool) {
         if let sample, sample.context == context { return (sample.hex, false) }
         guard let failure, failure.context == context else { return (sample?.hex ?? "", true) }
         return (sample?.hex ?? "", false)
@@ -2121,20 +2194,24 @@ final class MenuBarItemHider {
     private func captureAllowed(controls: MenuBarControlFrames, row: CGRect, plan: MenuBarHidePlan,
                                 context: String) -> Bool {
         let time = elapsedNow()
-        captureTimes.removeAll { time.timeIntervalSince($0) >= 3_600 }
+        captureTimes.removeAll { time - $0 >= 3_600 }
         let onRow = controls.hidden.map { $0.intersects(row) } ?? false
         let underQuota = captureTimes.count < Self.capturesPerHour
         if !underQuota { parkedContext = context }
-        // A context the quota once refused is read only on an event — a
-        // listing, a gesture, a re-form — never on the 1 Hz tick alone.
+        // A context gets one read, when it first needs a colour — on
+        // whichever pass first finds it eligible. A read the quota refused
+        // waits for an event (a listing, a gesture, a re-form); the 1 Hz
+        // tick never retries one, and nothing is read on a schedule.
         let notTimerParked = !(passFromTimer && parkedContext == context)
+        let backendFree = abandonedProbe.map { time - $0.at >= Self.abandonedCaptureBackoff } ?? true
         let reasons: [(Bool, String)] = [
             (underQuota, "hourly cap"), (notTimerParked, "waiting for an event"),
+            (backendFree, "an abandoned capture has not answered"),
             (!captureLeaseHeld(), "a capture holds the lease"), (onRow && plan.dividerDrawn, "not drawn"),
             (unseenPasses == 0, "unseen"), (pendingSeatSpan == nil, "seat in motion"),
             (retrySeat == nil && climbTrial == nil, "climbing"), (seatCap?.kind != .mark, "mark"),
             (!wake.isOpen, "check open"), (!writeBudget.holding(at: time), "budget hold"),
-            (time.timeIntervalSince(lastWriteAt) >= Self.captureSettle, "recent write"),
+            (lastWriteAt.map { time - $0 >= Self.captureSettle } ?? true, "recent write"),
         ]
         if let blocked = reasons.first(where: { !$0.0 }) {
             Self.log.debug("cover colour: no capture now (\(blocked.1, privacy: .public))")
@@ -2197,14 +2274,14 @@ final class MenuBarItemHider {
     /// any path — the hider's, setup, removal, a face or label that changed
     /// width — or a re-created item. G4: standing covers come off the span
     /// at once, and the span is held like the hider's own until AppKit
-    /// reports a frame that reflects the change; nil (no place yet) takes
-    /// every cover down.
-    func boundarySeatChanged(to frame: CGRect?) {
+    /// reports `width`, the native width the host wrote; nil (no place yet)
+    /// takes every cover down.
+    func boundarySeatChanged(to frame: CGRect?, width: CGFloat? = nil) {
         guard let frame else {
             orderOutCovers()
             return
         }
-        holdSpan(frame, width: nil)
+        holdSpan(frame, width: width)
     }
 
     /// G4's one protection state, for every native length change.
@@ -2217,12 +2294,14 @@ final class MenuBarItemHider {
     }
 
     /// Whether AppKit's frame reflects the change that opened a span: the
-    /// written width when the hider wrote it, otherwise any frame other
-    /// than the one standing when the span began. Pure so a test pins it.
+    /// written width, whoever wrote it. Without one, only a different width
+    /// than the one standing when the span began — the item moving at its
+    /// old width is the bar reflowing, not the write landing. Pure so a
+    /// test pins it.
     nonisolated static func spanLanded(frame: CGRect, startFrame: CGRect?, width: CGFloat?) -> Bool {
         if let width { return abs(frame.width - width) <= 1 }
         guard let startFrame else { return true }
-        return abs(frame.width - startFrame.width) > 0.5 || abs(frame.maxX - startFrame.maxX) > 0.5
+        return abs(frame.width - startFrame.width) > 0.5
     }
 
     /// Make the shutters match the plan and the reveal state.
@@ -2242,9 +2321,8 @@ final class MenuBarItemHider {
         }
         var appearance = MenuBarCoverAppearance(settings: settings())
         if appearance.material == .blend, !(hidden + deeper).isEmpty {
-            let time = now()
             let context = blendContext()
-            let state = Self.blendState(sample: blendSample, context: context, failure: blendFailure, now: time)
+            let state = Self.blendState(sample: blendSample, context: context, failure: blendFailure)
             appearance.blendHex = state.hex
             if state.probe, !blendProbeInFlight,
                captureAllowed(controls: controls, row: row, plan: plan, context: context) {
@@ -2273,20 +2351,22 @@ final class MenuBarItemHider {
 
     private func noteBlendFailure(context: String) {
         let count = blendFailure?.context == context ? (blendFailure?.count ?? 0) + 1 : 1
-        blendFailure = (context, count, now())
+        blendFailure = (context, count)
     }
 
     /// One capture of `probe`, off the render path. When it lands, a pass
     /// runs: the plan is read again before any cover takes the colour.
     private func startBlendProbe(_ probe: CGRect, context: String) {
         blendProbeInFlight = true
-        blendProbeStartedAt = elapsedNow()
-        captureTimes.append(blendProbeStartedAt)
+        blendProbeContext = context
+        blendProbeStartedAt = nil
+        captureTimes.append(elapsedNow())
         blendProbeSerial += 1
         let serial = blendProbeSerial
         let source = blendFilterSource
         let capture = captureBar
         blendProbeTask = Task { [weak self] in
+            if let self, serial == self.blendProbeSerial { self.blendProbeStartedAt = self.elapsedNow() }
             var image: CGImage?
             if let capture {
                 image = await capture(probe)
@@ -2295,10 +2375,14 @@ final class MenuBarItemHider {
             }
             let hex = image.flatMap { MenuBarBarSampler.averageHex(of: $0) } ?? ""
             // The backend has answered (or confirmed a cancellation): the
-            // lease now runs out once the bar has been still a moment.
+            // lease now runs out once the bar has been still a moment. An
+            // abandoned capture's answer frees the backend and nothing else.
             if let self {
-                self.blendProbeInFlight = false
-                self.captureQuietUntil = self.elapsedNow().addingTimeInterval(Self.captureSettle)
+                if self.abandonedProbe?.serial == serial { self.abandonedProbe = nil }
+                if serial == self.blendProbeSerial {
+                    self.blendProbeInFlight = false
+                    self.captureQuietUntil = self.elapsedNow() + Self.captureSettle
+                }
             }
             self?.blendLanded(hex: hex, context: context, serial: serial)
         }

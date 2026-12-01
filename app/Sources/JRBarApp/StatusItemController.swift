@@ -92,7 +92,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private var foldedCache = FoldedIconCache()
     var onBoundaryClick: (@MainActor () -> Void)?
     var onBoundaryWidthChange: (@MainActor () -> Void)?
-    var onBoundarySeatChange: (@MainActor (CGRect?) -> Void)?
+    var onBoundarySeatChange: (@MainActor (CGRect?, CGFloat) -> Void)?
     var showHiddenItemsAction: (@MainActor () -> Void)?
     var canShowHiddenItems: (@MainActor () -> Bool)?
     var boundaryRoomNotice: (@MainActor () -> String?)?
@@ -490,7 +490,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         Self.log.error("status item: recreating (\(reason, privacy: .public)), placement reset \(resetPlacement, privacy: .public)")
         // The new item lands wherever the bar seats it: nothing standing
         // on the old seat's account is right any more.
-        onBoundarySeatChange?(nil)
+        onBoundarySeatChange?(nil, statusItem.length)
         statusItem.button?.target = nil
         statusItem.button?.action = nil
         desktop.removeStatusItem(statusItem)
@@ -683,7 +683,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         guard statusItem.length != length else { return }
         let before = boundaryFrame
         statusItem.length = length
-        onBoundarySeatChange?(before.map { Self.seat(from: $0, length: length) })
+        onBoundarySeatChange?(before.map { Self.seat(from: $0, length: length) }, length)
     }
 
     /// Where the item stands across a length change: the bar packs it
