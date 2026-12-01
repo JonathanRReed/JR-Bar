@@ -1679,7 +1679,9 @@ final class MenuBarItemHider {
             lastDrawnRight = frame.maxX
             lastDrawnLength = frame.width
             episodeSteps = 0
-            writeBudget.noteDrawn(frame.width, at: time)
+            // The budget runs on the elapsed clock only; a wall date here
+            // read as a jump each time and ran its minute fast.
+            writeBudget.noteDrawn(frame.width, at: elapsedNow())
             if seatCap != nil, seatCap?.right == nil {
                 seatCap?.right = frame.maxX
             }

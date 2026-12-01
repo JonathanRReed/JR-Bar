@@ -56,6 +56,10 @@ struct MenuBarHiderGuaranteeTests {
                 let window = bar.writes.filter { $0.0 > second - 60 }.count
                 worst = max(worst, window)
                 #expect(window <= MenuBarWriteBudget.perMinute + 1, "seed \(seed) at \(second): \(window) writes")
+                // The budget's elapsed clock never runs ahead of the bar's:
+                // a minute that ran fast once let 20 writes through.
+                #expect(bar.hider.writeBudget.elapsed <= Double(second) + 0.5,
+                        "seed \(seed) at \(second): budget clock \(bar.hider.writeBudget.elapsed)")
             })
         }
         print("G1 worst writes in a rolling minute: \(worst)")
