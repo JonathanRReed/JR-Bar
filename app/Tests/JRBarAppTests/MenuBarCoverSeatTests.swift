@@ -294,12 +294,13 @@ struct MenuBarCoverSeatTests {
     }
 
     @MainActor
-    @Test("a blend cover waits for its first colour instead of painting gray, then the colour stands without new captures")
+    @Test("a blend cover goes up at once in the safe fallback, takes its colour when it lands, then no new captures")
     func blendWaitsForItsColour() async {
         let rig = makeRig(material: .blend, capture: { _ in Self.solid(16 / 255, 32 / 255, 48 / 255) })
         let hider = rig.utility.hider
         hider.reconcile()
-        #expect(hider.standingCovers.isEmpty, "no material stand-in while the colour is on its way")
+        // A hidden item is never left exposed while its colour is read.
+        #expect(hider.standingCovers == [1130...1158])
         // The capture waits for a settled seat; the cover paints once the
         // colour has landed and the bar has settled after our capture.
         await passes(12, rig)
