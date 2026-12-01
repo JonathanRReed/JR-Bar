@@ -127,28 +127,31 @@ struct MenuBarCoverSeatTests {
         MenuBarItemHider.BlendSample(hex: hex, at: Date(timeIntervalSince1970: at), context: context)
     }
 
-    @Test("a sample stands for its context; only age, a new context or nothing at all asks for a capture")
+    @Test("a sample stands for its whole context; a new context reads once, a failure retries once")
     func blendCachePolicy() {
         let now = Date(timeIntervalSince1970: 10_000)
-        let life = MenuBarItemHider.blendSampleLife
-        let fresh = MenuBarItemHider.blendState(sample: sample("#101010", at: 10_000 - 60), context: "screen|dark",
-                                                failedAt: nil, now: now)
-        #expect(fresh.hex == "#101010" && !fresh.probe, "a minute-old sample is not a reason to capture")
-        let old = MenuBarItemHider.blendState(sample: sample("#101010", at: 10_000 - life - 1), context: "screen|dark",
-                                              failedAt: nil, now: now)
-        #expect(old.hex == "#101010" && old.probe, "an old sample stands in while it is read again")
+        let fresh = MenuBarItemHider.blendState(sample: sample("#101010", at: 10_000 - 86_400),
+                                                context: "screen|dark", failure: nil, now: now)
+        #expect(fresh.hex == "#101010" && !fresh.probe, "no capture on a timer, however old the sample")
         let moved = MenuBarItemHider.blendState(sample: sample("#101010", at: 9_999), context: "screen|light",
-                                                failedAt: nil, now: now)
-        #expect(moved.hex == "#101010" && moved.probe)
-        let none = MenuBarItemHider.blendState(sample: nil, context: "screen|dark", failedAt: nil, now: now)
+                                                failure: nil, now: now)
+        #expect(moved.hex == "#101010" && moved.probe, "the old colour stands in while the new context is read")
+        let none = MenuBarItemHider.blendState(sample: nil, context: "screen|dark", failure: nil, now: now)
         #expect(none.hex.isEmpty && none.probe)
         let failed = MenuBarItemHider.blendState(sample: nil, context: "screen|dark",
-                                                 failedAt: now.addingTimeInterval(-5), now: now)
+                                                 failure: ("screen|dark", 1, now.addingTimeInterval(-5)), now: now)
         #expect(failed.hex.isEmpty && !failed.probe, "a failed capture is not retried every pass")
         let retry = MenuBarItemHider.blendState(
             sample: nil, context: "screen|dark",
-            failedAt: now.addingTimeInterval(-MenuBarItemHider.blendRetryDelay), now: now)
-        #expect(retry.probe)
+            failure: ("screen|dark", 1, now.addingTimeInterval(-MenuBarItemHider.blendRetryDelay)), now: now)
+        #expect(retry.probe, "one retry")
+        let spent = MenuBarItemHider.blendState(
+            sample: nil, context: "screen|dark",
+            failure: ("screen|dark", 2, now.addingTimeInterval(-3_600)), now: now)
+        #expect(!spent.probe, "two failures in a context: the material stands until the context changes")
+        let elsewhere = MenuBarItemHider.blendState(
+            sample: nil, context: "screen|dark", failure: ("other|dark", 2, now), now: now)
+        #expect(elsewhere.probe, "a failure in another context does not count here")
     }
 
     @Test("the probe reads our own blank stretch first")
@@ -235,6 +238,7 @@ struct MenuBarCoverSeatTests {
             return await capture?(rect)
         }
         utility.hider.onPlan = { [weak utility] plan in utility?.lastPlan = plan }
+        utility.hider.wakeSleep = { _ in }
         return rig
     }
 
@@ -287,17 +291,22 @@ struct MenuBarCoverSeatTests {
         }
         await hider.blendProbeTask?.value
         // The first colour, plus at most the one re-read the hider's own
-        // start-up settle asks for — not one every 1.5 s (that was 393).
+        // start-up settle asks for — not one every 1.5 s (that was 393),
+        // and none on a timer.
         #expect(rig.captures <= 2, "each capture lights the recording indicator and shifts the bar")
         #expect(hider.coverAppearance.blendHex == "#102030")
-        // Past the sample's life it is read once more; the old colour
-        // stands while it is.
+        // A re-formed bar (here a Space change) reads it once more; the
+        // old colour stands while it is read.
         let settled = rig.captures
-        rig.now += MenuBarItemHider.blendSampleLife
-        hider.reconcile()
-        #expect(hider.standingCovers == [1130...1158])
+        hider.noteBarReformed("a test Space", light: true)
+        for _ in 0..<10 {
+            rig.now += 1
+            hider.reconcile()
+            #expect(hider.standingCovers == [1130...1158])
+        }
         await hider.blendProbeTask?.value
         #expect(rig.captures == settled + 1)
+        #expect(hider.coverAppearance.blendHex == "#102030")
     }
 
     @MainActor

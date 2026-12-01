@@ -437,8 +437,11 @@ struct MenuBarFitEdgeRecoveryTests {
             for _ in 0..<count { clock += 1; hider.reconcile() }
         }
 
-        passes(25)
+        // Settled at 115, then a verified rest (`restRefreshDelay`) turns
+        // the park's cap into the lesson that a pill change keeps.
+        passes(25 + Int(MenuBarItemHider.restRefreshDelay))
         #expect(length == 115)
+        #expect(hider.fitEdgeLearned)
         let before = writes.count
         widths = [49, 40]
         passes(12)

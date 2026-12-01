@@ -477,6 +477,11 @@ struct MenuBarSpacerTests {
         settle(hider)
         #expect(hider.assignedLengths[.hidden] == 122)
         #expect(hider.fitEdge == fitEdge)
+        // Only a verified rest teaches: the seat drawn and still for
+        // `restRefreshDelay` (the clock runs 2 s per read). The rest is
+        // AppKit's own frame; no listing is taken, so the next one is
+        // still from before the write.
+        for _ in 0..<4 { hider.reconcile() }
         // A « on the glyph in a listing from before the write proves
         // nothing — the bar has not reflowed yet.
         items = [item("«", owner: "MenuBarAgent", x: 1005, w: 17, overflow: true)]

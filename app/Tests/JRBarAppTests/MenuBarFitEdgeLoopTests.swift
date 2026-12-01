@@ -128,4 +128,49 @@ struct MenuBarFitEdgeLoopTests {
         #expect(hider.oscillationHold == nil)
         #expect(length == concealed, "\(writes)")
     }
+
+    /// Under Accessibility the listing loop reconciles after every scan
+    /// that sees a change; the 1 Hz tick only has to notice our own frame.
+    /// At rest it must not re-plan the same listing sixty times a minute.
+    @Test("at rest under Accessibility the 1 Hz tick plans nothing until the frame moves")
+    func scannedRestIsQuiet() async {
+        let hider = MenuBarItemHider()
+        var clock = Date(timeIntervalSinceReferenceDate: 1000)
+        var length: CGFloat = 47
+        var right: CGFloat = 1121
+        var generation = 0
+        var plans = 0
+        hider.rowRect = { row }
+        hider.guessedFitEdge = { 902.5 }
+        hider.listItems = { [self.item("Clock", right + 15, 31)] }
+        hider.controlFrames = {
+            .init(hidden: CGRect(x: right - length, y: 4.5, width: length, height: 24),
+                  hiddenGlyph: 17, hasHost: true)
+        }
+        hider.setControlLength = { _, next in length = next }
+        hider.now = { clock }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.shuttersSuppressed = true
+        hider.spacerCeiling = { .infinity }
+        hider.listingIsScanned = { true }
+        hider.listingGeneration = { generation }
+        hider.settleSleep = { _ in }
+        hider.refreshListingAfterReflow = { generation += 1; return true }
+        hider.onPlan = { _ in plans += 1 }
+        func tick() async {
+            clock += 1
+            hider.timerTick()
+            for _ in 0..<4 { await Task.yield() }
+        }
+        for _ in 0..<60 { await tick() }
+        #expect(length == 218)
+        let settled = plans
+        for _ in 0..<600 { await tick() }
+        #expect(plans - settled <= 1, "600 ticks at rest: \(plans - settled) plans")
+        // Our own frame moves (an item to our right quits): the tick sees it.
+        right = 1159
+        await tick()
+        #expect(plans - settled >= 1)
+    }
 }

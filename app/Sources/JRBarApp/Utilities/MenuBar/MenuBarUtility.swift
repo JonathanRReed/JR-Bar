@@ -311,6 +311,10 @@ final class MenuBarUtility: Toy {
         hider.controlFrames = { [weak self] in
             self?.controlFrames() ?? MenuBarControlFrames()
         }
+        // A cover's colour is keyed on the bar's own appearance.
+        hider.barAppearanceName = { [weak self] in
+            self?.host?.barAppearance.map { $0.bestMatch(from: [.darkAqua, .aqua])?.rawValue ?? $0.name.rawValue }
+        }
         // Zones where an on-row item is unreachable: the notch band
         // (Quartz x between the aux areas, the row's depth) and the
         // stretch the menus on the bar overdraw — the lister's cached
