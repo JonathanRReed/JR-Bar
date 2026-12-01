@@ -456,14 +456,14 @@ struct R10HiderTests {
         await hider.blendProbeTask?.value
         let afterRetry = hider.standingCovers
         print("R10 blend captures=\(captures) firstWaiting=\(firstWaiting) beforeRetry=\(beforeRetry) whileRetrying=\(whileRetrying) afterRetry=\(afterRetry)")
-        // B1 pass 3: R10's pass 2 asks for no timed retry (G3), and a first
-        // cover paints only once the bar has settled after our own capture.
-        withKnownIssue("B1 pass 3, G3: no timed retry; the first paint waits for the bar to settle") {
+        // B1: R10's own pass 2 asks for no timed retry (G3: a failed context
+        // waits for the next event). Only that assertion is waived.
+        withKnownIssue("B1 G3: no timed retry; a failed context is read again on the next event") {
             #expect(captures == 2)
-            #expect(beforeRetry == [1130...1154])
-            #expect(whileRetrying == beforeRetry)
-            #expect(afterRetry == beforeRetry)
         }
+        #expect(beforeRetry == [1130...1154])
+        #expect(whileRetrying == beforeRetry)
+        #expect(afterRetry == beforeRetry)
     }
 
     @Test("an incomplete AX inventory cannot strand an off-row mark")
@@ -502,6 +502,7 @@ struct R10HiderTests {
     @Test("seeded packing, events and idle paths preserve the hider invariants")
     func randomizedPacking() {
         var failed = Set<UInt64>()
+        var immediateMissed = Set<UInt64>()
         let seeds: ClosedRange<UInt64> = 1...48
         for seed in seeds {
             var rng = Generator(state: seed)
@@ -555,18 +556,20 @@ struct R10HiderTests {
             if quietWrites > 0 { violations.append("convergence") }
             if unhidden { violations.append("hide") }
             if bar.fitCorrectionChangesDuringRecording > 0 { violations.append("recording-correction") }
-            if !violations.isEmpty { failed.insert(seed) }
+            // B1: only the immediate-visibility check is waived (below);
+            // any other violation fails the test.
+            if violations.contains(where: { $0 != "immediate-icon" }) { failed.insert(seed) }
+            if violations.contains("immediate-icon") { immediateMissed.insert(seed) }
             print("R10 seed \(seed) \(violations) maxWrites=\(maxWrites) longestMissing=\(longestMissing) firstMissing=\(firstMissing ?? 0) savedWritesWhileMissing=\(bar.savedWritesWhileMissing) quietWrites=\(quietWrites) finalLength=\(bar.length) finalKept=\(kept) missingAtEnd=\(missingAtEnd) shiftedCorrections=\(bar.fitCorrectionChangesDuringRecording)")
             if !violations.isEmpty {
                 let writes = bar.writes.map { "\($0.0):\($0.1)" }.joined(separator: " ")
                 print("R10 trace \(seed) offRow=\(bar.offRow) overflowFirst=\(bar.overflowFirst) events=\(bar.events.joined(separator: "; ")) writes=\(writes)")
             }
         }
-        // B1 pass 3: every seed fails only "immediate-icon" (no hider can see
-        // a park before a pass reads it); `MenuBarHiderGuaranteeTests`
-        // asserts every other invariant on these same seeds.
-        withKnownIssue("B1 pass 3: immediate visibility at every sample is not achievable") {
-            #expect(failed.isEmpty, "violating seeds: \(failed.sorted())")
+        #expect(failed.isEmpty, "violating seeds: \(failed.sorted())")
+        // B1: no hider can see a park before a pass reads it.
+        withKnownIssue("B1: immediate visibility at every sample is not achievable") {
+            #expect(immediateMissed.isEmpty, "seeds: \(immediateMissed.sorted())")
         }
     }
 }

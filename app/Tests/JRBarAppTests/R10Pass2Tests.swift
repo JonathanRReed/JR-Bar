@@ -314,6 +314,7 @@ struct R10Pass2Tests {
     @Test("fresh seeds exercise long shares, recreated items, drag, two displays and a hidden bar")
     func extraSeeds() {
         var failing: [UInt64] = []
+        var immediateMissed: [UInt64] = []
         let seeds: ClosedRange<UInt64> = 64...95
         for seed in seeds {
             var rng = R10HiderTests.Generator(state: seed)
@@ -411,16 +412,18 @@ struct R10Pass2Tests {
             if bar.fitCorrectionChangesDuringRecording > 0 { violations.append("shift-learning") }
             if unhidden { violations.append("hide") }
             if rowLeak { violations.append("row-leak") }
-            if !violations.isEmpty { failing.append(seed) }
+            // B1: only the immediate-visibility check is waived (below).
+            if violations.contains(where: { $0 != "immediate-icon" }) { failing.append(seed) }
+            if violations.contains("immediate-icon") { immediateMissed.append(seed) }
             print("P2 seed \(seed) \(violations) maxWrites=\(mostWrites) missing=\(longest) quiet=\(quiet) saved=\(bar.savedWritesWhileMissing) learned=\(bar.fitCorrectionChangesDuringRecording) missingAtEnd=\(stillMissing)")
             if !violations.isEmpty {
                 print("P2 trace \(seed) events=\(bar.events.joined(separator: "; ")) writes=\(bar.writes)")
             }
         }
-        // B1 pass 3: only "immediate-icon"; `MenuBarHiderGuaranteeTests`
-        // asserts every other invariant on these same seeds.
-        withKnownIssue("B1 pass 3: immediate visibility at every sample is not achievable") {
-            #expect(failing.isEmpty, "violating seeds: \(failing)")
+        #expect(failing.isEmpty, "violating seeds: \(failing)")
+        // B1: no hider can see a park before a pass reads it.
+        withKnownIssue("B1: immediate visibility at every sample is not achievable") {
+            #expect(immediateMissed.isEmpty, "seeds: \(immediateMissed)")
         }
     }
 }
