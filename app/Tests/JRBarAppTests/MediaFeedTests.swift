@@ -39,7 +39,7 @@ struct MediaFeedTests {
         let ta = feed.subscribe { a = .some($0) }
         #expect(monitor.starts == 1)
         #expect(a == .some(nil), "a new reader hears the current (empty) media at once")
-        let media = AlcoveMedia(title: "Papillon", playing: true)
+        let media = AlcoveMedia(title: "Daybreak", playing: true)
         monitor.onChange?(media)
         #expect(a == .some(media))
         let tb = feed.subscribe { b = .some($0) }
@@ -131,7 +131,7 @@ extension MediaFeedTests {
         feed.seek(to: 42)
         #expect(monitor.seeks.isEmpty, "no media means no player to seek")
         let token = feed.subscribe { _ in }
-        monitor.onChange?(AlcoveMedia(title: "Papillon", playing: true))
+        monitor.onChange?(AlcoveMedia(title: "Daybreak", playing: true))
         feed.seek(to: 42)
         #expect(monitor.seeks == [42])
         feed.unsubscribe(token)
@@ -143,7 +143,7 @@ extension MediaFeedTests {
         let feed = MediaFeed(monitor: monitor)
         let shelf = ShelfUtilityModel(feed: feed)
         shelf.start()
-        monitor.onChange?(AlcoveMedia(title: "Papillon", playing: true,
+        monitor.onChange?(AlcoveMedia(title: "Daybreak", playing: true,
                                       duration: 200, elapsed: 30,
                                       timestamp: Date().timeIntervalSinceReferenceDate))
         shelf.mediaScrub = 88

@@ -120,7 +120,7 @@ extension DockPreviewSamples {
         content.icon = icon("/System/Applications/Music.app")
         content.bundleID = "com.apple.Music"
         content.isRunning = true
-        content.media = AlcoveMedia(title: "Nightcall", artist: "Kavinsky", album: "OutRun", playing: true,
+        content.media = AlcoveMedia(title: "Lightfall", artist: "Varnadel", album: "Inland", playing: true,
                                     artworkData: DockSampleStill.artwork(), bundleIdentifier: "com.apple.Music",
                                     duration: 258, elapsed: 97,
                                     timestamp: Date().timeIntervalSinceReferenceDate)

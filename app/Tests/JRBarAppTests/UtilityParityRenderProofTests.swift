@@ -333,7 +333,7 @@ struct UtilityParityRenderProofTests {
         defer { withExtendedLifetime(store) {} }
         let model = toy.cardModel
         let speakers = CoreAudioOutputs.Device(id: 41, name: "MacBook Pro Speakers", transport: nil)
-        let airpods = CoreAudioOutputs.Device(id: 77, name: "Jonathan's AirPods Pro",
+        let airpods = CoreAudioOutputs.Device(id: 77, name: "Rosalind's AirPods Pro",
                                               transport: kAudioDeviceTransportTypeBluetooth)
         let studio = CoreAudioOutputs.Device(id: 90, name: "Studio Display Speakers", transport: nil)
         model.utility.readOutputs = { ([airpods, speakers, studio], 77) }

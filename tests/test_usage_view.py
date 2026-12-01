@@ -283,7 +283,7 @@ def test_missing_refreshing_fresh_and_error_states_are_distinct__and_2_more() ->
         now=1_000.0,
         partial=True,
         source_text=(
-            "18 files · /Users/jonathan/.codex/sessions · "
+            "18 files · /Users/me/.codex/sessions · "
             + "coverage " * 40
         ),
     )

@@ -102,7 +102,7 @@ struct NotchSurfaceRenderProofTests {
     }
 
     static func media(playing: Bool = true) -> AlcoveMedia {
-        AlcoveMedia(title: "Midnight City", artist: "M83", album: "Hurry Up, We're Dreaming",
+        AlcoveMedia(title: "Harbour Light", artist: "Ode", album: "Slow Down, We're Driving",
                     playing: playing, artworkData: artwork(), bundleIdentifier: "com.apple.Music",
                     duration: 243, elapsed: 97, timestamp: Date().timeIntervalSince1970)
     }

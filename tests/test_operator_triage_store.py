@@ -261,7 +261,7 @@ class _ExtendedAcknowledgement(LocalAcknowledgement):
 
 def test_save_allowlist_excludes_secret_shaped_extended_attributes(tmp_path: Path) -> None:
     target = tmp_path / "state" / "operator-triage.json"
-    sentinel = "Bearer sk-private /Users/jonathan/Secret command"
+    sentinel = "Bearer sk-private /Users/me/Secret command"
     extended = _ExtendedAcknowledgement(
         _request_key(),
         NOW,

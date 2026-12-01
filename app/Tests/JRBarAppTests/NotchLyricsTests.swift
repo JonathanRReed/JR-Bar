@@ -89,7 +89,7 @@ struct NotchLyricsTests {
     @Test("a known track answers from disk; the switch off answers nothing")
     func storeFromDisk() {
         let url = tempURL()
-        let media = AlcoveMedia(title: "Papillon", artist: "Editors", playing: true)
+        let media = AlcoveMedia(title: "Daybreak", artist: "Wayline", playing: true)
         let key = LyricsQuery(media: media)!.cacheKey
         LyricsDiskCache(url: url).store(SyncedLyrics(lines: [.init(time: 0, text: "la")]), for: key)
 

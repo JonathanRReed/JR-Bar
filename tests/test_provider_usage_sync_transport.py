@@ -22,7 +22,7 @@ def peer(tmp_path: Path) -> ProviderSyncPeer:
     identity.chmod(0o600)
     return ProviderSyncPeer(
         peer_id="macbook",
-        host="jonathan@macbook.tailnet.example",
+        host="person@macbook.tailnet.example",
         remote_path="~/.local/state/sidepulse/provider-sync/local.packet",
         known_hosts=str(known_hosts),
         identity_file=str(identity),
@@ -39,7 +39,7 @@ def test_sftp_command_is_batch_only_strict_and_never_uses_shell__and_2_more(tmp_
     assert "-oStrictHostKeyChecking=yes" in command
     assert any(value.startswith("-oUserKnownHostsFile=") for value in command)
     assert any(value.startswith("-oIdentityFile=") for value in command)
-    assert command[-1] == "jonathan@macbook.tailnet.example"
+    assert command[-1] == "person@macbook.tailnet.example"
     assert all(";" not in value and "\n" not in value for value in command)
 
     # --- scenario: publish_local_packet_is_owner_private_and_atomic

@@ -136,13 +136,13 @@ struct NotchArtworkTests {
         utility.start()
         defer { utility.stop() }
         let cover = Self.cover(hue: 0.02)
-        monitor.onChange?(AlcoveMedia(title: "Midnight City", playing: true, artworkData: cover))
+        monitor.onChange?(AlcoveMedia(title: "Harbour Light", playing: true, artworkData: cover))
         #expect(utility.artwork == nil, "the decode is not on this turn")
         utility.artworkStore.flush()
         #expect(utility.artwork != nil)
         #expect(utility.artworkTint != nil)
         // A pause re-sends the same cover: nothing is decoded again.
-        monitor.onChange?(AlcoveMedia(title: "Midnight City", playing: false, artworkData: cover))
+        monitor.onChange?(AlcoveMedia(title: "Harbour Light", playing: false, artworkData: cover))
         utility.artworkStore.flush()
         #expect(counter.count == 1)
         #expect(!counter.anyOnMain)
@@ -160,7 +160,7 @@ struct NotchArtworkTests {
             runtimeEnabled: false)
         model.utility.start()
         defer { model.utility.stop() }
-        monitor.onChange?(AlcoveMedia(title: "Midnight City", playing: true, artworkData: Self.cover()))
+        monitor.onChange?(AlcoveMedia(title: "Harbour Light", playing: true, artworkData: Self.cover()))
         #expect(model.utility.artwork != nil)
     }
 
@@ -174,9 +174,9 @@ struct NotchArtworkTests {
         defer { withExtendedLifetime(store) {} }
         let toy: NotchToy = store.notch
         let cover = Self.cover(hue: 0.3)
-        toy.noteMedia(AlcoveMedia(title: "Papillon", playing: true, artworkData: cover))
+        toy.noteMedia(AlcoveMedia(title: "Daybreak", playing: true, artworkData: cover))
         #expect(toy.islandArtwork != nil)
-        toy.noteMedia(AlcoveMedia(title: "Papillon", playing: false, artworkData: cover))
+        toy.noteMedia(AlcoveMedia(title: "Daybreak", playing: false, artworkData: cover))
         #expect(toy.islandArtwork != nil)
         toy.noteMedia(nil)
         #expect(toy.islandArtwork == nil)

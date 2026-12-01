@@ -292,7 +292,7 @@ struct NotchIslandTests {
         s.failed = 1
         #expect(NotchIsland.idleLayout(s, media: nil, earsDrawn: false).right == .failed(count: 1))
         // Media takes the right shoulder only when nothing needs a hand.
-        let media = AlcoveMedia(title: "Papillon", playing: true)
+        let media = AlcoveMedia(title: "Daybreak", playing: true)
         #expect(NotchIsland.idleLayout(s, media: media, earsDrawn: false).right == .failed(count: 1))
         s.failed = 0
         layout = NotchIsland.idleLayout(s, media: media, earsDrawn: false)

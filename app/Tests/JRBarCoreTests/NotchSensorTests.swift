@@ -61,7 +61,7 @@ struct NotchSensorTests {
                 "mic dot, separator, then the amber dot and count")
         // Media too.
         layout = NotchIsland.idleLayout(NotchIslandSummary(),
-                                        media: AlcoveMedia(title: "Papillon", playing: true),
+                                        media: AlcoveMedia(title: "Daybreak", playing: true),
                                         earsDrawn: false, sensors: mic)
         #expect(layout.right == .media)
         #expect(layout.rightWidth == 5 + NotchIsland.sensorSeparatorWidth + NotchIsland.mediaBarsWidth,
