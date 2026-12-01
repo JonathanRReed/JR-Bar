@@ -253,7 +253,9 @@ final class MenuBarUtility: Toy {
                 self.hider.glyphWidthChanged(to: host.desiredBoundaryGlyphLength)
                 self.hider.reconcile()
             }
-            host?.onBoundarySeatChange = { [weak self] seat in self?.hider.boundarySeatChanged(to: seat) }
+            host?.onBoundarySeatChange = { [weak self] seat, width in
+                self?.hider.boundarySeatChanged(to: seat, width: width)
+            }
             host?.canShowHiddenItems = { [weak self] in self?.canShowHiddenItems == true }
             host?.boundaryRoomNotice = { [weak self] in self?.dividerRoomHelp }
             host?.showHiddenItemsAction = { [weak self] in self?.showHiddenItems() }

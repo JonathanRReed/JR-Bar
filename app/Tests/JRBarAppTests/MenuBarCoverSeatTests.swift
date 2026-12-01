@@ -129,28 +129,23 @@ struct MenuBarCoverSeatTests {
 
     @Test("a sample stands for its whole context; a new context reads once; a failure waits for the next context")
     func blendCachePolicy() {
-        let now = Date(timeIntervalSince1970: 10_000)
         let fresh = MenuBarItemHider.blendState(sample: sample("#101010", at: 10_000 - 86_400),
-                                                context: "screen|dark", failure: nil, now: now)
+                                                context: "screen|dark", failure: nil)
         #expect(fresh.hex == "#101010" && !fresh.probe, "no capture on a timer, however old the sample")
         let moved = MenuBarItemHider.blendState(sample: sample("#101010", at: 9_999), context: "screen|light",
-                                                failure: nil, now: now)
+                                                failure: nil)
         #expect(moved.hex == "#101010" && moved.probe, "the old colour stands in while the new context is read")
-        let none = MenuBarItemHider.blendState(sample: nil, context: "screen|dark", failure: nil, now: now)
+        let none = MenuBarItemHider.blendState(sample: nil, context: "screen|dark", failure: nil)
         #expect(none.hex.isEmpty && none.probe)
         let failed = MenuBarItemHider.blendState(sample: nil, context: "screen|dark",
-                                                 failure: ("screen|dark", 1, now.addingTimeInterval(-5)), now: now)
+                                                 failure: ("screen|dark", 1))
         #expect(failed.hex.isEmpty && !failed.probe, "a failed capture is not retried every pass")
-        let later = MenuBarItemHider.blendState(
-            sample: nil, context: "screen|dark",
-            failure: ("screen|dark", 1, now.addingTimeInterval(-3_600)), now: now)
-        #expect(!later.probe, "no retry on a timer: the next context reads again")
         let spent = MenuBarItemHider.blendState(
             sample: nil, context: "screen|dark",
-            failure: ("screen|dark", 2, now.addingTimeInterval(-3_600)), now: now)
+            failure: ("screen|dark", 2))
         #expect(!spent.probe, "two failures in a context: the material stands until the context changes")
         let elsewhere = MenuBarItemHider.blendState(
-            sample: nil, context: "screen|dark", failure: ("other|dark", 2, now), now: now)
+            sample: nil, context: "screen|dark", failure: ("other|dark", 2))
         #expect(elsewhere.probe, "a failure in another context does not count here")
     }
 
@@ -202,7 +197,7 @@ struct MenuBarCoverSeatTests {
             frame = CGRect(x: current.maxX - width, y: current.minY, width: width, height: current.height)
         }
         var onBoundaryClick: (@MainActor () -> Void)?
-        var onBoundarySeatChange: (@MainActor (CGRect?) -> Void)?
+        var onBoundarySeatChange: (@MainActor (CGRect?, CGFloat) -> Void)?
         var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
         var hiddenCount = 0
         var barAppearance: NSAppearance? { nil }
@@ -271,15 +266,20 @@ struct MenuBarCoverSeatTests {
         hider.reconcile()
         #expect(hider.standingCovers == [1130...1158])
         // A length write grows the seat over part of the cover.
-        rig.host.onBoundarySeatChange?(CGRect(x: 1084, y: 0, width: 56, height: 24))
+        rig.host.onBoundarySeatChange?(CGRect(x: 1084, y: 0, width: 56, height: 24), 56)
         #expect(hider.standingCovers == [1140...1158])
         // Over all of it.
-        rig.host.onBoundarySeatChange?(CGRect(x: 1084, y: 0, width: 120, height: 24))
+        rig.host.onBoundarySeatChange?(CGRect(x: 1084, y: 0, width: 120, height: 24), 120)
         #expect(hider.standingCovers.isEmpty)
+        hider.reconcile()
+        #expect(hider.standingCovers.isEmpty, "AppKit does not report the 120 pt written: the span holds")
+        // The host writes back the width AppKit reports: that lands.
+        let shown = rig.host.frame ?? .zero
+        rig.host.onBoundarySeatChange?(shown, shown.width)
         hider.reconcile()
         #expect(hider.standingCovers == [1130...1158], "the next plan paints it again where it belongs")
         // The item is re-created: its place is unknown.
-        rig.host.onBoundarySeatChange?(nil)
+        rig.host.onBoundarySeatChange?(nil, 0)
         #expect(hider.standingCovers.isEmpty)
         #expect(rig.captures == 0, "the material look reads nothing")
     }

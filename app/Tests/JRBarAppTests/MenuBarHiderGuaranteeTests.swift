@@ -17,11 +17,32 @@ struct MenuBarHiderGuaranteeTests {
 
     static let seeds: [UInt64] = Array(100...139)
 
+    /// The clocks each property runs on. `false`: one test clock for both,
+    /// the hider reading `now()`. `true`: production's — the hider's own
+    /// elapsed clock, with the wall clock 800 million seconds away from it
+    /// and set an hour forward and back again every few minutes. Every
+    /// guarantee holds the same on both.
+    nonisolated static let clockModes = [false, true]
+
+    /// Put `hider` on production's clocks when `apart`: elapsed time from
+    /// `elapsed`, and a wall clock far from it that jumps.
+    static func clocks(_ hider: MenuBarItemHider, apart: Bool,
+                       elapsed: @escaping @MainActor () -> TimeInterval) {
+        guard apart else { return }
+        hider.elapsedSource = elapsed
+        hider.now = {
+            let seconds = elapsed()
+            let jump: TimeInterval = Int(seconds / 97).isMultiple(of: 2) ? 0 : 3_600
+            return Date(timeIntervalSinceReferenceDate: 800_000_000 + seconds + jump)
+        }
+    }
+
     /// Drive one seeded stream; `check` runs after every pass.
-    private func run(seed: UInt64, ticks: Int = 420, configure: (Bar) -> Void = { _ in },
+    private func run(seed: UInt64, apart: Bool, ticks: Int = 420, configure: (Bar) -> Void = { _ in },
                      check: (Bar, Int) -> Void) {
         var rng = Generator(state: seed)
         let bar = Bar()
+        Self.clocks(bar.hider, apart: apart, elapsed: { [unowned bar] in Double(bar.second) })
         bar.offRow = rng.next(2) == 0
         bar.overflowFirst = rng.next(2) == 0
         configure(bar)
@@ -40,11 +61,11 @@ struct MenuBarHiderGuaranteeTests {
 
     // MARK: G1 — the write budget
 
-    @Test("G1: no rolling minute holds more than the budget of automatic writes, plus one fold to the mark")
-    func writeBudget() {
+    @Test("G1: no rolling minute holds more than the budget of automatic writes, plus one fold to the mark", arguments: clockModes)
+    func writeBudget(apart: Bool) {
         var worst = 0
         for seed in Self.seeds {
-            run(seed: seed, configure: { bar in
+            run(seed: seed, apart: apart, configure: { bar in
                 // Our own writes move a pill in and out: a loop no rule
                 // models, which only the budget can end.
                 let write = bar.hider.setControlLength
@@ -58,14 +79,14 @@ struct MenuBarHiderGuaranteeTests {
                 #expect(window <= MenuBarWriteBudget.perMinute + 1, "seed \(seed) at \(second): \(window) writes")
                 // The budget's elapsed clock never runs ahead of the bar's:
                 // a minute that ran fast once let 20 writes through.
-                #expect(bar.hider.writeBudget.elapsed <= Double(second) + 0.5,
-                        "seed \(seed) at \(second): budget clock \(bar.hider.writeBudget.elapsed)")
+                #expect((bar.hider.writeBudget.latest?.seconds ?? 0) <= Double(second) + 0.5,
+                        "seed \(seed) at \(second): budget clock \(bar.hider.writeBudget.latest?.seconds ?? 0)")
             })
         }
         print("G1 worst writes in a rolling minute: \(worst)")
     }
 
-    @Test("G1: a spent budget holds the shortest length seen drawn, lets one fold a minute through, and waits longer each time")
+    @Test("G1: a spent budget holds the shortest length seen drawn, lets only folds to the mark through, and waits longer each time")
     func budgetHoldsAndBacksOff() {
         var budget = MenuBarWriteBudget()
         var now = Date(timeIntervalSinceReferenceDate: 0)
@@ -82,7 +103,11 @@ struct MenuBarHiderGuaranteeTests {
         #expect(lengths.last == 120, "the hold is the shortest length seen drawn")
         #expect(budget.holding(at: now))
         #expect(budget.admit(17, fold: true, mark: 17, at: now) == .write(17), "the icon wins through a hold")
-        #expect(budget.admit(16, fold: true, mark: 17, at: now) == .blocked, "one emergency fold a minute")
+        #expect(budget.admit(17, fold: true, mark: 17, at: now) == .write(17), "and wins again, never refused")
+        #expect(budget.admit(90, fold: true, mark: 17, at: now) == .write(17), "a fold under a hold goes to the mark")
+        #expect(budget.admit(60, fold: false, mark: 17, at: now) == .blocked, "growth waits for the hold")
+        #expect(budget.writes.count == MenuBarWriteBudget.perMinute + 1,
+                "the folds to the mark add one write to the minute, not one each")
         // The hold ends on elapsed time, one second at a time.
         for _ in 0..<Int(MenuBarWriteBudget.firstWait) { now += 1; _ = budget.expireHold(at: now) }
         #expect(!budget.holding(at: now))
@@ -124,12 +149,12 @@ struct MenuBarHiderGuaranteeTests {
         !bar.hider.wake.isQuiet(now: Double(bar.second))
     }
 
-    @Test("G2: whenever the bare mark fits, the icon is never missing longer than the bound")
-    func iconWins() {
+    @Test("G2: whenever the bare mark fits, the icon is never missing longer than the bound", arguments: clockModes)
+    func iconWins(apart: Bool) {
         var worst = 0
         for seed in Self.seeds {
             var missing = 0
-            run(seed: seed, check: { bar, second in
+            run(seed: seed, apart: apart, check: { bar, second in
                 guard judgeable(bar) else { return }
                 if bar.visible, bar.drawable, !bar.drawn {
                     missing += 1
@@ -148,11 +173,11 @@ struct MenuBarHiderGuaranteeTests {
         print("G2 worst passes missing: \(worst)")
     }
 
-    @Test("G2: with an incomplete listing and no frame at all, the icon still folds to the mark")
-    func iconWinsWithoutAListingOrFrame() {
+    @Test("G2: with an incomplete listing and no frame at all, the icon still folds to the mark", arguments: clockModes)
+    func iconWinsWithoutAListingOrFrame(apart: Bool) {
         for seed in Self.seeds.prefix(10) {
             var missing = 0
-            run(seed: seed, ticks: 200, configure: { bar in
+            run(seed: seed, apart: apart, ticks: 200, configure: { bar in
                 bar.hider.listingIsComplete = { [unowned bar] in bar.second % 7 != 0 }
                 bar.hider.controlFrames = { [unowned bar] in
                     .init(hidden: bar.drawn ? bar.frame : nil, hiddenGlyph: bar.glyph, minimumGlyph: 17,
@@ -172,11 +197,12 @@ struct MenuBarHiderGuaranteeTests {
 
     // MARK: G3 — nothing happens during our own capture
 
-    @Test("G3: from a capture's start until the bar has settled, nothing is written but a fold to the mark, and no cover moves")
-    func captureQuiet() async {
+    @Test("G3: from a capture's start until the bar has settled, nothing is written but a fold to the mark, and no cover moves", arguments: clockModes)
+    func captureQuiet(apart: Bool) async {
         for seed in Self.seeds.prefix(12) {
             var rng = Generator(state: seed)
             let bar = Bar()
+            Self.clocks(bar.hider, apart: apart, elapsed: { [unowned bar] in Double(bar.second) })
             bar.offRow = false
             bar.hider.settings = {
                 MenuBarSettings(enabled: true, sections: ["Mask": .hidden], coverMaterial: .blend)
@@ -215,9 +241,10 @@ struct MenuBarHiderGuaranteeTests {
         }
     }
 
-    @Test("G3: our captures are bounded: at most a few an hour, never on a timer")
-    func capturesAreBounded() async {
+    @Test("G3: our captures are bounded: at most four an hour, one read per context, none on a schedule", arguments: clockModes)
+    func capturesAreBounded(apart: Bool) async {
         let bar = Bar()
+        Self.clocks(bar.hider, apart: apart, elapsed: { [unowned bar] in Double(bar.second) })
         bar.offRow = false
         bar.hider.settings = { MenuBarSettings(enabled: true, sections: ["Mask": .hidden], coverMaterial: .blend) }
         bar.hider.listItems = { [unowned bar] in bar.items() + [bar.item("Mask", at: bar.right + 80, width: 24)] }
@@ -249,13 +276,13 @@ struct MenuBarHiderGuaranteeTests {
             bar.tick()
             if let task = bar.hider.blendProbeTask { await task.value }
         }
-        #expect(captures == before, "no capture on a timer")
+        #expect(captures == before, "nothing reads on a schedule")
     }
 
     // MARK: G4 — no cover inside the icon's item
 
-    @Test("G4: no cover is ever painted over the item's current frame or the span a write has in motion")
-    func noCoverInsideTheItem() {
+    @Test("G4: no cover is ever painted over the item's current frame or the span a write has in motion", arguments: clockModes)
+    func noCoverInsideTheItem(apart: Bool) {
         let row = CGRect(x: 0, y: 0, width: 1512, height: 33)
         for seed in Self.seeds {
             var rng = Generator(state: seed)
@@ -273,6 +300,7 @@ struct MenuBarHiderGuaranteeTests {
             hider.barIsVisible = { true }
             hider.barShowing = { true }
             hider.now = { Date(timeIntervalSinceReferenceDate: seconds) }
+            Self.clocks(hider, apart: apart, elapsed: { seconds })
             hider.controlFrames = { .init(hidden: CGRect(x: 1123 - shown, y: 4, width: shown, height: 24),
                                           hiddenGlyph: 17) }
             hider.listItems = { extras }
@@ -306,11 +334,11 @@ struct MenuBarHiderGuaranteeTests {
 
     // MARK: G5 — nothing learned from a bar that may be shifted
 
-    @Test("G5: a correction is learned only while the indicator is known absent, never during a recording")
-    func learnsOnlyUnshifted() {
+    @Test("G5: a correction is learned only while the indicator is known absent, never during a recording", arguments: clockModes)
+    func learnsOnlyUnshifted(apart: Bool) {
         for seed in Self.seeds {
             var learnedWhileRecording = false
-            run(seed: seed, configure: { bar in
+            run(seed: seed, apart: apart, configure: { bar in
                 bar.hider.recordingIndicatorShown = { [unowned bar] in bar.recording }
             }, check: { bar, _ in
                 if bar.fitCorrectionChangesDuringRecording > 0 { learnedWhileRecording = true }
@@ -319,7 +347,7 @@ struct MenuBarHiderGuaranteeTests {
         }
         // Where the indicator cannot be read, nothing is learned at all.
         for seed in Self.seeds.prefix(10) {
-            run(seed: seed, configure: { bar in bar.hider.recordingIndicatorShown = { nil } },
+            run(seed: seed, apart: apart, configure: { bar in bar.hider.recordingIndicatorShown = { nil } },
                 check: { bar, second in
                     #expect(bar.hider.learnedCorrection == 0, "seed \(seed) at \(second)")
                 })
@@ -348,8 +376,8 @@ struct MenuBarHiderGuaranteeTests {
     /// inventory observer skips our pid): it stays on whenever the item is
     /// longer than the bare mark, and stands down only at the mark with
     /// nothing hidden and nothing open.
-    @Test("the 1 Hz frame check stays on while the item is longer than the mark, and catches a park with AX idle")
-    func frameCheckStaysOn() async {
+    @Test("the 1 Hz frame check stays on while the item is longer than the mark, and catches a park with AX idle", arguments: clockModes)
+    func frameCheckStaysOn(apart: Bool) async {
         let hider = MenuBarItemHider()
         let row = CGRect(x: 0, y: 0, width: 1512, height: 33)
         var clock = Date(timeIntervalSinceReferenceDate: 1000)
@@ -365,6 +393,7 @@ struct MenuBarHiderGuaranteeTests {
         }
         hider.setControlLength = { _, next in length = next }
         hider.now = { clock }
+        Self.clocks(hider, apart: apart, elapsed: { clock.timeIntervalSinceReferenceDate })
         hider.barShowing = { true }
         hider.barIsVisible = { true }
         hider.shuttersSuppressed = true
@@ -387,8 +416,8 @@ struct MenuBarHiderGuaranteeTests {
         #expect(length == 17, "the park is seen with AX idle, and the icon folds to the mark")
     }
 
-    @Test("at the bare mark with nothing hidden under Accessibility the timer stands down; any reconcile resumes it")
-    func timerStandsDownAtTheMark() async {
+    @Test("at the bare mark with nothing hidden under Accessibility the timer stands down; any reconcile resumes it", arguments: clockModes)
+    func timerStandsDownAtTheMark(apart: Bool) async {
         let hider = MenuBarItemHider()
         let row = CGRect(x: 0, y: 0, width: 1512, height: 33)
         var clock = Date(timeIntervalSinceReferenceDate: 1000)
@@ -402,6 +431,7 @@ struct MenuBarHiderGuaranteeTests {
         }
         hider.setControlLength = { _, next in length = next }
         hider.now = { clock }
+        Self.clocks(hider, apart: apart, elapsed: { clock.timeIntervalSinceReferenceDate })
         hider.barShowing = { true }
         hider.barIsVisible = { true }
         hider.shuttersSuppressed = true
@@ -429,13 +459,14 @@ struct MenuBarHiderGuaranteeTests {
     /// (pass 2: 64–95), copied unchanged except that the one invariant no
     /// hider can meet — the icon at every single sample — is left out. The
     /// R10 files keep it, marked as a known issue.
-    @Test("R10's 48 original seeds hold every invariant but immediate visibility")
-    func r10OriginalSeeds() {
+    @Test("R10's 48 original seeds hold every invariant but immediate visibility", arguments: clockModes)
+    func r10OriginalSeeds(apart: Bool) {
         var failed = Set<UInt64>()
         let seeds: ClosedRange<UInt64> = 1...48
         for seed in seeds {
             var rng = Generator(state: seed)
             let bar = Bar()
+            Self.clocks(bar.hider, apart: apart, elapsed: { [unowned bar] in Double(bar.second) })
             bar.offRow = rng.next(2) == 0
             bar.overflowFirst = rng.next(2) == 0
             var maxWrites = 0
@@ -494,13 +525,14 @@ struct MenuBarHiderGuaranteeTests {
         #expect(failed.isEmpty, "violating seeds: \(failed.sorted())")
     }
 
-    @Test("R10's 32 new seeds hold every invariant but immediate visibility")
-    func r10NewSeeds() {
+    @Test("R10's 32 new seeds hold every invariant but immediate visibility", arguments: clockModes)
+    func r10NewSeeds(apart: Bool) {
         var failing: [UInt64] = []
         let seeds: ClosedRange<UInt64> = 64...95
         for seed in seeds {
             var rng = Generator(state: seed)
             let bar = Bar()
+            Self.clocks(bar.hider, apart: apart, elapsed: { [unowned bar] in Double(bar.second) })
             bar.offRow = rng.next(2) == 0
             bar.overflowFirst = rng.next(2) == 0
             var autoHidden = false
