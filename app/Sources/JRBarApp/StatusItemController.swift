@@ -714,8 +714,12 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         visibleLabelWidth = Self.fittedBoundaryLabel(wanted: label, mark: wornFaceWidth,
             seat: managedBoundaryLength, wasVisible: visibleLabelWidth > 0)
         guard let button = statusItem.button, let chosen = naturalImage else { return }
-        let source = Self.wearsChosenFace(seat: managedBoundaryLength, faceWidth: styleFaceWidth)
-            ? chosen : markFallbackImage()
+        let wearsChosen = Self.wearsChosenFace(seat: managedBoundaryLength, faceWidth: styleFaceWidth)
+        let source = wearsChosen ? chosen : markFallbackImage()
+        if wearsChosen != woreChosenFace {
+            woreChosenFace = wearsChosen
+            syncAccessibilityLabel()
+        }
         if let length = managedBoundaryLength {
             boundarySpacer = managedBoundaryRevealed ? 0 : max(0, length - boundaryGlyphLength)
         }
@@ -736,9 +740,31 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         refreshFaceLayers(button)
     }
 
-    /// The plain mark in the current cap, rendered once per cap.
+    /// Whether the last fold wore the chosen face (false: the plain mark).
+    private var woreChosenFace = true
+
+    /// What VoiceOver hears: the face the item wears. The plain mark
+    /// standing in for a wider face still names the ask or failure the
+    /// mark carries.
+    private func syncAccessibilityLabel() {
+        guard let button = statusItem.button, let spec = currentSpec else { return }
+        if woreChosenFace {
+            let face = markState.face(for: iconStyle)
+            button.setAccessibilityLabel(StatusIconRenderer.accessibilityLabel(
+                spec, markStatus: showsMark ? face.description : nil))
+        } else {
+            let face = markState.face(for: .mark)
+            button.setAccessibilityLabel(StatusIconRenderer.accessibilityLabel(
+                Self.faceSpec(style: .mark, markCap: face.cap), markStatus: face.description))
+        }
+    }
+
+    /// The plain mark standing in for a wider face, in the mark's own
+    /// attention cap (an ask, a failure), rendered once per cap. The
+    /// chosen face's spec carries a neutral cap for styles that are not
+    /// the mark, so the cap is read from the mark state itself.
     private func markFallbackImage() -> NSImage {
-        let spec = Self.faceSpec(style: .mark, markCap: currentSpec?.markCap ?? .neutral)
+        let spec = Self.faceSpec(style: .mark, markCap: markState.face(for: .mark).cap)
         if let fallback = markFallback, fallback.spec == spec { return fallback.image }
         let image = renderer.image(for: spec)
         markFallback = (spec, image)
@@ -1011,7 +1037,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             currentSpec = spec
         }
         setLabel(showsMark ? face.label : nil)
-        button.setAccessibilityLabel(StatusIconRenderer.accessibilityLabel(spec, markStatus: showsMark ? face.description : nil))
+        syncAccessibilityLabel()
         syncTooltip()
         if desiredBoundaryGlyphLength != previousWidth { onBoundaryWidthChange?() }
         refold()
