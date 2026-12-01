@@ -488,6 +488,9 @@ struct MenuBarWakeTests {
         let rig = makeRig([item("Left", x: 1000), item("Right", x: 1130, w: 12)])
         rig.scanned = false
         settle(rig)
+        // Only a verified rest teaches: a right edge drawn and still for
+        // `restRefreshDelay`, longer than any recording shift.
+        rig.fresh(after: MenuBarItemHider.restRefreshDelay)
         let writes = rig.host.spacers
         rig.showing = false
         rig.host.manualFrame = CGRect(x: 1084, y: -40, width: 39, height: 24)
@@ -510,6 +513,8 @@ struct MenuBarWakeTests {
         let rig = makeRig([item("Left", x: 1000), item("Right", x: 1130, w: 12)])
         rig.scanned = false
         settle(rig)
+        // Only a verified rest teaches (see `restRefreshDelay`).
+        rig.fresh(after: MenuBarItemHider.restRefreshDelay)
         rig.host.manualFrame = CGRect(x: 1084, y: -40, width: 39, height: 24)
         rig.fresh(after: 2)
         rig.fresh(after: 2)
