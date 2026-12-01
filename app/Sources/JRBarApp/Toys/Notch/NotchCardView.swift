@@ -3209,8 +3209,10 @@ struct NotchProviderTile: View {
 /// The notch card's own words, pinned by `NotchReleasedCaptionTests` so a
 /// wording pass elsewhere cannot move them without someone deciding to.
 enum NotchCardWords {
-    /// What 0.10.3 drew. The thing flicked is one of the Screen Bar's ears.
-    static let flickHint = "Flick an ear outward to hide it · swipe the bar sideways to bring it back"
+    /// 0.10.3 said "Flick an ear". Settings calls the slots beside the
+    /// notch Marks, and "ear" is a word only the code uses, so the hint
+    /// says what the person sees.
+    static let flickHint = "Flick a mark outward to hide it · swipe the bar sideways to bring it back"
     /// 0.10.3 said "Agent Overview". The window it opens is now named
     /// Agents everywhere, and the button carries the window's name.
     static let agentsButton = SurfaceWords.agents

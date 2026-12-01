@@ -50,7 +50,7 @@ enum WhatsNewCatalog {
             detail: "The Menu Bar utility measures the bar each time it looks, so the pills macOS 27.3 adds beside the notch no longer bring hidden icons back.",
             tryIt: .settings(page: "notch-and-tools"), opens: "Opens Notch & Tools"),
         WhatsNewEntry(id: "screen-bar-line", symbol: "minus", title: "A thinner Screen Bar",
-            detail: "It sits flush with the menu bar while its light is off, and lit it is a line two points high that runs out to each ear.",
+            detail: "It sits flush with the menu bar while its light is off, and lit it is a line two points high that runs out under each mark beside the notch.",
             tryIt: .settings(page: "lights"), opens: "Opens Lights"),
         WhatsNewEntry(id: "settings-six", symbol: "gearshape", title: "Settings in six pages",
             detail: "General, Agents, Alerts, Lights, Notch & Tools and Toys hold every control, and search finds each one where it now lives.",

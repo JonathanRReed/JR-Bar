@@ -66,10 +66,11 @@ struct NotchReleasedCaptionTests {
     }
 
     @Test func theCardsOwnWordsAreDecidedNotInherited() {
-        // The hint is 0.10.3's sentence (dfdda736). The header button was
-        // "Agent Overview" there; it now carries the window's one name.
+        // 0.10.3 (dfdda736) said "Flick an ear" and "Agent Overview". The
+        // hint now names what Settings calls the slots, Marks, and the
+        // button carries the window's one name.
         #expect(NotchCardWords.flickHint
-            == "Flick an ear outward to hide it · swipe the bar sideways to bring it back")
+            == "Flick a mark outward to hide it · swipe the bar sideways to bring it back")
         #expect(NotchCardWords.agentsButton == "Agents")
     }
 }
