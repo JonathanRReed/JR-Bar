@@ -2,9 +2,9 @@
 
 All notable changes to JR-Bar are documented here.
 
-## Unreleased
+## 0.11.0
 
-This round makes JR-Bar calmer and lighter: the menu bar icon is one small mark that only adds words when something needs you, the Menu Bar utility hides items again on macOS 27.3 and stays hidden, the Screen Bar no longer hangs a black lip under the menu bar, Settings is six pages, and the app and the monitor use about half the memory they did.
+JR-Bar 0.11.0 makes the menu bar calmer and the app lighter: the icon is one small mark that only adds words when something needs you, the Menu Bar utility hides items again on macOS 27.3 and keeps its own icon on the bar, the Screen Bar is a thin line that sits flush when dark, Settings is six pages, a session is announced as finished once, and the app and its background service do less while many agents work.
 
 - The menu bar icon is one mark, 17 points wide, where the meters took 84. It breathes while agents work and adds words only when something needs you: "1 ask", "1 failed", or the tightest quota once it passes its alert, as "Claude 92%" or "Codex 4h left". The picker keeps four styles: Mark, Mark and numbers, Session dots and Usage meters. A saved Usage meters style moves to Mark once; choosing Usage meters again sticks. The meters with a percentage, the glyph, the ring, the orbit and No icon are gone, and a settings file that names one of them opens as the nearest style that remains.
 - JR-Bar no longer draws its own ‹ beside macOS's «. The chevron looked like a button and only ever opened the panel. Show Hidden Items is the first row of the icon's menu and of the panel's ⋯ menu while something is hidden; hovering or scrolling over the empty stretch still shows them.

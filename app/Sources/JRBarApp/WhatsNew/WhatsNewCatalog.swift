@@ -33,29 +33,30 @@ struct WhatsNewEntry: Identifiable, Equatable, Sendable {
 enum WhatsNewCatalog {
     /// `setup.json`'s `whatsNewSeen` is compared with this. A new
     /// release gets a new id, and the window comes back once.
-    static let releaseID = "0.10.3"
+    static let releaseID = "0.11.0"
 
     /// The header's one line.
-    static let headline = "A reef in the tank, a truer Fold, and a much lighter app."
+    static let headline = "A calmer menu bar, a thinner Screen Bar, and less work for your Mac."
 
     /// The window has room for this many rows and no more: the lead and
     /// four cards. The view draws exactly this many.
     static let maximumRows = 5
 
     static let entries: [WhatsNewEntry] = [
-        WhatsNewEntry(id: "reef", symbol: "leaf", title: "The Aquarium is a game",
-            detail: "Fish wear their own colours, and a reef of four builders turns your agents' work into pearls you harvest with one tap.",
-            tryIt: .aquarium, opens: "Opens the Aquarium"),
-        WhatsNewEntry(id: "fold-duo", symbol: "laptopcomputer", title: "Fold shades like the Duo",
-            detail: "Close the lid partway and the hinge band stays lit while the glass darkens and blurs toward its top.",
-            tryIt: .settings(page: "utilities"), opens: "Opens Utilities & Toys"),
-        WhatsNewEntry(id: "dock-pictures", symbol: "dock.rectangle", title: "Dock previews open on pictures",
-            detail: "Hover an icon you looked at in the last ten minutes and its windows' pictures are there at once.",
-            tryIt: .settings(page: "utilities"), opens: "Opens Utilities & Toys"),
-        WhatsNewEntry(id: "claude-background", symbol: "clock.arrow.2.circlepath", title: "Background jobs stay Working",
-            detail: "A Claude Code turn that ends with a job still running stays Working, and compacting an idle session no longer does."),
-        WhatsNewEntry(id: "lighter", symbol: "gauge.with.dots.needle.33percent", title: "Lighter on your Mac",
-            detail: "While agents work the app uses about a quarter of the processor time it did and wakes far less often."),
+        WhatsNewEntry(id: "mark", symbol: "sparkle", title: "One small mark",
+            detail: "The menu bar icon is one mark that breathes while agents work and adds words only when something needs you.",
+            tryIt: .settings(page: "general"), opens: "Opens General"),
+        WhatsNewEntry(id: "hidden-stay-hidden", symbol: "eye.slash", title: "Hidden items stay hidden",
+            detail: "The Menu Bar utility measures the bar each time it looks, so the pills macOS 27.3 adds beside the notch no longer bring hidden icons back.",
+            tryIt: .settings(page: "notch-and-tools"), opens: "Opens Notch & Tools"),
+        WhatsNewEntry(id: "screen-bar-line", symbol: "minus", title: "A thinner Screen Bar",
+            detail: "It sits flush with the menu bar while its light is off, and lit it is a line two points high that runs out to each ear.",
+            tryIt: .settings(page: "lights"), opens: "Opens Lights"),
+        WhatsNewEntry(id: "settings-six", symbol: "gearshape", title: "Settings in six pages",
+            detail: "General, Agents, Alerts, Lights, Notch & Tools and Toys hold every control, and search finds each one where it now lives.",
+            tryIt: .settings(page: "agents"), opens: "Opens Agents"),
+        WhatsNewEntry(id: "lighter-again", symbol: "gauge.with.dots.needle.33percent", title: "Lighter again",
+            detail: "The download is 30 MB where it was 37, the installed app 60 MB where it was 99, and the background service does less for every tool call."),
     ]
 }
 
