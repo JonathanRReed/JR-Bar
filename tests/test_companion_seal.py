@@ -230,6 +230,36 @@ def test_a_ledger_one_step_behind_keeps_every_consent_sealed_before_it(rig: Rig)
     assert notice is not None and notice.can_keep
 
 
+def test_a_grant_held_back_leaves_a_switch_turned_off_since_off(rig: Rig) -> None:
+    # Claude was on and sealed into the settings. The app then turned Claude
+    # off and Codex on, and the daemon stopped before the settings saved
+    # either seal. The next start holds Codex back; Claude must stay off.
+    rig.grant_usage("claude")
+    rig.settle()
+    loaded = rig.usage()
+    updated = loaded.settings.with_usage_consent("claude", False, source="settings", at=NOW)
+    save_provider_usage_settings(updated, rig.paths[PROVIDER_USAGE], loaded=loaded)
+    rig.grant_usage("codex")
+    rig.seals = CompanionSeals(rig.seal, rig.paths, lambda: rig.persisted, log=rig.lines.append, clock=lambda: NOW)
+    install_companion_seals(rig.seals)
+
+    loaded = rig.usage()
+
+    assert not loaded.settings.preference("claude").usage_consented
+    assert not loaded.settings.preference("codex").usage_consented
+    rig.settle()
+    again = rig.usage()
+    assert not again.settings.preference("claude").usage_consented
+    assert not again.settings.preference("codex").usage_consented
+
+    rig.seals.keep("provider_usage_consent")
+    rig.settle()
+
+    kept = rig.usage()
+    assert kept.settings.preference("codex").usage_consented
+    assert not kept.settings.preference("claude").usage_consented
+
+
 def test_a_sealed_copy_from_before_the_history_still_counts(rig: Rig) -> None:
     rig.grant_usage("claude")
     rig.settle()
@@ -373,6 +403,30 @@ def test_the_daemons_own_browser_grant_is_sealed_and_a_widening_is_not(rig: Rig)
     assert rig.seal.notice() is not None
 
 
+def test_a_widening_held_back_still_takes_the_narrowing_beside_it(rig: Rig) -> None:
+    path = rig.paths[BROWSER_CONSENT]
+    store = BrowserConsentStore.empty().grant(
+        provider_id="claude",
+        browser="chrome",
+        profile="Default",
+        domains=("example.test",),
+        fields=("sessionKey", "otherKey"),
+        background_repair=False,
+        granted_at=NOW,
+    )
+    save_browser_consents(store, path)
+    rig.settle()
+
+    def narrow_and_widen(document: dict) -> None:
+        document["consents"][0]["fields"] = ["sessionKey", "thirdKey"]
+
+    rig.edit(BROWSER_CONSENT, narrow_and_widen)
+
+    assert _allowed(path)
+    assert rig.read(BROWSER_CONSENT)["consents"][0]["fields"] == ["sessionKey"]
+    assert rig.seal.notice() is not None
+
+
 def test_dropping_a_browser_consent_by_hand_is_accepted(rig: Rig) -> None:
     path = rig.paths[BROWSER_CONSENT]
     save_browser_consents(
@@ -413,6 +467,24 @@ def test_an_integration_switched_on_by_hand_stays_off_and_is_put_back(rig: Rig) 
     assert rig.read(INTEGRATIONS)["t3code_enabled"] is False
     notice = rig.seal.notice()
     assert notice is not None and notice.keys == ("integrations",)
+
+
+def test_an_integration_switched_off_stays_off_when_another_is_held_back(rig: Rig) -> None:
+    path = rig.paths[INTEGRATIONS]
+    loaded = load_integration_settings(path)
+    save_integration_settings(loaded.settings.with_enabled("t3code", True), path, loaded=loaded)
+    rig.settle()
+
+    def swap(document: dict) -> None:
+        document["t3code_enabled"] = False
+        document["creator_micro_enabled"] = True
+
+    rig.edit(INTEGRATIONS, swap)
+
+    settings = load_integration_settings(path).settings
+    assert settings.t3code_enabled is False
+    assert rig.read(INTEGRATIONS)["creator_micro_enabled"] is False
+    assert rig.seal.notice() is not None
 
 
 def test_the_daemons_own_integration_change_is_sealed(rig: Rig) -> None:

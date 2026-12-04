@@ -137,6 +137,17 @@ def _usage_merge(document: dict[str, Any], projection: Mapping[str, Any]) -> dic
     return document
 
 
+def _usage_meet(old: Mapping[str, Any], new: Mapping[str, Any]) -> dict[str, Any]:
+    before = old.get("rows", {})
+    return {
+        "rows": {
+            identity: held if held[0] <= before[identity][0] else before[identity]
+            for identity, held in new.get("rows", {}).items()
+            if identity in before
+        }
+    }
+
+
 def _usage_grants(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
     before = old.get("rows", {})
     return any(
@@ -178,6 +189,28 @@ def _browser_identity(row: Mapping[str, Any]) -> tuple[Any, ...]:
     )
 
 
+def _browser_meet(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    before = {_browser_identity(row): row for row in old}
+    kept: list[dict[str, Any]] = []
+    for row in new:
+        held = before.get(_browser_identity(row))
+        if held is None:
+            continue
+        if not _browser_grants([held], [row]):
+            kept.append(row)
+            continue
+        narrowed = dict(row)
+        for key in ("domains", "fields"):
+            if isinstance(row.get(key), list) and isinstance(held.get(key), list):
+                allowed = set(map(str, held[key]))
+                narrowed[key] = [value for value in row[key] if str(value) in allowed]
+            else:
+                narrowed[key] = held.get(key)
+        narrowed["background_repair"] = row.get("background_repair") is True and held.get("background_repair") is True
+        kept.append(narrowed)
+    return sorted(kept, key=_canonical)
+
+
 def _browser_grants(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> bool:
     before = {_browser_identity(row): row for row in old}
     for row in new:
@@ -215,6 +248,14 @@ def _integrations_merge(document: dict[str, Any], projection: Mapping[str, Any])
     return document
 
 
+def _integrations_meet(old: Mapping[str, Any], new: Mapping[str, Any]) -> dict[str, Any]:
+    meet: dict[str, Any] = {key: new.get(key) is True and old.get(key) is True for key in _INTEGRATION_FLAGS}
+    for key in _INTEGRATION_TEXTS:
+        value = new.get(key)
+        meet[key] = value if value is None or value == old.get(key) else old.get(key)
+    return meet
+
+
 def _integrations_grants(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
     if any(new.get(key) is True and old.get(key) is not True for key in _INTEGRATION_FLAGS):
         return True
@@ -232,6 +273,9 @@ class CompanionSpec:
     grants: Callable[[Any, Any], bool]
     #: Nothing consented.
     empty: Callable[[], Any]
+    #: What both ``old`` and ``new`` consent to: ``new``'s withdrawals
+    #: apply, its grants do not.
+    meet: Callable[[Any, Any], Any]
 
 
 SPECS: Final[dict[str, CompanionSpec]] = {
@@ -242,6 +286,7 @@ SPECS: Final[dict[str, CompanionSpec]] = {
         _usage_merge,
         _usage_grants,
         lambda: {"rows": {}},
+        _usage_meet,
     ),
     BROWSER_CONSENT: CompanionSpec(
         BROWSER_CONSENT,
@@ -250,6 +295,7 @@ SPECS: Final[dict[str, CompanionSpec]] = {
         _browser_merge,
         _browser_grants,
         list,
+        _browser_meet,
     ),
     INTEGRATIONS: CompanionSpec(
         INTEGRATIONS,
@@ -258,6 +304,7 @@ SPECS: Final[dict[str, CompanionSpec]] = {
         _integrations_merge,
         _integrations_grants,
         lambda: _integrations_project({}),
+        _integrations_meet,
     ),
 }
 
@@ -352,10 +399,18 @@ class CompanionSeals:
                 self._log(f"core: {self._paths[name].name} consent was withdrawn outside JR-Bar; accepted")
                 self._seal_projection(name, projection, digest)
                 return document
-            repaired = spec.merge(json.loads(json.dumps(document)), before)
+            # Hold back only what the change grants. A switch it turned off
+            # stays off: putting the sealed copy back whole would turn on
+            # again a consent the person withdrew (say in the app, before a
+            # restart, while the seal for it was still pending).
+            allowed = spec.meet(before, projection)
+            repaired = spec.merge(json.loads(json.dumps(document)), allowed)
             self._log(f"core: {self._paths[name].name} changed outside JR-Bar; ignored")
             self._write_rejected(name, document)
             self._write_repaired(name, repaired)
+            allowed_digest = self._digest(name, allowed)
+            if allowed_digest is not None and allowed_digest != sealed:
+                self._seal_projection(name, allowed, allowed_digest)
             self._candidates[spec.label] = (name, projection)
             self._seal.note_external(spec.label, {"companion": name})
             return repaired
