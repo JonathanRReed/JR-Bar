@@ -215,3 +215,59 @@ def test_quitting_puts_a_fresh_seal_into_the_settings(headless, monkeypatch, tmp
     _wire(daemon, tmp_path)
     assert _consented(path, "claude") and _consented(path, "codex")
     assert daemon.seal.notice() is None
+
+
+def test_keep_beside_the_usage_switch_refuses_while_another_change_is_held(headless, monkeypatch, tmp_path) -> None:
+    from jrbar.core_runtime import CommandError
+
+    daemon = _SealedDaemon(headless, monkeypatch)
+    seals, path = _wire(daemon, tmp_path)
+    _consent(path, "claude")
+    daemon.adopt()
+    _hand_grant(path, "codex")
+    seals.inspect_all()
+    daemon.edit_outside(escalation_webhook_url="https://example.test/theirs")
+    daemon.controller._core_seal_watch()
+
+    with pytest.raises(CommandError) as refused:
+        daemon.controller._core_dispatch("keep_protected_change", {"keys": ["provider_usage_consent"]})
+
+    assert refused.value.code == "changed"
+    assert not _consented(path, "codex")
+    assert daemon.controller.settings.escalation_webhook_url == ""
+    assert daemon.seal.notice() is not None
+
+
+def test_keep_beside_the_usage_switch_keeps_it_when_it_is_all_that_is_held(headless, monkeypatch, tmp_path) -> None:
+    daemon = _SealedDaemon(headless, monkeypatch)
+    seals, path = _wire(daemon, tmp_path)
+    _consent(path, "claude")
+    daemon.adopt()
+    _hand_grant(path, "codex")
+    seals.inspect_all()
+
+    reply = daemon.controller._core_dispatch("keep_protected_change", {"keys": ["provider_usage_consent"]})
+
+    assert reply["kept"] == ["provider_usage_consent"]
+    assert _consented(path, "codex") and _consented(path, "claude")
+
+
+def test_quitting_after_an_outside_edit_still_saves_a_fresh_seal(headless, monkeypatch, tmp_path) -> None:
+    daemon = _SealedDaemon(headless, monkeypatch)
+    seals, path = _wire(daemon, tmp_path)
+    _consent(path, "claude")
+    daemon.adopt()
+    _consent(path, "codex")
+    # Something else saves settings.json, with the older ledger, before the quit.
+    document = daemon.file()
+    document["usage_graph_days"] = 30
+    daemon.path.write_text(json.dumps(document) + "\n", encoding="utf-8")
+
+    daemon.controller._core_quit_flush()
+
+    assert daemon.file()["companion_seals"] == seals.ledger()
+    assert daemon.file()["usage_graph_days"] == 30
+    daemon.restart()
+    _wire(daemon, tmp_path)
+    assert _consented(path, "claude") and _consented(path, "codex")
+    assert daemon.seal.notice() is None

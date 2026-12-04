@@ -390,8 +390,10 @@ capability are **sealed**.
   through the check, and every save the daemon makes seals what it wrote. A
   file whose consent does not hash to its seal is read as follows: a change
   that only takes consent away is accepted and sealed; a change that grants
-  more is **ignored**, the file is put back from the sealed copy (to nothing
-  consented if there is none), what was found is kept as `<file>.rejected`, and
+  more is **ignored**: the file is put back to what both it and the sealed
+  copy consent to, so its withdrawals still apply and only its grants are held
+  back (to nothing consented if there is no sealed copy; 2026-12-04), what was
+  found is kept as `<file>.rejected`, and
   `settings_seal.changed` names it (`provider_usage_consent`, `browser_consent`
   or `integrations`) with `can_keep` true. `keep_protected_change` takes the
   file's consent and seals it; `adopt_seal` seals the files as they are. A file
@@ -428,12 +430,15 @@ capability are **sealed**.
   sends it after it authenticates when the daemon says `not_sealed` (the
   first launch of a build with protection, or a new key) and from Settings >
   General > Advanced > Protected settings. A fresh install seals its defaults the same way.
-- **`keep_protected_change`** (privileged, no arguments) takes the values the
+- **`keep_protected_change`** (privileged) takes the values the
   daemon ignored (while it still holds them, otherwise `settings.json.rejected`
   in the same folder), validates them like any `set_setting`, applies them,
   seals them and replies `{"state":"sealed","kept":[name…]}`. It is the
   banner's "Keep the change", the one way a hand edit of a protected setting
-  takes effect. With nothing to keep it replies `nothing_to_keep`.
+  takes effect. With nothing to keep it replies `nothing_to_keep`. Optional
+  `keys` (additive, 2026-12-04) names what the clicked button showed, such as
+  `["provider_usage_consent"]` beside the usage switches; when the held names
+  are not exactly those it keeps nothing and replies `changed`.
 
 ## Daemon → app
 

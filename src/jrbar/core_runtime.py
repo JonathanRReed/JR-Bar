@@ -4611,6 +4611,18 @@ def _cmd_keep_protected_change(self, args):
     candidate = seal.candidate()
     if not candidate:
         raise CommandError("nothing_to_keep", "there is no ignored change to keep")
+    expected = args.get("keys") if isinstance(args, dict) else None
+    if expected is not None:
+        # The button the person clicked named what it keeps. Anything else
+        # held back (another protected setting, a later change) is not kept
+        # by a click that did not show it.
+        if not isinstance(expected, list) or not all(isinstance(key, str) for key in expected):
+            raise CommandError("invalid_value", "keys must be a list of names")
+        if set(expected) != set(candidate):
+            raise CommandError(
+                "changed",
+                "more than this change is waiting; review every ignored change in the banner at the top of Settings",
+            )
     companions = getattr(self, "_core_companions", None)
     labels = companions.labels if companions is not None else {}
     kept_files = [name for name in candidate if name in labels]
@@ -5764,6 +5776,15 @@ def build_headless_controller_class() -> type:
                 # Not worth a refresh now, but the memory an outside edit
                 # replaced is still kept as settings.json.replaced.
                 self._core_adopt_settings_from_disk(quitting=True)
+                # The file that won carries the older ledger: put the pending
+                # seals back in, so a consent kept in the last moments is
+                # still sealed at the next start.
+                try:
+                    _sync_companion_ledger(self)
+                except Exception:
+                    legacy.log_status_bar(
+                        f"core: consent seals not synced after an outside edit at quit: {traceback.format_exc(limit=3)}"
+                    )
                 if self._core_settings_dirty:
                     # A deleted or unreadable file is written out from memory.
                     self._core_flush_settings()
