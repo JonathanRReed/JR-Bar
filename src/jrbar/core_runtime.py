@@ -4595,6 +4595,10 @@ def _cmd_adopt_seal(self, args):
     first = seal.state.value != "sealed"
     companions = getattr(self, "_core_companions", None)
     if companions is not None:
+        # Look at the files first: a grant written there since the last
+        # once-a-second look is held back and put back now, so sealing the
+        # files as they are never takes a change nobody was shown.
+        companions.inspect_all()
         companions.adopt_all()
         _sync_companion_ledger(self)
     _seal_current_settings(self, seal)

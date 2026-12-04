@@ -292,3 +292,19 @@ def test_sealing_again_after_an_outside_edit_keeps_a_fresh_seal(headless, monkey
     _wire(daemon, tmp_path)
     assert _consented(path, "claude") and _consented(path, "codex")
     assert daemon.seal.notice() is None
+
+
+def test_resetting_protection_does_not_take_a_grant_written_since_the_last_look(
+    headless, monkeypatch, tmp_path
+) -> None:
+    daemon = _SealedDaemon(headless, monkeypatch)
+    seals, path = _wire(daemon, tmp_path)
+    _consent(path, "claude")
+    daemon.adopt()
+    seals.inspect_all()
+    _hand_grant(path, "codex")
+
+    daemon.adopt()
+
+    assert _consented(path, "claude")
+    assert not _consented(path, "codex")
