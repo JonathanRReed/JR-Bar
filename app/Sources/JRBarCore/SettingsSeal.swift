@@ -400,6 +400,7 @@ public struct SettingsSealStatus: Equatable, Sendable {
     public static func displayName(of key: String) -> String {
         switch key {
         case "serve_enabled": return "Status server"
+        case "dashboard_feed_privacy": return "Dashboard privacy"
         case "serve_answer_enabled": return "Answering from the status server"
         case "escalation_webhook_url": return "Webhook address"
         case "webhook_events": return "Webhook events"

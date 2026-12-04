@@ -9,6 +9,7 @@ it serves the last persisted truth with its timestamps, and honesty
 lives in those timestamps).
 
     GET /status.json   authenticated agent aggregates + redacted provider quota
+    GET /dashboard.json cached dashboard bundle from the core
     GET /asks.json     what is waiting and which answers each ask takes
     POST /answer       approve / deny / always / a choice, for a Stream Deck key
 
@@ -29,6 +30,7 @@ import json
 import math
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -342,6 +344,7 @@ class ServeConfiguration:
     #: ``ControllerAnswers`` in the daemon, ``CoreSocketAnswers`` for a
     #: standalone ``jrbar serve --allow-answers``); None serves neither.
     answers: object | None = field(default=None, repr=False)
+    dashboard: Callable[[], dict] | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.home is not None and not isinstance(self.home, Path):
@@ -434,6 +437,9 @@ class _ServeHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         route = self.path.split("?", 1)[0]
+        if route == "/dashboard.json":
+            self._serve_dashboard()
+            return
         if route == "/asks.json":
             self._serve_asks()
             return
@@ -457,6 +463,25 @@ class _ServeHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(payload)
+
+    def _serve_dashboard(self) -> None:
+        configuration = self._configuration()
+        if not self._authenticated(configuration.status_access_token):
+            self._send_authentication_required()
+            return
+        try:
+            if configuration.dashboard is None:
+                document = _read_core_dashboard()
+            else:
+                document = configuration.dashboard()
+            if document.get("schema") != 1:
+                raise ValueError("dashboard schema unavailable")
+        except Exception:
+            self._send_json(503, {"ok": False, "error": {
+                "code": "unavailable", "message": "The dashboard could not be read from JR-Bar.",
+            }})
+            return
+        self._send_json(200, document)
 
     def do_POST(self) -> None:
         route = self.path.split("?", 1)[0]
@@ -598,6 +623,14 @@ class _ServeHandler(BaseHTTPRequestHandler):
         """Quiet by design; integrators poll this."""
 
 
+def _read_core_dashboard() -> dict:
+    from .cli_control import CoreConnection, default_socket_path
+    from .serve_answers import READ_SOCKET_TIMEOUT_SECONDS
+
+    with CoreConnection(default_socket_path(), timeout=READ_SOCKET_TIMEOUT_SECONDS) as core:
+        return core.command("dashboard_feed", {})
+
+
 def serve(
     *,
     port: int = SERVE_DEFAULT_PORT,
@@ -628,6 +661,7 @@ def create_serve_server(
     status_access_token: bytes | None = None,
     allow_anonymous_status: bool = False,
     answers: object | None = None,
+    dashboard: Callable[[], dict] | None = None,
 ) -> ThreadingHTTPServer:
     """Create the loopback server with explicit, testable configuration."""
     configuration = ServeConfiguration(
@@ -635,6 +669,7 @@ def create_serve_server(
         status_access_token=status_access_token,
         allow_anonymous_status=allow_anonymous_status,
         answers=answers,
+        dashboard=dashboard,
     )
     return _ServeServer(("127.0.0.1", int(port)), _ServeHandler, configuration)
 

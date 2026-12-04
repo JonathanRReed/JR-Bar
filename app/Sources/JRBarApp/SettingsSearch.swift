@@ -370,6 +370,7 @@ enum SettingsSearch {
         SettingsFormRows.unmutedMachines,
         SettingsFormRows.muteRemoteAsks.search,
         SettingsFormRows.shareStatusWithLocalTools.search,
+        SettingsFormRows.dashboardPrivacy.search,
         SettingsFormRows.accessKey,
         SettingsFormRows.acceptEventsFromOtherMachines.search,
         SettingsFormRows.accessKeyFile,

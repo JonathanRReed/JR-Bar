@@ -309,3 +309,11 @@ def test_the_mocks_proof_and_open_list_match_the_daemons(mock_module) -> None:
         if kind == "open" and name not in ("set_setting", "reset_settings")
     }
     assert set(mock_module.MOCK_OPEN_COMMANDS) == daemon_open
+
+
+def test_the_mock_dashboard_matches_the_daemons_cold_reply(mock_module) -> None:
+    from jrbar.dashboard_feed import empty_bundle
+
+    world = mock_module.World(step_seconds=0.01, loop=False)
+    reply = world.handle_command({"name": "dashboard_feed", "id": "fixture"})
+    assert reply["ok"] and reply["result"] == empty_bundle()

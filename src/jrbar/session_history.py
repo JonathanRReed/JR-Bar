@@ -180,6 +180,20 @@ def ledger_first_event_epochs(
     return results
 
 
+def ledger_session_starts(
+    root: Path, *, since_epoch: float, now: float, provider_ids: tuple[str, ...],
+) -> dict[tuple[str, str], float]:
+    """Earliest retained start per work id, including Claude and Codex."""
+    starts: dict[tuple[str, str], float] = {}
+    for provider in provider_ids:
+        for index, (name, occurred, work) in enumerate(_ledger_rows(root, provider)):
+            if name != "session_start" or occurred is None or not since_epoch <= occurred <= now:
+                continue
+            key = (provider, work or f"line:{index}")
+            starts[key] = min(starts.get(key, occurred), occurred)
+    return starts
+
+
 __all__ = [
     "TRANSCRIPT_SESSION_PROVIDERS",
     "ledger_first_event_epochs",

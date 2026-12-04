@@ -521,6 +521,27 @@ def test_authenticated_status_survives_unusable_state_and_recovers(
     assert not thread.is_alive()
 
 
+def test_dashboard_requires_a_bearer_even_when_status_is_anonymous():
+    token = b"synthetic-dashboard-access-token"
+    server = create_serve_server(port=0, status_access_token=token, allow_anonymous_status=True,
+                                 dashboard=lambda: {"schema": 1, "stale": True})
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/dashboard.json"
+    try:
+        with pytest.raises(urllib.error.HTTPError) as missing:
+            urllib.request.urlopen(url, timeout=5)
+        assert missing.value.code == 401
+        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token.decode()}"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert response.headers["Cache-Control"] == "no-store"
+            assert json.load(response) == {"schema": 1, "stale": True}
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
 def test_endpoint_serves_json_and_404s_elsewhere__and_2_more() -> None:
     # --- scenario: endpoint_serves_json_and_404s_elsewhere
     server = create_serve_server(port=0, allow_anonymous_status=True)

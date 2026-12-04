@@ -51,6 +51,9 @@ struct RemotePage: View {
 
         SettingGroup("Local tools", note: "The endpoint listens on loopback only; the token is fetched on demand and never stored by the app.") {
             SettingToggle(store, SettingsFormRows.shareStatusWithLocalTools.title, subtitle: "Lets local tools read this Mac's status.", path: SettingsFormRows.shareStatusWithLocalTools.path)
+            SettingPicker(store, SettingsFormRows.dashboardPrivacy.title, path: SettingsFormRows.dashboardPrivacy.path, options: [
+                ("full", "Show project names"), ("no_titles", "Hide project names"), ("counts_only", "Counts only"),
+            ], default: "no_titles")
             Provided(store, "serve_enabled", recordsControl: false) {
                 SettingRow(SettingsFormRows.accessKey.title, subtitle: "Bearer token for local tools.") {
                     ActionButton("Copy key") { store.copyServeToken() }

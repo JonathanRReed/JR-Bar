@@ -52,6 +52,7 @@ SEALED_KEYS: Final[tuple[str, ...]] = (
     # Answering and the loopback server.
     "serve_enabled",
     "serve_answer_enabled",
+    "dashboard_feed_privacy",
     # Where events leave the Mac.
     "escalation_webhook_url",
     "ntfy_enabled",

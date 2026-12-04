@@ -144,14 +144,14 @@ def history_document(settings, provider, days, *, now=None, interactive=lambda: 
                 interactive=interactive)
 
 
-def graph_document(settings, *, days, metric, provider_ids, t3_policy) -> dict:
+def graph_document(settings, *, days, metric, provider_ids, t3_policy, interactive=lambda: True) -> dict:
     defaults = {"usage_graph_days": 7, "usage_display_mode": "tokens", "usage_graph_providers": ()}
     choices = {key: getattr(settings, key, default) for key, default in defaults.items()}
     return _run(
         {"job": "graph", "settings": choices, "days": days,
          "metric": metric, "providers": provider_ids,
          "t3_policy": asdict(t3_policy) if t3_policy is not None else None},
-        settings,
+        settings, interactive=interactive,
     )
 
 

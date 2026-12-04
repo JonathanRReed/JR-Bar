@@ -179,6 +179,7 @@ enum SettingsFormRows {
               keywords: ["peers", "machine", "mute"])
     nonisolated static let shareStatusWithLocalTools = SettingsFormField(search: SettingsSearchEntry(.remote, "Local tools", "Share status with local tools", subtitle: "Lets local tools read this Mac's status.", keywords: ["Stream Deck", "Local status sharing on Remote"]), path: "serve_enabled")
     nonisolated static let accessKey = SettingsSearchEntry(.remote, "Local tools", "Access key", subtitle: "Bearer token for local tools.")
+    nonisolated static let dashboardPrivacy = SettingsFormField(search: SettingsSearchEntry(.remote, "Local tools", "Dashboard privacy", keywords: ["JR-Fleet", "project names"]), path: "dashboard_feed_privacy")
     nonisolated static let acceptEventsFromOtherMachines = SettingsFormField(search: SettingsSearchEntry(.remote, "Other machines", "Accept events from other machines", subtitle: "Receives agent events from other machines."), path: "cloud_ingest_enabled")
     nonisolated static let accessKeyFile = SettingsSearchEntry(.remote, "Other machines", "Access key file")
     nonisolated static let ntfyTopic = SettingsFormField(search: SettingsSearchEntry(.notifications, "Phone alert", "ntfy topic", subtitle: "A topic name for ntfy.sh, or the https address of your own ntfy server.",
@@ -276,6 +277,7 @@ enum SettingsFormRows {
         publishThisMac,
         muteRemoteAsks,
         shareStatusWithLocalTools,
+        dashboardPrivacy,
         acceptEventsFromOtherMachines,
         ntfyTopic,
         sendPhoneAlerts,

@@ -453,7 +453,7 @@ class _Daemon:
 
         for name in ("ping", "answer_ask", "set_setting", "reset_settings", "serve_token",
                      "install_hooks", "deck_press", "quiet", "confetti",
-                     "adopt_seal", "keep_protected_change"):
+                     "adopt_seal", "keep_protected_change", "dashboard_feed"):
             router.register(name, record(name))
 
         def boom(_args: dict[str, Any]) -> None:
@@ -562,6 +562,67 @@ def test_an_unauthenticated_display_preference_and_the_low_risk_verbs_still_work
     finally:
         stranger.close()
     assert [name for name, _ in daemon.calls] == ["set_setting", "quiet", "confetti"]
+
+
+def test_dashboard_read_is_open_but_privacy_changes_require_the_app(daemon: _Daemon) -> None:
+    stranger = daemon.peer()
+    try:
+        stranger.until("hello")
+        assert stranger.call("dashboard_feed")["ok"]
+        reply = stranger.call("set_setting", {"path": "dashboard_feed_privacy", "value": "full"})
+        assert reply["error"]["code"] == "unauthenticated"
+    finally:
+        stranger.close()
+
+
+def test_dashboard_core_command_answers_while_its_scan_lane_is_busy(sock_dir, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from jrbar.dashboard_feed import DashboardCache, empty_bundle
+
+    first_build = threading.Event()
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    clock = SimpleNamespace(now=100.0)
+    controller = SimpleNamespace(
+        _core_dashboard_cache=DashboardCache(clock=lambda: clock.now, monotonic=lambda: clock.now),
+        settings=SimpleNamespace(dashboard_feed_privacy="no_titles", token_history_enabled=True),
+    )
+
+    def build(_controller, _policy):
+        if clock.now > 100:
+            entered.set()
+            assert release.wait(5)
+        else:
+            first_build.set()
+        return empty_bundle()
+
+    monkeypatch.setattr(core_runtime, "_build_dashboard_feed", build)
+    server = CoreServer(
+        dispatch=lambda _name, args: core_runtime._cmd_dashboard_feed(controller, args),
+        initial_documents=lambda: (),
+        socket_path=sock_dir / "core.sock",
+        authority=CoreAuthority.closed(),
+    )
+    controller._core = server
+    server.start()
+    peer = _Peer(server.socket_path)
+    try:
+        assert peer.call("dashboard_feed")["result"]["generated_at"] is None
+        assert first_build.wait(5)
+        assert server.queue_background_scan(finished.set)
+        assert finished.wait(5)
+        assert peer.call("dashboard_feed")["result"]["generated_at"] == 100
+        clock.now = 115
+        assert peer.call("dashboard_feed")["result"]["generated_at"] == 100
+        assert entered.wait(5)
+        cached = peer.call("dashboard_feed")["result"]
+        assert cached["generated_at"] == 100 and not cached["stale"]
+    finally:
+        release.set()
+        peer.close()
+        server.stop()
 
 
 def test_the_app_connection_proves_the_secret_and_then_sends_privileged_commands(daemon: _Daemon) -> None:
