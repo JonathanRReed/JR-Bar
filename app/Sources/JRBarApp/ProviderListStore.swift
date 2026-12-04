@@ -53,6 +53,9 @@ final class ProviderListStore {
         writePanel = { try await core.setProviderOptions($0.id, options: ["panel_hidden": $1 ? "false" : "true"], instance: $0.instance) }
         synchronize()
         observe()
+        // Its own loop, started once: `observe()` re-arms on every settings
+        // frame and must not stack another usage observer each time.
+        observeUsage()
     }
 
     var providers: [ProviderRow] {
@@ -211,7 +214,6 @@ final class ProviderListStore {
                 self?.observe()
             }
         }
-        observeUsage()
     }
 
     private func observeUsage() {
