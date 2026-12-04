@@ -10,7 +10,7 @@ macholib==1.16.4; sys_platform == "darwin"
 packaging==26.4
 pip==26.3
 pyinstaller==6.21.0
-pyinstaller-hooks-contrib==2026.6
+pyinstaller-hooks-contrib==2026.10
 pyobjc-core==12.2.1; sys_platform == "darwin"
 pyobjc-framework-Cocoa==12.2.1; sys_platform == "darwin"
 pyobjc-framework-EventKit==12.2.1; sys_platform == "darwin"
