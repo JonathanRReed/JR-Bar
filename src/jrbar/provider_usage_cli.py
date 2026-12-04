@@ -114,6 +114,34 @@ def _usage_consent_is_sealed(settings_target: Path) -> bool:
     return PROVIDER_USAGE in normalize_companion_seals(document.get("companion_seals"))
 
 
+def _sealed_usage_is_on(settings_target: Path, provider: str) -> bool:
+    """Whether the newest consent the app sealed for these switches has
+    ``provider`` on. The file itself can say on while a change made here
+    still waits for Keep; the sealed copy says what the app took. This
+    command has no key to check the copy's signature, so it only chooses
+    which words to print; it grants nothing."""
+    from .companion_seal import SNAPSHOT_SUFFIX
+    from .private_io import read_private_text
+    from .provider_usage_settings import USAGE_CONSENT_VERSION
+
+    try:
+        document = json.loads(
+            read_private_text(
+                settings_target.with_name(settings_target.name + SNAPSHOT_SUFFIX), max_bytes=4 * 1024 * 1024
+            )
+        )
+    except (OSError, ValueError):
+        return False
+    if not isinstance(document, dict):
+        return False
+    records = document.get("records")
+    newest = records[-1] if isinstance(records, list) and records else document
+    projection = newest.get("projection") if isinstance(newest, dict) else None
+    rows = projection.get("rows") if isinstance(projection, dict) else None
+    held = rows.get(f"{provider}\x1fdefault") if isinstance(rows, dict) else None
+    return isinstance(held, list) and bool(held) and type(held[0]) is int and held[0] >= USAGE_CONSENT_VERSION
+
+
 def _option(value: str) -> tuple[str, str]:
     key, separator, raw = value.partition("=")
     if not separator or not key or len(key) > 64 or len(raw) > 4096:
@@ -412,7 +440,12 @@ def main(
         label = provider_descriptor(args.provider).label
         # Already on at this build's consent version: nothing to grant, so
         # nothing waits for the app and the saved consent is left as it is.
-        already_on = turning_on and settings.preference(args.provider).usage_consented
+        sealed = turning_on and _usage_consent_is_sealed(settings_target)
+        already_on = (
+            turning_on
+            and settings.preference(args.provider).usage_consented
+            and (not sealed or _sealed_usage_is_on(settings_target, args.provider))
+        )
         updated = settings
         if args.command in {"enable", "disable"}:
             updated = updated.with_enabled(args.provider, args.command == "enable")
@@ -424,7 +457,7 @@ def main(
                 at=float(clock()),
             )
         save_provider_usage_settings(updated, settings_target, loaded=loaded_settings)
-        if turning_on and not already_on and _usage_consent_is_sealed(settings_target):
+        if turning_on and not already_on and sealed:
             # Only the app can turn usage on once it protects the switches.
             # What was written here is held for Keep change in Settings.
             output.write(

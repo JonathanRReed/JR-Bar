@@ -1057,6 +1057,13 @@ def test_the_cli_says_on_for_a_protected_switch_that_is_already_on(tmp_path: Pat
     ) == 0
     before = load_provider_usage_settings(settings_path).settings.preference("codex")
     _sealed_settings_beside(settings_path)
+    # The app sealed Codex on (the copy beside the file; synthetic mac).
+    settings_path.with_name("provider-usage.json.sealed").write_text(
+        json.dumps({"v": 2, "name": "provider_usage", "records": [
+            {"projection": {"rows": {"codex\x1fdefault": [1, "cli", NOW]}}, "mac": "b" * 64}
+        ]}),
+        encoding="utf-8",
+    )
     output = io.StringIO()
 
     code = provider_usage_cli.main(
@@ -1070,6 +1077,17 @@ def test_the_cli_says_on_for_a_protected_switch_that_is_already_on(tmp_path: Pat
         before.usage_consent_source,
         before.usage_consented_at,
     )
+
+
+def test_running_the_cli_twice_still_says_a_held_switch_is_not_on(tmp_path: Path) -> None:
+    settings_path = tmp_path / "config" / "provider-usage.json"
+    _sealed_settings_beside(settings_path)
+    for _ in range(2):
+        output = io.StringIO()
+        code = provider_usage_cli.main(
+            ["usage", "codex", "on"], stdout=output, home=tmp_path, settings_path=settings_path, clock=lambda: NOW
+        )
+        assert code == 1 and "Codex usage is not on yet." in output.getvalue()
 
 
 def test_the_cli_turns_a_protected_switch_off_as_before(tmp_path: Path) -> None:
