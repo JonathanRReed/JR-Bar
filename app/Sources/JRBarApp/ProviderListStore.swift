@@ -22,6 +22,14 @@ final class ProviderListStore {
     @ObservationIgnored private var rowsRevision = 0
     @ObservationIgnored private var acceptedGeneration = -1
     @ObservationIgnored private var connectionRevision: UInt64 = 0
+    /// The usage switches the seal held back, as last seen: a change means
+    /// the daemon's consent may differ from these rows.
+    @ObservationIgnored private var heldUsageChange: Bool?
+    /// The rows whose switch said on while the daemon reported usage off, as
+    /// last re-read; the same disagreement is not read again and again.
+    @ObservationIgnored private var lastDisagreement: Set<String> = []
+    /// The re-read the daemon's news started, so a test can wait for it.
+    @ObservationIgnored private(set) var pendingConsentRead: Task<Void, Never>?
 
     // Small test seams exercise the same reply and race handling as the socket.
     @ObservationIgnored var readRows: () async throws -> [ProviderRow]
@@ -172,6 +180,11 @@ final class ProviderListStore {
             acceptedGeneration = -1
         }
         guard settings.generation >= acceptedGeneration else { return }
+        // A usage switch held back by the seal, or a held one kept or
+        // discarded: the daemon's consent changed under these rows.
+        let held = SettingsSealStatus(document: settings.document)?.ignoredUsageConsentChange ?? false
+        if let before = heldUsageChange, before != held { rereadConsent() }
+        heldUsageChange = held
         if let saved = Self.preferences(settings.document["provider_display"]) {
             if saved != preferences {
                 preferences = saved
@@ -197,6 +210,42 @@ final class ProviderListStore {
                 self?.synchronize()
                 self?.observe()
             }
+        }
+        observeUsage()
+    }
+
+    private func observeUsage() {
+        withObservationTracking {
+            _ = core.usage
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.checkConsentAgainstUsage()
+                self?.observeUsage()
+            }
+        }
+    }
+
+    /// The rows whose usage switch is on while the daemon's reading of the
+    /// same provider says usage is off. The daemon's `list_providers` is
+    /// the truth for the switch; a row that disagrees with its own reading
+    /// is stale and is read again.
+    nonisolated static func consentDisagreements(rows: [ProviderRow], usage: [CoreProviderUsage]) -> Set<String> {
+        let off = Set(usage.filter(\.usageIsOff).map(\.identity))
+        return Set(rows.filter { $0.usageConsent?.granted == true && off.contains($0.identity) }.map(\.identity))
+    }
+
+    func checkConsentAgainstUsage() {
+        let disagreement = Self.consentDisagreements(rows: rows, usage: core.usage)
+        defer { lastDisagreement = disagreement }
+        guard !disagreement.isEmpty, disagreement != lastDisagreement else { return }
+        rereadConsent()
+    }
+
+    private func rereadConsent() {
+        guard pendingConsentRead == nil else { return }
+        pendingConsentRead = Task { [weak self] in
+            await self?.refresh()
+            self?.pendingConsentRead = nil
         }
     }
 

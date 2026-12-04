@@ -61,6 +61,30 @@ struct SettingsSealBanner: View {
     }
 }
 
+/// Beside the usage switches: a switch turned on outside the app (the `jrbar`
+/// command, a hand edit) is held back by the seal and stays off until a
+/// person keeps it here. The banner at the top of Settings says the same,
+/// but it scrolls away from the switch it is about.
+struct UsageConsentHeldNotice: View {
+    let seal: SettingsSealCoordinator?
+
+    static let message = "A usage switch was turned on outside JR-Bar"
+    static let detail = "It stays off until you keep it, for example after `jrbar providers usage … on`. Keep it only if you made the change yourself."
+
+    var body: some View {
+        if let seal, let status = seal.status, status.ignoredUsageConsentChange {
+            StatusBanner(Self.message, kind: .attention, detail: Self.detail) {
+                HStack(spacing: SettingsMetrics.s) {
+                    Button("Discard change") { Task { await seal.resetProtection() } }
+                    if status.canKeep { Button("Keep change") { Task { await seal.keepChange() } } }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(seal.working)
+            }
+        }
+    }
+}
+
 /// Advanced › Protected settings: whether the seal holds, and the way to seal again.
 struct SettingsSealGroup: View {
     @Bindable var seal: SettingsSealCoordinator
