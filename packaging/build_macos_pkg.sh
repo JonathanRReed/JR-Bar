@@ -41,8 +41,8 @@ source "$ROOT_DIR/scripts/python-env.sh"
 REQUESTED_BUILD_PYTHON="${BUILD_PYTHON:-$PYTHON}"
 CONSTRAINTS="$ROOT_DIR/requirements/release-constraints.txt"
 LOCKFILE="$ROOT_DIR/requirements/release-lock.txt"
-PINNED_PIP="26.1.2"
-PINNED_PYINSTALLER="6.21.0"
+PINNED_PIP="26.3"
+PINNED_PYINSTALLER="6.22.3"
 VENV_DIR="$BUILD_DIR/venv"
 SWIFT_APP="$BUILD_DIR/swift/JR-Bar.app"
 CORE_APP="$BUILD_DIR/pyinstaller/jrbar-core.app"
@@ -405,8 +405,8 @@ export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT_DIR" show -s --fo
 # reviewed runtime constraint still applies through PIP_CONSTRAINT, and every
 # build requirement is already installed from the hash-bound binary lock.
 env -u PIP_BUILD_CONSTRAINT "$VENV_DIR/bin/python" -m pip install "$ROOT_DIR" --no-deps --no-build-isolation
-# The upstream wheel links AppKit for a single OS-version constant. Rebuild
-# the same hash-locked source with the compiler's availability check instead.
+# HIDAPI uses CoreFoundation to check the macOS version. The upstream
+# wheel still links AppKit, so rebuild the reviewed source without that flag.
 "$VENV_DIR/bin/python" "$ROOT_DIR/packaging/build_headless_hidapi.py" --output "$BUILD_DIR/headless-hidapi"
 "$VENV_DIR/bin/python" -m pip install --no-deps --force-reinstall "$BUILD_DIR"/headless-hidapi/hidapi-*.whl
 "$VENV_DIR/bin/python" -m pip check

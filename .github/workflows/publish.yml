@@ -38,7 +38,7 @@ jobs:
           cache: pip
       - name: Install pinned development tools
         run: |
-          python -m pip install pip==26.1.2
+          python -m pip install pip==26.3
           python -m pip install --constraint requirements/release-constraints.txt -e '.[dev]'
       - name: Verify tag and build artifacts
         # verify.sh defaults to the repo-local .venv; on CI the pinned tools

@@ -35,14 +35,14 @@ def test_reviewed_dependency_policy_is_exact__and_2_more() -> None:
     assert "--require-hashes" in package_build
     assert '"$ROOT_DIR" --no-deps --no-build-isolation' in package_build
     assert "--python-version 3.12" in lock
-    assert "hidapi==0.14.0" in lock
+    assert "hidapi==0.15.0" in lock
 
     # --- scenario: creator_micro_backend_is_in_the_signed_release
     document = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     release_input = (ROOT / "requirements" / "release.in").read_text(encoding="utf-8")
 
-    assert any(requirement.startswith("hidapi==0.14.0.post4;") for requirement in document["project"]["dependencies"])
-    assert "hidapi==0.14.0.post4" in release_input.splitlines()
+    assert any(requirement.startswith("hidapi==0.15.0;") for requirement in document["project"]["dependencies"])
+    assert "hidapi==0.15.0" in release_input.splitlines()
 
 
 

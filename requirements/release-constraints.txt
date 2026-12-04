@@ -3,27 +3,27 @@
 # Update only with a dedicated dependency-review PR and the full macOS gate.
 
 altgraph==0.17.5
-build==1.5.0
+build==1.6.1
 execnet==2.1.2
 keyring==25.7.0; sys_platform == "darwin"
 macholib==1.16.4; sys_platform == "darwin"
-packaging==26.2
-pip==26.1.2
-pyinstaller==6.21.0
-pyinstaller-hooks-contrib==2026.6
-pyobjc-core==12.2.1; sys_platform == "darwin"
-pyobjc-framework-Cocoa==12.2.1; sys_platform == "darwin"
-pyobjc-framework-EventKit==12.2.1; sys_platform == "darwin"
-pyobjc-framework-Quartz==12.2.1; sys_platform == "darwin"
-pyobjc-framework-WebKit==12.2.1; sys_platform == "darwin"
+packaging==26.4
+pip==26.3
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
+pyobjc-core==13.1; sys_platform == "darwin"
+pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"
+pyobjc-framework-EventKit==13.1; sys_platform == "darwin"
+pyobjc-framework-Quartz==13.1; sys_platform == "darwin"
+pyobjc-framework-WebKit==13.1; sys_platform == "darwin"
 pytest==9.1.1
 pytest-xdist==3.8.0
 rleveldb==1.0.0; sys_platform == "darwin"
 ruamel.yaml==0.19.1
 ruamel.yaml.clibz==0.3.7; implementation_name == "cpython"
-ruff==0.16.3
-setuptools==83.0.0
+ruff==0.17.6
+setuptools==84.2.1
 tomli==2.4.1; python_version < "3.11"
-twine==6.2.0
-wheel==0.47.0
-hidapi==0.14.0.post4
+twine==7.0.0
+wheel==0.48.0
+hidapi==0.15.0

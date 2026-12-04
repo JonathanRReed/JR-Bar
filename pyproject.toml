@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools==83.0.0", "wheel==0.47.0"]
+requires = ["setuptools==84.2.1", "wheel==0.48.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -27,19 +27,19 @@ classifiers = [
     "Topic :: Utilities",
 ]
 dependencies = [
-    "pyobjc-framework-Cocoa==12.2.1; sys_platform == 'darwin'",
-    "pyobjc-framework-Quartz==12.2.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa==13.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz==13.1; sys_platform == 'darwin'",
     # WebKit also provides the JavaScriptCore bindings led_wasm needs.
-    "pyobjc-framework-WebKit==12.2.1; sys_platform == 'darwin'",
+    "pyobjc-framework-WebKit==13.1; sys_platform == 'darwin'",
     # Calendar alerts ("glow before events start") use EventKit.
-    "pyobjc-framework-EventKit==12.2.1; sys_platform == 'darwin'",
+    "pyobjc-framework-EventKit==13.1; sys_platform == 'darwin'",
     # Native provider secrets stay in macOS Keychain.
     "keyring==25.7.0; sys_platform == 'darwin'",
     # Read Chromium localStorage from an isolated copied LevelDB snapshot.
     "rleveldb==1.0.0; sys_platform == 'darwin'",
     # Preserve comments and formatting while editing Hermes YAML config.
     "ruamel.yaml==0.19.1",
-    "hidapi==0.14.0.post4; sys_platform == 'darwin'",
+    "hidapi==0.15.0; sys_platform == 'darwin'",
 ]
 
 [project.urls]
@@ -55,18 +55,18 @@ test = [
     "pytest==9.1.1",
     # `make test` runs the suite across every core, one file per worker.
     "pytest-xdist==3.8.0",
-    "ruff==0.16.3",
+    "ruff==0.17.6",
     "tomli==2.4.1; python_version < '3.11'",
 ]
 dev = [
-    "build==1.5.0",
+    "build==1.6.1",
     "pytest==9.1.1",
     "pytest-xdist==3.8.0",
-    "ruff==0.16.3",
-    "setuptools==83.0.0",
+    "ruff==0.17.6",
+    "setuptools==84.2.1",
     "tomli==2.4.1; python_version < '3.11'",
-    "twine==6.2.0",
-    "wheel==0.47.0",
+    "twine==7.0.0",
+    "wheel==0.48.0",
 ]
 
 [project.scripts]

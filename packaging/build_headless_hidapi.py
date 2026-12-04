@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the pinned HID backend without its AppKit version-number lookup."""
+"""Build the pinned HID backend without linking AppKit."""
 from __future__ import annotations
 
 import argparse
@@ -12,8 +12,8 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.14.0.post4"
-SOURCE_SHA256 = "48fce253e526d17b663fbf9989c71c7ef7653ced5f4be65f1437c313fb3dbdf6"
+VERSION = "0.15.0"
+SOURCE_SHA256 = "ecbc265cbe8b7b88755f421e0ba25f084091ec550c2b90ff9e8ddd4fcd540311"
 SOURCE_URL = f"https://files.pythonhosted.org/packages/source/h/hidapi/hidapi-{VERSION}.tar.gz"
 
 
@@ -34,13 +34,6 @@ def build(archive: Path, output: Path):
         with tarfile.open(archive) as source:
             source.extractall(root, filter="data")
         source = root / f"hidapi-{VERSION}"
-        native = source / "hidapi/mac/hid.c"
-        replace_once(native, "/* As defined in AppKit.h, but we don't need the entire AppKit for a single constant. */\n"
-                     "extern const double NSAppKitVersionNumber;", "")
-        replace_once(native, "is_macos_10_10_or_greater = (NSAppKitVersionNumber >= 1343); /* NSAppKitVersionNumber10_10 */",
-                     "if (__builtin_available(macOS 10.10, *)) {\n"
-                     "\t\t\tis_macos_10_10_or_greater = 1;\n\t\t} else {\n"
-                     "\t\t\tis_macos_10_10_or_greater = 0;\n\t\t}")
         setup = source / "setup.py"
         # The sdist includes Cython's generated C, so no new build dependency
         # or regeneration of the Python binding is needed.

@@ -709,10 +709,10 @@ existing bounded LevelDB snapshot reader.
 The packaged app includes the build interpreter's original Python license.
 For Python 3.12.13, the upstream terms are in
 [CPython's release license](https://github.com/python/cpython/blob/v3.12.13/LICENSE).
-The PyObjC core 12.2.1 wheel omits its license file, so packaging includes
+The PyObjC core 13.1 wheel omits its license file, so packaging includes
 the unchanged MIT notice from
-[`pyobjc-core/License.txt`](https://github.com/ronaldoussoren/pyobjc/blob/cb525f3e7f433c851b68725dea54bc70d35681b8/pyobjc-core/License.txt),
-commit `cb525f3e7f433c851b68725dea54bc70d35681b8`.
+[`pyobjc-core/License.txt`](https://github.com/ronaldoussoren/pyobjc/blob/ec7aa25046c95c192b14a10fe88b4dd0e27eab0b/pyobjc-core/License.txt),
+commit `ec7aa25046c95c192b14a10fe88b4dd0e27eab0b`.
 The build checks the PyObjC version and notice hash before copying it.
 `ThirdPartyLicenses/runtime-notices.json` records both versions and file hashes.
 These notices do not establish complete coverage of statically linked dependencies.
@@ -897,20 +897,16 @@ the local macOS SDK. No source code was copied.
 
 ## Headless HID backend
 
-JR-Bar compiles its existing `hidapi==0.14.0.post4` dependency from the
-reviewed source archive, SHA-256
-`48fce253e526d17b663fbf9989c71c7ef7653ced5f4be65f1437c313fb3dbdf6`.
-The Darwin implementation studied is
-[HIDAPI commit d3013f0](https://github.com/libusb/hidapi/blob/d3013f0af3f4029d82872c1a9487ea461a56dee4/mac/hid.c),
-under its BSD 3-Clause licence. The Python wrapper and its generated C
-come from the pinned cython-hidapi archive. Its licence files remain in
-the rebuilt wheel and the packaged notices.
+JR-Bar builds `hidapi==0.15.0` from the cython-hidapi source at commit
+`0b5671548f20d4e2cb4bbb95b7821839da5de146`. The archive's SHA-256 is
+`ecbc265cbe8b7b88755f421e0ba25f084091ec550c2b90ff9e8ddd4fcd540311`.
+The rebuilt wheel and packaged notices include the licence files.
+[cython-hidapi 0.15.0 release](https://github.com/trezor/cython-hidapi/releases/tag/0.15.0)
 
-`packaging/build_headless_hidapi.py` replaces the Darwin backend's
-`NSAppKitVersionNumber` comparison with Clang's macOS availability check
-and removes the AppKit linker flag. It keeps the same OS threshold,
-Python binding and HID operations. It builds the archive's generated C
-without adding Cython to the release build environment.
+The Darwin backend uses CoreFoundation for its version check.
+`packaging/build_headless_hidapi.py` removes the AppKit linker flag and
+builds the archive's generated C. JR-Bar uses the BSD 3-Clause licence
+for the Python wrapper and the Darwin backend.
 
 ### Provider identity and marks, 2026-10-26
 

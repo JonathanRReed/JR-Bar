@@ -6,7 +6,7 @@ one signed bundle and the two artifacts that ship it:
 ```text
 JR-Bar.app/
   Contents/MacOS/JR-Bar                        the Swift app (app/, SwiftPM, macOS 26+)
-  Contents/Helpers/jrbar-core.app/             the Python daemon, frozen by PyInstaller 6.21
+  Contents/Helpers/jrbar-core.app/             the Python daemon, frozen by PyInstaller 6.22
     Contents/MacOS/jrbar-core                  one binary: `core`, `agent-monitor install all`,
                                                `hooks doctor`, `doctor`, `-m jrbar.hook_client`
   Contents/Helpers/jrbar-hook                  the compiled hook shim (hook/jrbar-hook.c)
@@ -162,11 +162,10 @@ artifacts, not the app.
 
 ### Headless HID build
 
-The upstream `hidapi==0.14.0.post4` wheel links AppKit to check the macOS
-version. Packaging rebuilds that same pinned source with
-`build_headless_hidapi.py`, using a compiler availability check instead.
-The source archive's SHA-256 must match the reviewed digest. The build
-uses its generated C and the already pinned setuptools and wheel.
+HIDAPI 0.15.0 checks the macOS version through CoreFoundation. The
+upstream wheel still links AppKit. `build_headless_hidapi.py` verifies the
+source archive's SHA-256, drops the AppKit linker flag and builds the
+archive's generated C with the pinned setuptools and wheel.
 `headless-hidapi/headless-hidapi.json` records the source, builder and wheel
 hashes in the build directory.
 

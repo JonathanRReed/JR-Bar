@@ -170,7 +170,7 @@ staying silent forever.
 recovery journal as proof that nothing reached the device. A fresh
 inspection now decides that word instead.
 
-`hidapi==0.14.0.post4` is BSD-3-Clause licensed. JR-Bar preserves that attribution
+`hidapi==0.15.0` is BSD-3-Clause licensed. JR-Bar preserves that attribution
 and links to the [upstream license](https://github.com/libusb/hidapi/blob/master/LICENSE.txt).
 The signed macOS release includes its macOS arm64 CPython 3.12 wheel in the
 hash-bound binary-only dependency lock. The module still imports it lazily, so
