@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools==83.0.0", "wheel==0.47.0"]
+requires = ["setuptools==84.2.1", "wheel==0.47.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -63,7 +63,7 @@ dev = [
     "pytest==9.1.1",
     "pytest-xdist==3.8.0",
     "ruff==0.17.6",
-    "setuptools==83.0.0",
+    "setuptools==84.2.1",
     "tomli==2.4.1; python_version < '3.11'",
     "twine==7.0.0",
     "wheel==0.47.0",

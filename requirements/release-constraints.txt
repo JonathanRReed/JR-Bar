@@ -22,7 +22,7 @@ rleveldb==1.0.0; sys_platform == "darwin"
 ruamel.yaml==0.19.1
 ruamel.yaml.clibz==0.3.7; implementation_name == "cpython"
 ruff==0.17.6
-setuptools==83.0.0
+setuptools==84.2.1
 tomli==2.4.1; python_version < "3.11"
 twine==7.0.0
 wheel==0.47.0
