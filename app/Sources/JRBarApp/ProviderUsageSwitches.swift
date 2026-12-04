@@ -269,10 +269,6 @@ struct ProviderUsageSwitchRow: View {
 struct ProviderUsageLifecycle: ViewModifier {
     @Bindable var store: SettingsStore
     private var active: Bool { store.isLive && !store.windowCovered && store.page == .agents }
-    /// Switches shown on whose usage the core reports as off.
-    private var consentDisagreement: Set<String> {
-        ProviderListStore.consentDisagreements(rows: store.providerUsage.rows, usage: store.core.usage)
-    }
 
     func body(content: Content) -> some View {
         content
@@ -285,12 +281,6 @@ struct ProviderUsageLifecycle: ViewModifier {
             // daemon's consent changed under these rows.
             .onChange(of: store.seal?.status?.ignoredUsageConsentChange) { _, _ in
                 if active { store.providerUsage.refresh(core: store.core) }
-            }
-            // A switch turned off outside the app (the `jrbar` command) is
-            // taken at once and raises no notice: the core's usage says off
-            // while these rows still say on, so read them again.
-            .onChange(of: consentDisagreement) { _, disagreement in
-                if active, !disagreement.isEmpty { store.providerUsage.refresh(core: store.core) }
             }
             .onDisappear { store.providerUsage.setActive(false, core: store.core) }
     }

@@ -165,6 +165,27 @@ struct AskNoticeHoldTests {
         #expect(fixture.sounds == [EventPolicy.askSound])
     }
 
+    @Test func aStateBuiltBeforeTheAskDoesNotSilenceIt() throws {
+        let fixture = Fixture()
+        fixture.core.apply(.event(CoreEvent(id: "r1", kind: "ask_opened", session: AskNoticeHoldTests.session,
+                                             at: 1_000, sound: EventPolicy.askSound, detail: "r1", request: "r1")))
+        fixture.core.apply(.state(CoreState(now: 999)))
+        let deadline = try #require(fixture.deadlines.first)
+        deadline.fire()
+        #expect(fixture.deliveries == ["r1"])
+    }
+
+    @Test func aStateBuiltAfterTheAskWithoutItSilencesIt() throws {
+        let fixture = Fixture()
+        fixture.core.apply(.event(CoreEvent(id: "r1", kind: "ask_opened", session: AskNoticeHoldTests.session,
+                                             at: 1_000, sound: EventPolicy.askSound, detail: "r1", request: "r1")))
+        fixture.core.apply(.state(CoreState(now: 1_001)))
+        let deadline = try #require(fixture.deadlines.first)
+        deadline.fire()
+        fixture.expectQuiet()
+        #expect(fixture.deliveries.isEmpty)
+    }
+
     @Test func replacementGetsItsOwnHold() throws {
         let fixture = Fixture()
         fixture.state("r1")

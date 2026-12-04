@@ -444,8 +444,7 @@ final class EventCoordinator {
         // Quiet only on evidence the ask ended: it was in the state and left,
         // or a newer state frame came without it. A state that has not caught
         // up by the deadline (a busy run loop) still gets the notice.
-        let stateMoved = core.lastStateAt != held.stateAt
-        guard live || !(held.wasOpen || stateMoved) else {
+        guard live || !(held.wasOpen || stateCaughtUp(with: held)) else {
             dropHeldAskNotice(event, session: session)
             return
         }
@@ -453,6 +452,15 @@ final class EventCoordinator {
         cancelHeldAskNotice(session: session)
         deliver(event)
         if let escalation { deliver(escalation) }
+    }
+
+    /// A state frame has arrived that was built after the ask opened. A
+    /// frame queued before the ask can still arrive after its event, and
+    /// that one says nothing about it. Older daemons send no times: then
+    /// any frame after the ask counts.
+    private func stateCaughtUp(with held: HeldAskNotice) -> Bool {
+        if let opened = held.event.at, let built = core.state?.now { return built >= opened }
+        return core.lastStateAt != held.stateAt
     }
 
     private func dropHeldAskNotice(_ event: CoreEvent, session: String) {
