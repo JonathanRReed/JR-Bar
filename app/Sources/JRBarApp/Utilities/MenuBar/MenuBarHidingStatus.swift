@@ -74,6 +74,16 @@ struct MenuBarHidingStatus: Equatable, Sendable {
         /// The icon stands at the left end of the drawn bar: no app is left
         /// of it to hide, so the gesture is to drag the icon itself.
         var iconLeftmost = false
+        var visibleLiveActivityApps: [String] = []
+
+        var liveActivityNote: String? {
+            guard !visibleLiveActivityApps.isEmpty else { return nil }
+            if visibleLiveActivityApps.count == 1, let name = visibleLiveActivityApps.first {
+                return "macOS keeps the live activity for \(name) visible."
+            }
+            let names = visibleLiveActivityApps.formatted(.list(type: .and))
+            return "macOS keeps live activities for \(names) visible."
+        }
     }
 
     nonisolated static func assess(_ i: Inputs) -> MenuBarHidingStatus {
@@ -104,6 +114,12 @@ struct MenuBarHidingStatus: Equatable, Sendable {
                     fix: .restoreBar, fixTitle: "Hide my picks again",
                     offersShowEverything: false)
             case .hideEverything:
+                if let note = i.liveActivityNote {
+                    return MenuBarHidingStatus(
+                        tone: .warning, headline: "Live activities are still visible",
+                        detail: note, fix: .showEverything, fixTitle: "Show everything",
+                        offersShowEverything: false)
+                }
                 return MenuBarHidingStatus(
                     tone: .note, headline: "Everything is tucked away",
                     detail: i.overlayNote ?? "Every app waits in the \(SurfaceWords.hiddenItemsList). Your picks are kept.",
@@ -132,6 +148,11 @@ struct MenuBarHidingStatus: Equatable, Sendable {
                 detail: "Without it the \(SurfaceWords.hiddenItemsList) can't press hidden items for you, and the list can go stale.",
                 fix: .openAccessibility, fixTitle: "Open Settings",
                 offersShowEverything: true)
+        }
+        if i.inventoryComplete, let note = i.liveActivityNote {
+            return MenuBarHidingStatus(
+                tone: .warning, headline: "Live activities are still visible",
+                detail: note, fix: nil, fixTitle: nil, offersShowEverything: true)
         }
         // The divider (Ice's model): the icon is the boundary and position
         // is the setting, so these lines name where things sit.

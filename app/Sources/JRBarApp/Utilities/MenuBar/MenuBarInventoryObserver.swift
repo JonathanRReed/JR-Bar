@@ -20,17 +20,21 @@ final class MenuBarInventoryObserver: @unchecked Sendable {
          new.filter { element in !old.contains { CFEqual(element, $0) } })
     }
 
-    static func registrations(for source: Source) -> [String: [AXUIElement]] {
+    static func registrations(for source: Source, coverIndices: Set<Int> = []) -> [String: [AXUIElement]] {
         let elements = [source.bar].compactMap { $0 } + source.children
+        let covered = source.children.enumerated().compactMap { index, element in
+            coverIndices.contains(index) ? element : nil
+        }
+        let geometry = source.pills + covered
         return [
             kAXCreatedNotification: elements,
             kAXUIElementDestroyedNotification: elements,
-            kAXMovedNotification: source.pills,
-            kAXResizedNotification: source.pills,
+            kAXMovedNotification: geometry,
+            kAXResizedNotification: geometry,
         ]
     }
 
-    func watch(_ sources: [pid_t: Source]) {
+    func watch(_ sources: [pid_t: Source], coverTargets: [pid_t: Set<Int>]) {
         queue.async { [self] in
             for pid in Array(observers.keys) where sources[pid]?.bar == nil { remove(pid) }
             for (pid, source) in sources where source.bar != nil {
@@ -44,7 +48,7 @@ final class MenuBarInventoryObserver: @unchecked Sendable {
                     CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
                 }
                 guard let observer = observers[pid] else { continue }
-                let registrations = Self.registrations(for: source)
+                let registrations = Self.registrations(for: source, coverIndices: coverTargets[pid] ?? [])
                 for (name, current) in registrations {
                     let delta = Self.changes(from: elements[pid]?[name] ?? [], to: current)
                     for element in delta.removed {

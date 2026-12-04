@@ -1399,6 +1399,7 @@ final class MenuBarUtility: Toy {
         inputs.overlayNote = overlayNote
         inputs.accessibilityGranted = accessibilityGranted
         inputs.inventoryComplete = inventoryState == .complete
+        if inputs.inventoryComplete { inputs.visibleLiveActivityApps = lastPlan.visibleLiveActivityApps }
         inputs.rivals = runningRivals.map(\.name)
         inputs.dividerHidden = dividerHiddenCount
         inputs.revealed = hider.revealed.contains(.hidden) || hider.revealed.contains(.alwaysHidden)

@@ -97,6 +97,65 @@ struct MenuBarCoverSeatTests {
         #expect(plan.hiddenCovers == [1130...1158])
     }
 
+    @Test("an AX cover includes the badge past the button and stops at the next item")
+    func axCoverIncludesBadge() {
+        let target = item("App", x: 993, w: 24)
+        let neighbor = item("Neighbor", x: 1022)
+        let plan = MenuBarItemHider.plan(
+            items: [target, neighbor], sections: [target.id: .alwaysHidden], row: row, axCoverBleed: 5)
+        #expect(plan.alwaysHiddenCovers == [988...1022])
+    }
+
+    @Test("a blocked AX frame leaves no cover in the surrounding margin")
+    func blockedAXCoverLeavesNoMargin() {
+        let target = item("App", x: 993, w: 24)
+        let plan = MenuBarItemHider.plan(
+            items: [target], sections: [target.id: .alwaysHidden], row: row,
+            protectedFrames: [target.bounds], axCoverBleed: 5)
+        #expect(plan.alwaysHiddenCovers.isEmpty)
+    }
+
+    @MainActor
+    @Test("a fresh AX reading replans the full width after an item grows")
+    func growingItemRefreshesCover() {
+        let hider = MenuBarItemHider()
+        var target = item("App", x: 993, w: 24)
+        hider.rowRect = { row }
+        hider.listItems = { [target] in [target] }
+        hider.listingIsScanned = { true }
+        hider.shuttersSuppressed = true
+        hider.settings = { MenuBarSettings(sections: ["App": .alwaysHidden]) }
+        hider.reconcile()
+        #expect(hider.lastPlan.alwaysHiddenCovers == [988...1022])
+
+        target = item("App", x: 990, w: 34)
+        hider.listItems = { [target] in [target] }
+        hider.reconcile()
+        #expect(hider.lastPlan.alwaysHiddenCovers == [985...1029])
+    }
+
+    @Test("the card names a live activity that stays visible after its app is hidden")
+    func liveActivityRemainsVisible() {
+        let target = item("Example", x: 993, w: 24)
+        var activity = item("MenuBarAgent", x: 1020, w: 49)
+        activity.identifier = "live-activity-pill-app.example"
+        let plan = MenuBarItemHider.plan(
+            items: [target, activity], sections: [target.id: .alwaysHidden], row: row, axCoverBleed: 5)
+        #expect(plan.alwaysHiddenCovers == [988...1020])
+        var inputs = MenuBarHidingStatus.Inputs()
+        inputs.visibleLiveActivityApps = plan.visibleLiveActivityApps
+        #expect(MenuBarHidingStatus.assess(inputs).tone == .warning)
+        #expect(MenuBarCardCopy.status(inputs) == "macOS keeps the live activity for Example visible.")
+
+        let divider = MenuBarControlFrames(hidden: CGRect(x: 1080, y: 4, width: 24, height: 24))
+        let native = MenuBarItemHider.plan(
+            items: [target, activity], sections: [target.id: .alwaysHidden], row: row,
+            controls: divider, fitEdge: 960, axCoverBleed: 5)
+        #expect(native.alwaysHidden.map(\.id) == [target.id])
+        #expect(native.alwaysHiddenCovers.isEmpty)
+        #expect(native.visibleLiveActivityApps == ["Example"])
+    }
+
     // MARK: The shutter's clip
 
     @Test("clipping takes out only the cut, and drops slivers")

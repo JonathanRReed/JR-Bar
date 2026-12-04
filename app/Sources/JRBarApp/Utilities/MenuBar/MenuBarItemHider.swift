@@ -101,6 +101,8 @@ struct MenuBarHidePlan: Equatable, Sendable {
     /// Bar's ear stops short of it. Quartz.
     var overflowControlFrame: CGRect?
     var liveActivityFrames: [CGRect] = []
+    var visibleLiveActivityApps: [String] = []
+    var coverTargets: [pid_t: Set<Int>] = [:]
 
     /// Which items sit in which section, frames and titles aside — what
     /// the plan log follows. A clock ticking its minute or jittering by
@@ -144,6 +146,9 @@ struct MenuBarHidePlan: Equatable, Sendable {
 @MainActor
 final class MenuBarItemHider {
     static let log = Logger(subsystem: "devin.jrbar", category: "menubar")
+    // AX can report only the button even when the status item draws a badge
+    // beside it. Allow for the badge without painting over a neighbor.
+    nonisolated static let axCoverBleed: CGFloat = 5
 
     /// The current settings, supplied by the owning utility.
     var settings: @MainActor () -> MenuBarSettings = { MenuBarSettings() }
@@ -234,6 +239,7 @@ final class MenuBarItemHider {
     private let hiddenShutter = MenuBarShutter()
     private let alwaysHiddenShutter = MenuBarShutter()
     private var timer: Timer?
+    private var coverGeometryTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var distributedObservers: [NSObjectProtocol] = []
     private var settleTask: Task<Void, Never>?
@@ -677,10 +683,17 @@ final class MenuBarItemHider {
     }
 
     func inventoryDidRefresh() {
-        inventoryObserver.watch(MenuBarItemLister.inventoryWatches.filter { $0.key != ourPID })
         inventoryFrame = controlFrames().hidden
         onInventoryUpdate?()
+        let previousTargets = lastPlan.coverTargets
         reconcile()
+        // A changed plan already registered these sources during reconcile.
+        if previousTargets == lastPlan.coverTargets { watchInventoryGeometry() }
+    }
+
+    private func watchInventoryGeometry() {
+        inventoryObserver.watch(MenuBarItemLister.inventoryWatches.filter { $0.key != ourPID },
+                                coverTargets: lastPlan.coverTargets)
     }
 
     /// The 1 Hz pass, for what the listing loop cannot see. A boundary on
@@ -724,6 +737,7 @@ final class MenuBarItemHider {
         let controls = controlFrames()
         let frame = controls.hidden
         if listingIsScanned() {
+            checkCoverGeometry()
             guard controls.hasHost else { return }
             if !settleNeedsFreshListing, let frame, let inventoryFrame,
                abs(frame.maxX - inventoryFrame.maxX) > 2
@@ -732,8 +746,7 @@ final class MenuBarItemHider {
                 MenuBarItemLister.noteBarActivity()
             }
             // At rest under Accessibility the listing loop reconciles after
-            // every scan that sees a change; the tick only has to notice
-            // our own frame moving. A pass with nothing pending would
+            // every scan that sees a change. A pass with nothing pending would
             // re-plan the same listing and run the whole `onPlan` pipeline
             // for nothing, 60 times a minute.
             if quietAtRest(frame: frame) {
@@ -745,6 +758,30 @@ final class MenuBarItemHider {
         passFromTimer = true
         reconcile()
         passFromTimer = false
+    }
+
+    private func checkCoverGeometry() {
+        let targets = lastPlan.coverTargets
+        guard started, coverGeometryTask == nil, !targets.isEmpty,
+              !standingCovers.isEmpty, !captureLeaseHeld() else { return }
+        let watches = MenuBarItemLister.inventoryWatches
+        let items = lastPlan.hidden + lastPlan.alwaysHidden + lastPlan.shown
+        let frames = items.compactMap { item -> MenuBarAX.CoveredFrame? in
+            guard targets[item.ownerPID]?.contains(item.extrasIndex) == true,
+                  let source = watches[item.ownerPID],
+                  source.children.indices.contains(item.extrasIndex) else { return nil }
+            return MenuBarAX.CoveredFrame(element: source.children[item.extrasIndex], bounds: item.bounds)
+        }
+        guard !frames.isEmpty else { return }
+        let generation = listingGeneration()
+        coverGeometryTask = Task { [weak self] in
+            let changed = await Task.detached(priority: .utility) { MenuBarAX.coverGeometryChanged(frames) }.value
+            guard let self, !Task.isCancelled else { return }
+            self.coverGeometryTask = nil
+            if changed, self.listingGeneration() == generation, self.lastPlan.coverTargets == targets {
+                self.listingWait.activityChanged()
+            }
+        }
     }
 
     /// Our own frame at the last tick that reconciled.
@@ -788,6 +825,8 @@ final class MenuBarItemHider {
         timer = nil
         listingTask?.cancel()
         listingTask = nil
+        coverGeometryTask?.cancel()
+        coverGeometryTask = nil
         listingWait.signal()
         inventoryObserver.stop()
         if wasRunning { AppMenuExtent.shared.stop(.divider) }
@@ -825,6 +864,7 @@ final class MenuBarItemHider {
         if isRunning { AppMenuExtent.shared.stop(.divider) }
         timer?.invalidate()
         listingTask?.cancel()
+        coverGeometryTask?.cancel()
         listingWait.signal()
         inventoryObserver.stop()
         displayChangeWork?.cancel()
@@ -1169,11 +1209,14 @@ final class MenuBarItemHider {
                              revealed: open, caps: cappedAt,
                              protectedFrames: protectedFrames(),
                              obscuredFrames: obscuredFrames(),
-                             coverShown: coverShown)
+                             coverShown: coverShown,
+                             axCoverBleed: listingIsScanned() ? Self.axCoverBleed : 0)
         if open.contains(.hidden), plan.hiddenControlLength != nil {
             plan.hiddenControlLength = revealedLength(controls: controls)
         }
+        let coverTargetsChanged = lastPlan.coverTargets != plan.coverTargets
         lastPlan = plan
+        if coverTargetsChanged, started { watchInventoryGeometry() }
         if !open.contains(.hidden), let length = plan.hiddenControlLength {
             lastConcealedLength = length
             lastConcealedEdgeKey = edgeKey()
@@ -2503,7 +2546,8 @@ final class MenuBarItemHider {
                                  caps: MenuBarSpacerCaps = MenuBarSpacerCaps(),
                                  protectedFrames: [CGRect] = [],
                                  obscuredFrames: [CGRect] = [],
-                                 coverShown: Bool = false) -> MenuBarHidePlan {
+                                 coverShown: Bool = false,
+                                 axCoverBleed: CGFloat = 0) -> MenuBarHidePlan {
         var plan = MenuBarHidePlan()
         // A stable order: two overflowed items macOS stacks on one
         // position would otherwise trade places between listings and
@@ -2614,12 +2658,32 @@ final class MenuBarItemHider {
         // item stands, so a frame read there is a stale reading of an
         // item macOS already pushed, and a cover on it would paint a
         // gray box into our own blank stretch.
-        plan.liveActivityFrames = sorted.filter { $0.isLiveActivity && $0.bounds.intersects(row) }.map(\.bounds)
-        let blockers = plan.shown.filter { $0.bounds.intersects(row) }.map(\.bounds)
-            + protectedFrames + plan.liveActivityFrames
-            + [hiddenControl].compactMap { $0 }
-        plan.hiddenCovers = coverRuns(covered: hiddenToCover, blockers: blockers)
-        plan.alwaysHiddenCovers = coverRuns(covered: ahToCover, blockers: blockers)
+        let liveActivities = sorted.filter { item in
+            item.isLiveActivity && (item.bounds.intersects(row) || onForeignRow(item.bounds))
+        }
+        plan.liveActivityFrames = liveActivities.filter { $0.bounds.intersects(row) }.map(\.bounds)
+        let activityApps = Set(liveActivities.compactMap(\.liveActivityApp))
+        if !activityApps.isEmpty {
+            let concealed = (revealed.contains(.hidden) ? [] : plan.hidden)
+                + (revealed.contains(.alwaysHidden) ? [] : plan.alwaysHidden)
+            let names = concealed.compactMap { item -> String? in
+                guard let bundle = item.bundleID, activityApps.contains(bundle) else { return nil }
+                return item.displayName
+            }
+            plan.visibleLiveActivityApps = Set(names).sorted()
+        }
+        let fixedBlockers = protectedFrames + plan.liveActivityFrames + [hiddenControl].compactMap { $0 }
+        let blockers = plan.shown.filter { $0.bounds.intersects(row) }.map(\.bounds) + fixedBlockers
+        let hiddenNeighbors = revealed.contains(.alwaysHidden) ? plan.alwaysHidden : ahToCover
+        let deeperNeighbors = revealed.contains(.hidden) ? plan.hidden : hiddenToCover
+        let hiddenBlockers = axCoverBleed > 0
+            ? blockers + hiddenNeighbors.filter { $0.bounds.intersects(row) }.map(\.bounds) : blockers
+        let deeperBlockers = axCoverBleed > 0
+            ? blockers + deeperNeighbors.filter { $0.bounds.intersects(row) }.map(\.bounds) : blockers
+        plan.hiddenCovers = coverRuns(covered: hiddenToCover, blockers: hiddenBlockers, row: row, bleed: axCoverBleed)
+        plan.alwaysHiddenCovers = coverRuns(covered: ahToCover, blockers: deeperBlockers, row: row, bleed: axCoverBleed)
+        var coverTargets = (revealed.contains(.hidden) ? [] : hiddenToCover)
+            + (revealed.contains(.alwaysHidden) ? [] : ahToCover)
         // The swap: with a reveal out and the flag on, the shown run is
         // covered in place. Untouchables — protected owners, the native
         // «, the boundary itself — stay as blockers so a cover can
@@ -2634,10 +2698,17 @@ final class MenuBarItemHider {
             let untouchable = managedShown.filter {
                 MenuBarItemLister.isProtected($0) || $0.isNativeOverflowControl
             }.map(\.bounds)
-            plan.shownCovers = coverRuns(
-                covered: coverable,
-                blockers: untouchable + protectedFrames + plan.liveActivityFrames
-                    + [hiddenControl].compactMap { $0 })
+            let revealedItems = (revealed.contains(.hidden) ? plan.hidden : [])
+                + (revealed.contains(.alwaysHidden) ? plan.alwaysHidden : [])
+            let revealedFrames = revealedItems.filter { $0.bounds.intersects(row) }.map(\.bounds)
+            let swapBlockers = untouchable + fixedBlockers + revealedFrames
+            plan.shownCovers = coverRuns(covered: coverable, blockers: swapBlockers, row: row, bleed: axCoverBleed)
+            coverTargets += coverable
+        }
+        if axCoverBleed > 0 {
+            for item in coverTargets {
+                plan.coverTargets[item.ownerPID, default: []].insert(item.extrasIndex)
+            }
         }
         // macOS's own « sits at the visible run's left end — flush
         // against the boundary's spacer. It draws above any panel of
@@ -2685,8 +2756,8 @@ final class MenuBarItemHider {
     /// from each run: a cover must never hide what was not assigned,
     /// even when the bar packs two items into overlapping frames mid-
     /// reflow.
-    nonisolated static func coverRuns(covered: [MenuBarItem],
-                                      blockers: [CGRect]) -> [ClosedRange<CGFloat>] {
+    nonisolated static func coverRuns(covered: [MenuBarItem], blockers: [CGRect],
+                                      row: CGRect, bleed: CGFloat) -> [ClosedRange<CGFloat>] {
         var runs: [(start: CGFloat, end: CGFloat)] = []
         for item in covered.sorted(by: { $0.bounds.minX < $1.bounds.minX }) {
             if let last = runs.last {
@@ -2703,15 +2774,21 @@ final class MenuBarItemHider {
         }
         var out: [ClosedRange<CGFloat>] = []
         for run in runs {
-            var segments: [(CGFloat, CGFloat)] = [(run.start, run.end)]
-            for blocker in blockers where blocker.minX < run.end && blocker.maxX > run.start {
+            let start = max(row.minX, run.start - bleed)
+            let end = min(row.maxX, run.end + bleed)
+            var segments = [(start, end)]
+            for blocker in blockers where blocker.minX < end && blocker.maxX > start {
                 segments = segments.flatMap { seg in
                     [ (seg.0, min(seg.1, blocker.minX)),
                       (max(seg.0, blocker.maxX), seg.1) ]
                         .filter { $0.1 - $0.0 > 4 }
                 }
             }
-            out.append(contentsOf: segments.map { $0.0...$0.1 })
+            // If a blocker consumes the item, the margin alone isn't a cover.
+            out.append(contentsOf: segments.compactMap { lower, upper in
+                guard upper - lower > 4, upper > run.start, lower < run.end else { return nil }
+                return lower...upper
+            })
         }
         return out
     }
