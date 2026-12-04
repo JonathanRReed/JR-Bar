@@ -30,6 +30,9 @@ an agent wants approved. It never opens on its own, and opening it answers
 nothing. A plan is approved in the agent's own session, so its card offers
 **Answer in the session**.
 
+You can answer an ask as soon as it appears in the panel, and JR-Bar waits
+1.5 seconds before alerting you in case the agent resolves it on its own.
+
 To jump to the ask that has waited longest from any app, record a key for
 **Show the waiting ask** in **Settings > Advanced > Shortcuts and links > App actions**. It has no
 key until you record one (the app keeps it in its defaults as

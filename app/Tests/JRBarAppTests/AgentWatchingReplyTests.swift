@@ -31,15 +31,19 @@ struct AgentWatchingReplyTests {
         let coordinator: EventCoordinator
         var frontPID: Int32 = 41
         var soundDecisions = 0
+        var stageDecisions: [Bool] = []
 
         init() {
             core.apply(.state(Self.state(request: "r1")))
-            coordinator = EventCoordinator(core: core, hudAnchor: { nil })
+            coordinator = EventCoordinator(core: core, askNoticeHold: .zero, hudAnchor: { nil })
             coordinator.frontmostApp = { [weak self] in ("dev.jr.synthetic-terminal", self?.frontPID) }
             coordinator.sessionInFront = { [replies] _ in await replies.read() }
             // Observe the decision only. No banner, sound, hardware or daemon.
-            coordinator.deliveryRules = { [weak self] delivery, _ in
+            coordinator.deliveryRules = { [weak self] delivery, event in
                 if delivery.sound != nil { self?.soundDecisions += 1 }
+                if event.kind == "escalation_stage", let pulse = delivery.statusPulse {
+                    self?.stageDecisions.append(pulse)
+                }
                 return .nothing
             }
         }
@@ -79,6 +83,18 @@ struct AgentWatchingReplyTests {
         try await settle { harness.replies.returned == 1 }
         #expect(harness.coordinator.inFrontVerdict?.inFront == false)
         #expect(harness.soundDecisions == 1)
+    }
+
+    @Test("a stage delivered during the ask's check uses the same reply")
+    func stageUsesAskReply() async throws {
+        let harness = Harness()
+        harness.open()
+        try await settle { harness.replies.pending.count == 1 }
+        harness.coordinator.handle(CoreEvent(id: "stage", kind: "escalation_stage", session: Self.session, stage: 2))
+        #expect(harness.stageDecisions == [false])
+        harness.replies.resolve(0, false)
+        try await settle { harness.replies.returned == 1 }
+        #expect(harness.stageDecisions == [false, true])
     }
 
     @Test("resolution discards the pending reply even before its next state arrives")
