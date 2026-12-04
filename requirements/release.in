@@ -2,7 +2,7 @@
 # Versions must match pyproject.toml and release-constraints.txt.
 pip==26.1.2
 setuptools==84.2.1
-wheel==0.47.0
+wheel==0.48.0
 pyinstaller==6.21.0
 pyobjc-framework-Cocoa==12.2.1
 pyobjc-framework-Quartz==12.2.1
