@@ -362,12 +362,19 @@ struct ScreenBarPeekTests {
         #expect(ScreenBarController.sameWingSubject(asking, ScreenBarWingSlot(text: "Needs you ·2", provider: "claude", tone: .attention)))
     }
 
-    @Test func aGhostFromAnotherDisplayIsNotKept() {
-        let here = CGRect(x: 0, y: 900, width: 1440, height: 40)
-        let rects: [ScreenBarWingSide: CGRect] = [.left: CGRect(x: 500, y: 910, width: 120, height: 24),
-                                                 .right: CGRect(x: 3000, y: 910, width: 120, height: 24)]
-        let kept = ScreenBarController.ghostRectsKept(rects, onWindow: here)
-        #expect(Set(kept.keys) == [.left])
+    @MainActor @Test func dismissalsEndWhenTheDisplayPlacementChanges() {
+        let controller = ScreenBarController(nativeNoticesEnabled: false)
+        controller.wings = ScreenBarWings(left: ScreenBarWingSlot(text: "Working", provider: "codex"))
+        let frame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let primary = ScreenBarController.DisplayPlacement(id: 1, frame: frame, scale: 2)
+        controller.noteDisplayPlacement(primary)
+        controller.dismissWing(.left)
+        controller.noteDisplayPlacement(primary)
+        #expect(controller.hasDismissedWings)
+
+        let other = ScreenBarController.DisplayPlacement(id: 2, frame: frame.offsetBy(dx: 1440, dy: 0), scale: 2)
+        controller.noteDisplayPlacement(other)
+        #expect(!controller.hasDismissedWings)
     }
 
     @Test func workingProviderTurnsKeepAWingDismissed() {

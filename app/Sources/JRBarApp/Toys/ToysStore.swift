@@ -26,11 +26,16 @@ final class ToysStore {
         didSet {
             scheduleSave()
             if state.aquarium != oldValue.aquarium { aquarium?.stateReplaced() }
+            if (oldValue.notch.enabled && !state.notch.enabled)
+                || (oldValue.notch.islandEnabled && !state.notch.islandEnabled) {
+                onNotchHidden?()
+            }
             if state.notchBuddy.enabled != oldValue.notchBuddy.enabled { notchBuddy.syncRuntime() }
             if state.confetti.enabled != oldValue.confetti.enabled { confetti.roomChanged() }
             if state.seasonal != oldValue.seasonal { syncSeasonal() }
         }
     }
+    @ObservationIgnored var onNotchHidden: (@MainActor () -> Void)?
 
     /// Seasonal touches' day (`SeasonalStore`): the tank, the buddy, the
     /// notch and Settings dress from it.

@@ -53,6 +53,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private let snoozedItem = NSMenuItem()
     private let escalationItem = NSMenuItem()
     private let showBarItem: NSMenuItem
+    private let showNotchWingsItem = NSMenuItem(title: "Show Notch Marks Again",
+                                              action: #selector(showNotchWings(_:)), keyEquivalent: "")
     private let renderer = StatusIconRenderer.shared
     private var currentSpec: StatusIconSpec?
     private var currentImageKey: StatusIconSpec?
@@ -104,6 +106,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private var aggregateTint: NSColor?
     private(set) var isPulsing = false
     var onToggleScreenBar: (@MainActor (Bool) -> Void)?
+    var canShowNotchWings: (@MainActor () -> Bool)?
+    var onShowNotchWings: (@MainActor () -> Void)?
     var onTogglePanel: (@MainActor () -> Void)?
     var onOpenSettings: (@MainActor () -> Void)?
     var onOpenHistory: (@MainActor () -> Void)?
@@ -211,6 +215,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         escalationItem.isEnabled = false
         showBarItem.target = self
         showBarItem.state = .on
+        showNotchWingsItem.target = self
+        showNotchWingsItem.isHidden = true
 
         showHiddenItem.target = self
         showHiddenItem.isHidden = true
@@ -242,6 +248,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             }
             if index == 1 {
                 menu.addItem(showBarItem)
+                menu.addItem(showNotchWingsItem)
             }
         }
         menu.autoenablesItems = false
@@ -258,7 +265,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === self.menu else { return }
-        prepareHiddenItemsRow()
+        prepareConditionalRows()
         onMenuWillOpen?()
     }
 
@@ -1257,20 +1264,22 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         return button.convert(window.convertPoint(fromScreen: screenPoint), from: nil)
     }
 
-    /// The rows that depend on the moment: the hidden items, and Creator
-    /// Micro once a pad has been seen.
+    /// Refresh the menu just before it opens.
     func preparedMenu() -> NSMenu {
         refreshMenuDetail()
-        prepareHiddenItemsRow()
+        prepareConditionalRows()
         creatorMicroItem?.isHidden = showsCreatorMicro?() != true
         return menu
     }
 
-    private func prepareHiddenItemsRow() {
+    private func prepareConditionalRows() {
         showHiddenItem.isHidden = canShowHiddenItems?() != true
+        showNotchWingsItem.isHidden = canShowNotchWings?() != true
     }
 
     @objc private func showHiddenItems(_ sender: NSMenuItem) { showHiddenItemsAction?() }
+
+    @objc private func showNotchWings(_ sender: NSMenuItem) { onShowNotchWings?() }
 
     @objc private func openProviderUsage(_ sender: NSMenuItem) {
         guard let provider = sender.representedObject as? String else { return }

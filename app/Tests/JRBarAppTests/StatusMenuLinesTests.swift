@@ -10,6 +10,30 @@ import Testing
 struct StatusMenuLinesTests {
     static let now: Double = 1_790_000_000
 
+    @MainActor @Test func menuOffersRestorationOnlyWhileAWingIsDismissed() throws {
+        _ = NSApplication.shared
+        let screenBar = ScreenBarController(nativeNoticesEnabled: false)
+        let slot = ScreenBarWingSlot(text: "Working", provider: "codex")
+        screenBar.wings = ScreenBarWings(left: slot, right: slot)
+        let status = StatusItemController(desktop: DesktopServices())
+        defer { status.tearDown() }
+        status.canShowNotchWings = { screenBar.hasDismissedWings }
+        status.onShowNotchWings = { screenBar.restoreWings() }
+        let menu = status.preparedMenu()
+        let item = try #require(menu.items.first { $0.title == "Show Notch Marks Again" })
+        #expect(item.isHidden)
+
+        screenBar.dismissWing(.left)
+        screenBar.dismissWing(.right)
+        status.menuWillOpen(menu)
+        #expect(!item.isHidden && item.isEnabled)
+        let action = try #require(item.action)
+        #expect(NSApplication.shared.sendAction(action, to: item.target, from: item))
+        #expect(!screenBar.hasDismissedWings)
+        status.menuWillOpen(menu)
+        #expect(item.isHidden)
+    }
+
     @MainActor @Test func summaryVisibilityUsesConnectionAndState() throws {
         _ = NSApplication.shared
         let controller = StatusItemController(desktop: DesktopServices())
