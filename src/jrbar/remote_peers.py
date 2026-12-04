@@ -71,6 +71,7 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from .models import AgentMode, AgentStatus
+from .peer_ssh import supported_hybrid_kex
 from .private_io import atomic_private_write, ensure_private_directory, read_private_text
 from .remote_peer_model import (
     _MACHINE_RE as _MACHINE_RE,
@@ -896,6 +897,7 @@ def sftp_command(
     timeout: float,
     max_bytes: int,
     sftp_path: Path = SFTP_PATH,
+    hybrid_kex: str = "",
 ) -> tuple[str, ...]:
     """The exact argv for one read. Pure, so a test can assert its shape.
 
@@ -911,6 +913,8 @@ def sftp_command(
     options: list[str] = []
     for option in (*_SFTP_SAFETY_OPTIONS, f"ConnectTimeout={connect_timeout}"):
         options.extend(("-o", option))
+    if hybrid_kex:
+        options.extend(("-o", f"KexAlgorithms=^{hybrid_kex}"))
     return (
         str(sftp_path),
         "-q",
@@ -991,6 +995,11 @@ class SecureShellPeerReader:
             raise RemotePeerError(FAILURE_NO_TRANSPORT) from error
         destination = workspace / "ledger.json"
         try:
+            probe_started = time.monotonic()
+            hybrid_kex = supported_hybrid_kex(subprocess.run)
+            transfer_timeout = max(0.5, float(timeout)) - (time.monotonic() - probe_started)
+            if transfer_timeout <= 0:
+                raise RemotePeerError(FAILURE_TIMED_OUT)
             argv = sftp_command(
                 host,
                 remote_path,
@@ -998,6 +1007,7 @@ class SecureShellPeerReader:
                 timeout=timeout,
                 max_bytes=max_bytes,
                 sftp_path=binary,
+                hybrid_kex=hybrid_kex,
             )
             try:
                 completed = subprocess.run(  # fixed absolute argv, shell=False, no remote command
@@ -1006,7 +1016,7 @@ class SecureShellPeerReader:
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     text=True,
-                    timeout=max(0.5, float(timeout)),
+                    timeout=transfer_timeout,
                     check=False,
                     env=_child_environment(),
                 )

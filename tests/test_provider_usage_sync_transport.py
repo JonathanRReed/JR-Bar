@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -51,9 +52,11 @@ def test_sftp_command_is_batch_only_strict_and_never_uses_shell__and_2_more(tmp_
     # --- scenario: fetch_peer_packet_uses_bounded_temp_and_returns_bytes
     observed = {}
 
-    def runner(command, *, timeout, check, capture_output, text):
+    def runner(command, *, timeout, check, text, **kwargs):
+        if command[0] == "/usr/bin/ssh":
+            return subprocess.CompletedProcess(command, 0, "")
         assert check is False
-        assert capture_output is True
+        assert kwargs["capture_output"] is True
         assert text is True
         assert timeout == 20.0
         batch_path = Path(command[command.index("-b") + 1])
@@ -68,6 +71,23 @@ def test_sftp_command_is_batch_only_strict_and_never_uses_shell__and_2_more(tmp_
     assert result == SftpFetchResult("macbook", True, b"remote-packet", None)
     assert observed["command"][0] == "/usr/bin/sftp"
 
+
+
+def test_usage_sync_prefers_supported_hybrid_key_exchange(tmp_path: Path) -> None:
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(tuple(command))
+        if command[0] == "/usr/bin/ssh":
+            assert tuple(command) == ("/usr/bin/ssh", "-Q", "kex")
+            return subprocess.CompletedProcess(command, 0, "mlkem768x25519-sha256\n")
+        assert command[0] == "/usr/bin/sftp"
+        assert "-oKexAlgorithms=^mlkem768x25519-sha256" in command
+        assert "-oControlPath=none" in command
+        return subprocess.CompletedProcess(command, 255)
+
+    assert fetch_peer_packet(peer(tmp_path), runner=runner).reason == "sftp_failed"
+    assert [command[0] for command in calls] == ["/usr/bin/ssh", "/usr/bin/sftp"]
 
 
 def test_fetch_failure_is_bounded_and_does_not_return_stderr__and_1_more(tmp_path: Path) -> None:

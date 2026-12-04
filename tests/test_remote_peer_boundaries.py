@@ -113,6 +113,9 @@ def test_transport_discards_unused_output(tmp_path, monkeypatch) -> None:
         if argv[0] == "/fake/tailscale":
             assert kwargs["stdout"] is subprocess.PIPE
             return subprocess.CompletedProcess(argv, 0, "{}")
+        if argv[0] == "/usr/bin/ssh":
+            assert kwargs["stdout"] is subprocess.PIPE
+            return subprocess.CompletedProcess(argv, 0, "")
         assert kwargs["stdout"] is subprocess.DEVNULL
         Path(argv[-1]).write_text(document(), encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0)
@@ -121,7 +124,7 @@ def test_transport_discards_unused_output(tmp_path, monkeypatch) -> None:
     assert remote_peers.discover_peers() == ()
     reader = remote_peers.SecureShellPeerReader(scratch_dir=tmp_path / "scratch")
     assert reader("mac-b", "/ledger.json", timeout=1.0, max_bytes=65536) == document()
-    assert len(seen) == 2
+    assert len(seen) == 3
     assert all(kwargs["stderr"] is subprocess.DEVNULL for kwargs in seen)
 
 
