@@ -308,3 +308,23 @@ def test_resetting_protection_does_not_take_a_grant_written_since_the_last_look(
 
     assert _consented(path, "claude")
     assert not _consented(path, "codex")
+
+
+def test_resetting_protection_holds_back_a_grant_it_cannot_put_back(headless, monkeypatch, tmp_path) -> None:
+    daemon = _SealedDaemon(headless, monkeypatch)
+    seals, path = _wire(daemon, tmp_path)
+    _consent(path, "claude")
+    daemon.adopt()
+    seals.inspect_all()
+    _hand_grant(path, "codex")
+    monkeypatch.setattr(seals, "_write_repaired", lambda name, document: None)
+
+    daemon.adopt()
+
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert any(
+        row["provider_id"] == "codex" and row.get("usage_consent_version", 0) >= 1 for row in raw["providers"]
+    ), "the file could not be put back"
+    daemon.restart()
+    _wire(daemon, tmp_path)
+    assert not _consented(path, "codex"), "and the grant was not sealed"

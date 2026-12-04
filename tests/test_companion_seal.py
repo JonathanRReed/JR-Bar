@@ -460,6 +460,37 @@ def test_a_widening_held_back_still_takes_the_narrowing_beside_it(rig: Rig) -> N
     assert rig.seal.notice() is not None
 
 
+def test_keeping_a_held_browser_widening_does_not_bring_back_a_revoked_profile(rig: Rig) -> None:
+    path = rig.paths[BROWSER_CONSENT]
+    store = BrowserConsentStore.empty().grant(
+        provider_id="claude",
+        browser="chrome",
+        profile="Default",
+        domains=("example.test",),
+        fields=("sessionKey",),
+        background_repair=False,
+        granted_at=NOW,
+    )
+    save_browser_consents(store, path)
+    rig.settle()
+
+    def widen(document: dict) -> None:
+        document["consents"][0]["background_repair"] = True
+
+    rig.edit(BROWSER_CONSENT, widen)
+    assert _allowed(path)
+    # The person revokes the profile in the app while the widening waits.
+    save_browser_consents(BrowserConsentStore.empty(), path, loaded=load_browser_consents(path))
+    rig.settle()
+    assert not _allowed(path)
+
+    rig.seals.keep("browser_consent")
+    rig.settle()
+
+    assert not _allowed(path)
+    assert rig.read(BROWSER_CONSENT)["consents"] == []
+
+
 def test_dropping_a_browser_consent_by_hand_is_accepted(rig: Rig) -> None:
     path = rig.paths[BROWSER_CONSENT]
     save_browser_consents(

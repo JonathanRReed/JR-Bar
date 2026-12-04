@@ -152,6 +152,8 @@ def _usage_grant_onto(current: Mapping[str, Any], candidate: Mapping[str, Any], 
     rows = dict(current.get("rows", {}))
     held = allowed.get("rows", {})
     for identity, row in candidate.get("rows", {}).items():
+        if identity in held and identity not in rows:
+            continue  # withdrawn since the change was held: it stays off
         if identity not in held or row[0] > held[identity][0]:
             rows[identity] = row
     return {"rows": rows}
@@ -226,9 +228,12 @@ def _browser_grant_onto(
     rows = {_browser_identity(row): row for row in current}
     held = {_browser_identity(row): row for row in allowed}
     for row in candidate:
-        before = held.get(_browser_identity(row))
+        identity = _browser_identity(row)
+        before = held.get(identity)
+        if before is not None and identity not in rows:
+            continue  # revoked since the change was held: it stays revoked
         if before is None or _browser_grants([before], [row]):
-            rows[_browser_identity(row)] = row
+            rows[identity] = row
     return sorted(rows.values(), key=_canonical)
 
 
@@ -286,6 +291,8 @@ def _integrations_grant_onto(
             result[key] = True
     for key in _INTEGRATION_TEXTS:
         value = candidate.get(key)
+        if allowed.get(key) is not None and current.get(key) is None:
+            continue  # cleared since the change was held: it stays cleared
         if value is not None and value != allowed.get(key):
             result[key] = value
     return result
@@ -503,7 +510,12 @@ class CompanionSeals:
                     document = json.loads(read_private_text(path, max_bytes=4 * 1024 * 1024))
                 except (OSError, ValueError):
                     document = None
-                self.record(name, path, document if isinstance(document, dict) else {})
+                # What the check lets through, not what the file says: a
+                # grant written there since the last look is held back even
+                # if putting the file back fails.
+                document = self.guard(name, path, document if isinstance(document, dict) else {})
+                self.record(name, path, document)
+            self._candidates.clear()
 
     def keep(self, label: str) -> None:
         """A person said yes to an ignored change: take it and seal it."""
