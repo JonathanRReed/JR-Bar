@@ -151,7 +151,7 @@ OpenCode's local database and says "no quota source".
 
 The one real quota source is an **OpenCode Go** subscription. When the
 OpenCode provider is enabled and a Go key exists, JR-Bar asks
-`opencode.ai` for three windows:
+`opencode.ai/inference/go/v1/usage` for three windows:
 
 - the rolling 5-hour window, which can drive the lights;
 - the weekly window, which can drive the lights;

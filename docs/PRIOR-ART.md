@@ -151,6 +151,16 @@ presentation, local read and visit receipts, and keyboard traversal
 semantics. The P3.35 stack follows the same high-level rule that activity
 may change selection priority without reordering the underlying identity map.
 
+### Provider usage readers, 2026-12-03
+
+Studied [T3 Code at `a86306b3`](https://github.com/pingdotgg/t3code/commit/a86306b39d9c545f5a2b89a660a34cc423b162f4)
+under the [MIT license](https://github.com/pingdotgg/t3code/blob/a86306b39d9c545f5a2b89a660a34cc423b162f4/LICENSE).
+Its Codex and Claude adapters show how to read account limits, scoped model
+windows, and monthly spend without mixing them with transcript estimates.
+Its Cursor reader uses the percentage fields returned by the dashboard.
+Its OpenCode and Antigravity readers use Go or workspace quotas and the
+Antigravity CLI, respectively. JR-Bar implements its own parsers.
+
 ### The 2026-09-24 pass
 
 Snapshot studied: MIT, commit `cb1a3f34` (tag

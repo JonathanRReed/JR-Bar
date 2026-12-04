@@ -3246,6 +3246,7 @@ identifier for help only; views never shorten it into the account line.
 | `codex` | `rateLimits.planType` from `codex app-server`'s `account/rateLimits/read`, else a rollout's `plan_type`, else the `chatgpt_plan_type` claim in `~/.codex/auth.json`'s `id_token` |
 | `claude` | `oauthAccount`'s tier words in `~/.claude.json` (`userRateLimitTier`, `organizationRateLimitTier`, `seatTier`, `organizationType`), rendered as Claude's own UI renders them ("Pro", "Max 5x", "Max 20x"). The usage endpoint states no plan at all. |
 | `cursor` | `account.membershipType` when the payload carries it |
+| `gemini` | `paidTier` or `currentTier` from a Code Assist project discovery response, when the response gives the tier a name or ID |
 | `devin`, `grok`, `antigravity` | a `plan` / `planName` / `tier` string when the payload carries one; otherwise `null` |
 | `openai-api` | not applicable — an API key has no consumer plan |
 
@@ -3326,6 +3327,25 @@ Menu bar item shortcuts are app-owned preferences in
 `MenuBarSettings.itemHotkeyBindings`. The app resolves and presses the selected
 Accessibility item after a person presses its shortcut. These bindings are not
 core facts or daemon commands and do not require a Python settings migration.
+
+### Provider quota readings (additive, 2026-12-03)
+
+These readings use the existing window, account and credit fields.
+
+- Codex reports a `monthly` window when a rolling window states a duration
+  of 28 to 31 days. A finite `individualLimit` becomes a separate
+  `monthly-spend` window, named Monthly spend for USD or Monthly credit
+  limit for credits. Both are display-only. An unlimited spend cap has no
+  percentage window.
+- Claude reports an explicit `model_scoped` weekly window under the model's
+  name, and a finite enabled extra usage budget as `monthly-spend`. These
+  use the existing window fields. A monthly reset is shown only when stated.
+- Cursor maps the dashboard's `totalPercentUsed`, `autoPercentUsed`, and
+  `apiPercentUsed` to the existing Included plan, Auto + Composer, and API
+  models windows. It uses the reported billing-cycle end.
+- Gemini can populate `account.plan` and `credits_remaining` from the
+  existing Code Assist project discovery response. The credit balance is
+  for Google One AI credits. Per-model buckets keep their own reset times.
 
 
 ### Kiro CLI-owned allowances
