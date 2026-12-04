@@ -161,6 +161,12 @@ Its Cursor reader uses the percentage fields returned by the dashboard.
 Its OpenCode and Antigravity readers use Go or workspace quotas and the
 Antigravity CLI, respectively. JR-Bar implements its own parsers.
 
+Checked the monthly spend fields against the
+[Codex app-server schema at `8e5955eb`](https://github.com/openai/codex/blob/8e5955ebab2f6a9d8a7d531cd2791d478d44b5ac/codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json)
+and the tier, credit and bucket fields against
+[Gemini CLI at `d2d10b90`](https://github.com/google-gemini/gemini-cli/blob/d2d10b90a3213704c77c31b58cbb5669cfdadecd/packages/core/src/code_assist/types.ts).
+Both are licensed under Apache-2.0.
+
 ### The 2026-09-24 pass
 
 Snapshot studied: MIT, commit `cb1a3f34` (tag
