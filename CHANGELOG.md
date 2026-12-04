@@ -15,6 +15,7 @@ JR-Bar 0.12.0 keeps the usage switches honest, reads more of what the major prov
 - Codex shows its monthly quota and individual spend limits when the account reports them. Claude shows its per-model windows and monthly spend, Cursor uses the quota percentages and billing-cycle reset it reports, Gemini shows its Code Assist tier and Google One AI credits, and OpenCode Go reads its documented usage endpoint.
 - Remote peers prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) when both Macs support it. macOS listed a classical exchange first, so peers had been choosing it. A new setting requires post-quantum exchange and says why when either Mac cannot agree on one.
 - JR-Fleet can read a local dashboard feed: the `dashboard_feed` command and `/dashboard.json` give sessions, quotas with burn rate and projected empty time, and when each reading last succeeded. A privacy setting chooses full detail, no titles, or counts only. Sessions also carry their phase, timing, ask kind and T3 Code thread.
+- The background service runs on PyObjC 13.1 and hidapi 0.15.0, and the release is built with PyInstaller 6.22.3, setuptools 84.2.1 and pip 26.3 from a regenerated hash-pinned lock. The Creator Micro's HID extension still loads without AppKit.
 
 ## 0.11.0
 
