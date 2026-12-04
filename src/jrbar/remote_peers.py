@@ -1009,7 +1009,9 @@ class SecureShellPeerReader:
         destination = workspace / "ledger.json"
         try:
             probe_started = time.monotonic()
-            supported = supported_kex(subprocess.run)
+            # The query takes at most a quarter of the read's time, so the
+            # transfer keeps the rest.
+            supported = supported_kex(subprocess.run, timeout=min(1.0, max(0.25, float(timeout) / 4)))
             # A refresh can still be in flight when the setting is tightened.
             require_pq_kex = self.require_pq_kex or (
                 self.require_pq_kex_now is not None and self.require_pq_kex_now()

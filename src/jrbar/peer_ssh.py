@@ -32,14 +32,15 @@ def is_kex_mismatch(stderr: object) -> bool:
     return isinstance(stderr, str) and "no matching key exchange method found" in stderr
 
 
-def supported_kex(runner: Callable[..., object]) -> frozenset[str]:
-    """Return the algorithms reported by the local client."""
+def supported_kex(runner: Callable[..., object], *, timeout: float = 1.0) -> frozenset[str]:
+    """Return the algorithms reported by the local client, asking it for at
+    most ``timeout`` seconds."""
     global _cached_kex
     # Serialize the first query when ledger and usage sync start together.
     with _KEX_QUERY_LOCK:
         if _cached_kex is not None and _cached_kex[0] is runner:
             return _cached_kex[1]
-        supported = _query_kex(runner)
+        supported = _query_kex(runner, timeout)
         # A query that timed out or failed says nothing about the client:
         # ask again next time rather than read "no post-quantum" until restart.
         if supported:
@@ -52,14 +53,14 @@ def hybrid_kex_list(supported: frozenset[str], *, required: bool) -> str:
     return ",".join(algorithm for algorithm in allowed if algorithm in supported)
 
 
-def _query_kex(runner: Callable[..., object]) -> frozenset[str]:
+def _query_kex(runner: Callable[..., object], timeout: float) -> frozenset[str]:
     try:
         result = runner(
             ("/usr/bin/ssh", "-Q", "kex"),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=2.0,
+            timeout=timeout,
             check=False,
             text=True,
             env={},
