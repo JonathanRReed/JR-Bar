@@ -122,7 +122,9 @@ jrbar providers refresh           # read now
 ```
 
 Every provider's usage is off until you turn it on, so a new install shows
-"off (not turned on)" for each. See
+"off (not turned on)" for each. Once JR-Bar protects its settings, a switch
+turned on with the `jrbar` command waits for you: the command says it is not
+on yet, and Settings shows the change with Keep change and Discard change. See
 [usage-sources.md](usage-sources.md#usage-is-off-until-you-turn-a-provider-on).
 
 A card, or a line of `jrbar usage`, is in one of these states:

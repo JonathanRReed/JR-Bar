@@ -73,7 +73,13 @@ with whose sign-in, in the same words:
 
 - Setup, on the Agents step ("Show Claude usage?" with Turn on or Not now);
 - Settings > Agents > Provider usage;
-- `jrbar providers usage claude on` (and `off`).
+- `jrbar providers usage claude on` (and `off`). While JR-Bar protects its
+  settings, turning one on here is held until you click Keep change in
+  Settings; the command says so instead of saying it is on.
+
+A switch is on only when JR-Bar has your consent for the version of the read
+it makes now. If you turned one on for an earlier version, the switch shows
+off and asks you to turn it on again.
 
 | Provider | Asks | With |
 | --- | --- | --- |
