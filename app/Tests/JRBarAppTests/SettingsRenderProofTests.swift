@@ -1089,8 +1089,8 @@ extension SettingsRenderProofTests {
         }
         #expect(fixture.core.settings?.document == beforeSearch, "Search must not write settings to reveal a control")
         let settingsCount = expected.values.filter { !$0.hasPrefix("studio.") }.count
-        #expect(expected.count == 154)
-        #expect(settingsCount == 110)
+        #expect(expected.count == 155)
+        #expect(settingsCount == 111)
         print("Catalogue homes: \(expected.count) keys rendered exactly once by destination, \(settingsCount) Settings and \(expected.count - settingsCount) Studio")
     }
 
