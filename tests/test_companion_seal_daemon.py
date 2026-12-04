@@ -129,3 +129,89 @@ def test_resetting_protection_seals_the_files_as_they_are(headless, monkeypatch,
 
     assert daemon.seal.notice() is None
     assert _consented(path, "claude") and not _consented(path, "codex")
+
+
+def test_a_settings_save_lost_to_an_outside_edit_keeps_the_daemons_own_consent(headless, monkeypatch, tmp_path) -> None:
+    """The bug on a Mac whose switches all went back to off: the ledger was
+    marked settled when memory took it in, a save of settings.json lost to
+    an outside edit, the older ledger came back from disk, and the next read
+    of provider-usage.json put every consent back to nothing."""
+    from jrbar.core_runtime import _sync_companion_ledger
+
+    daemon = _SealedDaemon(headless, monkeypatch)
+    seals, path = _wire(daemon, tmp_path)
+    _consent(path, "claude")
+    daemon.adopt()
+    _consent(path, "codex")
+    saves: list[None] = []
+    monkeypatch.setattr(daemon.controller, "_core_save_settings_soon", lambda: saves.append(None))
+    _sync_companion_ledger(daemon.controller)
+    assert saves
+    # Something else saved settings.json first (the jrbar command, an editor).
+    document = daemon.file()
+    daemon.path.write_text(json.dumps(document) + "\n", encoding="utf-8")
+    daemon.controller._core_settings_conflict = "settings.json changed on disk"
+    daemon.controller._core_adopt_settings_from_disk()
+
+    assert _consented(path, "claude") and _consented(path, "codex")
+    assert daemon.seal.notice() is None
+    _sync_companion_ledger(daemon.controller)
+    assert daemon.controller.settings.companion_seals == seals.ledger()
+
+
+def test_the_seals_stay_pending_until_the_settings_file_holds_them(headless, monkeypatch, tmp_path) -> None:
+    from jrbar.core_runtime import _sync_companion_ledger
+
+    daemon = _SealedDaemon(headless, monkeypatch)
+    seals, path = _wire(daemon, tmp_path)
+    daemon.adopt()
+    monkeypatch.setattr(daemon.controller, "_core_save_settings_soon", lambda: None)
+    _consent(path, "codex")
+    _sync_companion_ledger(daemon.controller)
+
+    assert PROVIDER_USAGE in seals._pending
+
+    monkeypatch.undo()
+    daemon.flush()
+
+    assert seals._pending == {}
+    assert daemon.file()["companion_seals"] == seals.ledger()
+
+
+def test_a_restart_before_the_ledger_is_saved_keeps_earlier_consents_and_offers_the_new_one(
+    headless, monkeypatch, tmp_path
+) -> None:
+    daemon = _SealedDaemon(headless, monkeypatch)
+    _seals, path = _wire(daemon, tmp_path)
+    _consent(path, "claude")
+    daemon.adopt()
+    _consent(path, "codex")  # killed before the settings took the new seal in
+
+    daemon.restart()
+    _wire(daemon, tmp_path)
+
+    assert _consented(path, "claude") and not _consented(path, "codex")
+    daemon.controller._core_publish_settings()
+    assert daemon.shown()["changed"] == {
+        "keys": ["provider_usage_consent"],
+        "at": daemon.shown()["changed"]["at"],
+        "can_keep": True,
+    }
+    daemon.controller._core_dispatch("keep_protected_change", {})
+    assert _consented(path, "claude") and _consented(path, "codex")
+
+
+def test_quitting_puts_a_fresh_seal_into_the_settings(headless, monkeypatch, tmp_path) -> None:
+    daemon = _SealedDaemon(headless, monkeypatch)
+    seals, path = _wire(daemon, tmp_path)
+    _consent(path, "claude")
+    daemon.adopt()
+    _consent(path, "codex")
+
+    daemon.controller._core_quit_flush()
+
+    assert daemon.file()["companion_seals"] == seals.ledger()
+    daemon.restart()
+    _wire(daemon, tmp_path)
+    assert _consented(path, "claude") and _consented(path, "codex")
+    assert daemon.seal.notice() is None

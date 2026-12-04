@@ -4470,7 +4470,10 @@ def _sync_companion_ledger(self) -> None:
         self.settings = replace(self.settings, companion_seals=ledger)
         self._core_settings_dirty = True
         self._core_save_settings_soon()
-    companions.settled(ledger)
+    # Not settled here: the seals stay pending until a save of the settings
+    # lands (``_core_flush_settings``). A save that loses to an outside edit
+    # brings the older ledger back from disk, and the next sync puts the
+    # pending seals in again instead of judging the files by the old ones.
 
 
 def _seal_current_settings(self, seal) -> None:
@@ -5659,6 +5662,13 @@ def build_headless_controller_class() -> type:
         def _core_quit_flush(self) -> None:
             """The daemon's last words: the usage sample buffer to disk,
             then every mounted strip off."""
+            # A consent sealed in the last second has not reached the
+            # settings yet: put it in, so the next start judges the consent
+            # files by the seals they were written under.
+            try:
+                _sync_companion_ledger(self)
+            except Exception:
+                legacy.log_status_bar(f"core: consent seals not synced at quit: {traceback.format_exc(limit=3)}")
             # The persistence writer has drained by now; a toggle whose
             # write failed or never got queued is written here.
             if self._core_settings_dirty:
@@ -8474,6 +8484,10 @@ def build_headless_controller_class() -> type:
                         )
                         return False
                     self._core_settings_refusal = None
+                    companions = getattr(self, "_core_companions", None)
+                    if companions is not None:
+                        # The file holds these seals now; they need not stay pending.
+                        companions.settled(getattr(current, "companion_seals", None) or {})
                     if self.settings is not current:
                         # A newer document arrived while this one was written.
                         self._core_settings_dirty = True

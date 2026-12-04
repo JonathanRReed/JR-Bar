@@ -32,6 +32,15 @@ has no key (the ``jrbar`` command line, a test) guards and records nothing, so
 it reads and writes as it always did, and the daemon treats what it wrote as
 any other outside edit. The first time the daemon sees a file it has no seal
 for, it adopts what is there.
+
+A new seal reaches ``settings.json`` a moment after the file it seals: the
+settings are saved on the persistence writer. Until the settings file holds
+it, the seal stays pending here, so a settings save that loses to an outside
+edit, or a quit in between, does not take the daemon back to an older seal.
+The sealed copy keeps the last few sealed consents, each under its own MAC,
+so a ledger that is one step behind (the daemon was killed before the
+settings were saved) still finds what it sealed. Then only the newest change
+is held back for Keep the change, and every consent sealed before it stays.
 """
 
 from __future__ import annotations
@@ -57,6 +66,8 @@ BROWSER_CONSENT: Final = "browser_consent"
 INTEGRATIONS: Final = "integrations"
 
 _DEFAULT_ROW: Final = "default"
+#: How many sealed consents the sealed copy keeps, newest last.
+SNAPSHOT_HISTORY: Final = 16
 _SEP: Final = "\x1f"
 
 
@@ -295,7 +306,11 @@ class CompanionSeals:
             return {**(self._ledger_source() or {}), **self._pending}
 
     def settled(self, ledger: Mapping[str, str]) -> None:
-        """The settings hold ``ledger`` now."""
+        """The settings file holds ``ledger`` now: it was written there.
+
+        Only a save that landed may call this. Memory that took the ledger in
+        is not enough: a save can still lose to an outside edit, and the
+        settings then come back from disk with the older ledger."""
         with self._lock:
             for name, digest in ledger.items():
                 if self._pending.get(name) == digest:
@@ -427,22 +442,43 @@ class CompanionSeals:
         return path.with_name(path.name + SNAPSHOT_SUFFIX)
 
     def _write_snapshot(self, name: str, projection: Any, digest: str) -> None:
-        self._write_json(self._snapshot_path(name), {"v": 1, "name": name, "projection": projection, "mac": digest})
+        records = [record for record in self._snapshot_records(name) if record.get("mac") != digest]
+        records.append({"projection": projection, "mac": digest})
+        self._write_json(
+            self._snapshot_path(name),
+            {"v": 2, "name": name, "records": records[-SNAPSHOT_HISTORY:]},
+        )
 
-    def _read_snapshot(self, name: str, sealed: str) -> Any:
-        """The sealed consent, if the copy still hashes to the sealed value."""
+    def _snapshot_records(self, name: str) -> list[dict[str, Any]]:
+        """The sealed copy's records, oldest first, unchecked. A copy written
+        before the history was kept holds one record."""
         from .private_io import read_private_text
 
         try:
-            record = json.loads(read_private_text(self._snapshot_path(name), max_bytes=4 * 1024 * 1024))
+            document = json.loads(read_private_text(self._snapshot_path(name), max_bytes=4 * 1024 * 1024))
         except (OSError, ValueError):
-            return None
-        if not isinstance(record, dict) or "projection" not in record:
-            return None
-        projection = record["projection"]
-        if self._digest(name, projection) != sealed:
-            return None
-        return projection
+            return []
+        if not isinstance(document, dict):
+            return []
+        if document.get("v") == 1 and "projection" in document:
+            records = [document]
+        else:
+            records = document.get("records")
+        if not isinstance(records, list):
+            return []
+        return [
+            {"projection": record["projection"], "mac": record.get("mac")}
+            for record in records[-SNAPSHOT_HISTORY:]
+            if isinstance(record, dict) and "projection" in record
+        ]
+
+    def _read_snapshot(self, name: str, sealed: str) -> Any:
+        """The consent sealed as ``sealed``, if the copy holds one that still
+        hashes to it under the key."""
+        for record in reversed(self._snapshot_records(name)):
+            if record["mac"] == sealed and self._digest(name, record["projection"]) == sealed:
+                return record["projection"]
+        return None
 
     def _write_rejected(self, name: str, document: Mapping[str, Any]) -> None:
         path = self._paths[name]
@@ -512,6 +548,7 @@ __all__ = [
     "BROWSER_CONSENT",
     "INTEGRATIONS",
     "PROVIDER_USAGE",
+    "SNAPSHOT_HISTORY",
     "SPECS",
     "CompanionSeals",
     "guard_companion",

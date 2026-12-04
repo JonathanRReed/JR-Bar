@@ -213,6 +213,73 @@ def test_a_lost_sealed_copy_puts_the_file_back_to_nothing_consented(rig: Rig) ->
     assert not loaded.settings.preference("claude").usage_consented
 
 
+def test_a_ledger_one_step_behind_keeps_every_consent_sealed_before_it(rig: Rig) -> None:
+    # The daemon sealed claude and the settings took it in; then it sealed
+    # codex and was killed before the settings were saved.
+    rig.grant_usage("claude")
+    rig.settle()
+    rig.grant_usage("codex")
+    rig.seals = CompanionSeals(rig.seal, rig.paths, lambda: rig.persisted, log=rig.lines.append, clock=lambda: NOW)
+    install_companion_seals(rig.seals)
+
+    loaded = rig.usage()
+
+    assert loaded.settings.preference("claude").usage_consented
+    assert not loaded.settings.preference("codex").usage_consented
+    notice = rig.seal.notice()
+    assert notice is not None and notice.can_keep
+
+
+def test_a_sealed_copy_from_before_the_history_still_counts(rig: Rig) -> None:
+    rig.grant_usage("claude")
+    rig.settle()
+    copy = rig.paths[PROVIDER_USAGE].with_name("provider-usage.json.sealed")
+    record = json.loads(copy.read_text(encoding="utf-8"))["records"][-1]
+    copy.write_text(
+        json.dumps({"v": 1, "name": PROVIDER_USAGE, "projection": record["projection"], "mac": record["mac"]}),
+        encoding="utf-8",
+    )
+    rig.edit(PROVIDER_USAGE, _hand_grant_usage)
+
+    loaded = rig.usage()
+
+    assert loaded.settings.preference("claude").usage_consented
+    assert not loaded.settings.preference("codex").usage_consented
+
+
+def test_the_sealed_copy_keeps_a_bounded_history(rig: Rig) -> None:
+    from jrbar.companion_seal import SNAPSHOT_HISTORY
+
+    for index in range(SNAPSHOT_HISTORY + 4):
+        loaded = rig.usage()
+        updated = loaded.settings.with_usage_consent("codex", True, source="settings", at=NOW + index)
+        save_provider_usage_settings(updated, rig.paths[PROVIDER_USAGE], loaded=loaded)
+    copy = rig.paths[PROVIDER_USAGE].with_name("provider-usage.json.sealed")
+
+    records = json.loads(copy.read_text(encoding="utf-8"))["records"]
+
+    assert len(records) == SNAPSHOT_HISTORY
+    assert len({record["mac"] for record in records}) == SNAPSHOT_HISTORY
+
+
+def test_a_forged_record_in_the_history_is_not_trusted(rig: Rig) -> None:
+    rig.grant_usage("claude")
+    rig.settle()
+    copy = rig.paths[PROVIDER_USAGE].with_name("provider-usage.json.sealed")
+    document = json.loads(copy.read_text(encoding="utf-8"))
+    sealed = document["records"][-1]["mac"]
+    document["records"].append(
+        {"projection": {"rows": {"codex\x1fdefault": [1, "settings", NOW]}}, "mac": sealed}
+    )
+    copy.write_text(json.dumps(document), encoding="utf-8")
+    rig.edit(PROVIDER_USAGE, _hand_grant_usage)
+
+    loaded = rig.usage()
+
+    assert loaded.settings.preference("claude").usage_consented
+    assert not loaded.settings.preference("codex").usage_consented
+
+
 def test_a_forged_sealed_copy_is_not_trusted(rig: Rig) -> None:
     rig.grant_usage("claude")
     rig.settle()
