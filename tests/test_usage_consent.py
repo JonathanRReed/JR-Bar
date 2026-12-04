@@ -1060,7 +1060,7 @@ def test_the_cli_says_on_for_a_protected_switch_that_is_already_on(tmp_path: Pat
     # The app sealed Codex on (the copy beside the file; synthetic mac).
     settings_path.with_name("provider-usage.json.sealed").write_text(
         json.dumps({"v": 2, "name": "provider_usage", "records": [
-            {"projection": {"rows": {"codex\x1fdefault": [1, "cli", NOW]}}, "mac": "b" * 64}
+            {"projection": {"rows": {"codex\x1fdefault": [1, "cli", NOW]}}, "mac": "a" * 64}
         ]}),
         encoding="utf-8",
     )
@@ -1088,6 +1088,31 @@ def test_running_the_cli_twice_still_says_a_held_switch_is_not_on(tmp_path: Path
             ["usage", "codex", "on"], stdout=output, home=tmp_path, settings_path=settings_path, clock=lambda: NOW
         )
         assert code == 1 and "Codex usage is not on yet." in output.getvalue()
+
+
+def test_a_newer_sealed_record_the_settings_do_not_hold_is_not_on(tmp_path: Path) -> None:
+    # The app sealed Codex on and stopped before settings.json took the
+    # seal in: the settings still hold the older record, so Codex waits.
+    settings_path = tmp_path / "config" / "provider-usage.json"
+    settings_path.parent.mkdir(parents=True)
+    assert provider_usage_cli.main(
+        ["usage", "codex", "on"], stdout=io.StringIO(), home=tmp_path, settings_path=settings_path, clock=lambda: NOW
+    ) == 0
+    _sealed_settings_beside(settings_path)
+    settings_path.with_name("provider-usage.json.sealed").write_text(
+        json.dumps({"v": 2, "name": "provider_usage", "records": [
+            {"projection": {"rows": {}}, "mac": "a" * 64},
+            {"projection": {"rows": {"codex\x1fdefault": [1, "settings", NOW]}}, "mac": "c" * 64},
+        ]}),
+        encoding="utf-8",
+    )
+    output = io.StringIO()
+
+    code = provider_usage_cli.main(
+        ["usage", "codex", "on"], stdout=output, home=tmp_path, settings_path=settings_path, clock=lambda: NOW
+    )
+
+    assert code == 1 and "Codex usage is not on yet." in output.getvalue()
 
 
 def test_the_cli_turns_a_protected_switch_off_as_before(tmp_path: Path) -> None:
