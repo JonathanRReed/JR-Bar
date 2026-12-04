@@ -21,7 +21,7 @@ pytest-xdist==3.8.0
 rleveldb==1.0.0; sys_platform == "darwin"
 ruamel.yaml==0.19.1
 ruamel.yaml.clibz==0.3.7; implementation_name == "cpython"
-ruff==0.16.3
+ruff==0.17.6
 setuptools==83.0.0
 tomli==2.4.1; python_version < "3.11"
 twine==6.2.0
