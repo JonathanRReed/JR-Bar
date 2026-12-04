@@ -197,6 +197,17 @@ import Testing
         #expect(plan.needsYourOK.isEmpty, "a switch already on here is not a new request")
     }
 
+    @Test(arguments: [JSONValue.object(["require_pq_kex": .bool(false)]),
+                      .object(["require_pq_kex": .number(1)]), .null])
+    func anImportCannotRelaxThePostQuantumSSHRequirement(imported: JSONValue) {
+        var bundle = SettingsBundle()
+        bundle.monitor = ["remote_peers": imported]
+        let current: JSONValue = .object(["remote_peers": .object(["require_pq_kex": .bool(true)])])
+        let plan = bundle.monitorWrites(against: current)
+        #expect(plan.writes.isEmpty)
+        #expect(plan.needsYourOK == [SettingsFormRows.requirePostQuantumSSH.title])
+    }
+
     @Test func importedToysKeepThisMacsThirdPartyAndPermissionSwitches() {
         var imported = ToysState()
         imported.notch.lyrics = true

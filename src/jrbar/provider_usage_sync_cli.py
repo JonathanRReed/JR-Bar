@@ -11,6 +11,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
+from .cli_control import ControlError, CoreConnection
+from .core_server import CORE_SOCKET_NAME
+from .peer_ssh import FAILURE_PQ_KEX_MISMATCH, FAILURE_PQ_KEX_UNAVAILABLE
+from .private_io import decode_strict_json, read_private_text
 from .provider_credential_store import ProviderCredentialStore
 from .provider_feature_settings import project_instance_policies
 from .provider_usage_pairing import export_pairing_document, import_pairing_document
@@ -26,6 +30,10 @@ from .provider_usage_sync_settings import (
     load_provider_sync_settings,
     save_provider_sync_settings,
 )
+from .provider_usage_sync_transport import fetch_peer_packet
+from .settings import SETTINGS_DOCUMENT_MAX_BYTES, default_settings_path
+from .settings_seal import SNAPSHOT_SUFFIX
+from .state_paths import default_state_dir
 
 
 def _categories(value: str) -> tuple[str, ...]:
@@ -141,6 +149,53 @@ def _write_status(settings, *, output: TextIO, as_json: bool) -> None:
     )
     for peer in settings.peers:
         output.write(f"  {peer.peer_id} · {peer.host}\n")
+
+
+def _post_quantum_requirement(document: object) -> bool | None:
+    remote = document.get("remote_peers") if isinstance(document, dict) else None
+    value = remote.get("require_pq_kex") if isinstance(remote, dict) else None
+    return value if type(value) is bool else None
+
+
+def _require_pq_kex(home: Path | None) -> bool:
+    try:
+        with CoreConnection(default_state_dir(home) / CORE_SOCKET_NAME) as core:
+            live = _post_quantum_requirement(core.document("settings").get("document"))
+            if live is not None:
+                return live
+    except ControlError:
+        pass
+
+    # Offline, keep the stricter value if the saved settings and last sealed
+    # copy disagree. The CLI has no key with which to check the seal.
+    target = default_settings_path(home)
+    snapshot = target.with_name(target.name + SNAPSHOT_SUFFIX)
+    for path in (target, snapshot):
+        try:
+            document = decode_strict_json(
+                read_private_text(path, tighten=False, max_bytes=SETTINGS_DOCUMENT_MAX_BYTES),
+                ValueError,
+            )
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return True
+        if path == snapshot and isinstance(document, dict):
+            document = document.get("values")
+        if _post_quantum_requirement(document) is True:
+            return True
+    return False
+
+
+def _peer_status(item: dict[str, object]) -> str:
+    if item["reachable"]:
+        return "reachable"
+    reason = item["reason"]
+    if reason == FAILURE_PQ_KEX_UNAVAILABLE:
+        return "This Mac's SSH client has no usable post-quantum key exchange."
+    if reason == FAILURE_PQ_KEX_MISMATCH:
+        return "This Mac requires post-quantum SSH. The peer offers no compatible key exchange."
+    return str(reason)
 
 
 def main(
@@ -261,6 +316,7 @@ def main(
                 ).settings
             ).sharing,
             credentials=credential_store,
+            fetcher=lambda peer: fetch_peer_packet(peer, require_pq_kex=_require_pq_kex(home)),
             local_directory=root
             / ".local"
             / "state"
@@ -281,10 +337,7 @@ def main(
                 f"Cross-Mac sync refresh: {'enabled' if document['enabled'] else 'disabled'}\n"
             )
             for item in document["health"]:
-                output.write(
-                    f"  {item['peer_id']}: "
-                    f"{'reachable' if item['reachable'] else item['reason']}\n"
-                )
+                output.write(f"  {item['peer_id']}: {_peer_status(item)}\n")
         return 0
     return 2
 

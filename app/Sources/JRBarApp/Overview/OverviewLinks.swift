@@ -169,8 +169,8 @@ enum OverviewLinkage {
             .init("Sessions", "\(peer.rows) on record"),
         ]
         if let host = peer.host, !host.isEmpty { facts.append(.init("Host", host)) }
-        if let failure = peer.failure, !failure.isEmpty {
-            facts.append(.init("Failure", failure.replacingOccurrences(of: "_", with: " ")))
+        if let failure = peer.failureMessage {
+            facts.append(.init("Failure", failure))
         }
         return OverviewLink(
             id: "node:\(peer.machine)", group: .nodes,
@@ -279,5 +279,20 @@ enum OverviewLinkage {
             title: title,
             subtitle: subtitle,
             tone: tone, facts: facts, usageStatus: status)
+    }
+}
+
+extension CorePeer {
+    var failureMessage: String? {
+        switch failure {
+        case "pq_kex_unavailable":
+            return "This Mac's SSH client has no usable post-quantum key exchange."
+        case "pq_kex_mismatch":
+            return "This Mac requires post-quantum SSH. \(machine) offers no compatible key exchange."
+        case let failure? where !failure.isEmpty:
+            return failure.replacingOccurrences(of: "_", with: " ")
+        default:
+            return nil
+        }
     }
 }

@@ -1269,6 +1269,7 @@ def default_settings_document() -> dict:
             "per_peer_timeout_seconds": 4.0, "publish_enabled": False, "refresh_deadline_seconds": 8.0,
             "remote_interrupts_muted": True,
             "remote_ledger_path": "~/.local/state/sidepulse/agent-monitor/remote-ledger.json",
+            "require_pq_kex": False,
             "unmuted_machines": [],
         },
         "screen_bar_bracket_style": "auto",

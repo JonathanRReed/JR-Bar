@@ -12,21 +12,42 @@ _HYBRID_KEX: Final = (
     "sntrup761x25519-sha512",
     "sntrup761x25519-sha512@openssh.com",
 )
+# RFC 10042 also defines these ML-KEM hybrids. Keep the preference-only list as it was.
+_STRICT_HYBRID_KEX: Final = (*_HYBRID_KEX, "mlkem768nistp256-sha256", "mlkem1024nistp384-sha384")
 _KEX_QUERY_LOCK = Lock()
-_cached_kex: tuple[Callable[..., object], str] | None = None
+_cached_kex: tuple[Callable[..., object], frozenset[str]] | None = None
+
+FAILURE_PQ_KEX_UNAVAILABLE: Final = "pq_kex_unavailable"
+FAILURE_PQ_KEX_MISMATCH: Final = "pq_kex_mismatch"
 
 
-def supported_hybrid_kex(runner: Callable[..., object]) -> str:
-    """Return the supported hybrid algorithms in preference order."""
+def kex_option(hybrid_kex: str, *, required: bool) -> str:
+    if required and not hybrid_kex:
+        raise ValueError(FAILURE_PQ_KEX_UNAVAILABLE)
+    prefix = "" if required else "^"
+    return f"KexAlgorithms={prefix}{hybrid_kex}"
+
+
+def is_kex_mismatch(stderr: object) -> bool:
+    return isinstance(stderr, str) and "no matching key exchange method found" in stderr
+
+
+def supported_kex(runner: Callable[..., object]) -> frozenset[str]:
+    """Return the algorithms reported by the local client."""
     global _cached_kex
     # Serialize the first query when ledger and usage sync start together.
     with _KEX_QUERY_LOCK:
         if _cached_kex is None or _cached_kex[0] is not runner:
-            _cached_kex = (runner, _query_hybrid_kex(runner))
+            _cached_kex = (runner, _query_kex(runner))
         return _cached_kex[1]
 
 
-def _query_hybrid_kex(runner: Callable[..., object]) -> str:
+def hybrid_kex_list(supported: frozenset[str], *, required: bool) -> str:
+    allowed = _STRICT_HYBRID_KEX if required else _HYBRID_KEX
+    return ",".join(algorithm for algorithm in allowed if algorithm in supported)
+
+
+def _query_kex(runner: Callable[..., object]) -> frozenset[str]:
     try:
         result = runner(
             ("/usr/bin/ssh", "-Q", "kex"),
@@ -39,9 +60,8 @@ def _query_hybrid_kex(runner: Callable[..., object]) -> str:
             env={},
         )
     except (OSError, subprocess.SubprocessError, ValueError):
-        return ""
+        return frozenset()
     stdout = getattr(result, "stdout", None)
     if getattr(result, "returncode", 1) != 0 or not isinstance(stdout, str):
-        return ""
-    supported = set(stdout.splitlines())
-    return ",".join(algorithm for algorithm in _HYBRID_KEX if algorithm in supported)
+        return frozenset()
+    return frozenset(stdout.splitlines())

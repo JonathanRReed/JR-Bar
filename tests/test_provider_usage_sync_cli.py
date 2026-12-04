@@ -4,7 +4,10 @@ import io
 import json
 from pathlib import Path
 
+import pytest
+
 from jrbar import provider_usage_sync_cli
+from jrbar.cli_control import ControlError
 from jrbar.provider_instances import ProviderInstanceKey, ProviderInstanceProfile
 from jrbar.provider_usage_platform import (
     ProviderSourceState,
@@ -17,9 +20,12 @@ from jrbar.provider_usage_settings import (
     default_provider_usage_settings_path,
     save_provider_usage_settings,
 )
-from jrbar.provider_usage_sync_runtime import ProviderSyncRefresh
+from jrbar.provider_usage_sync_runtime import PeerSyncHealth, ProviderSyncRefresh
 from jrbar.provider_usage_sync_service import ProviderSyncServiceState
 from jrbar.provider_usage_sync_settings import load_provider_sync_settings
+from jrbar.provider_usage_sync_transport import SftpFetchResult
+from jrbar.settings import default_settings_path
+from tests.test_provider_usage_sync_transport import peer
 
 
 class Credentials:
@@ -36,6 +42,73 @@ class Credentials:
             (),
             {"available": value is not None, "secret": value, "reason": None},
         )()
+
+
+@pytest.mark.parametrize(("live", "saved", "sealed", "expected"), [
+    (True, False, None, True),
+    (False, True, None, False),
+    (None, True, None, True),
+    (None, False, True, True),
+    (None, None, None, False),
+])
+def test_usage_sync_refresh_uses_post_quantum_ssh_setting(
+    tmp_path, monkeypatch, live, saved, sealed, expected
+):
+    class Connection:
+        def __init__(self, _path):
+            pass
+
+        def __enter__(self):
+            if live is None:
+                raise ControlError("fixture daemon is offline")
+            return self
+
+        def __exit__(self, *_exc):
+            pass
+
+        def document(self, kind):
+            assert kind == "settings"
+            return {"document": {"remote_peers": {"require_pq_kex": live}}}
+
+    target = default_settings_path(tmp_path)
+    target.parent.mkdir(parents=True, mode=0o700)
+    if saved is not None:
+        target.write_text(json.dumps({"remote_peers": {"require_pq_kex": saved}}))
+        target.chmod(0o600)
+    if sealed is not None:
+        snapshot = target.with_name(target.name + ".sealed")
+        snapshot.write_text(json.dumps({"values": {"remote_peers": {"require_pq_kex": sealed}}}))
+        snapshot.chmod(0o600)
+
+    configured = peer(tmp_path)
+
+    def fetch(config, *, require_pq_kex):
+        assert config == configured
+        assert require_pq_kex is expected
+        return SftpFetchResult(config.peer_id, False, None, "pq_kex_mismatch")
+
+    class Service:
+        def __init__(self, runtime):
+            self.runtime = runtime
+
+        def refresh_now(self, _state):
+            result = self.runtime._fetcher(configured)
+            health = (PeerSyncHealth(result.peer_id, result.reachable, result.reason, None),)
+            refresh = ProviderSyncRefresh(True, None, (), None, health, 1000)
+            return ProviderSyncServiceState(refresh, False, False, None)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(provider_usage_sync_cli, "CoreConnection", Connection)
+    monkeypatch.setattr(provider_usage_sync_cli, "fetch_peer_packet", fetch)
+    output = io.StringIO()
+    assert provider_usage_sync_cli.main(
+        ["refresh"], stdout=output, home=tmp_path,
+        usage_state_loader=lambda: ProviderUsageState((), None, None, False),
+        service_factory=Service,
+    ) == 0
+    assert "This Mac requires post-quantum SSH. The peer offers no compatible key exchange." in output.getvalue()
 
 
 def test_set_device_categories_and_enable_round_trip__and_2_more(tmp_path: Path) -> None:

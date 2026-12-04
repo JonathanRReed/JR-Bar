@@ -34,7 +34,7 @@ def peer(tmp_path: Path) -> ProviderSyncPeer:
 def test_sftp_command_is_batch_only_strict_and_never_uses_shell__and_2_more(tmp_path: Path) -> None:
     # --- scenario: sftp_command_is_batch_only_strict_and_never_uses_shell
     command = build_sftp_fetch_command(peer(tmp_path), Path("/tmp/output.packet"), Path("/tmp/batch"))
-    assert command[0] == "/usr/bin/sftp"
+    assert command[:2] == ["/usr/bin/sftp", "-q"]
     assert "-b" in command
     assert "-oBatchMode=yes" in command
     assert "-oStrictHostKeyChecking=yes" in command
@@ -80,14 +80,41 @@ def test_usage_sync_prefers_supported_hybrid_key_exchange(tmp_path: Path) -> Non
         calls.append(tuple(command))
         if command[0] == "/usr/bin/ssh":
             assert tuple(command) == ("/usr/bin/ssh", "-Q", "kex")
-            return subprocess.CompletedProcess(command, 0, "mlkem768x25519-sha256\n")
-        assert command[0] == "/usr/bin/sftp"
+            return subprocess.CompletedProcess(command, 0, "mlkem768x25519-sha256\nmlkem768nistp256-sha256\n")
+        assert command[:2] == ["/usr/bin/sftp", "-q"]
         assert "-oKexAlgorithms=^mlkem768x25519-sha256" in command
         assert "-oControlPath=none" in command
         return subprocess.CompletedProcess(command, 255)
 
     assert fetch_peer_packet(peer(tmp_path), runner=runner).reason == "sftp_failed"
     assert [command[0] for command in calls] == ["/usr/bin/ssh", "/usr/bin/sftp"]
+
+
+@pytest.mark.parametrize("has_hybrid", [False, True])
+def test_required_post_quantum_ssh_for_usage_sync(tmp_path: Path, has_hybrid: bool) -> None:
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append(command[0])
+        if command[0] == "/usr/bin/ssh":
+            assert command == ("/usr/bin/ssh", "-Q", "kex")
+            supported = "curve25519-sha256\n"
+            if has_hybrid:
+                supported += "mlkem768nistp256-sha256\n"
+            return subprocess.CompletedProcess(command, 0, supported)
+        assert command[0] == "/usr/bin/sftp"
+        assert "-q" not in command
+        assert [arg for arg in command if arg.startswith("-oKexAlgorithms=")] == [
+            "-oKexAlgorithms=mlkem768nistp256-sha256"
+        ]
+        assert "-oControlPath=none" in command
+        return subprocess.CompletedProcess(command, 255, "", "no matching key exchange method found")
+
+    result = fetch_peer_packet(peer(tmp_path), runner=runner, require_pq_kex=True)
+    assert result == SftpFetchResult(
+        "macbook", False, None, "pq_kex_mismatch" if has_hybrid else "pq_kex_unavailable"
+    )
+    assert calls == (["/usr/bin/ssh", "/usr/bin/sftp"] if has_hybrid else ["/usr/bin/ssh"])
 
 
 def test_fetch_failure_is_bounded_and_does_not_return_stderr__and_1_more(tmp_path: Path) -> None:

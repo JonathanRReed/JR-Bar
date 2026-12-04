@@ -26,6 +26,9 @@ struct RemotePage: View {
     var body: some View {
         SettingGroup("Peers") {
             SettingToggle(store, SettingsFormRows.remotePeers.title, subtitle: "Discover other Macs running JR-Bar and show their agents here.", path: SettingsFormRows.remotePeers.path)
+            let requirePostQuantumSSH = SettingsFormRows.requirePostQuantumSSH
+            SettingToggle(store, requirePostQuantumSSH.title, subtitle: requirePostQuantumSSH.search.subtitle,
+                          path: requirePostQuantumSSH.path)
             SettingToggle(store, SettingsFormRows.publishThisMac.title, subtitle: "Lets peers read this desk's sessions.", path: SettingsFormRows.publishThisMac.path)
                 .disabled(!(store.values.bool("remote_peers.enabled") ?? false))
             SettingToggle(store, SettingsFormRows.muteRemoteAsks.title, subtitle: "A peer's asks take no light here until you unmute that machine.",
@@ -41,8 +44,8 @@ struct RemotePage: View {
                         Text("No peers found").foregroundStyle(.secondary)
                     } else {
                         Text(peers.map { peer in
-                            peer.reachable ? peer.machine : "\(peer.machine) — \(peer.failure ?? "unreachable")"
-                        }.joined(separator: ", "))
+                            peer.reachable ? peer.machine : "\(peer.machine) · \(peer.failureMessage ?? "Unreachable")"
+                        }.joined(separator: "\n"))
                         .foregroundStyle(.secondary)
                     }
                 }

@@ -71,7 +71,14 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from .models import AgentMode, AgentStatus
-from .peer_ssh import supported_hybrid_kex
+from .peer_ssh import (
+    FAILURE_PQ_KEX_MISMATCH,
+    FAILURE_PQ_KEX_UNAVAILABLE,
+    hybrid_kex_list,
+    is_kex_mismatch,
+    kex_option,
+    supported_kex,
+)
 from .private_io import atomic_private_write, ensure_private_directory, read_private_text
 from .remote_peer_model import (
     _MACHINE_RE as _MACHINE_RE,
@@ -898,6 +905,7 @@ def sftp_command(
     max_bytes: int,
     sftp_path: Path = SFTP_PATH,
     hybrid_kex: str = "",
+    require_pq_kex: bool = False,
 ) -> tuple[str, ...]:
     """The exact argv for one read. Pure, so a test can assert its shape.
 
@@ -913,11 +921,14 @@ def sftp_command(
     options: list[str] = []
     for option in (*_SFTP_SAFETY_OPTIONS, f"ConnectTimeout={connect_timeout}"):
         options.extend(("-o", option))
-    if hybrid_kex:
-        options.extend(("-o", f"KexAlgorithms=^{hybrid_kex}"))
+    if require_pq_kex:
+        # SFTP's -q passes -q to SSH and hides negotiation errors.
+        options.extend(("-o", "LogLevel=ERROR"))
+    if hybrid_kex or require_pq_kex:
+        options.extend(("-o", kex_option(hybrid_kex, required=require_pq_kex)))
     return (
         str(sftp_path),
-        "-q",
+        *(() if require_pq_kex else ("-q",)),
         "-l",
         str(transfer_limit_kbits(max_bytes, timeout)),
         *options,
@@ -968,6 +979,8 @@ class SecureShellPeerReader:
 
     scratch_dir: Path | None = None
     sftp_path: Path = SFTP_PATH
+    require_pq_kex: bool = False
+    require_pq_kex_now: Callable[[], bool] | None = None
 
     def _scratch_root(self) -> Path:
         root = self.scratch_dir or (default_state_dir() / "remote-peers")
@@ -996,7 +1009,14 @@ class SecureShellPeerReader:
         destination = workspace / "ledger.json"
         try:
             probe_started = time.monotonic()
-            hybrid_kex = supported_hybrid_kex(subprocess.run)
+            supported = supported_kex(subprocess.run)
+            # A refresh can still be in flight when the setting is tightened.
+            require_pq_kex = self.require_pq_kex or (
+                self.require_pq_kex_now is not None and self.require_pq_kex_now()
+            )
+            hybrid_kex = hybrid_kex_list(supported, required=require_pq_kex)
+            if require_pq_kex and not hybrid_kex:
+                raise RemotePeerError(FAILURE_PQ_KEX_UNAVAILABLE)
             transfer_timeout = max(0.5, float(timeout)) - (time.monotonic() - probe_started)
             if transfer_timeout <= 0:
                 raise RemotePeerError(FAILURE_TIMED_OUT)
@@ -1008,14 +1028,16 @@ class SecureShellPeerReader:
                 max_bytes=max_bytes,
                 sftp_path=binary,
                 hybrid_kex=hybrid_kex,
+                require_pq_kex=require_pq_kex,
             )
             try:
                 completed = subprocess.run(  # fixed absolute argv, shell=False, no remote command
                     argv,
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE if require_pq_kex else subprocess.DEVNULL,
                     text=True,
+                    errors="replace",
                     timeout=transfer_timeout,
                     check=False,
                     env=_child_environment(),
@@ -1024,9 +1046,9 @@ class SecureShellPeerReader:
                 raise RemotePeerError(FAILURE_TIMED_OUT) from error
             except (OSError, ValueError) as error:
                 raise RemotePeerError(FAILURE_NO_TRANSPORT) from error
-            # completed.stderr is never read: it can name hosts and keys,
-            # and every failure here is already in the vocabulary.
             if completed.returncode != 0:
+                if require_pq_kex and is_kex_mismatch(completed.stderr):
+                    raise RemotePeerError(FAILURE_PQ_KEX_MISMATCH)
                 raise RemotePeerError(FAILURE_UNREACHABLE)
             try:
                 return read_private_text(destination, max_bytes=max_bytes)
@@ -1154,7 +1176,8 @@ def refresh_peers(
                 source_namespace=peer.host,
             )
         except RemotePeerError as error:
-            state[peer.host] = record_peer_failure(breaker, now=float(clock()))
+            if error.failure not in (FAILURE_PQ_KEX_UNAVAILABLE, FAILURE_PQ_KEX_MISMATCH):
+                state[peer.host] = record_peer_failure(breaker, now=float(clock()))
             health.append(_unreachable(peer, error.failure))
             continue
         except Exception:  # an injected reader may fail any way it likes
@@ -1214,6 +1237,7 @@ def collect_remote_ledgers(
     runner: object = None,
     breakers: Iterable[PeerBreaker] = (),
     settings: RemotePeerSettings | None = None,
+    require_pq_kex_now: Callable[[], bool] | None = None,
     now_monotonic: object = time.monotonic,
 ) -> PeerRefreshResult:
     """Discover and fetch in one call, inert when disabled or absent.
@@ -1235,9 +1259,13 @@ def collect_remote_ledgers(
         return PeerRefreshResult(
             breakers=tuple(breakers_by_host(breakers).values()), request_settings=active
         )
+    if reader is None:
+        reader = SecureShellPeerReader(
+            require_pq_kex=active.require_pq_kex, require_pq_kex_now=require_pq_kex_now
+        )
     result = refresh_peers(
         peers,
-        reader=reader if reader is not None else SecureShellPeerReader(),
+        reader=reader,
         breakers=breakers,
         now_monotonic=clock,
         remote_path=active.remote_ledger_path,

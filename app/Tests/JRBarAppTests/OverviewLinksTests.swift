@@ -8,6 +8,30 @@ import JRBarCore
 /// inspector are SwiftUI and stay untested here by design.
 @Suite struct OverviewLinksTests {
 
+    @Test func peerCardExplainsPostQuantumSSHFailures() throws {
+        let data = Data(#"""
+            [
+                {"machine":"Test Mac","reachable":false,"rows":0,"failure":"pq_kex_mismatch"},
+                {"machine":"Other Mac","reachable":false,"rows":0,"failure":"pq_kex_unavailable"},
+                {"machine":"Older Mac","reachable":true,"rows":0},
+                {"machine":"Newer Mac","reachable":false,"rows":0,"failure":"future_reason"}
+            ]
+            """#.utf8)
+        var snapshot = OverviewLinkage.Snapshot()
+        snapshot.peers = try JSONDecoder().decode([CorePeer].self, from: data)
+        let links = OverviewLinkage.links(snapshot)
+        let sentences = [
+            "Test Mac": "This Mac requires post-quantum SSH. Test Mac offers no compatible key exchange.",
+            "Other Mac": "This Mac's SSH client has no usable post-quantum key exchange.",
+            "Newer Mac": "future reason",
+        ]
+        for (machine, sentence) in sentences {
+            let card = try #require(links.first { $0.id == "node:\(machine)" })
+            #expect(card.facts.contains(.init("Failure", sentence)))
+        }
+        #expect(snapshot.peers[2].failureMessage == nil)
+    }
+
     // MARK: Core link
 
     @Test func coreLinkReflectsConnection() {

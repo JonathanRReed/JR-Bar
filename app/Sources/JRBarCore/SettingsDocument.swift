@@ -286,6 +286,7 @@ public struct SettingsKey: Hashable, Sendable, Identifiable {
             SettingsKey(.notifications, "battery_monitoring.low_battery_threshold_minutes", .number),
             // Remote
             SettingsKey(.remote, "remote_peers.enabled", .bool),
+            SettingsKey(.remote, "remote_peers.require_pq_kex", .bool),
             SettingsKey(.remote, "remote_peers.publish_enabled", .bool),
             SettingsKey(.remote, "remote_peers.remote_interrupts_muted", .bool),
             SettingsKey(.remote, "remote_peers.unmuted_machines", .stringList),

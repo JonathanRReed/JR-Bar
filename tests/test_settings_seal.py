@@ -493,6 +493,20 @@ def test_a_save_blesses_only_what_the_daemon_holds_not_what_the_file_gained(home
     assert load_settings(home / "settings.json").serve_answer_enabled is False
 
 
+def test_a_file_edit_cannot_relax_sealed_post_quantum_ssh(home: Path) -> None:
+    path = home / "settings.json"
+    assert not setting_path_is_open("remote_peers.require_pq_kex")
+    _seal_defaults(home, remote_peers={"require_pq_kex": True})
+    assert load_settings(path).remote_peers.require_pq_kex is True
+
+    edited = _read(home)
+    edited["remote_peers"]["require_pq_kex"] = False
+    _write(home, edited)
+    seal, _ = _restart(home)
+    assert load_settings(path).remote_peers.require_pq_kex is True
+    assert seal.notice().keys == ("remote_peers",)
+
+
 # --- the states without a seal -------------------------------------------------------
 
 
