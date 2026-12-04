@@ -29,6 +29,23 @@ final class EventCoordinator {
     /// and Deny go through it like every other surface's. Unset, a banner
     /// answers nothing.
     var askDesk: AskAnswerDesk?
+    private let askNoticeHold: Duration
+    var scheduleAskNoticeDeadline: (Duration, @MainActor @escaping () -> Void) -> Task<Void, Never> = { delay, expire in
+        Task { @MainActor in
+            do { try await Task.sleep(for: delay) } catch { return }
+            expire()
+        }
+    }
+    private struct HeldAskNotice {
+        let token: UUID
+        let event: CoreEvent
+        let deadline: Task<Void, Never>
+        var wasOpen: Bool
+    }
+    private var heldAskNotices: [String: HeldAskNotice] = [:]
+    // The daemon reports one escalation stage for all asks.
+    private var heldEscalation: CoreEvent?
+
     /// How long an ask banner waits for the state that carries its ask —
     /// the daemon publishes `ask_opened` just ahead of that state — before
     /// it is posted without knowing the ask's verbs.
@@ -99,9 +116,11 @@ final class EventCoordinator {
 
     init(core: CoreModel,
          scheduleSilenceTimer: @escaping (Timer) -> Void = { RunLoop.main.add($0, forMode: .default) },
+         askNoticeHold: Duration = .milliseconds(1_500),
          hudAnchor: @escaping @MainActor () -> NSRect?) {
         self.core = core
         self.scheduleSilenceTimer = scheduleSilenceTimer
+        self.askNoticeHold = askNoticeHold
         sessionInFront = { [weak core] session in
             guard let core, core.isLive else { return nil }
             let reply = try? await core.send("session_in_front", args: ["session": .string(session)], timeout: 3)
@@ -147,7 +166,10 @@ final class EventCoordinator {
         trackState()
     }
 
-    isolated deinit { silenceTimer?.invalidate() }
+    isolated deinit {
+        silenceTimer?.invalidate()
+        for held in heldAskNotices.values { held.deadline.cancel() }
+    }
 
     private var silenceEnabled: Bool {
         core.settings.map { SettingsDocument($0.document).bool("silent_session_banner_enabled") == true } ?? false
@@ -301,6 +323,7 @@ final class EventCoordinator {
                 if case .connected = self.core.connection {} else {
                     self.toys?.confetti.noteConnectionLost()
                 }
+                self.reconcileHeldAskNotices()
                 self.deliverReadyAskBanners()
                 if let state = self.core.state {
                     self.toys?.confetti.noteState(state)
@@ -357,6 +380,10 @@ final class EventCoordinator {
             if event.kind == "ask_opened" {
                 inFrontChecks[session] = nil
                 if inFrontVerdict?.session == session { inFrontVerdict = nil }
+                if askNoticeHold > .zero {
+                    holdAskNotice(event, session: session)
+                    return
+                }
             } else if event.kind == "ask_resolved" {
                 // A delayed resolution for an older request leaves the new
                 // ask's check alone. Older daemons omit the request.
@@ -364,8 +391,77 @@ final class EventCoordinator {
                     inFrontChecks[session] = nil
                 }
                 if inFrontVerdict?.session == session { inFrontVerdict = nil }
+                if let held = heldAskNotices[session],
+                   event.request == nil || held.event.request == nil || held.event.request == event.request {
+                    dropHeldAskNotice(held.event, session: session)
+                }
             }
         }
+        if event.kind == "escalation_stage" {
+            heldEscalation = nil
+            if let session = event.session, heldAskNotices[session] != nil {
+                heldEscalation = event
+                return
+            }
+        }
+        deliver(event)
+    }
+
+    private func holdAskNotice(_ event: CoreEvent, session: String) {
+        cancelHeldAskNotice(session: session)
+        if lastEscalation?.session == session { lastEscalation = nil }
+        let token = UUID()
+        let deadline = scheduleAskNoticeDeadline(askNoticeHold) { [weak self] in
+            self?.finishAskNotice(session: session, token: token)
+        }
+        let wasOpen = NotificationBridge.liveAsk(session: session, request: event.request, in: core.openAsks) != nil
+        heldAskNotices[session] = HeldAskNotice(token: token, event: event, deadline: deadline, wasOpen: wasOpen)
+    }
+
+    private func reconcileHeldAskNotices() {
+        guard !heldAskNotices.isEmpty else { return }
+        let openAsks = core.openAsks
+        for (session, held) in heldAskNotices {
+            if NotificationBridge.liveAsk(session: session, request: held.event.request, in: openAsks) != nil {
+                heldAskNotices[session]?.wasOpen = true
+            } else if held.wasOpen {
+                // The open event can arrive before its state. Wait for that
+                // first match before treating its absence as a resolution.
+                dropHeldAskNotice(held.event, session: session)
+            }
+        }
+    }
+
+    private func finishAskNotice(session: String, token: UUID) {
+        guard let held = heldAskNotices[session], held.token == token else { return }
+        let event = held.event
+        guard NotificationBridge.liveAsk(session: session, request: event.request, in: core.openAsks) != nil else {
+            dropHeldAskNotice(event, session: session)
+            return
+        }
+        let escalation = heldEscalation?.session == session ? heldEscalation : nil
+        cancelHeldAskNotice(session: session)
+        deliver(event)
+        if let escalation { deliver(escalation) }
+    }
+
+    private func dropHeldAskNotice(_ event: CoreEvent, session: String) {
+        cancelHeldAskNotice(session: session)
+        core.appendLocalLog(eventSummary(event) + " (notice skipped, quiet)")
+    }
+
+    private func cancelHeldAskNotice(session: String) {
+        heldAskNotices.removeValue(forKey: session)?.deadline.cancel()
+        if heldEscalation?.session == session { heldEscalation = nil }
+    }
+
+    private func eventSummary(_ event: CoreEvent) -> String {
+        let session = event.session.flatMap { core.state?.session(withID: $0) }
+        let label = SessionLabel.eventTitle(event, session: session)
+        return "event \(event.kind)" + (label.map { " · \($0)" } ?? "")
+    }
+
+    private func deliver(_ event: CoreEvent) {
         let settings = core.settings.map { SettingsDocument($0.document) }
         let watching = askingPaneFrontmost(sessionID: event.session)
         let delivery = deliveryRules(EventPolicy.delivery(for: event, state: core.state, settings: settings,
@@ -376,10 +472,7 @@ final class EventCoordinator {
         if event.kind == "ask_resolved", lastEscalation?.session == event.session { lastEscalation = nil }
         apply(delivery, for: event)
         confirmWatching(event, decidedWatching: watching)
-        var summary = "event \(event.kind)"
-        if let label = SessionLabel.eventTitle(event, session: event.session.flatMap { core.state?.session(withID: $0) }) {
-            summary += " · \(label)"
-        }
+        var summary = eventSummary(event)
         if delivery.isSilent { summary += " (quiet)" }
         else {
             var parts: [String] = []
@@ -512,7 +605,10 @@ final class EventCoordinator {
                     EventPolicy.delivery(for: event, state: self.core.state, settings: settings,
                                          askingFrontmost: false), event)
                 if let sound = delivery.sound { self.sounds.play(sound, repeats: delivery.soundRepeats) }
-            } else if event.kind == "escalation_stage" {
+            }
+            // A stage can be delivered behind the ask while its check is
+            // pending. Apply the same verdict to that stage too.
+            if self.lastEscalation?.session == sessionID {
                 self.reapplyEscalationNoise()
             }
         }
@@ -554,6 +650,9 @@ final class EventCoordinator {
     /// takeover card's Approve would answer a daemon that is gone.
     func reset() {
         lastEscalation = nil
+        heldEscalation = nil
+        for held in heldAskNotices.values { held.deadline.cancel() }
+        heldAskNotices.removeAll()
         inFrontVerdict = nil
         inFrontChecks.removeAll()
         sounds.stopChime()
