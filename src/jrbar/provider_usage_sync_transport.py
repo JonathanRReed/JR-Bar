@@ -10,7 +10,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .peer_ssh import supported_hybrid_kex
+from .peer_ssh import (
+    FAILURE_PQ_KEX_MISMATCH,
+    FAILURE_PQ_KEX_UNAVAILABLE,
+    hybrid_kex_list,
+    is_kex_mismatch,
+    kex_option,
+    supported_kex,
+)
 from .private_io import atomic_private_write
 from .provider_usage_sync import MAX_SYNC_PACKET_BYTES
 from .provider_usage_sync_settings import ProviderSyncPeer
@@ -59,6 +66,7 @@ def build_sftp_fetch_command(
     batch_path: Path,
     *,
     hybrid_kex: str = "",
+    require_pq_kex: bool = False,
 ) -> list[str]:
     if type(peer) is not ProviderSyncPeer:
         raise ValueError("invalid provider sync peer")
@@ -67,10 +75,12 @@ def build_sftp_fetch_command(
     _batch_quote(output)
     _batch_quote(batch)
     # A new SSH connection must negotiate its own key exchange.
-    kex_options = [f"-oKexAlgorithms=^{hybrid_kex}", "-oControlPath=none"] if hybrid_kex else []
+    kex_options = []
+    if hybrid_kex or require_pq_kex:
+        kex_options.extend((f"-o{kex_option(hybrid_kex, required=require_pq_kex)}", "-oControlPath=none"))
     return [
         "/usr/bin/sftp",
-        "-q",
+        "-oLogLevel=ERROR" if require_pq_kex else "-q",
         "-b",
         batch,
         "-oBatchMode=yes",
@@ -95,6 +105,7 @@ def fetch_peer_packet(
     peer: ProviderSyncPeer,
     *,
     runner: Callable[..., object] | None = None,
+    require_pq_kex: bool = False,
 ) -> SftpFetchResult:
     if type(peer) is not ProviderSyncPeer:
         raise ValueError("invalid provider sync peer")
@@ -105,6 +116,9 @@ def fetch_peer_packet(
     if not _safe_owned_regular(identity, private=True):
         return SftpFetchResult(peer.peer_id, False, None, "unsafe_identity_file")
     run = subprocess.run if runner is None else runner
+    hybrid_kex = hybrid_kex_list(supported_kex(run), required=require_pq_kex)
+    if require_pq_kex and not hybrid_kex:
+        return SftpFetchResult(peer.peer_id, False, None, FAILURE_PQ_KEX_UNAVAILABLE)
     with tempfile.TemporaryDirectory(prefix="jrbar-provider-sync-") as directory:
         root = Path(directory)
         output = root / "remote.packet"
@@ -116,7 +130,7 @@ def fetch_peer_packet(
             )
             batch.chmod(0o600)
             command = build_sftp_fetch_command(
-                peer, output, batch, hybrid_kex=supported_hybrid_kex(run)
+                peer, output, batch, hybrid_kex=hybrid_kex, require_pq_kex=require_pq_kex
             )
             completed = run(
                 command,
@@ -124,10 +138,13 @@ def fetch_peer_packet(
                 check=False,
                 capture_output=True,
                 text=True,
+                errors="replace",
             )
         except (OSError, subprocess.SubprocessError, ValueError):
             return SftpFetchResult(peer.peer_id, False, None, "sftp_unavailable")
         if getattr(completed, "returncode", 1) != 0:
+            if require_pq_kex and is_kex_mismatch(getattr(completed, "stderr", None)):
+                return SftpFetchResult(peer.peer_id, False, None, FAILURE_PQ_KEX_MISMATCH)
             return SftpFetchResult(peer.peer_id, False, None, "sftp_failed")
         try:
             info = output.lstat()

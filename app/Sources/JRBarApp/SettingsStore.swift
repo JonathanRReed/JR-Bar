@@ -2078,7 +2078,7 @@ final class SettingsStore {
             var summary = "Imported " + (done.isEmpty ? "nothing" : done.joined(separator: ", "))
             if !needsYourOK.isEmpty {
                 let names = Array(Set(needsYourOK)).sorted().joined(separator: ", ")
-                summary += ". Needs your OK on this Mac, left off: " + names
+                summary += ". Needs your OK on this Mac: " + names
             }
             if problems.isEmpty {
                 self.show(status: summary)

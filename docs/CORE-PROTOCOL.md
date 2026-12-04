@@ -1755,6 +1755,14 @@ shape (`devices_linked`, `transcript_monitoring.pi` /
 `transcript_monitoring.gemini` and `auto_dim` are additive). The app
 renders Settings from this and never keeps its own copy.
 
+`remote_peers.require_pq_kex` (additive, 2026-12-03) is a boolean that defaults
+to `false` when absent. Set it to `true` to require hybrid post-quantum SSH key
+exchange for peer ledger and provider usage fetches. The `remote_peers` seal
+covers the setting because turning it off permits classical key exchange.
+`state.peers[].failure` is `pq_kex_unavailable` when the local SSH client has
+no usable hybrid algorithm, or `pq_kex_mismatch` when SSH finds no common key
+exchange algorithm with the peer under this policy.
+
 `auto_dim` replaces night warmth: `{mode: off|schedule|display|ambient,
 schedule: {start_minutes, end_minutes, fraction}, display: {min_fraction},
 ambient: {min_fraction, lux_floor, lux_ceiling}}`, default `off` (today's

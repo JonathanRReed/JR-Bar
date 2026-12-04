@@ -65,6 +65,18 @@ import Testing
         #expect(SettingsSearch.search("launch at login", in: entries).first?.chapter == .general)
     }
 
+    @Test func postQuantumSSHIsAnOptionalRemoteSetting() throws {
+        let row = SettingsFormRows.requirePostQuantumSSH
+        let path = SettingsPath(row.path)
+        let older = SettingsDocument(.object(["remote_peers": .object(["enabled": .bool(true)])]))
+        #expect(older.bool(path) == nil)
+        #expect(older.replacing(path, with: .bool(true)).bool(path) == true)
+        #expect(older.replacing(path, with: .string("true")).bool(path) == nil)
+        let hit = try #require(SettingsSearch.search("post-quantum SSH", in: entries).first)
+        #expect(hit == row.search)
+        #expect(hit.advancedGroup == .remote)
+    }
+
     @Test @MainActor func usageCenterSearchRevealsItsEntry() throws {
         let entry = try #require(SettingsSearch.search("usage center", in: entries).first)
         #expect(entry.title == "Usage Center")

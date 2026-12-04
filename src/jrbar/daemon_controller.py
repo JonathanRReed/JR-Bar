@@ -2827,6 +2827,7 @@ class StatusBarController(NSObject):
             return collect_remote_ledgers(
                 settings=self.settings.remote_peers,
                 breakers=breakers,
+                require_pq_kex_now=lambda: self.settings.remote_peers.require_pq_kex,
             )
         except Exception as exc:
             log_status_bar(f"remote_peers error: {exc}")

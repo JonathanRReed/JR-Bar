@@ -17,7 +17,8 @@ from tests.test_remote_peers import Clock, _status_json, document, peer, reader_
 @pytest.mark.parametrize("value", ["false", "true", 1, 0, [], {}, None])
 def test_remote_opt_in_requires_boolean_settings(value, tmp_path) -> None:
     raw = dict.fromkeys(
-        ("enabled", "publish_enabled", "include_messages", "remote_interrupts_muted"), value
+        ("enabled", "publish_enabled", "include_messages", "remote_interrupts_muted", "require_pq_kex"),
+        value,
     )
     settings = remote_peers.RemotePeerSettings.from_dict(raw)
     direct = remote_peers.RemotePeerSettings(**raw).normalized()
@@ -26,6 +27,7 @@ def test_remote_opt_in_requires_boolean_settings(value, tmp_path) -> None:
         assert active.publish_enabled is False
         assert active.include_messages is False
         assert active.remote_interrupts_muted is True
+        assert active.require_pq_kex is False
         calls = []
         result = remote_peers.collect_remote_ledgers(
             runner=lambda *args: calls.append(args), settings=active
@@ -154,11 +156,12 @@ def test_disabling_remote_peers_rejects_an_in_flight_result(headless) -> None:  
     controller.refresh_.assert_called_once_with(None)
 
 
-def test_changed_remote_config_rejects_a_superseded_result(headless) -> None:  # noqa: F811
+@pytest.mark.parametrize("changes", [{"remote_ledger_path": "/new/ledger.json"}, {"require_pq_kex": True}])
+def test_changed_remote_config_rejects_a_superseded_result(headless, changes) -> None:  # noqa: F811
     controller = headless
     controller.applicationDidFinishLaunching_(None)
     old = replace(controller.settings.remote_peers, enabled=True)
-    active = replace(old, remote_ledger_path="/new/ledger.json")
+    active = replace(old, **changes)
     controller.settings = controller.settings.with_remote_peers(active)
     controller._remote_refresh_ever_applied = True
     controller._remote_peers_refresh_running = True

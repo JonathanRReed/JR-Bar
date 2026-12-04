@@ -14,6 +14,7 @@ from typing import Final
 
 from .freshness import bounded_age_seconds
 from .models import MODE_PRIORITY, AgentMode, AgentStatus
+from .peer_ssh import FAILURE_PQ_KEX_MISMATCH, FAILURE_PQ_KEX_UNAVAILABLE
 from .state_paths import default_state_dir
 
 MAX_PEERS: Final = 8
@@ -62,6 +63,8 @@ PEER_FAILURES: Final = frozenset(
     {
         FAILURE_UNSAFE_HOST,
         FAILURE_NO_TRANSPORT,
+        FAILURE_PQ_KEX_UNAVAILABLE,
+        FAILURE_PQ_KEX_MISMATCH,
         FAILURE_BREAKER_OPEN,
         FAILURE_DEADLINE_EXCEEDED,
         FAILURE_UNREACHABLE,
@@ -448,10 +451,12 @@ class RemotePeerSettings:
     per_peer_timeout_seconds: float = DEFAULT_FETCH_TIMEOUT_SECONDS
     refresh_deadline_seconds: float = DEFAULT_REFRESH_DEADLINE_SECONDS
     remote_ledger_path: str = DEFAULT_REMOTE_LEDGER_PATH
+    require_pq_kex: bool = False
 
     def normalized(self) -> RemotePeerSettings:
         return RemotePeerSettings(
             enabled=self.enabled is True,
+            require_pq_kex=self.require_pq_kex is True,
             publish_enabled=self.publish_enabled is True,
             include_messages=self.include_messages is True,
             remote_interrupts_muted=self.remote_interrupts_muted is not False,
@@ -484,6 +489,7 @@ class RemotePeerSettings:
         normalized = self.normalized()
         return {
             "enabled": normalized.enabled,
+            "require_pq_kex": normalized.require_pq_kex,
             "publish_enabled": normalized.publish_enabled,
             "include_messages": normalized.include_messages,
             "remote_interrupts_muted": normalized.remote_interrupts_muted,
@@ -499,10 +505,11 @@ class RemotePeerSettings:
     def from_dict(cls, raw: object) -> RemotePeerSettings:
         if not isinstance(raw, Mapping):
             return cls()
-        defaults = cls()
+        defaults = cls(require_pq_kex=raw.get("require_pq_kex") is True)
         try:
             return cls(
                 enabled=raw.get("enabled", defaults.enabled) is True,
+                require_pq_kex=defaults.require_pq_kex,
                 publish_enabled=raw.get("publish_enabled", defaults.publish_enabled) is True,
                 include_messages=raw.get("include_messages", defaults.include_messages) is True,
                 remote_interrupts_muted=(

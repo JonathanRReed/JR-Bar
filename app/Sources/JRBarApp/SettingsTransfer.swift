@@ -319,6 +319,14 @@ struct SettingsBundle: Equatable, Sendable {
         /// is left to write. Held leaves keep `live`'s value (nil when this
         /// monitor has none) unless the file's is off.
         static func settle(_ value: JSONValue, at path: String, live: JSONValue?, held: inout [String]) -> JSONValue? {
+            if path == "remote_peers", live?["require_pq_kex"] == .bool(true), value.objectValue == nil {
+                held.append(SettingsFormRows.requirePostQuantumSSH.title)
+                return live
+            }
+            if path == SettingsFormRows.requirePostQuantumSSH.path, live == .bool(true), value != .bool(true) {
+                held.append(SettingsFormRows.requirePostQuantumSSH.title)
+                return live
+            }
             // Turning the away-only gate off expands when phone alerts send.
             if path == "ntfy_only_when_away", value.boolValue == false, live?.boolValue != false {
                 held.append("Phone alerts")

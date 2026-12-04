@@ -130,6 +130,7 @@ enum SettingsCatalogueHomes {
         "remote_peers.muted_machines": "sheet.remote",
         "remote_peers.publish_enabled": "sheet.remote",
         "remote_peers.remote_interrupts_muted": "sheet.remote",
+        "remote_peers.require_pq_kex": "sheet.remote",
         "remote_peers.unmuted_machines": "sheet.remote",
         "screen_bar_follow_alcove": "sheet.screenBar",
         "screen_bar_gap_width": "sheet.screenBar",

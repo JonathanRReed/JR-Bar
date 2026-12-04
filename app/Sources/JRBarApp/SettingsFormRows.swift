@@ -172,6 +172,12 @@ enum SettingsFormRows {
     nonisolated static let checkSync = SettingsSearchEntry(.devices, "Pro & Dot", "Check sync", subtitle: "Both flash white every 2 seconds for a minute. In step, they read as one flash.")
     nonisolated static let matchStripBrightness = SettingsFormField(search: SettingsSearchEntry(.devices, "Pro & Dot", "Match the strip's brightness", subtitle: "The Dot follows the strip's brightness, dimmed by Dot brightness above, and ignores its own auto-brightness."), path: "linked_follow_brightness")
     nonisolated static let remotePeers = SettingsFormField(search: SettingsSearchEntry(.remote, "Peers", "Remote peers", subtitle: "Discover other Macs running JR-Bar and show their agents here."), path: "remote_peers.enabled")
+    nonisolated static let requirePostQuantumSSH = SettingsFormField(
+        search: SettingsSearchEntry(.remote, "Peers", "Require post-quantum SSH",
+                                    subtitle: "Fetches sessions and usage only when both Macs support hybrid SSH key exchange.",
+                                    keywords: ["ssh", "key exchange", "ml-kem", "sntrup761"]),
+        path: "remote_peers.require_pq_kex"
+    )
     nonisolated static let publishThisMac = SettingsFormField(search: SettingsSearchEntry(.remote, "Peers", "Publish this Mac", subtitle: "Lets peers read this desk's sessions."), path: "remote_peers.publish_enabled")
     nonisolated static let muteRemoteAsks = SettingsFormField(search: SettingsSearchEntry(.remote, "Peers", "Mute remote asks", subtitle: "A peer's asks take no light here until you unmute that machine."), path: "remote_peers.remote_interrupts_muted")
     nonisolated static let mutedMachines = SettingsSearchEntry(.remote, "Peers", "Muted machines")
@@ -274,6 +280,7 @@ enum SettingsFormRows {
         syncTolerance,
         matchStripBrightness,
         remotePeers,
+        requirePostQuantumSSH,
         publishThisMac,
         muteRemoteAsks,
         shareStatusWithLocalTools,

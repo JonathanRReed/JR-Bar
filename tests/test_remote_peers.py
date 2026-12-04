@@ -826,6 +826,7 @@ def test_peer_reads_use_cached_local_kex_support(
                 raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
             return subprocess.CompletedProcess(argv, returncode, algorithms)
         assert argv[0] == "/usr/bin/sftp"
+        assert argv[1] == "-q"
         options = [argv[i + 1] for i, value in enumerate(argv) if value == "-o"]
         assert [option for option in options if option.startswith("KexAlgorithms=")] == (
             [] if expected is None else [f"KexAlgorithms={expected}"]
@@ -838,6 +839,49 @@ def test_peer_reads_use_cached_local_kex_support(
         reader = remote_peers.SecureShellPeerReader(scratch_dir=tmp_path / "scratch")
         assert reader(host, "/ledger.json", timeout=2.0, max_bytes=65536) == payload
     assert [argv[0] for argv in calls] == ["/usr/bin/ssh", "/usr/bin/sftp", "/usr/bin/sftp"]
+
+
+@pytest.mark.parametrize("has_hybrid", [False, True])
+@pytest.mark.parametrize("required_at_start", [False, True])
+def test_required_post_quantum_ssh_reports_why_the_ledger_cannot_be_fetched(
+    tmp_path, monkeypatch, has_hybrid, required_at_start
+):
+    monkeypatch.setattr(remote_peers, "_validated_sftp_path", lambda path: path)
+    remote = peer("mac-b")
+    monkeypatch.setattr(remote_peers, "discover_peers", lambda **kwargs: (remote,))
+    monkeypatch.setattr(remote_peers, "default_state_dir", lambda: tmp_path)
+    calls = []
+    diagnostic = "Unable to negotiate with fixture: no matching key exchange method found. Their offer: curve25519-sha256"
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv[0])
+        if argv[0] == "/usr/bin/ssh":
+            assert argv == ("/usr/bin/ssh", "-Q", "kex")
+            supported = "curve25519-sha256\n"
+            if has_hybrid:
+                supported += "sntrup761x25519-sha512@openssh.com\nmlkem768x25519-sha256\n"
+            return subprocess.CompletedProcess(argv, 0, supported)
+        assert argv[0] == "/usr/bin/sftp"
+        assert "-q" not in argv
+        assert kwargs["stderr"] is subprocess.PIPE
+        options = [argv[i + 1] for i, value in enumerate(argv) if value == "-o"]
+        assert [option for option in options if option.startswith("KexAlgorithms=")] == [
+            "KexAlgorithms=mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com"
+        ]
+        assert "ControlPath=none" in options
+        return subprocess.CompletedProcess(argv, 255, "", diagnostic)
+
+    monkeypatch.setattr(remote_peers.subprocess, "run", fake_run)
+    settings = remote_peers.RemotePeerSettings(enabled=True, require_pq_kex=required_at_start)
+    result = remote_peers.collect_remote_ledgers(
+        settings=settings, require_pq_kex_now=lambda: not required_at_start
+    )
+    expected = "pq_kex_mismatch" if has_hybrid else "pq_kex_unavailable"
+    assert result.health[0].failure == expected
+    assert result.breakers == ()
+    assert not result.ledgers
+    assert calls == (["/usr/bin/ssh", "/usr/bin/sftp"] if has_hybrid else ["/usr/bin/ssh"])
+    assert "Their offer" not in repr(result)
 
 
 def test_the_child_environment_is_an_allowlist(monkeypatch):

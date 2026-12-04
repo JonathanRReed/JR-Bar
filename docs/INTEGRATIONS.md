@@ -141,8 +141,9 @@ measured notch geometry. Nothing is sent to Alcove.
 
 ## Tailscale and SSH
 
-Remote peers (Settings › Remote) list other Macs running JR-Bar. JR-Bar uses
-Tailscale to discover them and fetches their ledgers with `sftp` over SSH.
+Find other Macs running JR-Bar under Settings › Advanced › Other Macs and
+local tools. JR-Bar uses Tailscale to discover them and fetches their ledgers
+with `sftp` over SSH.
 Usage sync between Macs sends HMAC-SHA256-signed JSON over SSH. Both features
 are off by default and read-only. See `remote_peers.py` for the transport rules.
 
@@ -150,6 +151,13 @@ Ledger and usage sync connections prefer hybrid post-quantum SSH key exchange
 using ML-KEM or sntrup761 when both Macs support it and fall back to OpenSSH's
 default classical algorithms otherwise. Tailscale adds its own hybrid tunnel
 handshake when both Macs run [Tailscale 1.106 or later](https://tailscale.com/blog/pqc-key-exchange).
+
+Turn on **Require post-quantum SSH** to fetch ledgers and usage only over SSH
+with a compatible ML-KEM or sntrup761 hybrid algorithm. JR-Bar reports
+whether this Mac's SSH client lacks hybrid key exchange or the peer offers no
+compatible algorithm. The usage sync CLI reads the setting from the daemon
+when it is running. When the daemon is offline, the CLI keeps the stricter
+value from the saved settings and the last sealed copy.
 
 ## Scripts and Stream Deck
 

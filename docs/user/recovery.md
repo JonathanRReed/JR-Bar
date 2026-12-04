@@ -179,8 +179,10 @@ Utilities, Toys, shortcuts and sounds as one private JSON file, and imports
 one with a checklist of what to take. An import never turns on a request that
 leaves the Mac (remote machines, cloud ingest, status feeds, update checks,
 the local status endpoint, an escalation webhook), a hook program, a phone
-link or a permission prompt. It names each one it left off, and you turn them
-on by hand. An export does not carry the webhook URL or hook programs.
+link or a permission prompt. It lists the settings that need your OK on this
+Mac. An export does not carry the webhook URL or hook programs.
+
+An import keeps **Require post-quantum SSH** on if you already enabled it.
 
 ## A saved file could not be read
 

@@ -365,6 +365,7 @@ enum SettingsSearch {
         SettingsFormRows.chargingFillWhenIdle.search,
         SettingsFormRows.showPowerChanges.search,
         SettingsFormRows.remotePeers.search,
+        SettingsFormRows.requirePostQuantumSSH.search,
         SettingsFormRows.publishThisMac.search,
         SettingsFormRows.mutedMachines,
         SettingsFormRows.unmutedMachines,
