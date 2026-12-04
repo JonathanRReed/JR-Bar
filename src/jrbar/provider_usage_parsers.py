@@ -381,34 +381,44 @@ def parse_claude_usage(
 def parse_cursor_usage(payload: object, *, observed_at: float) -> ProviderUsageSnapshot:
     if not isinstance(payload, dict):
         raise ValueError("invalid Cursor usage payload")
-    reset = _reset_epoch(
-        payload.get("billingCycleEnd", payload.get("billing_cycle_end"))
-    )
+    reset_value = payload.get("billingCycleEnd", payload.get("billing_cycle_end"))
+    if isinstance(reset_value, str) and re.fullmatch(r"[0-9]{10,16}", reset_value):
+        reset_value = int(reset_value)
+    reset = _reset_epoch(reset_value)
+    plan = payload.get("planUsage", payload.get("plan"))
+    dashboard = plan if isinstance(plan, dict) else {}
+    split_dashboard = "autoPercentUsed" in dashboard or "apiPercentUsed" in dashboard
     definitions = (
-        ("included-plan", "Included plan", payload.get("planUsage", payload.get("plan"))),
+        ("included-plan", "Included plan", "totalPercentUsed", plan),
         (
             "auto-composer",
             "Auto + Composer",
+            "autoPercentUsed",
             payload.get("autoComposerUsage", payload.get("auto_composer")),
         ),
-        ("api-models", "API models", payload.get("apiUsage", payload.get("api"))),
+        ("api-models", "API models", "apiPercentUsed", payload.get("apiUsage", payload.get("api"))),
     )
-    lanes = tuple(
-        UsageLane(
+    lanes = []
+    for lane_id, label, key, entry in definitions:
+        used = _number(dashboard.get(key))
+        if used is None:
+            if not isinstance(entry, dict):
+                continue
+            used = _used_percent(entry)
+            if lane_id == "included-plan" and split_dashboard and used is None and key not in dashboard:
+                continue
+        lanes.append(UsageLane(
             provider_id="cursor",
             lane_id=lane_id,
             label=label,
-            remaining_percent=_remaining_from_entry(entry),
+            remaining_percent=None if used is None else max(0.0, min(100.0, 100 - used)),
             reset_at=reset,
             scope="all",
             model=None,
             feature=lane_id,
             bindable=True,
             source_id="cursor-account-api",
-        )
-        for lane_id, label, entry in definitions
-        if isinstance(entry, dict)
-    )
+        ))
     extra_cents = _number(
         payload.get("extraUsageCents", payload.get("extra_usage_cents"))
     )
@@ -431,7 +441,7 @@ def parse_cursor_usage(payload: object, *, observed_at: float) -> ProviderUsageS
     return _snapshot(
         "cursor",
         observed_at=observed_at,
-        lanes=lanes,
+        lanes=tuple(lanes),
         account_label=account_label,
         account_plan=raw_plan,
         estimated_cost_usd=(
