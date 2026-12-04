@@ -148,6 +148,15 @@ def _usage_meet(old: Mapping[str, Any], new: Mapping[str, Any]) -> dict[str, Any
     }
 
 
+def _usage_grant_onto(current: Mapping[str, Any], candidate: Mapping[str, Any], allowed: Mapping[str, Any]) -> dict:
+    rows = dict(current.get("rows", {}))
+    held = allowed.get("rows", {})
+    for identity, row in candidate.get("rows", {}).items():
+        if identity not in held or row[0] > held[identity][0]:
+            rows[identity] = row
+    return {"rows": rows}
+
+
 def _usage_grants(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
     before = old.get("rows", {})
     return any(
@@ -211,6 +220,18 @@ def _browser_meet(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> list[
     return sorted(kept, key=_canonical)
 
 
+def _browser_grant_onto(
+    current: list[dict[str, Any]], candidate: list[dict[str, Any]], allowed: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    rows = {_browser_identity(row): row for row in current}
+    held = {_browser_identity(row): row for row in allowed}
+    for row in candidate:
+        before = held.get(_browser_identity(row))
+        if before is None or _browser_grants([before], [row]):
+            rows[_browser_identity(row)] = row
+    return sorted(rows.values(), key=_canonical)
+
+
 def _browser_grants(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> bool:
     before = {_browser_identity(row): row for row in old}
     for row in new:
@@ -256,6 +277,20 @@ def _integrations_meet(old: Mapping[str, Any], new: Mapping[str, Any]) -> dict[s
     return meet
 
 
+def _integrations_grant_onto(
+    current: Mapping[str, Any], candidate: Mapping[str, Any], allowed: Mapping[str, Any]
+) -> dict[str, Any]:
+    result = dict(current)
+    for key in _INTEGRATION_FLAGS:
+        if candidate.get(key) is True and allowed.get(key) is not True:
+            result[key] = True
+    for key in _INTEGRATION_TEXTS:
+        value = candidate.get(key)
+        if value is not None and value != allowed.get(key):
+            result[key] = value
+    return result
+
+
 def _integrations_grants(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
     if any(new.get(key) is True and old.get(key) is not True for key in _INTEGRATION_FLAGS):
         return True
@@ -276,6 +311,9 @@ class CompanionSpec:
     #: What both ``old`` and ``new`` consent to: ``new``'s withdrawals
     #: apply, its grants do not.
     meet: Callable[[Any, Any], Any]
+    #: ``current`` with only what ``candidate`` grants beyond ``allowed``
+    #: added: Keep the change, applied to the consent as it is now.
+    grant_onto: Callable[[Any, Any, Any], Any]
 
 
 SPECS: Final[dict[str, CompanionSpec]] = {
@@ -287,6 +325,7 @@ SPECS: Final[dict[str, CompanionSpec]] = {
         _usage_grants,
         lambda: {"rows": {}},
         _usage_meet,
+        _usage_grant_onto,
     ),
     BROWSER_CONSENT: CompanionSpec(
         BROWSER_CONSENT,
@@ -296,6 +335,7 @@ SPECS: Final[dict[str, CompanionSpec]] = {
         _browser_grants,
         list,
         _browser_meet,
+        _browser_grant_onto,
     ),
     INTEGRATIONS: CompanionSpec(
         INTEGRATIONS,
@@ -305,6 +345,7 @@ SPECS: Final[dict[str, CompanionSpec]] = {
         _integrations_grants,
         lambda: _integrations_project({}),
         _integrations_meet,
+        _integrations_grant_onto,
     ),
 }
 
@@ -411,7 +452,7 @@ class CompanionSeals:
             allowed_digest = self._digest(name, allowed)
             if allowed_digest is not None and allowed_digest != sealed:
                 self._seal_projection(name, allowed, allowed_digest)
-            self._candidates[spec.label] = (name, projection)
+            self._candidates[spec.label] = (name, projection, allowed)
             self._seal.note_external(spec.label, {"companion": name})
             return repaired
 
@@ -470,21 +511,29 @@ class CompanionSeals:
             held = self._candidates.pop(label, None)
             if held is None:
                 return
-            name, projection = held
+            name, projection, allowed = held
             spec = SPECS[name]
-            digest = self._digest(name, projection)
             path = self._paths[name]
-            if digest is None:
-                return
             from .private_io import read_private_text
 
             try:
                 document = json.loads(read_private_text(path, max_bytes=4 * 1024 * 1024))
             except (OSError, ValueError):
                 document = {}
-            merged = spec.merge(document if isinstance(document, dict) else {}, projection)
+            document = document if isinstance(document, dict) else {}
+            # The person said yes to what the change granted, not to the
+            # rest of the file as it was then: a switch turned off since
+            # stays off. It is added to the newest consent the seal vouches
+            # for, never to whatever the file holds now.
+            sealed = self.ledger().get(name)
+            current = self._read_snapshot(name, sealed) if sealed is not None else None
+            kept = spec.grant_onto(allowed if current is None else current, projection, allowed)
+            digest = self._digest(name, kept)
+            if digest is None:
+                return
+            merged = spec.merge(document, kept)
             self._write_json(path, merged)
-            self._seal_projection(name, projection, digest)
+            self._seal_projection(name, kept, digest)
 
     # -- the files -------------------------------------------------------------
 

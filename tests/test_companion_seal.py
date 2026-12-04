@@ -340,6 +340,39 @@ def test_keeping_an_ignored_usage_change_takes_it_and_seals_it(rig: Rig) -> None
     assert rig.usage().settings.preference("claude").usage_consented
 
 
+def test_keeping_a_held_grant_leaves_a_switch_turned_off_since_off(rig: Rig) -> None:
+    rig.grant_usage("claude")
+    rig.settle()
+    rig.edit(PROVIDER_USAGE, _hand_grant_usage)
+    assert not rig.usage().settings.preference("codex").usage_consented
+    # While Codex waits, the person turns Claude off in the app.
+    loaded = rig.usage()
+    updated = loaded.settings.with_usage_consent("claude", False, source="settings", at=NOW)
+    save_provider_usage_settings(updated, rig.paths[PROVIDER_USAGE], loaded=loaded)
+    rig.settle()
+
+    rig.seals.keep("provider_usage_consent")
+    rig.settle()
+
+    assert rig.usage().settings.preference("codex").usage_consented
+    assert not rig.usage().settings.preference("claude").usage_consented
+
+
+def test_keeping_a_held_grant_does_not_take_a_later_one_with_it(rig: Rig) -> None:
+    rig.grant_usage("claude")
+    rig.settle()
+    rig.edit(PROVIDER_USAGE, _hand_grant_usage)
+    assert not rig.usage().settings.preference("codex").usage_consented
+    # Another grant lands on disk before the next look.
+    rig.edit(PROVIDER_USAGE, lambda document: _hand_grant_usage(document, "grok"))
+
+    rig.seals.keep("provider_usage_consent")
+    rig.settle()
+
+    assert rig.usage().settings.preference("codex").usage_consented
+    assert not rig.usage().settings.preference("grok").usage_consented
+
+
 # --- browser-consent.json ------------------------------------------------------------
 
 
