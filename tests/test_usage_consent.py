@@ -1024,6 +1024,53 @@ def test_the_cli_turns_one_provider_on_and_back_off_in_plain_words(tmp_path: Pat
     assert not load_provider_usage_settings(settings_path).settings.preference("claude").usage_consented
 
 
+def _sealed_settings_beside(settings_path: Path) -> None:
+    """The settings.json the app's background service keeps beside the
+    switches once it seals them (a synthetic 64-hex seal)."""
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.with_name("settings.json").write_text(
+        json.dumps({"companion_seals": {"provider_usage": "a" * 64}}), encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("argv", [["usage", "codex", "on"], ["enable", "codex"]])
+def test_the_cli_does_not_say_on_when_the_app_protects_the_switch(tmp_path: Path, argv: list[str]) -> None:
+    settings_path = tmp_path / "config" / "provider-usage.json"
+    _sealed_settings_beside(settings_path)
+    output = io.StringIO()
+
+    code = provider_usage_cli.main(argv, stdout=output, home=tmp_path, settings_path=settings_path, clock=lambda: NOW)
+
+    words = output.getvalue()
+    assert code == 1
+    assert "Codex usage is not on yet." in words and "Keep change" in words
+    assert "Settings > Agents > Codex > Read usage" in words
+    assert "Codex usage on." not in words
+
+
+def test_the_cli_turns_a_protected_switch_off_as_before(tmp_path: Path) -> None:
+    settings_path = tmp_path / "config" / "provider-usage.json"
+    _sealed_settings_beside(settings_path)
+    output = io.StringIO()
+
+    code = provider_usage_cli.main(["usage", "codex", "off"], stdout=output, home=tmp_path, settings_path=settings_path)
+
+    assert code == 0 and "Codex usage off." in output.getvalue()
+
+
+def test_a_settings_file_without_a_usage_seal_does_not_hold_the_cli_back(tmp_path: Path) -> None:
+    settings_path = tmp_path / "config" / "provider-usage.json"
+    settings_path.parent.mkdir(parents=True)
+    settings_path.with_name("settings.json").write_text(json.dumps({"companion_seals": {}}), encoding="utf-8")
+    output = io.StringIO()
+
+    code = provider_usage_cli.main(
+        ["usage", "codex", "on"], stdout=output, home=tmp_path, settings_path=settings_path, clock=lambda: NOW
+    )
+
+    assert code == 0 and "Codex usage on." in output.getvalue()
+
+
 def test_enable_is_a_consent_and_disable_withdraws_it(tmp_path: Path) -> None:
     settings_path = tmp_path / "provider-usage.json"
     assert (
