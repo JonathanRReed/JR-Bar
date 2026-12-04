@@ -416,6 +416,42 @@ def _product_model_label(model: object) -> str | None:
     return None
 
 
+def _monthly_spend_window(payload: dict) -> dict | None:
+    def percent(used: object, limit: object) -> float | None:
+        if type(used) in (int, float) and type(limit) in (int, float):
+            if 0 <= used <= 2**63 - 1 and 0 < limit <= 2**63 - 1:
+                return 100.0 if used >= limit else used / limit * 100
+        return None
+
+    spend = payload.get("spend")
+    if isinstance(spend, dict) and spend.get("enabled") is True:
+        used = spend.get("used")
+        limit = spend.get("limit")
+        if isinstance(used, dict) and isinstance(limit, dict):
+            currency = used.get("currency")
+            exponent = used.get("exponent")
+            if (
+                isinstance(currency, str) and currency.strip() and currency == limit.get("currency")
+                and type(exponent) is int and exponent >= 0 and exponent == limit.get("exponent")
+            ):
+                utilization = percent(used.get("amount_minor"), limit.get("amount_minor"))
+                if utilization is not None:
+                    return {"utilization": utilization, "resets_at": spend.get("resets_at")}
+
+    extra = payload.get("extra_usage")
+    if not isinstance(extra, dict) or extra.get("is_enabled") is not True:
+        return None
+    limit = extra.get("monthly_limit")
+    if type(limit) not in (int, float) or not 0 < limit <= 2**63 - 1:
+        return None
+    utilization = percent(extra.get("used_credits"), limit)
+    if utilization is None:
+        utilization = extra.get("utilization")
+    if type(utilization) not in (int, float) or not 0 <= utilization < math.inf:
+        return None
+    return {"utilization": utilization, "resets_at": extra.get("resets_at")}
+
+
 def windows_from_payload(payload: object) -> list[dict]:
     """Pure and fixture-testable, tolerant of the schema's growth: known
     top-level windows plus the newer ``limits[]`` array."""
@@ -558,6 +594,25 @@ def windows_from_payload(payload: object) -> list[dict]:
     ):
         if add("Daily Routines", payload.get(key), 7 * 24 * 60):
             break
+
+    add("Monthly spend", _monthly_spend_window(payload))
+    scoped = payload.get("model_scoped")
+    if isinstance(scoped, list):
+        existing = {window["label"].casefold() for window in windows}
+        for entry in scoped[:MAX_CLAUDE_WINDOWS]:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("display_name")
+            if not isinstance(name, str) or not re.fullmatch(r"[\w][\w .+-]{0,63}", name.strip()):
+                continue
+            name = name.strip()
+            label = f"{_product_model_label(entry) or name} only"
+            if label.casefold() in existing:
+                continue
+            if entry.get("utilization") is None:
+                entry = {key: value for key, value in entry.items() if key != "utilization"}
+            if add(label, entry, 7 * 24 * 60):
+                existing.add(label.casefold())
     return windows
 
 

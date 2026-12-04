@@ -9,18 +9,18 @@ for watch, answer, jump and usage support by agent.
 
 | Provider | Native sources | Main facts |
 | --- | --- | --- |
-| ChatGPT / Codex | Codex OAuth usage API, `codex app-server`, local Codex records | whichever of the five-hour and weekly account limits the plan actually has, plan name, dynamic sub-cap lanes such as Spark, credits, resets, tokens, models, and estimates |
-| Claude | Claude OAuth usage API, [Claude Code status line](user/claude-statusline.md) (opt-in, stands in when the API is refused), consented Claude browser session, local Claude records | five-hour, weekly, arbitrary model- or feature-scoped limits such as Fable, credits, extra usage, tokens, cache savings, and estimates |
-| Cursor | Cursor.app read-only SQLite auth, consented browser session | included plan, Auto/Composer, API/model usage, extra usage, resets, account identity |
+| ChatGPT / Codex | `codex app-server`, local Codex records | reported five-hour, weekly, and monthly windows, individual spend cap, plan, model limits such as Spark, credits, resets, and local token and cost estimates |
+| Claude | Claude OAuth usage API, [Claude Code status line](user/claude-statusline.md) (opt-in, stands in when the API is refused), consented Claude browser session, local Claude records | five-hour, weekly, model limits such as Fable, the enabled monthly spend cap, tokens, cache savings, and estimates |
+| Cursor | Cursor.app read-only SQLite auth, consented browser session, account and usage summary endpoints | included plan, Auto/Composer, and API model percentages when reported, plus reset date, extra spending, and account identity |
 | Devin | JR-Bar Keychain token or consented Firefox-family or Chromium browser session | daily and weekly quota, reset times, organization identity |
 | Grok | `~/.grok/auth.json`, Grok billing API, local signals | subscription credit usage, cycle reset, account/plan, local token activity |
 | Antigravity | running Antigravity or `agy` loopback quota server | Gemini session/weekly and Claude+GPT session/weekly pools, dynamic detail lanes |
 | Factory | Consented browser sign-in with WorkOS renewal or a validated API key in JR-Bar Keychain, Factory dashboard billing API | independent Standard windows, separate Core details, source-stated plan, account scope and reset times; browser access and usage require separate consent |
 | OpenAI API | Admin API key in the Keychain | organization spend, tokens, requests, models, daily history for the last 30 days |
-| OpenCode | OpenCode Go usage API (needs a Go key; on unless turned off), local OpenCode database | rolling 5-hour, weekly and monthly Go windows; token totals; no quota without a Go subscription (see [usage sources](user/usage-sources.md#opencode-and-opencode-go)) |
+| OpenCode | OpenCode Go usage API (requires usage consent and a Go key), local OpenCode database | rolling 5-hour, weekly and monthly Go windows, plus local token totals (see [usage sources](user/usage-sources.md#opencode-and-opencode-go)) |
 | Pi | lifecycle hooks only (`~/.pi/agent/extensions/jrbar.ts`, `jrbar agent-monitor install pi`); session logs under `~/.pi/agent/sessions` as transcript fallback | sessions, prompts, tool runs, turn ends; no asks (see below) and no quota source (pi bills through whichever model provider it is pointed at) |
 | Gemini CLI | lifecycle hooks only (`hooks` in `~/.gemini/settings.json`, `jrbar agent-monitor install gemini`); chat logs under `~/.gemini/tmp/*/chats` as transcript fallback | sessions, prompts, tool runs, ToolPermission asks, turn ends |
-| Gemini (quota) | `~/.gemini/oauth_creds.json` (in-memory token refresh, file never rewritten), Code Assist `retrieveUserQuota` | per-model quota buckets (model, remaining, reset) as detail lanes; needs a provisioned Code Assist project — see below |
+| Gemini (quota) | `~/.gemini/oauth_creds.json` (in-memory token refresh), Code Assist `loadCodeAssist` and `retrieveUserQuota` | per-model quota and reset times for a provisioned project, plus tier and Google One AI credits when returned during project discovery |
 
 Unknown provider-owned quota lanes remain visible in detail views but cannot trigger hardware or interruption alerts until their effect is declared. Missing data, measured zero, stale data, last-known-good data, permission failures, and unsupported sources are separate states.
 

@@ -251,6 +251,8 @@ def parse_codex_usage(
             horizon = ("five-hour", "5-hour")
         elif minutes is not None and 10000.0 <= minutes <= 10200.0:
             horizon = ("weekly", "Weekly")
+        elif minutes is not None and 28 * 1440 <= minutes <= 31 * 1440:
+            horizon = ("monthly", "Monthly")
         elif minutes is None and normalized in {"primary", "5-hour", "five-hour"}:
             horizon = ("five-hour", "5-hour")
         elif minutes is None and normalized in {"secondary", "weekly"}:
@@ -258,6 +260,8 @@ def parse_codex_usage(
 
         if account_family and positional and horizon is not None:
             lane_id, label = horizon
+        elif account_family and normalized in {"monthly spend", "monthly credit limit"}:
+            lane_id, label = "monthly-spend", raw_label
         elif account_family and not positional and horizon is not None and normalized in {
             "5-hour",
             "five-hour",
@@ -377,34 +381,44 @@ def parse_claude_usage(
 def parse_cursor_usage(payload: object, *, observed_at: float) -> ProviderUsageSnapshot:
     if not isinstance(payload, dict):
         raise ValueError("invalid Cursor usage payload")
-    reset = _reset_epoch(
-        payload.get("billingCycleEnd", payload.get("billing_cycle_end"))
-    )
+    reset_value = payload.get("billingCycleEnd", payload.get("billing_cycle_end"))
+    if isinstance(reset_value, str) and re.fullmatch(r"[0-9]{10,16}", reset_value):
+        reset_value = int(reset_value)
+    reset = _reset_epoch(reset_value)
+    plan = payload.get("planUsage", payload.get("plan"))
+    dashboard = plan if isinstance(plan, dict) else {}
+    split_dashboard = "autoPercentUsed" in dashboard or "apiPercentUsed" in dashboard
     definitions = (
-        ("included-plan", "Included plan", payload.get("planUsage", payload.get("plan"))),
+        ("included-plan", "Included plan", "totalPercentUsed", plan),
         (
             "auto-composer",
             "Auto + Composer",
+            "autoPercentUsed",
             payload.get("autoComposerUsage", payload.get("auto_composer")),
         ),
-        ("api-models", "API models", payload.get("apiUsage", payload.get("api"))),
+        ("api-models", "API models", "apiPercentUsed", payload.get("apiUsage", payload.get("api"))),
     )
-    lanes = tuple(
-        UsageLane(
+    lanes = []
+    for lane_id, label, key, entry in definitions:
+        used = _number(dashboard.get(key))
+        if used is None:
+            if not isinstance(entry, dict):
+                continue
+            used = _used_percent(entry)
+            if lane_id == "included-plan" and split_dashboard and used is None and key not in dashboard:
+                continue
+        lanes.append(UsageLane(
             provider_id="cursor",
             lane_id=lane_id,
             label=label,
-            remaining_percent=_remaining_from_entry(entry),
+            remaining_percent=None if used is None else max(0.0, min(100.0, 100 - used)),
             reset_at=reset,
             scope="all",
             model=None,
             feature=lane_id,
             bindable=True,
             source_id="cursor-account-api",
-        )
-        for lane_id, label, entry in definitions
-        if isinstance(entry, dict)
-    )
+        ))
     extra_cents = _number(
         payload.get("extraUsageCents", payload.get("extra_usage_cents"))
     )
@@ -427,7 +441,7 @@ def parse_cursor_usage(payload: object, *, observed_at: float) -> ProviderUsageS
     return _snapshot(
         "cursor",
         observed_at=observed_at,
-        lanes=lanes,
+        lanes=tuple(lanes),
         account_label=account_label,
         account_plan=raw_plan,
         estimated_cost_usd=(
@@ -765,6 +779,7 @@ def parse_gemini_usage(
     *,
     observed_at: float,
     account_label: str | None = None,
+    code_assist: dict | None = None,
 ) -> ProviderUsageSnapshot:
     """Code Assist ``retrieveUserQuota`` buckets -> per-model lanes.
 
@@ -802,11 +817,34 @@ def parse_gemini_usage(
             )
         )
     distinct = _distinct_lanes(lanes)
+    account_plan = None
+    credits_remaining = None
+    if code_assist is not None:
+        for key in ("paidTier", "currentTier"):
+            tier = code_assist.get(key)
+            if not isinstance(tier, dict):
+                continue
+            for candidate in (tier.get("name"), tier.get("id")):
+                if account_plan is None and isinstance(candidate, str) and candidate.strip():
+                    account_plan = candidate.strip()[:64]
+                    break
+            credits = tier.get("availableCredits")
+            if credits_remaining is not None or not isinstance(credits, list):
+                continue
+            for entry in credits[:32]:
+                if not isinstance(entry, dict) or entry.get("creditType") != "GOOGLE_ONE_AI":
+                    continue
+                amount = entry.get("creditAmount")
+                if isinstance(amount, str) and re.fullmatch(r"[0-9]{1,19}", amount):
+                    credits_remaining = float(amount)
+                    break
     return _snapshot(
         "gemini",
         observed_at=observed_at,
         lanes=distinct,
         account_label=account_label,
+        account_plan=account_plan,
+        credits_remaining=credits_remaining,
         model_count=len({lane.model for lane in distinct}),
     )
 
@@ -837,7 +875,7 @@ def parse_opencode_go_usage(
     output_tokens: int = 0,
     model_count: int = 0,
 ) -> ProviderUsageSnapshot:
-    """``GET opencode.ai/zen/go/v1/usage`` -> three lanes.
+    """Translate the OpenCode Go usage response into quota lanes.
 
     The body is ``{"usage": {"rolling"|"weekly"|"monthly": {"percent",
     "resetsAt"}}}``, where ``percent`` is the share USED. A window the body

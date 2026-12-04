@@ -157,6 +157,21 @@ def test_forbidden_means_a_zen_key_without_go_and_gives_no_lane(tmp_path: Path) 
     assert snapshot.input_tokens == 500
 
 
+def test_collector_uses_the_documented_go_usage_endpoint(tmp_path: Path) -> None:
+    reset = "2026-12-05T00:00:00Z"
+    http = FakeHttp({"usage": {
+        "rolling": {"status": "ok", "percent": 30, "resetsAt": reset},
+        "weekly": {"status": "rate-limited", "percent": 100, "resetsAt": reset},
+        "monthly": {"status": "ok", "percent": 50, "resetsAt": reset},
+    }})
+    snapshot = collect_opencode(_preference(), observed_at=OBSERVED, home=tmp_path,
+                                env={"OPENCODE_API_KEY": SYNTHETIC_KEY}, http_json=http)
+    assert http.calls == [
+        ("GET", "https://opencode.ai/inference/go/v1/usage", {"Authorization": f"Bearer {SYNTHETIC_KEY}"}),
+    ]
+    assert [lane.remaining_percent for lane in snapshot.lanes] == [70, 0, 50]
+
+
 def test_no_key_gives_no_lane_and_no_quota_source(tmp_path: Path) -> None:
     root = _data_root(tmp_path)
     # Other providers' sign-ins are not an OpenCode quota source.

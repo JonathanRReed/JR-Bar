@@ -349,6 +349,30 @@ def test_a_codex_window_named_twice_keeps_one_lane() -> None:
     assert snapshot.lanes[0].bindable is True
 
 
+def test_cursor_dashboard_percentages_and_millisecond_string_reset() -> None:
+    snapshot = parse_cursor_usage({
+        "billingCycleEnd": "1798000000000",
+        "planUsage": {
+            "totalPercentUsed": 42.5,
+            "autoPercentUsed": 0,
+            "apiPercentUsed": 75,
+            "used": 25,
+            "limit": 50,
+        },
+        "account": {"membershipType": "pro"},
+    }, observed_at=1_797_000_000)
+    assert snapshot.account_plan == "pro"
+    assert {lane.lane_id: lane.remaining_percent for lane in snapshot.lanes} == {
+        "included-plan": 57.5, "auto-composer": 100, "api-models": 25,
+    }
+    assert {lane.reset_at for lane in snapshot.lanes} == {1_798_000_000}
+
+
+def test_cursor_partial_dashboard_payload_names_only_the_pool_it_has() -> None:
+    snapshot = parse_cursor_usage({"planUsage": {"apiPercentUsed": 15}}, observed_at=1_797_000_000)
+    assert [lane.lane_id for lane in snapshot.lanes] == ["api-models"]
+
+
 def test_a_gemini_model_with_two_buckets_keeps_the_first_lane() -> None:
     payload = {
         "buckets": [

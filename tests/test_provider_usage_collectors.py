@@ -10,6 +10,7 @@ from jrbar.provider_usage_collectors import (
     collect_antigravity,
     collect_cursor,
     collect_devin,
+    collect_gemini,
     collect_grok,
     collect_openai_api,
     collect_opencode,
@@ -617,6 +618,43 @@ def test_devin_uses_a_manual_stored_token_when_browser_sources_are_enabled__and_
     assert result.state.value == "ready"
     assert result.read_at is None
 
+
+
+def test_gemini_reads_code_assist_tier_and_credits(tmp_path: Path):
+    _write_gemini_home(tmp_path)
+    (tmp_path / ".gemini" / "oauth_creds.json").write_text(
+        json.dumps({"access_token": "fixture-gemini-session"}), encoding="utf-8"
+    )
+    http = FixtureHttp([
+        {
+            "cloudaicompanionProject": "fixture-project",
+            "currentTier": {"id": "standard-tier"},
+            "paidTier": {
+                "id": "g1-pro-tier",
+                "name": "Google AI Pro",
+                "availableCredits": [
+                    {"creditType": "GOOGLE_ONE_AI", "creditAmount": "0"},
+                    {"creditType": "UNRECOGNIZED", "creditAmount": "99"},
+                ],
+            },
+        },
+        {"buckets": [
+            {"modelId": "gemini-fixture-pro", "remainingAmount": "900", "remainingFraction": 0.9},
+            {"modelId": "gemini-fixture-flash", "remainingFraction": 1, "resetTime": "2026-12-04T00:00:00Z"},
+            {"modelId": "gemini-fixture-lite", "remainingAmount": "0"},
+        ]},
+    ])
+    result = collect_gemini(preference("gemini"), home=tmp_path, observed_at=1000,
+                            credentials=FixtureCredentials(), http_json=http)
+    assert result.account_plan == "Google AI Pro"
+    assert result.credits_remaining == 0
+    assert {lane.model: lane.remaining_percent for lane in result.lanes} == {
+        "gemini-fixture-pro": 90, "gemini-fixture-flash": 100, "gemini-fixture-lite": None,
+    }
+    assert all(not lane.bindable for lane in result.lanes)
+    assert [url.split(":")[-1] for _, url, _, _, _ in http.calls] == [
+        "loadCodeAssist", "retrieveUserQuota",
+    ]
 
 
 def _write_gemini_home(tmp_path: Path, *, steps: int | None = None) -> None:
