@@ -509,16 +509,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         interaction.onWingDismiss = { [weak screenBar] side in screenBar?.dismissWing(side) }
         interaction.onWingRestore = { [weak screenBar] in screenBar?.restoreWings() }
-        let canRestoreIslandWings: @MainActor @Sendable (NSPoint) -> Bool = { [weak screenBar, weak notch = toysStore.notch] point in
-            guard let screenBar, let notch, let frame = notch.island?.presentedFrame else { return false }
-            let headerHeight = max(44, notch.notchDepth + ScreenBarGeometry.wingEarDrop)
-            return screenBar.wingRestorationContains(point, island: frame, headerHeight: headerHeight)
+        let canRestoreWings: @MainActor @Sendable (NSPoint) -> Bool = { [weak screenBar, weak notch = toysStore.notch] point in
+            guard let screenBar, screenBar.hasDismissedWings else { return false }
+            let headerHeight = max(44, (notch?.notchDepth ?? 0) + ScreenBarGeometry.wingEarDrop)
+            return screenBar.wingRestorationContains(point, island: notch?.islandScreenRect,
+                                                     headerHeight: headerHeight)
         }
-        interaction.extraHitTest = { [weak screenBar] point in
-            screenBar?.shoulderContains(point) == true || canRestoreIslandWings(point)
-        }
-        interaction.canRestoreIslandWings = canRestoreIslandWings
-        toysStore.notch.canRestoreIslandWings = canRestoreIslandWings
+        interaction.canRestoreWings = canRestoreWings
+        toysStore.notch.canRestoreIslandWings = canRestoreWings
+        toysStore.onNotchHidden = { [weak screenBar] in screenBar?.restoreWings() }
+        statusItem.canShowNotchWings = { [weak screenBar] in screenBar?.hasDismissedWings == true }
+        statusItem.onShowNotchWings = { [weak screenBar] in screenBar?.restoreWings() }
         interaction.onWingPull = { [weak screenBar] side, dx in screenBar?.pullWing(side, to: dx) }
         interaction.onWingPullEnd = { [weak screenBar] side in screenBar?.releaseWingPull(side) }
         // The left ear's mark IS the focused session — a click opens it

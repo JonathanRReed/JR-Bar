@@ -24,7 +24,7 @@ import JRBarCore
         interaction.extraHitTest = { _ in true }
         var eligible = true
         var admissions = 0
-        interaction.canRestoreIslandWings = { _ in admissions += 1; return eligible }
+        interaction.canRestoreWings = { _ in admissions += 1; return eligible }
         var restores = 0
         interaction.onWingRestore = { restores += 1; eligible = false }
         let host = makeMouseHost()
@@ -41,18 +41,17 @@ import JRBarCore
             raw.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
             return try #require(NSEvent(cgEvent: raw))
         }
-        let began = try event(.began, dx: 0)
+        let began = try event(.began, dx: 60)
         #expect(began.hasPreciseScrollingDeltas && began.phase.contains(.began))
+        #expect(abs(began.scrollingDeltaX) >= 40)
         callback(began)
-        #expect(admissions == 1)
+        #expect(admissions == 1 && restores == 0)
         let point = NSPoint(x: 700, y: 960)
-        host.handleScroll(precise: true, phase: .began, deltaX: 0, deltaY: 0,
+        host.handleScroll(precise: true, phase: .began, deltaX: 60, deltaY: 0,
                           inverted: false, at: point)
         eligible = false
-        let changed = try event(.changed, dx: 60)
-        #expect(abs(changed.scrollingDeltaX) >= 40)
-        callback(changed)
-        host.handleScroll(precise: true, phase: .changed, deltaX: 60, deltaY: 0,
+        callback(try event(.changed, dx: 0))
+        host.handleScroll(precise: true, phase: .changed, deltaX: 0, deltaY: 0,
                           inverted: false, at: point)
         callback(try event(.ended, dx: 0))
         host.handleScroll(precise: true, phase: .ended, deltaX: 0, deltaY: 0,
@@ -67,7 +66,7 @@ import JRBarCore
         let interaction = ScreenBarInteraction(
             card: NotchCardPresenter(model: makeTestCardModel()), hitRects: { [] }, focus: { nil })
         interaction.extraHitTest = { _ in true }
-        interaction.canRestoreIslandWings = { _ in true }
+        interaction.canRestoreWings = { _ in true }
         var restores = 0
         interaction.onWingRestore = { restores += 1 }
         for terminal in [NSEvent.Phase.cancelled, .ended] {
@@ -119,7 +118,7 @@ import JRBarCore
             card: NotchCardPresenter(model: makeTestCardModel()),
             hitRects: { [] }, focus: { nil })
         interaction.extraHitTest = { _ in true }
-        interaction.canRestoreIslandWings = { _ in true }
+        interaction.canRestoreWings = { _ in true }
         var restores = 0
         interaction.onWingRestore = { restores += 1 }
         interaction.pointerDown(at: point, time: 1)
@@ -139,7 +138,7 @@ import JRBarCore
         var collapses = 0
         interaction.extraHitTest = { _ in true }
         interaction.islandOwnsNotch = { true }
-        interaction.canRestoreIslandWings = { _ in eligible }
+        interaction.canRestoreWings = { _ in eligible }
         interaction.onWingRestore = { restores += 1; eligible = false }
         interaction.onIslandExpand = { expands += 1 }
         interaction.onIslandCollapse = { collapses += 1 }
@@ -243,6 +242,90 @@ import JRBarCore
     }
 
     @MainActor
+    @Test(arguments: [false, true])
+    func aWingCanBeSwipedBackOutsideTheShrunkenBand(useTrackpad: Bool) {
+        let screenBar = ScreenBarController(nativeNoticesEnabled: false)
+        screenBar.wings = ScreenBarWings(left: ScreenBarWingSlot(text: "Working", provider: "codex"))
+        let formerWing = NSPoint(x: 530, y: 960)
+        let wingRect = CGRect(x: 520, y: 950, width: 20, height: 20)
+        let interaction = ScreenBarInteraction(card: NotchCardPresenter(model: makeTestCardModel()),
+            hitRects: { screenBar.hasDismissedWings ? [] : [wingRect] }, focus: { nil })
+        interaction.wingSideAt = { point in
+            !screenBar.hasDismissedWings && wingRect.contains(point) ? .left : nil
+        }
+        interaction.canRestoreWings = { point in
+            guard screenBar.hasDismissedWings else { return false }
+            return ScreenBarController.wingRestorationContains(point, dismissedRects: [.left: wingRect],
+                island: nil, headerHeight: 44, isMenuSafe: false)
+        }
+        interaction.onWingDismiss = { screenBar.dismissWing($0) }
+        interaction.onWingRestore = { screenBar.restoreWings() }
+
+        interaction.pointerDown(at: formerWing, time: 1)
+        interaction.pointerDragged(to: NSPoint(x: 470, y: 960), at: 1.1)
+        interaction.pointerReleased(at: 1.2)
+        #expect(screenBar.hasDismissedWings)
+
+        if useTrackpad {
+            interaction.pointerScrolled(precise: true, phase: .began, deltaX: 0, deltaY: 0,
+                                        inverted: false, at: formerWing)
+            interaction.pointerScrolled(precise: true, phase: .changed, deltaX: 60, deltaY: 0,
+                                        inverted: false, at: formerWing)
+            interaction.pointerScrolled(precise: true, phase: .ended, deltaX: 0, deltaY: 0,
+                                        inverted: false, at: formerWing)
+        } else {
+            interaction.pointerDown(at: formerWing, time: 2)
+            interaction.pointerDragged(to: NSPoint(x: 590, y: 960), at: 2.1)
+            interaction.pointerReleased(at: 2.2)
+        }
+        #expect(!screenBar.hasDismissedWings)
+    }
+
+    @MainActor
+    @Test func turningScreenBarOrItsMarksOffClearsWingDismissals() {
+        let screenBar = ScreenBarController(nativeNoticesEnabled: false)
+        screenBar.wings = ScreenBarWings(left: ScreenBarWingSlot(text: "Working", provider: "codex"))
+
+        screenBar.show()
+        defer { screenBar.hide() }
+        screenBar.dismissWing(.left)
+        #expect(screenBar.hasDismissedWings)
+        screenBar.hide()
+        screenBar.show()
+        #expect(!screenBar.hasDismissedWings)
+
+        screenBar.dismissWing(.left)
+        #expect(screenBar.hasDismissedWings)
+        screenBar.notchWingsEnabled = false
+        screenBar.notchWingsEnabled = true
+        #expect(!screenBar.hasDismissedWings)
+    }
+
+    @MainActor
+    @Test func turningTheNotchOrIslandOffClearsWingDismissals() {
+        let core = CoreModel()
+        var state = ToysState()
+        state.notch.enabled = true
+        state.notch.islandEnabled = true
+        let toys = ToysStore(core: core, settings: SettingsStore(core: core), state: state,
+                             cardModel: makeTestCardModel(), notchRuntimeEnabled: false)
+        let screenBar = ScreenBarController(nativeNoticesEnabled: false)
+        screenBar.wings = ScreenBarWings(left: ScreenBarWingSlot(text: "Working", provider: "codex"))
+        toys.onNotchHidden = { screenBar.restoreWings() }
+
+        screenBar.dismissWing(.left)
+        toys.notch.isOn = false
+        toys.notch.isOn = true
+        #expect(!screenBar.hasDismissedWings)
+
+        screenBar.dismissWing(.left)
+        let showIsland = toys.notch.bind(\.islandEnabled)
+        showIsland.wrappedValue = false
+        showIsland.wrappedValue = true
+        #expect(!screenBar.hasDismissedWings)
+    }
+
+    @MainActor
     @Test func dismissedWingsRestoreFromTheVisibleIslandOncePerHorizontalGesture() {
         let point = NSPoint(x: 720, y: 965)
         let interaction = ScreenBarInteraction(
@@ -250,7 +333,7 @@ import JRBarCore
             hitRects: { [] }, focus: { nil })
         interaction.extraHitTest = { _ in true }
         var dismissed = true
-        interaction.canRestoreIslandWings = { _ in dismissed }
+        interaction.canRestoreWings = { _ in dismissed }
         var restores = 0
         interaction.onWingRestore = { restores += 1; dismissed = false }
         interaction.pointerScrolled(precise: true, phase: .began, deltaX: 0, deltaY: 0,
@@ -275,7 +358,7 @@ import JRBarCore
             card: NotchCardPresenter(model: makeTestCardModel()),
             hitRects: { [] }, focus: { nil })
         interaction.extraHitTest = { _ in true }
-        interaction.canRestoreIslandWings = { _ in true }
+        interaction.canRestoreWings = { _ in true }
         var restores = 0
         interaction.onWingRestore = { restores += 1 }
         interaction.pointerScrolled(precise: true, phase: .began, deltaX: 23, deltaY: 0,
@@ -293,7 +376,7 @@ import JRBarCore
             card: NotchCardPresenter(model: makeTestCardModel()),
             hitRects: { [] }, focus: { nil })
         interaction.extraHitTest = { $0 == point }
-        interaction.canRestoreIslandWings = { _ in true }
+        interaction.canRestoreWings = { $0 == point }
         var restores = 0
         var expands = 0
         interaction.islandOwnsNotch = { true }

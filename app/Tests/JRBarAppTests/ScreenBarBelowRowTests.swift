@@ -17,6 +17,38 @@ struct ScreenBarBelowRowTests {
                                                                frame: frame, headerHeight: 32 + ScreenBarGeometry.wingEarDrop))
     }
 
+    @Test func restorationUsesTheOldScreenRectAfterTheMenuRowShrinks() throws {
+        let bar = view()
+        let wing = try #require(bar.leftWingRect)
+        let windowOrigin = CGPoint(x: 4000, y: 1600)
+        let oldWing = wing.offsetBy(dx: windowOrigin.x, dy: windowOrigin.y)
+        let point = CGPoint(x: 4138, y: 1648)
+        #expect(oldWing.contains(point))
+        bar.wings = .empty
+        #expect(!bar.isMenuSafePoint(CGPoint(x: point.x - windowOrigin.x, y: point.y - windowOrigin.y)))
+
+        let rects: [ScreenBarWingSide: CGRect] = [.left: oldWing]
+        let header = CGRect(x: 4147, y: 1520, width: 186, height: 144)
+        #expect(ScreenBarController.wingRestorationContains(point, dismissedRects: rects,
+            island: nil, headerHeight: 44, isMenuSafe: false))
+        #expect(!ScreenBarController.wingRestorationContains(CGPoint(x: wing.midX, y: wing.midY),
+            dismissedRects: rects, island: nil, headerHeight: 44, isMenuSafe: false))
+        #expect(!ScreenBarController.wingRestorationContains(CGPoint(x: 4240, y: 1650),
+            dismissedRects: rects, island: header, headerHeight: 44, isMenuSafe: false))
+        #expect(ScreenBarController.wingRestorationContains(CGPoint(x: 4240, y: 1650),
+            dismissedRects: rects, island: header, headerHeight: 44, isMenuSafe: true))
+    }
+
+    @Test func theBandUnderAGrownIslandCanRestoreWings() {
+        let island = CGRect(x: 620, y: 790, width: 400, height: 200)
+        let band = CGRect(x: 620, y: 788, width: 400, height: 3)
+        let rects: [ScreenBarWingSide: CGRect] = [.left: CGRect(x: 730, y: 962, width: 17, height: 20)]
+        #expect(ScreenBarController.wingRestorationContains(CGPoint(x: 820, y: 789),
+            dismissedRects: rects, band: band, island: island, headerHeight: 44, isMenuSafe: true))
+        #expect(!ScreenBarController.wingRestorationContains(CGPoint(x: 820, y: 840),
+            dismissedRects: rects, band: band, island: island, headerHeight: 44, isMenuSafe: true))
+    }
+
     private func view() -> ScreenBarView {
         let bar = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 480, height: 64))
         bar.wingGeometry = ScreenBarWingGeometry(notchWidth: 186, notchDepth: 32,

@@ -108,7 +108,7 @@ final class ScreenBarInteraction {
     var onWingDismiss: @MainActor (ScreenBarWingSide) -> Void = { _ in }
     /// A horizontal swipe on the band summoned dismissed wings back.
     var onWingRestore: @MainActor () -> Void = {}
-    var canRestoreIslandWings: @MainActor (NSPoint) -> Bool = { _ in false }
+    var canRestoreWings: @MainActor (NSPoint) -> Bool = { _ in false }
     /// An ear is being pulled — it follows the finger with resistance
     /// until the flick commits; `dx` is finger-space, rightward positive.
     var onWingPull: @MainActor (ScreenBarWingSide, CGFloat) -> Void = { _, _ in }
@@ -803,13 +803,15 @@ final class ScreenBarInteraction {
         case .none:
             break
         }
-        if Self.islandOwnsGesture(wing: wingSideAt(point), onIsland: onIsland(point)) {
-            Self.diag("island press unarmed")
-            // The island's window answers its own presses — tap to
-            // toggle, pull to grow or fold. The press is inside, so it
-            // is never the outside-click dismissal either.
-            pressOnIsland = true
-            if !command, canRestoreIslandWings(point) {
+        let wing = wingSideAt(point)
+        let islandOwns = Self.islandOwnsGesture(wing: wing, onIsland: onIsland(point))
+        let inBand = !islandOwns && pointerInHitRegion(at: point)
+        let restoreOnly = wing == nil && !inBand && !command && canRestoreWings(point)
+        if islandOwns || restoreOnly {
+            // The island handles its own clicks. A former wing outside
+            // the band only accepts a horizontal drag.
+            pressOnIsland = islandOwns
+            if restoreOnly {
                 pressRestoresWings = true
                 swipeStart = point
                 swipeRegion = .band
@@ -821,11 +823,11 @@ final class ScreenBarInteraction {
             swipeStart = nil
             return
         }
-        if pointerInHitRegion(at: point) {
+        if inBand {
             // Inside: the press might become a swipe — the click resolves
             // on release instead.
             swipeStart = point
-            swipeRegion = wingSideAt(point).map { .wing($0) } ?? .band
+            swipeRegion = wing.map { .wing($0) } ?? .band
             swipePinnedAtDown = cardPinned()
             swipeFired = false
             dragFlick = NotchPullGesture()
@@ -913,6 +915,7 @@ final class ScreenBarInteraction {
         swipeStart = nil
         swipeFired = false
         let onIsland = pressOnIsland
+        let restoreOnly = pressRestoresWings
         pressOnIsland = false
         pressRestoresWings = false
         // A release resolves only a press that armed here — a swipe
@@ -920,7 +923,7 @@ final class ScreenBarInteraction {
         // owns its own verdicts), both skip.
         let pressedEar = swipeOnPeek
         swipeOnPeek = false
-        guard !wasSwipe, !onIsland, armed else { return }
+        guard !wasSwipe, !onIsland, !restoreOnly, armed else { return }
         // A press on the right ear's peek zone: a fast pull down hangs
         // the peek, anything else is the click that toggles it — whether
         // or not a card is pinned, which the click or pull trades away.
@@ -1011,8 +1014,9 @@ final class ScreenBarInteraction {
             // every swipe.
             let wing = wingSideAt(point)
             let islandOwns = Self.islandOwnsGesture(wing: wing, onIsland: onIsland(point))
-            scrollRestoreOnly = islandOwns && canRestoreIslandWings(point)
-            scrollLive = pointerInHitRegion(at: point) && (!islandOwns || scrollRestoreOnly)
+            let inBand = !islandOwns && pointerInHitRegion(at: point)
+            scrollRestoreOnly = wing == nil && !inBand && canRestoreWings(point)
+            scrollLive = inBand || scrollRestoreOnly
             Self.diag("scroll began owner=\(islandOwns ? "island" : (scrollLive ? "band" : "outside")) wing=\(wing.map { String(describing: $0) } ?? "none")")
             scrollRegion = wing.map { .wing($0) } ?? .band
             scrollPinnedAtStart = cardPinned()
@@ -1083,6 +1087,9 @@ final class ScreenBarInteraction {
                                                inverted: inverted)
         scrollAccumX += Self.scrollFingerDelta(deltaX,
                                                inverted: inverted)
+        // The local monitor runs before the island receives .began.
+        // Let the island read the same eligibility before restoring.
+        if scrollRestoreOnly, phase.contains(.began) { return }
         // The dominant axis decides which gesture this is — a sideways
         // flick dismisses or summons wings, a vertical pull expands or
         // collapses the card, and a diagonal never fires either until

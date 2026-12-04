@@ -225,6 +225,7 @@ final class ScreenBarController {
     var notchWingsEnabled = true {
         didSet {
             guard notchWingsEnabled != oldValue else { return }
+            if !notchWingsEnabled { clearWingDismissals() }
             reposition()
             updateNoticeMonitors()
             updateAppMenuWatch()
@@ -376,22 +377,12 @@ final class ScreenBarController {
     /// reveal surface (`ScreenBarPeek`).
     let peek = ScreenBarPeek()
 
-    /// A swipe is a user decision. Content, notices and menu interaction
-    /// cannot bring a dismissed side back; only restoreWings can.
+    /// Dismissals belong to this Screen Bar on its current display.
     private var dismissedWings: Set<ScreenBarWingSide> = []
     var hasDismissedWings: Bool { !dismissedWings.isEmpty }
-    /// Where a dismissed side's lobe last stood, in *screen* coordinates —
-    /// kept inside the hit region so a swipe across the ghost is the
-    /// summon gesture even though nothing draws there. Screen space because
-    /// the view's own frame shifts the moment the wing comes out.
+    /// The former wing rect in screen coordinates. The panel can shrink
+    /// when the wing goes away, but a swipe can still start there.
     private var dismissedWingRects: [ScreenBarWingSide: CGRect] = [:]
-
-    /// The ghost rects still on the band's screen: a dismissed lobe's
-    /// screen-space rect means nothing once the band has moved to another
-    /// display, and left in the hit region it would arm a summon there.
-    nonisolated static func ghostRectsKept(_ rects: [ScreenBarWingSide: CGRect], onWindow frame: CGRect) -> [ScreenBarWingSide: CGRect] {
-        rects.filter { frame.intersects($0.value) }
-    }
 
     /// Two slots are the same wing when they present the same subject:
     /// the provider glyph, the symbol, or the live equalizer. The meter
@@ -542,16 +533,10 @@ final class ScreenBarController {
     /// display and Space changes re-read at once. Ten seconds keeps a
     /// hidden bar from waking the app more than it needs to.
     private static let parkedWatchInterval: TimeInterval = 10.0
-    private struct DisplayPlacement: Equatable {
+    struct DisplayPlacement: Equatable {
         let id: CGDirectDisplayID
         let frame: NSRect
         let scale: CGFloat
-
-        init(_ screen: NSScreen) {
-            id = ScreenBarGeometry.displayID(of: screen)
-            frame = screen.frame
-            scale = screen.backingScaleFactor
-        }
     }
     private var positionedDisplay: DisplayPlacement?
     /// The pending settle pass (`scheduleIslandRescan`).
@@ -755,16 +740,8 @@ final class ScreenBarController {
     /// drawn capsules, so a click on one is a click on something of ours.
     var hoverScreenRects: [NSRect] {
         guard isShown, (panel?.isVisible ?? false), !steppedAsideForVideo else { return [] }
-        // A dismissed wing's ghost stays in the region: the lobe is gone
-        // but a swipe across where it stood is the summon gesture. Ghost
-        // rects are already screen-space — stored post-conversion.
-        let ghosts = dismissedWingRects.values.flatMap { rect in
-            let local = view.convert(panel.convertFromScreen(rect), from: nil)
-            return view.menuSafeRects(local).map { panel.convertToScreen(view.convert($0, to: nil)) }
-        }
         return view.interactionRects
             .map { panel.convertToScreen(view.convert($0, to: nil)) }
-            + ghosts
     }
 
     var shoulderScreenPath: CGPath? {
@@ -847,6 +824,7 @@ final class ScreenBarController {
     }
 
     func hide() {
+        clearWingDismissals()
         visibility.shown = false
         visibility.occluded = false
         visibility.steppedAside = false
@@ -965,7 +943,7 @@ final class ScreenBarController {
         let screen = ScreenBarGeometry.preferredScreen()
         visibility.displayUnavailable = screen == nil && !WindowPresenter.suppressesDesktop
         if let screen {
-            let display = DisplayPlacement(screen)
+            let display = Self.displayPlacement(of: screen)
             let asleep: Bool?
             if let displaySleepReading { asleep = displaySleepReading() }
             else { asleep = WindowPresenter.suppressesDesktop ? nil : CGDisplayIsAsleep(display.id) != 0 }
@@ -1314,11 +1292,23 @@ final class ScreenBarController {
         return nil
     }
 
-    func wingRestorationContains(_ point: NSPoint, island: CGRect, headerHeight: CGFloat) -> Bool {
-        guard hasDismissedWings, isShown, (panel?.isVisible ?? false), !steppedAsideForVideo else { return false }
+    func wingRestorationContains(_ point: NSPoint, island: CGRect?, headerHeight: CGFloat) -> Bool {
+        guard hasDismissedWings, isShown, (panel?.isVisible ?? false), !steppedAsideForVideo,
+              capsule == nil else { return false }
         let local = view.convert(panel.convertPoint(fromScreen: point), from: nil)
-        guard view.isMenuSafePoint(local) else { return false }
-        if dismissedWingRects.values.contains(where: { $0.contains(point) }) { return true }
+        return Self.wingRestorationContains(point, dismissedRects: dismissedWingRects,
+            band: bandScreenRect, island: island, headerHeight: headerHeight, isMenuSafe: view.isMenuSafePoint(local))
+    }
+
+    nonisolated static func wingRestorationContains(_ point: NSPoint,
+        dismissedRects: [ScreenBarWingSide: CGRect], band: CGRect? = nil, island: CGRect?, headerHeight: CGFloat,
+        isMenuSafe: Bool) -> Bool {
+        // The current tray may have shrunk past the saved rect.
+        if dismissedRects.values.contains(where: { $0.contains(point) }) { return true }
+        guard isMenuSafe else { return false }
+        // A shoulder can own input over the strip under a grown island.
+        if band?.contains(point) == true { return true }
+        guard let island else { return false }
         let height = max(island.height, headerHeight)
         let header = CGRect(x: island.minX, y: island.maxY - height,
                             width: island.width, height: height)
@@ -1338,14 +1328,16 @@ final class ScreenBarController {
         onGeometryChange?()
     }
 
-    /// The summon: every dismissed wing comes back.
     func restoreWings() {
-        guard !dismissedWings.isEmpty else { return }
-        NotchCardModel.wingGesturesUsed = true
-        dismissedWings = []
-        dismissedWingRects = [:]
+        guard hasDismissedWings else { return }
+        clearWingDismissals()
         pushWings()
         onGeometryChange?()
+    }
+
+    private func clearWingDismissals() {
+        dismissedWings.removeAll()
+        dismissedWingRects.removeAll()
     }
 
     /// The ear rides a dismiss-pull — the view owns the easing; the
@@ -1409,10 +1401,20 @@ final class ScreenBarController {
         view.notchCornerRadius = notchProfile.cornerRadius(manual: notchCornerManual)
     }
 
+    private static func displayPlacement(of screen: NSScreen) -> DisplayPlacement {
+        DisplayPlacement(id: ScreenBarGeometry.displayID(of: screen), frame: screen.frame,
+                         scale: screen.backingScaleFactor)
+    }
+
+    func noteDisplayPlacement(_ display: DisplayPlacement) {
+        if let positionedDisplay, positionedDisplay != display { clearWingDismissals() }
+        positionedDisplay = display
+    }
+
     private func reposition() {
         guard panel != nil else { return }
         guard let screen = ScreenBarGeometry.preferredScreen() else { return }
-        positionedDisplay = DisplayPlacement(screen)
+        noteDisplayPlacement(Self.displayPlacement(of: screen))
         let oldRects = (view.bandRect, view.leftWingRect, view.rightWingRect, view.housingRect, view.nativeShoulderPath?.boundingBoxOfPath)
         let oldWingGeometry = view.wingGeometry
         let depth = ScreenBarGeometry.notchDepth(of: screen)
@@ -1483,7 +1485,6 @@ final class ScreenBarController {
         }
         if frameChanged {
             lastCodes = []
-            dismissedWingRects = Self.ghostRectsKept(dismissedWingRects, onWindow: frame)
             present()
         }
         // Wing chips come and go without a frame change; the hit region
