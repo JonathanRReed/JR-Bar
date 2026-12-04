@@ -1115,6 +1115,31 @@ def test_a_newer_sealed_record_the_settings_do_not_hold_is_not_on(tmp_path: Path
     assert code == 1 and "Codex usage is not on yet." in output.getvalue()
 
 
+def test_a_withdrawal_the_settings_have_not_saved_yet_is_not_on(tmp_path: Path) -> None:
+    # Codex was on and sealed; the app turned it off and sealed that, but
+    # settings.json still holds the older on record.
+    settings_path = tmp_path / "config" / "provider-usage.json"
+    settings_path.parent.mkdir(parents=True)
+    assert provider_usage_cli.main(
+        ["usage", "codex", "on"], stdout=io.StringIO(), home=tmp_path, settings_path=settings_path, clock=lambda: NOW
+    ) == 0
+    _sealed_settings_beside(settings_path)
+    settings_path.with_name("provider-usage.json.sealed").write_text(
+        json.dumps({"v": 2, "name": "provider_usage", "records": [
+            {"projection": {"rows": {"codex\x1fdefault": [1, "settings", NOW]}}, "mac": "a" * 64},
+            {"projection": {"rows": {}}, "mac": "c" * 64},
+        ]}),
+        encoding="utf-8",
+    )
+    output = io.StringIO()
+
+    code = provider_usage_cli.main(
+        ["usage", "codex", "on"], stdout=output, home=tmp_path, settings_path=settings_path, clock=lambda: NOW
+    )
+
+    assert code == 1 and "Codex usage is not on yet." in output.getvalue()
+
+
 def test_the_cli_turns_a_protected_switch_off_as_before(tmp_path: Path) -> None:
     settings_path = tmp_path / "config" / "provider-usage.json"
     _sealed_settings_beside(settings_path)

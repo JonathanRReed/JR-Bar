@@ -115,12 +115,13 @@ def _usage_consent_is_sealed(settings_target: Path) -> bool:
 
 
 def _sealed_usage_is_on(settings_target: Path, provider: str) -> bool:
-    """Whether the consent the app's settings seal for these switches has
-    ``provider`` on. The file itself can say on while a change made here
-    still waits for Keep; the sealed copy's record whose seal the settings
-    hold says what the app will trust. This command has no key to check the
-    record's signature, so it only chooses which words to print; it grants
-    nothing."""
+    """Whether the app has ``provider`` on: both the sealed record the
+    settings hold and the newest sealed record say so. The file itself can
+    say on while a change made here still waits for Keep; the record the
+    settings hold is what a restart trusts, and a newer one is what the
+    running app took since (a switch turned off, say). This command has no
+    key to check the records' signatures, so it only chooses which words to
+    print; it grants nothing."""
     from .companion_seal import PROVIDER_USAGE, SNAPSHOT_SUFFIX, normalize_companion_seals
     from .private_io import read_private_text
     from .provider_usage_settings import USAGE_CONSENT_VERSION
@@ -145,14 +146,20 @@ def _sealed_usage_is_on(settings_target: Path, provider: str) -> bool:
         return False
     if not isinstance(document, dict):
         return False
-    records = document.get("records") if isinstance(document.get("records"), list) else [document]
-    match = next(
-        (record for record in reversed(records) if isinstance(record, dict) and record.get("mac") == digest), None
-    )
-    projection = match.get("projection") if match is not None else None
-    rows = projection.get("rows") if isinstance(projection, dict) else None
-    held = rows.get(f"{provider}\x1fdefault") if isinstance(rows, dict) else None
-    return isinstance(held, list) and bool(held) and type(held[0]) is int and held[0] >= USAGE_CONSENT_VERSION
+    records = [
+        record
+        for record in (document.get("records") if isinstance(document.get("records"), list) else [document])
+        if isinstance(record, dict)
+    ]
+    match = next((record for record in reversed(records) if record.get("mac") == digest), None)
+
+    def on(record: dict | None) -> bool:
+        projection = record.get("projection") if record is not None else None
+        rows = projection.get("rows") if isinstance(projection, dict) else None
+        held = rows.get(f"{provider}\x1fdefault") if isinstance(rows, dict) else None
+        return isinstance(held, list) and bool(held) and type(held[0]) is int and held[0] >= USAGE_CONSENT_VERSION
+
+    return on(match) and on(records[-1] if records else None)
 
 
 def _option(value: str) -> tuple[str, str]:
