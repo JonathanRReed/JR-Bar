@@ -33,30 +33,29 @@ struct WhatsNewEntry: Identifiable, Equatable, Sendable {
 enum WhatsNewCatalog {
     /// `setup.json`'s `whatsNewSeen` is compared with this. A new
     /// release gets a new id, and the window comes back once.
-    static let releaseID = "0.11.0"
+    static let releaseID = "0.12.0"
 
     /// The header's one line.
-    static let headline = "A calmer menu bar, a thinner Screen Bar, and less work for your Mac."
+    static let headline = "Honest usage switches, quieter asks, and notch marks that come back."
 
     /// The window has room for this many rows and no more: the lead and
     /// four cards. The view draws exactly this many.
     static let maximumRows = 5
 
     static let entries: [WhatsNewEntry] = [
-        WhatsNewEntry(id: "mark", symbol: "sparkle", title: "One small mark",
-            detail: "The menu bar icon is one mark that breathes while agents work and adds words only when something needs you.",
-            tryIt: .settings(page: "general"), opens: "Opens General"),
-        WhatsNewEntry(id: "hidden-stay-hidden", symbol: "eye.slash", title: "Hidden items stay hidden",
-            detail: "The Menu Bar utility measures the bar each time it looks, so the pills macOS 27.3 adds beside the notch no longer bring hidden icons back.",
-            tryIt: .settings(page: "notch-and-tools"), opens: "Opens Notch & Tools"),
-        WhatsNewEntry(id: "screen-bar-line", symbol: "minus", title: "A thinner Screen Bar",
-            detail: "It sits flush with the menu bar while its light is off, and lit it is a line two points high that runs out under each mark beside the notch.",
-            tryIt: .settings(page: "lights"), opens: "Opens Lights"),
-        WhatsNewEntry(id: "settings-six", symbol: "gearshape", title: "Settings in six pages",
-            detail: "General, Agents, Alerts, Lights, Notch & Tools and Toys hold every control, and search finds each one where it now lives.",
+        WhatsNewEntry(id: "usage-honest", symbol: "checkmark.shield", title: "Usage switches tell the truth",
+            detail: "A Read usage switch is on only when JR-Bar really reads that provider, and a change made outside the app waits beside it for Keep or Discard.",
             tryIt: .settings(page: "agents"), opens: "Opens Agents"),
-        WhatsNewEntry(id: "lighter-again", symbol: "gauge.with.dots.needle.33percent", title: "Lighter again",
-            detail: "The download is 30 MB where it was 37, the installed app 60 MB where it was 99, and the background service does less for every tool call."),
+        WhatsNewEntry(id: "ask-hold", symbol: "bell.badge", title: "Quieter ask alerts",
+            detail: "An ask that closes within a second and a half no longer sends a Mac alert, so auto mode stops flashing questions you never had to answer.",
+            tryIt: .settings(page: "alerts"), opens: "Opens Alerts"),
+        WhatsNewEntry(id: "notch-marks-back", symbol: "arrow.uturn.backward", title: "Notch marks come back",
+            detail: "Swipe sideways over the Screen Bar, or choose Show Notch Marks Again in the menu, to bring back marks you dismissed.",
+            tryIt: .settings(page: "lights"), opens: "Opens Lights"),
+        WhatsNewEntry(id: "provider-limits", symbol: "chart.bar", title: "More from each provider",
+            detail: "Codex, Claude, Cursor and Gemini show the monthly limits, spend and credits their accounts report."),
+        WhatsNewEntry(id: "pq-peers", symbol: "lock.shield", title: "Post-quantum remote peers",
+            detail: "Remote peers prefer a post-quantum SSH key exchange when both Macs support it, and a setting can require one."),
     ]
 }
 

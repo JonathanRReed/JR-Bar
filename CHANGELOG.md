@@ -2,6 +2,20 @@
 
 All notable changes to JR-Bar are documented here.
 
+## 0.12.0
+
+JR-Bar 0.12.0 keeps the usage switches honest, reads more of what the major providers report, waits a moment before announcing an ask, brings dismissed notch marks back, and gives remote peers post-quantum key exchange.
+
+- A Read usage switch in Settings is on only when JR-Bar really reads that provider's usage, and it follows the background service when that changes. It used to stay on while the service had turned usage off.
+- A settings save that raced an outside edit, or a quit at the wrong moment, could turn every provider's usage back off. JR-Bar now counts a protected change as settled only once settings.json is saved, and keeps the last sixteen signed copies so an older ledger still checks out. If your usage switches went off after 0.11.0, turn them on once more in Settings > Agents.
+- A usage switch turned on with the `jrbar` command waits for you in Settings, with Keep change and Discard change beside the switch. The command says it is not on yet instead of reporting success.
+- JR-Bar skips the Mac alert for an ask that closes within 1.5 seconds. In auto mode many asks are answered before you could read them.
+- Notch marks you dismissed can come back: swipe sideways over the Screen Bar or a mark's old spot, or choose Show Notch Marks Again in the JR-Bar menu. Turning the Screen Bar or the notch off and on shows them again too.
+- A cover over a hidden menu bar item reaches the badge an app draws past its button, so the ChatGPT item's blue dot no longer shows beside the cover. Covers resize when the item moves and stop at their neighbours and macOS's own controls. The Menu Bar card names apps whose live activities stay visible after their items are hidden.
+- Codex shows its monthly quota and individual spend limits when the account reports them. Claude shows its per-model windows and monthly spend, Cursor uses the quota percentages and billing-cycle reset it reports, Gemini shows its Code Assist tier and Google One AI credits, and OpenCode Go reads its documented usage endpoint.
+- Remote peers prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) when both Macs support it. macOS listed a classical exchange first, so peers had been choosing it. A new setting requires post-quantum exchange and says why when either Mac cannot agree on one.
+- JR-Fleet can read a local dashboard feed: the `dashboard_feed` command and `/dashboard.json` give sessions, quotas with burn rate and projected empty time, and when each reading last succeeded. A privacy setting chooses full detail, no titles, or counts only. Sessions also carry their phase, timing, ask kind and T3 Code thread.
+
 ## 0.11.0
 
 JR-Bar 0.11.0 makes the menu bar calmer and the app lighter: the icon is one small mark that only adds words when something needs you, the Menu Bar utility hides items again on macOS 27.3 and keeps its own icon on the bar, the Screen Bar is a thin line that sits flush when dark, Settings is six pages, a session is announced as finished once, and the app and its background service do less while many agents work.
