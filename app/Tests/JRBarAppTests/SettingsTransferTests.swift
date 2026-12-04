@@ -208,6 +208,25 @@ import Testing
         #expect(plan.needsYourOK == [SettingsFormRows.requirePostQuantumSSH.title])
     }
 
+    @Test(arguments: [JSONValue.string("full"), .string("no_titles"), .string("unknown"), .null])
+    func anImportCannotLoosenDashboardPrivacy(imported: JSONValue) {
+        var bundle = SettingsBundle()
+        bundle.monitor = ["dashboard_feed_privacy": imported]
+        let current: JSONValue = .object(["dashboard_feed_privacy": .string("counts_only")])
+        let plan = bundle.monitorWrites(against: current)
+        #expect(plan.writes.isEmpty)
+        #expect(plan.needsYourOK == [SettingsFormRows.dashboardPrivacy.title])
+    }
+
+    @Test func anImportCanTightenDashboardPrivacy() {
+        var bundle = SettingsBundle()
+        bundle.monitor = ["dashboard_feed_privacy": .string("counts_only")]
+        let current: JSONValue = .object(["dashboard_feed_privacy": .string("full")])
+        let plan = bundle.monitorWrites(against: current)
+        #expect(plan.writes.map(\.key) == ["dashboard_feed_privacy"])
+        #expect(plan.needsYourOK.isEmpty)
+    }
+
     @Test func importedToysKeepThisMacsThirdPartyAndPermissionSwitches() {
         var imported = ToysState()
         imported.notch.lyrics = true

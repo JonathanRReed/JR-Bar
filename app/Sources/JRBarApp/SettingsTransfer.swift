@@ -303,6 +303,16 @@ struct SettingsBundle: Equatable, Sendable {
             "claude_statusline_source": "Claude status line",
         ]
 
+        /// How private a dashboard privacy is: higher shows less. Anything
+        /// unknown counts as the loosest, so it is never taken over a known one.
+        static func dashboardPrivacyRank(_ value: JSONValue) -> Int {
+            switch value.stringValue {
+            case "counts_only": return 2
+            case "no_titles": return 1
+            default: return 0
+            }
+        }
+
         /// Off, empty or zero: a value that sends nothing and runs nothing.
         static func isOff(_ value: JSONValue) -> Bool {
             switch value {
@@ -325,6 +335,12 @@ struct SettingsBundle: Equatable, Sendable {
             }
             if path == SettingsFormRows.requirePostQuantumSSH.path, live == .bool(true), value != .bool(true) {
                 held.append(SettingsFormRows.requirePostQuantumSSH.title)
+                return live
+            }
+            // A looser dashboard privacy shows the local dashboard more.
+            if path == SettingsFormRows.dashboardPrivacy.path,
+               dashboardPrivacyRank(value) < dashboardPrivacyRank(live ?? .string("no_titles")) {
+                held.append(SettingsFormRows.dashboardPrivacy.title)
                 return live
             }
             // Turning the away-only gate off expands when phone alerts send.

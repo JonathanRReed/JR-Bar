@@ -53,9 +53,9 @@ struct UsageConsentSwitchTruthTests {
 
     @Test func aDaemonThatPredatesTheRequiredVersionNeverAsksForRenewal() throws {
         let data = try JSONSerialization.data(withJSONObject: ["id": "codex", "usage_consent": ["granted": false, "version": 1]])
-        let row = try JSONDecoder().decode(ProviderRow.self, from: data)
-        #expect(row.usageConsent?.requiredVersion == 0)
-        #expect(row.usageConsent?.needsRenewal == false)
+        let decoded = try JSONDecoder().decode(ProviderRow.self, from: data)
+        #expect(decoded.usageConsent?.requiredVersion == 0)
+        #expect(decoded.usageConsent?.needsRenewal == false)
     }
 
     @Test func aSwitchOnWhileItsReadingSaysUsageIsOffDisagrees() throws {
