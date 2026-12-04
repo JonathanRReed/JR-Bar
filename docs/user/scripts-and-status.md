@@ -31,7 +31,8 @@ a person, never a rule. A Stream Deck "API request" key and the xbar example bel
 are built on this endpoint.
 
 `GET /dashboard.json` uses the same bearer token and returns cached dashboard
-data. Set Dashboard privacy under Settings › Remote › Local tools.
+data. In Settings, open Advanced, then Other Macs and local tools. The
+Dashboard privacy picker is under Local tools.
 
 ### Running it by hand
 
