@@ -37,9 +37,14 @@ def supported_kex(runner: Callable[..., object]) -> frozenset[str]:
     global _cached_kex
     # Serialize the first query when ledger and usage sync start together.
     with _KEX_QUERY_LOCK:
-        if _cached_kex is None or _cached_kex[0] is not runner:
-            _cached_kex = (runner, _query_kex(runner))
-        return _cached_kex[1]
+        if _cached_kex is not None and _cached_kex[0] is runner:
+            return _cached_kex[1]
+        supported = _query_kex(runner)
+        # A query that timed out or failed says nothing about the client:
+        # ask again next time rather than read "no post-quantum" until restart.
+        if supported:
+            _cached_kex = (runner, supported)
+        return supported
 
 
 def hybrid_kex_list(supported: frozenset[str], *, required: bool) -> str:
@@ -54,7 +59,7 @@ def _query_kex(runner: Callable[..., object]) -> frozenset[str]:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=0.25,
+            timeout=2.0,
             check=False,
             text=True,
             env={},

@@ -821,7 +821,7 @@ def test_peer_reads_use_cached_local_kex_support(
         calls.append(tuple(argv))
         if argv[0] == "/usr/bin/ssh":
             assert tuple(argv) == ("/usr/bin/ssh", "-Q", "kex")
-            assert 0 < kwargs["timeout"] < 1
+            assert 0 < kwargs["timeout"] <= 2
             if returncode is None:
                 raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
             return subprocess.CompletedProcess(argv, returncode, algorithms)
@@ -838,7 +838,11 @@ def test_peer_reads_use_cached_local_kex_support(
     for host in ("mac-b", "mac-c"):
         reader = remote_peers.SecureShellPeerReader(scratch_dir=tmp_path / "scratch")
         assert reader(host, "/ledger.json", timeout=2.0, max_bytes=65536) == payload
-    assert [argv[0] for argv in calls] == ["/usr/bin/ssh", "/usr/bin/sftp", "/usr/bin/sftp"]
+    if returncode == 0:
+        assert [argv[0] for argv in calls] == ["/usr/bin/ssh", "/usr/bin/sftp", "/usr/bin/sftp"]
+    else:
+        # A failed query is asked again, not remembered as "no post-quantum".
+        assert [argv[0] for argv in calls] == ["/usr/bin/ssh", "/usr/bin/sftp"] * 2
 
 
 @pytest.mark.parametrize("has_hybrid", [False, True])
