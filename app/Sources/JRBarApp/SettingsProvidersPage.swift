@@ -143,6 +143,9 @@ struct SettingsProviderDetail: View {
             .task {
                 doctor.refresh(core: store.core)
                 store.core.checkProviderUpdates()
+                // The switches below show what the daemon says now, not
+                // what it said when the list was last read.
+                await store.providerList.refresh()
             }
             .onChange(of: store.hookBusy) { before, after in
                 if after.count < before.count { doctor.refresh(core: store.core) }
@@ -156,6 +159,7 @@ struct SettingsProviderDetail: View {
                 if live { doctor.refresh(core: store.core) }
             }
         if let row {
+            UsageConsentHeldNotice(seal: store.seal)
             SettingGroup(ProviderPalette.displayName(for: provider)) {
                 presentationToggle(SettingsFormRows.showInMenuBar.title, enabled: store.providerList.showsInMenuBar(row.id), row: row) {
                     try await store.providerList.setMenuBarVisible(row.id, $0)
@@ -163,7 +167,7 @@ struct SettingsProviderDetail: View {
                 presentationToggle(SettingsFormRows.showInPanel.title, enabled: store.providerList.showsInPanel(row), row: row) {
                     try await store.providerList.setPanelVisible(row, $0)
                 }
-                SettingsRow("Read usage", subtitle: row.usageConsent?.detail) {
+                SettingsRow("Read usage", subtitle: Self.usageSubtitle(row.usageConsent)) {
                     Toggle("Read usage", isOn: Binding(
                         get: { row.usageConsent?.granted ?? false },
                         set: { on in
@@ -199,6 +203,13 @@ struct SettingsProviderDetail: View {
             } message: { Text(row.usageConsent?.summary ?? "") }
         }
         SettingsProviderFailureBanner(list: store.providerList)
+    }
+
+    /// The line under Read usage: the daemon's words for what turning it on
+    /// does, or, for a consent given to an older version, how to renew it.
+    static func usageSubtitle(_ consent: ProviderUsageConsent?) -> String? {
+        guard let consent else { return nil }
+        return consent.needsRenewal ? "\(ProviderUsageConsent.renewalLine) \(consent.detail)" : consent.detail
     }
 
     private func presentationToggle(_ title: String, enabled: Bool, row: ProviderRow,

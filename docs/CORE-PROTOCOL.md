@@ -397,7 +397,20 @@ capability are **sealed**.
   with no seal yet (the first start after an upgrade) is adopted as it is. A
   process with no seal key, such as the `jrbar` command line, reads and writes
   these files as before; while the daemon is sealed, what it grants there is
-  ignored until the person keeps it in Settings.
+  ignored until the person keeps it in Settings. `jrbar providers usage <id>
+  on` and `jrbar providers enable <id>` say so and exit 1 when the settings
+  beside the file carry a `provider_usage` seal (2026-12-03).
+  A new seal stays pending in the daemon until a save of `settings.json` that
+  holds it lands, and the daemon puts pending seals into the settings at quit,
+  so a save that loses to an outside edit does not take it back to an older
+  seal. The sealed copy keeps the last sixteen sealed consents
+  (`{"v": 2, "name", "records": [{"projection", "mac"}]}`, oldest first; a
+  `v: 1` copy with one `projection` and `mac` is still read), and the check
+  uses the record whose MAC is the sealed digest. A daemon that was killed
+  before the settings took its newest seal in therefore keeps every consent
+  sealed before it and holds back only the newest one, with `can_keep`
+  (fixed, 2026-12-03: such a lag used to put every consent in the file back to
+  nothing).
 - **No seal key** (a daemon the app did not start, or a Keychain that was
   locked, denied or missing): the daemon behaves as it always did, sealed keys
   included, `settings_seal.state` is `unavailable`, and Settings says so. It

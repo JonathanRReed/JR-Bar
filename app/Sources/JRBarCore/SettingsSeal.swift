@@ -378,6 +378,13 @@ public struct SettingsSealStatus: Equatable, Sendable {
 
     public var hasIgnoredChange: Bool { !changedKeys.isEmpty }
 
+    /// The seal's name for the provider usage switches (`companion_seal.py`).
+    public static let usageConsentKey = "provider_usage_consent"
+
+    /// A usage switch was turned on outside the app (the `jrbar` command, a
+    /// hand edit) and is held back until a person keeps it.
+    public var ignoredUsageConsentChange: Bool { changedKeys.contains(Self.usageConsentKey) }
+
     /// Nil when the document has no `settings_seal` (an older daemon, or a stand-in).
     public init?(document: JSONValue) {
         guard let seal = document["settings_seal"], let word = seal["state"]?.stringValue,

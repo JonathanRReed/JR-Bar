@@ -3162,11 +3162,17 @@ public struct ProviderUsageConsent: Codable, Hashable, Sendable {
     /// Who is asked; empty when nothing leaves the Mac.
     public var hosts: [String]
     public var credential: String
+    /// The consent version this daemon reads usage under. A saved consent
+    /// below it (`version`) is not a consent: `granted` is false and the
+    /// person turns it on again.
+    public var requiredVersion: Int
 
     public init(granted: Bool = false, version: Int = 0, source: String? = nil, question: String = "",
-                summary: String = "", detail: String = "", hosts: [String] = [], credential: String = "") {
+                summary: String = "", detail: String = "", hosts: [String] = [], credential: String = "",
+                requiredVersion: Int = 0) {
         self.granted = granted
         self.version = version
+        self.requiredVersion = requiredVersion
         self.source = source
         self.question = question
         self.summary = summary
@@ -3175,8 +3181,18 @@ public struct ProviderUsageConsent: Codable, Hashable, Sendable {
         self.credential = credential
     }
 
+    /// The person turned this on for an earlier version of what JR-Bar
+    /// reads: the switch is off and asks to be turned on again.
+    public var needsRenewal: Bool {
+        !granted && version > 0 && version < requiredVersion
+    }
+
+    /// What Settings says under a switch whose consent is too old.
+    public static let renewalLine = "You turned this on for an earlier version of what JR-Bar reads. Turn it on again to keep reading usage."
+
     enum CodingKeys: String, CodingKey {
         case granted, version, source, question, summary, detail, hosts, credential
+        case requiredVersion = "required_version"
     }
 
     public init(from decoder: Decoder) throws {
@@ -3189,6 +3205,7 @@ public struct ProviderUsageConsent: Codable, Hashable, Sendable {
         detail = (try? c.decodeIfPresent(String.self, forKey: .detail)) ?? ""
         hosts = (try? c.decodeIfPresent([String].self, forKey: .hosts)) ?? []
         credential = (try? c.decodeIfPresent(String.self, forKey: .credential)) ?? ""
+        requiredVersion = (try? c.decodeIfPresent(Int.self, forKey: .requiredVersion)) ?? 0
     }
 }
 

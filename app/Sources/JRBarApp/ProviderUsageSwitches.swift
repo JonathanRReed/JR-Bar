@@ -202,6 +202,7 @@ struct ProviderUsageSwitchesGroup: View {
                     Text("No provider usage controls reported.").jrbarType(.callout).foregroundStyle(.secondary)
                 }
             }
+            UsageConsentHeldNotice(seal: store.seal)
             ForEach(model.switchRows, id: \.id) { row in
                 ProviderUsageSwitchRow(row: row, model: model, core: store.core)
             }
@@ -242,7 +243,8 @@ struct ProviderUsageSwitchRow: View {
                     get: { consent.granted },
                     set: { on in model.set(row, on: on, core: core) }
                 )) {
-                    SettingLabel(title: ProviderUsageSwitchesModel.usageTitle(row), subtitle: consent.detail)
+                    SettingLabel(title: ProviderUsageSwitchesModel.usageTitle(row),
+                                 subtitle: SettingsProviderDetail.usageSubtitle(consent))
                 }
                 .disabled(model.busy.contains(row.id) || !core.isLive)
                 .accessibilityHint(consent.summary)
@@ -273,6 +275,11 @@ struct ProviderUsageLifecycle: ViewModifier {
             .onAppear { store.providerUsage.setActive(active, core: store.core) }
             .onChange(of: active) { _, active in store.providerUsage.setActive(active, core: store.core) }
             .onChange(of: store.value(at: "provider_usage")) { _, _ in
+                if active { store.providerUsage.refresh(core: store.core) }
+            }
+            // A switch held back by the seal, or kept or discarded: the
+            // daemon's consent changed under these rows.
+            .onChange(of: store.seal?.status?.ignoredUsageConsentChange) { _, _ in
                 if active { store.providerUsage.refresh(core: store.core) }
             }
             .onDisappear { store.providerUsage.setActive(false, core: store.core) }

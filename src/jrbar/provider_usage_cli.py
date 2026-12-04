@@ -91,6 +91,29 @@ def _notify_daemon_usage_refresh(provider: str) -> None:
         pass
 
 
+def _usage_consent_is_sealed(settings_target: Path) -> bool:
+    """Whether JR-Bar seals the usage switches beside ``settings_target``.
+
+    The app's background service keeps a seal for provider-usage.json in the
+    ``settings.json`` next to it (``companion_seal.py``). Once there is one,
+    a switch this command turns on is a change made outside the app: the
+    service puts the file back and waits for the person to keep it in
+    Settings. This command has no key, so it cannot turn a switch on there.
+    """
+    from .companion_seal import PROVIDER_USAGE, normalize_companion_seals
+    from .private_io import read_private_text
+
+    try:
+        document = json.loads(
+            read_private_text(settings_target.with_name("settings.json"), max_bytes=4 * 1024 * 1024)
+        )
+    except (OSError, ValueError):
+        return False
+    if not isinstance(document, dict):
+        return False
+    return PROVIDER_USAGE in normalize_companion_seals(document.get("companion_seals"))
+
+
 def _option(value: str) -> tuple[str, str]:
     key, separator, raw = value.partition("=")
     if not separator or not key or len(key) > 64 or len(raw) > 4096:
@@ -397,6 +420,17 @@ def main(
             at=float(clock()),
         )
         save_provider_usage_settings(updated, settings_target, loaded=loaded_settings)
+        if turning_on and _usage_consent_is_sealed(settings_target):
+            # Only the app can turn usage on once it protects the switches.
+            # What was written here is held for Keep change in Settings.
+            output.write(
+                f"{label} usage is not on yet. JR-Bar protects this switch, so a change "
+                "made outside the app waits for you there.\n"
+                f"Open JR-Bar Settings and click Keep change, or turn on {label} in "
+                f"Settings > Agents > {label} > Read usage.\n"
+            )
+            _notify_daemon_usage_refresh(args.provider)
+            return 1
         if args.command == "disable":
             output.write(f"{label} disabled. Its usage read is off.\n")
         elif turning_on:
