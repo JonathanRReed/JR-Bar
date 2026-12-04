@@ -150,7 +150,7 @@ def validate_dependency_policy(root: Path) -> tuple[str, ...]:
     ):
         if "release-constraints.txt" not in text:
             failures.append(f"{path} does not use release constraints")
-        if 'pip==26.1.2' not in text and 'PINNED_PIP="26.1.2"' not in text:
+        if 'pip==26.3' not in text and 'PINNED_PIP="26.3"' not in text:
             failures.append(f"{path} does not pin pip")
     if 'PINNED_PYINSTALLER="6.21.0"' not in package_build:
         failures.append("packaging/build_macos_pkg.sh does not pin PyInstaller")

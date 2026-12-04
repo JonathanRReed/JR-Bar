@@ -1,6 +1,6 @@
 # Third-party packages installed into the signed macOS application build.
 # Versions must match pyproject.toml and release-constraints.txt.
-pip==26.1.2
+pip==26.3
 setuptools==84.2.1
 wheel==0.48.0
 pyinstaller==6.21.0

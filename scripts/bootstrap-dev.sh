@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VENV_DIR="${JRBAR_DEV_VENV:-${SIDEPULSE_DEV_VENV:-${VENV_DIR:-$ROOT_DIR/.venv}}}"
 source "$ROOT_DIR/scripts/python-env.sh"
 CONSTRAINTS="$ROOT_DIR/requirements/release-constraints.txt"
-PINNED_PIP="26.1.2"
+PINNED_PIP="26.3"
 
 select_python() {
     local candidates=()
