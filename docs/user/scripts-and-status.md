@@ -30,6 +30,10 @@ true` turns it on). Both routes need the token, and an answer is a press by
 a person, never a rule. A Stream Deck "API request" key and the xbar example below
 are built on this endpoint.
 
+`GET /dashboard.json` uses the same bearer token and returns cached dashboard
+data. In Settings, open Advanced, then Other Macs and local tools. The
+Dashboard privacy picker is under Local tools.
+
 ### Running it by hand
 
 `jrbar serve` also runs on its own, outside the app:

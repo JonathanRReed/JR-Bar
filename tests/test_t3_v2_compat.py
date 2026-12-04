@@ -214,6 +214,8 @@ def test_a_running_v2_thread_is_working_with_its_provider_and_options(tmp_path: 
     assert thread.deep_link == "t3code://threads/local/thread-1"
     status = thread.to_agent_status()
     assert status.mode is AgentMode.WORKING
+    assert status.t3_thread_id == "thread-1"
+    assert status.started_at == datetime.fromisoformat(EARLIER.replace("Z", "+00:00")).timestamp()
 
 
 @pytest.mark.parametrize(

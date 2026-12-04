@@ -142,6 +142,7 @@ enum SettingsCatalogueHomes {
         "screen_bar_show_in_full_screen": "devices",
         "screen_bar_wing_length": "sheet.screenBar",
         "serve_enabled": "sheet.remote",
+        "dashboard_feed_privacy": "sheet.remote",
         "session_open_preferences": "agents/provider",
         "silent_session_banner_enabled": "sheet.alerts",
         "sleep_dim_enabled": "sheet.dimming",

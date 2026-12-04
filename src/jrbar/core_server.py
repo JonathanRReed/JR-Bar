@@ -458,6 +458,7 @@ class CoreServer:
             _DECK_LANE: deque(),
         }
         self._slow_workers: list[threading.Thread] = []
+        self._background_scan: Callable[[], None] | None = None
         # Bumped at each start: a worker left finishing a scan from before a
         # stop exits instead of serving beside the new one.
         self._slow_generation = 0
@@ -578,6 +579,7 @@ class CoreServer:
                 self._deck_busy = False
             for queue in self._slow_queues.values():
                 queue.clear()
+            self._background_scan = None
             self._slow_condition.notify_all()
         if wakeup is not None:
             # Interrupt the accept thread's select BEFORE closing the
@@ -1210,6 +1212,14 @@ class CoreServer:
                      if lane == _DECK_LANE else f"{name}: too many slow reads queued; try again")),
         )
 
+    def queue_background_scan(self, callback: Callable[[], None]) -> bool:
+        with self._slow_condition:
+            if not self._running or self._background_scan is not None:
+                return False
+            self._background_scan = callback
+            self._slow_condition.notify_all()
+            return True
+
     def _slow_lane_loop(self, generation: int, lane: str) -> None:
         if self._slow_lane_setup is not None:
             try:
@@ -1218,12 +1228,24 @@ class CoreServer:
                 self._log(f"core slow-lane setup failed: {exc}")
         queue = self._slow_queues[lane]
         while True:
+            background = None
             with self._slow_condition:
-                while self._running and generation == self._slow_generation and not queue:
+                while (self._running and generation == self._slow_generation and not queue
+                       and not (lane == _SCAN_LANE and self._background_scan is not None)):
                     self._slow_condition.wait()
                 if not self._running or generation != self._slow_generation:
                     return
-                client, command_id, name, args = queue.popleft()
+                if queue:
+                    client, command_id, name, args = queue.popleft()
+                else:
+                    background = self._background_scan
+                    self._background_scan = None
+            if background is not None:
+                try:
+                    background()
+                except Exception as exc:
+                    self._log(f"core background scan failed: {exc.__class__.__name__}")
+                continue
             # A client that left while its read waited gets no scan.
             if not client.alive:
                 if lane == _DECK_LANE:

@@ -65,6 +65,7 @@ from .core_projection import (
 )
 from .core_server import SLOW_LANE_RECEIVED_AT, CommandError, CoreServer, default_core_socket_path
 from .core_usage_samples import SAMPLES_FILE_NAME, UsageSampleBuffer
+from .dashboard_feed import DashboardCache, DashboardHistory
 from .env import SERVE_ACCESS_TOKEN_ENV
 from .hook_pending import (
     PENDING_STARTUP_BUDGET_SECONDS,
@@ -1352,6 +1353,11 @@ def _cmd_set_setting(self, args):
         raise CommandError("invalid_path", f"cannot write {path!r}")
     if not set_path(document, path, args.get("value")):
         raise CommandError("invalid_path", f"cannot write {path!r}")
+    if path == "dashboard_feed_privacy":
+        from .settings import DASHBOARD_FEED_PRIVACY_LEVELS
+
+        if args.get("value") not in DASHBOARD_FEED_PRIVACY_LEVELS:
+            raise CommandError("invalid_value", "Choose full, no_titles, or counts_only.")
     if split_path(path)[0] == "provider_display":
         from .provider_display import provider_display
 
@@ -3689,6 +3695,85 @@ def _cmd_session_energy(self, args):
     return core_power.session_energy(self, args)
 
 
+def _dashboard_policy(controller):
+    settings = controller.settings
+    return settings.dashboard_feed_privacy, settings.token_history_enabled
+
+
+def _build_dashboard_feed(controller, policy):
+    from datetime import datetime, timedelta
+
+    from . import core_power, dashboard_feed
+    from .providers import HOOK_PROVIDERS
+    from .session_history import ledger_session_starts
+    from .session_usage import session_usage_document
+
+    privacy, usage_enabled = policy
+
+    def capture():
+        snapshot = getattr(controller, "last_snapshot", None)
+        usage = getattr(controller, "provider_usage_state", None)
+        return (
+            controller._core_documents.get("state", {}), snapshot, usage,
+            dashboard_feed.capture_usage_samples(usage, controller._core_usage_samples),
+            controller.ensure_activity_ledger().entries, controller.settings,
+            getattr(controller, "_t3_read_only_policy", None),
+        )
+
+    state, snapshot, usage, samples, entries, settings, t3_policy = controller._core_on_main(capture)
+    now = time.time()
+    statuses = {
+        status.agent_id: status
+        for status in (*getattr(snapshot, "statuses", ()), *getattr(snapshot, "stale_statuses", ()))
+        if not status.agent_id.startswith("remote:")
+    }
+    requests = [
+        (status.agent_id, status.provider, status.session_id, status.cwd)
+        for row in state.get("sessions", ())
+        if (status := statuses.get(row["id"])) is not None
+    ]
+    session_usage = {}
+    if usage_enabled and privacy != "counts_only":
+        session_usage = session_usage_document(requests)["sessions"]
+    for row in state.get("sessions", ()):
+        if privacy != "counts_only" and row.get("source_integration") == "t3code":
+            status = statuses.get(row["id"])
+            if status is not None and not session_usage.get(row["id"], {}).get("model"):
+                session_usage.setdefault(row["id"], {})["model"] = status.tool_name
+    energy_sessions = core_power.energy_sessions(snapshot)
+    energy = core_power.measure_session_energy(controller, energy_sessions) if energy_sessions else {}
+    start_day = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    start_cutoff = (start_day - timedelta(days=dashboard_feed.START_DAYS - 1)).timestamp()
+    current_starts = {
+        (status.provider, status.session_id or status.agent_id): status.started_at
+        for status in statuses.values()
+        if not status.is_subagent and status.started_at is not None
+    }
+    history = controller._core_dashboard_history.read(
+        entries, current_starts, now=now, usage_enabled=usage_enabled,
+        load_starts=lambda: ledger_session_starts(
+            default_state_dir(), since_epoch=start_cutoff, now=now, provider_ids=HOOK_PROVIDERS,
+        ),
+        load_usage=lambda: dashboard_feed.read_history_usage(settings, t3_policy),
+    )
+    return dashboard_feed.build_bundle(
+        privacy, state, energy, session_usage, dashboard_feed.usage_projection(usage, samples, now=now), entries, history
+    )
+
+
+@command("dashboard_feed", main_thread=False)
+def _cmd_dashboard_feed(self, _args):
+    server = self._core
+    if server is None:
+        from .dashboard_feed import empty_bundle
+
+        return empty_bundle()
+    return self._core_dashboard_cache.read(
+        lambda: _dashboard_policy(self), server.queue_background_scan,
+        lambda policy: _build_dashboard_feed(self, policy),
+    )
+
+
 @command("presence")
 def _cmd_presence(self, args):
     """The app's report of what it senses: a live microphone, camera or
@@ -5432,6 +5517,8 @@ def build_headless_controller_class() -> type:
             self._core_finite_cue_end: dict[str, float] = {}
             # Usage window samples behind ``usage.providers[].forecast``.
             self._core_usage_samples = UsageSampleBuffer.load(default_state_dir() / SAMPLES_FILE_NAME)
+            self._core_dashboard_cache = DashboardCache()
+            self._core_dashboard_history = DashboardHistory()
             # The Creator Micro 2 deck.
             self._core_deck_last_input: tuple[int, str, float] | None = None
             self._core_deck_receipt: dict[str, Any] | None = None
@@ -8022,6 +8109,7 @@ def build_headless_controller_class() -> type:
                     port=port,
                     status_access_token=token.encode("utf-8"),
                     answers=ControllerAnswers(self),
+                    dashboard=lambda: _cmd_dashboard_feed(self, {}),
                 )
             except OSError as error:
                 legacy.log_status_bar(f"core: serve could not bind :{port}: {error}")
@@ -8368,6 +8456,8 @@ def build_headless_controller_class() -> type:
             legacy.log_status_bar(f"provider action: {message}")
 
         def _core_after_settings_change(self, touched: list[str]) -> None:
+            if "dashboard_feed_privacy" in touched or "token_history_enabled" in touched:
+                self._core_dashboard_cache.invalidate(_dashboard_policy(self))
             joined = " ".join(touched)
             try:
                 if "closed_lid" in joined:

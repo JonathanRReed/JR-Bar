@@ -17,6 +17,7 @@ from jrbar.session_history import (
     TRANSCRIPT_SESSION_PROVIDERS,
     ledger_first_event_epochs,
     ledger_session_days,
+    ledger_session_starts,
     shared_ledger_reads,
 )
 
@@ -120,6 +121,19 @@ def test_session_days_leave_claude_and_codex_to_their_transcripts(tmp_path: Path
     )
 
     assert counts == {}
+
+
+def test_session_starts_include_native_providers_and_deduplicate_replays(tmp_path: Path) -> None:
+    now = _noon(2026, 12, 3)
+    _write_ledger(tmp_path, "codex", [
+        _event("codex", "session_start", now - 4000, "old"),
+        _event("codex", "session_start", now - 300, "fixture"),
+        _event("codex", "session_start", now - 60, "fixture"),
+        _event("codex", "session_start", now + 60, "future"),
+    ])
+    assert ledger_session_starts(tmp_path, since_epoch=now - 3600, now=now, provider_ids=("codex",)) == {
+        ("codex", "fixture"): now - 300,
+    }
 
 
 def test_session_days_skip_a_ledger_over_the_size_bound(tmp_path: Path) -> None:

@@ -267,7 +267,7 @@ Open commands: `ping`, `list_commands`, `replay_events`, `doctor`,
 `list_effects`, `list_assignments`, `list_lid_presets`, `list_finish_looks`,
 `list_scene_packs`, `list_cues`, `what_plays`, `list_focuses`, `list_light_log`,
 `usage_history`, `usage_graph`, `usage_hooks_status`, `session_energy`,
-`session_timeline`, `compare_sessions`, `session_usage`, `firmware_status`,
+`session_timeline`, `compare_sessions`, `session_usage`, `dashboard_feed`, `firmware_status`,
 `quiet`, `quiet_lease`, `scene_lease`, `snooze`, `confetti`, `hold_awake`, `release_awake`, `refresh_usage`, `set_brightness`,
 and `set_setting` / `reset_settings` for display preferences only. Every
 connection also receives the `hello`, `state`, `lights`, `settings`, `event`
@@ -336,7 +336,8 @@ capability are **sealed**.
 - **The sealed keys** (`jrbar.settings_seal.SEALED_KEYS`; a test fails when a
   setting is added without being sorted into sealed, a display preference or a
   reviewed "privileged but grants nothing" list): `serve_enabled`,
-  `serve_answer_enabled`, `escalation_webhook_url`, `webhook_events`,
+  `serve_answer_enabled`, `dashboard_feed_privacy` (additive, 2026-12-03),
+  `escalation_webhook_url`, `webhook_events`,
   `ntfy_enabled`, `ntfy_topic`, `ntfy_only_when_away`, `cloud_ingest_enabled`, `remote_peers`, `usage_hooks`,
   `usage_event_hook_path`, `claude_plan_limits_enabled`,
   `claude_plan_limits_consent_version`, `claude_statusline_source`,
@@ -540,6 +541,14 @@ its deduplicated state.
 ```
 
 Vocabulary:
+
+- Additive, 2026-12-03. Each session has `started_at` (number or null),
+  `last_activity_at` (number or null), `phase` (`thinking`, `tool`,
+  `waiting`, `idle`, or `unknown`), and `ask_kind` (`permission`,
+  `input`, `approval`, `review`, `dialog`, or null). A known T3 Code
+  thread also has `t3_thread_id` (string). The timestamps are Unix seconds.
+  `started_at` is null when the source has no start time. `ask_kind` names
+  an ask on the session and carries no ask content.
 
 - Claude main rows in `sessions` and `list_roster` can carry
   `claude_activity`. Its optional `model` is the last observed session
@@ -2226,7 +2235,8 @@ profile's session and other accounts. Forget does not delete browser data.
 
 | `hold_awake` | exactly one of `seconds` (> 0), `until` (epoch), `until_time` (a local `HH:MM`, the next one, resolved in the Mac's zone so "until 08:00" survives a daylight-saving night), `until_agents_idle: true` (+ optional `sessions[]`), `indefinite: true`, `pid` (a running process, > 1; + optional `label`, a short name shown for it); `display` (default false); `source` (a short word, default `app`) | The person's keep-awake lease, the one hold every surface shares (the notch chip, a deck key, a CLI verb). It replaces any earlier lease, lasts at most 24 h (an agents lease: until none of its sessions is working or waiting on the person, backstop 12 h; without `sessions` it waits on every main session running now; a `pid` lease, kind `process`: until that process exits, learnt from a kqueue `NOTE_EXIT` watch rather than by asking, and ended with reason `exited`; its `label` is the caller's short name when usable, else the process's own, never an argument; a restarted daemon keeps it only while the same process -- same pid and start -- still runs; `refused` "That process has already ended." when it has), retains captured sessions whose last-known row is stale and still pending until a fresh replacement, the normal retirement policy or the 12-hour backstop resolves them; stale rows do not admit new leases or count as current work; an empty `Unknown` snapshot is not a completion observation; holds the display too with `display: true` (the screen will not lock), outranks the agent-only switches (`agent_keep_awake_enabled`, `keep_awake_on_battery`) and survives a daemon restart. It yields -- never ends -- to heat and to the low-battery floor (`state.power.hold.suspended`). `seconds: 0` ends it, like `quiet`. `{lease, hold}`; `refused` "No agent is working right now." for an agents lease with nothing to wait on, `invalid_args` otherwise. A failed lease save returns `unavailable`, publishes the current hold, and does not replace the lease in memory. Saved data may be uncertain; retry before restarting the monitor. |
 | `release_awake` | | Ends the person's lease (the agent hold keeps its own switch). `{ended, hold}`; `ended: false` when no lease was in force, including a successful cleanup retry. The daemon resyncs the hold before returning `unavailable` if saved-data cleanup or process release fails. A later command retries a failed process release even when the manual lease has already ended. Agent holds continue. |
-| `session_energy` | | Which agent session is keeping the CPU busy -- the battery reading no battery app can make (`jrbar.session_energy`). Each live main session's process (the pid its hook recorded, still running under the same start time) and every process under it -- the builds, tests and servers its tools started -- billed to the nearest session above it, so a session started from another's shell is never counted twice; shared-host providers are never billed. `{sampled_at, window_seconds, sessions[{session, provider, cpu_percent, cpu_seconds, processes}], total_percent, heaviest}`: `cpu_percent` is Activity Monitor's (100 is one core fully busy) averaged over `window_seconds` -- the time since the previous ask when that was 1.5 s to 15 min ago, else a 1.5 s window the command waits for -- and null for a session whose pid the earlier sample did not see; heaviest first; `heaviest` is the top session at 5 % or more, else null. One `ps` fork per sample and nothing sampled in the background; no command line or argument is read. Socket thread. |
+| `session_energy` | | Which agent session is keeping the CPU busy -- the battery reading no battery app can make (`jrbar.session_energy`). Each live main session's process (the pid its hook recorded, still running under the same start time) and every process under it -- the builds, tests and servers its tools started -- billed to the nearest session above it, so a session started from another's shell is never counted twice; shared-host providers are never billed. `{sampled_at, window_seconds, sessions[{session, provider, cpu_percent, cpu_seconds, processes}], total_percent, heaviest}`: `cpu_percent` is Activity Monitor's (100 is one core fully busy) averaged over `window_seconds` -- the time since the previous ask when that was 1.5 s to 15 min ago, else a 1.5 s window the command waits for -- and null for a session whose pid the earlier sample did not see; heaviest first; `heaviest` is the top session at 5 % or more, else null. One `ps` fork per sample. The dashboard feed uses the same sampler on demand. The sampler reads process times and IDs. Socket thread. |
+| `dashboard_feed` | | Open. Returns the cached dashboard document. See [Dashboard feed](#dashboard-feed). Additive, 2026-12-03. |
 | `what_plays` | device? (device id, default all known devices) | Read-only live light plan. `{mixes[{id, name, parameters[{key, type, minimum, maximum, default}]}], devices[{device, led_count, requested_mix, played, reason, warnings[], providers[{provider, animation, parameters}], program, cue, cue_reason}]}`. The mix catalog supplies Studio controls. Uses the device's provider pin, direction, travel style and mix override. One working provider plays its own animation; two or more use `colors.blend_mode`. The Calm mixes `classic` and `color_blend` hold steady when several providers work or none are working. A lone working provider always keeps its own animation. Status only uses the state colour; Smooth blends provider colours. Asks keep their attention signal and failures remain visible. `warnings` names every budget or geometry fallback, including rejected Studio parameters. `cue` is null or `{id, until}` in monotonic seconds. Short cues tint the running animation for at most 2 seconds. The family rules below distinguish layers from takeovers. An ember is suppressed when any working provider has a chosen animation. This is a plan before calibration, brightness and higher priority device displays such as a preview or battery display. `not_found` for an unknown device. |
 | `list_cues` | | The semantic ambient cues by name (`jrbar.ambient_cues`), highest priority first: `{cues[{id, name, meaning, enabled, default_enabled, setting, priority}]}`. `id` is the ambient family (`firefly_completion`, `completion_meniscus`, `handoff_baton`, `recovery_grace`, `ask_heartbeat`, `turn_length_ember`, `fleet_arrival_departure`, `courtesy_signature`, `glance_light`, `rainstick_idle`, `milestone_odometer`); `setting` names what switches it -- `ambient_cues_disabled` for the nine that default on, the cue's own flag (`rainstick_idle_enabled`, `milestone_odometer_enabled`) for the two opt-in ones. The Dot's binary heartbeat and the assigned semantic effects are displays, not cues, and are not listed. The `milestone_odometer` row adds `count` (the exact completions this daemon has counted since it started) and `next_step` (the next of `milestone_odometer_steps` above it, or null), so its cue arrives with a meaning you could see coming. |
 | `set_cue` | id, enabled | Switches one cue through its `setting` (a switched-off cue is still planned and simply never reaches a surface), saved like `set_setting`. `{generation, cues}`; `invalid_args` for an unknown id or a non-bool. |
@@ -2435,6 +2445,90 @@ hold on that ask lapsed; …", "The agent stopped waiting for JR-Bar; …"),
 with no `choices` or with nothing held) and `invalid_args` (`answers` that
 do not pick from the offered options for every question). A request the lane
 does not hold goes through the checks above unchanged.
+
+### Dashboard feed
+
+Additive, 2026-12-03. `dashboard_feed` is an open command with no
+arguments. The command returns the cached document as its reply result.
+A read schedules a refresh on the scan lane at most once every 15
+seconds. The first reply has empty rows, null timestamps and
+`stale: true`. Later replies are stale 45 seconds after generation.
+An in-flight refresh leaves the previous document available.
+
+```text
+{
+  schema: 1, generated_at: number|null, stale_after: number|null,
+  stale: boolean, truncated: boolean,
+  aggregate: {mode: string, needs_you: integer, active: integer,
+              ready: integer, failed: integer, total: integer},
+  sessions: [{id: string, provider: string, kind: string, lifecycle: string,
+              next_actor: string, started_at: number|null,
+              last_activity_at: number|null, phase: string, ask_kind: string|null,
+              t3_thread_id: string|null, label?: string|null, project?: string|null,
+              model: string|null, cpu_percent: number|null, context_tokens: integer|null,
+              context_window: integer|null,
+              tokens: {input: integer|null, cached_input: integer|null, output: integer|null},
+              estimated_cost_usd: number|null}],
+  energy: {total_percent: number|null, heaviest: string|null,
+           window_seconds: number|null, sampled_at: number|null},
+  usage: {providers: [{id: string, instance: string, state: string, reason: string|null,
+                       windows: [{name: string, used_pct: number|null, resets_at: number|null,
+                                  burn_per_hour: number|null, projected_empty_at: number|null}],
+                       credits_remaining: number|null, last_success_at: number|null,
+                       last_error_reason: string|null}]},
+  history: {days: [{date: string, provider: string, sessions_completed: integer,
+                    tokens: integer|null, cost_usd: number|null}],
+            hours: [integer × 24], streak: {current: integer, best: integer}},
+  recent: [{at: number, kind: string, provider: string, label?: string|null,
+            duration: number|null}]
+}
+```
+
+Timestamps are Unix seconds. `stale_after` is an absolute timestamp.
+Session phases and ask kinds match `state.sessions`. CPU sampling uses
+the `session_energy` sampler, with 100 percent equal to one fully busy
+core. Missing session usage stays null. The compact JSON document takes
+less than 128 KiB even with ASCII escapes. When it reaches the limit,
+the daemon drops the oldest recent rows first, then sessions from the
+end of the roster. If needed it drops provider rows and the oldest
+daily rows. `truncated` reports when the byte cap removes rows.
+
+The history has observed day/provider pairs within 84 local days
+including today, newest first. Tokens and API-equivalent cost estimates
+come from the usage graph, subject to token history consent and available
+coverage. Completions come from the retained activity ledger. The 24
+hour counts use observed session starts from the last 28 local days,
+including today, grouped by local hour. A streak counts consecutive
+days with a completion. The current streak may end yesterday when today
+has no completion yet. Bounded local history can leave older days empty.
+
+Each quota window uses its own provider, instance, account and lane
+samples. Burn is percentage points per hour. It uses the existing
+90-minute least-squares fit, with at least 30 minutes of samples and a
+sample in the last 15 minutes. Known window boundaries and drops in
+usage cut off older samples. Projection is null when the daemon lacks a
+positive pace, the reading is stale, or the reset comes first.
+`last_success_at` is the last successful reading time known for the
+provider instance. It stays on the original reading when a failed poll
+retains it. `last_error_reason` is `sign_in_expired`, `rate_limited`,
+`consent_missing`, `network`, `other`, or null.
+
+Additive, 2026-12-03. `settings.document.dashboard_feed_privacy` is
+`full`, `no_titles` (default), or `counts_only`. Reading it is open.
+Changing or resetting it requires the authenticated app connection, and
+the settings seal covers it. `full` includes generated labels and
+project names. `no_titles` omits `label` and `project` on sessions and
+`label` on activity. `counts_only` also empties `sessions` and `recent`
+and sets `energy.heaviest` to null. The change applies on the next read.
+The feed omits prompt text, transcripts, ask content, file paths and
+account secrets at every privacy level.
+
+Additive, 2026-12-03. `GET /dashboard.json` on `jrbar serve` returns
+the same document with `Cache-Control: no-store`. It requires the bearer
+token even when anonymous status is allowed. A standalone server reads
+from the local core socket. When it cannot reach a core with this command,
+it returns HTTP 503 with `{ok: false, error: {code: "unavailable",
+message: string}}`.
 
 ### Answering from serve
 

@@ -100,7 +100,7 @@ MOCK_OPEN_COMMANDS = frozenset({
     "ping", "list_commands", "replay_events", "doctor", "hooks_doctor", "list_history", "list_roster",
     "list_providers", "list_effects", "list_assignments", "list_lid_presets", "list_finish_looks",
     "list_scene_packs", "list_cues", "what_plays", "list_focuses", "list_light_log", "usage_history", "usage_graph",
-    "usage_hooks_status", "session_energy", "session_timeline", "compare_sessions", "session_usage", "firmware_status",
+    "usage_hooks_status", "session_energy", "dashboard_feed", "session_timeline", "compare_sessions", "session_usage", "firmware_status",
     "quiet", "quiet_lease", "scene_lease", "snooze", "confetti", "hold_awake", "release_awake", "refresh_usage", "set_brightness",
 })
 
@@ -1284,6 +1284,7 @@ def default_settings_document() -> dict:
         "screen_bar_show_in_full_screen": False,
         "screen_bar_wing_length": None,
         "serve_enabled": False,
+        "dashboard_feed_privacy": "no_titles",
         "session_open_preferences": {},
         "setup_screen_completed": False,
         "signal_styles": {},
@@ -3460,6 +3461,15 @@ class World:
             result = {"schema": 1, "sessions": sessions, "gaps": gaps, "since": since,
                       "pricing": {"as_of": "2026-09-24", "table_version": 1,
                                   "semantics": "api_equivalent_estimate"}}
+        elif name == "dashboard_feed":
+            result = {
+                "schema": 1, "generated_at": None, "stale_after": None, "stale": True, "truncated": False,
+                "aggregate": {"mode": "idle", "needs_you": 0, "active": 0, "ready": 0, "failed": 0, "total": 0},
+                "sessions": [], "recent": [],
+                "energy": {"total_percent": None, "heaviest": None, "window_seconds": None, "sampled_at": None},
+                "usage": {"providers": []},
+                "history": {"days": [], "hours": [0] * 24, "streak": {"current": 0, "best": 0}},
+            }
         elif name == "usage_graph":
             # The shared-axis chart the Overview's Usage pane shows —
             # same document shape as the daemon's scan, built from the

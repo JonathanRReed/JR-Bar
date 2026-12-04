@@ -291,6 +291,7 @@ public struct SettingsKey: Hashable, Sendable, Identifiable {
             SettingsKey(.remote, "remote_peers.unmuted_machines", .stringList),
             SettingsKey(.remote, "remote_peers.muted_machines", .stringList),
             SettingsKey(.remote, "serve_enabled", .bool),
+            SettingsKey(.remote, "dashboard_feed_privacy", .string),
             SettingsKey(.remote, "cloud_ingest_enabled", .bool),
             SettingsKey(.remote, "cloud_ingest_token_path", .string),
             SettingsKey(.remote, "escalation_webhook_url", .string),

@@ -676,10 +676,14 @@ def energy_sessions(snapshot: object) -> list[tuple[str, str, str]]:
 def session_energy(controller: Any, _args: dict[str, Any]) -> dict[str, Any]:
     """Which session is spending the battery (jrbar.session_energy). The
     session list is read on the main thread; the process table off it."""
-    from .session_energy import SessionEnergySampler
-
     on_main = getattr(controller, "_core_on_main", None) or (lambda fn: fn())
     sessions = on_main(lambda: energy_sessions(getattr(controller, "last_snapshot", None)))
+    return measure_session_energy(controller, sessions)
+
+
+def measure_session_energy(controller, sessions):
+    from .session_energy import SessionEnergySampler
+
     with _ENERGY_SAMPLER_LOCK:
         sampler = getattr(controller, "_core_energy_sampler", None)
         if sampler is None:

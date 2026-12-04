@@ -250,6 +250,7 @@ class T3ThreadView:
     has_actionable_plan: bool
     last_error_present: bool
     updated_at: datetime
+    started_at: float | None = field(default=None, kw_only=True)
     deep_link: str | None
     turn_state: str | None = None
     parent_links: tuple[ParentLink, ...] = ()
@@ -322,6 +323,7 @@ class T3ThreadView:
             parent_links=self.parent_links,
             t3_thread_id=self.thread_id,
             t3_open_url=self.deep_link,
+            started_at=self.started_at,
         )
         if not stale:
             object.__setattr__(self, "_agent_status", status)
@@ -748,6 +750,7 @@ def _read_legacy_snapshot(
               threads.runtime_mode AS thread_runtime_mode,
               threads.interaction_mode,
               threads.latest_turn_id,
+              threads.created_at AS thread_created_at,
               threads.updated_at AS thread_updated_at,
               threads.settled_at,
               threads.pending_approval_count,
@@ -850,6 +853,7 @@ def _read_legacy_snapshot(
                     ),
                     has_actionable_plan=bool(row["has_actionable_proposed_plan"]),
                     last_error_present=bool(row["last_error"]),
+                    started_at=_latest_time(row["thread_created_at"]).timestamp() or None,
                     updated_at=(
                         _latest_time(row["session_updated_at"])
                         if row["session_status"] == "error" and row["observed_turn_state"] not in {"pending", "running"}
@@ -928,6 +932,7 @@ SELECT
   threads.runtime_mode,
   threads.interaction_mode,
   threads.active_provider_thread_id,
+  threads.created_at AS thread_created_at,
   threads.updated_at AS thread_updated_at,
   (SELECT COUNT(*) FROM orchestration_v2_projection_runtime_requests AS requests
      WHERE requests.thread_id = threads.thread_id
@@ -1235,6 +1240,7 @@ def _read_v2_snapshot(
                     pending_user_input_count=_nonnegative_int(row["pending_user_input_count"]),
                     has_actionable_plan=bool(row["has_actionable_proposed_plan"]),
                     last_error_present=latest_status == "failed",
+                    started_at=_latest_time(row["thread_created_at"]).timestamp() or None,
                     updated_at=(
                         _latest_time(row["latest_run_time"])
                         if active_status is None and latest_status == "failed"

@@ -84,6 +84,7 @@ _OPEN_COMMANDS: Final = (
     "usage_graph",
     "usage_hooks_status",
     "session_energy",
+    "dashboard_feed",
     "session_timeline",
     "compare_sessions",
     "session_usage",

@@ -6,6 +6,28 @@ import Testing
 @Suite("State slices on the wire")
 @MainActor
 struct CoreStateDeltaTests {
+    @Test("session metadata decodes from current and older daemon rows")
+    func sessionMetadata() throws {
+        let decoder = JSONDecoder()
+        let active = try decoder.decode(CoreSession.self, from: Data("""
+        {"id":"fixture","provider":"codex","started_at":1,"last_activity_at":2,
+         "phase":"tool","ask_kind":"permission","t3_thread_id":"thread-fixture"}
+        """.utf8))
+        #expect(active.startedAt == 1)
+        #expect(active.lastActivityAt == 2)
+        #expect(active.phase == .tool)
+        #expect(active.askKind == .permission)
+        #expect(active.t3ThreadId == "thread-fixture")
+        let legacy = try decoder.decode(CoreSession.self, from: Data(#"{"id":"legacy"}"#.utf8))
+        #expect(legacy.phase == nil && legacy.t3ThreadId == nil && legacy.startedAt == nil)
+        let future = try decoder.decode(CoreSession.self, from: Data("""
+        {"id":"future","phase":"future-phase","ask_kind":"future-ask","started_at":false,
+         "t3_thread_id":42,"future_key":true}
+        """.utf8))
+        #expect(future.phase == nil && future.askKind == nil)
+        #expect(future.startedAt == nil && future.t3ThreadId == nil)
+    }
+
     @Test("quiet deltas merge without crossing asks, events or a taken slot")
     func coalescedDeliveryBarriers() throws {
         var accumulator = CoreStateAccumulator()

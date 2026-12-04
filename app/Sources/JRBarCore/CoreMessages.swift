@@ -452,6 +452,14 @@ public struct CoreClaudeActivity: Codable, Hashable, Sendable {
     }
 }
 
+public enum CoreSessionPhase: String, Codable, Sendable {
+    case thinking, tool, waiting, idle, unknown
+}
+
+public enum CoreSessionAskKind: String, Codable, Sendable {
+    case permission, input, approval, review, dialog
+}
+
 public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var provider: String
@@ -476,6 +484,11 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
     /// Decoded for the light explainer's ordering and "… ago" phrasing;
     /// not itself displayed.
     public var updatedAt: Double?
+    public var startedAt: Double?
+    public var lastActivityAt: Double?
+    public var phase: CoreSessionPhase?
+    public var askKind: CoreSessionAskKind?
+    public var t3ThreadId: String?
     public var stale: Bool
     public var pid: Int?
     public var origin: CoreOrigin?
@@ -578,6 +591,11 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
         case shortId = "short_id"
         case nextActor = "next_actor"
         case updatedAt = "updated_at"
+        case startedAt = "started_at"
+        case lastActivityAt = "last_activity_at"
+        case phase
+        case askKind = "ask_kind"
+        case t3ThreadId = "t3_thread_id"
         case snoozedUntil = "snoozed_until"
     }
 
@@ -596,6 +614,11 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
         nextActor = try c.decodeIfPresent(String.self, forKey: .nextActor)
         since = try c.decodeIfPresent(Double.self, forKey: .since)
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt)
+        startedAt = try? c.decodeIfPresent(Double.self, forKey: .startedAt)
+        lastActivityAt = try? c.decodeIfPresent(Double.self, forKey: .lastActivityAt)
+        phase = try? c.decodeIfPresent(CoreSessionPhase.self, forKey: .phase)
+        askKind = try? c.decodeIfPresent(CoreSessionAskKind.self, forKey: .askKind)
+        t3ThreadId = try? c.decodeIfPresent(String.self, forKey: .t3ThreadId)
         stale = try c.decodeIfPresent(Bool.self, forKey: .stale) ?? false
         pid = try c.decodeIfPresent(Int.self, forKey: .pid)
         origin = try c.decodeIfPresent(CoreOrigin.self, forKey: .origin)

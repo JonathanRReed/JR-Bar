@@ -568,6 +568,7 @@ class AgentMonitorSettings:
     # a port that answers "what is this Mac doing" opens on explicit ask
     # only.
     serve_enabled: bool = False
+    dashboard_feed_privacy: str = "no_titles"
     # Whether that endpoint may also ANSWER an agent (POST /answer, for a
     # Stream Deck key): approve, deny, always or a choice, through the same
     # answer_ask path as the panel, bearer-authenticated like the rest of
@@ -1939,6 +1940,7 @@ class AgentMonitorSettings:
             "focus_named_rules_enabled": self.focus_named_rules_enabled,
             "presence_enabled": self.presence_enabled,
             "serve_enabled": self.serve_enabled,
+            "dashboard_feed_privacy": self.dashboard_feed_privacy,
             "serve_answer_enabled": self.serve_answer_enabled,
             "provider_display": load_provider_display(self.provider_display),
             "provider_status_feeds_enabled": self.provider_status_feeds_enabled,
@@ -2390,6 +2392,7 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
         focus_named_rules_enabled=_bool_setting(data.get("focus_named_rules_enabled"), False),
         presence_enabled=_bool_setting(data.get("presence_enabled"), True),
         serve_enabled=_bool_setting(data.get("serve_enabled"), False),
+        dashboard_feed_privacy=dashboard_feed_privacy(data.get("dashboard_feed_privacy")),
         serve_answer_enabled=_bool_setting(data.get("serve_answer_enabled"), False),
         provider_display=load_provider_display(data.get("provider_display")),
         provider_status_feeds_enabled=_bool_setting(
@@ -2650,6 +2653,13 @@ def _fraction_setting(value: object, default: float) -> float:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return max(0.0, min(1.0, float(value)))
     return default
+
+
+DASHBOARD_FEED_PRIVACY_LEVELS = ("full", "no_titles", "counts_only")
+
+
+def dashboard_feed_privacy(value: object) -> str:
+    return value if isinstance(value, str) and value in DASHBOARD_FEED_PRIVACY_LEVELS else "no_titles"
 
 
 def _bool_setting(value: object, default: bool) -> bool:
