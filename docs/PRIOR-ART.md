@@ -709,10 +709,10 @@ existing bounded LevelDB snapshot reader.
 The packaged app includes the build interpreter's original Python license.
 For Python 3.12.13, the upstream terms are in
 [CPython's release license](https://github.com/python/cpython/blob/v3.12.13/LICENSE).
-The PyObjC core 12.2.1 wheel omits its license file, so packaging includes
+The PyObjC core 13.1 wheel omits its license file, so packaging includes
 the unchanged MIT notice from
-[`pyobjc-core/License.txt`](https://github.com/ronaldoussoren/pyobjc/blob/cb525f3e7f433c851b68725dea54bc70d35681b8/pyobjc-core/License.txt),
-commit `cb525f3e7f433c851b68725dea54bc70d35681b8`.
+[`pyobjc-core/License.txt`](https://github.com/ronaldoussoren/pyobjc/blob/ec7aa25046c95c192b14a10fe88b4dd0e27eab0b/pyobjc-core/License.txt),
+commit `ec7aa25046c95c192b14a10fe88b4dd0e27eab0b`.
 The build checks the PyObjC version and notice hash before copying it.
 `ThirdPartyLicenses/runtime-notices.json` records both versions and file hashes.
 These notices do not establish complete coverage of statically linked dependencies.

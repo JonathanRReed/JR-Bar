@@ -27,12 +27,12 @@ classifiers = [
     "Topic :: Utilities",
 ]
 dependencies = [
-    "pyobjc-framework-Cocoa==12.2.1; sys_platform == 'darwin'",
-    "pyobjc-framework-Quartz==12.2.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa==13.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz==13.1; sys_platform == 'darwin'",
     # WebKit also provides the JavaScriptCore bindings led_wasm needs.
-    "pyobjc-framework-WebKit==12.2.1; sys_platform == 'darwin'",
+    "pyobjc-framework-WebKit==13.1; sys_platform == 'darwin'",
     # Calendar alerts ("glow before events start") use EventKit.
-    "pyobjc-framework-EventKit==12.2.1; sys_platform == 'darwin'",
+    "pyobjc-framework-EventKit==13.1; sys_platform == 'darwin'",
     # Native provider secrets stay in macOS Keychain.
     "keyring==25.7.0; sys_platform == 'darwin'",
     # Read Chromium localStorage from an isolated copied LevelDB snapshot.

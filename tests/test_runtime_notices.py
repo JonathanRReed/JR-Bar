@@ -16,9 +16,9 @@ SPEC.loader.exec_module(notices)
 def test_copies_exact_bytes_and_deterministic_manifest(tmp_path):
     runtime = tmp_path / "LICENSE.txt"
     runtime.write_bytes(b"Synthetic Python license\r\n\xff\n")
-    core = ROOT / "packaging/licenses/pyobjc-core-12.2.1.txt"
+    core = ROOT / "packaging/licenses/pyobjc-core-13.1.txt"
     output = tmp_path / "notices"
-    notices.copy_notices(output, runtime, "3.12.13", core, "12.2.1")
+    notices.copy_notices(output, runtime, "3.12.13", core, "13.1")
     assert (output / "Python.txt").read_bytes() == runtime.read_bytes()
     assert (output / "PyObjC-core.txt").read_bytes() == core.read_bytes()
     manifest_bytes = (output / "runtime-notices.json").read_bytes()
@@ -28,10 +28,10 @@ def test_copies_exact_bytes_and_deterministic_manifest(tmp_path):
         "sha256": hashlib.sha256(runtime.read_bytes()).hexdigest(),
         "source": "build interpreter stdlib/LICENSE.txt",
     }
-    assert manifest["components"][1]["version"] == "12.2.1"
+    assert manifest["components"][1]["version"] == "13.1"
     assert manifest["components"][1]["sha256"] == notices.PYOBJC_SHA256
     assert str(tmp_path).encode() not in manifest_bytes
-    notices.copy_notices(output, runtime, "3.12.13", core, "12.2.1")
+    notices.copy_notices(output, runtime, "3.12.13", core, "13.1")
     assert (output / "runtime-notices.json").read_bytes() == manifest_bytes
 
 
@@ -39,8 +39,8 @@ def test_copies_exact_bytes_and_deterministic_manifest(tmp_path):
 def test_validation_failure_writes_nothing(tmp_path, failure):
     runtime = tmp_path / "LICENSE.txt"
     runtime.write_bytes(b"Synthetic Python license\n")
-    core = ROOT / "packaging/licenses/pyobjc-core-12.2.1.txt"
-    python_version, core_version = "3.12.13", "12.2.1"
+    core = ROOT / "packaging/licenses/pyobjc-core-13.1.txt"
+    python_version, core_version = "3.12.13", "13.1"
     if failure == "missing_python":
         runtime.unlink()
     elif failure == "empty_python":
@@ -85,7 +85,7 @@ def copy_static(tmp_path, static_runtime, *, version="3.12.13", sections=None):
     runtime, profile_path, assets, profile = static_runtime
     output = tmp_path / "notices"
     notices.copy_notices(
-        output, runtime, version, ROOT / "packaging/licenses/pyobjc-core-12.2.1.txt", "12.2.1",
+        output, runtime, version, ROOT / "packaging/licenses/pyobjc-core-13.1.txt", "13.1",
         runtime_text_sections=profile["text_sections"] if sections is None else sections,
         profile_path=profile_path, notice_directory=assets,
     )
@@ -134,7 +134,7 @@ def test_unavailable_identity_is_explicit_and_removes_previous_static_notices(tm
     output, _ = copy_static(tmp_path, static_runtime)
     runtime, profile_path, assets, _ = static_runtime
     notices.copy_notices(
-        output, runtime, "3.12.13", ROOT / "packaging/licenses/pyobjc-core-12.2.1.txt", "12.2.1",
+        output, runtime, "3.12.13", ROOT / "packaging/licenses/pyobjc-core-13.1.txt", "13.1",
         profile_path=profile_path, notice_directory=assets,
     )
     manifest = json.loads((output / "runtime-notices.json").read_bytes())
@@ -167,7 +167,7 @@ def copy_vendor(tmp_path, static_runtime, vendor_root, parent_version="83.0.0"):
     runtime, profile_path, assets, _ = static_runtime
     output = tmp_path / "notices"
     notices.copy_notices(
-        output, runtime, "3.12.13", ROOT / "packaging/licenses/pyobjc-core-12.2.1.txt", "12.2.1",
+        output, runtime, "3.12.13", ROOT / "packaging/licenses/pyobjc-core-13.1.txt", "13.1",
         profile_path=profile_path, notice_directory=assets,
         vendor_root=vendor_root, parent_version=parent_version,
     )

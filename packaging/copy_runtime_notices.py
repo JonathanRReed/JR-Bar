@@ -18,11 +18,11 @@ from pathlib import Path
 STATIC_PROFILE = Path(__file__).parent / "licenses/python-build-standalone-20260602.json"
 STATIC_DIRECTORY = STATIC_PROFILE.with_suffix("")
 
-PYOBJC_VERSION = "12.2.1"
+PYOBJC_VERSION = "13.1"
 PYOBJC_SHA256 = "0ca04b07928d4872b9d9bb22187ca0426dd8bfab08f26eada0999a71dc81aaff"
 PYOBJC_SOURCE = (
     "https://raw.githubusercontent.com/ronaldoussoren/pyobjc/"
-    "cb525f3e7f433c851b68725dea54bc70d35681b8/pyobjc-core/License.txt"
+    "ec7aa25046c95c192b14a10fe88b4dd0e27eab0b/pyobjc-core/License.txt"
 )
 
 
@@ -292,7 +292,7 @@ def main() -> None:
         copy_notices(
             args.output, Path(sysconfig.get_path("stdlib")) / "LICENSE.txt",
             platform.python_version(),
-            Path(__file__).parent / "licenses/pyobjc-core-12.2.1.txt", core_version,
+            Path(__file__).parent / "licenses/pyobjc-core-13.1.txt", core_version,
             runtime_text_sections=runtime_text_identity(),
             vendor_root=Path(setuptools.locate_file("setuptools/_vendor")),
             parent_version=setuptools.version,
