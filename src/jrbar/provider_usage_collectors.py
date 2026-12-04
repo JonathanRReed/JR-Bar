@@ -885,6 +885,7 @@ def collect_gemini(
         or os.environ.get("GOOGLE_CLOUD_PROJECT")
         or os.environ.get("GCLOUD_PROJECT")
     )
+    assist = None
     if project is None:
         try:
             assist = http_json(
@@ -965,7 +966,7 @@ def collect_gemini(
             action="Retry",
         )
     try:
-        return parse_gemini_usage(quota, observed_at=observed_at, account_label=email)
+        return parse_gemini_usage(quota, observed_at=observed_at, account_label=email, code_assist=assist)
     except ValueError:
         return _failure(
             "gemini",

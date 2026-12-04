@@ -779,6 +779,7 @@ def parse_gemini_usage(
     *,
     observed_at: float,
     account_label: str | None = None,
+    code_assist: dict | None = None,
 ) -> ProviderUsageSnapshot:
     """Code Assist ``retrieveUserQuota`` buckets -> per-model lanes.
 
@@ -816,11 +817,34 @@ def parse_gemini_usage(
             )
         )
     distinct = _distinct_lanes(lanes)
+    account_plan = None
+    credits_remaining = None
+    if code_assist is not None:
+        for key in ("paidTier", "currentTier"):
+            tier = code_assist.get(key)
+            if not isinstance(tier, dict):
+                continue
+            for candidate in (tier.get("name"), tier.get("id")):
+                if account_plan is None and isinstance(candidate, str) and candidate.strip():
+                    account_plan = candidate.strip()[:64]
+                    break
+            credits = tier.get("availableCredits")
+            if credits_remaining is not None or not isinstance(credits, list):
+                continue
+            for entry in credits[:32]:
+                if not isinstance(entry, dict) or entry.get("creditType") != "GOOGLE_ONE_AI":
+                    continue
+                amount = entry.get("creditAmount")
+                if isinstance(amount, str) and re.fullmatch(r"[0-9]{1,19}", amount):
+                    credits_remaining = float(amount)
+                    break
     return _snapshot(
         "gemini",
         observed_at=observed_at,
         lanes=distinct,
         account_label=account_label,
+        account_plan=account_plan,
+        credits_remaining=credits_remaining,
         model_count=len({lane.model for lane in distinct}),
     )
 
