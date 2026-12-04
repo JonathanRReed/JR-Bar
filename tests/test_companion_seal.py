@@ -491,6 +491,40 @@ def test_keeping_a_held_browser_widening_does_not_bring_back_a_revoked_profile(r
     assert rig.read(BROWSER_CONSENT)["consents"] == []
 
 
+def test_keeping_a_held_widening_does_not_bring_back_a_field_removed_since(rig: Rig) -> None:
+    path = rig.paths[BROWSER_CONSENT]
+    store = BrowserConsentStore.empty().grant(
+        provider_id="claude",
+        browser="chrome",
+        profile="Default",
+        domains=("example.test",),
+        fields=("sessionKey", "otherKey"),
+        background_repair=False,
+        granted_at=NOW,
+    )
+    save_browser_consents(store, path)
+    rig.settle()
+
+    def widen(document: dict) -> None:
+        document["consents"][0]["fields"] = ["sessionKey", "otherKey", "thirdKey"]
+
+    rig.edit(BROWSER_CONSENT, widen)
+    load_browser_consents(path)
+    assert rig.read(BROWSER_CONSENT)["consents"][0]["fields"] == ["sessionKey", "otherKey"]
+
+    def narrow(document: dict) -> None:
+        document["consents"][0]["fields"] = ["sessionKey"]
+
+    rig.edit(BROWSER_CONSENT, narrow)
+    load_browser_consents(path)
+    rig.settle()
+
+    rig.seals.keep("browser_consent")
+    rig.settle()
+
+    assert sorted(rig.read(BROWSER_CONSENT)["consents"][0]["fields"]) == ["sessionKey", "thirdKey"]
+
+
 def test_dropping_a_browser_consent_by_hand_is_accepted(rig: Rig) -> None:
     path = rig.paths[BROWSER_CONSENT]
     save_browser_consents(

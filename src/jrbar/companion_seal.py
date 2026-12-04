@@ -232,9 +232,26 @@ def _browser_grant_onto(
         before = held.get(identity)
         if before is not None and identity not in rows:
             continue  # revoked since the change was held: it stays revoked
-        if before is None or _browser_grants([before], [row]):
+        if before is None:
             rows[identity] = row
+        elif _browser_grants([before], [row]):
+            rows[identity] = _browser_widen(rows[identity], before, row)
     return sorted(rows.values(), key=_canonical)
+
+
+def _browser_widen(current: dict[str, Any], before: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+    """``current`` with only what ``row`` added beyond ``before``: a domain
+    or field removed since the change was held stays removed."""
+    widened = dict(current)
+    for key in ("domains", "fields"):
+        now = current.get(key) if isinstance(current.get(key), list) else []
+        then = set(map(str, before[key])) if isinstance(before.get(key), list) else set()
+        offered = row.get(key) if isinstance(row.get(key), list) else []
+        have = set(map(str, now))
+        widened[key] = [*now, *(value for value in offered if str(value) not in then and str(value) not in have)]
+    if row.get("background_repair") is True and before.get("background_repair") is not True:
+        widened["background_repair"] = True
+    return widened
 
 
 def _browser_grants(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> bool:
