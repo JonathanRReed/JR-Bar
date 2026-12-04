@@ -410,17 +410,21 @@ def main(
             or (args.command == "usage" and args.switch is True)
         )
         label = provider_descriptor(args.provider).label
+        # Already on at this build's consent version: nothing to grant, so
+        # nothing waits for the app and the saved consent is left as it is.
+        already_on = turning_on and settings.preference(args.provider).usage_consented
         updated = settings
         if args.command in {"enable", "disable"}:
             updated = updated.with_enabled(args.provider, args.command == "enable")
-        updated = updated.with_usage_consent(
-            args.provider,
-            turning_on,
-            source="cli",
-            at=float(clock()),
-        )
+        if not already_on:
+            updated = updated.with_usage_consent(
+                args.provider,
+                turning_on,
+                source="cli",
+                at=float(clock()),
+            )
         save_provider_usage_settings(updated, settings_target, loaded=loaded_settings)
-        if turning_on and _usage_consent_is_sealed(settings_target):
+        if turning_on and not already_on and _usage_consent_is_sealed(settings_target):
             # Only the app can turn usage on once it protects the switches.
             # What was written here is held for Keep change in Settings.
             output.write(
