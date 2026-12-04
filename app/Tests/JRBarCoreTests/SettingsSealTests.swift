@@ -178,10 +178,12 @@ struct SettingsSealTests {
     @MainActor
     final class Daemon {
         var sent: [String] = []
+        var sentArgs: [[String: JSONValue]] = []
         var reply = CoreReply(id: "x", ok: true)
         var throwing = false
-        func send(_ command: String) async throws -> CoreReply {
+        func send(_ command: String, _ args: [String: JSONValue] = [:]) async throws -> CoreReply {
             sent.append(command)
+            sentArgs.append(args)
             if throwing { throw CoreClientError.notConnected }
             return reply
         }
@@ -191,7 +193,7 @@ struct SettingsSealTests {
     private func coordinator(store: InMemorySettingsSealKeyStore, daemon: Daemon) -> SettingsSealCoordinator {
         let holder = SettingsSealKeyHolder(store: store)
         _ = holder.handoff()
-        return SettingsSealCoordinator(holder: holder, send: { try await daemon.send($0) })
+        return SettingsSealCoordinator(holder: holder, send: { try await daemon.send($0, $1) })
     }
 
     private func frame(_ seal: JSONValue) -> CoreSettings {
@@ -277,6 +279,7 @@ struct SettingsSealTests {
         await seal.keepChange()
 
         #expect(daemon.sent == ["keep_protected_change"])
+        #expect(daemon.sentArgs == [[:]])
         #expect(seal.resultLine == "The change was kept and protected.")
         daemon.reply = CoreReply(id: "x", ok: false, error: CoreReplyError(code: "nothing_to_keep", message: "there is no ignored change to keep"))
         await seal.keepChange()
@@ -284,6 +287,18 @@ struct SettingsSealTests {
         daemon.throwing = true
         await seal.keepChange()
         #expect(seal.resultLine == "The background service did not answer.")
+    }
+
+    @MainActor
+    @Test("Keep beside one switch names what it keeps, so the daemon can refuse more")
+    func keepNamesItsKeys() async {
+        let daemon = Daemon()
+        let seal = coordinator(store: InMemorySettingsSealKeyStore(), daemon: daemon)
+
+        await seal.keepChange(keys: ["provider_usage_consent"])
+
+        #expect(daemon.sent == ["keep_protected_change"])
+        #expect(daemon.sentArgs == [["keys": .array([.string("provider_usage_consent")])]])
     }
 
     @MainActor
@@ -308,7 +323,7 @@ struct SettingsSealTests {
         let daemon = Daemon()
         let holder = SettingsSealKeyHolder(store: store)
         _ = holder.handoff()
-        let seal = SettingsSealCoordinator(holder: holder, send: { try await daemon.send($0) })
+        let seal = SettingsSealCoordinator(holder: holder, send: { try await daemon.send($0, $1) })
         var restarts = 0
         seal.onNeedsDaemonRestart = { restarts += 1 }
         #expect(seal.notice == .keychainUnavailable(.needsApproval))

@@ -50,7 +50,7 @@ struct SettingsSealRenderProofTests {
         let store = InMemorySettingsSealKeyStore()
         let holder = SettingsSealKeyHolder(store: store)
         _ = holder.handoff()
-        let seal = SettingsSealCoordinator(holder: holder, send: { _ in CoreReply(id: "x", ok: true) })
+        let seal = SettingsSealCoordinator(holder: holder, send: { _, _ in CoreReply(id: "x", ok: true) })
         seal.settingsArrived(CoreSettings(generation: 1, schema: 3,
                                           document: ["settings_seal": ["state": "sealed", "changed": nil]]),
                              authenticated: false)

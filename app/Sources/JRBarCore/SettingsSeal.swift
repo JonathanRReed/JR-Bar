@@ -385,6 +385,10 @@ public struct SettingsSealStatus: Equatable, Sendable {
     /// hand edit) and is held back until a person keeps it.
     public var ignoredUsageConsentChange: Bool { changedKeys.contains(Self.usageConsentKey) }
 
+    /// The usage switch is the only change held back, so a Keep or Discard
+    /// beside it acts on nothing it does not show.
+    public var onlyUsageConsentChange: Bool { changedKeys == [Self.usageConsentKey] }
+
     /// Nil when the document has no `settings_seal` (an older daemon, or a stand-in).
     public init?(document: JSONValue) {
         guard let seal = document["settings_seal"], let word = seal["state"]?.stringValue,
@@ -493,7 +497,7 @@ public enum SettingsSealNotice: Equatable, Sendable {
 @MainActor
 @Observable
 public final class SettingsSealCoordinator {
-    public typealias Send = @MainActor (_ command: String) async throws -> CoreReply
+    public typealias Send = @MainActor (_ command: String, _ args: [String: JSONValue]) async throws -> CoreReply
 
     public private(set) var status: SettingsSealStatus?
     public private(set) var keyProblem: SettingsSealKeyProblem?
@@ -557,7 +561,7 @@ public final class SettingsSealCoordinator {
 
     private func adopt() async {
         do {
-            let reply = try await send("adopt_seal")
+            let reply = try await send("adopt_seal", [:])
             if reply.ok {
                 adoptFailure = nil
                 holder.markSealed()
@@ -572,12 +576,15 @@ public final class SettingsSealCoordinator {
     // MARK: What a person can do
 
     /// "Keep the change": the ignored values become the settings, sealed.
-    public func keepChange() async {
+    /// `keys` names what the button showed; the daemon refuses if anything
+    /// else is waiting, so one click never keeps a change it did not show.
+    public func keepChange(keys: [String]? = nil) async {
         guard !working else { return }
         working = true
         defer { working = false }
+        let args: [String: JSONValue] = keys.map { ["keys": .array($0.map { JSONValue.string($0) })] } ?? [:]
         do {
-            let reply = try await send("keep_protected_change")
+            let reply = try await send("keep_protected_change", args)
             resultLine = reply.ok ? "The change was kept and protected." : (reply.error?.message ?? "The change could not be kept.")
         } catch {
             resultLine = "The background service did not answer."
@@ -591,7 +598,7 @@ public final class SettingsSealCoordinator {
         working = true
         defer { working = false }
         do {
-            let reply = try await send("adopt_seal")
+            let reply = try await send("adopt_seal", [:])
             if reply.ok {
                 adoptFailure = nil
                 holder.markSealed()

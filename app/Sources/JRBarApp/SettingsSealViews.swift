@@ -70,16 +70,27 @@ struct UsageConsentHeldNotice: View {
 
     static let message = "A usage switch was turned on outside JR-Bar"
     static let detail = "It stays off until you keep it, for example after `jrbar providers usage … on`. Keep it only if you made the change yourself."
+    /// Other protected changes are held too: the buttons here would act on
+    /// them as well, so the choice is made in the banner that lists them all.
+    static let sharedDetail = "Other protected settings were changed outside JR-Bar too. Review them all in the banner at the top of Settings before you keep any."
 
     var body: some View {
         if let seal, let status = seal.status, status.ignoredUsageConsentChange {
-            StatusBanner(Self.message, kind: .attention, detail: Self.detail) {
-                HStack(spacing: SettingsMetrics.s) {
-                    Button("Discard change") { Task { await seal.resetProtection() } }
-                    if status.canKeep { Button("Keep change") { Task { await seal.keepChange() } } }
+            if status.onlyUsageConsentChange {
+                StatusBanner(Self.message, kind: .attention, detail: Self.detail) {
+                    HStack(spacing: SettingsMetrics.s) {
+                        Button("Discard change") { Task { await seal.resetProtection() } }
+                        if status.canKeep {
+                            Button("Keep change") {
+                                Task { await seal.keepChange(keys: [SettingsSealStatus.usageConsentKey]) }
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(seal.working)
                 }
-                .fixedSize(horizontal: true, vertical: false)
-                .disabled(seal.working)
+            } else {
+                StatusBanner(Self.message, kind: .attention, detail: Self.sharedDetail)
             }
         }
     }

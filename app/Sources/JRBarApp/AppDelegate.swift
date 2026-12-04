@@ -1188,9 +1188,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // prompt (docs/CORE-PROTOCOL.md, "Protected settings").
         let sealHolder = SettingsSealKeyHolder(store: KeychainSettingsSealKeyStore())
         let sealKey: @Sendable () -> SettingsSealHandoff? = { sealHolder.handoff() }
-        let seal = SettingsSealCoordinator(holder: sealHolder, send: { [weak core] command in
+        let seal = SettingsSealCoordinator(holder: sealHolder, send: { [weak core] command, args in
             guard let core else { throw CoreClientError.notConnected }
-            return try await core.send(command, timeout: 15)
+            return try await core.send(command, args: args, timeout: 15)
         })
         sealCoordinator = seal
         core.onSettingsFrame = { [weak core, weak seal] settings in

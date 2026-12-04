@@ -104,5 +104,8 @@ struct UsageConsentSwitchTruthTests {
         let other = SettingsSealStatus(state: .sealed, changedKeys: ["serve_enabled"], canKeep: true)
         #expect(held.ignoredUsageConsentChange)
         #expect(!other.ignoredUsageConsentChange)
+        let both = SettingsSealStatus(state: .sealed, changedKeys: ["escalation_webhook_url", "provider_usage_consent"], canKeep: true)
+        #expect(held.onlyUsageConsentChange)
+        #expect(both.ignoredUsageConsentChange && !both.onlyUsageConsentChange)
     }
 }
