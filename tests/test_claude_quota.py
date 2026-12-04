@@ -6,7 +6,43 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from jrbar.claude_quota import request_via_apple_stack
+from jrbar.claude_quota import request_via_apple_stack, windows_from_payload
+from jrbar.provider_usage_parsers import parse_claude_usage
+
+
+def test_claude_current_scoped_windows_and_spend_budget():
+    reset = "2026-12-04T12:00:00.125Z"
+    payload = {
+        "five_hour": {"utilization": 50},
+        "seven_day_opus": {"utilization": 10},
+        "seven_day_sonnet": None,
+        "model_scoped": [
+            {"display_name": "Opus", "utilization": 12},
+            {"display_name": "Fable", "utilization": 15, "resets_at": reset},
+        ],
+        "spend": {
+            "enabled": True,
+            "used": {"amount_minor": 5, "currency": "USD", "exponent": 2},
+            "limit": {"amount_minor": 100, "currency": "USD", "exponent": 2},
+            "resets_at": reset,
+        },
+        "extra_usage": {"is_enabled": True, "monthly_limit": 100, "used_credits": 7,
+                        "utilization": 8},
+    }
+    result = parse_claude_usage(windows=windows_from_payload(payload), observed_at=1000)
+    lanes = {lane.label: lane for lane in result.lanes}
+    assert {label: lane.remaining_percent for label, lane in lanes.items()} == {
+        "5-hour": 50, "Opus only": 90, "Fable only": 85, "Monthly spend": 95,
+    }
+    assert lanes["Monthly spend"].reset_at == lanes["Fable only"].reset_at == 1_796_385_600.125
+    assert not lanes["Monthly spend"].bindable
+
+    payload["spend"]["limit"]["currency"] = "EUR"
+    windows = windows_from_payload(payload)
+    spend = next(window for window in windows if window["label"] == "Monthly spend")
+    assert spend["utilization"] == pytest.approx(7)
+    payload["extra_usage"].update(monthly_limit=0, utilization=100)
+    assert all(window["label"] != "Monthly spend" for window in windows_from_payload(payload))
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="NSURLSession")
