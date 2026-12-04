@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .peer_ssh import supported_hybrid_kex
 from .private_io import atomic_private_write
 from .provider_usage_sync import MAX_SYNC_PACKET_BYTES
 from .provider_usage_sync_settings import ProviderSyncPeer
@@ -56,6 +57,8 @@ def build_sftp_fetch_command(
     peer: ProviderSyncPeer,
     output_path: Path,
     batch_path: Path,
+    *,
+    hybrid_kex: str = "",
 ) -> list[str]:
     if type(peer) is not ProviderSyncPeer:
         raise ValueError("invalid provider sync peer")
@@ -63,6 +66,8 @@ def build_sftp_fetch_command(
     batch = str(Path(batch_path).absolute())
     _batch_quote(output)
     _batch_quote(batch)
+    # A new SSH connection must negotiate its own key exchange.
+    kex_options = [f"-oKexAlgorithms=^{hybrid_kex}", "-oControlPath=none"] if hybrid_kex else []
     return [
         "/usr/bin/sftp",
         "-q",
@@ -74,6 +79,7 @@ def build_sftp_fetch_command(
         "-oConnectionAttempts=1",
         f"-oUserKnownHostsFile={peer.known_hosts}",
         f"-oIdentityFile={peer.identity_file}",
+        *kex_options,
         peer.host,
     ]
 
@@ -88,7 +94,7 @@ def publish_local_packet(packet: bytes, target: Path) -> Path:
 def fetch_peer_packet(
     peer: ProviderSyncPeer,
     *,
-    runner: Callable[..., object] = subprocess.run,
+    runner: Callable[..., object] | None = None,
 ) -> SftpFetchResult:
     if type(peer) is not ProviderSyncPeer:
         raise ValueError("invalid provider sync peer")
@@ -98,6 +104,7 @@ def fetch_peer_packet(
         return SftpFetchResult(peer.peer_id, False, None, "unsafe_known_hosts")
     if not _safe_owned_regular(identity, private=True):
         return SftpFetchResult(peer.peer_id, False, None, "unsafe_identity_file")
+    run = subprocess.run if runner is None else runner
     with tempfile.TemporaryDirectory(prefix="jrbar-provider-sync-") as directory:
         root = Path(directory)
         output = root / "remote.packet"
@@ -108,8 +115,10 @@ def fetch_peer_packet(
                 encoding="utf-8",
             )
             batch.chmod(0o600)
-            command = build_sftp_fetch_command(peer, output, batch)
-            completed = runner(
+            command = build_sftp_fetch_command(
+                peer, output, batch, hybrid_kex=supported_hybrid_kex(run)
+            )
+            completed = run(
                 command,
                 timeout=SFTP_TIMEOUT_SECONDS,
                 check=False,

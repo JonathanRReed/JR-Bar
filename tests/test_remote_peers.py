@@ -794,6 +794,52 @@ def test_the_fetch_argv_contains_no_remote_command__and_1_more() -> None:
 
 
 
+@pytest.mark.parametrize(
+    ("algorithms", "returncode", "expected"),
+    [
+        (
+            "curve25519-sha256\nsntrup761x25519-sha512@openssh.com\n"
+            "sntrup761x25519-sha512\nmlkem768x25519-sha256\n",
+            0,
+            "^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com",
+        ),
+        ("sntrup761x25519-sha512@openssh.com\n", 0, "^sntrup761x25519-sha512@openssh.com"),
+        ("curve25519-sha256\n", 0, None),
+        ("mlkem768x25519-sha256\n", 1, None),
+        ("", None, None),
+    ],
+    ids=["all", "subset", "none", "query-failed", "query-timed-out"],
+)
+def test_peer_reads_use_cached_local_kex_support(
+    tmp_path, monkeypatch, algorithms, returncode, expected
+):
+    calls = []
+    payload = document()
+    monkeypatch.setattr(remote_peers, "_validated_sftp_path", lambda path: path)
+
+    def fake_run(argv, **kwargs):
+        calls.append(tuple(argv))
+        if argv[0] == "/usr/bin/ssh":
+            assert tuple(argv) == ("/usr/bin/ssh", "-Q", "kex")
+            assert 0 < kwargs["timeout"] < 1
+            if returncode is None:
+                raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+            return subprocess.CompletedProcess(argv, returncode, algorithms)
+        assert argv[0] == "/usr/bin/sftp"
+        options = [argv[i + 1] for i, value in enumerate(argv) if value == "-o"]
+        assert [option for option in options if option.startswith("KexAlgorithms=")] == (
+            [] if expected is None else [f"KexAlgorithms={expected}"]
+        )
+        Path(argv[-1]).write_text(payload, encoding="utf-8")
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(remote_peers.subprocess, "run", fake_run)
+    for host in ("mac-b", "mac-c"):
+        reader = remote_peers.SecureShellPeerReader(scratch_dir=tmp_path / "scratch")
+        assert reader(host, "/ledger.json", timeout=2.0, max_bytes=65536) == payload
+    assert [argv[0] for argv in calls] == ["/usr/bin/ssh", "/usr/bin/sftp", "/usr/bin/sftp"]
+
+
 def test_the_child_environment_is_an_allowlist(monkeypatch):
     monkeypatch.setenv("HOME", "/Users/test")
     monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/agent.sock")
@@ -829,6 +875,8 @@ def test_the_reader_reads_the_file_and_removes_its_scratch__and_2_more(tmp_path,
     monkeypatch.setattr(remote_peers, "_validated_sftp_path", lambda path: path)
 
     def fake_run(argv, **kwargs):
+        if argv[0] == "/usr/bin/ssh":
+            return subprocess.CompletedProcess(argv, 0, "")
         Path(argv[-1]).write_text(payload, encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0, "", "")
 
@@ -859,6 +907,8 @@ def test_the_reader_reads_the_file_and_removes_its_scratch__and_2_more(tmp_path,
     monkeypatch.setattr(remote_peers, "_validated_sftp_path", lambda path: path)
 
     def fake_run(argv, **kwargs):
+        if argv[0] == "/usr/bin/ssh":
+            return subprocess.CompletedProcess(argv, 0, "")
         Path(argv[-1]).write_text("x" * 5000, encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0, "", "")
 
