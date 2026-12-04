@@ -1341,7 +1341,7 @@ def collect_openai_api(
 #: OpenCode Go's usage endpoint. T3 Code (MIT) documents it through its
 #: own client; OpenCode has not published it, so every failure is
 #: classified and none can invent a lane.
-OPENCODE_GO_USAGE_URL = "https://opencode.ai/zen/go/v1/usage"
+OPENCODE_GO_USAGE_URL = "https://opencode.ai/inference/go/v1/usage"
 OPENCODE_GO_TIMEOUT_SECONDS = 8.0
 OPENCODE_AUTH_MAX_BYTES = 256 * 1024
 #: An error OpenCode itself logged about running out, looked for in the

@@ -875,7 +875,7 @@ def parse_opencode_go_usage(
     output_tokens: int = 0,
     model_count: int = 0,
 ) -> ProviderUsageSnapshot:
-    """``GET opencode.ai/zen/go/v1/usage`` -> three lanes.
+    """Translate the OpenCode Go usage response into quota lanes.
 
     The body is ``{"usage": {"rolling"|"weekly"|"monthly": {"percent",
     "resetsAt"}}}``, where ``percent`` is the share USED. A window the body
