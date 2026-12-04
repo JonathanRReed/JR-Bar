@@ -4573,8 +4573,10 @@ def _seal_current_settings(self, seal) -> None:
             if written:
                 break
             if attempt == 0 and self._core_settings_conflict is not None:
-                # The file changed since it was read: take it, then write again.
+                # The file changed since it was read: take it, put the pending
+                # consent seals back into it, then write again.
                 self._core_adopt_settings_from_disk()
+                _sync_companion_ledger(self)
                 seal.begin_adopt(self.settings.to_dict())
         if not written:
             raise CommandError("refused", "could not write the sealed settings; nothing was sealed")

@@ -271,3 +271,24 @@ def test_quitting_after_an_outside_edit_still_saves_a_fresh_seal(headless, monke
     _wire(daemon, tmp_path)
     assert _consented(path, "claude") and _consented(path, "codex")
     assert daemon.seal.notice() is None
+
+
+def test_sealing_again_after_an_outside_edit_keeps_a_fresh_seal(headless, monkeypatch, tmp_path) -> None:
+    daemon = _SealedDaemon(headless, monkeypatch)
+    seals, path = _wire(daemon, tmp_path)
+    _consent(path, "claude")
+    daemon.adopt()
+    _consent(path, "codex")
+    # Something else saves settings.json, with the older ledger, before the
+    # person resets protection.
+    document = daemon.file()
+    document["usage_graph_days"] = 30
+    daemon.path.write_text(json.dumps(document) + "\n", encoding="utf-8")
+
+    daemon.adopt()
+
+    assert daemon.file()["companion_seals"] == seals.ledger()
+    daemon.restart()
+    _wire(daemon, tmp_path)
+    assert _consented(path, "claude") and _consented(path, "codex")
+    assert daemon.seal.notice() is None
