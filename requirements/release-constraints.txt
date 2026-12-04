@@ -7,7 +7,7 @@ build==1.6.1
 execnet==2.1.2
 keyring==25.7.0; sys_platform == "darwin"
 macholib==1.16.4; sys_platform == "darwin"
-packaging==26.2
+packaging==26.4
 pip==26.1.2
 pyinstaller==6.21.0
 pyinstaller-hooks-contrib==2026.6
