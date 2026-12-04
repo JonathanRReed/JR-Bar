@@ -241,6 +241,51 @@ def test_codex_app_server_probe_parses_replies():
     assert codex_app_server_probe(runner=lambda: "not json") is None
 
 
+def test_codex_app_server_reads_monthly_usage_and_finite_spend_cap():
+    from jrbar.provider_usage_parsers import parse_codex_usage
+
+    reset = 1_798_000_000
+    account_limit = {
+        "limitId": "codex",
+        "planType": "enterprise",
+        "primary": {"usedPercent": 18, "windowDurationMins": 43200, "resetsAt": reset},
+        "secondary": None,
+        "individualLimit": {"limit": "100.00", "used": "25.00", "unit": "usd",
+                            "remainingPercent": 75, "resetsAt": reset + 60},
+    }
+    replies = [
+        {"id": 1, "result": {}},
+        {"id": 2, "result": {
+            "rateLimits": account_limit,
+            "rateLimitsByLimitId": {
+                "codex": account_limit,
+                "other_model": {"primary": {"usedPercent": 10, "windowDurationMins": 300}},
+            },
+            "rateLimitResetCredits": {"availableCount": 2, "credits": None},
+        }},
+    ]
+
+    def probe_and_parse():
+        probe = codex_app_server_probe(runner=lambda: "\n".join(map(json.dumps, replies)))
+        result = parse_codex_usage(windows=probe["windows"], observed_at=reset - 300)
+        return probe, {lane.lane_id: lane for lane in result.lanes}
+
+    probe, lanes = probe_and_parse()
+    assert probe["limit_ids"] == ("codex", "other_model")
+    assert probe["reset_credits"] == 2
+    assert lanes["monthly"].remaining_percent == 82
+    assert lanes["monthly"].reset_at == reset
+    assert lanes["monthly-spend"].label == "Monthly spend"
+    assert lanes["monthly-spend"].remaining_percent == 75
+    assert lanes["monthly-spend"].reset_at == reset + 60
+    assert "five-hour" not in lanes
+    assert all(not lane.bindable for lane in lanes.values())
+
+    account_limit["individualLimit"].update(limit="unlimited", remainingPercent=100)
+    _, lanes = probe_and_parse()
+    assert "monthly-spend" not in lanes
+
+
 def test_codex_app_server_probe_keeps_transport_open_until_rate_limits_arrive(
     monkeypatch,
 ):

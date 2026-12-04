@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
 import time
 from collections.abc import Callable
@@ -993,15 +994,19 @@ def codex_app_server_probe(
                 "window_minutes",
                 primary.get("windowDurationMins"),
             )
-            if isinstance(duration, (int, float)) and not isinstance(duration, bool):
+            if isinstance(duration, (int, float)) and not isinstance(duration, bool) and math.isfinite(duration):
                 window_minutes = max(1, int(duration))
     # Every family the account has, normalized through the one function that
     # owns Codex window semantics. The account family comes first so its
     # windows win any downstream first-match rule.
     families: list[dict] = []
+    by_id = rate_limits.get("rateLimitsByLimitId")
     if isinstance(limits, dict):
+        if isinstance(by_id, dict) and "codex" in by_id and not (
+            limits.get("limitId") or limits.get("limit_id")
+        ):
+            limits = {**limits, "limitId": "codex"}
         families.append(limits)
-    by_id = rate_limits.get("rateLimitsByLimitId") if isinstance(rate_limits, dict) else None
     if isinstance(by_id, dict):
         seen = {
             limits.get("limitId", limits.get("limit_id"))
@@ -1012,10 +1017,10 @@ def codex_app_server_probe(
             if not isinstance(family, dict):
                 continue
             identity = family.get("limitId", family.get("limit_id")) or key
-            if identity in seen:
+            if not isinstance(identity, str) or not identity.strip() or identity in seen:
                 continue
             seen.add(identity)
-            families.append(family)
+            families.append({**family, "limitId": identity})
     for family in families:
         if plan is None:
             raw_plan = family.get("planType", family.get("plan_type"))
@@ -1029,6 +1034,24 @@ def codex_app_server_probe(
         for window in codex_windows_from_limits(family)[:32]:
             window["source_id"] = "codex-app-server"
             windows.append(window)
+        spend = family.get("individualLimit")
+        if isinstance(spend, dict) and identity in (None, "codex"):
+            cap = spend.get("limit")
+            remaining = spend.get("remainingPercent")
+            if (
+                isinstance(cap, str)
+                and len(cap) <= 64
+                and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", cap)
+                and type(remaining) in (int, float)
+                and 0 <= remaining <= 100
+            ):
+                windows.append({
+                    "label": "Monthly spend" if spend.get("unit") == "usd" else "Monthly credit limit",
+                    "used_percent": 100 - remaining,
+                    "resets_at": spend.get("resetsAt"),
+                    "limit_id": identity,
+                    "source_id": "codex-app-server",
+                })
         if len(windows) >= 32:
             break
     # Unused Codex limit-reset credits, a count only (never redeemed here).

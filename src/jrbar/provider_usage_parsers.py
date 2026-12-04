@@ -251,6 +251,8 @@ def parse_codex_usage(
             horizon = ("five-hour", "5-hour")
         elif minutes is not None and 10000.0 <= minutes <= 10200.0:
             horizon = ("weekly", "Weekly")
+        elif minutes is not None and 28 * 1440 <= minutes <= 31 * 1440:
+            horizon = ("monthly", "Monthly")
         elif minutes is None and normalized in {"primary", "5-hour", "five-hour"}:
             horizon = ("five-hour", "5-hour")
         elif minutes is None and normalized in {"secondary", "weekly"}:
@@ -258,6 +260,8 @@ def parse_codex_usage(
 
         if account_family and positional and horizon is not None:
             lane_id, label = horizon
+        elif account_family and normalized in {"monthly spend", "monthly credit limit"}:
+            lane_id, label = "monthly-spend", raw_label
         elif account_family and not positional and horizon is not None and normalized in {
             "5-hour",
             "five-hour",
