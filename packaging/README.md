@@ -6,7 +6,7 @@ one signed bundle and the two artifacts that ship it:
 ```text
 JR-Bar.app/
   Contents/MacOS/JR-Bar                        the Swift app (app/, SwiftPM, macOS 26+)
-  Contents/Helpers/jrbar-core.app/             the Python daemon, frozen by PyInstaller 6.21
+  Contents/Helpers/jrbar-core.app/             the Python daemon, frozen by PyInstaller 6.22
     Contents/MacOS/jrbar-core                  one binary: `core`, `agent-monitor install all`,
                                                `hooks doctor`, `doctor`, `-m jrbar.hook_client`
   Contents/Helpers/jrbar-hook                  the compiled hook shim (hook/jrbar-hook.c)
