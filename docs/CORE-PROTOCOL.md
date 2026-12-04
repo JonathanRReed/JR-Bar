@@ -541,6 +541,14 @@ its deduplicated state.
 
 Vocabulary:
 
+- Additive, 2026-12-03. Each session has `started_at` (number or null),
+  `last_activity_at` (number or null), `phase` (`thinking`, `tool`,
+  `waiting`, `idle`, or `unknown`), and `ask_kind` (`permission`,
+  `input`, `approval`, `review`, `dialog`, or null). A known T3 Code
+  thread also has `t3_thread_id` (string). The timestamps are Unix seconds.
+  `started_at` is null when the source has no start time. `ask_kind` names
+  an ask on the session and carries no ask content.
+
 - Claude main rows in `sessions` and `list_roster` can carry
   `claude_activity`. Its optional `model` is the last observed session
   model. `tasks` carries `completed` and `observed_total` counts of

@@ -104,6 +104,18 @@ def _status(**overrides) -> AgentStatus:
     return AgentStatus(**fields)
 
 
+def test_state_projects_dashboard_session_metadata():
+    status = _status(mode=AgentMode.WAITING_FOR_INPUT, event_name="PermissionRequest",
+                     t3_thread_id="fixture-thread", started_at=NOW - 120)
+    row = session_document(status, operator_state=None, ask_ids=frozenset({status.agent_id}),
+                           extras=None, workers=0)
+    assert row["started_at"] == NOW - 120
+    assert row["last_activity_at"] == status.updated_at.timestamp()
+    assert row["phase"] == "waiting"
+    assert row["ask_kind"] == "permission"
+    assert row["t3_thread_id"] == "fixture-thread"
+
+
 def fixture_inputs() -> dict:
     claude = _status()
     worker = _status(

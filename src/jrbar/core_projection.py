@@ -1089,6 +1089,16 @@ def ask_document(
     return document
 
 
+_SESSION_PHASES = {
+    AgentMode.WORKING: "thinking",
+    AgentMode.LONG_TASK_PROGRESS: "thinking",
+    AgentMode.TOOL_RUNNING: "tool",
+    AgentMode.WAITING_FOR_INPUT: "waiting",
+    AgentMode.IDLE_READY: "idle",
+    AgentMode.COMPLETED: "idle",
+}
+
+
 def session_document(
     status: object,
     *,
@@ -1211,6 +1221,9 @@ def session_document(
         "next_actor": next_actor,
         "since": updated_at,
         "updated_at": updated_at,
+        "started_at": epoch(getattr(status, "started_at", None)) or epoch(extras.started_at if extras else None),
+        "last_activity_at": updated_at,
+        "phase": _SESSION_PHASES.get(mode, "unknown") if not stale else "unknown",
         "stale": stale,
         "pid": extras.pid if extras is not None else None,
         "origin": origin,
@@ -1254,6 +1267,11 @@ def session_document(
             acknowledged=acknowledged,
         ),
     }
+    ask = document["ask"]
+    document["ask_kind"] = ask.get("kind") if ask else None
+    thread_id = getattr(status, "t3_thread_id", None)
+    if thread_id:
+        document["t3_thread_id"] = thread_id
     if getattr(status, "quota_working", None) is False:
         document["quota_working"] = False
     work_key = getattr(status, "work_key", None)
