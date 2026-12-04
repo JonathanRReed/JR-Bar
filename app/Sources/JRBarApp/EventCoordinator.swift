@@ -41,6 +41,10 @@ final class EventCoordinator {
         let event: CoreEvent
         let deadline: Task<Void, Never>
         var wasOpen: Bool
+        /// When the last state frame had arrived as the ask opened. A later
+        /// one that lacks the ask says it ended; none at all says only that
+        /// the state is late.
+        let stateAt: Date?
     }
     private var heldAskNotices: [String: HeldAskNotice] = [:]
     // The daemon reports one escalation stage for all asks.
@@ -415,7 +419,8 @@ final class EventCoordinator {
             self?.finishAskNotice(session: session, token: token)
         }
         let wasOpen = NotificationBridge.liveAsk(session: session, request: event.request, in: core.openAsks) != nil
-        heldAskNotices[session] = HeldAskNotice(token: token, event: event, deadline: deadline, wasOpen: wasOpen)
+        heldAskNotices[session] = HeldAskNotice(token: token, event: event, deadline: deadline,
+                                                wasOpen: wasOpen, stateAt: core.lastStateAt)
     }
 
     private func reconcileHeldAskNotices() {
@@ -435,7 +440,12 @@ final class EventCoordinator {
     private func finishAskNotice(session: String, token: UUID) {
         guard let held = heldAskNotices[session], held.token == token else { return }
         let event = held.event
-        guard NotificationBridge.liveAsk(session: session, request: event.request, in: core.openAsks) != nil else {
+        let live = NotificationBridge.liveAsk(session: session, request: event.request, in: core.openAsks) != nil
+        // Quiet only on evidence the ask ended: it was in the state and left,
+        // or a newer state frame came without it. A state that has not caught
+        // up by the deadline (a busy run loop) still gets the notice.
+        let stateMoved = core.lastStateAt != held.stateAt
+        guard live || !(held.wasOpen || stateMoved) else {
             dropHeldAskNotice(event, session: session)
             return
         }
