@@ -38,8 +38,13 @@ struct MenuBarItem: Equatable, Sendable {
     var isNativeOverflowControl: Bool = false
     var subrole: String? = nil
     var isLiveActivity: Bool { Self.isLiveActivity(subrole: subrole, identifier: identifier) }
+    nonisolated static let liveActivityPrefix = "live-activity-pill-"
     nonisolated static func isLiveActivity(subrole: String?, identifier: String?) -> Bool {
-        subrole == "AXLiveActivity" || identifier?.hasPrefix("live-activity-pill-") == true
+        subrole == "AXLiveActivity" || identifier?.hasPrefix(liveActivityPrefix) == true
+    }
+    var liveActivityApp: String? {
+        guard let identifier, identifier.hasPrefix(Self.liveActivityPrefix) else { return nil }
+        return String(identifier.dropFirst(Self.liveActivityPrefix.count))
     }
     /// The owning app's bundle identifier. nil
     /// for a bare helper process.

@@ -131,6 +131,34 @@ enum MenuBarAX {
     private nonisolated static let elementAttributes: [String] = [
         kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXTitleAttribute, "AXIdentifier", kAXSubroleAttribute,
     ]
+    private nonisolated static let frameAttributes = [kAXPositionAttribute, kAXSizeAttribute]
+
+    struct CoveredFrame: @unchecked Sendable {
+        let element: AXUIElement
+        let bounds: CGRect
+    }
+
+    /// Some status items reject AXMoved and AXResized. Read only the geometry
+    /// of the elements under a cover before asking for another inventory.
+    nonisolated static func coverGeometryChanged(
+        _ frames: [CoveredFrame], read: (AXUIElement) -> CGRect? = readFrame
+    ) -> Bool {
+        frames.contains { sample in
+            guard let current = read(sample.element) else { return false }
+            return current != sample.bounds
+        }
+    }
+
+    nonisolated static func readFrame(_ element: AXUIElement) -> CGRect? {
+        var values: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, frameAttributes as CFArray,
+                                                     AXCopyMultipleAttributeOptions(), &values) == .success,
+              let list = values as? [AnyObject], list.count == 2 else { return nil }
+        let position = batchAttribute(list[0])
+        let size = batchAttribute(list[1])
+        guard position.error == .success, size.error == .success else { return nil }
+        return frame(position: position.value, size: size.value)
+    }
 
     /// Role, position, size, title and identifier of one element in a
     /// single round trip. Each separate copy is a
@@ -162,24 +190,29 @@ enum MenuBarAX {
                                  size: .zero, title: nil, identifier: nil,
                                  identifierComplete: false, status: InventoryStatus(incomplete: true))
         }
-        var position = CGPoint.zero
-        if let value = reads[1].value, CFGetTypeID(value) == AXValueGetTypeID(),
-           AXValueGetType(value as! AXValue) == .cgPoint {
-            AXValueGetValue(value as! AXValue, .cgPoint, &position)
-        }
-        var size = CGSize.zero
-        if let value = reads[2].value, CFGetTypeID(value) == AXValueGetTypeID(),
-           AXValueGetType(value as! AXValue) == .cgSize {
-            AXValueGetValue(value as! AXValue, .cgSize, &size)
-        }
+        let bounds = frame(position: reads[1].value, size: reads[2].value)
         return ExtrasElement(element: element, role: reads[0].value as? String,
-                             position: position, size: size,
+                             position: bounds.origin, size: bounds.size,
                              title: (reads[3].value as? String).flatMap { $0.isEmpty ? nil : $0 },
                              identifier: reads[4].error == .success
                                 ? (reads[4].value as? String).flatMap { $0.isEmpty ? nil : $0 } : nil,
                              subrole: reads[5].value as? String,
                              identifierComplete: identifierReadComplete(reads[4]),
                              status: elementStatus(reads, includeButtons: includeButtons))
+    }
+
+    private nonisolated static func frame(position rawPosition: CFTypeRef?, size rawSize: CFTypeRef?) -> CGRect {
+        var position = CGPoint.zero
+        if let value = rawPosition, CFGetTypeID(value) == AXValueGetTypeID(),
+           AXValueGetType(value as! AXValue) == .cgPoint {
+            AXValueGetValue(value as! AXValue, .cgPoint, &position)
+        }
+        var size = CGSize.zero
+        if let value = rawSize, CFGetTypeID(value) == AXValueGetTypeID(),
+           AXValueGetType(value as! AXValue) == .cgSize {
+            AXValueGetValue(value as! AXValue, .cgSize, &size)
+        }
+        return CGRect(origin: position, size: size)
     }
 
     /// The extras-bar children of one app that are menu bar items —

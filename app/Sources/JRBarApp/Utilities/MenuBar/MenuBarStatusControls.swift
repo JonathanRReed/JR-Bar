@@ -123,13 +123,16 @@ enum MenuBarCardCopy {
                 : "\(name) is closed, so it is hiding no items."
         }
         if input.overlay == .showEverything { return "All items are showing for now." }
-        if input.overlay == .hideEverything { return "JR-Bar is hiding every item it can for now." }
+        if input.overlay == .hideEverything {
+            return input.liveActivityNote ?? "JR-Bar is hiding every item it can for now."
+        }
         if let rival = input.rivals.first {
             return "\(rival) also manages the menu bar, so JR-Bar cannot verify which items are hidden."
         }
         if !input.accessibilityGranted {
             return "JR-Bar cannot verify hidden items without Accessibility access."
         }
+        if input.inventoryComplete, let note = input.liveActivityNote { return note }
         if input.noRoom { return "JR-Bar cannot hide items by position because the menu bar has no room for its icon." }
         if input.revealed { return "Hidden items are showing for now." }
         if input.engine == .parked { return "JR-Bar is checking which items it can hide." }

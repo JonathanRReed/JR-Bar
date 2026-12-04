@@ -263,6 +263,32 @@ struct MenuBarListingLoopTests {
         await task.value
     }
 
+    @Test("geometry notifications watch cover targets and live activities")
+    func watchCoveredGeometry() {
+        let bar = AXUIElementCreateApplication(9_100)
+        let covered = AXUIElementCreateApplication(9_101)
+        let shown = AXUIElementCreateApplication(9_102)
+        let pill = AXUIElementCreateApplication(9_103)
+        let source = MenuBarInventoryObserver.Source(bar: bar, children: [covered, shown, pill], pills: [pill])
+        let registrations = MenuBarInventoryObserver.registrations(for: source, coverIndices: [0])
+        for name in [kAXMovedNotification, kAXResizedNotification] {
+            let watched = registrations[name] ?? []
+            #expect(watched.count == 2)
+            #expect(watched.contains { CFEqual($0, covered) })
+            #expect(watched.contains { CFEqual($0, pill) })
+        }
+    }
+
+    @Test("a cover frame check detects width changes without an AX notification")
+    func checkWidthWithoutNotification() {
+        let element = AXUIElementCreateApplication(9_101)
+        let original = CGRect(x: 993, y: 4, width: 24, height: 24)
+        let frames = [MenuBarAX.CoveredFrame(element: element, bounds: original)]
+        #expect(!MenuBarAX.coverGeometryChanged(frames, read: { _ in original }))
+        #expect(MenuBarAX.coverGeometryChanged(frames, read: { _ in original.insetBy(dx: -5, dy: 0) }))
+        #expect(!MenuBarAX.coverGeometryChanged(frames, read: { _ in nil }))
+    }
+
     @MainActor
     @Test("the divider and Screen Bar share a settled title read")
     func sharedMenuReader() async {
