@@ -39,6 +39,7 @@ from pathlib import Path
 from .product_identity import PRODUCT_DISPLAY_NAME
 from .provider_instances import ProviderInstanceKey
 
+
 #: Where each provider's OWN tooling keeps its sign-in: the files the
 #: collector itself reads. A change to one means "the person just signed in
 #: somewhere", the one event that bypasses every backoff gate. A provider
