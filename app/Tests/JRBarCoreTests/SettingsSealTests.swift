@@ -347,6 +347,6 @@ struct SettingsSealTests {
 
         #expect(restarts == 0)
         #expect(seal.keyProblem == .denied)
-        #expect(seal.resultLine == "The Keychain still did not give JR-Bar its key.")
+        #expect(seal.resultLine == "macOS still would not let JR-Bar use its Keychain item.")
     }
 }
