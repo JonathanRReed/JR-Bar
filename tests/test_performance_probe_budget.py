@@ -38,6 +38,12 @@ def test_app_idle_checks_the_same_publication_budget():
     assert validate_daemon_probe({**receipt, "messages_per_minute": {"state_delta": 9}})
 
 
+def test_hook_burst_disk_budget_scales_with_the_session_count():
+    receipt = {**daemon_receipt(), "workload": "hook-bursts", "sessions": 3}
+    assert not validate_daemon_probe({**receipt, "disk_bytes_written_per_minute": 4 * 1024 * 1024})
+    assert validate_daemon_probe({**receipt, "disk_bytes_written_per_minute": 4 * 1024 * 1024 + 1})
+
+
 @pytest.mark.parametrize("value", [True, float("nan"), -1, "1"])
 def test_daemon_rejects_invalid_numbers(value):
     with pytest.raises(ValueError):
