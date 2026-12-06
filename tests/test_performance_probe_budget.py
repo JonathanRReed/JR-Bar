@@ -69,3 +69,20 @@ def test_app_feed_checks_work_done_cpu_and_retained_allocations():
     assert validate_app_feed({**receipt, "bytes_delta": 2000001})
     with pytest.raises(ValueError):
         validate_app_feed({**receipt, "cpu_seconds": float("nan")})
+
+
+def test_single_socket_byte_budget_rejects_main_and_the_per_hook_rename():
+    receipt = {**daemon_receipt(), "disk_fixture": "single-hook-socket",
+               "hooks": 300, "file_write_bytes": 162_383, "checkpoint_replacements": 3}
+    assert validate_daemon_probe(receipt) == ()
+    assert validate_daemon_probe({**receipt, "file_write_bytes": 970_229})
+    assert validate_daemon_probe({**receipt, "file_write_bytes": 981_006, "checkpoint_replacements": 300})
+    assert validate_daemon_probe({**receipt, "checkpoint_replacements": 5})
+
+
+def test_dirty_startup_byte_budget_covers_a_real_backlog():
+    receipt = {**daemon_receipt(), "disk_fixture": "dirty-history-startup",
+               "recovered_rows": 120_000, "kernel_bytes": 12 * 1024 * 1024}
+    assert validate_daemon_probe(receipt) == ()
+    assert validate_daemon_probe({**receipt, "kernel_bytes": 1_212_182_528})
+    assert validate_daemon_probe({**receipt, "recovered_rows": 0})

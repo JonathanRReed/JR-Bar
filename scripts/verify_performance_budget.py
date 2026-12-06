@@ -25,8 +25,34 @@ class PerformanceBudget:
 _REQUIRED_FIELDS = tuple(PerformanceBudget.__dataclass_fields__)
 
 
+def _validate_disk_fixture(document: Mapping[str, object], fixture: str) -> tuple[str, ...]:
+    failures = []
+    if document.get("workload_valid") is not True:
+        failures.append("the counted disk fixture did not complete")
+    if fixture == "single-hook-socket":
+        hooks = _number(document, "hooks")
+        written = _number(document, "file_write_bytes")
+        if hooks != 300:
+            failures.append("measure 300 single hooks over the socket")
+        if written > hooks * 2048:
+            failures.append("single-hook writes exceed 2048 file-write bytes per hook")
+        if _number(document, "checkpoint_replacements") > 4:
+            failures.append("single-hook traffic published more than four checkpoints")
+    elif fixture == "dirty-history-startup":
+        if _number(document, "recovered_rows") != 120_000:
+            failures.append("recover all 120000 dirty history rows")
+        if _number(document, "kernel_bytes") > 16 * 1024 * 1024:
+            failures.append("dirty history startup exceeds 16 MiB of kernel-accounted writes")
+    else:
+        failures.append("unknown counted disk fixture")
+    return tuple(failures)
+
+
 def validate_daemon_probe(document: Mapping[str, object]) -> tuple[str, ...]:
     """Catch large synthetic-workload regressions, separate from release proof."""
+    fixture = document.get("disk_fixture")
+    if isinstance(fixture, str):
+        return _validate_disk_fixture(document, fixture)
     failures = []
     if document.get("workload_valid") is not True:
         failures.append("the synthetic workload was not accepted")
