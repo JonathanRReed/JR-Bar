@@ -287,10 +287,38 @@ static size_t json_capture(struct json_input *in, char *out, size_t cap, int *co
     return length;
 }
 
+static int hex_quad(const char *value, size_t length) {
+    int code = 0;
+    if (length < 4) return -1;
+    for (size_t i = 0; i < 4; i++) {
+        int c = value[i];
+        if (c >= '0' && c <= '9') code = 16 * code + c - '0';
+        else if (c >= 'a' && c <= 'f') code = 16 * code + c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') code = 16 * code + c - 'A' + 10;
+        else return -1;
+    }
+    return code;
+}
+
 static int plain_metadata(const char *value, size_t length, int path) {
     for (size_t i = 0; i < length; i++) {
         unsigned char c = (unsigned char)value[i];
-        if (c < 0x20 || c == '\\') return 0;
+        if (c < 0x20 || c == 0x7f) return 0;
+        if (c == '\\') {
+            if (!path || ++i >= length) return 0;
+            if (value[i] == '\\' || value[i] == '"' || value[i] == '/') continue;
+            if (value[i] != 'u') return 0;
+            int code = hex_quad(value + i + 1, length - i - 1);
+            if (code < 0x20 || code == 0x7f || (code >= 0xdc00 && code <= 0xdfff)) return 0;
+            i += 4;
+            if (code >= 0xd800 && code <= 0xdbff) {
+                if (length - i < 7 || value[i + 1] != '\\' || value[i + 2] != 'u') return 0;
+                int low = hex_quad(value + i + 3, length - i - 3);
+                if (low < 0xdc00 || low > 0xdfff) return 0;
+                i += 6;
+            }
+            continue;
+        }
         if (c <= 0x7e) continue;
         if (!path) return 0;
         size_t continuation;

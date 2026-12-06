@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import time
@@ -271,6 +272,15 @@ def _fnv1a64(data: bytes) -> int:
     return value
 
 
+def _valid_transcript_path(value: bytes) -> bool:
+    try:
+        path = json.loads(b'"' + value + b'"')
+        path.encode("utf-8")
+    except (ValueError, UnicodeError):
+        return False
+    return all(0x20 <= ord(char) != 0x7F for char in path)
+
+
 def oversize_payload_record(
     head: bytes, provider: str = "", *, read_more: Callable[[], bytes] = bytes
 ) -> str | None:
@@ -317,14 +327,9 @@ def oversize_payload_record(
                     return None
                 if not seen[slot] and 0 < len(value) <= cap:
                     if _PLAIN_ASCII.fullmatch(value) or (
-                        key == b"transcript_path" and all(c >= 0x20 and c != 0x5C for c in value)
+                        key == b"transcript_path" and _valid_transcript_path(value)
                     ):
-                        try:
-                            value.decode("utf-8")
-                        except UnicodeDecodeError:
-                            pass
-                        else:
-                            kept[slot] = value
+                        kept[slot] = value
                 seen[slot] = True
         input_seen = input_seen or key == b"tool_input"
         if not complete:

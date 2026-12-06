@@ -338,18 +338,19 @@ def test_a_payload_of_exactly_the_cap_is_kept_whole_and_one_byte_more_becomes_th
     assert record["payload_truncated"] is True and len(rows[0]["payload"]) < 4096
 
 
+@pytest.mark.parametrize("escape_unicode", [False, True])
 def test_an_oversize_payload_can_keep_identity_after_the_large_field(
-    shim: Path, sock_dir: Path
+    shim: Path, sock_dir: Path, escape_unicode: bool
 ) -> None:
     after_the_head = json.dumps({
         "tool_response": {"image": "A" * (MIB + 10), "session_id": "decoy"},
         "hook_event_name": "PostToolUse", "session_id": "s",
-        "transcript_path": "/fixture/プロジェクト/café.jsonl",
-    }, ensure_ascii=False)
+        "transcript_path": "/fixture/プロジェクト/café-🚀.jsonl",
+    }, ensure_ascii=escape_unicode)
     record = json.loads(_delivered(shim, sock_dir, "claude", after_the_head).payload_text)
     assert record == {
         "hook_event_name": "PostToolUse", "session_id": "s",
-        "transcript_path": "/fixture/プロジェクト/café.jsonl", "payload_truncated": True,
+        "transcript_path": "/fixture/プロジェクト/café-🚀.jsonl", "payload_truncated": True,
     }
 
 
