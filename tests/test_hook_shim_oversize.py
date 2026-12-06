@@ -610,3 +610,18 @@ def test_every_provider_delivers_an_oversize_record(shim, sock_dir, monkeypatch,
         if session_key == "sessionId":
             session_key = "session_id"
         assert record[session_key] == session_value
+
+
+@pytest.mark.parametrize("kind", ["link", "public"])
+def test_shim_leaves_an_unsafe_state_directory_alone(shim, sock_dir, kind) -> None:
+    target = sock_dir / "real"
+    target.mkdir(mode=0o700)
+    path = sock_dir / "state"
+    if kind == "link":
+        path.symlink_to(target, target_is_directory=True)
+    else:
+        path = target
+        target.chmod(0o755)
+    result = _run(shim, path, "claude", b'{"hook_event_name":"Stop","session_id":"fixture"}')
+    assert result.returncode == 0 and result.stdout == b""
+    assert list(target.iterdir()) == []

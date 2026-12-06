@@ -207,7 +207,7 @@ def short_tmp_path(tmp_path_factory):
     root = _TEST_SANDBOX / "s"
     root.mkdir(exist_ok=True)
     path = root / tmp_path_factory.mktemp("socket").name
-    path.mkdir()
+    path.mkdir(mode=0o700)
     return path
 
 # Every guard below patches through its own `pytest.MonkeyPatch`, never the

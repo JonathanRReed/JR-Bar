@@ -143,6 +143,19 @@ static void state_dir(char *out, size_t cap) {
     else if (xdg && *xdg) snprintf(out, cap, "%s/jrbar", xdg);
     else if (home && *home) snprintf(out, cap, "%s/.local/state/jrbar", home);
     else out[0] = '\0';
+    size_t length = strlen(out);
+    while (length > 1 && out[length - 1] == '/') out[--length] = '\0';
+}
+
+static int private_state_directory(const struct stat *info) {
+    return S_ISDIR(info->st_mode) && info->st_uid == geteuid() && !(info->st_mode & 0077);
+}
+
+static int checked_state_dir(const char *dir) {
+    struct stat info;
+    if (!*dir) return 0;
+    if (lstat(dir, &info) < 0) return errno == ENOENT;
+    return private_state_directory(&info);
 }
 
 static double parent_start_time(pid_t ppid) {
@@ -807,6 +820,15 @@ static void queue_pending(const char *dir, const char *provider, pid_t ppid, dou
     char path[4096], overflow[4096], directory[2048];
     if (!*dir || (size_t)snprintf(directory, sizeof directory, "%s", dir) >= sizeof directory
         || !ensure_spool_directory(directory)) return;
+    // Pin the directory while publishing the spool. This is the last file
+    // operation in the hook process, so no working directory needs restoring.
+    int parent = open(directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (parent < 0) return;
+    struct stat info;
+    int valid = fstat(parent, &info) == 0 && private_state_directory(&info) && fchdir(parent) == 0;
+    close(parent);
+    if (!valid) return;
+    dir = ".";
     if ((size_t)snprintf(path, sizeof path, "%s/%s.pending.jsonl", dir, provider) >= sizeof path) return;
     if ((size_t)snprintf(overflow, sizeof overflow, "%s/%s.overflow.jsonl", dir, provider) >= sizeof overflow) return;
     char *escaped = malloc(payload_len * 6 + 1);
@@ -1013,7 +1035,7 @@ int main(int argc, char **argv) {
         if (statusline) {
             char quick[2048];
             state_dir(quick, sizeof quick);
-            if (*quick) print_statusline_text(quick);
+            if (checked_state_dir(quick)) print_statusline_text(quick);
             if (payload && then && *then) run_then(then, payload, len, 1);
         }
         if (cursor) puts("{}");
@@ -1030,6 +1052,12 @@ int main(int argc, char **argv) {
 
     char dir[2048];
     state_dir(dir, sizeof dir);
+    if (!checked_state_dir(dir)) {
+        if (statusline && then && *then) run_then(then, payload, len, 0);
+        if (cursor) puts("{}");
+        free(payload);
+        return 0;
+    }
     char logbuf[4096];
     if (!log || *log != '/') { snprintf(logbuf, sizeof logbuf, "%s/%s.jsonl", dir, provider); log = logbuf; }
 
