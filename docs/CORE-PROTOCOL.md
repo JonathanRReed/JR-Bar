@@ -1037,7 +1037,7 @@ Vocabulary:
   `list_providers.options` omits it, and the collector never calls the CLI
   probe. The production probe refuses with
   `claude_cli_command_transport_unverified`. The
-  PTY design note records the
+  [PTY design note](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/2026-10-25-claude-cli-usage-pty.md) records the
   requirements for a later release. Its synthetic tests do not establish
   installed-CLI compatibility.
   `panel_hidden: "true" or "false"` is accepted for any provider to hide or

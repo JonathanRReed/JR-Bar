@@ -49,7 +49,7 @@ current rule, and the packaged manifest still lists 2.1.263 and 0.153.4 as the
 last versions exercised by hand, so `jrbar hooks doctor` says "newer than
 verified" for both. That is a source review, not a live drill. The open items
 it found are in
-the 2026-10-07 note.
+[the 2026-10-07 note](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/2026-10-07-codexbar-t3-similar-tools-review.md).
 
 ## Neighbours
 

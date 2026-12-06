@@ -477,7 +477,7 @@ def test_the_payload_is_the_exact_bytes_the_device_will_hold__and_2_more(tmp_pat
 
 # --- the three motions that were lies --------------------------------------
 #
-# The claim in MASTER-PLAN.md is that Heartbeat, Knock (double-blink) and
+# The claim in docs/archive/MASTER-PLAN.md (at 6e84493d) is that Heartbeat, Knock (double-blink) and
 # Blink "render as the same shape at different ratios". Measured against the
 # firmware before this wave:
 #

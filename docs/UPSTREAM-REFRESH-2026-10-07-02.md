@@ -11,7 +11,7 @@ here; they stay with the 2026-08-30 ledger until their own review lands.
   unavailable.
 
 The per-item dispositions, with the JR-Bar commit that ports each one, are in
-the dated note. This
+[the dated note](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/2026-10-07-codexbar-t3-similar-tools-review.md). This
 file keeps the cadence's source identity and ledger fields.
 
 ## Source identity

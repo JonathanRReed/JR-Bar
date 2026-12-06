@@ -46,7 +46,7 @@ a source path is not a physical acceptance receipt.
 - Move provider adapters to Swift one at a time if measurements justify
   it. Keep the core protocol stable while doing so.
 - Reassess the deferred parity items from the
-  2026-09-21 audit, including
+  [2026-09-21 audit](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/audits/2026-09-21-systems-audit.md), including
   widget hosting, island gestures and broader token/cost history.
   Optional live Dock thumbnails are implemented; their live acceptance remains separate. Reliability and resource use come first.
 

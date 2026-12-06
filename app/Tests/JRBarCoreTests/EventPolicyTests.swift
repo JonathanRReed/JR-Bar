@@ -82,7 +82,7 @@ struct EventPolicyTests {
     @Test("fully dark holds the banner as well as the sound")
     func dark() {
         // The daemon's Dark says banner_allowed false and audible_allowed
-        // false, and the 0.8 vision (docs/archive/VISION.md, in git history) has Fully Dark withhold every visual
+        // false, and the 0.8 vision (docs/archive/VISION.md at 6e84493d) has Fully Dark withhold every visual
         // interruption; it used to keep the banner.
         let axes = CoreFocus(mode: "dark", bannerAllowed: false, audibleAllowed: false)
         let withheld = EventPolicy.delivery(for: Self.completedEvent, state: Self.state(quiet: axes), settings: Self.bannersOn)
