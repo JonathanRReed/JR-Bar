@@ -70,11 +70,12 @@ struct SettingsSealTests {
     func recordingNeverPrompts() {
         let store = KeychainSettingsSealKeyStore(service: "fixture", account: "fixture")
         let key = SettingsSealKey(bytes: Self.keyBytes, sealedBefore: true)
-        #expect(store.updateSealedKey(key) { query, changes in
+        let recorded = store.updateSealedKey(key) { query, changes in
             #expect(query[kSecUseAuthenticationUI as String] as? String == kSecUseAuthenticationUIFail as String)
             #expect(changes[kSecValueData as String] as? Data == SettingsSealKeyItem.encode(key))
             return errSecSuccess
-        })
+        }
+        #expect(recorded)
     }
 
     @Test("the item is 32 key bytes, plus one marker byte once the settings were sealed")
