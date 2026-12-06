@@ -943,8 +943,11 @@ int main(int argc, char **argv) {
     pid_t ppid = getppid();
     double ppid_start = parent_start_time(ppid);
 
-    char escaped_log[4096 * 6 + 1];
-    json_escape(escaped_log, log, strlen(log) > 4096 ? 4096 : strlen(log));
+    size_t log_len = strnlen(log, 4096);
+    char local_log[1024];
+    char *escaped_log = log_len * 6 + 1 <= sizeof local_log ? local_log : malloc(log_len * 6 + 1);
+    if (!escaped_log) { if (cursor) puts("{}"); free(payload); return 0; }
+    json_escape(escaped_log, log, log_len);
     char header[8192];
     char decide_field[32] = "";
     if (decide) snprintf(decide_field, sizeof decide_field, ",\"decide_ms\":%d", DECIDE_WAIT_MS);
@@ -954,6 +957,7 @@ int main(int argc, char **argv) {
                    provider, escaped_log, (int)ppid, ppid_start, decide_field)
         : snprintf(header, sizeof header, "{\"version\":1,\"provider\":\"%s\",\"log_path\":\"%s\",\"ppid\":%d%s}",
                    provider, escaped_log, (int)ppid, decide_field);
+    if (escaped_log != local_log) free(escaped_log);
     if (header_len <= 0 || (size_t)header_len >= sizeof header) { if (cursor) puts("{}"); return 0; }
 
     size_t prefix = sizeof(MAGIC) - 1 + 8;
