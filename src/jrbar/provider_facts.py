@@ -7,7 +7,6 @@ state reduction.
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
@@ -17,6 +16,7 @@ from .capacity_types import (
     CapacityValidationError,
     QuotaLaneKey,
     SourceKey,
+    _is_finite_number,
 )
 from .claude_activity import ClaudeActivityUpdate
 from .provider_contracts import (
@@ -78,7 +78,7 @@ class ProviderFactValidationError(ValueError):
 
 
 def _is_finite_nonnegative_number(value: object) -> bool:
-    return type(value) in {int, float} and math.isfinite(value) and value >= 0.0
+    return _is_finite_number(value) and value >= 0.0
 
 
 def _validate_opaque_identifier(value: object) -> None:
@@ -689,7 +689,6 @@ class ProviderQuotaWindow:
     def __post_init__(self) -> None:
         used_percent_valid = self.used_percent is None or (
             type(self.used_percent) in {int, float}
-            and math.isfinite(self.used_percent)
             and 0.0 <= self.used_percent <= 100.0
         )
         window_valid = self.window_minutes is None or (

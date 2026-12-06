@@ -96,7 +96,7 @@ def load_activity_ledger(path: Path) -> ActivityLedgerRestore:
         return _degraded_restore(ActivityRestoreHealth.UNSUPPORTED)
     except OSError:
         return _degraded_restore(ActivityRestoreHealth.UNAVAILABLE)
-    except (RecursionError, TypeError, UnicodeError, ValueError):
+    except (OverflowError, RecursionError, TypeError, UnicodeError, ValueError):
         return _degraded_restore(ActivityRestoreHealth.CORRUPT)
     return ActivityLedgerRestore(ledger, ActivityRestoreHealth.HEALTHY)
 

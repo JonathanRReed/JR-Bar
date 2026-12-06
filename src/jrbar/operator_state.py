@@ -44,6 +44,7 @@ from .provider_facts import (
     WatermarkOrder,
     WorkKey,
     WorkLifecycle,
+    _is_finite_nonnegative_number,
     compare_watermarks,
     request_key_from_payload,
     request_key_to_payload,
@@ -223,10 +224,6 @@ _SOURCE_LOSS_HEALTH: Final = frozenset(
 
 class OperatorStateValidationError(ValueError):
     """Canonical operator input failed closed at the pure boundary."""
-
-
-def _is_finite_nonnegative_number(value: object) -> bool:
-    return type(value) in {int, float} and math.isfinite(value) and value >= 0.0
 
 
 def _source_sort_key(source: SourceKey) -> tuple[str, str, str, str]:

@@ -125,7 +125,7 @@ def _lane(value: object) -> UsageLane | None:
             bindable=value.get("bindable"),
             source_id=value.get("source_id"),
         )
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         return None
 
 
@@ -165,7 +165,7 @@ def _snapshot(value: object) -> ProviderUsageSnapshot | None:
             read_at=_read_at(value.get("read_at")),
             token_history_state=value.get("token_history_state"),
         )
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         return None
 
 

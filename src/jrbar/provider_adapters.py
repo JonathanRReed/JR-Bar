@@ -68,6 +68,9 @@ from .provider_facts import (
     WorkLifecycle,
     safe_label_is_valid,
 )
+from .provider_facts import (
+    _is_finite_nonnegative_number as _finite_nonnegative,
+)
 
 MAX_PROVIDER_SEQUENCE: Final = (1 << 63) - 1
 _LIVE_EVENTS_CAPABILITY: Final = "live_agent_events"
@@ -837,10 +840,6 @@ _REQUEST_ID_FIELDS: Final = (
 )
 _SEQUENCE_FIELDS: Final = ("sequence", "event_sequence", "eventSequence")
 _NOTIFICATION_KIND_FIELDS: Final = ("notification_type", "notificationType")
-
-
-def _finite_nonnegative(value: object) -> bool:
-    return type(value) in {int, float} and math.isfinite(value) and value >= 0.0
 
 
 def _optional_exact(value: object, expected: type[object]) -> bool:

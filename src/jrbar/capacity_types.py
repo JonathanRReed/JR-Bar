@@ -7,11 +7,11 @@ which quota lanes bind in a presentation.
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass
 from enum import Enum
 from functools import total_ordering
+from sys import float_info
 from typing import Final
 
 MAX_IDENTITY_COMPONENT_LENGTH: Final = 64
@@ -119,7 +119,7 @@ class ForecastConfidence(str, Enum):
 
 
 def _is_finite_number(value: object) -> bool:
-    return type(value) in {int, float} and math.isfinite(value)
+    return type(value) in {int, float} and -float_info.max <= value <= float_info.max
 
 
 def _valid_identifier(value: object, *, opaque: bool = False) -> bool:
