@@ -695,11 +695,7 @@ static void write_private_pending(const char *dir, const char *provider,
 }
 
 static int ensure_spool_directory(char *path) {
-    if (mkdir(path, 0700) == 0) return 1;
-    if (errno == EEXIST) {
-        struct stat st;
-        return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
-    }
+    if (mkdir(path, 0700) == 0 || errno == EEXIST) return 1;
     if (errno != ENOENT) return 0;
     char *slash = strrchr(path, '/');
     if (!slash || slash == path) return 0;
@@ -707,9 +703,7 @@ static int ensure_spool_directory(char *path) {
     int parent_ready = ensure_spool_directory(path);
     *slash = '/';
     if (!parent_ready) return 0;
-    if (mkdir(path, 0700) == 0) return 1;
-    struct stat st;
-    return errno == EEXIST && stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+    return mkdir(path, 0700) == 0 || errno == EEXIST;
 }
 
 static void queue_pending(const char *dir, const char *provider, pid_t ppid, double ppid_start,
@@ -876,7 +870,6 @@ static void run_then(const char *command, const char *payload, size_t len, int s
 }
 
 int main(int argc, char **argv) {
-    signal(SIGPIPE, SIG_IGN);
     uint64_t queued_at = wall_ms();
     const char *provider = NULL, *log = NULL, *then = NULL;
     int emit_empty = 0, decide = 0, statusline = 0;
@@ -893,6 +886,7 @@ int main(int argc, char **argv) {
     if (!provider || !*provider || strlen(provider) > 32) return 0;
     for (const char *c = provider; *c; c++) if (!((*c >= 'a' && *c <= 'z') || *c == '_')) return 0;
     int cursor = emit_empty || !strcmp(provider, "cursor") || !strcmp(provider, "gemini");
+    if (cursor || statusline || decide) signal(SIGPIPE, SIG_IGN);
 
     char *payload = malloc(MAX_PAYLOAD + 1);
     size_t len = 0;
