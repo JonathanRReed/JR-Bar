@@ -50,6 +50,7 @@ struct StatusIconWatchdogState: Equatable {
     /// find it. The next evaluation acts at once, whatever the clock says.
     mutating func reopened(now: Date) {
         recreateUntil = max(recreateUntil, now.addingTimeInterval(Self.launchWindow))
+        recreations = 0
         unprovenSince = unprovenSince.map { min($0, now.addingTimeInterval(-Self.patience)) }
             ?? now.addingTimeInterval(-Self.patience)
         lastStepAt = nil
