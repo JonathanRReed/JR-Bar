@@ -9,21 +9,25 @@ over the head of the payload it already holds, never forwarding the content.
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import resource
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from jrbar import hook_client
 from jrbar.hook_ingress import HookIngressService
 from jrbar.hook_ingress_protocol import HookIngressRequest
+from jrbar.providers import HOOK_PROVIDERS
 from tests.test_hook_shim import _FakeIngress
 
 ROOT = Path(__file__).resolve().parents[1]
-SHIM = ROOT / "hook" / "build" / "jrbar-hook"
 MIB = 1024 * 1024
 # Bounds a hang, never a slow machine.
 HANG_BOUND_SECONDS = 15.0
@@ -41,12 +45,15 @@ def sock_dir(short_tmp_path):
 
 
 @pytest.fixture(scope="module")
-def shim() -> Path:
+def shim(tmp_path_factory: pytest.TempPathFactory) -> Path:
     if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
         pytest.skip("clang not available")
-    if not SHIM.exists() or SHIM.stat().st_mtime < (ROOT / "hook" / "jrbar-hook.c").stat().st_mtime:
-        subprocess.run([str(ROOT / "hook" / "build.sh")], check=True, capture_output=True)
-    return SHIM
+    directory = tmp_path_factory.mktemp("oversize-shim")
+    subprocess.run(
+        [str(ROOT / "hook" / "build.sh")], check=True, capture_output=True,
+        env=dict(os.environ, JRBAR_HOOK_BUILD_DIR=str(directory)),
+    )
+    return directory / "jrbar-hook"
 
 
 def _compact(document: object) -> str:
@@ -376,7 +383,7 @@ def test_oversize_statusline_passes_all_of_stdin_to_the_previous_command(shim: P
     assert result.stdout.strip() == str(len(payload)).encode()
 
 
-def test_only_claude_and_codex_get_a_metadata_record(shim: Path, sock_dir: Path) -> None:
+def test_metadata_records_keep_each_providers_stdout_contract(shim: Path, sock_dir: Path) -> None:
     """Other providers name their identity differently (Cursor's conversation,
     Antigravity's envelope); a record that carried only a session id would be
     read as a malformed one, so their oversize payloads are dropped as before."""
@@ -387,7 +394,9 @@ def test_only_claude_and_codex_get_a_metadata_record(shim: Path, sock_dir: Path)
             result = _run(shim, sock_dir, provider, payload)
             assert result.returncode == 0
             assert result.stdout == (b"{}\n" if provider == "gemini" else b"")
-        assert not ingress.wait_for_request(0.5)
+        assert ingress.wait_for_request()
+        assert [request.provider for request in ingress.requests] == ["gemini", "opencode", "pi"]
+        assert all(json.loads(request.payload_text)["payload_truncated"] for request in ingress.requests)
     finally:
         ingress.close()
     assert not list(sock_dir.glob("*.pending.jsonl"))
@@ -516,3 +525,88 @@ def test_grok_oversize_keeps_child_identity_and_native_aliases(shim: Path, sock_
     assert record['subagentId'] == 'grok-child'
     assert record['subagentType'] == 'general-purpose'
     assert 'description' not in record
+
+
+@pytest.fixture(scope="module")
+def stdin_accounting(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    output = tmp_path_factory.mktemp("shim-accounting") / "count.dylib"
+    subprocess.run(
+        ["/usr/bin/clang", "-dynamiclib", "-o", str(output), str(ROOT / "tests/fixtures/hook_stdin_accounting.c")],
+        check=True, capture_output=True,
+    )
+    return output
+
+
+@pytest.mark.parametrize("size", [2, 16, 64])
+@pytest.mark.parametrize("placement", ["before", "after", "decoy-in-value"])
+def test_oversize_file_scan_has_bounded_reads_and_cpu(
+    shim: Path, sock_dir: Path, stdin_accounting: Path, size: int, placement: str,
+) -> None:
+    identity = b'"hook_event_name":"PostToolUse","session_id":"fixture","transcript_path":"/fixture/t.json",'
+    decoy = b'"text":"\\"session_id\\":\\"decoy\\"",'
+    with (sock_dir / "event").open("w+b") as fixture:
+        fixture.write(b"{")
+        if placement == "before":
+            fixture.write(identity)
+        fixture.write(decoy + b'"blob":"')
+        for _ in range(size):
+            fixture.write(b"A" * MIB)
+        fixture.write(b'",')
+        if placement == "after":
+            fixture.write(identity)
+        fixture.write(b'"finished":true}')
+        fixture.seek(0)
+
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        result = subprocess.run(
+            [str(shim), "--provider", "claude"], stdin=fixture, capture_output=True,
+            env=dict(os.environ, JRBAR_STATE_DIR=str(sock_dir), DYLD_INSERT_LIBRARIES=str(stdin_accounting)),
+            timeout=HANG_BOUND_SECONDS,
+        )
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+
+    assert result.returncode == 0 and result.stdout == b""
+    assert result.stderr.startswith(b"stdin_bytes="), result.stderr
+    assert int(result.stderr.split(b"=", 1)[1]) <= MIB + 256 * 1024
+    assert (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime) < 0.04
+    metadata = json.loads(json.loads((sock_dir / "claude.pending.jsonl").read_text())["payload"])
+    assert metadata["payload_truncated"] is True
+    if placement == "decoy-in-value":
+        assert "session_id" not in metadata
+    else:
+        assert metadata["session_id"] == "fixture"
+        assert metadata["transcript_path"] == "/fixture/t.json"
+
+
+def _provider_identity(provider: str) -> dict:
+    if provider == "cursor":
+        return {"hook_event_name": "afterShellExecution", "conversation_id": "fixture"}
+    if provider == "antigravity":
+        return {"hook_event_name": "PostToolUse", "antigravity": {"conversationId": "fixture"}}
+    if provider == "grok":
+        return {"hookEventName": "PostToolUse", "sessionId": "fixture"}
+    return {"hook_event_name": "PostToolUse", "session_id": "fixture"}
+
+
+@pytest.mark.parametrize("provider", HOOK_PROVIDERS)
+def test_every_provider_delivers_an_oversize_record(shim, sock_dir, monkeypatch, provider) -> None:
+    identity = _provider_identity(provider)
+    payload = _compact({**identity, "result": "A" * MIB}).encode()
+    monkeypatch.setattr(sys, "stdin", type("Input", (), {"buffer": io.BytesIO(payload)})())
+    fallback, shortened = hook_client._read_bounded_payload(provider)
+    ingress = _FakeIngress(sock_dir)
+    try:
+        result = _run(shim, sock_dir, provider, payload)
+        arrived = ingress.wait_for_request(0.5)
+    finally:
+        ingress.close()
+    assert result.returncode == 0
+    assert arrived, "no shortened record reached the daemon"
+    assert shortened and fallback is not None
+    for record in (json.loads(ingress.requests[0].payload_text), json.loads(fallback)):
+        assert record["payload_truncated"] is True
+        assert record["hook_event_name"] == next(iter(identity.values()))
+        session_key, session_value = list(identity.items())[1]
+        if session_key == "sessionId":
+            session_key = "session_id"
+        assert record[session_key] == session_value

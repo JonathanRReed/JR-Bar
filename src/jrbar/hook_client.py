@@ -163,7 +163,7 @@ def run_decide_hook_client(
 # the two in step: tests/test_hook_client_oversize.py feeds both the same
 # payloads and compares what they make.
 
-_RECORD_PROVIDERS: Final = frozenset({"claude", "codex", "cursor", "hermes", "grok"})
+_RECORD_EXTRA_BYTES: Final = 128 * 1024
 _RECORD_VALUE_BYTES: Final = 256
 _RECORD_PATH_BYTES: Final = 1024
 _RECORD_INPUT_BYTES: Final = 64 * 1024
@@ -281,6 +281,29 @@ def _valid_transcript_path(value: bytes) -> bool:
     return all(0x20 <= ord(char) != 0x7F for char in path)
 
 
+def _antigravity_identity(token: bytes) -> bytes | None:
+    source = _MetadataInput(token, bytes)
+    if source.nonspace() != ord("{"):
+        return None
+    source.pos += 1
+    while source.nonspace() == ord('"'):
+        key, complete = source.value(63)
+        if not complete or source.nonspace() != ord(":"):
+            return None
+        source.pos += 1
+        source.nonspace()
+        value, complete = source.value(_RECORD_VALUE_BYTES + 2)
+        if not complete:
+            return None
+        if key == b'"conversationId"' and value.startswith(b'"'):
+            identity = value[1:-1]
+            return identity if 0 < len(identity) <= _RECORD_VALUE_BYTES and _PLAIN_ASCII.fullmatch(identity) else None
+        if source.nonspace() != ord(","):
+            break
+        source.pos += 1
+    return None
+
+
 def oversize_payload_record(
     head: bytes, provider: str = "", *, read_more: Callable[[], bytes] = bytes
 ) -> str | None:
@@ -317,8 +340,13 @@ def oversize_payload_record(
                 tool_input = token
             else:
                 fingerprint = _fnv1a64(token[:_RECORD_INPUT_BYTES])
+        elif key == b"antigravity" and provider == "antigravity":
+            token, complete = source.value(_RECORD_INPUT_BYTES)
+            kept[1] = kept[1] or _antigravity_identity(token)
         else:
             entry = slots.get(aliases.get(key, key))
+            if provider == "antigravity" and entry and entry[0] == 1:
+                entry = None
             token, complete = source.value(entry[1] + 2 if entry else 0)
             if complete and entry is not None:
                 slot, cap = entry
@@ -338,7 +366,16 @@ def oversize_payload_record(
         kept[1] = kept[[name for name, _ in _RECORD_KEYS].index(b"child_session_id")]
     if kept[0] is None or kept[1] is None:
         return None
-    members = [b'"%b":"%b"' % (b"conversation_id" if provider == "cursor" and name == b"session_id" else name, value) for (name, _), value in zip(_RECORD_KEYS, kept) if value is not None]
+    members = []
+    for (name, _), value in zip(_RECORD_KEYS, kept):
+        if value is None:
+            continue
+        if name == b"session_id" and provider == "antigravity":
+            members.append(b'"antigravity":{"conversationId":"%b"}' % value)
+        else:
+            if name == b"session_id" and provider == "cursor":
+                name = b"conversation_id"
+            members.append(b'"%b":"%b"' % (name, value))
     record = b"{" + b",".join(members)
     if tool_input is not None:
         record += b',"tool_input":' + tool_input
@@ -363,26 +400,35 @@ def _read_bounded_payload(provider: str = "") -> tuple[str | None, bool]:
     except (AttributeError, OSError):
         return None, False
     if len(payload) > MAX_HOOK_INGRESS_PAYLOAD_BYTES:
-        if provider not in _RECORD_PROVIDERS:
+        from .providers import HOOK_PROVIDERS
+
+        if provider not in HOOK_PROVIDERS:
             return None, False
         import select
 
         stream = sys.stdin.buffer
-        deadline = time.monotonic() + 0.25
+        deadline = time.monotonic() + 0.03
+        bytes_left = _RECORD_EXTRA_BYTES
         try:
             descriptor = stream.fileno()
         except (AttributeError, OSError):
             descriptor = None
 
         def read_more() -> bytes:
+            nonlocal bytes_left
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            if remaining <= 0 or bytes_left <= 0:
                 return b""
             try:
+                size = min(bytes_left, 8192)
                 if descriptor is None:
-                    return stream.read(8192)
-                if select.select([descriptor], [], [], remaining)[0]:
-                    return stream.read1(8192)
+                    chunk = stream.read(size)
+                elif select.select([descriptor], [], [], remaining)[0]:
+                    chunk = stream.read1(size)
+                else:
+                    return b""
+                bytes_left -= len(chunk)
+                return chunk
             except (OSError, ValueError):
                 pass
             return b""
