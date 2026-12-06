@@ -96,6 +96,8 @@ FOCUSED_TESTS: Final = (
     "tests/test_local_health.py",
     "tests/test_why_light_context.py",
     "tests/test_why_light_projection.py",
+    # Session rows never invent a phase, a start time or an ask.
+    "tests/test_core_projection.py",
     # The colour model and its motion: live code that used to share test
     # files with the retired Settings window.
     "tests/test_colors_model.py",
