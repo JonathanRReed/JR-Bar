@@ -473,30 +473,26 @@ def screen_bar_anchor(own: float | None, hardware: float | None, *, linked: bool
 
 
 def device_transitions(
-    previous: dict[str, bool] | None, devices: list[Any]
-) -> tuple[dict[str, bool], list[tuple[str, str, str]]]:
-    """(connected-by-name, [(event kind, name, device id)]) for one refresh.
+    previous: dict[tuple[str, str, str], str] | None, devices: list[Any]
+) -> tuple[dict[tuple[str, str, str], str], list[tuple[str, str, str]]]:
+    """Track mounted strips by their device identity and volume."""
+    from .daemon_controller import device_connection_signature, device_identity_rekeys
 
-    Keyed by name: a device's id moves from its mount path to its firmware
-    serial once STATUS.TXT is read, and that is not a disconnect/connect
-    pair. The first refresh (``previous`` None) reports nothing.
-    """
-    connected: dict[str, bool] = {}
-    ids: dict[str, str] = {}
-    for device in devices:
-        name = str(getattr(device, "name", "") or getattr(device, "device_id", ""))
-        connected[name] = connected.get(name, False) or bool(getattr(device, "connected", False))
-        if getattr(device, "connected", False) or name not in ids:
-            ids[name] = str(getattr(device, "device_id", name))
-    events: list[tuple[str, str, str]] = []
-    if previous is not None:
-        for name, is_connected in connected.items():
-            if is_connected and not previous.get(name, False):
-                events.append(("device_connected", name, ids.get(name, name)))
-        for name, was_connected in previous.items():
-            if was_connected and not connected.get(name, False):
-                events.append(("device_disconnected", name, ids.get(name, name)))
-    return connected, events
+    names = {device.device_id: device.name for device in devices if device.connected}
+    current = {entry: names[entry[0]] for entry in device_connection_signature(devices)}
+    if previous is None:
+        return current, []
+    rekeys = device_identity_rekeys(previous, current)
+    new_ids = {entry[0] for entry in current}
+    events = [
+        ("device_connected", name, entry[0])
+        for entry, name in current.items() if entry not in previous and entry[0] not in rekeys.values()
+    ]
+    events.extend(
+        ("device_disconnected", name, entry[0])
+        for entry, name in previous.items() if entry[0] not in new_ids and entry[0] not in rekeys
+    )
+    return current, events
 
 
 def settings_from_document(document: dict[str, Any], *, scratch_dir: Path | None = None):
@@ -5432,7 +5428,7 @@ def build_headless_controller_class() -> type:
             self._core_device_roots: dict[str, Path] = {}
             self._core_previews: dict[str, _Preview] = {}
             self._core_prev_asks: dict[str, Any] | None = None
-            self._core_prev_devices: dict[str, bool] | None = None
+            self._core_prev_devices: dict[tuple[str, str, str], str] | None = None
             self._core_extras: dict[str, tuple[float, SessionExtras]] = {}
             self._core_process_records_seen: dict[str, tuple[object, float]] = {}
             # Rows whose last lookup found a live pid the process table had
@@ -6703,6 +6699,16 @@ def build_headless_controller_class() -> type:
                 self.refresh_(None)
             self._core_publish_lights()
             return True
+
+        def rekey_led_controllers_for_device(self, old_id: str, new_id: str) -> None:
+            super().rekey_led_controllers_for_device(old_id, new_id)
+            for entries in (self._core_hardware_anchor, self._core_device_roots):
+                if old_id in entries:
+                    entries[new_id] = entries.pop(old_id)
+            for preview in self._core_previews.values():
+                preview.device_ids = tuple(new_id if value == old_id else value for value in preview.device_ids)
+                if preview.companion_of == old_id:
+                    preview.companion_of = new_id
 
         def _core_note_device_inventory(self, devices, transitions) -> None:
             """Forget what departed hardware was playing.

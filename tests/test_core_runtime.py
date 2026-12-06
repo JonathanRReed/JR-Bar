@@ -137,22 +137,33 @@ print(json.dumps({"ok": True}))
 
 
 
-def test_device_transitions_key_on_the_device_name__and_1_more() -> None:
-    # --- scenario: device_transitions_key_on_the_device_name
-    def device(device_id, name, connected=True):
-        return SimpleNamespace(device_id=device_id, name=name, connected=connected)
+def test_device_transitions_use_the_mount_and_identity__and_1_more(tmp_path) -> None:
+    pro_root = tmp_path / "SidePulse"
+    pro_root.mkdir()
+    dot_root = tmp_path / "PulseDot"
+    dot_root.mkdir()
 
-    connected, events = device_transitions(None, [device("/Volumes/SidePulse", "SidePulse")])
-    assert connected == {"SidePulse": True} and events == []
-    # The id moves from the mount path to the firmware serial: no event.
-    connected, events = device_transitions(connected, [device("sidepulse:pro:serial:67", "SidePulse")])
+    def device(device_id, name, root, connected=True):
+        return SimpleNamespace(
+            device_id=device_id, name=name, connected=connected, root=root, target=root / "LEDS.LED",
+        )
+
+    path_row = device(str(pro_root), "SidePulse", pro_root)
+    serial_row = device("sidepulse:pro:serial:67", "SidePulse", pro_root)
+    before, events = device_transitions(None, [path_row])
     assert events == []
-    connected, events = device_transitions(connected, [device("sidepulse:pro:serial:67", "SidePulse", connected=False), device("/Volumes/PulseDot", "PulseDot")])
-    assert events == [("device_connected", "PulseDot", "/Volumes/PulseDot"), ("device_disconnected", "SidePulse", "sidepulse:pro:serial:67")]
-    assert connected == {"SidePulse": False, "PulseDot": True}
-    # A stale path row beside the live serial row for the same device stays "connected".
-    connected, events = device_transitions({"SidePulse": True}, [device("/Volumes/SidePulse", "SidePulse", connected=False), device("sidepulse:pro:serial:67", "SidePulse")])
-    assert events == [] and connected == {"SidePulse": True}
+    after, events = device_transitions(before, [serial_row])
+    assert events == []
+    dot = device(str(dot_root), "PulseDot", dot_root)
+    serial_row.connected = False
+    _, events = device_transitions(after, [serial_row, dot])
+    assert events == [
+        ("device_connected", "PulseDot", str(dot_root)),
+        ("device_disconnected", "SidePulse", "sidepulse:pro:serial:67"),
+    ]
+    path_row.connected = False
+    serial_row.connected = True
+    assert device_transitions(before, [path_row, serial_row])[1] == []
 
     # --- scenario: mono_to_epoch_is_wall_clock_aligned
     import time

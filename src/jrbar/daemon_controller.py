@@ -7305,6 +7305,14 @@ class StatusBarController(NSObject):
         self.device_errors.pop(device_id, None)
         self.last_led_error = None
 
+    def rekey_led_controllers_for_device(self, old_id: str, new_id: str) -> None:
+        for entries in (
+            self.agent_led_controllers_by_device, self.battery_led_controllers_by_device,
+            self.last_led_display_kind_by_device, self.device_errors,
+        ):
+            if old_id in entries:
+                entries[new_id] = entries.pop(old_id)
+
     def agent_controller_for_device(self, device: StatusBarDevice) -> AgentLedController:
         controller = self.agent_led_controllers_by_device.get(device.device_id)
         if controller is None:
@@ -7647,7 +7655,12 @@ class StatusBarController(NSObject):
             for device_id, entry in current_by_id.items()
             if previous_by_id.get(device_id) != entry
         }
-        reset_ids.update(set(previous_by_id) - set(current_by_id))
+        rekeys = device_identity_rekeys(previous, signature)
+        for old_id, new_id in rekeys.items():
+            self.rekey_led_controllers_for_device(old_id, new_id)
+        disconnected_ids = sorted(previous_by_id.keys() - current_by_id.keys() - rekeys.keys())
+        reset_ids.difference_update(rekeys.values())
+        reset_ids.update(disconnected_ids)
         for device_id in sorted(reset_ids):
             self.reset_led_controllers_for_device(device_id)
 
@@ -7656,12 +7669,11 @@ class StatusBarController(NSObject):
             for device in devices
             if device.connected and device.device_id in reset_ids
         ]
-        disconnected_ids = sorted(set(previous_by_id) - set(current_by_id))
         if connected_names:
             log_status_bar(f"device connected: {', '.join(connected_names)}")
         if disconnected_ids:
             log_status_bar(f"device disconnected: {', '.join(disconnected_ids)}")
-        return True
+        return bool(reset_ids)
 
     def remember_connected_devices(self, devices: list[StatusBarDevice]) -> None:
         """Optimistic compare-and-set rather than a blind read-modify-write:
@@ -11153,6 +11165,22 @@ def device_connection_signature(
             if device.connected
         )
     )
+
+
+def device_identity_rekeys(previous, current) -> dict[str, str]:
+    """A mount-path ID and a serial ID can name the same mounted strip."""
+    previous_ids = {entry[0] for entry in previous}
+    current_ids = {entry[0] for entry in current}
+    departed = {(target, mount): identity for identity, target, mount in previous if identity not in current_ids}
+    rekeys = {}
+    for identity, target, mount in current:
+        old = departed.get((target, mount))
+        if (
+            mount != "missing" and old is not None and identity not in previous_ids
+            and Path(old).is_absolute() != Path(identity).is_absolute()
+        ):
+            rekeys[old] = identity
+    return rekeys
 
 
 def device_mount_key(root: Path) -> str:
