@@ -47,10 +47,11 @@ class _Request:
     known_signature: object | None
     callbacks: tuple[Callable[[TranscriptFallbackBatch], None], ...]
     force: bool
+    cutoff: datetime | None
 
     @property
-    def key(self) -> tuple[int, object | None, bool]:
-        return (id(self.monitor), self.known_signature, self.force)
+    def key(self) -> tuple[int, object | None, bool, datetime | None]:
+        return (id(self.monitor), self.known_signature, self.force, self.cutoff)
 
     def with_callback(
         self,
@@ -74,7 +75,8 @@ class TranscriptFallbackService:
             self._maximum_records,
             int(maximum_scanned_records),
         )
-        self._lock = threading.RLock()
+        self._condition = threading.Condition()
+        self._worker: threading.Thread | None = None
         self._generation = 0
         self._closed = False
         self._in_flight: _Request | None = None
@@ -87,13 +89,14 @@ class TranscriptFallbackService:
         known_signature: object | None,
         callback: Callable[[TranscriptFallbackBatch], None],
         force: bool = False,
+        cutoff: datetime | None = None,
     ) -> int | None:
         if not callable(callback):
             raise ValueError("transcript callback must be callable")
-        with self._lock:
+        with self._condition:
             if self._closed:
                 return None
-            key = (id(monitor), known_signature, bool(force))
+            key = (id(monitor), known_signature, bool(force), cutoff)
             if self._in_flight is not None and self._in_flight.key == key:
                 self._in_flight = self._in_flight.with_callback(callback)
                 return self._in_flight.generation
@@ -107,6 +110,7 @@ class TranscriptFallbackService:
                 known_signature,
                 (callback,),
                 bool(force),
+                cutoff,
             )
             if self._in_flight is None:
                 self._start_locked(request)
@@ -115,23 +119,37 @@ class TranscriptFallbackService:
             return request.generation
 
     def close(self) -> None:
-        with self._lock:
+        with self._condition:
             self._closed = True
             self._generation += 1
             self._pending = None
             if self._in_flight is not None:
                 self._in_flight = replace(self._in_flight, callbacks=())
+            self._condition.notify()
 
     def _start_locked(self, request: _Request) -> None:
         self._in_flight = request
-        threading.Thread(
-            target=self._run,
-            args=(request,),
-            name="JRBarTranscriptFallback",
-            daemon=True,
-        ).start()
+        if self._worker is None:
+            worker = threading.Thread(target=self._work, name="JRBarTranscriptFallback", daemon=True)
+            try:
+                worker.start()
+            except Exception:
+                self._in_flight = None
+                raise
+            self._worker = worker
+        self._condition.notify()
 
-    def _latest_records(self, records) -> tuple[object, ...]:
+    def _work(self) -> None:
+        while True:
+            with self._condition:
+                self._condition.wait_for(lambda: self._closed or self._in_flight is not None)
+                if self._closed:
+                    self._in_flight = None
+                    return
+                request = self._in_flight
+            self._run(request)
+
+    def _latest_records(self, records, cutoff: datetime | None) -> tuple[object, ...]:
         scanned = 0
 
         def bounded_records():
@@ -140,11 +158,15 @@ class TranscriptFallbackService:
                 scanned += 1
                 if scanned > self._maximum_scanned_records:
                     raise OverflowError
-                yield record
+                if cutoff is None or record.logged_at > cutoff:
+                    yield record
 
+        return self._ordered_batch(bounded_records())
+
+    def _ordered_batch(self, records) -> tuple[object, ...]:
         latest = heapq.nlargest(
             self._maximum_records,
-            bounded_records(),
+            records,
             key=lambda record: record.logged_at,
         )
         latest.sort(key=lambda record: record.logged_at)
@@ -164,11 +186,13 @@ class TranscriptFallbackService:
             )
         try:
             signature = signature_reader()
-            records = (
-                ()
-                if not request.force and signature == request.known_signature
-                else self._latest_records(record_reader())
-            )
+            replay_reader = getattr(monitor, "iter_transcript_replay_records", None)
+            if not request.force and signature == request.known_signature:
+                records = ()
+            elif callable(replay_reader):
+                records = self._ordered_batch(replay_reader(signature, request.cutoff, self._maximum_scanned_records))
+            else:
+                records = self._latest_records(record_reader(), request.cutoff)
         except OverflowError:
             return TranscriptFallbackBatch(
                 request.generation,
@@ -195,7 +219,7 @@ class TranscriptFallbackService:
     def _run(self, request: _Request) -> None:
         batch = self._scan(request)
         callbacks: tuple[Callable[[TranscriptFallbackBatch], None], ...] = ()
-        with self._lock:
+        with self._condition:
             current = self._in_flight
             superseded = self._pending is not None
             if current is not None and current.generation == request.generation:
@@ -212,7 +236,7 @@ class TranscriptFallbackService:
         # Identical refresh requests share one scan. A genuinely newer request
         # supersedes the old result before it can reach the controller.
         for callback in callbacks:
-            with self._lock:
+            with self._condition:
                 if self._closed or request.generation != self._generation:
                     break
             try:

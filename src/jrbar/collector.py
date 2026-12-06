@@ -1121,6 +1121,9 @@ class AgentMonitor(LiveSessionMemory):
         )
         self._log_records_cache: dict[tuple[str, str, int], CachedTranscriptRecords] = {}
         self._transcript_records_cache: dict[tuple[str, str], CachedTranscriptRecords] = {}
+        self._transcript_replay_files: dict[
+            tuple[str, str], tuple[tuple[int, int, int, int], datetime, int]
+        ] = {}
         self._transcript_file_list_cache: dict[
             tuple[str, str, int], CachedTranscriptFileList
         ] = {}
@@ -1445,24 +1448,58 @@ class AgentMonitor(LiveSessionMemory):
         them into LiveAgentMonitor's own state machine."""
         return self._iter_records()
 
+    def iter_transcript_replay_records(self, signature, cutoff, maximum_scanned) -> Iterable[HookEvent]:
+        """Keep the last replay watermark per file even when its tail is evicted."""
+        files = {}
+        scanned = 0
+        for source, (_, _, observed) in zip(self.sources, signature, strict=True):
+            if source.provider in {CODEX_TRANSCRIPT_PROVIDER, CLAUDE_TRANSCRIPT_PROVIDER}:
+                parser = (iter_codex_transcript_file if source.provider == CODEX_TRANSCRIPT_PROVIDER
+                          else iter_claude_transcript_file)
+                for path, stamp in observed:
+                    key = source.provider, path
+                    previous = self._transcript_replay_files.get(key)
+                    if (cutoff is not None and previous is not None and previous[0] == stamp
+                            and previous[1] <= cutoff):
+                        files[key] = previous
+                        scanned += previous[2]
+                        if scanned > maximum_scanned:
+                            raise OverflowError
+                        continue
+                    records = self._cached_transcript_records(source.provider, Path(path), parser)
+                    scanned += len(records)
+                    if scanned > maximum_scanned:
+                        raise OverflowError
+                    if stamp is not None and records:
+                        files[key] = (stamp, max(row.logged_at for row in records), len(records))
+                    yield from (row for row in records if cutoff is None or row.logged_at > cutoff)
+            else:
+                for row in self._iter_source_records(source):
+                    scanned += 1
+                    if scanned > maximum_scanned:
+                        raise OverflowError
+                    if cutoff is None or row.logged_at > cutoff:
+                        yield row
+        self._transcript_replay_files = files
+
     def _iter_records(self) -> Iterable[HookEvent]:
         for source in self.sources:
-            if not source.path.exists():
-                continue
-            if source.provider == CODEX_TRANSCRIPT_PROVIDER:
-                yield from self._iter_codex_transcript_records(source.path)
-                continue
-            if source.provider == CLAUDE_TRANSCRIPT_PROVIDER:
-                yield from self._iter_claude_transcript_records(source.path)
-                continue
-            if source.provider == PI_TRANSCRIPT_PROVIDER:
-                for path in self._recent_transcript_files(source.path, limit=PI_TRANSCRIPT_MAX_FILES, provider=PI_TRANSCRIPT_PROVIDER):
-                    yield from self._cached_transcript_records(PI_TRANSCRIPT_PROVIDER, path, iter_pi_transcript_file)
-                continue
-            if source.provider == GEMINI_TRANSCRIPT_PROVIDER:
-                for path in self._recent_transcript_files(source.path, limit=GEMINI_TRANSCRIPT_MAX_FILES, provider=GEMINI_TRANSCRIPT_PROVIDER):
-                    yield from self._cached_transcript_records(GEMINI_TRANSCRIPT_PROVIDER, path, iter_gemini_transcript_file)
-                continue
+            yield from self._iter_source_records(source)
+
+    def _iter_source_records(self, source: SourceSpec) -> Iterable[HookEvent]:
+        if not source.path.exists():
+            return
+        if source.provider == CODEX_TRANSCRIPT_PROVIDER:
+            yield from self._iter_codex_transcript_records(source.path)
+        elif source.provider == CLAUDE_TRANSCRIPT_PROVIDER:
+            yield from self._iter_claude_transcript_records(source.path)
+        elif source.provider == PI_TRANSCRIPT_PROVIDER:
+            for path in self._recent_transcript_files(source.path, limit=PI_TRANSCRIPT_MAX_FILES, provider=PI_TRANSCRIPT_PROVIDER):
+                yield from self._cached_transcript_records(PI_TRANSCRIPT_PROVIDER, path, iter_pi_transcript_file)
+        elif source.provider == GEMINI_TRANSCRIPT_PROVIDER:
+            for path in self._recent_transcript_files(source.path, limit=GEMINI_TRANSCRIPT_MAX_FILES, provider=GEMINI_TRANSCRIPT_PROVIDER):
+                yield from self._cached_transcript_records(GEMINI_TRANSCRIPT_PROVIDER, path, iter_gemini_transcript_file)
+        else:
             yield from self._cached_log_records(source)
 
     def _cached_log_records(self, source: SourceSpec) -> tuple[HookEvent, ...]:
@@ -1625,12 +1662,19 @@ class AgentMonitor(LiveSessionMemory):
         return records
 
     def _bound_record_caches(self) -> None:
-        caches = (self._log_records_cache, self._transcript_records_cache)
-        retained = sum(entry.retained_bytes for cache in caches for entry in cache.values())
-        for cache in caches:
-            while cache and retained > self.transcript_records_cache_max_bytes:
-                key = next(iter(cache))
-                retained -= cache.pop(key).retained_bytes
+        retained = sum(entry.retained_bytes for cache in (self._log_records_cache, self._transcript_records_cache)
+                       for entry in cache.values())
+        while self._log_records_cache and retained > self.transcript_records_cache_max_bytes:
+            retained -= self._log_records_cache.pop(next(iter(self._log_records_cache))).retained_bytes
+        if retained > self.transcript_records_cache_max_bytes:
+            # The discovery pass visits newest files first. Evicting in
+            # that order made the busy files lose their append context.
+            coldest = sorted(self._transcript_records_cache.items(), key=lambda pair: pair[1].mtime_ns)
+            for key, entry in coldest:
+                del self._transcript_records_cache[key]
+                retained -= entry.retained_bytes
+                if retained <= self.transcript_records_cache_max_bytes:
+                    break
 
     def is_stale_status(self, status: AgentStatus, now: datetime) -> bool:
         if status.stale:  # facade rule: self-marked stays stale

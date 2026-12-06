@@ -140,3 +140,26 @@ def test_batch_is_bounded_to_the_newest_records__and_1_more() -> None:
     assert completed.wait(1.0)
     assert batches[0].reason == TRANSCRIPT_REASON_INVALID_MONITOR
 
+
+def test_successive_transcript_scans_use_one_worker(monkeypatch):
+    completed = threading.Event()
+    workers = []
+    monitor = _Monitor("changed", [_record(1)])
+    signature = monitor.input_signature
+
+    def observe():
+        workers.append(threading.current_thread())
+        return signature()
+
+    monkeypatch.setattr(monitor, "input_signature", observe)
+    service = TranscriptFallbackService()
+    try:
+        for _ in range(4):
+            completed.clear()
+            service.request(monitor, known_signature=None, callback=lambda _: completed.set())
+            assert completed.wait(1.0)
+    finally:
+        service.close()
+    assert len(workers) == 4
+    assert len(set(workers)) == 1
+

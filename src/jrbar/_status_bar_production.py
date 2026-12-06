@@ -267,6 +267,9 @@ else:
             replay = getattr(self, "_transcript_replay", None)
             if replay is not None and replay.source is monitor:
                 return
+            replay_options = {}
+            if callable(getattr(monitor, "iter_transcript_replay_records", None)):
+                replay_options["cutoff"] = getattr(self, "transcript_watermark", None)
             self._transcript_service().request(
                 monitor,
                 known_signature=getattr(
@@ -275,6 +278,7 @@ else:
                     None,
                 ),
                 callback=self._transcript_batch_ready,
+                **replay_options,
             )
             retry = getattr(self, "_transcript_replay_retry", None)
             if retry is not None and retry.source is monitor:
@@ -318,6 +322,9 @@ else:
                 _legacy.log_status_bar(
                     f"transcript fallback unavailable: {batch.reason}"
                 )
+                return
+            if not batch.records:
+                self.transcript_fallback_signature = batch.signature
                 return
             replay = TranscriptReplay(batch, monitor, getattr(self, "transcript_watermark", None))
             self._transcript_replay = replay

@@ -1,12 +1,16 @@
 import json
 from collections import deque
+from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from jrbar import _status_bar_production as production
+from jrbar.collector import CLAUDE_TRANSCRIPT_PROVIDER, AgentMonitor, SourceSpec
 from jrbar.core_server import CoreServer, _Client
 from jrbar.transcript_runtime import TranscriptFallbackBatch
+from jrbar.transcript_tail import TranscriptTail
 
 
 @pytest.fixture
@@ -99,6 +103,66 @@ def test_newer_batch_waits_and_provider_switch_discards_old_continuation(replay_
         queued.popleft()()
     assert ingested == [*before_switch, "replacement"]
     assert controller.transcript_fallback_signature == "replacement"
+
+
+def test_replay_skips_unchanged_evicted_files_after_discovery(tmp_path, monkeypatch):
+    left = tmp_path / "00000000-0000-4000-8000-000000000001.jsonl"
+    right = tmp_path / "00000000-0000-4000-8000-000000000002.jsonl"
+    old = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    newer = datetime(2026, 10, 2, tzinfo=timezone.utc)
+
+    def write(path, stamp, mode):
+        with path.open(mode) as stream:
+            stream.write(json.dumps({
+                "timestamp": stamp.isoformat(), "type": "assistant",
+                "message": {"stop_reason": "end_turn", "content": [{"type": "text", "text": "Synthetic."}]},
+            }) + "\n")
+
+    for path in (left, right):
+        write(path, old, "w")
+    sources = (SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, tmp_path),)
+    monitor = AgentMonitor(sources=sources, transcript_records_cache_max_bytes=1)
+    assert len(tuple(monitor.iter_transcript_replay_records(monitor.input_signature(), None, 10))) == 2
+    assert not monitor._transcript_records_cache
+    write(right, newer, "a")
+    # The writer metadata is already in the discovery signature. Replay
+    # should not touch the unchanged file even though its tail was evicted.
+    signature = monitor.input_signature()
+    expected = tuple(row for row in AgentMonitor(sources=sources).iter_records() if row.logged_at > old)
+    stats = []
+    reads = []
+    original_stat = Path.stat
+    original_update = TranscriptTail.update
+
+    def count_stat(path, **kwargs):
+        stats.append(path)
+        return original_stat(path, **kwargs)
+
+    def count_read(tail, path):
+        reads.append(path)
+        return original_update(tail, path)
+
+    monkeypatch.setattr(Path, "stat", count_stat)
+    monkeypatch.setattr(TranscriptTail, "update", count_read)
+    records = tuple(monitor.iter_transcript_replay_records(signature, old, 10))
+    assert records == expected
+    assert reads == [right]
+    assert left not in stats
+    with pytest.raises(OverflowError):
+        tuple(monitor.iter_transcript_replay_records(signature, newer, 2))
+
+
+def test_empty_transcript_batch_skips_projection_and_publication(replay_rig, monkeypatch):
+    controller, queued, _, refreshes, _ = replay_rig
+    projections = []
+    monkeypatch.setattr(controller, "_event_refresh_edge", lambda: projections.append("project"))
+
+    controller.applyTranscriptFallbackBatch_(batch(controller, 1, "unchanged"))
+
+    assert controller.transcript_fallback_signature == "unchanged"
+    assert not projections
+    assert not queued
+    assert not refreshes
 
 
 @pytest.mark.parametrize("failure", ["snapshot", "queue-refresh"])
