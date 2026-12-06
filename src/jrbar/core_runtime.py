@@ -4523,7 +4523,7 @@ def _cmd_serve_token(self, args):
     HTTP document it guards. ``None`` when the daemon was not launched
     with one; the app's copy action reports that honestly.
     """
-    token = os.environ.get(SERVE_ACCESS_TOKEN_ENV) or None
+    token = getattr(self, "_core_serve_access_token", None)
     return {
         "token": token,
         "enabled": bool(getattr(self.settings, "serve_enabled", False)),
@@ -8097,12 +8097,11 @@ def build_headless_controller_class() -> type:
             """Start/stop the loopback status endpoint to match settings.
 
             ``serve_enabled`` is the switch the Settings > Remote card
-            writes; the token arrives in the daemon's environment (the app
-            injects it at spawn), so an unsupervised ``jrbar core`` has no
-            token and simply reports ``running: false``.
+            writes. Startup takes the token into memory before any worker
+            can inherit the daemon environment.
             """
             enabled = bool(getattr(self.settings, "serve_enabled", False))
-            token = os.environ.get(SERVE_ACCESS_TOKEN_ENV) or None
+            token = getattr(self, "_core_serve_access_token", None)
             server = getattr(self, "_core_serve_server", None)
             if not enabled or not token:
                 if server is not None:
@@ -10097,6 +10096,7 @@ def build_core_parser() -> argparse.ArgumentParser:
 
 
 def run_core(argv: list[str] | None = None) -> int:
+    serve_access_token = os.environ.pop(SERVE_ACCESS_TOKEN_ENV, None) or None
     args = build_core_parser().parse_args(argv)
     from . import daemon_controller as legacy_module
 
@@ -10194,6 +10194,7 @@ def run_core(argv: list[str] | None = None) -> int:
     controller._core_seal = seal
     controller._core_socket_path = Path(args.socket).expanduser() if args.socket else None
     controller._core_authority = authority
+    controller._core_serve_access_token = serve_access_token
     _install_log_mirror(lambda: getattr(controller, "_core", None))
     application.setDelegate_(controller)
 

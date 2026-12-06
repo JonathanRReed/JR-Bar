@@ -1866,12 +1866,29 @@ def test_remove_effect_pack_uninstalls__and_1_more(headless, monkeypatch: pytest
 
 
 
+def test_daemon_removes_serve_token_before_startup_can_spawn_children(monkeypatch: pytest.MonkeyPatch) -> None:
+    from jrbar import core_runtime
+
+    class StopStartup(Exception):
+        pass
+
+    monkeypatch.setenv("JRBAR_SERVE_ACCESS_TOKEN", "fixture-token-" + "t" * 32)
+
+    def read_startup_pipe(**_kwargs):
+        assert "JRBAR_SERVE_ACCESS_TOKEN" not in os.environ
+        raise StopStartup
+
+    monkeypatch.setattr(core_runtime, "authority_from_process", read_startup_pipe)
+    with pytest.raises(StopStartup):
+        core_runtime.run_core([])
+
+
 def test_serve_server_tracks_serve_enabled_and_the_token__and_2_more(headless, monkeypatch: pytest.MonkeyPatch) -> None:
     # --- scenario: serve_server_tracks_serve_enabled_and_the_token
     """Settings > Remote's switch runs the loopback endpoint it describes."""
-    monkeypatch.setenv("JRBAR_SERVE_ACCESS_TOKEN", "t" * 32)
     monkeypatch.setenv("JRBAR_SERVE_PORT", "0")
     controller = headless
+    controller._core_serve_access_token = "t" * 32
     controller.applicationDidFinishLaunching_(None)
 
     reply = controller._core_dispatch("serve_token", {})
@@ -1888,13 +1905,13 @@ def test_serve_server_tracks_serve_enabled_and_the_token__and_2_more(headless, m
     assert getattr(controller, "_core_serve_server", None) is None
     assert controller._core_dispatch("serve_token", {})["running"] is False
 
-    # --- scenario: serve_server_needs_the_token_env
+    # --- scenario: serve_server_needs_a_startup_token
     monkeypatch.undo()
-    """No token in the daemon's environment means no endpoint -- the
+    """No token at daemon startup means no endpoint -- the
     anonymous variant is a CLI flag, never a default."""
-    monkeypatch.delenv("JRBAR_SERVE_ACCESS_TOKEN", raising=False)
     monkeypatch.delenv("JRBAR_SERVE_PORT", raising=False)
     controller = headless
+    controller._core_serve_access_token = None
     controller.applicationDidFinishLaunching_(None)
 
     controller._core_dispatch("set_setting", {"path": "serve_enabled", "value": True})
@@ -4029,10 +4046,10 @@ def test_mark_history_seen_stamps_the_look_when_it_arrived(headless) -> None:
 def test_serve_token_answers_the_loopback_bearer(headless, monkeypatch: pytest.MonkeyPatch) -> None:
     controller = headless
     controller.applicationDidFinishLaunching_(None)
-    monkeypatch.delenv("JRBAR_SERVE_ACCESS_TOKEN", raising=False)
+    monkeypatch.setenv("JRBAR_SERVE_ACCESS_TOKEN", "fixture-child-environment")
     reply = controller._core_dispatch("serve_token", {})
     assert reply["token"] is None
-    monkeypatch.setenv("JRBAR_SERVE_ACCESS_TOKEN", "test-token-123")
+    controller._core_serve_access_token = "test-token-123"
     reply = controller._core_dispatch("serve_token", {})
     assert reply["token"] == "test-token-123"
     # The token never lands in a published document -- it is socket-only.
