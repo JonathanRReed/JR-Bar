@@ -202,7 +202,12 @@ class AgentStatus:
         as persistent attention. Escalation belongs to live request
         lifecycles, not error modes or text heuristics.
         """
-        return is_ask_status(self.mode, self.event_name)
+        return is_ask_status(self.mode, self.event_name) or (
+            self.mode is AgentMode.WAITING_FOR_INPUT
+            and self.event_name == "Waiting"
+            and self.work_key is not None
+            and self.request_key is None
+        )
 
     @property
     def is_subagent(self) -> bool:

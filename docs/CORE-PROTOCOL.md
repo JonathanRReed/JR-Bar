@@ -732,9 +732,10 @@ Vocabulary:
   `Notification` types `elicitation_dialog`, `elicitation_url_dialog` and
   `agent_needs_input` (a background agent or teammate blocked on the owner,
   a computer-use action to allow) put the session in `waiting` with
-  `next_actor: "user"` whatever their words -- they name no request, so
-  they carry no card of their own -- and never count as the source going
-  quiet.
+  `next_actor: "user"` whatever their words. Typed hook notifications that
+  mark a session waiting for its owner appear in `asks` and count as
+  `needs_you`. When the notification has no request identity, the ask opens
+  the session and has `request: null`, `answerable: false` and `replyable: false`.
   `answerable` means the `answer_ask` chain can actually deliver a decision
   to this session -- the provider's negotiated contract declares the
   `answering` capability, the invocation binds the reviewed local surface,
