@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// The app's own remembered facts: which packaged build last installed the
@@ -154,8 +155,20 @@ public struct AppStateFile: Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(state)
         let directory = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        if FileManager.default.fileExists(atPath: url.path) {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let directoryFD = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard directoryFD >= 0 else { throw Self.posixError() }
+        defer { close(directoryFD) }
+        var parent = stat()
+        guard fstat(directoryFD, &parent) == 0 else { throw Self.posixError() }
+        guard parent.st_uid == geteuid() else { throw POSIXError(.EACCES) }
+        if parent.st_mode & 0o777 != 0o700, fchmod(directoryFD, 0o700) != 0 {
+            throw Self.posixError()
+        }
+        var old = stat()
+        if lstat(url.path, &old) == 0 {
+            guard old.st_uid == geteuid(), old.st_mode & S_IFMT == S_IFREG else { throw POSIXError(.EACCES) }
             let previous = try Data(contentsOf: url)
             let decoder = JSONDecoder()
             let decoded = try? decoder.decode(AppState.self, from: previous)
@@ -172,13 +185,31 @@ public struct AppStateFile: Sendable {
                 let recovery = directory.appending(path: "app-state.recovery-\(UUID().uuidString).json")
                 // Preserve the original bytes before replacing a damaged
                 // file. A failed backup leaves the original untouched.
-                try previous.write(to: recovery, options: [.withoutOverwriting])
-                try FileManager.default.setAttributes([.posixPermissions: 0o600],
-                                                      ofItemAtPath: recovery.path)
+                try Self.writePrivate(previous, to: recovery, replace: false)
                 try? Self.pruneRecoveryCopies(in: directory)
             }
+        } else if errno != ENOENT {
+            throw Self.posixError()
         }
-        try data.write(to: url, options: [.atomic])
+        try Self.writePrivate(data, to: url, replace: true)
+    }
+
+    private static func posixError() -> POSIXError {
+        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
+    private static func writePrivate(_ data: Data, to destination: URL, replace: Bool) throws {
+        let template = destination.deletingLastPathComponent().appending(path: ".app-state-XXXXXX").path
+        var path = Array(template.utf8CString)
+        let descriptor = mkstemp(&path)
+        guard descriptor >= 0 else { throw posixError() }
+        let scratch = String(decoding: path.dropLast().map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        defer { unlink(scratch) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        try file.write(contentsOf: data)
+        try file.close()
+        let result = replace ? rename(scratch, destination.path) : link(scratch, destination.path)
+        guard result == 0 else { throw posixError() }
     }
 
     /// Recovery copies exist to rescue a damaged file — beyond the newest
