@@ -10,7 +10,7 @@ from itertools import accumulate, groupby
 # Values stay in the config. Only grammar tokens and the hook switches that
 # the installer sets can be reconstructed without reading the live file.
 _TOKENS = re.compile(rb"""("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[a-zA-Z0-9_]+|.)""", re.DOTALL)
-_SYMBOLS = tuple(bytes([byte]) for byte in b" \t\r\n{}[],:=-~") + (b"false", b"true", b"null")
+_SYMBOLS = (*(bytes([byte]) for byte in b" \t\r\n{}[],:=-~"), b"false", b"true", b"null")
 _CODES = {token: code for code, token in enumerate(_SYMBOLS)}
 _MAX_CONFIG_BYTES = 1024 * 1024
 

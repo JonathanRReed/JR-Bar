@@ -34,8 +34,8 @@ from .hook import hook_log_main
 from .hook_client import hook_client_main
 from .install import (
     HookVerificationError,
-    _regular_config_has_no_markers,
     InstallResult,
+    _regular_config_has_no_markers,
     hook_command_arguments,
     install_note,
     install_provider_hooks,

@@ -26,6 +26,7 @@ def test_field_diagnostics_reports_current_files_without_reading_private_text(
     (state / "core.sock").touch()
     (state / "hook-ingress.sock").touch()
     (state / "core-crash.log").write_bytes(log_line)
+    (state / "serve-token").write_text("fixture-status-server-secret")
 
     volumes = tmp_path / "Volumes"
     volume = volumes / "SidePulse-test"
@@ -61,6 +62,7 @@ def test_field_diagnostics_reports_current_files_without_reading_private_text(
     assert b"core.sock: 0 bytes" in output
     assert b"hook-ingress.sock: 0 bytes" in output
     assert b"fixture-bearer" not in output
+    assert b"fixture-status-server-secret" not in output
     assert b"private.example" not in output
     assert b"example@example.test" not in output
     assert b"firmware_version=" not in output
