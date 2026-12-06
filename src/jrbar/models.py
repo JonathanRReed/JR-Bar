@@ -298,23 +298,27 @@ class AggregateStatus:
         }
 
 
-def parse_datetime(value: Any, fallback: datetime | None = None) -> datetime:
-    if isinstance(value, datetime):
-        parsed = value
-    elif isinstance(value, str) and value:
-        text = value.strip()
-        if text.endswith("Z"):
-            text = f"{text[:-1]}+00:00"
-        try:
+def parse_utc_datetime(value: Any) -> datetime | None:
+    """Return an ISO timestamp in UTC if its offset is representable."""
+    try:
+        if isinstance(value, datetime):
+            parsed = value
+        elif isinstance(value, str):
+            text = value.strip()
+            if text.endswith("Z"):
+                text = f"{text[:-1]}+00:00"
             parsed = datetime.fromisoformat(text)
-        except ValueError:
-            parsed = fallback or datetime.now(timezone.utc)
-    else:
-        parsed = fallback or datetime.now(timezone.utc)
+        else:
+            return None
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (OverflowError, ValueError):
+        return None
 
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+
+def parse_datetime(value: Any, fallback: datetime | None = None) -> datetime:
+    return parse_utc_datetime(value) or parse_utc_datetime(fallback) or datetime.now(timezone.utc)
 
 
 def provider_label(provider: str) -> str:

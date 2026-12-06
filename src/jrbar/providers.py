@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .capacity_types import SourceKey
-from .models import HookEvent, parse_datetime
+from .models import HookEvent, parse_utc_datetime
 from .origin import origin_label_from_payload
 from .private_io import read_private_text
 from .product_identity import PRODUCT_DISPLAY_NAME
@@ -2409,7 +2409,7 @@ def parse_log_line(provider: str, line: str, *, infer_provider: bool = True) -> 
 
     try:
         obj = json.loads(line)
-    except json.JSONDecodeError:
+    except (RecursionError, ValueError):
         return None
 
     if not isinstance(obj, dict):
@@ -2441,11 +2441,16 @@ def parse_log_line(provider: str, line: str, *, infer_provider: bool = True) -> 
         epoch = obj.get("occurred_at_epoch")
         if epoch is None and isinstance(raw, dict):
             epoch = raw.get("occurred_at_epoch")
-        if isinstance(epoch, (int, float)) and not isinstance(epoch, bool):
+        if epoch is not None:
+            if type(epoch) not in (int, float):
+                return None
             try:
-                logged_at = datetime.fromtimestamp(float(epoch), timezone.utc)
+                logged_at = datetime.fromtimestamp(epoch, timezone.utc)
             except (OverflowError, OSError, ValueError):
-                logged_at = None
+                return None
+    parsed_time = datetime.now(timezone.utc) if logged_at is None else parse_utc_datetime(logged_at)
+    if parsed_time is None:
+        return None
     if infer_provider:
         provider = infer_provider_from_payload(provider, raw)
 
@@ -2507,7 +2512,7 @@ def parse_log_line(provider: str, line: str, *, infer_provider: bool = True) -> 
 
     return HookEvent(
         provider=provider,
-        logged_at=parse_datetime(logged_at),
+        logged_at=parsed_time,
         event_name=event_name,
         raw=normalized_raw,
         session_id=session_id,
