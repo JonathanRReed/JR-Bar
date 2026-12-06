@@ -1214,7 +1214,7 @@ def scan_history(
     }
     for provider in provider_ids:
         if provider in local.LOCAL_HISTORY_PROVIDERS:
-            allowed[provider] = {"provider_id": provider, "parser_version": local.PARSER_VERSION}
+            allowed[provider] = {"provider_id": provider, "parser_version": local.PROVIDER_PARSER_VERSIONS[provider]}
     roots = history_roots((p for p in provider_ids if p in allowed), home=home, env=env, extras=extras)
     if not roots:
         return usage.UsageTotals()

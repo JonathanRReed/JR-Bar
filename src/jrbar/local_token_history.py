@@ -36,11 +36,20 @@ import math
 import os
 import sqlite3
 from collections.abc import Iterable, Iterator, Mapping
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+#: The record shape every reader here emits. It is part of the token index's
+#: format (``token_history_index.semantics``), so changing it rebuilds the
+#: whole index, Claude and Codex included; it stays put.
 PARSER_VERSION = 1
+#: What each reader makes of its files. A change to one reader bumps its
+#: entry, and the index drops that provider's stored rows and reads its files
+#: again, so a fix never leaves old rows beside new ones.
+#: 2 (2026-12-06): a timestamp without a zone is UTC, not local time, and
+#: Gemini's tool-use prompt tokens count as input.
+PROVIDER_PARSER_VERSIONS = {"pi": 2, "grok": 2, "gemini": 2, "openclaw": 2}
 
 LOCAL_HISTORY_PROVIDERS = ("pi", "grok", "gemini", "openclaw")
 MAX_FILES = 4000
@@ -119,7 +128,12 @@ def _epoch(value: object) -> float | None:
         return number / 1000.0 if number > 1e11 else number
     if isinstance(value, str) and value.strip():
         try:
-            return datetime.fromisoformat(value.strip().replace("Z", "+00:00")).timestamp()
+            stamp = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            # A stamp without a zone was written in UTC (a tool's utcnow());
+            # read as local time it would move every record by the offset.
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            return stamp.timestamp()
         except (ValueError, OverflowError, OSError):
             return None
     return None
@@ -304,7 +318,9 @@ def _gemini_tokens(tokens: dict) -> tuple[int, int, int]:
     """(uncached input, cached, output) from a Gemini ``tokens`` block.
 
     When ``total`` shows the cached tokens were already inside ``input``,
-    they are taken out of it so no token counts twice."""
+    they are taken out of it so no token counts twice. ``tool`` is the
+    prompt the model read back from tool results, billed as input, so it
+    joins the input; ``thoughts`` are billed as output."""
     input_tokens = _number(tokens.get("input", tokens.get("prompt")))
     output = _number(tokens.get("output", tokens.get("candidates")))
     cached = _number(tokens.get("cached"))
@@ -314,7 +330,7 @@ def _gemini_tokens(tokens: dict) -> tuple[int, int, int]:
     inclusive = input_tokens + output + thoughts + tool
     if cached and isinstance(total, (int, float)) and int(total) == inclusive:
         input_tokens = max(0, input_tokens - cached)
-    return input_tokens, cached, output + thoughts
+    return input_tokens + tool, cached, output + thoughts
 
 
 def scan_gemini_records(root: Path, since_epoch: float, *, files=None) -> list[tuple]:
@@ -440,6 +456,7 @@ def scan_local_records(
 
 __all__ = [
     "LOCAL_HISTORY_PROVIDERS",
+    "PROVIDER_PARSER_VERSIONS",
     "roots",
     "scan_gemini_records",
     "scan_grok_records",
