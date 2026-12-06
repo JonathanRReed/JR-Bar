@@ -3,9 +3,9 @@ import json
 import pytest
 
 from jrbar.hook_ingress_protocol import (
-    HOOK_INGRESS_PROTOCOL_VERSION,
     _LENGTHS,
     _MAGIC,
+    HOOK_INGRESS_PROTOCOL_VERSION,
     HookIngressRequest,
     _decode_hook_ingress_request,
 )
