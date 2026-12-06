@@ -38,9 +38,12 @@ install it. This page lists everything else.
 
 ## How it works
 
+- [Architecture](ARCHITECTURE.md): the three processes, who owns each file,
+  and what the app decides on its own
 - [Core protocol](CORE-PROTOCOL.md): every document and command between
   the app and the daemon
-- [Native provider usage](NATIVE-PROVIDERS.md)
+- [Native provider usage](NATIVE-PROVIDERS.md), and
+  [adding a provider](NATIVE-PROVIDERS.md#adding-a-provider)
 - [Top-of-screen contract](TOP-OF-SCREEN.md): how Notch, Screen Bar, Menu
   Bar and Dock share the top of the display
 - [Effect authoring guide](EFFECT-AUTHORING-GUIDE.md)
@@ -53,8 +56,9 @@ install it. This page lists everything else.
 - [CONTRIBUTING](../CONTRIBUTING.md) and [AGENTS](../AGENTS.md) (for coding
   agents)
 - `make fast` for every change and `make final-test` before a release
-- [Releasing](PRODUCTION-RELEASE.md); `make release-check` runs the release
-  preconditions without publishing
+- [Releasing](PRODUCTION-RELEASE.md), including
+  [what only the owner can check](PRODUCTION-RELEASE.md#what-only-the-owner-can-check);
+  `make release-check` runs the release preconditions without publishing
 - [Repository hygiene](REPOSITORY-HYGIENE.md)
 - [Prior art and attribution](PRIOR-ART.md)
 - [Upstream research cadence](UPSTREAM-RESEARCH-CADENCE.md);
@@ -67,6 +71,9 @@ install it. This page lists everything else.
 ## History
 
 Plans, audits, research notes and the pre-0.8 specs lived in `docs/archive/`
-until 2026-12-06. Nothing in the build read them and no agent used them, so
-they were removed; git history keeps them. The upstream refresh ledgers
+until 2026-12-06. Nothing in the build read them, and in a test of 18
+agent runs on two daemon tasks one run read one archive note, so they were
+removed. They are in git at
+[6e84493d](https://github.com/JonathanRReed/JR-Bar/tree/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive),
+the last release commit that has them. The upstream refresh ledgers
 `scripts/check_upstreams.py` reads stay in [archive/](archive/).

@@ -31,12 +31,17 @@ just made (`jrbar doctor` reports the daemon's commit).
 
 ## Where things live
 
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the three processes, who
+owns which file on disk, and what the app decides on its own.
+
 - `app/` is the Swift app. It owns every pixel and asks the daemon for
   every fact.
 - `src/jrbar/` is the daemon. New behaviour lands as a protocol document
   or command in [docs/CORE-PROTOCOL.md](docs/CORE-PROTOCOL.md) first; the
-  app never reads the daemon's files behind its back. Additive fields are
-  free; `v` bumps only for incompatible changes.
+  app never reads the daemon's files behind its back, except the
+  read-only `latest.json` icon fallback while the daemon is down. Additive
+  fields are free; `v` bumps only for incompatible changes. A new provider
+  follows [Adding a provider](docs/NATIVE-PROVIDERS.md#adding-a-provider).
 - `hook/` is the shim. Except the decide lane (`PermissionRequest`, held up
   to 50 s for a person's Approve or Deny) and the opt-in `--statusline
   --then` wrapper (3 s), it must never block a provider for more than
@@ -45,9 +50,11 @@ just made (`jrbar doctor` reports the daemon's commit).
 
 ## Rules the checks cannot make
 
-`make fast` checks what a machine can: secrets and real home paths in
-tests, dependency and Action pins, block-character meters, doc links,
-protocol coverage and the commit subject format. These are the rest.
+`make fast` checks what a machine can: secrets, dependency and Action
+pins, doc links, protocol coverage, and the commit subject format (in CI,
+for the pushed or pull-request commits). Its lints for real home paths in
+tests, block-character meters, posted input and Dock preference writes
+match common spellings, not every spelling. These are the rest.
 
 1. Provider and system adapters emit typed facts; policy modules do no I/O;
    the daemon's main thread does no blocking work during a refresh.
