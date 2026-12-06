@@ -1,0 +1,38 @@
+#!/bin/sh
+# The running app and its helper must exit before Installer replaces the bundle.
+set -eu
+
+location=${2:-/Applications}
+[ -d "$location/JR-Bar.app" ] || exit 0
+bundle="$(cd "$location/JR-Bar.app" && pwd -P)"
+app="$bundle/Contents/MacOS/JR-Bar"
+core="$bundle/Contents/Helpers/jrbar-core.app/Contents/MacOS/jrbar-core"
+
+running_pids() {
+    processes="$(/bin/ps -ww -axo pid=,comm=)" || return 1
+    JRBAR_UPGRADE_APP="$app" JRBAR_UPGRADE_CORE="$core" /usr/bin/awk '
+        $1 ~ /^[1-9][0-9]*$/ {
+            pid = $1
+            sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "")
+            if ($0 == ENVIRON["JRBAR_UPGRADE_APP"] || $0 == ENVIRON["JRBAR_UPGRADE_CORE"]) print pid
+        }
+    ' <<EOF
+$processes
+EOF
+}
+
+pids="$(running_pids)"
+[ -n "$pids" ] || exit 0
+# Only the exact bundle paths above contribute a PID.
+/bin/kill -TERM $pids 2>/dev/null || true
+attempt=0
+while [ "$attempt" -lt 10 ]; do
+    pids="$(running_pids)"
+    [ -n "$pids" ] || exit 0
+    /bin/sleep 1
+    attempt=$((attempt + 1))
+done
+pids="$(running_pids)"
+[ -n "$pids" ] || exit 0
+printf '%s\n' "Quit JR-Bar before installing this update, then run the installer again." >&2
+exit 1
