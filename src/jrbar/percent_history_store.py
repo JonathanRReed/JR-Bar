@@ -58,6 +58,10 @@ def _connect(path: Path, *, write: bool):
                 db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
             if write:
                 db.execute("PRAGMA secure_delete = ON")
+                # The entire database is capped. Dirty pages can stay in
+                # memory until commit, including a full retention prune.
+                db.execute("PRAGMA cache_size = -32768")
+                db.execute("PRAGMA cache_spill = OFF")
                 page_bytes = db.execute("PRAGMA page_size").fetchone()[0]
                 db.execute(f"PRAGMA max_page_count = {_MAX_BYTES // page_bytes}")
                 db.execute("BEGIN IMMEDIATE")
@@ -87,7 +91,6 @@ def read_rows(path: Path) -> list[tuple] | None:
 
 
 def write_rows(path: Path, rows: list[tuple], *, cutoffs: dict | None, cap: int) -> None:
-    ensure_private_file(path)
     with _private_parent(path, tighten=True) as (target, parent, name):
         fcntl.flock(parent, fcntl.LOCK_EX)
         original = _require_private_leaf(target, parent, name)
