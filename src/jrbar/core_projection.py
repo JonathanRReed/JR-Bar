@@ -912,13 +912,13 @@ def _answer_flags(
     """
     from .answer_in_place import answer_capability_for_request
     from .answer_local import host_offers_focused_tab_proof
-    from .provider_facts import SourceFreshness
+    from .provider_facts import ObservationAuthority
 
     if request is None:
         return (False, False)
     if decision_parked:
         return (True, False)
-    if getattr(request, "source_freshness", None) is SourceFreshness.RESTORED:
+    if getattr(request, "_observation_authority", None) is ObservationAuthority.RESTORED_LAST_KNOWN:
         return (False, False)
     work_key = getattr(getattr(request, "key", None), "work_key", None)
     source_key = getattr(work_key, "source_key", None)

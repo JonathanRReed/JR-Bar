@@ -831,9 +831,9 @@ def _cmd_answer_ask(self, args):
                 "stale_request",
                 "that request was replaced — the card is stale; answer the current ask",
             )
-    from .provider_facts import SourceFreshness
+    from .provider_facts import ObservationAuthority
 
-    if getattr(request, "source_freshness", None) is SourceFreshness.RESTORED:
+    if getattr(request, "_observation_authority", None) is ObservationAuthority.RESTORED_LAST_KNOWN:
         raise CommandError("stale_request", "waiting for the provider to confirm this ask")
     surface = getattr(self, "local_answer_surface", None)
     if surface is None:

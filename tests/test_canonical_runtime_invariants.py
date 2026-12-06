@@ -1100,7 +1100,7 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
         _StepReceipt(
             1,
             2,
-            ("stale_hold",),
+            ("live_unacknowledged",),
             (),
             (),
             ("claude:healthy", "codex:healthy"),
@@ -1112,7 +1112,7 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
         _StepReceipt(
             2,
             2,
-            ("stale_hold",),
+            ("live_unacknowledged",),
             (),
             (),
             ("claude:healthy", "codex:healthy"),
