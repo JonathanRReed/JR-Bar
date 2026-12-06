@@ -3060,6 +3060,7 @@ struct NotchAskChoices: View {
     var busy = false
     /// The verb the keyboard's ring is on, if it is one of these.
     var focus: NotchAskVerbKey?
+    var isCurrent: () -> Bool = { true }
 
     private var choices: [CoreAskChoice] { ask.decision?.choices ?? [] }
 
@@ -3069,16 +3070,14 @@ struct NotchAskChoices: View {
             ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
                 NotchVerbButton(title: label, style: style, prominent: index == 0, busy: busy,
                                 focused: focus == .choice(label), hint: "Answers the question") {
-                    if let choice = choices.first { desk.pick(label, in: choice, of: ask) }
+                    if let choice = choices.first { pick(label, in: choice) }
                 }
                 .help("Answer “\(label)”")
             }
         case .menu:
             let picks = desk.picks(for: ask)
             Menu {
-                AskChoiceMenuItems(choices: choices, picks: picks,
-                                   pick: { desk.pick($0, in: $1, of: ask) },
-                                   send: { Task { await desk.sendPicks(for: ask) } })
+                AskChoiceMenuItems(choices: choices, picks: picks, pick: pick, send: { send() })
             } label: {
                 Text(AskChoiceLayout.menuTitle(choices, picks: picks))
                     .font(.system(size: 10, weight: .semibold)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
@@ -3090,9 +3089,22 @@ struct NotchAskChoices: View {
             .help(choices.count == 1 ? choices[0].question : "\(choices.count) questions — pick an answer for each")
             if picks.isComplete(choices), choices.count > 1 || choices.first?.multi == true {
                 NotchVerbButton(title: "Send", style: style, prominent: true, busy: busy) {
-                    Task { await desk.sendPicks(for: ask) }
+                    send()
                 }
             }
+        }
+    }
+
+    func pick(_ label: String, in choice: CoreAskChoice) {
+        guard isCurrent() else { return }
+        desk.pick(label, in: choice, of: ask)
+    }
+
+    @discardableResult
+    func send() -> Task<Void, Never> {
+        Task {
+            guard isCurrent() else { return }
+            _ = await desk.sendPicks(for: ask)
         }
     }
 }

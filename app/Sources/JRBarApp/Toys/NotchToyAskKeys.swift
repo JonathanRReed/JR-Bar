@@ -18,8 +18,10 @@ extension NotchToy {
 
     /// The verbs the ask face stands right now, in order.
     func askKeyVerbs(for notice: AlcoveNotice) -> [NotchAskVerbKey] {
-        NotchAskVerbPlan.verbs(live: liveAsk(for: notice), verbs: askVerbs(for: notice),
-                               session: notice.session, hasDesk: cardModel.askDesk() != nil)
+        let live = liveAsk(for: notice)
+        return NotchAskVerbPlan.verbs(live: live?.request?.isEmpty == false ? live : nil,
+                                     verbs: askVerbs(for: notice), session: notice.session,
+                                     hasDesk: cardModel.askDesk() != nil)
     }
 
     /// The ask capsule on screen, if the face is one.
@@ -39,10 +41,11 @@ extension NotchToy {
     /// focused: they must move onto a verb before Return does anything.
     @discardableResult
     func engageAskKeyboard() -> Bool {
-        guard askKeyboardAvailable else { return false }
+        guard askKeyboardAvailable, let capsule = askCapsule else { return false }
         releaseShelfKeyboard()
         releaseGlassShelfKeyboard()
         askFocus.clear()
+        askKeyboardRequest = liveAsk(for: capsule)?.request
         askKeyboardEngaged = true
         armAskKeyIdle()
         island?.takeKeyboard()
@@ -54,6 +57,7 @@ extension NotchToy {
         askKeyIdleWork?.cancel()
         askKeyIdleWork = nil
         askFocus.clear()
+        askKeyboardRequest = nil
         guard askKeyboardEngaged else { return }
         askKeyboardEngaged = false
         island?.returnKeyboard()
@@ -78,6 +82,12 @@ extension NotchToy {
             releaseAskKeyboard()
             return nil
         }
+        let request = liveAsk(for: capsule)?.request
+        if let pinned = askKeyboardRequest, pinned != request {
+            releaseAskKeyboard()
+            return nil
+        }
+        askKeyboardRequest = request
         let order = askKeyVerbs(for: capsule)
         guard !order.isEmpty else {
             releaseAskKeyboard()
@@ -91,8 +101,20 @@ extension NotchToy {
             releaseAskKeyboard()
             return nil
         case .press(let verb):
-            return performAskVerb(verb)
+            return performAskVerb(verb, for: capsule, request: request)
         }
+    }
+
+    private func isCurrentAskCapsule(_ notice: AlcoveNotice) -> Bool {
+        guard let capsule = askCapsule else { return false }
+        return capsule.id == notice.id && capsule.ask?.request == notice.ask?.request
+    }
+
+    /// Only the request drawn by this capsule can still take an answer.
+    func liveAskForAnswer(_ notice: AlcoveNotice, request: String?) -> CoreAsk? {
+        guard isCurrentAskCapsule(notice), let request, !request.isEmpty,
+              let ask = liveAsk(for: notice), ask.request == request else { return nil }
+        return ask
     }
 
     /// The one door every way of pressing a verb goes through: the
@@ -101,29 +123,25 @@ extension NotchToy {
     /// flight and an ask already decided all take verbs away) and then
     /// does what the button always did.
     @discardableResult
-    func performAskVerb(_ verb: NotchAskVerbKey) -> Task<Void, Never>? {
-        guard let capsule = askCapsule, let session = capsule.session,
-              askKeyVerbs(for: capsule).contains(verb) else { return nil }
-        if verb != .open, cardModel.askDesk()?.isPending(session) == true { return nil }
-        let live = liveAsk(for: capsule)
-        let desk = cardModel.askDesk()
+    func performAskVerb(_ verb: NotchAskVerbKey, for notice: AlcoveNotice,
+                        request: String?) -> Task<Void, Never>? {
+        guard isCurrentAskCapsule(notice), askKeyVerbs(for: notice).contains(verb) else { return nil }
+        if verb == .open { return openCapsuleSession() }
+        guard let live = liveAskForAnswer(notice, request: request),
+              let desk = cardModel.askDesk(), !desk.isPending(live.session) else { return nil }
+        let verdict: AskVerdict
         switch verb {
-        case .open:
-            return openCapsuleSession()
-        case .approve:
-            return answerCapsule(approve: true)
-        case .deny:
-            if let live, let desk, AskVerbs.chooses(live) {
-                return Task { _ = await desk.answer(live, .deny) }
-            }
-            return answerCapsule(approve: false)
-        case .always:
-            guard let live, let desk else { return nil }
-            return Task { _ = await desk.answer(live, .always) }
+        case .open: return nil
+        case .approve: verdict = .approve
+        case .deny: verdict = .deny
+        case .always: verdict = .always
         case .choice(let label):
-            guard let live, let desk, let choice = live.decision?.choices.first else { return nil }
-            desk.pick(label, in: choice, of: live)
-            return nil
+            guard let choice = AskChoicePicks.oneClick(label, choices: live.decision?.choices ?? []) else { return nil }
+            verdict = choice
+        }
+        return Task { [weak self] in
+            guard let ask = self?.liveAskForAnswer(notice, request: request) else { return }
+            _ = await desk.answer(ask, verdict)
         }
     }
 }
