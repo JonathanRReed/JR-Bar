@@ -244,6 +244,12 @@ def _strict_json_object(text: str, *, path: Path) -> dict[str, Any]:
     return data
 
 
+def _json_config_text(data: dict[str, Any]) -> str:
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    # An existing JSON escape may decode to an unpaired surrogate.
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def _strict_hooks_object(data: dict[str, Any], *, path: Path) -> dict[str, Any]:
     hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
@@ -632,7 +638,7 @@ def install_claude_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
+            writes={config: _json_config_text(data)},
             backup_config=True,
         )
 
@@ -683,7 +689,7 @@ def install_grok_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
+            writes={config: _json_config_text(data)},
             backup_config=True,
         )
 
@@ -727,7 +733,7 @@ def _strip_legacy_grok_hook_file(path: Path, target_log: Path, *, dry_run: bool)
         return True
     backup_file(path)
     if data:
-        _private_config_write(path, json.dumps(data, indent=2, sort_keys=False) + "\n")
+        _private_config_write(path, _json_config_text(data))
     else:
         path.unlink(missing_ok=True)
     return True
@@ -885,7 +891,7 @@ def install_devin_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
+            writes={config: _json_config_text(data)},
             backup_config=True,
         )
 
@@ -941,7 +947,7 @@ def install_cursor_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
+            writes={config: _json_config_text(data)},
             backup_config=True,
         )
 
@@ -976,7 +982,7 @@ def uninstall_cursor_hooks(
     backup = None
     if changed and not dry_run:
         backup = backup_file(config)
-        _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+        _private_config_write(config, _json_config_text(data))
 
     return InstallResult("cursor", config, target_log, changed, backup, dry_run)
 
@@ -1206,7 +1212,7 @@ def install_openclaw_hooks(
             writes[handler_path] = handler_source
         if current_hook_md != wanted_hook_md:
             writes[hook_md_path] = wanted_hook_md
-        config_text = json.dumps(data, indent=2, sort_keys=False) + "\n"
+        config_text = _json_config_text(data)
         if json.dumps(data, sort_keys=True) != original:
             writes[config] = config_text
         try:
@@ -1279,7 +1285,7 @@ def uninstall_openclaw_hooks(
     if changed and not dry_run:
         if json.dumps(data, sort_keys=True) != original:
             backup = backup_file(config)
-            _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+            _private_config_write(config, _json_config_text(data))
         if hook_info is not None:
             _remove_owned_tree(hook_dir)
         if legacy_managed is True:
@@ -1485,7 +1491,7 @@ def install_gemini_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
+            writes={config: _json_config_text(data)},
             backup_config=True,
         )
     return InstallResult("gemini", config, target_log, changed, backup, dry_run)
@@ -1519,7 +1525,7 @@ def uninstall_gemini_hooks(
     backup = None
     if changed and not dry_run:
         backup = backup_file(config)
-        _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+        _private_config_write(config, _json_config_text(data))
     return InstallResult("gemini", config, target_log, changed, backup, dry_run)
 
 
@@ -1979,7 +1985,7 @@ def install_antigravity_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
+            writes={config: _json_config_text(data)},
             backup_config=True,
         )
 
@@ -2008,7 +2014,7 @@ def uninstall_antigravity_hooks(
     backup = None
     if changed and not dry_run:
         backup = backup_file(config)
-        _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+        _private_config_write(config, _json_config_text(data))
 
     return InstallResult("antigravity", config, target_log, changed, backup, dry_run)
 
@@ -2070,7 +2076,7 @@ def uninstall_claude_hooks(
     backup = None
     if changed and not dry_run:
         backup = backup_file(config)
-        _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+        _private_config_write(config, _json_config_text(data))
 
     return InstallResult("claude", config, target_log, changed, backup, dry_run)
 
@@ -2106,7 +2112,7 @@ def uninstall_grok_hooks(
     if changed and not dry_run:
         backup = backup_file(config)
         if data:
-            _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+            _private_config_write(config, _json_config_text(data))
         else:
             try:
                 if _existing_regular_kind(config) is not None:
@@ -2147,7 +2153,7 @@ def uninstall_devin_hooks(
     backup = None
     if changed and not dry_run:
         backup = backup_file(config)
-        _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+        _private_config_write(config, _json_config_text(data))
 
     return InstallResult("devin", config, target_log, changed, backup, dry_run)
 
@@ -2705,19 +2711,16 @@ def remove_json_command_hooks_for_log(
     entries: list[Any],
     log_path: Path,
     provider: str,
-) -> list[dict[str, Any]]:
-    cleaned_entries: list[dict[str, Any]] = []
+) -> list[Any]:
+    cleaned_entries: list[Any] = []
     for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        hooks = entry.get("hooks")
-        if not isinstance(hooks, list):
+        hooks = entry.get("hooks") if isinstance(entry, dict) else None
+        if not isinstance(hooks, list) or not hooks:
+            cleaned_entries.append(entry)
             continue
         cleaned_hooks = []
         for hook in hooks:
-            if not isinstance(hook, dict):
-                continue
-            command = hook.get("command")
+            command = hook.get("command") if isinstance(hook, dict) else None
             if is_jrbar_json_hook_command(command, log_path, provider) or _is_legacy_managed_command(
                 command, provider
             ):

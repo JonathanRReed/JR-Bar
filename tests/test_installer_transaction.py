@@ -15,6 +15,7 @@ from jrbar.install import (
     install_codex_hooks,
     install_openclaw_hooks,
     install_provider_hooks,
+    uninstall_provider_hooks,
 )
 
 MAX_CONFIG_BYTES = 1024 * 1024
@@ -48,6 +49,28 @@ def test_codex_install_keeps_unterminated_features_table_valid(tmp_path: Path, o
 
     installed = tomllib.loads(config.read_text())
     assert installed["features"] == {**tomllib.loads(original)["features"], "hooks": True}
+
+
+@pytest.mark.parametrize(
+    ("provider", "event"),
+    [("claude", "PreToolUse"), ("grok", "PreToolUse"), ("devin", "PreToolUse"), ("gemini", "BeforeTool")],
+)
+def test_shared_json_hook_edits_keep_unknown_entries_and_utf8(
+    tmp_path: Path, provider: str, event: str
+) -> None:
+    config = tmp_path / provider / "settings.json"
+    log = tmp_path / "state" / f"{provider}.jsonl"
+    entries = [{"matcher": "Bash", "command": "echo café"}, {"hooks": []}, "custom", {"hooks": [17]}]
+    original = {"label": "café 🚀", "hooks": {event: entries}}
+    _private_file(config, json.dumps(original, ensure_ascii=False, indent=2) + "\n")
+
+    assert install_provider_hooks(provider, config_path=config, log_path=log).changed
+    installed = config.read_text()
+    assert ("café 🚀" in installed, json.loads(installed)["hooks"][event][:-1]) == (True, entries)
+
+    assert uninstall_provider_hooks(provider, config_path=config, log_path=log).changed
+    assert json.loads(config.read_text()) == original
+    assert "café 🚀" in config.read_text()
 
 
 @pytest.mark.parametrize(
