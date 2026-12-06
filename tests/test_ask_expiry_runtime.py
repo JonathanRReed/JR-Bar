@@ -123,23 +123,39 @@ def test_a_stale_ask_earns_no_escalation_and_a_fresh_one_does(cleared) -> None: 
     assert set(controller.ask_blocked_by_agent) == {"claude:session:new"}
 
 
-def test_resumed_session_can_finish_after_its_previous_ask_expired(cleared, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("resume", [None, "old_prompt", "UserPromptSubmit", "SessionStart"])
+def test_only_new_work_clears_a_sessions_expired_ask(cleared, tmp_path, monkeypatch, resume):  # noqa: F811
+    from jrbar.ask_dismissals import load_ask_dismissals
+    from tests.hook_sequence import HookSequence
+
     controller = cleared
-    provider = "claude"
-    session = "resumed"
-    expired_at = 1_800_000_000.0
-    controller.ask_dismissals.mark_expired(provider, session, at=expired_at)
-    record = [SimpleNamespace(pid=200, cwd=None, ended_at_epoch=expired_at - 1, end_reason="hook")]
-    monkeypatch.setattr(process_registry, "load_record", lambda *_: record[0])
+    controller.ask_dismissals_path = tmp_path / "dismissed-asks.json"
+    run = HookSequence(tmp_path)
+    provider, session = "claude", "resumed"
+
+    def observe(name):
+        run.event(provider, name, session=session)
+        snapshot = run.monitor.snapshot()
+        controller.observe_operator_history_events(snapshot.operator_events, snapshot.operator_state)
+        return snapshot.statuses[0]
+
+    observe("PermissionRequest")
+    observe("SessionEnd")
+    expiry = run.wall + 10
+    controller.ask_dismissals.mark_expired(provider, session, at=expiry)
+    if resume == "old_prompt":
+        observe("UserPromptSubmit")
+    run.tick(20)
+    if resume in {"UserPromptSubmit", "SessionStart"}:
+        observe(resume)
+    status = observe("SessionEnd")
+    record = SimpleNamespace(pid=200, cwd=None, ended_at_epoch=run.wall, end_reason="hook")
+    monkeypatch.setattr(process_registry, "load_record", lambda *_: record)
     monkeypatch.setattr(process_registry, "pid_exists", lambda _pid: False)
     monkeypatch.setattr(controller, "_core_session_title", lambda *_: (None, None))
-
-    def end_at(when):
-        return AgentStatus(
-            provider, f"{provider}:session:{session}", session, AgentMode.COMPLETED,
-            datetime.fromtimestamp(when, timezone.utc), "SessionEnd", session_id=session,
-        )
-
-    assert controller._core_extras_for(end_at(expired_at - 1)).provider_ended is False
-    record[0] = SimpleNamespace(pid=201, cwd=None, ended_at_epoch=expired_at + 1, end_reason="hook")
-    assert controller._core_extras_for(end_at(expired_at + 1)).provider_ended is True
+    resumed = resume in {"UserPromptSubmit", "SessionStart"}
+    assert controller._core_extras_for(status).provider_ended is resumed
+    assert controller.ask_dismissals.was_expired(provider, session) is not resumed
+    if resumed:
+        assert controller.ask_dismissals_path.exists()
+        assert not load_ask_dismissals(controller.ask_dismissals_path).was_expired(provider, session)

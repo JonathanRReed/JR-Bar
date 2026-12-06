@@ -78,12 +78,19 @@ class AskDismissals:
                     del self._expired[old]
         return True
 
-    def was_expired(
-        self, provider: object, session_id: object, *, ended_at: float | None = None,
-    ) -> bool:
+    def was_expired(self, provider: object, session_id: object) -> bool:
         with self._lock:
-            expired_at = self._expired.get((provider, session_id))
-            return expired_at is not None and (ended_at is None or ended_at <= expired_at)
+            return (provider, session_id) in self._expired
+
+    def note_activity(self, provider: str, session_id: str, *, at: float) -> bool:
+        """Forget an expired ask once the same session reports newer work."""
+        key = (provider, session_id)
+        with self._lock:
+            expired_at = self._expired.get(key)
+            if expired_at is None or at <= expired_at:
+                return False
+            del self._expired[key]
+            return True
 
     def keys(self) -> frozenset[tuple[str, int]]:
         with self._lock:

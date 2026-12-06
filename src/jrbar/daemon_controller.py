@@ -6882,6 +6882,24 @@ class StatusBarController(NSObject):
         events: tuple[CanonicalOperatorEvent, ...],
         state: CanonicalOperatorState | None,
     ) -> None:
+        store = getattr(self, "ask_dismissals", None)
+        if isinstance(store, AskDismissals):
+            changed = False
+            for event in events:
+                key = event.subject_key
+                if (
+                    event.kind in {TransitionKind.BECAME_ACTIVE, TransitionKind.BECAME_IDLE}
+                    and type(key) is WorkKey
+                    and key.source_key.adapter_id == "hooks"
+                    and key.source_key.source_instance_id == "global"
+                    and store.note_activity(key.source_key.provider_id, key.work_id.value, at=event.occurred_at_epoch)
+                ):
+                    changed = True
+            if changed and self.ask_dismissals_path is not None:
+                try:
+                    save_ask_dismissals(self.ask_dismissals_path, store)
+                except OSError as exc:
+                    log_status_bar(f"asks: could not save the resumed session: {exc}")
         history_kinds = {
             TransitionKind.BECAME_ACTIVE: HistoryEventKind.STARTED,
             TransitionKind.REQUEST_OPENED: HistoryEventKind.NEEDS_USER,
