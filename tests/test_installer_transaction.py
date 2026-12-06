@@ -673,3 +673,17 @@ def test_purge_leaves_handmade_provider_backups_alone(tmp_path: Path) -> None:
     assert purge_config_backups(config) == [generated]
     assert manual.read_text() == "hand-made copy"
     assert not generated.exists()
+
+
+def test_codex_removes_old_shim_after_log_moves_but_keeps_user_pipeline(tmp_path: Path) -> None:
+    from jrbar.install import uninstall_codex_hooks
+
+    path = tmp_path / "config.toml"
+    owned = "/fixture/bin/jrbar-hook --provider codex --log /fixture/old.jsonl"
+    pipeline = f"{owned} && echo own-hook"
+    start = '[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ncommand = '
+    _private_file(path, f'{start}{owned!r}\n{start}{pipeline!r}\n')
+
+    assert uninstall_codex_hooks(config_path=path, log_path=tmp_path / "new.jsonl").changed
+    hooks = tomllib.loads(path.read_text())["hooks"]["Stop"]
+    assert [group["hooks"][0]["command"] for group in hooks] == [pipeline]

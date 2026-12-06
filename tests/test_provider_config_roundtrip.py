@@ -118,3 +118,20 @@ def test_hook_cleanup_removes_old_full_copies(tmp_path, monkeypatch, action) -> 
     assert not prior_statusline.exists()
     assert not prior_backup.exists()
     assert users_backup.read_text() == "keep"
+
+
+@pytest.mark.parametrize(("provider", "original"), [
+    ("cursor", b'{"hooks":{"sessionStart":[{"command":"echo jrbar-hook"}]}}\n'),
+    ("openclaw", b'{"hooks":{"internal":{"entries":{"u":{"enabled":true,"note":"echo jrbar-hook"}}}}}\n'),
+    ("hermes", b"hooks:\n  on_session_start:\n  - command: echo jrbar-hook"),
+])
+def test_a_mention_of_the_shim_does_not_mark_the_config_as_managed(tmp_path, provider, original):
+    config = tmp_path / ("config.yaml" if provider == "hermes" else "config.json")
+    config.write_bytes(original)
+    log = tmp_path / f"{provider}.jsonl"
+
+    assert install_provider_hooks(provider, config_path=config, log_path=log, python_executable=sys.executable).changed
+    assert b"echo jrbar-hook" in config.read_bytes()
+    assert uninstall_provider_hooks(provider, config_path=config, log_path=log).changed
+
+    assert config.read_bytes() == original

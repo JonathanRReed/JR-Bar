@@ -63,6 +63,7 @@ from .providers import (
     PROVIDER_REGISTRY,
     _command_hook_handlers,
     _is_jrbar_hook_invocation,
+    _jrbar_hook_stage,
     default_antigravity_config_path,
     default_claude_config_path,
     default_codex_config_path,
@@ -77,7 +78,6 @@ from .providers import (
     default_opencode_plugin_path,
     default_pi_extension_path,
     detect_log_path,
-    is_jrbar_hook_command,
     is_legacy_log_path,
     legacy_kiro_agent_config_path,
     legacy_openclaw_hook_dir,
@@ -951,7 +951,7 @@ def _remove_flat_jrbar_hooks(entries: list[Any], provider: str) -> list[Any]:
     for entry in entries:
         if isinstance(entry, dict):
             command = entry.get("command")
-            if isinstance(command, str) and is_jrbar_hook_command(command, provider):
+            if _registered_hook_log(command, provider) is not None:
                 continue
         cleaned.append(entry)
     return cleaned
@@ -976,12 +976,14 @@ def install_cursor_hooks(
         raise ValueError(f"Expected integer version in {config}")
     hooks = _strict_hooks_object(data, path=config)
     command = hook_command("cursor", target_log, python_executable)
+    managed_original = False
 
     for event_name in CURSOR_EVENTS:
         entries = hooks.get(event_name, [])
         if not isinstance(entries, list):
             raise ValueError(f"Expected hooks.{event_name} array in {config}")
         cleaned = _remove_flat_jrbar_hooks(entries, "cursor")
+        managed_original |= len(cleaned) != len(entries)
         cleaned.append({"command": command})
         hooks[event_name] = cleaned
 
@@ -993,6 +995,7 @@ def install_cursor_hooks(
             target_log=target_log,
             writes={config: _json_config_text(data, config_leaf)},
             remember_config=True,
+            managed_original=managed_original,
         )
 
     return InstallResult("cursor", config, target_log, changed, backup, dry_run)
@@ -1079,6 +1082,7 @@ def install_hermes_hooks(
     if not isinstance(hooks, dict):
         raise ValueError(f"Expected hooks mapping in {config}")
     command = hook_command("hermes", target_log, python_executable)
+    managed_original = False
 
     for event_name in HERMES_EVENTS:
         entries = hooks.get(event_name)
@@ -1087,6 +1091,7 @@ def install_hermes_hooks(
         elif not isinstance(entries, list):
             raise ValueError(f"Expected hooks.{event_name} list in {config}")
         cleaned = _remove_flat_jrbar_hooks(list(entries), "hermes")
+        managed_original |= len(cleaned) != len(entries)
         # Hooks time out per invocation; ours just appends a JSON line,
         # so a tight timeout keeps a wedged filesystem from ever
         # stalling the agent loop.
@@ -1101,6 +1106,7 @@ def install_hermes_hooks(
             target_log=target_log,
             writes={config: _hermes_dump(yaml, data)},
             remember_config=True,
+            managed_original=managed_original,
         )
 
     return InstallResult("hermes", config, target_log, changed, backup, dry_run)
@@ -1155,6 +1161,10 @@ def openclaw_handler_source(log_path: Path, python_executable: str | None = None
     )
 
 
+def _openclaw_owned_entry(entry: object) -> bool:
+    return isinstance(entry, dict) and entry.keys() == {"enabled"} and type(entry["enabled"]) is bool
+
+
 OPENCLAW_HOOK_MD = f"""---
 name: {{name}}
 description: "Forwards agent activity to {PRODUCT_DISPLAY_NAME} so the LEDs show live status."
@@ -1204,6 +1214,9 @@ def install_openclaw_hooks(
     if not isinstance(entries, dict):
         raise ValueError(f"Expected hooks.internal.entries object in {config}")
     existing_entry = entries.get(OPENCLAW_HOOK_NAME)
+    if OPENCLAW_HOOK_NAME in entries and not _openclaw_owned_entry(existing_entry):
+        raise ValueError(f"JR-Bar's OpenClaw hook name already has another entry in {config}")
+    managed_original = _openclaw_owned_entry(existing_entry)
     if not isinstance(existing_entry, dict):
         existing_entry = entries.get(LEGACY_OPENCLAW_HOOK_NAME)
     entry_was_enabled = not isinstance(existing_entry, dict) or existing_entry.get("enabled", True) is not False
@@ -1214,8 +1227,9 @@ def install_openclaw_hooks(
     # (or already gone); a foreign hook that happens to share the old name
     # is left alone.
     legacy_managed = _openclaw_dir_is_managed(legacy_dir)
-    if legacy_managed is not False:
+    if legacy_managed is not False and _openclaw_owned_entry(entries.get(LEGACY_OPENCLAW_HOOK_NAME)):
         entries.pop(LEGACY_OPENCLAW_HOOK_NAME, None)
+        managed_original = True
 
     handler_source = openclaw_handler_source(target_log, python_executable)
     handler_path = hook_dir / "handler.ts"
@@ -1267,6 +1281,7 @@ def install_openclaw_hooks(
                 target_log=target_log,
                 writes=writes,
                 remember_config=True,
+                managed_original=managed_original,
             )
         except BaseException:
             if hook_info is None:
@@ -1322,9 +1337,9 @@ def uninstall_openclaw_hooks(
     if isinstance(internal, dict):
         entries = internal.get("entries")
         if isinstance(entries, dict):
-            if current_managed is not False:
+            if current_managed is not False and _openclaw_owned_entry(entries.get(OPENCLAW_HOOK_NAME)):
                 entries.pop(OPENCLAW_HOOK_NAME, None)
-            if legacy_managed is not False:
+            if legacy_managed is not False and _openclaw_owned_entry(entries.get(LEGACY_OPENCLAW_HOOK_NAME)):
                 entries.pop(LEGACY_OPENCLAW_HOOK_NAME, None)
             if not entries:
                 internal.pop("entries", None)
@@ -1505,7 +1520,7 @@ def install_gemini_hooks(
             continue
         for handler in _command_hook_handlers(entries):
             prior_command = handler.get("command")
-            if isinstance(prior_command, str) and is_jrbar_hook_command(prior_command, "gemini"):
+            if _registered_hook_log(prior_command, "gemini") is not None:
                 prior_name = handler.get("name") or prior_command
                 if isinstance(prior_name, str):
                     owned_names.add(prior_name)
@@ -1947,6 +1962,10 @@ def antigravity_hook_command(
         shlex.quote(argument)
         for argument in hook_command_arguments("antigravity", log_path, python_executable)
     )
+    return _wrap_antigravity_command(canonical_event, forward)
+
+
+def _wrap_antigravity_command(canonical_event: str, forward: str) -> str:
     envelope = (
         f"{{{json.dumps('hook_event_name')}:{json.dumps(canonical_event)},"
         f"{json.dumps(ANTIGRAVITY_ENVELOPE_KEY)}:%s}}"
@@ -1993,7 +2012,7 @@ def _antigravity_entry_is_ours(entry: Any) -> bool:
     """True only when every command under our named hook is JR-Bar's own."""
     if not isinstance(entry, dict):
         return False
-    commands: list[str] = []
+    commands: list[tuple[str, str]] = []
     for event_name, entries in entry.items():
         if event_name == "enabled" or not isinstance(entries, list):
             continue
@@ -2008,9 +2027,22 @@ def _antigravity_entry_is_ours(entry: Any) -> bool:
                 command = handler.get("command")
                 if not isinstance(command, str):
                     return False
-                commands.append(command)
+                commands.append((event_name, command))
     return bool(commands) and all(
-        is_jrbar_hook_command(command, "antigravity") for command in commands
+        _antigravity_command_is_ours(event, command) for event, command in commands
+    )
+
+
+def _antigravity_command_is_ours(event: str, command: str) -> bool:
+    if _registered_hook_log(command, "antigravity") is not None:
+        return True
+    canonical_event = ANTIGRAVITY_CANONICAL_EVENTS.get(event)
+    suffix = " >/dev/null 2>&1; printf '{}'"
+    _, separator, remainder = command.partition(" | ")
+    forward = remainder.removesuffix(suffix)
+    return bool(
+        canonical_event and separator and command == _wrap_antigravity_command(canonical_event, forward)
+        and _registered_hook_log(forward, "antigravity") is not None
     )
 
 
@@ -2767,20 +2799,7 @@ def _codex_table_end(begin: int, tables: list[int], length: int) -> int:
 
 
 def _is_codex_hook_command(command: object) -> bool:
-    if not isinstance(command, str):
-        return False
-    if is_jrbar_hook_command(command, "codex"):
-        return True
-    try:
-        args = shlex.split(command)
-    except ValueError:
-        return False
-    return (
-        len(args) > 1
-        and Path(args[0]).name == "sidepulse"
-        and args[1] in {"hook-log", "hook-client"}
-        and _command_option(args, "--provider") == "codex"
-    )
+    return _registered_hook_log(command, "codex") is not None
 
 
 def _codex_chunk(lines: list[str], first: int, end: int, top_level: set[int]) -> tuple[str, str]:
@@ -2925,16 +2944,7 @@ def remove_json_command_hooks_for_log(
 
 
 def _is_legacy_managed_command(command: Any, provider: str) -> bool:
-    """Ours for `provider`, registered before the rename against a log in
-    the old sidepulse state tree. Such entries are replaced, never kept
-    beside the current one."""
-    if not isinstance(command, str) or not is_jrbar_hook_command(command, provider):
-        return False
-    try:
-        arguments = shlex.split(command)
-    except ValueError:
-        return False
-    log = _command_option(arguments, "--log")
+    log = _registered_hook_log(command, provider)
     return log is not None and is_legacy_log_path(Path(log))
 
 
@@ -2943,41 +2953,7 @@ def is_jrbar_json_hook_command(
     log_path: Path,
     provider: str,
 ) -> bool:
-    if not isinstance(command, str):
-        return False
-    try:
-        arguments = shlex.split(command)
-    except ValueError:
-        return False
-
-    if _command_option(arguments, "--provider") != provider:
-        return False
-    if _command_option(arguments, "--log") != str(log_path.expanduser()):
-        return False
-
-    source_entrypoint = any(
-        Path(argument).name in {"hook_entry.py", "hook_client.py"}
-        for argument in arguments
-    ) or (
-        "-m" in arguments
-        and any(module in arguments for module in HOOK_CLIENT_MODULES)
-    )
-    shim_entrypoint = bool(arguments) and Path(arguments[0]).name == HOOK_SHIM_NAME
-    packaged_entrypoint = (
-        any(Path(argument).name == "agent-monitor" for argument in arguments)
-        and any(command in arguments for command in ("hook-log", "hook-client"))
-    )
-    return source_entrypoint or packaged_entrypoint or shim_entrypoint
-
-
-def _command_option(arguments: list[str], option: str) -> str | None:
-    for index, argument in enumerate(arguments):
-        if argument == option and index + 1 < len(arguments):
-            return arguments[index + 1]
-        prefix = f"{option}="
-        if argument.startswith(prefix):
-            return argument.removeprefix(prefix)
-    return None
+    return _registered_hook_log(command, provider) == str(log_path.expanduser())
 
 
 def ensure_codex_hooks_feature(text: str) -> str:
