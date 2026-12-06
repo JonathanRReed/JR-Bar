@@ -1,8 +1,9 @@
 """docs/CORE-PROTOCOL.md is the contract, so it has to keep up with the daemon.
 
-A new command or field goes into the doc first (AGENTS.md). These checks read
-the doc as text and compare it with what the daemon registers, so a command or
-a field that ships without its entry fails here instead of drifting quietly.
+These checks read the doc as text and compare it with what the daemon
+registers or emits, so a command or a session field that ships without its
+entry fails here instead of drifting quietly. They check names, not types or
+meaning.
 """
 
 from __future__ import annotations
@@ -67,7 +68,7 @@ def test_the_state_section_names_the_fields_the_daemon_sends(protocol_doc) -> No
     assert missing == [], f"the state section does not name: {missing}"
 
 
-def _session_row(**overrides) -> dict:
+def _session_row(*, document_args: dict | None = None, **overrides) -> dict:
     from datetime import datetime, timezone
 
     from jrbar.core_projection import session_document
@@ -82,12 +83,61 @@ def _session_row(**overrides) -> dict:
     )
     fields.update(overrides)
     status = AgentStatus(**fields)
-    return session_document(status, operator_state=None, ask_ids=frozenset({status.agent_id}), extras=None, workers=0)
+    return session_document(
+        status, operator_state=None, ask_ids=frozenset({status.agent_id}), extras=None, workers=0,
+        **(document_args or {}),
+    )
 
 
-def test_every_field_of_a_session_row_is_named_in_the_protocol_doc(protocol_doc) -> None:
-    """A field the daemon adds to session rows is documented with it: the app,
-    and every agent changing it, read the contract rather than the code."""
-    row = _session_row()
-    missing = sorted(key for key in row if not _names_field(protocol_doc, key))
-    assert missing == [], f"session row fields CORE-PROTOCOL.md never names: {missing}"
+def _session_rows() -> dict[str, dict]:
+    """A plain row, and one row for each key the daemon adds only when it holds."""
+    from jrbar.provider_facts import ProviderTerminalCause, SourceKey, WorkIdentifier, WorkKey
+
+    t3_work = WorkKey(SourceKey("codex", "t3code", "example-source", "threads"), WorkIdentifier("fixture"))
+    return {
+        "plain": _session_row(),
+        "quota_working": _session_row(quota_working=False),
+        "source_integration": _session_row(work_key=t3_work),
+        "workers_waiting": _session_row(document_args={"workers_waiting": 1}),
+        "terminal_cause": _session_row(terminal_cause=ProviderTerminalCause.CLAUDE_RATE_LIMIT),
+    }
+
+
+def _state_section(doc: str) -> str:
+    """The `state (full)` section, where the session row is described."""
+    start = doc.index("### state (full)")
+    return doc[start:doc.index("#### The Creator Micro 2 deck", start)]
+
+
+def _names_key(text: str, key: str) -> bool:
+    """Whether `key` is named exactly, as `key` or `sessions[].key`; a longer
+    name that starts with it does not count."""
+    return re.search(r"`(?:sessions\[\]\.)?" + re.escape(key) + "`", text) is not None
+
+
+def test_the_conditional_session_keys_are_exercised() -> None:
+    rows = _session_rows()
+    plain = rows.pop("plain")
+    for key, row in rows.items():
+        assert key in row and key not in plain, f"{key} should appear only on the row built for it"
+
+
+def test_every_session_row_key_is_named_in_the_state_section(protocol_doc) -> None:
+    """Every key a session row can carry is named exactly in the state
+    section: the app, and every agent changing it, read the contract rather
+    than the code."""
+    keys = set().union(*(row.keys() for row in _session_rows().values()))
+    state = _state_section(protocol_doc)
+    missing = sorted(key for key in keys if not _names_key(state, key))
+    assert missing == [], f"session row keys the state section of CORE-PROTOCOL.md never names: {missing}"
+
+
+@pytest.mark.parametrize(("text", "key", "named"), [
+    ("`workers_waiting` is how many", "workers_waiting", True),
+    ("`sessions[].source_integration` may be", "source_integration", True),
+    ("`workers_waiting_total` is", "workers_waiting", False),  # a longer name
+    ("`event.review_new` is", "review", False),  # another document's path
+    ("workers_waiting, without backticks", "workers_waiting", False),
+])
+def test_a_key_counts_only_when_named_exactly(text: str, key: str, named: bool) -> None:
+    assert _names_key(text, key) is named
