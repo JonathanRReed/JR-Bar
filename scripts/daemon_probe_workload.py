@@ -19,7 +19,7 @@ DEFAULT_SHAPE = {
     "claude_files": 8317, "codex_files": 66, "grok_files": 76,
     "recent_claude": 24, "recent_codex": 12, "recent_bytes": 600_000,
     "active": 10, "registry_claude": 899, "registry_codex": 416,
-    "append_bytes_per_second": 48_000, "hooks_per_second": 1,
+    "append_bytes_per_second": 48_000, "appends_per_hook": 4, "hooks_per_second": 1,
     "t3_threads": 512, "t3_visible_threads": 64, "t3_runs_per_thread": 12, "clients": 2,
     "poll_seconds": 15,
 }
@@ -29,6 +29,31 @@ _TRANSCRIPTS = {
     "codex": ("home/.codex/sessions", "codex_files", "recent_codex"),
     "grok": ("home/.grok/sessions", "grok_files", None),
 }
+
+
+class ReplayProgress:
+    """Wait for records the daemon has applied to its transcript watermark."""
+
+    def __init__(self):
+        self._condition = threading.Condition()
+        self._watermark = float("-inf")
+        self._advances = 0
+
+    @property
+    def advances(self):
+        with self._condition:
+            return self._advances
+
+    def observe(self, stamp):
+        with self._condition:
+            if stamp > self._watermark:
+                self._watermark = stamp
+                self._advances += 1
+                self._condition.notify_all()
+
+    def wait_through(self, stamp, *, timeout):
+        with self._condition:
+            return self._condition.wait_for(lambda: self._watermark >= stamp, timeout)
 
 
 def transcript_path(root, provider, index):
@@ -248,19 +273,24 @@ def drive(root, seconds, warmup, secret):
             started = time.monotonic()
             period = 1 / shape["hooks_per_second"]
             steps = int(duration * shape["hooks_per_second"])
+            appends = min(shape["appends_per_hook"], len(pairs))
+            byte_target = int(shape["append_bytes_per_second"] * period / appends)
             for step in range(steps):
                 now = time.monotonic()
                 time.sleep(max(0, started + step * period - now))
-                stamp = datetime.now(timezone.utc).isoformat()
+                for slot in range(appends):
+                    provider, index = pairs[(ordinal + slot) % len(pairs)]
+                    written = datetime.now(timezone.utc)
+                    stamp = written.isoformat()
+                    path = transcript_path(root, provider, index)
+                    appended = _transcript_rows(provider, index, ordinal * appends + slot + 500,
+                                                stamp, "x" * byte_target, root / "project")
+                    with path.open("ab") as stream:
+                        stream.write(appended)
+                    if measured:
+                        measured_counts["bytes_appended"] += len(appended)
+                        measured_counts["transcript_appends"] += 1
                 provider, index = pairs[ordinal % len(pairs)]
-                path = transcript_path(root, provider, index)
-                appended = _transcript_rows(provider, index, ordinal + 500, stamp,
-                                            "x" * int(shape["append_bytes_per_second"] * period),
-                                            root / "project")
-                with path.open("ab") as stream:
-                    stream.write(appended)
-                if measured:
-                    measured_counts["bytes_appended"] += len(appended)
                 disposition = submit(provider, index, ordinal)
                 if measured:
                     measured_counts[disposition] += 1
@@ -280,18 +310,20 @@ def drive(root, seconds, warmup, secret):
                                     break
                 ordinal += 1
             time.sleep(max(0, started + duration - time.monotonic()))
-            return ordinal
+            return ordinal, written.timestamp()
 
-        ordinal = run_for(warmup, 0, False)
+        ordinal, warm_stamp = run_for(warmup, 0, False)
         pending.clear()
         published.clear()
         sizes.clear()
-        print("ready", flush=True)
+        print("ready", warm_stamp, flush=True)
         if sys.stdin.readline() != "start\n":
             raise RuntimeError("probe did not signal the measurement start")
         before = counts.copy()
-        run_for(seconds, ordinal, True)
-        print("end", flush=True)
+        _, last_stamp = run_for(seconds, ordinal, True)
+        print("end", last_stamp, flush=True)
+        if sys.stdin.readline() != "finish\n":
+            raise RuntimeError("probe did not close the measurement window")
         latencies = [(at - pending[marker]) * 1000 for marker, at in published.items() if marker in pending]
         (root / "traffic.json").write_bytes(_line({
             "measurements": dict(measured_counts), "frames": dict(counts - before),

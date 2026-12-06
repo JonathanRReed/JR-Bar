@@ -24,6 +24,17 @@ class PerformanceBudget:
 
 _REQUIRED_FIELDS = tuple(PerformanceBudget.__dataclass_fields__)
 
+# Ceilings for the twelve transcript edits and six hook bursts in the
+# counted probe. Transcript reads include append guards and cache misses.
+COUNTED_DAEMON_LIMITS = {
+    "transcript_opens": 12,
+    "transcript_bytes_read": 10 * 1024 * 1024,
+    "state_builds": 6,
+    "full_encodes": 6,
+    "refreshes": 6,
+    "process_table_reads": 1,
+}
+
 
 def validate_daemon_probe(document: Mapping[str, object]) -> tuple[str, ...]:
     """Catch large synthetic-workload regressions, separate from release proof."""
@@ -32,20 +43,32 @@ def validate_daemon_probe(document: Mapping[str, object]) -> tuple[str, ...]:
         failures.append("the synthetic workload was not accepted")
     if document.get("tracing") or document.get("profiling"):
         failures.append("traced or profiled runs are not budget evidence")
+    if document.get("workload") == "real-shaped":
+        return (*failures, "use the counted daemon probe to check the active workload budget")
+    if document.get("workload") == "real-shaped-counted":
+        work = document.get("work")
+        if not isinstance(work, Mapping):
+            raise ValueError("missing counted daemon work")
+        if _number(work, "transcript_updates") != 12:
+            failures.append("the counted workload must replay all 12 transcript updates")
+        if _number(work, "transcript_opens") < 1 or _number(work, "transcript_bytes_read") < 1:
+            failures.append("the counted workload must read transcript bytes")
+        for key, limit in COUNTED_DAEMON_LIMITS.items():
+            measured = _number(work, key)
+            if measured > limit:
+                failures.append(f"{key}: counted {measured:g}, limit {limit:g}")
+        return tuple(failures)
     if _number(document, "duration_seconds") < 60:
         failures.append("measure for at least 60 seconds")
-    real_shaped = document.get("workload") == "real-shaped"
-    cpu_limit = 12.0 if real_shaped else 5.0
-    for key, limit in (("cpu_percent", cpu_limit), ("rss_max_mb", 200.0), ("loop_over_250ms", 0)):
+    for key, limit in (("cpu_percent", 5.0), ("rss_max_mb", 200.0), ("loop_over_250ms", 0)):
         measured = _number(document, key)
         if measured > limit:
             failures.append(f"{key}: measured {measured:g}, probe limit {limit:g}")
     wakeups = document.get("wakeups_per_minute")
     if not isinstance(wakeups, Mapping):
         raise ValueError("missing wakeups_per_minute")
-    wakeup_limit = 6500 if real_shaped else 10_000
-    if _number(wakeups, "interrupt_wakeups") > wakeup_limit:
-        failures.append(f"interrupt wakeups exceed {wakeup_limit} per minute")
+    if _number(wakeups, "interrupt_wakeups") > 10_000:
+        failures.append("interrupt wakeups exceed 10000 per minute")
     if document.get("workload") in {"idle", "app-idle"}:
         messages = document.get("messages_per_minute")
         if not isinstance(messages, Mapping):

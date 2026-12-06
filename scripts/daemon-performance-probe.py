@@ -184,6 +184,19 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     compose_status_bar_application()
     cls = core_runtime.build_headless_controller_class()
     cls._core_deck_probe_now = lambda self: None
+    if real_shaped:
+        from daemon_probe_workload import ReplayProgress
+
+        replay_progress = ReplayProgress()
+        apply_chunk = cls.applyTranscriptReplayChunk_
+
+        def track_applied_transcripts(controller, replay):
+            apply_chunk(controller, replay)
+            stamp = controller.transcript_watermark
+            if stamp is not None:
+                replay_progress.observe(stamp.timestamp())
+
+        cls.applyTranscriptReplayChunk_ = track_applied_transcripts
     census_seconds = collections.Counter()
     census_calls = collections.Counter()
     transcript_io = collections.Counter()
@@ -416,7 +429,9 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         with original_run(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as driver:
             driver.stdin.write(secret.hex() + "\n")
             driver.stdin.flush()
-            if driver.stdout.readline().strip() != "ready":
+            ready = driver.stdout.readline().split()
+            if len(ready) != 2 or ready[0] != "ready" or not replay_progress.wait_through(float(ready[1]), timeout=90):
+                driver.terminate()
                 raise RuntimeError("synthetic workload did not warm up")
             for counter in (census_seconds, census_calls, transcript_io, loop_waits, wait_sources, timer_registrations):
                 counter.clear()
@@ -428,6 +443,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             resource_start = process_resources()
             cpu_start = time.process_time()
             started = time.monotonic()
+            replay_start = replay_progress.advances
             driver.stdin.write("start\n")
             driver.stdin.flush()
             rss = [resident_bytes()]
@@ -442,12 +458,22 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                     latency.append((time.monotonic() - at) * 1000)
                 holder[0].performSelectorOnMainThread_withObject_waitUntilDone_(
                     "runCoreCallable:", CoreCallableBox(pong), False)
+            end = driver.stdout.readline().split()
+            drain_start = time.monotonic()
+            caught_up = len(end) == 2 and end[0] == "end" and replay_progress.wait_through(float(end[1]), timeout=20)
+            replay_advances = replay_progress.advances - replay_start
             resource_end = process_resources()
             cpu_seconds = time.process_time() - cpu_start
             elapsed = time.monotonic() - started
+            drain_seconds = time.monotonic() - drain_start
             thread_end = thread_cpu()
             threads_created = thread_starts - threads_started
-            if driver.stdout.readline().strip() != "end" or driver.wait(timeout=10):
+            if not end or end[0] != "end":
+                driver.terminate()
+                raise RuntimeError("synthetic workload failed")
+            driver.stdin.write("finish\n")
+            driver.stdin.flush()
+            if driver.wait(timeout=10):
                 raise RuntimeError("synthetic workload failed")
         traffic = json.loads((root / "traffic.json").read_bytes())
         shape = json.loads((root / "shape.json").read_bytes())
@@ -475,10 +501,15 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             "wakeups_per_minute": {key: (resource_end[key] - resource_start[key]) * 60 / elapsed
                                    for key in ("idle_wakeups", "interrupt_wakeups")},
             "traffic": traffic,
+            "transcript_replay_advances": replay_advances,
+            "transcript_drain_seconds": drain_seconds,
+            "transcript_caught_up": caught_up,
             "hook_stages": elapsed_stages if census else None,
             "workload_valid": (accepted == expected and traffic["accepted_commands"] == 3
                                and not traffic["refused_commands"] and traffic["max_visible_sessions"] >= shape["active"]
                                and admissions.get("polls") == -int(-seconds // shape["poll_seconds"])
+                               and caught_up and replay_advances >= max(1, int(seconds // shape["poll_seconds"]))
+                               and (not census or transcript_io["bytes"] > 0)
                                and bool(traffic["hook_latency_ms"])),
             "cpu_census": {key: {"seconds": value, "calls": census_calls[key]}
                            for key, value in census_seconds.items()} if census else None,
@@ -951,8 +982,8 @@ def main():
                 or not ((shape["active"] + 1) // 2 <= shape["recent_claude"] <= shape["claude_files"])
                 or not (shape["active"] // 2 <= shape["recent_codex"] <= shape["codex_files"])):
             parser.error("--shape must include two clients and a transcript and T3 row for each active session")
-        if args.check_budget and shape != DEFAULT_SHAPE:
-            parser.error("--check-budget requires the default real-shaped workload")
+        if args.check_budget:
+            parser.error("use scripts/daemon_probe_counted.py --check-budget for the active workload budget")
     elif args.shape:
         parser.error("--shape requires --real-shaped")
     if args.app_idle and args.mixed:
