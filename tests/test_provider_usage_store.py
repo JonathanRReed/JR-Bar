@@ -207,3 +207,17 @@ def test_a_saved_file_with_hostile_numbers_or_nesting_loads_empty_not_fatal(tmp_
         loaded = load_provider_usage_state(target)
         assert loaded.snapshots == ()
         assert loaded.refreshed_at is None and loaded.next_refresh_at is None
+
+
+def test_rollback_reads_known_newer_usage_fields_without_overwriting_the_document(tmp_path):
+    target = tmp_path / "usage.json"
+    save_provider_usage_state(state(), target)
+    document = json.loads(target.read_text())
+    document["schema_version"] += 1
+    document["newer_field"] = {"fixture": True}
+    text = json.dumps(document)
+    target.write_text(text)
+
+    assert load_provider_usage_state(target) == state()
+    save_provider_usage_state(replace(state(), refreshed_at=1200), target)
+    assert target.read_text() == text
