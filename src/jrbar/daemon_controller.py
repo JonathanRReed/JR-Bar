@@ -4967,10 +4967,13 @@ class StatusBarController(NSObject):
         operator_events = tuple(operator_events or ())
         if not all(type(event) is CanonicalOperatorEvent for event in operator_events):
             operator_events = ()
+        from .provider_adapters import hook_watermark_ends_session
+
         completion_events = {
             event.subject_key: event
             for event in operator_events
             if event.kind is TransitionKind.COMPLETED
+            and not hook_watermark_ends_session(event.key.provider_watermark)
             and type(event.subject_key) is WorkKey
             and event.interruption_class
             in {
@@ -5008,6 +5011,21 @@ class StatusBarController(NSObject):
             if current_event is not None and current_event.key != pending[agent_id].event_key:
                 held.remove(agent_id)
                 previous_modes[agent_id] = AgentMode.WORKING
+        # The Stop owns its alert even when teardown was also ingested.
+        # Only the detector's copy of the row uses the Stop time and event.
+        stops = {}
+        for agent_id, status in statuses_by_id.items():
+            completion = completion_events.get(status.work_key)
+            if status.mode is AgentMode.COMPLETED and completion is not None:
+                if status.session_ended and previous_modes.get(agent_id) is AgentMode.COMPLETED:
+                    previous_modes[agent_id] = AgentMode.WORKING
+                stops[agent_id] = dataclass_replace(
+                    status, session_ended=False, event_name="Stop",
+                    updated_at=datetime.fromtimestamp(completion.occurred_at_epoch, timezone.utc),
+                )
+        if stops:
+            statuses = tuple(status for status in statuses if status.agent_id not in stops) + tuple(stops.values())
+            statuses_by_id.update(stops)
         # Ingress can reduce both edges before the refresh sees either row.
         # A matching canonical start proves the completion in that refresh.
         active_edges = {

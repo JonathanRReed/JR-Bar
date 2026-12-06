@@ -86,6 +86,9 @@ _TERMINAL_WORK_LIFECYCLES: Final = frozenset(
 # enum lives in provider_adapters, which this module must not import
 # (adapters are upstream of the reducer).
 _SESSION_END_EVENT: Final = "session_end"
+# One-shot hooks can leave concurrently. A late Stop only fills in a recent
+# teardown for the same turn. The teardown remains the ordering watermark.
+TEARDOWN_STOP_GRACE_SECONDS: Final = 1.0
 
 
 def active_silence_seconds_for(provider_id: str | None) -> float:
@@ -359,6 +362,7 @@ class CanonicalWorkTruth:
     timing_uncertain: bool
     terminal_cause: ProviderTerminalCause = ProviderTerminalCause.NONE
     observed_at_epoch: float | None = None
+    teardown_after: ProviderWatermark | None = None
 
     def __post_init__(self) -> None:
         if type(self.watermark) is not ProviderWatermark:
@@ -1419,6 +1423,21 @@ def _is_degradation(current: SourceHealth, candidate: SourceHealth) -> bool:
     return current is SourceHealth.HEALTHY and candidate is not SourceHealth.HEALTHY
 
 
+def stop_completes_recent_teardown(
+    fact: ProviderWorkFact, work: CanonicalWorkTruth | None, clock: ClockSample,
+) -> bool:
+    """Accept only a real Stop from the turn immediately before teardown."""
+    return (
+        fact.terminal_event == "stop"
+        and work is not None
+        and work.teardown_after is not None
+        and 0 <= clock.wall_epoch - work.observed_at_epoch <= TEARDOWN_STOP_GRACE_SECONDS
+        and abs(fact.watermark.occurred_at_epoch - work.watermark.occurred_at_epoch)
+        <= TEARDOWN_STOP_GRACE_SECONDS
+        and compare_watermarks(fact.watermark, work.teardown_after) is WatermarkOrder.NEWER
+    )
+
+
 def _work_transition(
     previous: CanonicalWorkTruth | None,
     lifecycle: WorkLifecycle,
@@ -1825,9 +1844,27 @@ def reduce_operator_state(
                 )
 
     work_events: dict[WorkKey, CanonicalOperatorEvent] = {}
+    reconciled_stops: set[WorkKey] = set()
+    if (
+        decision.semantic_allowed and not authority_blocked and not restored_batch
+        and not (minted_replay and not replay)
+        and batch.observation_authority >= ObservationAuthority.DIRECT_PROVIDER_OBSERVATION
+    ):
+        for fact in batch.work_facts:
+            existing = previous_works.get(fact.key)
+            if stop_completes_recent_teardown(fact, existing, clock):
+                assert existing is not None
+                edit_works()[fact.key] = replace(existing, teardown_after=None)
+                reconciled_stops.add(fact.key)
+                work_events[fact.key] = _event(
+                    fact.key, TransitionKind.COMPLETED, fact.watermark, batch.source_freshness,
+                )
+
     superseded_requests: list[ProviderRequestFact] = []
     if semantic_allowed:
         for fact in batch.work_facts:
+            if fact.key in reconciled_stops:
+                continue
             existing = previous_works.get(fact.key)
             mark = work_marks.get(fact.key)
             coverage = mark if mark is not None else floors.get(fact.key.source_key) if replay_needs_coverage else None
@@ -1896,6 +1933,16 @@ def reduce_operator_state(
                 timing_uncertain=fact.key.source_key in decision.uncertain_sources,
                 terminal_cause=fact.terminal_cause,
                 observed_at_epoch=replay_observed,
+                teardown_after=(
+                    existing.watermark
+                    if fact.terminal_event == _SESSION_END_EVENT
+                    and fact.key.source_key.adapter_id == "hooks"
+                    and existing is not None
+                    and existing.lifecycle in {WorkLifecycle.IDLE, WorkLifecycle.ACTIVE, WorkLifecycle.WAITING}
+                    else existing.teardown_after
+                    if fact.terminal_event == _SESSION_END_EVENT and existing is not None
+                    else None
+                ),
             )
             work_marks[fact.key] = RetainedOrderMark(fact.watermark, max(batch.observation_authority, mark.authority if mark is not None else batch.observation_authority),
                                                    works[fact.key].observed_at_epoch)

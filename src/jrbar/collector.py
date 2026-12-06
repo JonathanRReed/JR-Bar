@@ -78,6 +78,7 @@ from .operator_state import (
     request_opened_epoch,
     semantic_event_key_from_payload,
     semantic_event_key_to_payload,
+    stop_completes_recent_teardown,
 )
 from .origin import origin_label_from_payload
 from .private_io import (
@@ -2010,7 +2011,10 @@ class LiveAgentMonitor(LiveSessionMemory):
             replay = hint._replay if _admits_replay(hint._replay, batch.watermark) else None
             if retained_watermark is not None:
                 order = compare_watermarks(batch.watermark, retained_watermark)
-                if order is WatermarkOrder.OLDER and replay is None:
+                if order is WatermarkOrder.OLDER and replay is None and not any(
+                    stop_completes_recent_teardown(fact, self.operator_state.works_by_key.get(fact.key), clock)
+                    for fact in batch.work_facts
+                ):
                     continue
                 if order is WatermarkOrder.EQUAL:
                     if equal_watermark_confirmed:
