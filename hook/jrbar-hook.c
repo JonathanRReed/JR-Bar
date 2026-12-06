@@ -345,8 +345,11 @@ static int meta_put(char *out, size_t cap, size_t *o, const char *s, size_t n) {
 }
 
 /* The metadata record for `b[0..n)` in `out`: its length, or 0 when the head
- * and any remaining input do not name an event and a session. */
-static size_t build_metadata(const char *b, size_t n, char *out, size_t cap, const char *provider) {
+ * and any remaining input do not name an event and a session. Keep the
+ * scratch buffers off the stack for regular, small hook payloads. */
+static __attribute__((noinline)) size_t build_metadata(
+    const char *b, size_t n, char *out, size_t cap, const char *provider
+) {
     struct { char value[META_PATH_BYTES]; size_t len; int seen; } found[META_KEY_COUNT] = {0};
     char input[META_INPUT_BYTES];
     size_t input_len = 0;
