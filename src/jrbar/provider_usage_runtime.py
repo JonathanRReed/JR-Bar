@@ -31,6 +31,7 @@ from .provider_reconnect import (
     note_failure,
     repair_grok_credential,
     should_collect,
+    watches_credentials,
 )
 from .provider_usage_platform import (
     USAGE_OFF_REASON,
@@ -1002,7 +1003,7 @@ class ProviderUsageService:
             return ()
         return tuple(
             preference.identity for preference in settings.providers
-            if preference.provider_id in {"claude", "grok"}
+            if watches_credentials(preference.provider_id)
             and preference.source_instance_id == "default"
             and preference.enabled and preference.usage_consented
             and preference.provider_id in self._collectors
@@ -1292,8 +1293,9 @@ class ProviderUsageService:
                 )
                 continue
             # CLI sign-in files belong to the default profile. Named
-            # profiles use stored credentials and retry on their own
-            # explicit reconnect, not another account's CLI rotation.
+            # profiles use stored credentials, so they have nothing to
+            # watch: a signed-out one retries on the slow hourly schedule
+            # (should_collect), never on another account's CLI rotation.
             fingerprint = (
                 credential_fingerprint(self._home, provider_id)
                 if not usage_off and preference.source_instance_id == "default"

@@ -1415,11 +1415,11 @@ def test_a_real_antigravity_reading_is_kept_and_marked_stale_when_the_app_closes
     service.close()
 
 
-def test_an_antigravity_sign_in_refusal_waits_for_a_forced_refresh(tmp_path) -> None:
+def test_an_antigravity_sign_in_refusal_retries_hourly_or_when_forced(tmp_path) -> None:
     """With no invented fallback lane to mask it, a server that answers
-    401/403 reaches the terminal gate. Antigravity has no credential file
-    the gate could watch, so only a forced refresh (or a relaunch) asks
-    again. This pins that sticky behaviour so changing it is deliberate."""
+    401/403 reaches the terminal gate. With no sign-in file to watch (none
+    exists in this home), the gate asks again once an hour, never sooner,
+    and a forced refresh always asks. It used to wait for a relaunch."""
     settings = default_provider_usage_settings()
     calls: list[float] = []
     clock = {"now": 1000.0}
@@ -1441,13 +1441,16 @@ def test_an_antigravity_sign_in_refusal_waits_for_a_forced_refresh(tmp_path) -> 
 
     first = service.refresh_now(providers=("antigravity",))
     assert len(calls) == 1
-    clock["now"] = 5000.0
+    clock["now"] = 4000.0
     background = service.refresh_now(providers=("antigravity",))
-    assert len(calls) == 1, "a terminal refusal was re-collected in the background"
+    assert len(calls) == 1, "a terminal refusal was re-collected inside the hour"
     assert background.by_provider("antigravity") == first.by_provider("antigravity")
+    clock["now"] = 4600.0
+    service.refresh_now(providers=("antigravity",))
+    assert len(calls) == 2, "an hour later the refusal is asked once more"
 
     service.refresh_now(providers=("antigravity",), force=True)
-    assert len(calls) == 2, "a forced refresh must ask again"
+    assert len(calls) == 3, "a forced refresh must ask again"
     service.close()
 
 

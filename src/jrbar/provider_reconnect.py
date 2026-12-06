@@ -39,17 +39,92 @@ from pathlib import Path
 from .product_identity import PRODUCT_DISPLAY_NAME
 from .provider_instances import ProviderInstanceKey
 
-#: Where each provider's OWN tooling keeps its sign-in. These are the
-#: files whose change means "the user just logged in somewhere" -- the
-#: one event that should bypass every backoff gate.
-CREDENTIAL_SOURCE_FILES: dict[str, tuple[str, ...]] = {
-    "grok": (".grok/auth.json",),
-    "codex": (".codex/auth.json",),
-    "claude": (".claude/.credentials.json",),
-    # The Gemini CLI writes this file when the person signs in, and JR-Bar
+#: Where each provider's OWN tooling keeps its sign-in: the files the
+#: collector itself reads. A change to one means "the person just signed in
+#: somewhere", the one event that bypasses every backoff gate. A provider
+#: missing here signs in only through JR-Bar (a stored key, a browser
+#: session), so there is no file to watch and a sign-in failure retries on
+#: the slow schedule instead (``note_failure``).
+def _codex_auth(home: Path) -> tuple[Path, ...]:
+    return (home / ".codex" / "auth.json",)
+
+
+def _claude_credentials(home: Path) -> tuple[Path, ...]:
+    return (home / ".claude" / ".credentials.json",)
+
+
+def _grok_auth(home: Path) -> tuple[Path, ...]:
+    from .provider_auth_paths import grok_auth_path
+
+    return (grok_auth_path(home),)
+
+
+def _gemini_auth(home: Path) -> tuple[Path, ...]:
+    # The Gemini CLI writes this file when the person signs in and JR-Bar
     # never rewrites it, so a change here is always the CLI's own.
-    "gemini": (".gemini/oauth_creds.json",),
+    # Antigravity reads the same file.
+    from .provider_auth_paths import gemini_auth_path
+
+    return (gemini_auth_path(home),)
+
+
+def _cursor_state(home: Path) -> tuple[Path, ...]:
+    return (home / "Library" / "Application Support" / "Cursor" / "User" / "globalStorage" / "state.vscdb",)
+
+
+def _opencode_auth(home: Path) -> tuple[Path, ...]:
+    from .provider_homes import opencode_data_root
+
+    return (opencode_data_root(home=home) / "auth.json",)
+
+
+def _kimi_credentials(home: Path) -> tuple[Path, ...]:
+    from .provider_auth_paths import kimi_code_home
+
+    return (kimi_code_home(home) / "credentials" / "kimi-code.json",)
+
+
+def _kilo_auth(home: Path) -> tuple[Path, ...]:
+    from .provider_auth_paths import kilo_auth_path
+
+    return (kilo_auth_path(home),)
+
+
+def _kiro_database(home: Path) -> tuple[Path, ...]:
+    from .provider_usage_kiro import kiro_database_path
+
+    try:
+        return (kiro_database_path(home=home),)
+    except ValueError:  # a malformed KIRO_DATA_DIR: Kiro itself cannot sign in there
+        return ()
+
+
+CREDENTIAL_SOURCES: dict[str, Callable[[Path], tuple[Path, ...]]] = {
+    "codex": _codex_auth,
+    "claude": _claude_credentials,
+    "grok": _grok_auth,
+    "gemini": _gemini_auth,
+    "antigravity": _gemini_auth,
+    "cursor": _cursor_state,
+    "opencode": _opencode_auth,
+    "kimi": _kimi_credentials,
+    "kilo": _kilo_auth,
+    "kiro": _kiro_database,
 }
+
+
+def credential_source_paths(home: Path, provider_id: str) -> tuple[Path, ...]:
+    """The sign-in files this provider's own tool writes, or () when it
+    signs in only through JR-Bar."""
+    source = CREDENTIAL_SOURCES.get(provider_id)
+    return () if source is None else source(Path(home))
+
+
+def watches_credentials(provider_id: str) -> bool:
+    """Whether a sign-in this provider's own tool makes can be seen without
+    asking its server: a file it writes, or its Keychain item."""
+    return provider_id in CREDENTIAL_SOURCES or provider_id in KEYCHAIN_SOURCE_SERVICES
+
 
 #: Transient-failure ladder, seconds. CodexBar uses 5 min doubling to a
 #: 6 h cap; this app repaints a menu, not a dashboard, so the cap stays
@@ -166,17 +241,12 @@ def credential_fingerprint(home: Path, provider_id: str, *, fresh: bool = False,
     terminally-failed provider is worth it again.
     """
     parts: list[tuple] = []
-    from .provider_auth_paths import gemini_auth_path, grok_auth_path
-
-    for relative in CREDENTIAL_SOURCE_FILES.get(provider_id, ()):
-        path = {"grok": grok_auth_path, "gemini": gemini_auth_path}.get(
-            provider_id, lambda root: root / relative
-        )(Path(home))
+    for path in credential_source_paths(Path(home), provider_id):
         try:
             info = path.stat()
         except OSError:
             continue
-        parts.append((relative, int(info.st_mtime_ns), int(info.st_size), int(info.st_ino)))
+        parts.append((path.name, int(info.st_mtime_ns), int(info.st_size), int(info.st_ino)))
     service = KEYCHAIN_SOURCE_SERVICES.get(provider_id)
     if service:
         parts.extend(keychain_fingerprint(service, fresh=fresh, cached_only=cached_only))
@@ -653,11 +723,12 @@ def note_failure(
     fingerprint: tuple | None,
 ) -> FailureGate:
     if terminal:
-        # An auth failure retries only when the credential source
-        # fingerprint changes (a file, or a Keychain item's attributes for
-        # Claude). `retry_at` is not consulted for a terminal gate, so a
-        # provider with no fingerprint waits for the person's own refresh:
-        # a forced refresh from a click always bypasses the gate.
+        # An auth failure retries when the credential source fingerprint
+        # changes (a file, or a Keychain item's attributes for Claude). A
+        # provider with nothing to watch (fingerprint None) has no such
+        # signal, so it retries once `retry_at` passes: one request an hour,
+        # never a loop. A forced refresh from a click always bypasses the
+        # gate.
         return FailureGate(
             retry_at=now + TRANSIENT_BACKOFF_SECONDS[-1],
             strikes=gate.strikes,
@@ -682,12 +753,15 @@ def should_collect(
 
     Forced (user-initiated) collects always run. A terminal gate lifts
     the moment the credential source fingerprint differs from the one
-    captured at failure time. A transient gate waits out its ladder.
+    captured at failure time; with no source to watch, then or now, it
+    lifts at ``retry_at`` instead. A transient gate waits out its ladder.
     """
     if forced:
         return True
     if gate.terminal:
-        return fingerprint != gate.terminal_fingerprint
+        if fingerprint != gate.terminal_fingerprint:
+            return True
+        return fingerprint is None and now >= gate.retry_at
     return now >= gate.retry_at
 
 
@@ -1351,7 +1425,7 @@ def reconnect_provider(
 
 __all__ = [
     "CODEX_FRESH_SECONDS",
-    "CREDENTIAL_SOURCE_FILES",
+    "CREDENTIAL_SOURCES",
     "TRANSIENT_BACKOFF_SECONDS",
     "FailureGate",
     "RepairOutcome",
@@ -1361,6 +1435,7 @@ __all__ = [
     "codex_app_server_probe",
     "connection_loss_transitions",
     "credential_fingerprint",
+    "credential_source_paths",
     "grok_auth_status",
     "newest_codex_rollout_age",
     "note_failure",
@@ -1368,4 +1443,5 @@ __all__ = [
     "repair_claude_credential",
     "repair_grok_credential",
     "should_collect",
+    "watches_credentials",
 ]
