@@ -524,7 +524,7 @@ public final class CoreClient: @unchecked Sendable {
             replayBusyUntil = nil
             lock.unlock()
             handler(.connected)
-            let (reason, sawHello) = readLoop(socket)
+            let (reason, resetBackoff) = readLoop(socket)
             lock.lock()
             let wasStopped = stopped
             if fd == socket { fd = -1 }
@@ -542,8 +542,7 @@ public final class CoreClient: @unchecked Sendable {
             settleAuth()
             handler(.disconnected(reason: reason))
             if wasStopped { break }
-            // A connection that got as far as hello resets the schedule.
-            failures = sawHello ? 1 : failures + 1
+            failures = resetBackoff ? 1 : failures + 1
             wait(CoreBackoff.delay(afterFailures: failures))
         }
     }
@@ -642,7 +641,7 @@ public final class CoreClient: @unchecked Sendable {
         return socket
     }
 
-    /// Reads until EOF or error. Returns why, and whether a hello arrived.
+    /// Reads until EOF or error. Returns why and whether to reset the reconnect delay.
     private func readLoop(_ socket: Int32) -> (String, Bool) {
         var splitter = NDJSONSplitter()
         var sawHello = false
@@ -694,6 +693,13 @@ public final class CoreClient: @unchecked Sendable {
                 lock.unlock()
                 do {
                     let message = try CoreCodec.decode(frame: frame)
+                    if case .unknown(let type, let version) = message, type == "state" || type == "state_delta" {
+                        handler(.message(message))
+                        let received = version.map(String.init) ?? "unknown"
+                        // Deltas cannot continue without a usable snapshot. Back off
+                        // if the peer keeps greeting us and sending incompatible state.
+                        return ("\(type) uses protocol version \(received), expected \(CoreProtocol.version)", false)
+                    }
                     if case .hello(let hello) = message {
                         sawHello = true
                         beginAuthentication(hello: hello, socket: socket)
