@@ -584,22 +584,40 @@ def uninstall_statusline(*, settings_path: Path, state_dir: Path, dry_run: bool 
     return {"changed": True, "restored": previous is not None, "settings": str(settings_path)}
 
 
-def _set_source_setting(enabled: bool) -> None:
-    """``claude_statusline_source`` through the monitor when it answers,
-    else in settings.json directly."""
-    try:
-        from .cli_control import CoreConnection, default_socket_path
+def _source_settings_are_sealed(path: Path) -> bool:
+    from .settings import _read_document
+    from .settings_seal import SEAL_FIELD
 
+    try:
+        document, _ = _read_document(path)
+    except FileNotFoundError:
+        return False
+    return SEAL_FIELD in document
+
+
+def _set_source_setting(enabled: bool) -> None:
+    """Update the source through the monitor, or offline when it is absent."""
+    from .cli_control import EXIT_NO_CORE, ControlError, CoreConnection, default_socket_path
+
+    try:
         with CoreConnection(default_socket_path(), timeout=2.0) as core:
             core.command("set_setting", {"path": "claude_statusline_source", "value": enabled})
             return
-    except Exception:
-        pass
+    except ControlError as error:
+        if error.status != EXIT_NO_CORE:
+            raise
     from dataclasses import replace as settings_replace
 
-    from .settings import load_settings, save_settings
+    from .settings import default_settings_path, load_settings, save_settings
 
-    save_settings(settings_replace(load_settings(), claude_statusline_source=enabled))
+    path = default_settings_path()
+    settings = load_settings(path)
+    if _source_settings_are_sealed(path):
+        if not enabled:
+            return  # The hook can be removed offline without changing the sealed setting.
+        raise ControlError("Use JR-Bar Settings to enable Claude Status Line.")
+
+    save_settings(settings_replace(settings, claude_statusline_source=enabled), path)
 
 
 def _apply_source_setting(controller, enabled: bool) -> None:
@@ -663,6 +681,7 @@ def uninstall_with_claude_hooks(
     the status line is not JR-Bar's."""
     import sys
 
+    from .cli_control import ControlError
     from .state_paths import default_state_dir
 
     target = settings_path or claude_settings_path()
@@ -676,7 +695,11 @@ def uninstall_with_claude_hooks(
     if not result["changed"]:
         return 0
     if not dry_run:
-        _set_source_setting(False)
+        try:
+            _set_source_setting(False)
+        except ControlError as error:
+            print(f"claude statusLine: {error}", file=sys.stderr)
+            return 1
     verb = "would put back" if dry_run else "put back"
     what = "your previous statusLine" if result["restored"] else "no statusLine (JR-Bar's removed)"
     print(f"claude statusLine: {verb} {what}")
@@ -696,13 +719,38 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--settings", type=Path, default=None, help=argparse.SUPPRESS)
     options = parser.parse_args(argv)
+    from .cli_control import EXIT_NO_CORE, ControlError, CoreConnection, default_socket_path
     from .install import stable_hook_shim
+    from .settings import default_settings_path
     from .state_paths import default_state_dir
 
     settings_path = options.settings or claude_settings_path()
     state_dir = default_state_dir()
     try:
+        if not options.dry_run and options.settings is None:
+            try:
+                with CoreConnection(default_socket_path(), timeout=2.0) as core:
+                    result = core.command(f"claude_statusline_{options.verb}", {"wrap": options.wrap})
+            except ControlError as error:
+                if error.status != EXIT_NO_CORE:
+                    raise
+            else:
+                if options.verb == "install":
+                    if result.get("installed") is not True:
+                        if result.get("needs_wrap") is True:
+                            raise ControlError("Claude Code already has a status line. Use --wrap to keep it.")
+                        raise ControlError(result.get("message") or "Could not install Claude statusLine.")
+                    print(f"Claude statusLine installed: {settings_path}")
+                elif result.get("removed") is True:
+                    print("restored your previous statusLine" if result.get("restored") else "removed JR-Bar's statusLine")
+                elif result.get("removed") is False:
+                    print(f"no JR-Bar statusLine in {settings_path}; left it as it is")
+                else:
+                    raise ControlError("The monitor did not confirm Claude statusLine was removed.")
+                return 0
         if options.verb == "install":
+            if not options.dry_run and _source_settings_are_sealed(default_settings_path()):
+                raise ControlError("Use JR-Bar Settings to enable Claude Status Line.")
             shim = stable_hook_shim()
             if shim is None:
                 print("the jrbar-hook shim is not built or installed; open JR-Bar once first", file=sys.stderr)
@@ -722,8 +770,8 @@ def main(argv: list[str]) -> int:
                 print(f"no JR-Bar statusLine in {result['settings']}; left it as it is")
             else:
                 print("restored your previous statusLine" if result["restored"] else "removed JR-Bar's statusLine")
-    except (StatusLineInstallError, ValueError, OSError) as error:
-        print(str(error), file=sys.stderr)
+    except (ControlError, ValueError, OSError) as error:
+        print(f"{settings_path}: {error}", file=sys.stderr)
         return 1
     return 0
 

@@ -172,6 +172,64 @@ def test_the_cli_routes_install_and_refuses_without_wrap(places, monkeypatch, ca
     assert _read(settings)["statusLine"]["command"] == "echo mine"
 
 
+@pytest.mark.parametrize("verb", ["install", "uninstall"])
+def test_cli_respects_live_statusline_refusal(places, monkeypatch, capsys, short_tmp_path, verb) -> None:
+    from jrbar.cli_entry import jrbar_main
+    from jrbar.settings import default_settings_path
+    from tests.test_cli_control import FakeCore
+
+    settings, state, shim = places
+    original = b'{"theme":"dark"}'
+    if verb == "uninstall":
+        original = json.dumps({"statusLine": {"type": "command", "command": f"{shim} --statusline"}}).encode()
+    settings.write_bytes(original)
+    monkeypatch.setattr("jrbar.install.hook_shim_path", lambda: shim)
+    monkeypatch.setattr("jrbar.claude_statusline_source.claude_settings_path", lambda: settings)
+    monkeypatch.setattr("jrbar.state_paths.default_state_dir", lambda: state)
+    preferences = default_settings_path()
+    preferences.parent.mkdir(parents=True, exist_ok=True)
+    preferences.write_bytes(b'{"_seal":{"version":1},"claude_statusline_source":false}')
+    sealed = preferences.read_bytes()
+    socket_path = short_tmp_path / "core.sock"
+    monkeypatch.setattr("jrbar.cli_control.default_socket_path", lambda: socket_path)
+    refusal = {"ok": False, "error": {"code": "unauthenticated", "message": "Use JR-Bar Settings"}}
+    core = FakeCore(socket_path, state={}, settings={}, replies={
+        "set_setting": refusal,
+        f"claude_statusline_{verb}": refusal,
+    })
+    try:
+        code = jrbar_main(["agent-monitor", verb, "claude-statusline"])
+    finally:
+        core.close()
+
+    assert code == 1
+    assert "Settings" in capsys.readouterr().err
+    assert settings.read_bytes() == original
+    assert preferences.read_bytes() == sealed
+
+
+def test_offline_install_leaves_sealed_statusline_settings_alone(places, monkeypatch, capsys) -> None:
+    from jrbar.cli_entry import jrbar_main
+    from jrbar.settings import default_settings_path
+
+    settings, state, shim = places
+    original = b'{"theme":"dark"}'
+    settings.write_bytes(original)
+    monkeypatch.setattr("jrbar.install.hook_shim_path", lambda: shim)
+    monkeypatch.setattr("jrbar.claude_statusline_source.claude_settings_path", lambda: settings)
+    monkeypatch.setattr("jrbar.state_paths.default_state_dir", lambda: state)
+    monkeypatch.setattr("jrbar.cli_control.default_socket_path", lambda: state / "absent.sock")
+    preferences = default_settings_path()
+    preferences.parent.mkdir(parents=True, exist_ok=True)
+    sealed = b'{"_seal":{"version":1},"claude_statusline_source":false}'
+    preferences.write_bytes(sealed)
+
+    assert jrbar_main(["agent-monitor", "install", "claude-statusline"]) == 1
+    assert "Settings" in capsys.readouterr().err
+    assert settings.read_bytes() == original
+    assert preferences.read_bytes() == sealed
+
+
 @pytest.mark.parametrize(
     ("argv", "puts_back"),
     [
