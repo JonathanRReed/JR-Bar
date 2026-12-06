@@ -40,6 +40,7 @@ def test_field_diagnostics_reports_current_files_without_reading_private_text(
     environment = os.environ.copy()
     environment.update(
         HOME=str(home),
+        JRBAR_STATE_DIR=str(state),
         JRBAR_TEST_VOLUME_ROOT=str(volumes),
         LC_ALL="C",
     )
@@ -57,8 +58,8 @@ def test_field_diagnostics_reports_current_files_without_reading_private_text(
     assert b"private-device" not in output
     assert b"private-firmware-serial" not in output
     assert str(home).encode() not in output
-    assert b"core.sock:" in output
-    assert b"hook-ingress.sock:" in output
+    assert b"core.sock: 0 bytes" in output
+    assert b"hook-ingress.sock: 0 bytes" in output
     assert b"fixture-bearer" not in output
     assert b"private.example" not in output
     assert b"example@example.test" not in output
