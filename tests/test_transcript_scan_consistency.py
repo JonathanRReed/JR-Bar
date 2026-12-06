@@ -6,6 +6,7 @@ import json
 import os
 from collections import deque
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -17,7 +18,7 @@ from jrbar.core_projection import build_state_document
 from jrbar.core_server import CoreServer, _Client, encode_frame
 from jrbar.models import AgentMode, HookEvent
 from jrbar.operator_state import BootIdentifier, ClockSample
-from jrbar.transcript_runtime import TRANSCRIPT_REASON_SCAN_FAILED, TranscriptFallbackService
+from jrbar.transcript_runtime import TranscriptFallbackService
 
 BASE = datetime(2026, 11, 1, tzinfo=timezone.utc)
 
@@ -78,10 +79,13 @@ def touch(path, offset):
 class Replay:
     def __init__(self, root, sources, *, cap=1):
         self.root = root
-        self.scanner = AgentMonitor(sources=sources, transcript_records_cache_max_bytes=cap)
-        self.live = LiveAgentMonitor(clock_sampler=lambda: ClockSample(
-            BASE.timestamp() + 100, 100, BootIdentifier("synthetic-replay"),
-        ))
+        self.wall = 100
+
+        def sample():
+            return ClockSample(BASE.timestamp() + self.wall, self.wall, BootIdentifier("synthetic-replay"))
+
+        self.scanner = AgentMonitor(sources=sources, transcript_records_cache_max_bytes=cap, clock_sampler=sample)
+        self.live = LiveAgentMonitor(clock_sampler=sample)
         self.controller = production.JRStatusBarController()
         self.controller.transcript_monitor = self.scanner
         self.controller.monitor = self.live
@@ -169,6 +173,11 @@ def test_raced_transcript_is_applied_before_later_watermark(tmp_path, monkeypatc
     batch = replay.scan()
 
     assert batch.accepted
+    if boundary == "after-read":
+        # The first pass delivers both captured prefixes. An append after
+        # reading belongs to the next pass and keeps its file-local order.
+        assert replay.mode(2) is AgentMode.COMPLETED
+        batch = replay.scan()
     assert any(row.session_id == identity(1) and row.logged_at.isoformat() == stamp(81) for row in batch.records)
     if provider in {"claude", "codex"}:
         assert replay.mode(1) is (AgentMode.WAITING_FOR_INPUT if ending == "ask" else AgentMode.COMPLETED)
@@ -193,11 +202,10 @@ def test_rewritten_prompt_is_replaced_by_completion(tmp_path, provider, operatio
     assert replay.mode(1) is AgentMode.COMPLETED
 
 
-def test_a_scan_that_never_settles_leaves_the_watermark_in_place(tmp_path, monkeypatch):
+def test_repeated_discovery_writes_do_not_repeat_or_refuse_quiet_rows(tmp_path, monkeypatch):
     sources, (first, second) = sources_for(tmp_path, "claude")
     replay = Replay(tmp_path, sources)
     replay.scan()
-    previous = replay.controller.transcript_watermark
     append(second, record("claude", 82, ending=True), 11)
     original = replay.scanner.input_signature
 
@@ -208,18 +216,137 @@ def test_a_scan_that_never_settles_leaves_the_watermark_in_place(tmp_path, monke
 
     with monkeypatch.context() as edit:
         edit.setattr(replay.scanner, "input_signature", changing)
-        assert replay.scan().reason == TRANSCRIPT_REASON_SCAN_FAILED
-    assert replay.controller.transcript_watermark == previous
-    assert replay.scan().accepted
-    assert replay.controller.transcript_watermark > previous
+        assert replay.scan().accepted
+    assert replay.mode(2) is AgentMode.COMPLETED
+    assert not replay.scan().records
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+def test_a_busy_writer_cannot_hide_questions_or_other_files(tmp_path, monkeypatch, provider):
+    sources, (busy, quiet) = sources_for(tmp_path, provider)
+    replay = Replay(tmp_path, sources, cap=8 * 1024**2)
+    replay.scan()
+    append(busy, record(provider, 81, ending=True, text="Which option should I use?"), 81)
+    append(quiet, record(provider, 82, ending=True), 82)
+    reader = replay.scanner._cached_transcript_records
+    reads = []
+
+    def writing(provider, path, parser):
+        rows = reader(provider, path, parser)
+        reads.append(path)
+        if path == busy:
+            append(busy, line({"ignore": "writer output"}), 83)
+        return rows
+
+    with monkeypatch.context() as patch:
+        patch.setattr(replay.scanner, "_cached_transcript_records", writing)
+        assert replay.scan().accepted
+    assert reads.count(busy) == reads.count(quiet) == 1
+    append(busy, line({"ignore": "more output"}) * 510, 84)
+    replay.scan()
+    assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT
+    assert replay.mode(2) is AgentMode.COMPLETED
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+def test_growth_inside_a_read_keeps_the_complete_prefix_and_resumes_the_next_scan(tmp_path, monkeypatch, provider):
+    sources, (path, _) = sources_for(tmp_path, provider)
+    replay = Replay(tmp_path, sources, cap=8 * 1024**2)
+    replay.scan()
+    completion = record(provider, 82, ending=True)
+    split = len(completion) // 2
+    append(path, record(provider, 81, ending=True, text="Which option should I use?") + completion[:split], 81)
+    open_file = Path.open
+    reads = []
+
+    class ChangingFile:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def __enter__(self):
+            self.handle.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self.handle.__exit__(*exc)
+
+        def __getattr__(self, name):
+            return getattr(self.handle, name)
+
+        def read(self, size=-1):
+            data = self.handle.read(size)
+            if not reads:
+                reads.append(None)
+                append(path, completion[split:], 82)
+            return data
+
+    def opened(target, mode="r", *args, **kwargs):
+        handle = open_file(target, mode, *args, **kwargs)
+        return ChangingFile(handle) if target == path and mode == "rb" else handle
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", opened)
+        first = replay.scan()
+    assert first.accepted and reads
+    assert [event.logged_at.isoformat() for event in first.records] == [stamp(81)]
+    assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT
+    assert [event.logged_at.isoformat() for event in replay.scan().records] == [stamp(82)]
+    assert replay.mode(1) is AgentMode.COMPLETED
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+@pytest.mark.parametrize("existing", [True, False])
+def test_a_later_completion_cannot_hide_an_independent_ask(tmp_path, provider, existing):
+    sources, (ask, done) = sources_for(tmp_path, provider)
+    root = sources[0].path
+    replay = Replay(tmp_path, sources)
+    replay.scan()
+    append(done, record(provider, 82, ending=True), 82)
+    replay.scan()
+
+    if not existing:
+        ask = root / f"{identity(3)}.jsonl"
+        ask.write_bytes(header(provider, 3))
+    append(ask, record(provider, 81, ending=True, text="Which option should I use?"), 83)
+    touch(root, 83)
+    replay.scan()
+    assert replay.mode(1 if existing else 3) is AgentMode.WAITING_FOR_INPUT
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+def test_touch_cannot_restage_an_old_untimed_row_or_hide_a_question(tmp_path, provider):
+    sources, (old, ask) = sources_for(tmp_path, provider)
+    row = json.loads(record(provider, 80, ending=True))
+    del row["timestamp"]
+    start = header(provider, 1)
+    if start:
+        initial = json.loads(start)
+        initial.pop("timestamp", None)
+        initial.pop("startTime", None)
+        start = line(initial)
+    bytes_written = start + line(row)
+    old.write_bytes(bytes_written)
+    touch(old, 78)
+    replay = Replay(tmp_path, sources)
+    replay.wall = 80
+    first = replay.scan()
+    stop, = [event for event in first.records if event.event_name == "Stop"]
+    assert stop.logged_at.isoformat() == stamp(80)
+
+    replay.wall = 90
+    touch(old, 90)
+    assert not replay.scan().records
+    append(ask, record(provider, 85, ending=True, text="Which option should I use?"), 91)
+    assert old.read_bytes() == bytes_written
+    replay.scan()
+    assert replay.mode(2) is AgentMode.WAITING_FOR_INPUT
 
 
 def test_mixed_transcript_edits_preserve_full_and_delta_frames(tmp_path, monkeypatch):
     claude, (first, sidechain) = sources_for(tmp_path, "claude")
     codex, (second, _) = sources_for(tmp_path, "codex")
     optimized = Replay(tmp_path, claude + codex, cap=1024)
-    reference = Replay(tmp_path, claude + codex, cap=1024)
-    monkeypatch.setattr(reference.scanner, "iter_transcript_replay_records", None)
+    reference = Replay(tmp_path, claude + codex)
     clock = [100.0]
     monkeypatch.setattr(collector, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     clients = []
@@ -237,6 +364,11 @@ def test_mixed_transcript_edits_preserve_full_and_delta_frames(tmp_path, monkeyp
 
     def step():
         records = []
+        # Force the reference to read every selected file. Use the same
+        # row identity, time assignment and controller on both arms.
+        reference.controller.transcript_fallback_signature = None
+        for state in reference.scanner._transcript_replay_files.values():
+            state.stamp = None
         for replay, server in zip((optimized, reference), clients, strict=True):
             batch = replay.scan()
             assert batch.accepted
@@ -278,7 +410,7 @@ def test_mixed_transcript_edits_preserve_full_and_delta_frames(tmp_path, monkeyp
     assert [(row.provider, row.event_name) for row in step()] == [("claude", "Stop")]
     append(first, line({"type": "user", "message": {"content": "Uses the file timestamp"}}), 43)
     fresh = step()
-    assert any(row.logged_at.isoformat() == stamp(43) for row in fresh)
+    assert any(row.logged_at.isoformat() == stamp(100) for row in fresh)
 
     completion = record("codex", 45, ending=True)
     append(second, completion[:len(completion) // 2], 44)
@@ -286,11 +418,44 @@ def test_mixed_transcript_edits_preserve_full_and_delta_frames(tmp_path, monkeyp
     append(second, completion[len(completion) // 2:], 45)
     assert [row.event_name for row in step()] == ["Stop"]
     append(first, record("claude", 44, ending=True), 46)
-    assert not step()  # The existing watermark excludes the late embedded stamp.
+    assert [row.logged_at.isoformat() for row in step()] == [stamp(44)]
 
     new = first.with_name(f"{identity(3)}.jsonl")
     append(new, record("claude", 50, ending=True), 50)
     clock[0] = 144
-    assert not step()
-    clock[0] = 145
     assert [row.session_id for row in step()] == [identity(3)]
+
+
+def test_active_tail_rechecks_a_hidden_prefix_edit_at_the_verification_deadline(tmp_path, monkeypatch):
+    sources, (path, _) = sources_for(tmp_path, "claude")
+    padding = line({"ignore": "x" * 512})
+    original = record("claude", 1, width=384) + padding
+    path.write_bytes(original)
+    touch(path, 1)
+    replay = Replay(tmp_path, sources, cap=8 * 1024**2)
+    timer = [100]
+    monkeypatch.setattr(collector, "time", SimpleNamespace(monotonic=lambda: timer[0]))
+    replay.scan()
+    path.write_bytes(record("claude", 80, ending=True, width=384) + padding + b"\n")
+    touch(path, 20)
+    assert not replay.scan().records  # Only the append guard was sampled.
+    timer[0] += collector.TRANSCRIPT_PREFIX_VERIFY_SECONDS
+    assert [item.event_name for item in replay.scan().records] == ["Stop"]
+    assert replay.mode(1) is AgentMode.COMPLETED
+
+
+def test_recently_displaced_transcript_can_reenter_the_replay_list(tmp_path, monkeypatch):
+    sources, (first, second) = sources_for(tmp_path, "claude")
+    monkeypatch.setitem(collector._TRANSCRIPT_FILE_LIMITS, "claude-transcripts", 2)
+    monkeypatch.setattr(collector, "time", SimpleNamespace(monotonic=lambda: 100))
+    replay = Replay(tmp_path, sources)
+    replay.scan()
+    third = second.with_name(f"{identity(3)}.jsonl")
+    append(third, record("claude", 30), 30)
+    append(second, record("claude", 31), 31)
+    replay.scan()
+
+    append(first, record("claude", 32, ending=True), 32)
+    batch = replay.scan()
+    assert [(row.session_id, row.event_name) for row in batch.records] == [(identity(1), "Stop")]
+    assert replay.mode(1) is AgentMode.COMPLETED

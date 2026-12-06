@@ -18,7 +18,7 @@ import weakref
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from functools import cached_property, partial
@@ -126,6 +126,7 @@ from .providers import (
     parse_log_line,
 )
 from .settings import AgentMonitorSettings, load_settings
+from .transcript_runtime import TranscriptObservation, TranscriptRecordKey
 from .transcript_sessions import (
     GEMINI_TRANSCRIPT_MAX_FILES,
     GEMINI_TRANSCRIPT_PROVIDER,
@@ -136,7 +137,7 @@ from .transcript_sessions import (
     iter_gemini_transcript_file,
     iter_pi_transcript_file,
 )
-from .transcript_tail import TranscriptTail, transcript_rows
+from .transcript_tail import TranscriptTail, transcript_rows, transcript_stamp
 
 CODEX_TRANSCRIPT_PROVIDER = "codex-transcripts"
 CLAUDE_TRANSCRIPT_PROVIDER = "claude-transcripts"
@@ -162,6 +163,8 @@ TRANSCRIPT_RECORDS_CACHE_MAX_ENTRIES = (
 ) * 4
 TRANSCRIPT_FILE_LIST_CACHE_MAX_ENTRIES = 16
 TRANSCRIPT_RECORDS_CACHE_MAX_BYTES = 8 * 1024 * 1024
+TRANSCRIPT_PREFIX_VERIFY_SECONDS = 300.0
+TRANSCRIPT_REPLAY_ROW_LIMIT = 4096
 # latest.json is the restore snapshot and a slow feed: socket clients get
 # every change as it lands, but serve.py's /status.json, doctor and the
 # app's offline fallback read the file. At 5 s the daemon still rewrote
@@ -327,6 +330,19 @@ class CachedTranscriptRecords:
 class CachedTranscriptFileList:
     expires_at: float
     paths: tuple[Path, ...]
+    directories: tuple[tuple[Path, tuple[int, int, int, int, int] | None], ...] = ()
+    displaced: tuple[tuple[Path, tuple[int, int, int, int, int] | None], ...] = ()
+
+
+@dataclass
+class TranscriptFileProgress:
+    stamp: tuple[int, int, int, int, int] | None = None
+    keys: tuple[bytes, ...] = ()
+    delivered: dict[bytes, None] = field(default_factory=dict)
+    first_seen: dict[bytes, datetime] = field(default_factory=dict)
+    pending: set[bytes] = field(default_factory=set)
+    incomplete: bool = False
+    verify_at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1128,9 +1144,9 @@ class AgentMonitor(LiveSessionMemory):
         )
         self._log_records_cache: dict[tuple[str, str, int], CachedTranscriptRecords] = {}
         self._transcript_records_cache: dict[tuple[str, str], CachedTranscriptRecords] = {}
-        self._transcript_replay_files: dict[
-            tuple[str, str], tuple[tuple[int, int, int, int, int], datetime, int]
-        ] = {}
+        self._transcript_replay_files: dict[tuple[str, str], TranscriptFileProgress] = {}
+        self._transcript_replay_selected: set[tuple[str, str]] = set()
+        self._transcript_progress_lock = threading.Lock()
         self._transcript_file_list_cache: dict[
             tuple[str, str, int], CachedTranscriptFileList
         ] = {}
@@ -1443,43 +1459,93 @@ class AgentMonitor(LiveSessionMemory):
         them into LiveAgentMonitor's own state machine."""
         return self._iter_records()
 
-    def iter_transcript_replay_records(self, signature, cutoff, maximum_scanned) -> Iterable[HookEvent]:
-        """Keep the last replay watermark per file even when its tail is evicted."""
-        files = {}
+    def transcript_replay_pending(self) -> bool:
+        now = time.monotonic()
+        with self._transcript_progress_lock:
+            return any(
+                progress.pending or progress.incomplete
+                or (progress.verify_at is not None and now >= progress.verify_at)
+                for key, progress in self._transcript_replay_files.items()
+                if key in self._transcript_replay_selected
+            )
+
+    def transcript_record_delivered(self, key: TranscriptRecordKey) -> bool:
+        file, row = key
+        with self._transcript_progress_lock:
+            progress = self._transcript_replay_files.get(file)
+            return progress is not None and row in progress.delivered
+
+    def acknowledge_transcript_record(self, key: TranscriptRecordKey) -> None:
+        file, row = key
+        with self._transcript_progress_lock:
+            progress = self._transcript_replay_files.get(file)
+            if progress is None:
+                return
+            progress.delivered[row] = None
+            progress.pending.discard(row)
+            if len(progress.delivered) > TRANSCRIPT_REPLAY_ROW_LIMIT:
+                del progress.delivered[next(iter(progress.delivered))]
+
+    def iter_transcript_replay_records(self, signature, maximum_scanned) -> Iterable[TranscriptObservation]:
+        """Read each file independently and replay rows the controller has not applied."""
+        selected = {
+            (source.provider, path)
+            for source, (_, _, files) in zip(self.sources, signature, strict=True)
+            if source.provider in _TRANSCRIPT_FILE_LIMITS
+            for path, _ in files
+        }
+        with self._transcript_progress_lock:
+            self._transcript_replay_selected = selected
+            for key in tuple(self._transcript_replay_files):
+                if len(self._transcript_replay_files) <= 2 * TRANSCRIPT_RECORDS_CACHE_MAX_ENTRIES:
+                    break
+                if key not in selected:
+                    del self._transcript_replay_files[key]
         scanned = 0
         for source, (_, _, observed) in zip(self.sources, signature, strict=True):
             parser = _transcript_parser(source.provider)
             if parser is not None:
-                for path, stamp in observed:
+                for path, _ in observed:
                     key = source.provider, path
-                    previous = self._transcript_replay_files.get(key)
                     file = Path(path)
-                    if (cutoff is not None and previous is not None and previous[0] == stamp
-                            and previous[1] <= cutoff):
-                        # Another file can advance the replay watermark. Check
-                        # this file at the point the old scanner would read it.
-                        stamp = file_signature(file)
-                        if stamp == previous[0]:
-                            files[key] = previous
-                            scanned += previous[2]
-                            if scanned > maximum_scanned:
-                                raise OverflowError
-                            continue
-                    records = self._cached_transcript_records(source.provider, file, parser)
-                    scanned += len(records)
+                    # Recheck at the same point where a full replay would
+                    # read. Another writer may have moved since discovery.
+                    stamp = file_signature(file)
+                    with self._transcript_progress_lock:
+                        progress = self._transcript_replay_files.setdefault(key, TranscriptFileProgress())
+                        skip = (stamp == progress.stamp and not progress.pending and not progress.incomplete
+                                and not self._replay_verify_due(progress))
+                    if skip:
+                        scanned += len(progress.keys)
+                        if scanned > maximum_scanned:
+                            raise OverflowError
+                        continue
+                    try:
+                        records = self._cached_transcript_records(source.provider, file, parser)
+                    except OSError:
+                        with self._transcript_progress_lock:
+                            progress.incomplete = True
+                        continue
+                    with self._transcript_progress_lock:
+                        keys = progress.keys
+                        progress.pending = set(keys).difference(progress.delivered)
+                        pending = progress.pending.copy()
+                    scanned += len(keys)
                     if scanned > maximum_scanned:
                         raise OverflowError
-                    if stamp is not None and records:
-                        files[key] = (stamp, max(row.logged_at for row in records), len(records))
-                    yield from (row for row in records if cutoff is None or row.logged_at > cutoff)
+                    for row, token in zip(records, keys, strict=True):
+                        if token in pending:
+                            yield TranscriptObservation(row, (key, token))
             else:
                 for row in self._iter_source_records(source):
                     scanned += 1
                     if scanned > maximum_scanned:
                         raise OverflowError
-                    if cutoff is None or row.logged_at > cutoff:
-                        yield row
-        self._transcript_replay_files = files
+                    yield TranscriptObservation(row, None)
+
+    @staticmethod
+    def _replay_verify_due(progress: TranscriptFileProgress) -> bool:
+        return progress.verify_at is not None and time.monotonic() >= progress.verify_at
 
     def _iter_records(self) -> Iterable[HookEvent]:
         for source in self.sources:
@@ -1538,7 +1604,11 @@ class AgentMonitor(LiveSessionMemory):
         key = (provider, str(root), limit)
         now = time.monotonic()
         cached = self._transcript_file_list_cache.get(key)
-        if cached is not None and now < cached.expires_at:
+        if cached is not None and now < cached.expires_at and all(
+            file_signature(path) == stamp
+            for group in (cached.directories, cached.displaced)
+            for path, stamp in group
+        ):
             return cached.paths
 
         paths = tuple(recent_transcript_files(root, limit=limit))
@@ -1554,9 +1624,16 @@ class AgentMonitor(LiveSessionMemory):
                 continue
             if record_key not in eligible_keys:
                 del self._transcript_records_cache[record_key]
+        previous = dict.fromkeys((*cached.paths, *(path for path, _ in cached.displaced))) if cached else {}
+        departed = islice((path for path in previous if path not in paths), limit)
         self._transcript_file_list_cache[key] = CachedTranscriptFileList(
-            expires_at=now + TRANSCRIPT_FILE_LIST_CACHE_SECONDS,
+            # A membership change must not postpone the periodic full relist.
+            expires_at=(cached.expires_at if cached is not None and now < cached.expires_at
+                        else now + TRANSCRIPT_FILE_LIST_CACHE_SECONDS),
             paths=paths,
+            directories=tuple((directory, file_signature(directory))
+                              for directory in dict.fromkeys((root, *(path.parent for path in paths)))),
+            displaced=tuple((path, file_signature(path)) for path in departed),
         )
         while (
             len(self._transcript_file_list_cache)
@@ -1572,17 +1649,26 @@ class AgentMonitor(LiveSessionMemory):
         path: Path,
         parser: Callable[[Path], Iterable[HookEvent]],
     ) -> tuple[HookEvent, ...]:
+        key = (provider, str(path))
+        progress = self._transcript_replay_files.get(key)
         try:
             stat = path.stat()
         except OSError:
+            if progress is not None:
+                with self._transcript_progress_lock:
+                    progress.stamp = None
+                    progress.keys = ()
+                    progress.incomplete = False
+                    progress.verify_at = None
             return ()
 
-        key = (provider, str(path))
         cached = self._transcript_records_cache.get(key)
         identity = (stat.st_dev, stat.st_ino)
+        verify = progress is not None and self._replay_verify_due(progress)
         if (cached is not None and cached.identity == identity
                 and cached.mtime_ns == stat.st_mtime_ns and cached.ctime_ns == stat.st_ctime_ns
-                and cached.size == stat.st_size):
+                and cached.size == stat.st_size and not verify
+                and (progress is None or (progress.stamp == transcript_stamp(stat) and not progress.incomplete))):
             return cached.records
 
         incremental = parser in {
@@ -1590,16 +1676,27 @@ class AgentMonitor(LiveSessionMemory):
             iter_pi_transcript_file, iter_gemini_transcript_file,
         }
         tail = None
+        legacy = parser in {iter_pi_transcript_file, iter_gemini_transcript_file}
         if incremental:
             tail = cached.tail if cached is not None else None
             if tail is None:
-                legacy = parser in {iter_pi_transcript_file, iter_gemini_transcript_file}
                 tail = TranscriptTail(256 * 1024 * 8 + 64 * 1024 if legacy else RECENT_LINES_MAX_BYTES)
-            tail.update(path)
-        parsed = parser(path, tail=tail) if incremental else parser(path)
+            tail.update(path, verify=verify or (progress is not None and progress.stamp is None),
+                        header_bytes=256 * 1024 if progress is not None and legacy else 0)
         # Tool results have already determined the event's success/failure.
         # Status reduction needs their metadata, not their message bodies.
-        records = tuple(_transcript_metadata(record) for record in parsed)
+        if progress is not None and tail is not None:
+            if not tail.stable:
+                self._transcript_records_cache.pop(key, None)
+                with self._transcript_progress_lock:
+                    progress.stamp = None
+                    progress.keys = ()
+                    progress.incomplete = True
+                return ()
+            records = self._read_replay_tail(path, parser, tail, progress)
+        else:
+            parsed = parser(path, tail=tail) if incremental else parser(path)
+            records = tuple(_transcript_metadata(record) for record in parsed)
         previous_record_bytes = cached.record_bytes if cached is not None else None
         retained_bytes, record_bytes = _transcript_cached_bytes(records, previous_record_bytes or {})
         retained_bytes += sys.getsizeof(record_bytes) + sum(
@@ -1633,6 +1730,54 @@ class AgentMonitor(LiveSessionMemory):
             oldest_key = next(iter(self._transcript_records_cache))
             del self._transcript_records_cache[oldest_key]
         return records
+
+    def _read_replay_tail(self, path, parser, tail, progress) -> tuple[HookEvent, ...]:
+        now = _canonical_datetime(self._clock_sampler().wall_epoch)
+
+        def first_seen(row_key):
+            stamps = progress.first_seen
+            stamp = stamps.setdefault(row_key, now)
+            if len(stamps) > TRANSCRIPT_REPLAY_ROW_LIMIT:
+                del stamps[next(iter(stamps))]
+            return stamp
+
+        # A tail last used outside replay has no position identities yet.
+        if tail.rows and any(row.key is None for row in tail.rows.values()):
+            tail.rows.clear()
+        tail.first_seen = first_seen
+        keys = []
+        records = []
+        previous = None
+        ordinal = 0
+        try:
+            for record in parser(path, tail=tail):
+                row = tail.current_key
+                if row is None:
+                    # A synthetic file heartbeat is tied to the captured
+                    # content. A metadata-only touch must not start one.
+                    if (progress.stamp is not None and tail.stamp[3] == progress.stamp[3]
+                            and all(key in progress.keys for key in keys)):
+                        continue
+                    row = hashlib.blake2b(tail.data, digest_size=16).digest()
+                ordinal = ordinal + 1 if row == previous else 0
+                previous = row
+                keys.append(row + ordinal.to_bytes(4, "big"))
+                records.append(_transcript_metadata(record))
+        finally:
+            tail.first_seen = None
+            tail.header_data = None
+        captured = tail.stamp
+        changed = file_signature(path) != captured
+        with self._transcript_progress_lock:
+            progress.stamp = captured
+            progress.keys = tuple(keys)
+            progress.incomplete = changed
+            if tail.reused_prefix:
+                if progress.verify_at is None:
+                    progress.verify_at = time.monotonic() + TRANSCRIPT_PREFIX_VERIFY_SECONDS
+            else:
+                progress.verify_at = None
+        return tuple(records)
 
     def _bound_record_caches(self) -> None:
         retained = sum(entry.retained_bytes for cache in (self._log_records_cache, self._transcript_records_cache)
@@ -3251,7 +3396,7 @@ def file_signature(path: Path) -> tuple[int, int, int, int, int] | None:
         stat = path.stat()
     except OSError:
         return None
-    return (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size, stat.st_ctime_ns)
+    return transcript_stamp(stat)
 
 
 def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
@@ -3269,7 +3414,7 @@ def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None
             stamp, next_cwd, next_turn = context
             if not isinstance(row, dict):
                 return context, None
-            stamp = parse_transcript_timestamp(row, fallback=stamp)
+            stamp = parse_transcript_timestamp(row, fallback=item.first_seen or stamp)
             payload = row.get("payload")
             event = None
             if isinstance(payload, dict):
@@ -3554,7 +3699,7 @@ def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
         def parse(row):
             if not isinstance(row, dict):
                 return previous_stamp, None, None
-            stamp = parse_transcript_timestamp(row, fallback=previous_stamp)
+            stamp = parse_transcript_timestamp(row, fallback=item.first_seen or previous_stamp)
             event = claude_transcript_event(row, session_id=session_id, timestamp=stamp, path=path)
             if event is not None and tail is not None:
                 event = _transcript_metadata(event)
@@ -3574,7 +3719,10 @@ def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
     if not claude_mtime_can_extend_event(last_event_name):
         return
 
-    mtime = datetime.fromtimestamp(safe_mtime(path), timezone.utc)
+    if tail is not None and tail.first_seen is not None and tail.stamp is not None:
+        mtime = datetime.fromtimestamp(tail.stamp[2] / 1e9, timezone.utc)
+    else:
+        mtime = datetime.fromtimestamp(safe_mtime(path), timezone.utc)
     if (mtime - last_event_at).total_seconds() <= CLAUDE_TRANSCRIPT_MTIME_HEARTBEAT_SKEW_SECONDS:
         return
 

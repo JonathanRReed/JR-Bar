@@ -136,18 +136,15 @@ def pi_session_header(path: Path) -> dict[str, Any] | None:
             first = handle.readline(_MAX_LINE_BYTES)
     except OSError:
         return None
-    try:
-        row = json.loads(first)
-    except ValueError:
-        return None
+    row = _header_row(first)
     if not isinstance(row, dict) or row.get("type") != "session":
         return None
     return row
 
 
 def iter_pi_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
-    header = pi_session_header(path)
-    if header is None:
+    header = _header_row(tail.header_data) if tail is not None and tail.header_data is not None else pi_session_header(path)
+    if header is None or header.get("type") != "session":
         return
     session_id = _string(header.get("id"))
     if session_id is None:
@@ -165,7 +162,7 @@ def iter_pi_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -
         message = row.get("message")
         if not isinstance(message, dict):
             continue
-        at = _stamp(row.get("timestamp") or message.get("timestamp"), previous)
+        at = _stamp(row.get("timestamp") or message.get("timestamp"), item.first_seen or previous)
         previous = at
         role = message.get("role")
         if role == "user":
@@ -194,13 +191,20 @@ def gemini_chat_header(path: Path) -> dict[str, Any] | None:
             first = handle.readline(_MAX_LINE_BYTES)
     except OSError:
         return None
+    row = _header_row(first)
+    if not isinstance(row, dict) or not isinstance(row.get("sessionId"), str):
+        return None
+    return row
+
+
+def _header_row(first: str | bytes) -> dict[str, Any] | None:
+    if isinstance(first, bytes):
+        first = first.decode("utf-8", errors="replace")
     try:
         row = json.loads(first)
     except ValueError:
         return None
-    if not isinstance(row, dict) or not isinstance(row.get("sessionId"), str):
-        return None
-    return row
+    return row if isinstance(row, dict) else None
 
 
 def _gemini_message_event(message: dict[str, Any], *, session_id: str, cwd: str | None, previous: datetime, path: Path) -> tuple[HookEvent | None, datetime]:
@@ -221,8 +225,8 @@ def _gemini_message_event(message: dict[str, Any], *, session_id: str, cwd: str 
 
 
 def iter_gemini_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
-    header = gemini_chat_header(path)
-    if header is None:
+    header = _header_row(tail.header_data) if tail is not None and tail.header_data is not None else gemini_chat_header(path)
+    if header is None or not isinstance(header.get("sessionId"), str):
         return
     session_id = header["sessionId"]
     cwd = None
@@ -246,7 +250,9 @@ def iter_gemini_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
         for message in messages:
             if not isinstance(message, dict):
                 continue
-            event, previous = _gemini_message_event(message, session_id=session_id, cwd=cwd, previous=previous, path=path)
+            event, previous = _gemini_message_event(
+                message, session_id=session_id, cwd=cwd, previous=item.first_seen or previous, path=path,
+            )
             if event is not None:
                 yield event
 

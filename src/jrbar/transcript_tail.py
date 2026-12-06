@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +21,8 @@ class TranscriptRow:
     context: object = None
     result: Any = None
     retained_bytes: int | None = None
+    first_seen: datetime | None = None
+    key: bytes | None = None
 
     @property
     def value(self):
@@ -54,27 +60,49 @@ class TranscriptTail:
     size: int = 0
     data: bytes = b""
     rows: dict[tuple[int, int], TranscriptRow] = field(default_factory=dict)
+    mtime_ns: int | None = None
+    stamp: tuple[int, int, int, int, int] | None = None
+    stable: bool = True
+    partial_capture: bool = False
+    reused_prefix: bool = False
+    header_data: bytes | None = None
+    first_seen: Callable[[bytes], datetime] | None = None
+    current_key: bytes | None = None
 
-    def update(self, path: Path) -> None:
+    def update(self, path: Path, *, verify: bool = False, header_bytes: int = 0) -> None:
         with path.open("rb") as handle:
             stat = os.fstat(handle.fileno())
             identity = (stat.st_dev, stat.st_ino)
             growth = stat.st_size - self.size
-            append = self.identity == identity and 0 < growth < self.maximum_bytes
+            self.header_data = handle.readline(header_bytes) if header_bytes else None
+            append = (not verify and self.identity == identity and 0 < growth < self.maximum_bytes
+                      and self.mtime_ns is not None and stat.st_mtime_ns > self.mtime_ns)
             if append:
-                # A rewrite can preserve the old suffix and grow. Verify
-                # every byte whose parse would be reused.
-                handle.seek(self.size - len(self.data))
-                requested = len(self.data) + growth
-                data = handle.read(requested)
-                append = len(data) == requested and data.startswith(self.data)
+                guard = self.data[-256:]
+                handle.seek(self.size - len(guard))
+                append = handle.read(len(guard)) == guard
+                if append:
+                    added = handle.read(growth)
+                    self.stable = len(added) == growth
+                    data = self.data + added
             if not append:
                 handle.seek(max(0, stat.st_size - self.maximum_bytes))
-                data = handle.read(self.maximum_bytes)
+                expected = min(stat.st_size, self.maximum_bytes)
+                data = handle.read(expected)
+                self.stable = len(data) == expected
                 self.rows.clear()
+            after = os.fstat(handle.fileno())
+            self.stamp = transcript_stamp(stat)
+            self.partial_capture = transcript_stamp(after) != self.stamp
+            if self.partial_capture:
+                # Reads are bounded by the size captured at open. A growing
+                # writer can leave that prefix readable for this pass.
+                self.stable &= after.st_size > stat.st_size and after.st_mtime_ns >= stat.st_mtime_ns
+            self.reused_prefix = append
             self.data = data[-self.maximum_bytes:]
             self.identity = identity
             self.size = stat.st_size
+            self.mtime_ns = stat.st_mtime_ns
 
     def lines(self, max_lines: int, *, legacy: bool = False) -> list[str]:
         # Match both existing readers' chunk boundaries and byte caps exactly.
@@ -97,17 +125,34 @@ class TranscriptTail:
             if preceding < 0 or self.data[preceding:preceding + 1] != b"\n":
                 boundary = data.find(b"\n")
                 data = data[boundary + 1:] if boundary >= 0 else b""
+        if self.first_seen is not None and self.partial_capture and not data.endswith(b"\n"):
+            end = data.rfind(b"\n") + 1
+            dropped = len(data) - end
+            data = data[:end]
+        else:
+            dropped = 0
         lines = data.decode("utf-8", errors="replace").splitlines()
         positions = []
         terminated = data.endswith(b"\n")
         if len(lines) == data.count(b"\n") + int(bool(data) and not terminated):
-            start_offset = self.size - len(data)
+            start_offset = self.size - len(data) - dropped
             end = len(data) - int(terminated)
             for _ in range(min(max_lines, len(lines))):
                 start = data.rfind(b"\n", 0, end) + 1
                 positions.append((start_offset + start, end - start))
                 end = start - 1
             positions.reverse()
+        elif self.first_seen is not None:
+            offset = self.size - len(data) - dropped
+            start = 0
+            for separator in _LINE_BREAKS.finditer(data):
+                positions.append((offset + start, separator.start() - start))
+                start = separator.end()
+            if start < len(data):
+                positions.append((offset + start, len(data) - start))
+            positions = positions[-max_lines:]
+            if len(positions) != min(len(lines), max_lines):
+                positions = []
         if legacy and position > 0 and lines:
             lines = lines[1:]
         lines = lines[-max_lines:]
@@ -137,15 +182,22 @@ class TranscriptTail:
             item = self.rows.get(key)
             if item is None:
                 item = TranscriptRow(line)
+                if self.first_seen is not None:
+                    item.key = hashlib.blake2b(
+                        key[0].to_bytes(8, "big") + line.encode("utf-8"), digest_size=16,
+                    ).digest()
+                    item.first_seen = self.first_seen(item.key)
             else:
                 item.text = line
             retained[key] = item
+            self.current_key = item.key
             try:
                 yield item
             finally:
                 # The byte buffer already owns the line. Only the parser
                 # needs its decoded text, while it has this row.
                 item.text = None
+                self.current_key = None
         self.rows = retained
 
 
@@ -155,3 +207,11 @@ def transcript_rows(lines, tail: TranscriptTail | None = None):
         return
     for line in lines:
         yield TranscriptRow(line)
+
+
+def transcript_stamp(stat: os.stat_result) -> tuple[int, int, int, int, int]:
+    return (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size, stat.st_ctime_ns)
+
+
+# UTF-8 encodings of the separators recognized by str.splitlines().
+_LINE_BREAKS = re.compile(rb"\r\n|[\n\r\v\f\x1c-\x1e]|\xc2\x85|\xe2\x80[\xa8\xa9]")

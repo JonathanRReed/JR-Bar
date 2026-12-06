@@ -267,9 +267,6 @@ else:
             replay = getattr(self, "_transcript_replay", None)
             if replay is not None and replay.source is monitor:
                 return
-            replay_options = {}
-            if callable(getattr(monitor, "iter_transcript_replay_records", None)):
-                replay_options["cutoff"] = getattr(self, "transcript_watermark", None)
             self._transcript_service().request(
                 monitor,
                 known_signature=getattr(
@@ -278,7 +275,6 @@ else:
                     None,
                 ),
                 callback=self._transcript_batch_ready,
-                **replay_options,
             )
             retry = getattr(self, "_transcript_replay_retry", None)
             if retry is not None and retry.source is monitor:
@@ -358,14 +354,16 @@ else:
                 replay.pending_edge = self._event_refresh_edge()
             end = min(len(records), start + TRANSCRIPT_CHUNK_RECORDS)
             deadline = time.thread_time() + TRANSCRIPT_CHUNK_CPU_SECONDS
+            progress = getattr(replay.batch, "progress", None)
             for index in range(start, end):
                 if index > start and time.thread_time() >= deadline:
                     break
                 record = records[index]
                 logged_at = getattr(record, "logged_at", None)
-                if logged_at is None or (
-                    replay.cutoff is not None and logged_at <= replay.cutoff
-                ):
+                key = progress[index] if progress is not None else None
+                already_applied = (replay.source.transcript_record_delivered(key) if key is not None else
+                                   replay.cutoff is not None and logged_at is not None and logged_at <= replay.cutoff)
+                if logged_at is None or already_applied:
                     replay.index = index + 1
                     continue
                 try:
@@ -376,6 +374,8 @@ else:
                     )
                     replay.index = index + 1
                     continue
+                if key is not None:
+                    replay.source.acknowledge_transcript_record(key)
                 replay.index = index + 1
                 if replay.pending_watermark is None or logged_at > replay.pending_watermark:
                     replay.pending_watermark = logged_at

@@ -7,14 +7,22 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
+from operator import attrgetter
 
 MAX_TRANSCRIPT_BATCH_RECORDS = 4_000
 MAX_TRANSCRIPT_SCAN_RECORDS = 100_000
 MAX_TRANSCRIPT_CALLBACKS = 16
-MAX_TRANSCRIPT_SCAN_ATTEMPTS = 3
 TRANSCRIPT_REASON_SCAN_FAILED = "transcript_scan_failed"
 TRANSCRIPT_REASON_INVALID_MONITOR = "transcript_monitor_invalid"
 TRANSCRIPT_REASON_SCAN_BUDGET = "transcript_scan_budget_exceeded"
+
+TranscriptRecordKey = tuple[tuple[str, str], bytes]
+
+
+@dataclass(frozen=True, slots=True)
+class TranscriptObservation:
+    record: object
+    key: TranscriptRecordKey | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +32,7 @@ class TranscriptFallbackBatch:
     signature: object | None
     records: tuple[object, ...]
     reason: str | None = None
+    progress: tuple[TranscriptRecordKey | None, ...] | None = None
 
     @property
     def accepted(self) -> bool:
@@ -174,13 +183,13 @@ class TranscriptFallbackService:
 
         return self._ordered_batch(bounded_records())
 
-    def _ordered_batch(self, records) -> tuple[object, ...]:
+    def _ordered_batch(self, records, *, key=attrgetter("logged_at")) -> tuple[object, ...]:
         latest = heapq.nlargest(
             self._maximum_records,
             records,
-            key=lambda record: record.logged_at,
+            key=key,
         )
-        latest.sort(key=lambda record: record.logged_at)
+        latest.sort(key=key)
         return tuple(latest)
 
     def _scan(self, request: _Request) -> TranscriptFallbackBatch:
@@ -198,21 +207,28 @@ class TranscriptFallbackService:
         try:
             signature = signature_reader()
             replay_reader = getattr(monitor, "iter_transcript_replay_records", None)
-            if not request.force and signature == request.known_signature:
+            progress = None
+            pending = getattr(monitor, "transcript_replay_pending", None)
+            if (not request.force and signature == request.known_signature
+                    and not (callable(pending) and pending())):
                 records = ()
             elif callable(replay_reader):
-                for _ in range(MAX_TRANSCRIPT_SCAN_ATTEMPTS):
-                    records = self._ordered_batch(
-                        replay_reader(signature, request.cutoff, self._maximum_scanned_records)
-                    )
-                    confirmed = signature_reader()
-                    if confirmed == signature:
-                        break
-                    # Publish only a stable scan. A later file could
-                    # otherwise advance the watermark past an earlier edit.
-                    signature = confirmed
-                else:
-                    raise OSError("transcript files changed throughout the scan")
+                scanned_keys: set[TranscriptRecordKey] = set()
+
+                def observations():
+                    for item in replay_reader(signature, self._maximum_scanned_records):
+                        if request.known_signature is None and item.key is not None:
+                            scanned_keys.add(item.key)
+                        yield item
+
+                latest = self._ordered_batch(observations(), key=attrgetter("record.logged_at"))
+                if scanned_keys:
+                    # Preserve the old cold-start horizon. Older history
+                    # outside the initial batch is not live replay.
+                    for key in scanned_keys.difference(item.key for item in latest):
+                        monitor.acknowledge_transcript_record(key)
+                records = tuple(item.record for item in latest)
+                progress = tuple(item.key for item in latest)
             else:
                 records = self._latest_records(record_reader(), request.cutoff)
         except OverflowError:
@@ -236,6 +252,7 @@ class TranscriptFallbackService:
             id(monitor),
             signature,
             records,
+            progress=progress,
         )
 
     def _run(self, request: _Request) -> None:

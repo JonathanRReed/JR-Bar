@@ -14,6 +14,13 @@ from jrbar.transcript_runtime import TranscriptFallbackBatch
 from jrbar.transcript_tail import TranscriptTail
 
 
+def collect_applied(monitor, signature, limit=10):
+    observations = tuple(monitor.iter_transcript_replay_records(signature, limit))
+    for item in observations:
+        monitor.acknowledge_transcript_record(item.key)
+    return tuple(item.record for item in observations)
+
+
 @pytest.fixture
 def replay_rig(monkeypatch):
     controller = production.JRStatusBarController()
@@ -123,7 +130,7 @@ def test_replay_skips_unchanged_evicted_files_after_discovery(tmp_path, monkeypa
         write(path, old, "w")
     sources = (SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, tmp_path),)
     monitor = AgentMonitor(sources=sources, transcript_records_cache_max_bytes=1)
-    assert len(tuple(monitor.iter_transcript_replay_records(monitor.input_signature(), None, 10))) == 2
+    assert len(collect_applied(monitor, monitor.input_signature())) == 2
     assert not monitor._transcript_records_cache
     write(right, newer, "a")
     # Discovery can race a write. Replay should verify the old file's
@@ -139,18 +146,18 @@ def test_replay_skips_unchanged_evicted_files_after_discovery(tmp_path, monkeypa
         stats.append(path)
         return original_stat(path, **kwargs)
 
-    def count_read(tail, path):
+    def count_read(tail, path, **kwargs):
         reads.append(path)
-        return original_update(tail, path)
+        return original_update(tail, path, **kwargs)
 
     monkeypatch.setattr(Path, "stat", count_stat)
     monkeypatch.setattr(TranscriptTail, "update", count_read)
-    records = tuple(monitor.iter_transcript_replay_records(signature, old, 10))
+    records = collect_applied(monitor, signature)
     assert records == expected
     assert reads == [right]
     assert stats.count(left) == 1
     with pytest.raises(OverflowError):
-        tuple(monitor.iter_transcript_replay_records(signature, newer, 2))
+        collect_applied(monitor, signature, limit=2)
 
 
 def test_empty_transcript_batch_skips_projection_and_publication(replay_rig, monkeypatch):
@@ -175,7 +182,7 @@ def test_replay_detects_an_in_place_rewrite_with_preserved_size_and_mtime(tmp_pa
     monitor = AgentMonitor(sources=(SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, tmp_path),),
                            transcript_records_cache_max_bytes=cache_bytes)
     first_signature = monitor.input_signature()
-    first, = monitor.iter_transcript_replay_records(first_signature, None, 10)
+    collect_applied(monitor, first_signature)
     before = path.stat()
     path.write_text('{"type":"user","timestamp":"2026-10-02T00:00:00Z","message":{"content":"other"}}\n')
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
@@ -185,7 +192,7 @@ def test_replay_detects_an_in_place_rewrite_with_preserved_size_and_mtime(tmp_pa
     )
     signature = monitor.input_signature()
     assert signature != first_signature
-    record, = monitor.iter_transcript_replay_records(signature, first.logged_at, 10)
+    record, = collect_applied(monitor, signature)
     assert record.message == "other"
 
 
@@ -204,12 +211,11 @@ def test_replay_rechecks_a_file_that_grew_after_discovery(tmp_path):
     append(second, 1, "second", "w")
     monitor = AgentMonitor(sources=(SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, tmp_path),),
                            transcript_records_cache_max_bytes=1)
-    old = tuple(monitor.iter_transcript_replay_records(monitor.input_signature(), None, 10))
-    cutoff = max(row.logged_at for row in old)
+    collect_applied(monitor, monitor.input_signature())
     append(second, 3, "later")
     discovered = monitor.input_signature()
     append(first, 2, "earlier")
-    new = sorted(monitor.iter_transcript_replay_records(discovered, cutoff, 10), key=lambda row: row.logged_at)
+    new = sorted(collect_applied(monitor, discovered), key=lambda row: row.logged_at)
     assert [row.message for row in new] == ["earlier", "later"]
 
 
