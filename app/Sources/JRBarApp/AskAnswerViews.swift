@@ -13,7 +13,7 @@ import SwiftUI
 struct AskRiskMark: View {
     var size: CGFloat = 10
 
-    static let help = "Destructive: this command can lose work if it runs by mistake"
+    static let help = "Destructive — this command can lose work if it runs by mistake"
 
     var body: some View {
         Image(systemName: "exclamationmark.triangle.fill")
@@ -134,7 +134,7 @@ struct AskChoiceMenuItems: View {
             }
         } else {
             ForEach(choices, id: \.question) { choice in
-                Section(choice.header.map { "\($0): \(choice.question)" } ?? choice.question) {
+                Section(choice.header.map { "\($0) — \(choice.question)" } ?? choice.question) {
                     ForEach(choice.options, id: \.self) { label in
                         Toggle(label, isOn: Binding(
                             get: { picks.isPicked(label, in: choice) },

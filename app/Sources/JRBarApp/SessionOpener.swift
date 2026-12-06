@@ -41,8 +41,8 @@ enum SessionOpener {
         guard !Task.isCancelled else { return cancelled }
         // A mirrored peer session has no local window to raise.
         if CoreSession.isRemoteID(id) {
-            return CoreSession.remoteMachine(inID: id).map { "Running on \($0). Open it there" }
-                ?? "A remote session. Open it on the machine it runs on"
+            return CoreSession.remoteMachine(inID: id).map { "Running on \($0) — open it there" }
+                ?? "A remote session — open it on the machine it runs on"
         }
         guard let wiring else { return notAnswering }
         let reply: CoreReply

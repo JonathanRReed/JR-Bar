@@ -121,7 +121,7 @@ enum AskVerbs {
         case .approve, .always:
             if chooses(ask) { return "Pick one of its options" }
             if case .always = verdict, approves(ask) {
-                return "This one has no rule to remember. Approve it once instead"
+                return "This one has no rule to remember — approve it once instead"
             }
         case .choose:
             if chooses(ask) { return "Pick an answer for every question first" }
@@ -445,7 +445,7 @@ final class AskAnswerDesk {
     func refusal(_ ask: CoreAsk, _ verdict: AskVerdict) -> String? {
         guard let session = ask.session, !session.isEmpty else { return Self.noSession }
         if CoreSession.isRemoteID(session) {
-            return "Runs on \(CoreSession.remoteMachine(inID: session) ?? "another Mac"): answer it there"
+            return "Runs on \(CoreSession.remoteMachine(inID: session) ?? "another Mac") — answer it there"
         }
         guard AskVerbs.allows(verdict, on: ask) else { return AskVerbs.refusal(verdict, on: ask) }
         return pending.contains(session) ? "An answer is already on its way" : nil
@@ -492,7 +492,7 @@ final class AskAnswerDesk {
     /// Said when the background service never confirmed: a timeout or a dropped
     /// connection may come after the answer went out, so the line does not
     /// claim the ask is still open.
-    static let unconfirmedLine = "Not confirmed: check the session before answering again"
+    static let unconfirmedLine = "Not confirmed — check the session before answering again"
 
     /// What a failed send says: nothing left the app for a connection that
     /// was never there; for a wait that ran out, nobody knows.

@@ -414,7 +414,7 @@ public final class CoreModel {
     /// nothing put on the socket.
     nonisolated static let demoRefusal = CoreReply(
         id: "", ok: false,
-        error: CoreReplyError(code: "demo", message: "That is the demo ask. Nothing was sent to any agent"))
+        error: CoreReplyError(code: "demo", message: "That is the demo ask — nothing was sent to any agent"))
 
     /// The `answer_ask` arguments for a decision word — pure, so what an
     /// Always allow or a picked option puts on the wire is a test.

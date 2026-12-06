@@ -37,7 +37,7 @@ public struct BuddyFocus: Equatable, Sendable {
     }
 
     /// "Claude · rename-the-fish — waiting on you".
-    public var line: String { "\(provider) · \(session): \(phrase.text)" }
+    public var line: String { "\(provider) · \(session) — \(phrase.text)" }
 
     /// The most attention-worthy session: the longest-waiting ask first
     /// (the same pick the tap makes), then the freshest failure, then

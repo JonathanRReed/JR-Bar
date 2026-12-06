@@ -159,7 +159,7 @@ enum AgentPaletteRows {
         }
         let note: String?
         if row.isRemote {
-            note = "Runs on \(row.remoteMachine ?? "another Mac"): answer it there"
+            note = "Runs on \(row.remoteMachine ?? "another Mac") — answer it there"
         } else if let decided {
             note = decided
         } else if !ask.canAnswer, !AskVerbs.chooses(ask) {
