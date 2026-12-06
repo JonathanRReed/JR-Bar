@@ -542,8 +542,8 @@ struct UsageGraphView: View {
     nonisolated static func legendRows(_ graph: CoreUsageGraph)
         -> [(key: String, id: String, label: String, series: CoreUsageGraph.Series?)] {
         var rows: [(key: String, id: String, label: String, series: CoreUsageGraph.Series?)] = []
-        for id in graph.providers {
-            let providerSeries = graph.series.filter { $0.providerId == id }
+        for id in graph.providers.firstRows(by: { $0 }) {
+            let providerSeries = graph.series.filter { $0.providerId == id }.firstRows(by: \.seriesKey)
             if providerSeries.count <= 1 {
                 rows.append((id, id, ProviderStyle.style(for: id).name, providerSeries.first))
             } else {
@@ -552,7 +552,7 @@ struct UsageGraphView: View {
                 }
             }
         }
-        return rows
+        return rows.firstRows(by: \.key)
     }
 
     /// A series' name as the legend and the readout say it: the provider's
@@ -724,14 +724,16 @@ struct UsageHeatmapGrid: View {
     private var rows: [(id: String, label: String, provider: CoreUsageHeatmap.Provider)] {
         var out: [(String, String, CoreUsageHeatmap.Provider)] =
             [("all", "All", heatmap.aggregate)]
-        for id in providers where id != "all" {
+        let ordered = providers.firstRows(by: { $0 })
+        for id in ordered where id != "all" {
             guard let provider = heatmap.providers[id] else { continue }
             out.append((id, ProviderStyle.style(for: id).name, provider))
         }
         // A provider in the heatmap but not the resolved set still
         // earned its row — the reply asked for it once.
-        for (id, provider) in heatmap.providers
-        where id != "all" && !providers.contains(id) {
+        let known = Set(ordered)
+        for (id, provider) in heatmap.providers.sorted(by: { $0.key < $1.key })
+        where id != "all" && !known.contains(id) {
             out.append((id, ProviderStyle.style(for: id).name, provider))
         }
         return out

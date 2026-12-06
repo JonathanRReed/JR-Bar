@@ -67,7 +67,7 @@ struct CoreStateAccumulator {
                 if Self.patchable.contains(key) { slices[key] = raw }
                 if key == .sessions { sessions = Self.sessionFields(raw) }
                 switch key {
-                case .sessions: next.sessions = value.sessions
+                case .sessions: next.sessions = value.sessions.firstRows(by: \.id)
                 case .aggregate: next.aggregate = value.aggregate
                 case .asks: next.asks = value.asks
                 case .devices: next.devices = value.devices
@@ -117,7 +117,7 @@ struct CoreStateAccumulator {
         var result: [String: [String: JSONValue]] = [:]
         guard case .array(let rows) = value else { return result }
         for case .object(let fields) in rows {
-            if case .string(let id) = fields["id"] { result[id] = fields }
+            if case .string(let id) = fields["id"], result[id] == nil { result[id] = fields }
         }
         return result
     }

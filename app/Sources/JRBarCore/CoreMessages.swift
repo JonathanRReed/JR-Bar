@@ -3342,6 +3342,7 @@ public struct CoreUsageGraphDocument: Codable, Hashable, Sendable {
 /// before the provider had any samples — and the line must break
 /// there rather than pretend a flat zero.
 public struct CoreUsageGraph: Codable, Hashable, Sendable {
+    public static let maximumDays = 3660
     public var days: Int
     public var periodLabel: String
     /// `tokens` | `cost` | `sessions` | `percent`.
@@ -3419,7 +3420,7 @@ public struct CoreUsageGraph: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        days = (try? c.decodeIfPresent(Int.self, forKey: .days)) ?? 7
+        days = min(Self.maximumDays, max(0, (try? c.decodeIfPresent(Int.self, forKey: .days)) ?? 7))
         periodLabel = (try? c.decodeIfPresent(String.self, forKey: .periodLabel)) ?? ""
         metric = (try? c.decodeIfPresent(String.self, forKey: .metric)) ?? "tokens"
         labels = (try? c.decodeIfPresent([String].self, forKey: .labels)) ?? []
@@ -3437,6 +3438,7 @@ public struct CoreUsageGraph: Codable, Hashable, Sendable {
         )
         series = ((try? c.decodeIfPresent([Series].self, forKey: .series)) ?? [])
             .filter { !$0.providerId.isEmpty }
+            .firstRows(by: \.seriesKey)
     }
 }
 

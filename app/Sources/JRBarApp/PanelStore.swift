@@ -897,12 +897,11 @@ final class PanelStore {
         // about, so it gets a row of its own rather than disappearing.
         // One row per session, the oldest ask first: a row's id is its
         // session, and two rows with one id are one row to the list.
-        var seenOrphans = Set<String>()
-        let orphanAsks = state.orphanAsks.sorted { ($0.openedAt ?? .infinity) < ($1.openedAt ?? .infinity) }
+        let orphanAsks = state.orphanAsks.sorted { TimestampOrder.oldest($0.openedAt, $1.openedAt) }
         let orphans = orphanAsks.map {
             SessionRow(orphanAsk: $0, document: document,
                        style: style(for: SessionRow.orphanProvider(of: $0)))
-        }.filter { seenOrphans.insert($0.id).inserted }
+        }.firstRows(by: \.id)
         // A sub-agent's ask, published only while sub-agent asks are on and
         // counted in the header like any other, gets a row of its own: its
         // own session, carrying the same Approve and Deny as a main
@@ -910,7 +909,7 @@ final class PanelStore {
         // so it cannot share its parent's row (which may hold an ask of its
         // own). With the setting off no worker ask is published and none of
         // these rows exist.
-        let listed: [CoreSession] = state.mainSessions + state.askingWorkers
+        let listed = (state.mainSessions + state.askingWorkers).firstRows(by: \.id)
         let previous = rowsMemo?.inputs.settings == inputs.settings ? rowsMemo?.byID : nil
         var byID: [String: RowMemo] = [:]
         let built: [SessionRow] = listed.map { session in
@@ -928,7 +927,7 @@ final class PanelStore {
             rowProjections += 1
             return row
         }
-        let rows: [SessionRow] = built + orphans
+        let rows = (built + orphans).firstRows(by: \.id)
         func rank(_ row: SessionRow) -> Int {
             row.ask != nil ? 0 : row.activity.sortRank
         }
@@ -941,8 +940,8 @@ final class PanelStore {
         let sorted = rows.sorted { a, b in
             let ra = rank(a), rb = rank(b)
             if ra != rb { return ra < rb }
-            if ra == 0 { return askAge(a) < askAge(b) }
-            return (a.since ?? .distantPast) > (b.since ?? .distantPast)
+            if ra == 0 { return TimestampOrder.oldest(askAge(a), askAge(b)) }
+            return TimestampOrder.newest(a.since?.timeIntervalSince1970, b.since?.timeIntervalSince1970)
         }
         return RowsMemo(inputs: inputs, rows: sorted, byID: byID)
     }

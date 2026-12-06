@@ -95,8 +95,8 @@ public struct EventLogFilter: Equatable, Sendable {
 
     public static func newestFirst(_ events: [CoreEvent]) -> [CoreEvent] {
         events.enumerated().sorted { a, b in
-            let first = a.element.at.flatMap { $0.isFinite ? $0 : nil } ?? -.infinity
-            let second = b.element.at.flatMap { $0.isFinite ? $0 : nil } ?? -.infinity
+            let first = TimestampOrder.finite(a.element.at, fallback: -.infinity)
+            let second = TimestampOrder.finite(b.element.at, fallback: -.infinity)
             return first == second ? a.offset > b.offset : first > second
         }.map(\.element)
     }

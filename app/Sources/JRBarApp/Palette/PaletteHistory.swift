@@ -36,7 +36,7 @@ enum HistoryPaletteRows {
                       verbs: HistoryPaletteVerbs) -> [PaletteItem] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard trimmed.count >= minimumQuery else { return [] }
-        let hits = HistoryFilter(text: trimmed).apply(rows).sorted { $0.at > $1.at }.prefix(limit)
+        let hits = HistoryFilter(text: trimmed).apply(rows).sorted { TimestampOrder.newest($0.at, $1.at) }.prefix(limit)
         var items = hits.map { row in
             var actions = [PaletteAction(id: "show", title: "Show in History", symbol: "clock.arrow.circlepath") {
                 verbs.show(row, trimmed)

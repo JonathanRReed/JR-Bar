@@ -72,7 +72,7 @@ struct ColorVisionNote: View {
                 })
             }
         }
-        let entries = Dictionary(uniqueKeysWithValues: colors.map { ($0.id, $0) })
+        let entries = Dictionary(colors.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return collisions.compactMap { collision in
             guard let first = entries[collision.first], let second = entries[collision.second] else { return nil }
             let nudge = ColorVision.nudge(second.hex, awayFrom: first.hex).map { nudged in

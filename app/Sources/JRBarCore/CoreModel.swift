@@ -490,7 +490,7 @@ public final class CoreModel {
         try Task.checkCancellation()
         let decoded = try ReplyDecoding.decode([CoreHistoryRow].self, from: .array(rows))
         try Task.checkCancellation()
-        return decoded.sorted { $0.at > $1.at }
+        return decoded.firstRows(by: \.id).sorted { TimestampOrder.newest($0.at, $1.at) }
     }
     /// `list_roster`: the daemon's whole retained session set — the rows
     /// `state.sessions` filters plus everything panel aging would hide —

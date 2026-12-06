@@ -240,13 +240,16 @@ public struct UsagePunchCard: Equatable, Sendable {
     /// after `end`.
     public static func cells(from start: Double, to end: Double,
                              calendar: Calendar = .current) -> Set<Cell> {
+        guard start.isFinite, start <= end,
+              (Date.distantPast.timeIntervalSince1970...Date.distantFuture.timeIntervalSince1970).contains(end) else {
+            return []
+        }
         let first = max(start, end - 7 * 86_400)
-        guard first <= end else { return [] }
+        let hours = Int(clampingFinite: (end - first) / 3600, to: 0...168) ?? 0
         var cells: Set<Cell> = [cell(of: Date(timeIntervalSince1970: end), calendar: calendar)]
-        var at = first
-        while at <= end {
+        for hour in 0...hours {
+            let at = first + Double(hour) * 3600
             cells.insert(cell(of: Date(timeIntervalSince1970: at), calendar: calendar))
-            at += 3600
         }
         return cells
     }

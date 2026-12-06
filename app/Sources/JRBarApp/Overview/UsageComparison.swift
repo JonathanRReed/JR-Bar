@@ -57,10 +57,11 @@ struct UsageComparison: Equatable {
     nonisolated static func make(_ document: CoreUsageGraph) -> UsageComparison? {
         let graph = UsageSourceReading.providerGraph(document)
         guard ["tokens", "sessions", "cost"].contains(graph.metric) else { return nil }
+        let daysInRange = min(CoreUsageGraph.maximumDays, max(0, graph.days))
         let ids = Set(graph.providers + graph.series.map(\.providerId)).sorted()
         let groups = Dictionary(grouping: graph.series, by: \.providerId)
         func usable(_ series: CoreUsageGraph.Series) -> [Double] {
-            Array(series.values.prefix(max(0, graph.days))).filter { $0.isFinite && $0 >= 0 }
+            Array(series.values.prefix(daysInRange)).filter { $0.isFinite && $0 >= 0 }
         }
         let amounts: [String: Amount] = Dictionary(uniqueKeysWithValues: ids.map { id in
             let rows = groups[id] ?? []
@@ -90,7 +91,7 @@ struct UsageComparison: Equatable {
             let right = b.amount.value ?? -1
             return left == right ? a.id < b.id : left > right
         }
-        let days = (0..<max(0, graph.days)).map { day in
+        let days = (0..<daysInRange).map { day in
             var portions: [Portion] = []
             var missing: [String] = []
             var unpriced: [String] = []

@@ -287,7 +287,7 @@ public struct EffectDefinition: Codable, Hashable, Sendable, Identifiable {
         self.description = description
         self.meaning = meaning
         self.surfaces = surfaces
-        self.parameters = parameters
+        self.parameters = parameters.firstRows(by: \.name)
         self.safety = safety
         self.energy = energy
         self.reduceMotionFallback = reduceMotionFallback
@@ -382,14 +382,14 @@ public struct EffectDefinition: Codable, Hashable, Sendable, Identifiable {
     /// out-of-range values clamped, in declared order.
     public func normalizedParameters(_ values: [String: JSONValue]) -> [String: JSONValue] {
         var result: [String: JSONValue] = [:]
-        for parameter in parameters {
+        for parameter in parameters.firstRows(by: \.name) {
             result[parameter.name] = parameter.normalize(values[parameter.name])
         }
         return result
     }
 
     public var defaultParameters: [String: JSONValue] {
-        Dictionary(uniqueKeysWithValues: parameters.map { ($0.name, $0.defaultValue) })
+        Dictionary(parameters.map { ($0.name, $0.defaultValue) }, uniquingKeysWith: { first, _ in first })
     }
 }
 

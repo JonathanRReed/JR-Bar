@@ -531,7 +531,7 @@ extension LightExplainer.Context {
     /// not a silent gap the reason line can't name.
     var workingSessions: [CoreSession] {
         mains.filter { ($0.lifecycle ?? "active") == "active" && SessionActivity.reduce($0) == .working }
-            .sorted { ($0.since ?? 0) > ($1.since ?? 0) }
+            .sorted { TimestampOrder.newest($0.since, $1.since) }
     }
 
     /// The oldest open ask with its session (asks pinned in `state.asks`

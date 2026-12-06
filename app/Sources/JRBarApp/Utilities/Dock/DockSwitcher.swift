@@ -2136,8 +2136,8 @@ enum DockSwitcherThumbs {
         guard let shareable = try? await SCShareableContent.excludingDesktopWindows(
             false, onScreenWindowsOnly: !offscreen) else { return }
         guard !isStale() else { return }
-        let byID = Dictionary(uniqueKeysWithValues:
-            shareable.windows.map { ($0.windowID, $0) })
+        let byID = Dictionary(shareable.windows.map { ($0.windowID, $0) },
+                              uniquingKeysWith: { first, _ in first })
         let scale = NSScreen.main?.backingScaleFactor ?? 2
         for item in items {
             guard !isStale() else { return }

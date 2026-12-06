@@ -732,7 +732,7 @@ struct BankPager: View {
             .help("Previous bank (wraps)")
             .accessibilityLabel("Previous bank")
             HStack(spacing: 7) {
-                ForEach(0..<banks.count, id: \.self) { index in
+                ForEach(0..<min(DeckBanks.maximumCount, max(0, banks.count)), id: \.self) { index in
                     Circle()
                         .fill(index == banks.index ? Color.primary.opacity(0.8) : Color.primary.opacity(0.2))
                         .frame(width: index == banks.index ? 7 : 6, height: index == banks.index ? 7 : 6)
