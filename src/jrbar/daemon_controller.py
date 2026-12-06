@@ -4998,7 +4998,7 @@ class StatusBarController(NSObject):
         held = getattr(self, "_held_completions", None)
         if held is None:
             held = self._held_completions = set()
-        prior_events = getattr(self, "_notification_events_by_work_key", {})
+        prior_events = getattr(self, "_notification_events_by_work_key", None) or {}
         for agent_id in held:
             status = statuses_by_id.get(agent_id)
             if (
