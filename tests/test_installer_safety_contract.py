@@ -62,8 +62,8 @@ def test_package_installs_payload_without_mutating_external_integrations__and_2_
     # The user's ~/.local/bin link, the older /usr/local/bin one and the
     # pre-rename name are each removed only when they point into a JR-Bar
     # bundle (tests/test_uninstall_script.py runs it).
-    assert '"$TARGET_HOME/.local/bin/jrbar /usr/local/bin/jrbar"' in text
-    assert 'for link in $CLI_LINKS /usr/local/bin/sidepulse' in text
+    assert 'CLI_LINKS=("$TARGET_HOME/.local/bin/jrbar" "/usr/local/bin/jrbar")' in text
+    assert 'for link in "${CLI_LINKS[@]}" /usr/local/bin/sidepulse' in text
     assert 'points_into_jrbar "$link"' in text
     assert '*/JR-Bar.app/Contents/*|*/JR-Bar-dev.app/Contents/*' in text
     assert "--purge-state" in text

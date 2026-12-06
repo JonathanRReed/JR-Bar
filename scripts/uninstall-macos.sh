@@ -24,8 +24,7 @@ set -euo pipefail
 
 PACKAGE_ID="com.jonathanreed.jrbar"
 LEGACY_PACKAGE_ID="io.sidepulse.app"
-# The retired Python menu bar's LaunchAgent, and its pre-rename labels.
-RETIRED_AGENT_LABELS="com.jonathanreed.jrbar.app io.sidepulse.agentstatus com.sidepulse.agentstatus"
+AGENT_LABELS="com.jonathanreed.jrbar.core com.jonathanreed.jrbar.ui com.jonathanreed.jrbar.app io.sidepulse.agentstatus com.sidepulse.agentstatus"
 RECEIPT_DIR="/var/db/jrbar"
 LEGACY_RECEIPT_DIR="/var/db/sidepulse"
 PURGE_STATE=0
@@ -91,7 +90,7 @@ fi
 if [ -n "${JRBAR_HOME:-}" ]; then
     TARGET_HOME="$JRBAR_HOME"
 else
-    TARGET_HOME="$(/usr/bin/dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory 2>/dev/null | /usr/bin/awk '{print $2}')"
+    TARGET_HOME="$(/usr/bin/dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory 2>/dev/null | /usr/bin/sed -n 's/^NFSHomeDirectory: //p')"
 fi
 if [ -z "$TARGET_HOME" ] || [ ! -d "$TARGET_HOME" ] || [ -L "$TARGET_HOME" ]; then
     echo "Could not resolve a safe home directory for $TARGET_USER." >&2
@@ -158,14 +157,23 @@ APP_BINARY="$APP_PATH/Contents/MacOS/JR-Bar"
 CORE_BINARY="$APP_PATH/Contents/Helpers/jrbar-core.app/Contents/MacOS/jrbar-core"
 
 if [ ! -x "$CORE_BINARY" ]; then
-    if [ "$DRY_RUN" -eq 1 ]; then
-        echo "note: the bundled daemon is missing ($CORE_BINARY); a real run would stop here."
-    else
-        echo "JR-Bar's bundled daemon is missing: $CORE_BINARY" >&2
-        exit 2
-    fi
+    for candidate_app in "${APP_PATHS[@]}"; do
+        candidate_core="$candidate_app/Contents/Helpers/jrbar-core.app/Contents/MacOS/jrbar-core"
+        if [ -x "$candidate_core" ]; then
+            CORE_BINARY="$candidate_core"
+            break
+        fi
+    done
+fi
+if [ ! -x "$CORE_BINARY" ] && [ -x "$TARGET_HOME/.local/share/jrbar/venv/bin/jrbar" ]; then
+    CORE_BINARY="$TARGET_HOME/.local/share/jrbar/venv/bin/jrbar"
 fi
 
+USER_XDG=()
+for name in XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME; do
+    value="${!name-}"
+    case "$value" in /*) USER_XDG+=("$name=$value") ;; esac
+done
 run_as_user() {
     act /bin/launchctl asuser "$TARGET_UID" \
         /usr/bin/sudo -H -u "$TARGET_USER" \
@@ -173,6 +181,7 @@ run_as_user() {
             HOME="$TARGET_HOME" \
             USER="$TARGET_USER" \
             LOGNAME="$TARGET_USER" \
+            ${USER_XDG[@]+"${USER_XDG[@]}"} \
             "$@"
 }
 
@@ -195,13 +204,8 @@ quit_process() {
         /bin/sleep 0.5
     done
 }
-quit_process "JR-Bar"
-quit_process "jrbar-core"
-
-# Remove only JR-Bar-owned integrations. Provider installers preserve every
-# unrelated hook entry. An install from before the Swift app may still hold
-# the retired menu bar's LaunchAgent: boot it out and unlink its plist.
-for label in $RETIRED_AGENT_LABELS; do
+# Boot the jobs out first so launchd cannot restart them during the quit.
+for label in $AGENT_LABELS; do
     plist="$TARGET_HOME/Library/LaunchAgents/$label.plist"
     if [ -f "$plist" ] || [ -L "$plist" ]; then
         if [ "$DRY_RUN" -eq 1 ]; then
@@ -210,8 +214,12 @@ for label in $RETIRED_AGENT_LABELS; do
             /bin/launchctl bootout "gui/$TARGET_UID" "$plist" >/dev/null 2>&1 || true
         fi
         act /bin/rm -f "$plist"
+    elif [ "$DRY_RUN" -eq 0 ]; then
+        /bin/launchctl bootout "gui/$TARGET_UID/$label" >/dev/null 2>&1 || true
     fi
 done
+quit_process "JR-Bar"
+quit_process "jrbar-core"
 # Claude Code's status line points at a shim inside this bundle: put back
 # the one the person had (or remove ours) before the bundle goes.
 #
@@ -219,28 +227,38 @@ done
 # removed is. Report unfinished hook cleanup after the other integrations
 # are removed.
 FAILED_HOOK_STEPS=""
-if ! run_as_user "$CORE_BINARY" agent-monitor uninstall claude-statusline; then
-    FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
+if [ ! -x "$CORE_BINARY" ]; then
+    echo "JR-Bar's bundled daemon is missing. Skipping provider hook cleanup and continuing the uninstall." >&2
+    FAILED_HOOK_STEPS="provider hook cleanup"
+else
+    if ! run_as_user "$CORE_BINARY" agent-monitor uninstall claude-statusline; then
+        FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
   agent-monitor uninstall claude-statusline"
-fi
-HOOK_PURGE=()
-if [ "$PURGE_STATE" -eq 1 ]; then
-    HOOK_PURGE=(--purge-backups)
-fi
-if ! run_as_user "$CORE_BINARY" agent-monitor uninstall all ${HOOK_PURGE[@]+"${HOOK_PURGE[@]}"}; then
-    FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
+    fi
+    HOOK_PURGE=()
+    if [ "$PURGE_STATE" -eq 1 ]; then
+        HOOK_PURGE=(--purge-backups)
+    fi
+    if ! run_as_user "$CORE_BINARY" agent-monitor uninstall all ${HOOK_PURGE[@]+"${HOOK_PURGE[@]}"}; then
+        FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
   agent-monitor uninstall all"
-fi
-if ! run_as_user "$CORE_BINARY" sdejectguard uninstall --scope user; then
-    FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
+    fi
+    if ! run_as_user "$CORE_BINARY" sdejectguard uninstall --scope user; then
+        FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
   sdejectguard uninstall --scope user"
+    fi
 fi
 # Switch the login item off while the bundle is still here (the app answers
 # JRBAR_LOGIN_ITEM=off and exits). Only when the app is going: a kept app keeps
 # its choice. A failure only means it was never on.
-if [ "$REMOVE_APP" -eq 1 ] && { [ "$DRY_RUN" -eq 1 ] || [ -x "$APP_BINARY" ]; }; then
-    run_as_user JRBAR_LOGIN_ITEM=off "$APP_BINARY" \
-        || echo "note: could not switch the login item off; if JR-Bar is still listed, remove it in System Settings > General > Login Items." >&2
+if [ "$REMOVE_APP" -eq 1 ]; then
+    for candidate_app in "${APP_PATHS[@]}"; do
+        candidate_binary="$candidate_app/Contents/MacOS/JR-Bar"
+        if [ "$DRY_RUN" -eq 1 ] || [ -x "$candidate_binary" ]; then
+            run_as_user JRBAR_LOGIN_ITEM=off "$candidate_binary" \
+                || echo "note: could not switch the login item off; if JR-Bar is still listed, remove it in System Settings > General > Login Items." >&2
+        fi
+    done
 fi
 
 # System cleanup uses fixed reviewed paths. Never execute a binary from the
@@ -306,11 +324,11 @@ points_into_jrbar() {
 # The `jrbar` link: the user's ~/.local/bin one (what Settings installs)
 # and the /usr/local/bin one older packages wrote, plus the pre-rename name.
 if [ -n "${JRBAR_CLI_LINK:-${SIDEPULSE_CLI_LINK:-}}" ]; then
-    CLI_LINKS="${JRBAR_CLI_LINK:-$SIDEPULSE_CLI_LINK}"
+    CLI_LINKS=("${JRBAR_CLI_LINK:-$SIDEPULSE_CLI_LINK}")
 else
-    CLI_LINKS="$TARGET_HOME/.local/bin/jrbar /usr/local/bin/jrbar"
+    CLI_LINKS=("$TARGET_HOME/.local/bin/jrbar" "/usr/local/bin/jrbar")
 fi
-for link in $CLI_LINKS /usr/local/bin/sidepulse; do
+for link in "${CLI_LINKS[@]}" /usr/local/bin/sidepulse; do
     if [ -L "$link" ] && points_into_jrbar "$link"; then
         act /bin/rm -f "$link"
     elif [ -e "$link" ] || [ -L "$link" ]; then
@@ -321,15 +339,30 @@ done
 act /bin/rm -rf "$RECEIPT_DIR" "$LEGACY_RECEIPT_DIR"
 
 if [ "$PURGE_STATE" -eq 1 ]; then
-    act /bin/rm -rf \
+    run_as_user /bin/rm -rf \
         "$TARGET_HOME/.config/jrbar" \
         "$TARGET_HOME/.local/state/jrbar" \
-        "$TARGET_HOME/.local/share/jrbar" \
         "$TARGET_HOME/Library/Application Support/JR-Bar" \
+        "$TARGET_HOME/Library/Preferences/com.jonathanreed.jrbar.plist" \
+        "$TARGET_HOME/Library/Caches/com.jonathanreed.jrbar" \
+        "$TARGET_HOME/Library/Logs/JR-Bar" \
+        "$TARGET_HOME/Library/HTTPStorages/com.jonathanreed.jrbar" \
         "$TARGET_HOME/.config/sidepulse" \
         "$TARGET_HOME/.local/state/sidepulse" \
         "$TARGET_HOME/.local/share/sidepulse" \
         "$TARGET_HOME/Library/Application Support/SidePulse"
+    if [ -z "$FAILED_HOOK_STEPS" ]; then
+        run_as_user /bin/rm -rf "$TARGET_HOME/.local/share/jrbar"
+    else
+        for entry in "$TARGET_HOME/.local/share/jrbar"/*; do
+            [ "$entry" = "$TARGET_HOME/.local/share/jrbar/hook" ] || run_as_user /bin/rm -rf "$entry"
+        done
+    fi
+    for assignment in ${USER_XDG[@]+"${USER_XDG[@]}"}; do
+        root="${assignment#*=}"
+        [ "${root%/}/jrbar" != "$TARGET_HOME/.local/share/jrbar" ] || continue
+        run_as_user /bin/rm -rf "${root%/}/jrbar" "${root%/}/sidepulse"
+    done
 fi
 
 if [ "$PURGE_KEYCHAIN" -eq 1 ]; then

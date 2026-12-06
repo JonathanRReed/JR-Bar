@@ -186,14 +186,16 @@ class _RealFlow:
 
 
 def _real_flow(
-    tmp_path: Path, *, fail_on: tuple[str, ...] = (), args: tuple[str, ...] = ()
+    tmp_path: Path, *, fail_on: tuple[str, ...] = (), args: tuple[str, ...] = (),
+    home_name: str = "fixture-home", trashed: bool = False, agent_jobs: bool = False,
+    env_extra: dict[str, str] | None = None,
 ) -> _RealFlow:
     """Run the script for real against stand-in tools, all inside tmp_path.
 
     ``fail_on`` lists helper command lines (as the fake core sees "$*") for
     which the fake core exits 1.
     """
-    home = tmp_path / "fixture-home"
+    home = tmp_path / home_name
     helper_log = tmp_path / "helper.log"
     app = _fake_app(home / "Applications")
     core = app / "Contents" / "Helpers" / "jrbar-core.app" / "Contents" / "MacOS" / "jrbar-core"
@@ -215,6 +217,18 @@ def _real_flow(
         encoding="utf-8",
     )
     app_binary.chmod(0o755)
+    if trashed:
+        trash = home / ".Trash"
+        trash.mkdir()
+        app.rename(trash / app.name)
+    bin_home = home / ".local/bin"
+    bin_home.mkdir(parents=True)
+    (bin_home / "jrbar").symlink_to(core)
+    if agent_jobs:
+        agents = home / "Library/LaunchAgents"
+        agents.mkdir(parents=True)
+        for name in ("core", "ui"):
+            (agents / f"com.jonathanreed.jrbar.{name}.plist").write_text("fixture")
 
     system_root = tmp_path / "system"
     fixed_paths = {
@@ -325,6 +339,7 @@ exit 0
 
     copied = tmp_path / "uninstall-macos.sh"
     text = SCRIPT.read_text(encoding="utf-8")
+    text = text.replace(":-/Applications}", f":-{tmp_path / 'system-apps'}}}")
     replacements = {
         "/usr/bin/id": str(fake_id),
         "/usr/bin/dscl": str(fake_dscl),
@@ -361,6 +376,7 @@ exit 0
         "HOME": str(tmp_path / "unused-root-home"),
         "JRBAR_USER": "fixture",
         "FAKE_EFFECTIVE_USER": "root",
+        **(env_extra or {}),
     }
     result = subprocess.run(
         ["/bin/bash", str(copied), *args],
@@ -404,6 +420,28 @@ def test_real_flow_never_runs_the_user_writable_helper_for_root_cleanup(tmp_path
         assert f"rmdir {target}" in commands
     assert "status-bar uninstall-sleep-helper" not in commands
     assert "sdejectguard uninstall --scope system" not in commands
+
+
+def test_uninstall_cleans_agents_links_and_state_after_app_was_trashed(tmp_path: Path) -> None:
+    custom_state = tmp_path / "custom state"
+    flow = _real_flow(
+        tmp_path, args=("--purge-state",), home_name="fixture home", trashed=True, agent_jobs=True,
+        env_extra={"XDG_STATE_HOME": str(custom_state)},
+    )
+    result = flow.result
+    assert result.returncode == 1
+    assert "bundled daemon is missing" in result.stderr
+    assert "hook cleanup" in result.stderr
+    assert not flow.helper_log.exists()
+    commands = _command_log_text(flow)
+    home = flow.app.parent.parent
+    for suffix in ("core", "ui"):
+        plist = home / "Library/LaunchAgents" / f"com.jonathanreed.jrbar.{suffix}.plist"
+        assert f"launchctl bootout gui/501 {plist}" in commands
+    assert f"rm -f {home / '.local/bin/jrbar'}" in commands
+    assert str(custom_state / "jrbar") in commands
+    for path in ("Preferences/com.jonathanreed.jrbar.plist", "Logs/JR-Bar", "HTTPStorages/com.jonathanreed.jrbar"):
+        assert str(home / "Library" / path) in commands
 
 
 def _command_log_text(flow: _RealFlow) -> str:
