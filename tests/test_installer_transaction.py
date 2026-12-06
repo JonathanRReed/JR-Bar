@@ -687,3 +687,20 @@ def test_codex_removes_old_shim_after_log_moves_but_keeps_user_pipeline(tmp_path
     assert uninstall_codex_hooks(config_path=path, log_path=tmp_path / "new.jsonl").changed
     hooks = tomllib.loads(path.read_text())["hooks"]["Stop"]
     assert [group["hooks"][0]["command"] for group in hooks] == [pipeline]
+
+
+def test_codex_uninstall_removes_its_trust_at_the_old_index(tmp_path: Path) -> None:
+    from jrbar.codex_hook_trust import trusted_hashes_for_config
+    from jrbar.install import uninstall_codex_hooks, update_codex_trusted_hashes
+
+    path = tmp_path / "config.toml"
+    start = '[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ncommand = '
+    kept = f"{start}'echo keep-me'\n"
+    removed = f"{start}'echo removed-before-uninstall'\n"
+    owned = f"{start}'/fixture/bin/jrbar-hook --provider codex --log /fixture/old.jsonl'\n"
+    hashes = trusted_hashes_for_config(kept + removed + owned, path, is_ours=lambda command: "jrbar-hook" in command)
+    config = update_codex_trusted_hashes(kept + removed + owned, hashes)
+    _private_file(path, config.replace(removed, ""))
+
+    assert uninstall_codex_hooks(config_path=path, log_path=tmp_path / "new.jsonl").changed
+    assert tomllib.loads(path.read_text())["hooks"] == tomllib.loads(kept)["hooks"]

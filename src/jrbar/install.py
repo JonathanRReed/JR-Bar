@@ -2859,8 +2859,19 @@ def _edit_codex_hook_state(original: str, text: str, config: Path) -> str:
     state = document.get("hooks", {}).get("state")
     if not isinstance(state, dict):
         return text
-    keys = {key for key, digest in owned.items()
-            if isinstance(state.get(key), dict) and state[key].get("trusted_hash") == digest}
+    old_hashes = trusted_hashes_for_config(original, config, is_ours=lambda _command: True)
+    surviving_hashes = trusted_hashes_for_config(text, config, is_ours=lambda _command: True)
+    owned_digests = {digest for digest in owned.values()}
+    prefixes = {key.rsplit(":", 2)[0] for key in owned}
+    keys = set()
+    for key, entry in state.items():
+        if not isinstance(entry, dict) or key.rsplit(":", 2)[0] not in prefixes:
+            continue
+        digest = entry.get("trusted_hash")
+        if not isinstance(digest, str) or digest not in owned_digests or surviving_hashes.get(key) == digest:
+            continue
+        if key in owned or old_hashes.get(key) != digest:
+            keys.add(key)
     def state_header(key: str) -> str:
         return f'[hooks.state."{toml_basic_string_escape(key)}"]'
 
@@ -2868,11 +2879,11 @@ def _edit_codex_hook_state(original: str, text: str, config: Path) -> str:
     # The indexes are part of Codex's trust key. Removing a preceding
     # JR-Bar command must not strand a surviving command's approval.
     previous = defaultdict(deque)
-    for key, digest in trusted_hashes_for_config(original, config, is_ours=lambda _command: True).items():
+    for key, digest in old_hashes.items():
         if key not in owned:
             previous[(key.rsplit(":", 3)[1], digest)].append(key)
     moves = {}
-    for key, digest in trusted_hashes_for_config(text, config, is_ours=lambda _command: True).items():
+    for key, digest in surviving_hashes.items():
         candidates = previous[(key.rsplit(":", 3)[1], digest)]
         if candidates:
             old = candidates.popleft()
