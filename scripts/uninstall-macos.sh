@@ -30,6 +30,7 @@ LEGACY_RECEIPT_DIR="/var/db/sidepulse"
 PURGE_STATE=0
 PURGE_KEYCHAIN=0
 REMOVE_APP=1
+FORCE_REMOVE_APP=0
 DRY_RUN=0
 TARGET_USER="${JRBAR_USER:-${SIDEPULSE_USER:-}}"
 
@@ -39,6 +40,8 @@ Usage: sudo ./scripts/uninstall-macos.sh [options]
 
   --user NAME    Remove user-owned JR-Bar integrations for NAME.
   --keep-app     Keep JR-Bar.app (in ~/Applications or /Applications).
+  --force-remove-app
+                 Remove the app and helper even if config cleanup fails.
   --purge-state  Also remove JR-Bar settings, logs, history, and config backups.
   --purge-keychain
                  Also delete the provider keys and settings seal JR-Bar saved
@@ -55,6 +58,7 @@ while [ "$#" -gt 0 ]; do
             TARGET_USER="$1"
             ;;
         --keep-app) REMOVE_APP=0 ;;
+        --force-remove-app) FORCE_REMOVE_APP=1 ;;
         --purge-state) PURGE_STATE=1 ;;
         --purge-keychain) PURGE_KEYCHAIN=1 ;;
         --dry-run) DRY_RUN=1 ;;
@@ -227,6 +231,7 @@ quit_process "jrbar-core"
 # removed is. Report unfinished hook cleanup after the other integrations
 # are removed.
 FAILED_HOOK_STEPS=""
+FAILED_OTHER_STEPS=""
 BACKUPS_LEFT=0
 if [ ! -x "$CORE_BINARY" ]; then
     echo "JR-Bar's bundled daemon is missing. Skipping provider hook cleanup and continuing the uninstall." >&2
@@ -251,9 +256,12 @@ else
   agent-monitor uninstall all"
     fi
     if ! run_as_user "$CORE_BINARY" sdejectguard uninstall --scope user; then
-        FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
+        FAILED_OTHER_STEPS="
   sdejectguard uninstall --scope user"
     fi
+fi
+if [ -n "$FAILED_HOOK_STEPS" ] && [ "$FORCE_REMOVE_APP" -eq 0 ]; then
+    REMOVE_APP=0
 fi
 # Switch the login item off while the bundle is still here (the app answers
 # JRBAR_LOGIN_ITEM=off and exits). Only when the app is going: a kept app keeps
@@ -345,10 +353,18 @@ done
 
 act /bin/rm -rf "$RECEIPT_DIR" "$LEGACY_RECEIPT_DIR"
 
+purge_state_root() {
+    local root="$1"
+    if [ -n "$FAILED_HOOK_STEPS" ] && [ "$FORCE_REMOVE_APP" -eq 0 ] && [ -d "$root/hook-edits" ]; then
+        echo "Kept $root because it has records needed to undo hook edits." >&2
+    else
+        run_as_user /bin/rm -rf "$root"
+    fi
+}
+
 if [ "$PURGE_STATE" -eq 1 ]; then
     run_as_user /bin/rm -rf \
         "$TARGET_HOME/.config/jrbar" \
-        "$TARGET_HOME/.local/state/jrbar" \
         "$TARGET_HOME/Library/Application Support/JR-Bar" \
         "$TARGET_HOME/Library/Preferences/com.jonathanreed.jrbar.plist" \
         "$TARGET_HOME/Library/Caches/com.jonathanreed.jrbar" \
@@ -356,19 +372,19 @@ if [ "$PURGE_STATE" -eq 1 ]; then
         "$TARGET_HOME/Library/HTTPStorages/com.jonathanreed.jrbar" \
         "$TARGET_HOME/.config/sidepulse" \
         "$TARGET_HOME/.local/state/sidepulse" \
-        "$TARGET_HOME/.local/share/sidepulse" \
         "$TARGET_HOME/Library/Application Support/SidePulse"
-    if [ -z "$FAILED_HOOK_STEPS" ]; then
-        run_as_user /bin/rm -rf "$TARGET_HOME/.local/share/jrbar"
-    else
-        for entry in "$TARGET_HOME/.local/share/jrbar"/*; do
-            [ "$entry" = "$TARGET_HOME/.local/share/jrbar/hook" ] || run_as_user /bin/rm -rf "$entry"
-        done
+    purge_state_root "$TARGET_HOME/.local/state/jrbar"
+    if [ -z "$FAILED_HOOK_STEPS" ] || [ "$FORCE_REMOVE_APP" -eq 1 ]; then
+        run_as_user /bin/rm -rf "$TARGET_HOME/.local/share/jrbar" "$TARGET_HOME/.local/share/sidepulse"
     fi
     for assignment in ${USER_XDG[@]+"${USER_XDG[@]}"}; do
         root="${assignment#*=}"
         [ "${root%/}/jrbar" != "$TARGET_HOME/.local/share/jrbar" ] || continue
-        run_as_user /bin/rm -rf "${root%/}/jrbar" "${root%/}/sidepulse"
+        if [ "${assignment%%=*}" = XDG_DATA_HOME ] && [ -n "$FAILED_HOOK_STEPS" ] && [ "$FORCE_REMOVE_APP" -eq 0 ]; then
+            continue
+        fi
+        purge_state_root "${root%/}/jrbar"
+        run_as_user /bin/rm -rf "${root%/}/sidepulse"
     done
 fi
 
@@ -421,10 +437,15 @@ done
 
 if [ "$DRY_RUN" -eq 1 ]; then
     printf '%s\n' "Dry run: nothing was removed for $TARGET_USER."
-elif [ -n "$FAILED_HOOK_STEPS" ]; then
+elif [ -n "$FAILED_HOOK_STEPS$FAILED_OTHER_STEPS" ]; then
     {
-        echo "JR-Bar removed its other integrations for $TARGET_USER. Failed steps:$FAILED_HOOK_STEPS"
-        echo "See the errors above. Remove any remaining JR-Bar entries from the affected configs by hand."
+        echo "JR-Bar continued the uninstall for $TARGET_USER. Failed steps:$FAILED_HOOK_STEPS$FAILED_OTHER_STEPS"
+        if [ -n "$FAILED_HOOK_STEPS" ]; then
+            if [ "$REMOVE_APP" -eq 0 ]; then
+                echo "JR-Bar kept the app and helper because an agent config may still use them."
+            fi
+            echo "Remove any remaining JR-Bar entries from the configs named above, then run the uninstaller again."
+        fi
     } >&2
     exit 1
 elif [ "$BACKUPS_LEFT" -eq 1 ]; then

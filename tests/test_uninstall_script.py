@@ -459,14 +459,17 @@ def _command_log_text(flow: _RealFlow) -> str:
     return flow.command_log.read_text(encoding="utf-8") if flow.command_log.exists() else ""
 
 
-def _assert_uninstall_continued(flow: _RealFlow, *, step: str) -> None:
+def _assert_uninstall_continued(
+    flow: _RealFlow, *, step: str, keep_app: bool = True, purge_state: bool = False,
+) -> None:
     result = flow.result
     assert result.returncode == 1, result.stderr
     assert step in result.stderr
     commands = _command_log_text(flow)
-    assert f"rm -rf {flow.app}" in commands
-    assert ".local/state/jrbar" not in commands
-    assert str(flow.app.parent.parent / "Library/Application Support/JR-Bar") not in commands
+    assert (f"rm -rf {flow.app}" not in commands) == keep_app
+    if not purge_state:
+        assert ".local/state/jrbar" not in commands
+        assert str(flow.app.parent.parent / "Library/Application Support/JR-Bar") not in commands
     for target in flow.fixed_paths.values():
         assert str(target) in commands
     for target in flow.fixed_directories.values():
@@ -487,7 +490,7 @@ def test_failed_hook_uninstall_reports_failure_after_other_cleanup(tmp_path: Pat
     assert "remaining JR-Bar entries" in flow.result.stderr
 
 
-def test_failed_statusline_restore_allows_other_cleanup(tmp_path: Path) -> None:
+def test_failed_statusline_restore_keeps_the_app(tmp_path: Path) -> None:
     flow = _real_flow(tmp_path, fail_on=("agent-monitor uninstall claude-statusline",))
 
     _assert_uninstall_continued(flow, step="agent-monitor uninstall claude-statusline")
@@ -501,7 +504,7 @@ def test_failed_statusline_restore_allows_other_cleanup(tmp_path: Path) -> None:
 def test_a_failed_user_guard_removal_allows_other_cleanup(tmp_path: Path) -> None:
     flow = _real_flow(tmp_path, fail_on=("sdejectguard uninstall --scope user",))
 
-    _assert_uninstall_continued(flow, step="sdejectguard uninstall --scope user")
+    _assert_uninstall_continued(flow, step="sdejectguard uninstall --scope user", keep_app=False)
 
 
 def test_every_failed_hook_step_is_named(tmp_path: Path) -> None:
@@ -513,6 +516,21 @@ def test_every_failed_hook_step_is_named(tmp_path: Path) -> None:
     _assert_uninstall_continued(flow, step="agent-monitor uninstall claude-statusline")
     assert "agent-monitor uninstall all" in flow.result.stderr
     assert "sdejectguard" not in flow.result.stderr
+
+
+def test_uninstall_keeps_the_helpers_until_config_cleanup_succeeds(tmp_path: Path) -> None:
+    flow = _real_flow(tmp_path, args=("--purge-state",), fail_on=("agent-monitor uninstall all",))
+
+    _assert_uninstall_continued(flow, step="agent-monitor uninstall all", purge_state=True)
+    assert ".local/share/jrbar" not in _command_log_text(flow)
+    assert "kept the app and helper" in flow.result.stderr
+
+
+def test_uninstall_can_remove_the_app_if_the_person_accepts_leftover_hooks(tmp_path: Path) -> None:
+    flow = _real_flow(tmp_path, args=("--force-remove-app",), fail_on=("agent-monitor uninstall all",))
+
+    _assert_uninstall_continued(flow, step="agent-monitor uninstall all", keep_app=False)
+    assert "kept the app" not in flow.result.stderr
 
 
 def test_a_dry_run_is_not_stopped_by_the_hook_guard(tmp_path: Path) -> None:
