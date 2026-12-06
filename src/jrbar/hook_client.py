@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Final
@@ -152,11 +153,10 @@ def run_decide_hook_client(
 #
 # The same small record the compiled shim sends in its place
 # (hook/jrbar-hook.c, ``build_metadata``), for Claude and Codex: the event, the
-# session, the tool, and ``"payload_truncated":true``, found by one scan over
-# the first MiB. The scan walks the top-level object only and steps over every
+# session, the tool, and ``"payload_truncated":true``, found by a bounded-memory scan. The scan walks the top-level object only and steps over every
 # value it does not want, so a key spelled inside a tool's output is never
-# taken for a top-level one. Values are plain printable ASCII of bounded
-# length, copied verbatim; the call's own ``tool_input`` is kept when it is a
+# taken for a top-level one. Values are bounded and copied verbatim. Transcript
+# paths also accept UTF-8; the call's own ``tool_input`` is kept when it is a
 # whole object of at most ``_RECORD_INPUT_BYTES``, and otherwise a 64-bit
 # FNV-1a fingerprint of its first ``_RECORD_INPUT_BYTES`` names the call. Keep
 # the two in step: tests/test_hook_client_oversize.py feeds both the same
@@ -198,59 +198,70 @@ _FNV_OFFSET: Final = 0xCBF29CE484222325
 _FNV_PRIME: Final = 0x100000001B3
 
 
-def _skip_whitespace(head: bytes, i: int, n: int) -> int:
-    while i < n and head[i] in _WHITESPACE:
-        i += 1
-    return i
+class _MetadataInput:
+    def __init__(self, data: bytes, read_more: Callable[[], bytes]) -> None:
+        self.data = data
+        self.read_more = read_more
+        self.pos = 0
+        self.done = False
 
+    def peek(self) -> int:
+        if not self.done and self.pos == len(self.data):
+            self.data = self.read_more()
+            self.pos = 0
+            self.done = not self.data
+        return -1 if self.done else self.data[self.pos]
 
-def _skip_string(head: bytes, i: int, n: int) -> int:
-    """``i`` is at an opening quote: the index after the closing one, or 0
-    when the head ends first."""
-    i += 1
-    while i < n:
-        edge = _STRING_EDGE.search(head, i, n)
-        if edge is None:
-            return 0
-        at = edge.start()
-        if head[at] == 0x22:
-            return at + 1
-        if at + 1 >= n:
-            return 0
-        i = at + 2
-    return 0
+    def nonspace(self) -> int:
+        while (value := self.peek()) >= 0 and value in _WHITESPACE:
+            self.pos += 1
+        return value
 
+    def value(self, cap: int) -> tuple[bytes, bool]:
+        first = self.peek()
+        if first < 0:
+            return b"", False
+        quoted = first == 0x22
+        depth = int(first in (0x7B, 0x5B))
+        token = bytearray()
 
-def _skip_value(head: bytes, i: int, n: int) -> int:
-    """The index after the value at ``i``, or 0 when the head ends inside it."""
-    if i >= n:
-        return 0
-    first = head[i]
-    if first == 0x22:
-        return _skip_string(head, i, n)
-    if first in (0x7B, 0x5B):
-        depth = 0
-        while i < n:
-            edge = _STRUCTURE.search(head, i, n)
-            if edge is None:
-                return 0
-            at = edge.start()
-            mark = head[at]
-            if mark == 0x22:
-                i = _skip_string(head, at, n)
-                if not i:
-                    return 0
+        def consume(end: int) -> None:
+            # Keep one extra byte to distinguish an exact fit from truncation.
+            room = cap + 1 - len(token)
+            if room > 0:
+                token.extend(self.data[self.pos : min(end, self.pos + room)])
+            self.pos = end
+
+        consume(self.pos + 1)
+        while self.peek() >= 0:
+            pattern = _STRING_EDGE if quoted else _STRUCTURE if depth else _SCALAR_END
+            match = pattern.search(self.data, self.pos)
+            if match is None:
+                consume(len(self.data))
                 continue
-            i = at + 1
-            if mark in (0x7B, 0x5B):
+            if not quoted and not depth:
+                consume(match.start())
+                return bytes(token), True
+            mark = self.data[match.start()]
+            consume(match.end())
+            if quoted:
+                if mark == 0x5C:
+                    if self.peek() < 0:
+                        break
+                    consume(self.pos + 1)
+                else:
+                    quoted = False
+                    if depth == 0:
+                        return bytes(token), True
+            elif mark == 0x22:
+                quoted = True
+            elif mark in (0x7B, 0x5B):
                 depth += 1
             else:
                 depth -= 1
                 if depth == 0:
-                    return i
-        return 0
-    end = _SCALAR_END.search(head, i, n)
-    return end.start() if end is not None else 0
+                    return bytes(token), True
+        return bytes(token), False
 
 
 def _fnv1a64(data: bytes) -> int:
@@ -260,73 +271,64 @@ def _fnv1a64(data: bytes) -> int:
     return value
 
 
-def oversize_payload_record(head: bytes, provider: str = "") -> str | None:
-    """The record that stands in for a payload past the cap, from its first
-    MiB; ``None`` when the head does not name both the event and the session
-    (the daemon could not place it) or the record is not valid text."""
-    n = len(head)
+def oversize_payload_record(
+    head: bytes, provider: str = "", *, read_more: Callable[[], bytes] = bytes
+) -> str | None:
+    """Keep the top-level identity and bounded tool metadata of an oversized hook."""
+    source = _MetadataInput(head, read_more)
     kept: list[bytes | None] = [None] * len(_RECORD_KEYS)
     seen = [False] * len(_RECORD_KEYS)
     tool_input: bytes | None = None
     fingerprint: int | None = None
     input_seen = False
-    i = _skip_whitespace(head, 0, n)
-    if i >= n or head[i] != 0x7B:
+    if source.nonspace() != 0x7B:
         return None
-    i += 1
+    source.pos += 1
+    aliases = {b"hookEventName": b"hook_event_name", b"sessionId": b"session_id", b"conversation_id": b"session_id"}
+    slots = {key: (index, cap) for index, (key, cap) in enumerate(_RECORD_KEYS)}
     while True:
-        i = _skip_whitespace(head, i, n)
-        if i >= n or head[i] == 0x7D:
-            break
-        if head[i] == 0x2C:
-            i += 1
+        current = source.nonspace()
+        if current == 0x2C:
+            source.pos += 1
             continue
-        if head[i] != 0x22:
+        if current != 0x22:
             break
-        after_key = _skip_string(head, i, n)
-        if not after_key:
+        key_token, complete = source.value(63)
+        if not complete or source.nonspace() != 0x3A:
             break
-        key = head[i + 1 : after_key - 1]
-        i = _skip_whitespace(head, after_key, n)
-        if i >= n or head[i] != 0x3A:
+        key = key_token[1:-1] if len(key_token) <= 63 else b""
+        source.pos += 1
+        first = source.nonspace()
+        if first < 0:
             break
-        i = _skip_whitespace(head, i + 1, n)
-        if i >= n:
-            break
-        end = _skip_value(head, i, n)
-        is_input = key == b"tool_input"
-        if is_input and not input_seen:
-            input_seen = True
-            if head[i] == 0x7B:
-                # A value the head ends inside runs to the end of the head.
-                span = end - i if end else n - i
-                if end and span <= _RECORD_INPUT_BYTES:
-                    tool_input = head[i : i + span]
-                else:
-                    fingerprint = _fnv1a64(head[i : i + min(span, _RECORD_INPUT_BYTES)])
-        if not end:
-            break
-        if not is_input:
-            for slot, (name, cap) in enumerate(_RECORD_KEYS):
-                aliases = {b"hookEventName": b"hook_event_name", b"sessionId": b"session_id", b"conversation_id": b"session_id"}
-                if aliases.get(key, key) != name:
-                    continue
-                if slot == 1 and provider == "cursor" and seen[slot]:
-                    value = head[i + 1 : end - 1] if head[i] == 0x22 else None
-                    if kept[slot] is None or value != kept[slot]:
-                        return None
-                if seen[slot]:
-                    break
+        if key == b"tool_input" and not input_seen and first == 0x7B:
+            token, complete = source.value(_RECORD_INPUT_BYTES)
+            if complete and len(token) <= _RECORD_INPUT_BYTES:
+                tool_input = token
+            else:
+                fingerprint = _fnv1a64(token[:_RECORD_INPUT_BYTES])
+        else:
+            entry = slots.get(aliases.get(key, key))
+            token, complete = source.value(entry[1] + 2 if entry else 0)
+            if complete and entry is not None:
+                slot, cap = entry
+                value = token[1:-1] if first == 0x22 else b""
+                if slot == 1 and provider == "cursor" and seen[slot] and kept[slot] != value:
+                    return None
+                if not seen[slot] and 0 < len(value) <= cap:
+                    if _PLAIN_ASCII.fullmatch(value) or (
+                        key == b"transcript_path" and all(c >= 0x20 and c != 0x5C for c in value)
+                    ):
+                        try:
+                            value.decode("utf-8")
+                        except UnicodeDecodeError:
+                            pass
+                        else:
+                            kept[slot] = value
                 seen[slot] = True
-                if head[i] != 0x22:
-                    break
-                value = head[i + 1 : end - 1]
-                if not value or len(value) > cap:
-                    break
-                if _PLAIN_ASCII.fullmatch(value):
-                    kept[slot] = value
-                break
-        i = end
+        input_seen = input_seen or key == b"tool_input"
+        if not complete:
+            break
     if kept[1] is None:
         kept[1] = kept[[name for name, _ in _RECORD_KEYS].index(b"child_session_id")]
     if kept[0] is None or kept[1] is None:
@@ -350,8 +352,7 @@ def _read_bounded_payload(provider: str = "") -> tuple[str | None, bool]:
     """The hook's stdin as text, and whether that text is the record standing
     in for a payload past the cap (``None`` when there is nothing to send).
 
-    Never more than the cap and one byte is read: a payload past it is not
-    buffered, only its head is scanned for the record."""
+    Larger payloads are scanned in small chunks for the record."""
     try:
         payload = sys.stdin.buffer.read(MAX_HOOK_INGRESS_PAYLOAD_BYTES + 1)
     except (AttributeError, OSError):
@@ -359,7 +360,29 @@ def _read_bounded_payload(provider: str = "") -> tuple[str | None, bool]:
     if len(payload) > MAX_HOOK_INGRESS_PAYLOAD_BYTES:
         if provider not in _RECORD_PROVIDERS:
             return None, False
-        record = oversize_payload_record(payload, provider)
+        import select
+
+        stream = sys.stdin.buffer
+        deadline = time.monotonic() + 0.25
+        try:
+            descriptor = stream.fileno()
+        except (AttributeError, OSError):
+            descriptor = None
+
+        def read_more() -> bytes:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return b""
+            try:
+                if descriptor is None:
+                    return stream.read(8192)
+                if select.select([descriptor], [], [], remaining)[0]:
+                    return stream.read1(8192)
+            except (OSError, ValueError):
+                pass
+            return b""
+
+        record = oversize_payload_record(payload, provider, read_more=read_more)
         return record, record is not None
     try:
         return payload.decode("utf-8", errors="strict"), False

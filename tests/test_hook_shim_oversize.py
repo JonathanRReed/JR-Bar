@@ -338,26 +338,41 @@ def test_a_payload_of_exactly_the_cap_is_kept_whole_and_one_byte_more_becomes_th
     assert record["payload_truncated"] is True and len(rows[0]["payload"]) < 4096
 
 
-def test_an_oversize_payload_whose_identity_is_not_in_the_head_is_still_dropped(
+def test_an_oversize_payload_can_keep_identity_after_the_large_field(
     shim: Path, sock_dir: Path
 ) -> None:
-    """The scan reads the first MiB it already holds and nothing more: an
-    event named only after more than a MiB of content, or never named a
-    session, gives the daemon nothing to place, so it is dropped as before."""
-    after_the_head = (
-        '{"tool_response":{"image":"' + "A" * (MIB + 10) + '"},'
-        '"hook_event_name":"PostToolUse","session_id":"s"}'
-    )
+    after_the_head = json.dumps({
+        "tool_response": {"image": "A" * (MIB + 10), "session_id": "decoy"},
+        "hook_event_name": "PostToolUse", "session_id": "s",
+        "transcript_path": "/fixture/プロジェクト/café.jsonl",
+    }, ensure_ascii=False)
+    record = json.loads(_delivered(shim, sock_dir, "claude", after_the_head).payload_text)
+    assert record == {
+        "hook_event_name": "PostToolUse", "session_id": "s",
+        "transcript_path": "/fixture/プロジェクト/café.jsonl", "payload_truncated": True,
+    }
+
+
+def test_an_oversize_payload_without_a_session_is_still_dropped(shim: Path, sock_dir: Path) -> None:
     no_session = '{"hook_event_name":"PostToolUse","tool_name":"Read","blob":"' + "A" * (MIB + 10) + '"}'
     ingress = _FakeIngress(sock_dir)
     try:
-        for payload in (after_the_head, no_session):
-            result = _run(shim, sock_dir, "claude", payload)
-            assert result.returncode == 0 and result.stdout == b""
+        result = _run(shim, sock_dir, "claude", no_session)
+        assert result.returncode == 0 and result.stdout == b""
         assert not ingress.wait_for_request(0.5)
     finally:
         ingress.close()
     assert not (sock_dir / "claude.pending.jsonl").exists()
+
+
+def test_oversize_statusline_passes_all_of_stdin_to_the_previous_command(shim: Path, sock_dir: Path) -> None:
+    payload = b"x" * (MIB + 200_000)
+    result = subprocess.run(
+        [str(shim), "--statusline", "--then", "/usr/bin/wc -c"], input=payload,
+        capture_output=True, env={**os.environ, "JRBAR_STATE_DIR": str(sock_dir)}, timeout=5,
+    )
+    assert result.returncode == 0
+    assert result.stdout.strip() == str(len(payload)).encode()
 
 
 def test_only_claude_and_codex_get_a_metadata_record(shim: Path, sock_dir: Path) -> None:

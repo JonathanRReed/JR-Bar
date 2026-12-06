@@ -100,8 +100,8 @@ def test_an_oversize_payload_reaches_the_client_as_the_metadata_record(
 
     assert hook_client.hook_client_main(provider, LOG) == 0
 
-    # Never more than the head is read: the whole payload is never buffered.
-    assert source.buffer.read_sizes == [MAX_HOOK_INGRESS_PAYLOAD_BYTES + 1]
+    assert source.buffer.read_sizes[0] == MAX_HOOK_INGRESS_PAYLOAD_BYTES + 1
+    assert all(0 < size <= 8192 for size in source.buffer.read_sizes[1:])
     assert [(name, path) for name, path, _ in sent] == [(provider, LOG)]
     record = json.loads(sent[0][2])
     assert record == {
@@ -159,6 +159,19 @@ def test_a_head_that_names_no_session_is_dropped(monkeypatch: pytest.MonkeyPatch
     )
     _feed(monkeypatch, '{"hook_event_name":"PostToolUse","blob":"' + "A" * (MIB + 10) + '"}')
     assert hook_client.hook_client_main("claude", LOG) == 0
+
+
+def test_an_oversize_fallback_hook_recovers_identity_after_the_large_value(monkeypatch) -> None:
+    sent = _capture_client(monkeypatch)
+    _feed(monkeypatch, json.dumps({
+        "response": "x" * (MIB + 8192), "session_id": "real", "hook_event_name": "Stop",
+        "transcript_path": "/fixture/café.jsonl",
+    }, ensure_ascii=False))
+    assert hook_client.hook_client_main("claude", LOG) == 0
+    assert json.loads(sent[0][2]) == {
+        "session_id": "real", "hook_event_name": "Stop",
+        "transcript_path": "/fixture/café.jsonl", "payload_truncated": True,
+    }
 
 
 def _corpus() -> dict[str, str | bytes]:
@@ -303,7 +316,7 @@ def test_the_python_record_is_the_compiled_shims_record_byte_for_byte(
     assert len(raw) > MIB, "a payload the cap would keep whole proves nothing"
 
     expected = _spooled_record(shim, state_dir, provider, raw)
-    actual = hook_client.oversize_payload_record(raw[: MIB + 1])
+    actual = hook_client.oversize_payload_record(raw, provider)
 
     assert actual == expected
 
