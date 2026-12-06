@@ -10,7 +10,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from .private_io import ensure_private_directory
+from .private_io import _write_all, ensure_private_directory
 from .state_paths import default_state_dir
 
 _STATE_VERSION = 1
@@ -57,8 +57,7 @@ class HookEventDeduplicator:
             os.fchmod(descriptor, 0o600)
         return descriptor
 
-    @staticmethod
-    def _read_locked(descriptor: int) -> list[str]:
+    def _read_locked(self, descriptor: int) -> list[str]:
         size = os.fstat(descriptor).st_size
         if size < 0 or size > _MAX_STATE_BYTES:
             return []
@@ -76,9 +75,12 @@ class HookEventDeduplicator:
         if not isinstance(values, list):
             return []
         result: list[str] = []
-        for value in values:
-            if HookEventDeduplicator._valid_token(value) and value not in result:
+        for value in reversed(values):
+            if self._valid_token(value) and value not in result:
                 result.append(value)
+                if len(result) == self.max_tokens:
+                    break
+        result.reverse()
         return result
 
     @staticmethod
@@ -91,7 +93,7 @@ class HookEventDeduplicator:
         if len(payload) > _MAX_STATE_BYTES:
             raise OSError("hook dedupe state exceeds size limit")
         os.lseek(descriptor, 0, os.SEEK_SET)
-        os.write(descriptor, payload)
+        _write_all(descriptor, payload)
         os.ftruncate(descriptor, len(payload))
         if sync:
             os.fsync(descriptor)
@@ -143,10 +145,10 @@ class ResidentHookDeduplicator(HookEventDeduplicator):
     every event, and the next open of a file just written waits on the
     virus scanner (2.8 to 50 ms at p50 on this Mac). The daemon handles
     every live hook, so it keeps the file open and the tokens in memory. The
-    file stays the backing store the standalone hook and the drainer share:
-    it is still locked for every check, reread whenever another process
-    changed it, and rewritten after each new token -- without an fsync, as
-    the log append's own fsync is the durability point. A crash can lose
+    file stays the backing store the standalone hook and the drainer share.
+    It is locked for every check and reread when another process changes
+    it. The daemon appends new tokens to the JSON array until it compacts.
+    The provider log sync is the durability point. A crash can lose
     the last tokens; a replay of that one event is then ordered out by its
     watermark.
     """
@@ -157,6 +159,7 @@ class ResidentHookDeduplicator(HookEventDeduplicator):
         self._descriptor: int | None = None
         self._tokens: list[str] | None = None
         self._seen: tuple[int, int] | None = None
+        self._stored_count = 0
 
     def _held(self) -> int:
         """The open descriptor; reopened when the file was removed or
@@ -180,6 +183,14 @@ class ResidentHookDeduplicator(HookEventDeduplicator):
             return False
         if not callable(callback):
             raise TypeError("callback must be callable")
+        return bool(self.run_batch((event_token,), lambda _accepted: callback()))
+
+    def run_batch(
+        self,
+        event_tokens: tuple[str, ...],
+        callback: Callable[[tuple[int, ...]], object],
+    ) -> tuple[int, ...]:
+        """Remember the accepted indices only after their shared append."""
         with self._lock:
             descriptor = self._held()
             fcntl.flock(descriptor, fcntl.LOCK_EX)
@@ -189,19 +200,41 @@ class ResidentHookDeduplicator(HookEventDeduplicator):
                     # First use, or another process wrote the file since.
                     self._tokens = self._read_locked(descriptor)
                     self._seen = (info.st_size, info.st_mtime_ns)
-                tokens = self._tokens
-                if event_token in tokens:
-                    return False
-                callback()
-                tokens.append(event_token)
-                if len(tokens) > self.max_tokens:
-                    del tokens[: len(tokens) - self.max_tokens]
-                self._write_locked(descriptor, tokens, sync=False)
+                    self._stored_count = 0
+                tokens = self._tokens.copy()
+                indices = []
+                for index, token in enumerate(event_tokens):
+                    if self._valid_token(token) and token not in tokens:
+                        indices.append(index)
+                        tokens.append(token)
+                        if len(tokens) > self.max_tokens:
+                            del tokens[: len(tokens) - self.max_tokens]
+                accepted = tuple(indices)
+                if not accepted:
+                    return accepted
+                callback(accepted)
+                new_tokens = [event_tokens[index] for index in accepted]
+                self._write_batch_locked(descriptor, info.st_size, new_tokens, tokens)
+                self._tokens = tokens
                 info = os.fstat(descriptor)
                 self._seen = (info.st_size, info.st_mtime_ns)
-                return True
+                return accepted
             finally:
                 fcntl.flock(descriptor, fcntl.LOCK_UN)
+
+    def _write_batch_locked(self, descriptor, size, new_tokens, tokens) -> None:
+        stored_count, self._stored_count = self._stored_count, 0
+        if stored_count and stored_count + len(new_tokens) <= 2 * self.max_tokens:
+            encoded = json.dumps(new_tokens, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            if size + len(encoded) <= _MAX_STATE_BYTES:
+                # The unchanged prefix still uses the standalone file's JSON
+                # format. Readers consider only the newest max_tokens entries.
+                os.lseek(descriptor, size - 2, os.SEEK_SET)
+                _write_all(descriptor, b"," + encoded[1:] + b"}")
+                self._stored_count = stored_count + len(new_tokens)
+                return
+        self._write_locked(descriptor, tokens, sync=False)
+        self._stored_count = len(tokens)
 
     def close(self) -> None:
         descriptor, self._descriptor = self._descriptor, None

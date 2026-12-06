@@ -73,6 +73,7 @@ HOOK_BACKLOG_HOLD_LIMIT_SECONDS: Final = 300.0
 # How often a held worker looks up from the hold to see whether the service
 # is closing.
 HOOK_BACKLOG_HOLD_POLL_SECONDS: Final = 0.25
+MAX_HOOKS_PER_LOG_SYNC: Final = 16
 
 
 class HookIngressOutcome(str, Enum):
@@ -177,6 +178,33 @@ class AppOwnedHookIngressProcessor:
             deduplicator_for=self.deduplicator_for,
             **_replay_arguments(request),
         )
+
+    def batch_key(self, request: HookIngressRequest) -> tuple[str, str] | None:
+        if (
+            self.deduplicator_for is None
+            or request.queued_at_epoch is not None
+            or request.decide_ms is not None
+            or request.kind is not None
+        ):
+            return None
+        return request.provider, request.log_path
+
+    def process_batch(self, requests: tuple[HookIngressRequest, ...]) -> tuple[object, ...]:
+        from .hook import process_live_hook_batch
+
+        first = requests[0]
+        for request in requests:
+            register_shim_process(request)
+        return process_live_hook_batch(
+            first.provider,
+            confined_log_path(first.provider, first.log_path, self.confine_to),
+            tuple(request.payload_text for request in requests),
+            deduplicator_for=self.deduplicator_for,
+            publish=self.appended_handler or self._publish_batch_hint,
+        )
+
+    def _publish_batch_hint(self, hint: ProviderRefreshHint, _appended: object) -> None:
+        self.refresh_hint_handler(hint)
 
 
 def confined_log_path(provider: str, requested: str, state_dir: Path | None) -> Path:
@@ -456,7 +484,7 @@ class HookIngressService:
 
         self._condition = threading.Condition()
         self._pending: deque[_AcceptedHook] = deque()
-        self._running: _AcceptedHook | None = None
+        self._running: tuple[_AcceptedHook, ...] = ()
         self._worker: threading.Thread | None = None
         self._accepting = True
         self._sequence = 0
@@ -643,7 +671,7 @@ class HookIngressService:
         nothing is running, instead of at the next 30 s pass: the lights
         and the panel should not trail a large tool call by half a minute."""
         with self._condition:
-            idle = self._running is None and not self._pending
+            idle = not self._running and not self._pending
             if not idle:
                 self._refused_since_idle = True
         if idle:
@@ -655,7 +683,7 @@ class HookIngressService:
     def wait_idle(self, *, timeout_seconds: float) -> bool:
         deadline = self._deadline(timeout_seconds)
         with self._condition:
-            while self._running is not None or self._pending:
+            while self._running or self._pending:
                 remaining = deadline - self._now()
                 if remaining <= 0.0:
                     return False
@@ -699,7 +727,7 @@ class HookIngressService:
                 unfinished = tuple(
                     command
                     for command in (
-                        *((self._running,) if self._running is not None else ()),
+                        *self._running,
                         *self._pending,
                     )
                     if command.sequence not in self._timed_out_sequences
@@ -741,7 +769,7 @@ class HookIngressService:
                 )
             }
             accepting = self._accepting
-            running = self._running is not None
+            running = bool(self._running)
             pending_count = len(self._pending)
             thread_alive = bool(worker is not None and worker.is_alive())
         with self._server_lock:
@@ -766,37 +794,47 @@ class HookIngressService:
                     self._condition.notify_all()
                     return
                 command = self._pending.popleft()
-                self._running = command
+                self._running = (command,)
             self._wait_for_backlog()
+            batch = [command]
+            process = self._process
+            if type(process) is AppOwnedHookIngressProcessor:
+                key = process.batch_key(command.request)
+                if key is not None:
+                    with self._condition:
+                        while (
+                            len(batch) < MAX_HOOKS_PER_LOG_SYNC and self._pending
+                            and process.batch_key(self._pending[0].request) == key
+                        ):
+                            batch.append(self._pending.popleft())
+                        self._running = tuple(batch)
             try:
-                result = self._process(command.request)
-                receipt = HookIngressReceipt(
-                    command.sequence,
-                    HookIngressOutcome.SUCCEEDED,
-                    request=command.request,
-                    result=result,
-                )
-            except Exception:
-                receipt = HookIngressReceipt(
-                    command.sequence,
-                    HookIngressOutcome.FAILED,
-                    request=command.request,
-                    error_code="processing_failed",
-                )
+                if len(batch) == 1:
+                    results = (process(command.request),)
+                else:
+                    results = process.process_batch(tuple(row.request for row in batch))
+            except Exception as error:
+                results = (error,) * len(batch)
+            receipts = []
             with self._condition:
-                self._running = None
-                timed_out = command.sequence in self._timed_out_sequences
-                if not timed_out:
-                    self._increment(
-                        "succeeded"
-                        if receipt.outcome is HookIngressOutcome.SUCCEEDED
-                        else "failed"
-                    )
+                self._running = ()
+                for row, result in zip(batch, results, strict=True):
+                    if row.sequence in self._timed_out_sequences:
+                        continue
+                    failed = isinstance(result, Exception)
+                    self._increment("failed" if failed else "succeeded")
+                    receipts.append(HookIngressReceipt(
+                        row.sequence,
+                        HookIngressOutcome.FAILED if failed else HookIngressOutcome.SUCCEEDED,
+                        request=row.request,
+                        error_code="processing_failed" if failed else None,
+                        result=None if failed else result,
+                    ))
                 backlog_cleared = self._refused_since_idle and not self._pending
                 if backlog_cleared:
                     self._refused_since_idle = False
                 self._condition.notify_all()
-            if not timed_out:
+            for receipt in receipts:
                 self._publish(receipt)
             if backlog_cleared:
                 try:
@@ -1295,25 +1333,15 @@ class HookIngressService:
         audit.compact_jsonl_file(self._rejection_path)
 
     def _outstanding_locked(self) -> int:
-        running = int(
-            self._running is not None
-            and self._running.sequence not in self._timed_out_sequences
-        )
-        return running + sum(
+        return sum(
             command.sequence not in self._timed_out_sequences
-            for command in self._pending
+            for command in (*self._running, *self._pending)
         )
 
     def _outstanding_bytes_locked(self) -> int:
-        running = (
-            self._running.size
-            if self._running is not None
-            and self._running.sequence not in self._timed_out_sequences
-            else 0
-        )
-        return running + sum(
+        return sum(
             command.size
-            for command in self._pending
+            for command in (*self._running, *self._pending)
             if command.sequence not in self._timed_out_sequences
         )
 

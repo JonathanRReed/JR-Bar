@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -10,7 +10,7 @@ from typing import Any
 
 from . import audit
 from .grok_children import GROK_CHILD_LINKS, GrokChildLinks, stamp_child_identity
-from .hook_dedupe import HookEventDeduplicator
+from .hook_dedupe import HookEventDeduplicator, ResidentHookDeduplicator
 from .ipc import ProviderRefreshHint, send_refresh_hint
 from .origin import annotate_payload_with_origin
 from .private_io import append_private_text_at, ensure_private_directory
@@ -174,13 +174,24 @@ def write_normalized_hook_record(
     """Append one record to the provider's log; returns the line and where
     it landed, or None when that cannot be said (a compaction rewrote the
     file, or the write came in pieces)."""
-    payload = normalized_provider_record_to_payload(record)
-    line = json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n"
+    return _write_normalized_hook_records(log_path, (record,))[0]
+
+
+def _write_normalized_hook_records(
+    log_path: Path,
+    records: Sequence[NormalizedProviderRecord | InertProviderRecord],
+) -> tuple[AppendedLine | None, ...]:
+    lines = tuple(
+        json.dumps(normalized_provider_record_to_payload(record), separators=(",", ":"), sort_keys=True) + "\n"
+        for record in records
+    )
     log_path = log_path.expanduser()
-    managed_log = log_path == default_log_path(record.source_key.provider_id).expanduser()
+    managed_log = log_path == default_log_path(records[0].source_key.provider_id).expanduser()
     if not managed_log:
         ensure_private_directory(log_path.parent, tighten_existing=False)
-    at = append_private_text_at(log_path, line, tighten_parent=managed_log)
+    at = append_private_text_at(
+        log_path, "".join(lines), tighten_parent=managed_log, repair_line_end=True,
+    )
     # The append is already durable, so a compaction error must not
     # propagate: inside ``run_once`` it would skip token recording and a
     # later drain would append the same event again.
@@ -189,7 +200,15 @@ def write_normalized_hook_record(
             at = None
     except OSError:
         pass
-    return None if at is None else AppendedLine(line, at)
+    if at is None:
+        return (None,) * len(lines)
+    device, inode, start, _ = at
+    appended = []
+    for line in lines:
+        end = start + len(line.encode("utf-8"))
+        appended.append(AppendedLine(line, (device, inode, start, end)))
+        start = end
+    return tuple(appended)
 
 
 def hook_dedupe_path(log_path: Path) -> Path:
@@ -225,6 +244,72 @@ def _hook_event_name_from_line(line: dict[str, Any]) -> str | None:
     if not name and isinstance(line.get("event"), dict):
         name = line["event"].get("hook_event_name")
     return str(name) if name else None
+
+
+def process_live_hook_batch(
+    provider: str,
+    log_path: Path,
+    payloads: Sequence[str],
+    *,
+    deduplicator_for: Callable[[Path], object],
+    publish: Callable[[ProviderRefreshHint, AppendedLine | None], object],
+) -> tuple[HookProcessingOutcome | Exception, ...]:
+    """Persist consecutive live hooks, then publish their hints in FIFO order."""
+    outcomes: list[HookProcessingOutcome | Exception] = []
+    records = []
+    hints = []
+
+    def flush() -> None:
+        if not records:
+            return
+        lines = {}
+
+        def append(indices: tuple[int, ...]) -> None:
+            written = _write_normalized_hook_records(log_path, [records[i] for i in indices])
+            lines.update(zip(indices, written, strict=True))
+
+        try:
+            deduplicator.run_batch(tuple(hint.event_token.value for hint in hints), append)
+        except Exception as error:
+            outcomes.extend([error] * len(records))
+        else:
+            for index, hint in enumerate(hints):
+                if index not in lines:
+                    outcomes.append(HookProcessingOutcome.DUPLICATE)
+                    continue
+                try:
+                    publish(hint, lines[index])
+                except Exception as error:
+                    outcomes.append(error)
+                else:
+                    outcomes.append(HookProcessingOutcome.WRITTEN)
+        records.clear()
+        hints.clear()
+
+    deduplicator = deduplicator_for(hook_dedupe_path(log_path))
+    for payload in payloads:
+        try:
+            actual_provider, actual_path, line = routed_hook_payload(provider, log_path, payload)
+            record = _normalized_hook_record(actual_provider, line)
+            hint = _refresh_hint_for_record(actual_provider, record) if record is not None else None
+            if (
+                hint is not None and actual_path == log_path
+                and isinstance(deduplicator, ResidentHookDeduplicator)
+            ):
+                records.append(record)
+                hints.append(hint)
+                continue
+            flush()
+            outcomes.append(_persist_hook_record(
+                actual_path, line, record, hint,
+                refresh=True, refresh_hint_handler=None, appended_handler=publish,
+                deduplicator_for=deduplicator_for,
+            ))
+        except Exception as error:
+            flush()
+            outcomes.append(error)
+    flush()
+    return tuple(outcomes)
 
 
 def process_hook_payload(
@@ -276,6 +361,19 @@ def process_hook_payload(
                 observed_at_epoch=observed,
             ).watermark
             hint = replace(hint, _replay=_replay_admission(watermark, observed))
+    return _persist_hook_record(
+        actual_log_path, line, record, hint, refresh=refresh,
+        refresh_hint_handler=refresh_hint_handler, appended_handler=appended_handler,
+        deduplicator_for=deduplicator_for,
+    )
+
+
+def _persist_hook_record(
+    actual_log_path, line, record, hint, *,
+    refresh, refresh_hint_handler, appended_handler, deduplicator_for,
+):
+    if record is None:
+        return HookProcessingOutcome.IGNORED
     if hint is None:
         write_normalized_hook_record(actual_log_path, record)
         return HookProcessingOutcome.WRITTEN
