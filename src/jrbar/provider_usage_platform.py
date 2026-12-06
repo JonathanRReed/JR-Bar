@@ -108,8 +108,9 @@ _PROVIDER_DESCRIPTORS: Final = (
     ProviderDescriptor(
         "claude",
         "Claude",
-        ("claude-keychain", "claude-oauth", "claude-transcripts", "claude-browser"),
-        True,
+        ("claude-keychain", "claude-oauth", "claude-transcripts"),
+        # No Claude collector reads a browser session.
+        False,
         True,
         True,
         # The account is the email in ~/.claude.json, salted and hashed.
@@ -134,8 +135,9 @@ _PROVIDER_DESCRIPTORS: Final = (
     ProviderDescriptor(
         "grok",
         "Grok",
-        ("grok-auth", "grok-rpc", "grok-billing", "grok-browser"),
-        True,
+        ("grok-auth", "grok-rpc", "grok-billing"),
+        # No Grok collector reads a browser session.
+        False,
         True,
         True,
         # The account is the email on the CLI sign-in, salted and hashed.
@@ -154,7 +156,8 @@ _PROVIDER_DESCRIPTORS: Final = (
         "Antigravity",
         ("antigravity-app", "agy-server", "antigravity-oauth"),
         False,
-        True,
+        # Antigravity keeps no token history on this Mac.
+        False,
         True,
     ),
     ProviderDescriptor(
@@ -182,7 +185,8 @@ _PROVIDER_DESCRIPTORS: Final = (
         "OpenAI API",
         ("openai-admin-key", "openai-usage-api"),
         False,
-        True,
+        # Its token totals come from OpenAI's servers, not from this Mac.
+        False,
         # The organization usage API reports tokens and cost, never a quota
         # window, so the card says "no quota source" rather than an empty meter.
         False,
@@ -781,20 +785,20 @@ __all__ = [
     "ProviderSourceState",
     "ProviderUsageSnapshot",
     "UsageLane",
+    "accounts_match",
     "failure_snapshot",
     "is_invented_antigravity_lane",
+    "is_invented_antigravity_reading",
     "is_weekly_window",
     "lane_window_minutes",
-    "is_invented_antigravity_reading",
+    "may_carry_forward",
     "most_constrained_lane",
+    "names_an_account",
     "normalize_dynamic_lane",
     "provider_descriptor",
     "provider_descriptors",
     "provider_status_line",
     "provider_usage_identity",
-    "accounts_match",
-    "may_carry_forward",
-    "names_an_account",
     "same_account",
     "select_authoritative_snapshot",
 ]
