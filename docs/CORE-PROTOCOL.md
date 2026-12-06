@@ -2686,6 +2686,13 @@ PyObjC. The socket command and its ownership rules are unchanged.
 
 ## Hook shim
 
+Hook install edits the provider's config in place. JR-Bar records the
+installed file's hash and the byte edits it can undo without saving the
+person's settings. Uninstall can restore the exact bytes when that receipt
+still matches. If the person has edited the file, uninstall looks for
+JR-Bar's registered entries. It reports a config it cannot edit safely
+while continuing with the other providers.
+
 `jrbar-hook` (`hook/jrbar-hook.c`, built by `hook/build.sh` into
 `hook/build/jrbar-hook`) is the compiled hook command. Provider configs
 invoke it as `jrbar-hook --provider codex --log <path>` (`--log` is kept
