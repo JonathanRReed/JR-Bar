@@ -119,6 +119,22 @@ def test_shim_spools_when_a_parent_of_xdg_state_home_is_missing(shim: Path, sock
         assert directory.stat().st_mode & 0o777 == 0o700
 
 
+def test_hook_with_closed_stdout_still_exits_zero(shim: Path, sock_dir: Path) -> None:
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        result = subprocess.run(
+            [str(shim), "--provider", "gemini"], input=b"{}",
+            env={**os.environ, "JRBAR_STATE_DIR": str(sock_dir)},
+            stdout=writer, stderr=subprocess.PIPE, timeout=5,
+        )
+    finally:
+        os.close(writer)
+
+    assert result.returncode == 0
+    assert json.loads((sock_dir / "gemini.pending.jsonl").read_text())["payload"] == "{}"
+
+
 def test_shim_sends_the_ingress_frame_with_its_parent_pid(shim: Path, sock_dir: Path) -> None:
     ingress = _FakeIngress(sock_dir)
     try:

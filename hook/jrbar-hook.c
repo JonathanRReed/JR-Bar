@@ -713,6 +713,7 @@ static void run_then(const char *command, const char *payload, size_t len) {
     pid_t pid = fork();
     if (pid < 0) { close(in[0]); close(in[1]); close(out[0]); close(out[1]); return; }
     if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);
         setpgid(0, 0);
         dup2(in[0], STDIN_FILENO);
         dup2(out[1], STDOUT_FILENO);
@@ -723,7 +724,6 @@ static void run_then(const char *command, const char *payload, size_t len) {
     close(in[0]);
     close(out[1]);
     (void)setpgid(pid, pid);
-    signal(SIGPIPE, SIG_IGN);
     int in_flags = fcntl(in[1], F_GETFL, 0);
     int out_flags = fcntl(out[0], F_GETFL, 0);
     if (in_flags < 0 || out_flags < 0
@@ -795,6 +795,7 @@ static void run_then(const char *command, const char *payload, size_t len) {
 }
 
 int main(int argc, char **argv) {
+    signal(SIGPIPE, SIG_IGN);
     uint64_t queued_at = wall_ms();
     const char *provider = NULL, *log = NULL, *then = NULL;
     int emit_empty = 0, decide = 0, statusline = 0;
