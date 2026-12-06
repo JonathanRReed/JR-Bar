@@ -29,10 +29,13 @@ class _ReplayAdmission:
     watermark: ProviderWatermark
     observed_at_epoch: float
     _authority: object
+    failed_live_write: bool = False
 
 
-def _replay_admission(watermark: ProviderWatermark, observed_at_epoch: float) -> _ReplayAdmission:
-    return _ReplayAdmission(watermark, observed_at_epoch, _REPLAY_AUTHORITY)
+def _replay_admission(
+    watermark: ProviderWatermark, observed_at_epoch: float, *, failed_live_write: bool = False,
+) -> _ReplayAdmission:
+    return _ReplayAdmission(watermark, observed_at_epoch, _REPLAY_AUTHORITY, failed_live_write)
 
 
 def _admits_replay(admission: object, watermark: ProviderWatermark,

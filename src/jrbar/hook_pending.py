@@ -206,6 +206,8 @@ def request_from_pending_line(
         if isinstance(queued_at_ms, int) and not isinstance(queued_at_ms, bool) and queued_at_ms > 0
         else None
     )
+    retry_at = row.get("retry_admitted_epoch")
+    is_retry = type(retry_at) in {float, int} and 0 < retry_at <= time.time()
     try:
         log_path = Path(log_path_for(provider))
         retry_leaf = row.get("retry_log")
@@ -221,7 +223,8 @@ def request_from_pending_line(
                 else None
             ),
             ppid_start=started,
-            queued_at_epoch=None if stamp is None else stamp / 1000.0,
+            queued_at_epoch=retry_at if is_retry else (None if stamp is None else stamp / 1000.0),
+            failed_live_write=is_retry,
         )
     except ValueError:
         return None
@@ -414,7 +417,7 @@ def spool_failed_hook(request: HookIngressRequest, state_dir: Path, *, now: floa
     path = state_dir / f"{request.provider}{PENDING_SUFFIX}{DRAINING_INFIX}0-{time.time_ns()}"
     document = {
         "provider": request.provider, "ppid": request.ppid, "ppid_start": request.ppid_start,
-        "queued_at_ms": int(now * 1000), "payload": request.payload_text,
+        "queued_at_ms": int(now * 1000), "retry_admitted_epoch": now, "payload": request.payload_text,
     }
     log = Path(request.log_path)
     if log.parent == state_dir and log.name.endswith(".jsonl"):

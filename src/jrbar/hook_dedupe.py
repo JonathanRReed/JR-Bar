@@ -10,7 +10,6 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
-from .audit import TRIM_THRESHOLD_BYTES
 from .private_io import (
     _fchmod_if_needed,
     _private_parent,
@@ -28,6 +27,9 @@ _STATE_VERSION = 1
 _STATE_SUFFIX = ".dedupe.json"
 _MAX_STATE_BYTES = 64 * 1024
 _MAX_TOKEN_BYTES = 1024
+RECOVERY_READ_BYTES = 128 * 1024
+CHECKPOINT_MAX_PENDING_BYTES = RECOVERY_READ_BYTES // 2
+_CHECKPOINT_TOKENS = 128
 _OLD_ARRAY_PREFIX = '{"version":1,"tokens":['
 
 
@@ -79,9 +81,7 @@ class HookEventDeduplicator:
             return False
         return len(encoded) <= _MAX_TOKEN_BYTES and all(ord(character) >= 32 for character in token)
 
-    @contextmanager
-    def _locked(self):
-        # Renaming the JSON must never replace the inode other writers lock.
+    def _open_lock(self) -> int:
         lock_path = self.path.with_name(self.path.name + ".lock")
         ensure_private_directory(lock_path.parent, tighten_existing=self._managed)
         with _private_parent(lock_path, tighten=self._managed) as (target, parent, name):
@@ -90,14 +90,27 @@ class HookEventDeduplicator:
             try:
                 opened = os.fstat(fd)
                 _require_opened_leaf(target, expected, opened)
+                _require_leaf_identity(target, parent, name, opened)
                 if opened.st_uid != os.getuid():
                     raise OSError("unsafe hook dedupe lock")
                 _fchmod_if_needed(fd, 0o600, opened)
-                fcntl.flock(fd, fcntl.LOCK_EX)
-                _require_leaf_identity(target, parent, name, opened)
-                yield
-            finally:
+                return fd
+            except BaseException:
                 os.close(fd)
+                raise
+
+    @contextmanager
+    def _locked(self):
+        fd = self._open_lock()
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            held = os.fstat(fd)
+            current = self.path.with_name(self.path.name + ".lock").lstat()
+            if (held.st_dev, held.st_ino) != (current.st_dev, current.st_ino):
+                raise OSError("hook dedupe lock changed while waiting")
+            yield
+        finally:
+            os.close(fd)
 
     def _remember(self, tokens: list[str], token: str) -> None:
         if token in tokens:
@@ -147,18 +160,23 @@ class HookEventDeduplicator:
             return at
         try:
             text, at = read_private_log_slice(
-                self._log_path, cursor=cursor, max_bytes=TRIM_THRESHOLD_BYTES,
+                self._log_path, cursor=cursor, max_bytes=RECOVERY_READ_BYTES,
                 tighten_parent=self._managed, sync_read=True,
             )
         except FileNotFoundError:
             return None
         from .hook import _refresh_hint_for_record
-        from .provider_adapters import normalized_provider_record_from_payload
+        from .provider_adapters import NormalizedProviderRecord, normalized_provider_record_from_payload
 
         recovered = []
         for line in text.splitlines():
             try:
                 record = normalized_provider_record_from_payload(json.loads(line))
+                if type(record) is NormalizedProviderRecord:
+                    # The minimized row already carries the token that was
+                    # synced. Inert rows still need their derived token.
+                    recovered.append(record.event_token.value)
+                    continue
                 hint = _refresh_hint_for_record(record.source_key.provider_id, record) if record else None
             except (ValueError, TypeError, RecursionError):
                 continue
@@ -184,6 +202,21 @@ class HookEventDeduplicator:
             durable_file=self._durable_directory or cursor is None,
         )
 
+    def _prepare_append_locked(self, tokens, cursor) -> None:
+        pass
+
+    def _finish_locked(self, tokens, cursor, recovered_cursor, count) -> None:
+        self._write_locked(tokens, cursor)
+
+    def compact(self, callback: Callable[[], bool]) -> bool:
+        with self._locked():
+            tokens, cursor = self._read_locked()
+            self._recover_locked(tokens, cursor)
+            if not callback():
+                return False
+            self._write_locked(tokens, self._log_cursor())
+            return True
+
     def run_batch(
         self, event_tokens: tuple[str, ...], callback: Callable[[tuple[int, ...]], object],
     ) -> tuple[int, ...]:
@@ -193,6 +226,7 @@ class HookEventDeduplicator:
             tokens, saved_cursor = self._read_locked()
             cursor = self._recover_locked(tokens, saved_cursor)
             recovered_cursor = cursor
+            original_tokens = tokens.copy()
             accepted = []
             for index, token in enumerate(event_tokens):
                 if self._valid_token(token) and token not in tokens:
@@ -200,11 +234,12 @@ class HookEventDeduplicator:
                     self._remember(tokens, token)
             indices = tuple(accepted)
             if indices:
+                self._prepare_append_locked(original_tokens, cursor)
                 callback(indices)
                 cursor = self._log_cursor()
             if indices or cursor != saved_cursor:
                 try:
-                    self._write_locked(tokens, cursor)
+                    self._finish_locked(tokens, cursor, recovered_cursor, len(indices))
                 except OSError:
                     # Once the log is synced it is the source of the window.
                     # Losing the cache write must not suppress the live hint.
@@ -232,12 +267,115 @@ class HookEventDeduplicator:
 
 
 class ResidentHookDeduplicator(HookEventDeduplicator):
-    """The provider log can recover a checkpoint lost on restart."""
+    """Keep the hot token window in memory. Replay the synced log after a cut."""
 
     _durable_directory = False
 
+    def __init__(self, path: Path, *, max_tokens: int = 128) -> None:
+        super().__init__(path, max_tokens=max_tokens)
+        self._mutex = threading.Lock()
+        self._lock_fd: int | None = None
+        self._lock_identity: tuple[int, int] | None = None
+        self._cached: tuple[list[str], tuple[int, int, int] | None] | None = None
+        self._published_cursor: tuple[int, int, int] | None = None
+        self._signature: tuple[int, ...] | None = None
+        self._pending_tokens = 0
+        self._dirty = False
+
+    def _checkpoint_signature(self) -> tuple[int, ...] | None:
+        try:
+            st = self.path.lstat()
+        except FileNotFoundError:
+            return None
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+    def _named_lock_identity(self) -> tuple[int, int] | None:
+        try:
+            st = self.path.with_name(self.path.name + ".lock").lstat()
+        except FileNotFoundError:
+            return None
+        return st.st_dev, st.st_ino
+
+    @contextmanager
+    def _locked(self):
+        with self._mutex:
+            if self._lock_fd is not None and self._named_lock_identity() != self._lock_identity:
+                os.close(self._lock_fd)
+                self._lock_fd = None
+            if self._lock_fd is None:
+                self._lock_fd = self._open_lock()
+                st = os.fstat(self._lock_fd)
+                self._lock_identity = st.st_dev, st.st_ino
+            fcntl.flock(self._lock_fd, fcntl.LOCK_EX)
+            try:
+                if self._named_lock_identity() != self._lock_identity:
+                    raise OSError("hook dedupe lock changed while waiting")
+                yield
+            finally:
+                fcntl.flock(self._lock_fd, fcntl.LOCK_UN)
+
+    def _read_locked(self):
+        signature = self._checkpoint_signature()
+        if self._cached is None or signature != self._signature:
+            self._cached = super()._read_locked()
+            self._published_cursor = self._cached[1]
+            self._signature = signature
+            self._pending_tokens = 0
+            self._dirty = False
+        tokens, cursor = self._cached
+        return tokens.copy(), cursor
+
+    def _write_locked(self, tokens, cursor) -> None:
+        super()._write_locked(tokens, cursor)
+        self._signature = self._checkpoint_signature()
+        self._cached = tokens, cursor
+        self._published_cursor = cursor
+        self._pending_tokens = 0
+        self._dirty = False
+
+    def _pending_bytes(self, cursor) -> int:
+        if cursor is None:
+            return 0
+        if self._published_cursor is None or cursor[:2] != self._published_cursor[:2]:
+            return cursor[2]
+        return cursor[2] - self._published_cursor[2]
+
+    def _prepare_append_locked(self, tokens, cursor) -> None:
+        # Stop accumulating an uncheckpointed delta if publication failed.
+        # A group carries at most half the recovery reader's byte window.
+        if self._dirty and self._pending_bytes(cursor) >= CHECKPOINT_MAX_PENDING_BYTES:
+            self._write_locked(tokens, cursor)
+
+    def _finish_locked(self, tokens, cursor, recovered_cursor, count) -> None:
+        if cursor is None or (count and cursor == recovered_cursor):
+            self._write_locked(tokens, cursor)
+            return
+        self._cached = tokens, cursor
+        self._dirty = True
+        self._pending_tokens += count
+        rotated = recovered_cursor is not None and cursor[:2] != recovered_cursor[:2]
+        if rotated or self._pending_tokens >= _CHECKPOINT_TOKENS or self._pending_bytes(cursor) >= CHECKPOINT_MAX_PENDING_BYTES:
+            self._write_locked(tokens, cursor)
+
+    def _flush_locked(self):
+        tokens, cursor = self._read_locked()
+        if self._dirty:
+            self._write_locked(tokens, self._recover_locked(tokens, cursor))
+
+    def flush(self) -> None:
+        if not self._dirty:
+            return
+        with self._locked():
+            self._flush_locked()
+
     def close(self) -> None:
-        """No file descriptors are retained between batches."""
+        try:
+            self.flush()
+        finally:
+            with self._mutex:
+                if self._lock_fd is not None:
+                    os.close(self._lock_fd)
+                    self._lock_fd = None
 
 
 class ResidentDeduplicators:
@@ -257,9 +395,24 @@ class ResidentDeduplicators:
                 self._by_path[key] = deduplicator
             return deduplicator
 
+    def flush(self) -> None:
+        with self._lock:
+            members = tuple(self._by_path.values())
+        for deduplicator in members:
+            try:
+                deduplicator.flush()
+            except OSError:
+                pass  # The synced log still covers the pending checkpoint.
+
     def close(self) -> None:
         with self._lock:
+            members = tuple(self._by_path.values())
             self._by_path.clear()
+        for deduplicator in members:
+            try:
+                deduplicator.close()
+            except OSError:
+                pass
 
 
 __all__ = ["HookEventDeduplicator", "ResidentDeduplicators", "ResidentHookDeduplicator"]

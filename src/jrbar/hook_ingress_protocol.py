@@ -109,6 +109,8 @@ class HookIngressRequest:
     # ``statusline`` for a frame that is not a hook event (see
     # ``HOOK_INGRESS_KIND_STATUSLINE``); ``None`` for every hook.
     kind: str | None = None
+    # Only the daemon's retry spool sets this. It is absent on the wire.
+    failed_live_write: bool = False
 
     def __post_init__(self) -> None:
         if self.ppid is not None and (

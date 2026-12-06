@@ -1989,6 +1989,16 @@ def reduce_operator_state(
                 continue
             owner = previous_works.get(fact.key.work_key)
             if (
+                replay
+                and _replay.failed_live_write
+                and fact.state is ProviderRequestState.LIVE
+                and owner is not None
+                and compare_watermarks(fact.watermark, owner.watermark) is WatermarkOrder.OLDER
+            ):
+                # This session progressed while its ask was on disk for
+                # retry. It cannot open a prompt for the earlier turn.
+                continue
+            if (
                 (
                     owner is not None
                     and owner.source_freshness is SourceFreshness.FRESH

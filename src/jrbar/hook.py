@@ -10,7 +10,7 @@ from typing import Any
 
 from . import audit
 from .grok_children import GROK_CHILD_LINKS, GrokChildLinks, stamp_child_identity
-from .hook_dedupe import HookEventDeduplicator, ResidentHookDeduplicator
+from .hook_dedupe import CHECKPOINT_MAX_PENDING_BYTES, HookEventDeduplicator, ResidentHookDeduplicator
 from .ipc import ProviderRefreshHint, send_refresh_hint
 from .origin import annotate_payload_with_origin
 from .private_io import append_private_text_at, ensure_private_directory
@@ -58,8 +58,9 @@ def format_hook_payload(
     *,
     logged_at: str | None = None,
     include_origin: bool = True,
+    admitted_at: float | None = None,
 ) -> dict[str, Any]:
-    timestamp = logged_at or hook_logged_at()
+    timestamp = logged_at or (hook_logged_at() if admitted_at is None else hook_logged_at(admitted_at))
     try:
         payload: Any = json.loads(payload_text or "{}")
     except json.JSONDecodeError as exc:
@@ -86,10 +87,13 @@ def routed_hook_payload(
     payload_text: str,
     *,
     logged_at: str | None = None,
+    admitted_at: float | None = None,
     child_links: GrokChildLinks = GROK_CHILD_LINKS,
     clock: Callable[[], float] | None = None,
 ) -> tuple[str, Path, dict[str, Any]]:
-    line = format_hook_payload(provider, payload_text, logged_at=logged_at, include_origin=False)
+    line = format_hook_payload(
+        provider, payload_text, logged_at=logged_at, include_origin=False, admitted_at=admitted_at,
+    )
     actual_provider = infer_provider_from_hook_line(provider, line)
     line = annotate_hook_line(actual_provider, line)
     actual_log_path = log_path if actual_provider == provider else detect_log_path(actual_provider)
@@ -255,10 +259,12 @@ def process_live_hook_batch(
     deduplicator_for: Callable[[Path], object],
     publish: Callable[[ProviderRefreshHint, AppendedLine | None], object],
     before_apply: Callable[[int], None] = lambda _position: None,
+    admitted_times: Sequence[float] | None = None,
 ) -> tuple[HookProcessingOutcome | Exception, ...]:
     """Persist a ready group, then apply the effects of each event in order."""
     outcomes: list[HookProcessingOutcome | Exception] = []
     pending = []
+    pending_bytes = 0
     deduplicator = deduplicator_for(hook_dedupe_path(log_path))
 
     def individual(position, path, line, record, hint):
@@ -273,6 +279,7 @@ def process_live_hook_batch(
             return error
 
     def flush() -> None:
+        nonlocal pending_bytes
         if not pending:
             return
         lines = {}
@@ -308,19 +315,25 @@ def process_live_hook_batch(
                 try:
                     if target.lstat().st_size > audit.TRIM_THRESHOLD_BYTES:
                         managed = target == default_log_path(provider).expanduser()
-                        with deduplicator._locked():
-                            _compact_hook_log(target, managed=managed)
+                        deduplicator.compact(lambda: _compact_hook_log(target, managed=managed))
                 except OSError:
                     pass
         pending.clear()
+        pending_bytes = 0
 
     for position, payload in enumerate(payloads):
         try:
-            actual_provider, actual_path, line = routed_hook_payload(provider, log_path, payload)
+            admitted_at = None if admitted_times is None else admitted_times[position]
+            actual_provider, actual_path, line = routed_hook_payload(provider, log_path, payload, admitted_at=admitted_at)
             record = _normalized_hook_record(actual_provider, line)
             hint = _refresh_hint_for_record(actual_provider, record) if record is not None else None
             if hint is not None and actual_path == log_path and isinstance(deduplicator, ResidentHookDeduplicator):
-                pending.append((position, line, record, hint, _encode_hook_record(record)))
+                encoded = _encode_hook_record(record)
+                size = len(encoded)
+                if pending_bytes + size > CHECKPOINT_MAX_PENDING_BYTES:
+                    flush()
+                pending.append((position, line, record, hint, encoded))
+                pending_bytes += size
                 continue
         except Exception as error:
             flush()
@@ -344,6 +357,8 @@ def process_hook_payload(
     appended_handler: Callable[[ProviderRefreshHint, AppendedLine | None], object] | None = None,
     deduplicator_for: Callable[[Path], object] | None = None,
     _recent_replay: bool = False,
+    admitted_at: float | None = None,
+    _failed_live_write: bool = False,
 ) -> HookProcessingOutcome:
     """Normalize and persist one payload without owning process stdio.
 
@@ -362,6 +377,7 @@ def process_hook_payload(
         log_path,
         payload_text,
         logged_at=logged_at,
+        admitted_at=admitted_at,
     )
     record = _normalized_hook_record(actual_provider, line)
     if record is None:
@@ -381,7 +397,7 @@ def process_hook_payload(
                 observation_authority=source.registration.observation_authority,
                 observed_at_epoch=observed,
             ).watermark
-            hint = replace(hint, _replay=_replay_admission(watermark, observed))
+            hint = replace(hint, _replay=_replay_admission(watermark, observed, failed_live_write=_failed_live_write))
     return _persist_hook_record(
         actual_log_path, line, record, hint, refresh=refresh,
         refresh_hint_handler=refresh_hint_handler, appended_handler=appended_handler,
