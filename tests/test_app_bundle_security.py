@@ -554,12 +554,11 @@ def test_sd_guard_requires_an_explicit_volume_uuid_before_registration__and_2_mo
     # --- scenario: field_diagnostics_redacts_paths_and_device_serials
     source = (REPO_ROOT / "scripts" / "field-diagnostics.sh").read_text()
 
-    assert 'APP_LABEL="user Applications/JR-Bar.app"' in source
-    assert 'echo "app: $APP (' not in source
-    assert 'echo "$CONFIG:' not in source
-    assert "ls -d /Volumes/SidePulse" not in source
-    assert 'grep -E "serial|' not in source
-    assert "retains file names, sizes, ages, and filtered operational log lines" in source
+    assert 'echo "app: $location Applications/JR-Bar.app"' in source
+    assert '"$state/$name"' in source
+    assert "core.sock hook-ingress.sock" in source
+    assert "STATUS.TXT" not in source
+    assert "tail " not in source
 
     # --- scenario: status_bar_openers_use_trusted_system_paths
     try:

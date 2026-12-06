@@ -1,93 +1,58 @@
 #!/bin/sh
-# JR-Bar field diagnostics -- pure shell, for the support case where
-# Python itself is broken. Prints redacted environment facts only:
-# never transcripts, prompts, tool payloads, or tokens.
+# A small shell diagnostic for when the bundled CLI cannot run.
 set -u
 
 section() { printf '\n== %s\n' "$1"; }
-sanitize_output() { LC_ALL=C tr -c '\011\012\040-\176' '?'; }
 
-echo "JR-Bar field diagnostics ($(date '+%Y-%m-%dT%H:%M:%S%z'))"
-
+echo "JR-Bar field diagnostics"
 section "system"
-sw_vers 2>/dev/null || echo "sw_vers unavailable"
-uname -m
+/usr/bin/sw_vers 2>/dev/null || echo "macOS version unavailable"
+/usr/bin/uname -m
 
-section "app + launchd"
-for APP in "$HOME/Applications/JR-Bar.app" "/Applications/JR-Bar.app"; do
-  if [ -d "$APP" ]; then
-    case "$APP" in
-      "$HOME"/*) APP_LABEL="user Applications/JR-Bar.app" ;;
-      *) APP_LABEL="system Applications/JR-Bar.app" ;;
+section "install"
+for location in user system; do
+    case "$location" in
+        user) app="$HOME/Applications/JR-Bar.app" ;;
+        system) app="/Applications/JR-Bar.app" ;;
     esac
-    echo "app: $APP_LABEL (modified $(stat -f %Sm "$APP/Contents/MacOS/JR-Bar" 2>/dev/null || echo '?'))"
-  fi
+    if [ -d "$app" ]; then
+        echo "app: $location Applications/JR-Bar.app"
+    fi
 done
-launchctl print "gui/$(id -u)/com.jonathanreed.jrbar.app" 2>/dev/null \
-  | grep -E "state|pid|last exit" | head -4 \
-  || echo "launchd service not loaded"
-
-section "state files (sizes + ages only)"
-STATE="$HOME/.local/state/jrbar"
-for NAME in latest.json events.sock status-bar.out.log status-bar.err.log \
-    claude.jsonl codex.jsonl grok.jsonl devin.jsonl hermes.jsonl; do
-  TARGET="$STATE/$NAME"
-  if [ -e "$TARGET" ]; then
-    echo "$NAME: $(stat -f '%z bytes, modified %Sm' "$TARGET" 2>/dev/null)"
-  else
-    echo "$NAME: missing"
-  fi
+for label in com.jonathanreed.jrbar.core com.jonathanreed.jrbar.ui; do
+    if [ -f "$HOME/Library/LaunchAgents/$label.plist" ]; then
+        echo "$label: plist present"
+    fi
 done
 
-section "recent app log (non-content lines)"
-LOG="$STATE/status-bar.out.log"
-if [ -f "$LOG" ]; then
-  tail -c 131072 "$LOG" \
-    | tail -200 \
-    | sanitize_output \
-    | grep -E "error|timing|state=|device|closed_lid|keep_awake" \
-    | sed -E "s|$HOME|[home]|g; s/([Ss]erial([_ ]?(number|id))?[=: ]+)[^ ,;]+/\\1[redacted]/g" \
-    | cut -c 1-512 \
-    | tail -12
-else
-  echo "no app log"
-fi
+section "state files"
+state="${JRBAR_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/jrbar}"
+for name in core.sock hook-ingress.sock core-crash.log hook-ingress-rejections.jsonl; do
+    if [ -e "$state/$name" ]; then
+        printf '%s: %s\n' "$name" "$(/usr/bin/stat -f '%z bytes' "$state/$name" 2>/dev/null || echo present)"
+    else
+        echo "$name: missing"
+    fi
+done
 
-section "hooks configured"
-for CONFIG in "$HOME/.claude/settings.json" "$HOME/.codex/hooks.json"; do
-  case "$CONFIG" in
-    *"/.claude/"*) CONFIG_LABEL="Claude settings" ;;
-    *) CONFIG_LABEL="Codex hooks" ;;
-  esac
-  if [ -f "$CONFIG" ]; then
-    COUNT=$(grep -c "hook_entry.py" "$CONFIG" 2>/dev/null) || COUNT=0
-    echo "$CONFIG_LABEL: $COUNT hook_entry references"
-  else
-    echo "$CONFIG_LABEL: missing"
-  fi
+section "hooks"
+for provider in claude codex; do
+    case "$provider" in
+        claude) config="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" ;;
+        codex) config="${CODEX_HOME:-$HOME/.codex}/config.toml" ;;
+    esac
+    if [ -f "$config" ]; then
+        echo "$provider config: present"
+    else
+        echo "$provider config: missing"
+    fi
 done
 
 section "devices"
-VOLUME_ROOT=${JRBAR_TEST_VOLUME_ROOT:-${SIDEPULSE_TEST_VOLUME_ROOT:-/Volumes}}
-VOLUME_COUNT=0
-for VOLUME in "$VOLUME_ROOT"/SidePulse*; do
-  if [ -d "$VOLUME" ]; then
-    VOLUME_COUNT=$((VOLUME_COUNT + 1))
-  fi
-  [ -f "$VOLUME/STATUS.TXT" ] \
-    && head -c 65536 "$VOLUME/STATUS.TXT" \
-       | sanitize_output \
-       | grep -E "firmware_version|uptime_ms|state|temp_c" \
-       | cut -c 1-512 \
-       | head -4
+volume_root=${JRBAR_TEST_VOLUME_ROOT:-${SIDEPULSE_TEST_VOLUME_ROOT:-/Volumes}}
+count=0
+for volume in "$volume_root"/SidePulse* "$volume_root"/PulseDot*; do
+    if [ -d "$volume" ]; then count=$((count + 1)); fi
 done
-echo "SidePulse volumes mounted: $VOLUME_COUNT"
-
-section "power"
-pmset -g 2>/dev/null | grep -E "SleepDisabled|sleep " | head -3
-pmset -g assertions 2>/dev/null | grep -iE "jrbar|jr-bar|sidepulse|caffeinate" | head -4 \
-  || echo "no JR-Bar power assertions"
-
-echo
-echo "done -- share this output; it contains no conversation content or raw device serials."
-echo "It retains file names, sizes, ages, and filtered operational log lines."
+echo "SidePulse volumes mounted: $count"
+echo "For full diagnostics, run jrbar doctor --json."
