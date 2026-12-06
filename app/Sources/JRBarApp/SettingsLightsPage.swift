@@ -302,7 +302,7 @@ struct CreatorMicroCard: View {
                     case "no_device":
                         text = "No Creator Micro found. If Codex Micro is open, remove its device connection there first, then plug the pad in"
                     case "ambiguous_device_identity", "device_identity_unavailable":
-                        text = "More than one pad found — approve it in Creator Micro"
+                        text = "More than one pad found. Approve it in Creator Micro"
                     default:
                         text = reply?.error?.message ?? "Approval failed"
                     }
@@ -386,7 +386,7 @@ struct CreatorMicroCard: View {
                         .foregroundStyle(.secondary)
                 }
                 SettingsRow("Board scope") {
-                    Text(deck.scope == "automatic" ? "Automatic — all providers"
+                    Text(deck.scope == "automatic" ? "Automatic: all providers"
                          : ProviderStyle.style(for: deck.scope).name)
                         .foregroundStyle(.secondary)
                 }
@@ -402,7 +402,7 @@ struct CreatorMicroCard: View {
                     ForEach(deck.keymap.layers.sorted(by: { $0.layer < $1.layer })) { layer in
                         if layer.layer == 0 {
                             SettingsRow("Layer 1") {
-                                Text("JR-Bar — the auto layer")
+                                Text("JR-Bar: the auto layer")
                                     .foregroundStyle(.secondary)
                             }
                         } else {

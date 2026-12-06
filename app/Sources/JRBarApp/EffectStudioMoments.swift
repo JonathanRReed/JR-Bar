@@ -59,7 +59,7 @@ struct LightMoment: Identifiable, Equatable {
             sketch: "\(Palette.ask) 250ms none\noff 250ms none\n\(Palette.ask) 250ms none\noff 1250ms none\nrepeat"),
         LightMoment(
             id: "glance_light", name: "Glance light", symbol: "eye",
-            meaning: "A small light that waits for you — a finish or a notice you have not seen yet.",
+            meaning: "A small light that waits for you, a finish or a notice you have not seen yet.",
             plays: "Until the news is seen (an unseen finish for up to fifteen minutes).",
             surfaces: ["screen_bar", "sidepulse_pro", "sidepulse_dot"], priority: 900, setting: nil,
             sketch: "off\n3:\(Palette.notification) 350ms none\n3:#000000 4:\(Palette.notification) 350ms none\noff 900ms none\nrepeat"),
@@ -91,7 +91,7 @@ struct LightMoment: Identifiable, Equatable {
             sketch: "#005924 300ms none\n#00A541 300ms none\n#00FF66 500ms none\noff 900ms none\nrepeat"),
         LightMoment(
             id: "courtesy_signature", name: "Courtesy signature", symbol: "hand.wave",
-            meaning: "A brief pattern of dots whose shape, not only its colour, says what happened — without asking anything of you.",
+            meaning: "A brief pattern of dots whose shape, not only its colour, says what happened, without asking anything of you.",
             plays: "For low-stakes events; a device on Asks only never shows it.",
             surfaces: ["screen_bar", "sidepulse_pro", "sidepulse_dot"], priority: 660, setting: nil,
             sketch: "2:\(Palette.notification) 5:\(Palette.notification) 200ms none\noff 250ms none\n2:\(Palette.notification) 5:\(Palette.notification) 200ms none\noff 1100ms none\nrepeat"),

@@ -1850,10 +1850,10 @@ final class ScreenBarController {
             view.setAccessibilityCustomActions([])
             return
         }
-        let summary = focusProvider?().map { "\($0.label) — \($0.word.lowercased())" }
+        let summary = focusProvider?().map { "\($0.label): \($0.word.lowercased())" }
         view.setAccessibilityLabel(lastRejection == nil
-            ? "Screen Bar — \(summary ?? "agent status light")"
-            : "Screen Bar — \(summary ?? "agent status light"); a program was refused, showing the last safe one")
+            ? "Screen Bar: \(summary ?? "agent status light")"
+            : "Screen Bar: \(summary ?? "agent status light"); a program was refused, showing the last safe one")
         view.onAccessibilityPress = { [weak self] in self?.onAccessibilityPress?() ?? false }
         var actions: [NSAccessibilityCustomAction] = []
         if let slot = effectiveWings.left, view.leftWingRect != nil {
@@ -2027,7 +2027,7 @@ enum ScreenBarSourceLine {
             }
             parts.append(mirror)
         } else if mirrorSetting {
-            parts.append("Its own display — no strip to mirror")
+            parts.append("Its own display. No strip to mirror")
         } else {
             parts.append("Its own display")
         }

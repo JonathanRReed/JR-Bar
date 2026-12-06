@@ -15,7 +15,7 @@ public enum DemoAsk {
 
     /// What the card says it is.
     public static let label = "Demo"
-    public static let summary = "Demo — this answers nothing"
+    public static let summary = "Demo: this answers nothing"
     /// A short word for a surface with room for one line.
     public static let badge = "DEMO"
 
@@ -23,7 +23,7 @@ public enum DemoAsk {
     public static let lifetime: TimeInterval = 600
 
     /// Said once it has been answered or dismissed.
-    public static let answeredLine = "That was a demo — nothing was sent to any agent."
+    public static let answeredLine = "That was a demo. Nothing was sent to any agent."
     public static let dismissedLine = "Demo put away."
 
     /// What a person is told it shows.

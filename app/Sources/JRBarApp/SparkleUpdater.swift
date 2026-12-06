@@ -308,7 +308,7 @@ enum InstalledCopies {
     /// name, so a backup is told apart from a second real install.
     nonisolated static func noticeText(for copy: URL, home: URL) -> String {
         let folder = copy.deletingLastPathComponent().path.replacingOccurrences(of: home.path, with: "~")
-        return "\(copy.lastPathComponent) in \(folder) is another JR-Bar — updates replace only this one"
+        return "\(copy.lastPathComponent) in \(folder) is another JR-Bar. Updates replace only this one"
     }
 
     /// Names one not-yet-mentioned stale copy on the panel, with Show to

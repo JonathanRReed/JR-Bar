@@ -476,7 +476,7 @@ final class HistoryStore {
         switch result?["raised"]?.stringValue {
         case "new_tab": return "Resumed \(title) in a new \(app ?? "terminal") tab"
         case "new_window": return "Resumed \(title) in a new \(app ?? "terminal") window"
-        case .some: return "\(title) was still running — raised it\(app.map { " in \($0)" } ?? "")"
+        case .some: return "\(title) was still running. Raised it\(app.map { " in \($0)" } ?? "")"
         case nil: return "Resumed \(title)"
         }
     }

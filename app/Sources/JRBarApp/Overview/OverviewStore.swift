@@ -974,7 +974,7 @@ final class OverviewStore {
         switch askAction(for: entry) {
         case .actionable: return nil
         case .noAsk: return "No open ask on this session"
-        case .remote: return "A remote session — answer it on \(entry.session.origin?.label ?? "the machine it runs on")"
+        case .remote: return "A remote session. Answer it on \(entry.session.origin?.label ?? "the machine it runs on")"
         case .decided: return entry.session.ask?.decidedLine
         case .notAnswerable: return "The background service reports this ask cannot be answered from here"
         }
@@ -1061,7 +1061,7 @@ final class OverviewStore {
         do {
             let reply = try await core.dismissSession(entry.id)
             if reply.ok {
-                report("Marked reviewed — returns if the session speaks again")
+                report("Marked reviewed: returns if the session speaks again")
                 await load()
             } else {
                 report(reply.error?.message ?? "Dismiss refused", isError: true)
@@ -1079,7 +1079,7 @@ final class OverviewStore {
         do {
             let reply = try await core.dismissAsk(session: entry.id, request: ask.request)
             if reply.ok {
-                report("Dismissed — the agent was not told, and its own prompt is unchanged")
+                report("Dismissed: the agent was not told, and its own prompt is unchanged")
                 await load()
             } else {
                 report(reply.error?.message ?? "Dismiss refused", isError: true)
@@ -1116,7 +1116,7 @@ final class OverviewStore {
             let reply = try await core.clearCompletedNow()
             if reply.ok {
                 let cleared = reply.result?["cleared"]?.arrayValue?.count ?? 0
-                report(cleared > 0 ? "Cleared \(cleared) completed — undo available"
+                report(cleared > 0 ? "Cleared \(cleared) completed. Undo available"
                                    : "Nothing to clear")
                 await load()
             } else {
@@ -1130,7 +1130,7 @@ final class OverviewStore {
     func undoClear() async {
         do {
             guard let reply = try await core.undoClear() else {
-                report("Nothing to undo — the undo window has passed", isError: true)
+                report("Nothing to undo. The undo window has passed", isError: true)
                 return
             }
             if reply.ok {

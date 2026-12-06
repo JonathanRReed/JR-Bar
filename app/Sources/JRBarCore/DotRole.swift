@@ -43,7 +43,7 @@ public enum DotRole: String, CaseIterable, Codable, Hashable, Sendable, Identifi
         case .asks:
             return "Dark until something needs you: amber for a permission request, red for a blocked error. A glance at the Dot alone answers \"do they need me?\"."
         case .call:
-            return "Steady red while a call has the mic or camera — held, never breathed, since it sits in view of the camera. Between calls it is the alert beacon."
+            return "Steady red while a call has the mic or camera. Held, never breathed, since it sits in view of the camera. Between calls it is the alert beacon."
         case .status:
             return "Its own two-LED status code, the way an unlinked Dot has always rendered. Nothing else drives it."
         }

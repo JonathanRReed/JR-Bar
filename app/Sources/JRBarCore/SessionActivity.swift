@@ -227,7 +227,7 @@ public enum AgentMonitorFeed {
         if let writtenAt {
             let age = now.timeIntervalSince1970 - writtenAt
             if age > staleAfter {
-                return (.idle, "Background service quiet — last update \(ageText(age)) ago")
+                return (.idle, "Background service quiet. Last update \(ageText(age)) ago")
             }
         }
         let active = (lifecycle["active"] ?? 0)

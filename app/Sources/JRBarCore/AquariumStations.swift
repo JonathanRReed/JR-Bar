@@ -29,13 +29,13 @@ public enum TankStation: String, Equatable, Sendable, CaseIterable {
     /// means, in the plan's own terms.
     public var phrase: String {
         switch self {
-        case .kelp: return "foraging the kelp — reading"
-        case .survey: return "exploring the tank — searching"
-        case .pebbles: return "tending the stones — editing"
-        case .current: return "holding in the current — running a command"
-        case .wreck: return "circling the wreck — testing or building"
-        case .chest: return "at the chest — calling a tool server"
-        case .bench: return "at the bench — using a tool"
+        case .kelp: return "foraging the kelp, reading"
+        case .survey: return "exploring the tank, searching"
+        case .pebbles: return "tending the stones, editing"
+        case .current: return "holding in the current, running a command"
+        case .wreck: return "circling the wreck, testing or building"
+        case .chest: return "at the chest, calling a tool server"
+        case .bench: return "at the bench, using a tool"
         }
     }
 }

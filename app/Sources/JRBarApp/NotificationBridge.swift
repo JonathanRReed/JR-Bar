@@ -38,7 +38,7 @@ final class NotificationBridge: NSObject, UNUserNotificationCenterDelegate {
     static let replacedLine = "That ask was replaced"
 
     /// Said when a banner's action arrives with no request to pin it to.
-    static let unpinnedLine = "That banner cannot tell which ask it was for — open the session"
+    static let unpinnedLine = "That banner cannot tell which ask it was for. Open the session"
 
     /// The live ask a banner's Approve or Deny may answer: the session's
     /// open ask, and when the banner carries a request, only that same
@@ -250,7 +250,7 @@ final class NotificationBridge: NSObject, UNUserNotificationCenterDelegate {
             onLog?("answer_ask refused: \(refusal)")
             deliver(.init(identifier: "answer-refused:\(session)",
                           title: "Could not \(approve ? "approve" : "deny") the ask",
-                          body: "\(refusal) — click to open the session.",
+                          body: "\(refusal): click to open the session.",
                           category: .plain, session: session))
         }
     }

@@ -484,8 +484,8 @@ enum MenuBarEarChoice: CaseIterable, Sendable {
     var help: String {
         switch self {
         case .keep: return "Keep it on the menu bar"
-        case .tuckAway: return "Hide it behind the icon — a hover or the peek brings it back"
-        case .always: return "Always hidden — only the \(SurfaceWords.hiddenItemsList) and this peek reach it"
+        case .tuckAway: return "Hide it behind the icon. A hover or the peek brings it back"
+        case .always: return "Always hidden: only the \(SurfaceWords.hiddenItemsList) and this peek reach it"
         }
     }
 }
@@ -973,7 +973,7 @@ struct MenuBarBarView: View {
     private func tooltip(for item: MenuBarItem) -> String {
         var name = item.displayName
         if let title = item.title { name += " · \(title)" }
-        return name + " — click to open, ⌘-click to keep it out, drag it onto the bar right of the icon to show it, right-click to move it"
+        return name + ": click to open, ⌘-click to keep it out, drag it onto the bar right of the icon to show it, right-click to move it"
     }
 }
 

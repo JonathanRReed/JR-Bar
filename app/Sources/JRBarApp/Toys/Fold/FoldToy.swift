@@ -1825,11 +1825,11 @@ final class FoldToy: Toy {
         guard settings.provider == .jrbar else { return "Handed off" }
         // The black hold rides out the closed-lid pause, so it speaks first.
         if blackout.active { return "Holding black across the close" }
-        if let reason = pauseReason { return "Paused — \(reason)" }
+        if let reason = pauseReason { return "Paused: \(reason)" }
         guard canFold else { return "Waiting for Screen Recording" }
         if rendererFailed { return "Renderer failed to start" }
-        if let lastError = capture?.lastError { return "Capture stopped — \(lastError)" }
-        if let captureFailure { return "Capture stopped — \(captureFailure)" }
+        if let lastError = capture?.lastError { return "Capture stopped: \(lastError)" }
+        if let captureFailure { return "Capture stopped: \(captureFailure)" }
         return FoldReadiness.detail(
             tilted: displayedDelta * 180 / .pi, movement: settings.anchor == .movement,
             activationAngle: settings.activationAngle, captureStarted: capture != nil,

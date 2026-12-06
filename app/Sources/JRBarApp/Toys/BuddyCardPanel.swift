@@ -77,7 +77,7 @@ struct BuddyPalCard: Equatable {
                      count(care.treatsGiven, "treat", "treats"),
                      count(care.crumbsEaten, "crumb", "crumbs")].joined(separator: " · ")
         let favourite = care.favouriteProvider.map {
-            "Favourite agent: \(providerName($0.id)) — \(count($0.crumbs, "crumb", "crumbs"))"
+            "Favourite agent: \(providerName($0.id)): \(count($0.crumbs, "crumb", "crumbs"))"
         }
         let longestAsk = care.longestAskSeconds >= 1
             ? "Longest ask sat through: \(duration(care.longestAskSeconds))" : nil
