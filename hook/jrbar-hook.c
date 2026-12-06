@@ -619,12 +619,16 @@ static int deliver(const char *dir, const char *frame, size_t frame_len, uint64_
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-    if (connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0 && errno != EINPROGRESS) { close(fd); return -1; }
+    int connecting = connect(fd, (struct sockaddr *)&addr, sizeof addr);
+    if (connecting < 0 && errno != EINPROGRESS) { close(fd); return -1; }
     struct pollfd pfd = { fd, POLLOUT, 0 };
     int64_t left = (int64_t)deadline - (int64_t)now_ms();
-    if (left <= 0 || poll(&pfd, 1, (int)left) <= 0) { close(fd); return -1; }
-    int err = 0; socklen_t errlen = sizeof err;
-    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &errlen) < 0 || err) { close(fd); return -1; }
+    if (left <= 0) { close(fd); return -1; }
+    if (connecting < 0) {
+        if (poll(&pfd, 1, (int)left) <= 0) { close(fd); return -1; }
+        int err = 0; socklen_t errlen = sizeof err;
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &errlen) < 0 || err) { close(fd); return -1; }
+    }
     size_t sent = 0;
     while (sent < frame_len) {
         ssize_t n = send(fd, frame + sent, frame_len - sent, 0);
