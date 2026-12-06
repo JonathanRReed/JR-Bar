@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -37,6 +38,78 @@ def _private_log(path: Path) -> None:
 
 def _assert_no_installer_scratch(root: Path) -> None:
     assert list(root.rglob("*.tmp")) == []
+
+
+@pytest.mark.parametrize("uninstall", [False, True], ids=["install", "uninstall"])
+def test_hook_edits_refuse_read_only_configs(tmp_path: Path, uninstall: bool) -> None:
+    config = tmp_path / "claude/settings.json"
+    log = tmp_path / "state/claude.jsonl"
+    _private_file(config, '{"theme":"dark"}')
+    if uninstall:
+        install_claude_hooks(log, config, python_executable="python3")
+    before = config.read_bytes()
+    config.chmod(0o444)
+
+    with pytest.raises(PermissionError, match="read-only.*settings.json"):
+        if uninstall:
+            uninstall_provider_hooks("claude", config_path=config, log_path=log)
+        else:
+            install_claude_hooks(log, config, python_executable="python3")
+
+    assert config.read_bytes() == before
+    assert stat.S_IMODE(config.stat().st_mode) == 0o444
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS config metadata")
+def test_hook_edits_preserve_config_mode_owner_and_extended_attributes(tmp_path: Path) -> None:
+    config = tmp_path / "claude/settings.json"
+    log = tmp_path / "state/claude.jsonl"
+    original = '{"theme":"dark"}'
+    _private_file(config, original)
+    config.chmod(0o640)
+    attribute = "com.example.fixture"
+    subprocess.run(["/usr/bin/xattr", "-w", attribute, "present", str(config)], check=True)
+    before = config.stat()
+
+    assert install_claude_hooks(log, config, python_executable="python3").changed
+    for phase in ("installed", "uninstalled"):
+        if phase == "uninstalled":
+            assert uninstall_provider_hooks("claude", config_path=config, log_path=log).changed
+        info = config.stat()
+        assert (info.st_mode, info.st_uid, info.st_gid) == (before.st_mode, before.st_uid, before.st_gid)
+        assert subprocess.check_output(["/usr/bin/xattr", "-p", attribute, str(config)]) == b"present\n"
+    assert config.read_text() == original
+
+
+@pytest.mark.parametrize("replace", [False, True], ids=["in-place", "rename"])
+def test_hook_install_preserves_an_editor_save_during_scratch_sync(tmp_path: Path, monkeypatch, replace: bool) -> None:
+    config = tmp_path / "claude/settings.json"
+    log = tmp_path / "state/claude.jsonl"
+    _private_file(config, '{"theme":"dark"}')
+    replacement = '{"theme":"changed during sync"}'
+    real_fsync = os.fsync
+    saved = False
+
+    def save_while_syncing(descriptor: int) -> None:
+        nonlocal saved
+        real_fsync(descriptor)
+        opened = os.fstat(descriptor)
+        if saved or not any(opened.st_ino == path.stat().st_ino for path in config.parent.glob("settings.json.*.tmp")):
+            return
+        saved = True
+        if replace:
+            editor = config.with_name("editor-save")
+            _private_file(editor, replacement)
+            editor.replace(config)
+        else:
+            config.write_text(replacement)
+
+    monkeypatch.setattr(os, "fsync", save_while_syncing)
+    with pytest.raises(OSError, match="changed during transaction"):
+        install_claude_hooks(log, config, python_executable="python3")
+    assert saved
+    assert config.read_text() == replacement
+    _assert_no_installer_scratch(tmp_path)
 
 
 @pytest.mark.parametrize("original", ["[features]", "[features]\nfoo = true"])

@@ -357,10 +357,11 @@ def _publish_uninstall(
     with PrivateWriteTransaction() as transaction:
         _require_original_leaf(transaction, leaf)
         if replacement is None:
-            transaction.remove(leaf.path)
+            transaction.remove(leaf.path, preserve_metadata=True)
         else:
             transaction.write(leaf.path, replacement, max_original_bytes=MAX_CONFIG_BYTES,
-                              expected_identity=leaf.identity, expected_parent_identity=leaf.parent_identity)
+                              expected_identity=leaf.identity, expected_parent_identity=leaf.parent_identity,
+                              preserve_metadata=True)
             _fsync_provider_parent(transaction, leaf.path)
         if receipt is not None:
             _require_original_leaf(transaction, receipt[0])
@@ -401,6 +402,7 @@ def _transactional_provider_publish(
                 max_original_bytes=MAX_CONFIG_BYTES,
                 expected_identity=leaf.identity,
                 expected_parent_identity=leaf.parent_identity,
+                preserve_metadata=path == config_leaf.path,
             )
         if after_publish is not None:
             after_publish(transaction, expected_writes)
@@ -597,6 +599,7 @@ def install_codex_hooks(
                 max_original_bytes=MAX_CONFIG_BYTES,
                 expected_identity=config_leaf.identity,
                 expected_parent_identity=config_leaf.parent_identity,
+                preserve_metadata=True,
             )
             expected_writes[config] = payload
             changed = True

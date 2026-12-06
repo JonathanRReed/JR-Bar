@@ -9268,8 +9268,8 @@ class PrivateStateSecurityTests(unittest.TestCase):
             unrelated_nested.chmod(0o755)
             for directory in (base, log.parent, handler_dir):
                 self.assertEqual(self._mode(directory), 0o700, directory)
+            self.assertEqual(self._mode(config), 0o644)
             for path in (
-                config,
                 log,
                 handler_dir / "handler.ts",
                 handler_dir / "HOOK.md",

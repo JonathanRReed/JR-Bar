@@ -252,6 +252,28 @@ def test_statusline_install_preserves_a_concurrent_replacement(places, monkeypat
     assert not (state / "claude-statusline-backup.json").exists()
 
 
+def test_statusline_uninstall_preserves_a_concurrent_replacement(places, monkeypatch) -> None:
+    from jrbar import claude_statusline_source as source
+
+    settings, state, shim = places
+    settings.write_text('{"theme":"before"}')
+    assert install_statusline(shim=shim, settings_path=settings, state_dir=state)["changed"]
+    managed = source.is_ours
+    edited = b'{"theme":"concurrent edit"}'
+
+    def edit_after_read(entry):
+        staged = settings.with_name("editor-save")
+        staged.write_bytes(edited)
+        staged.replace(settings)
+        return managed(entry)
+
+    monkeypatch.setattr(source, "is_ours", edit_after_read)
+    with pytest.raises(OSError, match="changed"):
+        uninstall_statusline(settings_path=settings, state_dir=state)
+
+    assert settings.read_bytes() == edited
+
+
 @pytest.mark.parametrize(
     ("argv", "puts_back"),
     [
