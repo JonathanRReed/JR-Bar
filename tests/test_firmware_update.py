@@ -189,6 +189,31 @@ def test_a_pro_update_records_that_the_old_firmware_is_kept_in_the_other_slot(pr
     assert document["colour_check"] is True  # 1.0.2 -> 1.1.0 crosses the firmware's own colour gains
 
 
+def test_restarting_leaves_the_drive_alone_for_ten_seconds(pro: Rig) -> None:
+    reads = []
+    discoveries = []
+    started = pro.world.clock()
+
+    def read(root):
+        reads.append(pro.world.clock())
+        return pro.world.read(root)
+
+    def find_roots():
+        discoveries.append(pro.world.clock())
+        return pro.world.find_roots()
+
+    def status_during_restart(world):
+        if world.clock() < started + 10:
+            assert pro.service.status_document()["job"]["phase"] == "restarting"
+
+    pro.world.hooks.append(status_during_restart)
+    pro.service = pro.make_service(read=read, find_roots=find_roots)
+
+    assert pro.run().outcome == "updated"
+    assert [tick for tick in reads if tick < started + 10] == [started, started]
+    assert discoveries and min(discoveries) >= started + 10
+
+
 def test_the_old_firmware_is_not_claimed_when_the_other_slot_is_not_valid(pro: Rig) -> None:
     pro.device.new_status = pro_status("1.1.0", slot="B", uptime_ms=1200, other_valid=False, other_version="27251.50806")
     job = pro.run()

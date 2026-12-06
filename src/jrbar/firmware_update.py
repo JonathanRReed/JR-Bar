@@ -352,7 +352,8 @@ class FirmwareService:
         ]
 
     def device_document(self, ref: DeviceRef, *, reading: FirmwareReading | None = None) -> dict[str, Any]:
-        if reading is None and ref.connected:
+        held = firmware_hold.held_reason(ref.root)
+        if reading is None and ref.connected and held is None:
             reading = self._read(ref.root)
         document: dict[str, Any] = {
             "id": ref.id,
@@ -374,7 +375,7 @@ class FirmwareService:
         }
         refusal: Refusal | None
         if reading is None:
-            refusal = eligibility(None, None, battery=None, mounted=ref.connected)
+            refusal = Refusal("busy", held) if held else eligibility(None, None, battery=None, mounted=ref.connected)
             document["why_not"] = refusal.to_document() if refusal else None
             return document
         identity = reading.identity
@@ -674,10 +675,16 @@ class FirmwareService:
         finishing the job as failed or unconfirmed (the wait is bounded)."""
         original = Path(job.root)
         deadline = copied_at + self.restart_timeout
+        hands_off_until = copied_at + self.restart_min_wait
         gone_seen = False
         present: tuple[Path, FirmwareReading] | None = None
         while True:
             now = self.clock()
+            if now < hands_off_until:
+                if now >= deadline:
+                    break
+                self._sleep(min(POLL_SECONDS, hands_off_until - now, deadline - now))
+                continue
             present = None
             for root in self._candidate_roots(original, held):
                 reading = self._read(root)
@@ -692,7 +699,7 @@ class FirmwareService:
                     # It came back under another name: hold that one too.
                     firmware_hold.acquire(found_root, HELD_REASON, seconds=HOLD_SECONDS)
                     held.append(found_root)
-                if now - copied_at >= self.restart_min_wait and found.identity.version == release.version:
+                if found.identity.version == release.version:
                     uptime_before, uptime_after = before.uptime_ms, found.uptime_ms
                     job.restarted = bool(
                         gone_seen
