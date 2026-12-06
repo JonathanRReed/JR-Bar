@@ -13,7 +13,7 @@ import SwiftUI
 struct AskRiskMark: View {
     var size: CGFloat = 10
 
-    static let help = "Destructive — this command can lose work if it runs by mistake"
+    static let help = "Destructive: this command can lose work if it runs by mistake"
 
     var body: some View {
         Image(systemName: "exclamationmark.triangle.fill")
@@ -46,6 +46,29 @@ struct AskHoldRing: View {
         }
         .frame(width: size, height: size)
         .animation(reduced ? nil : JRBarTokens.Motion.countdown, value: shown)
+    }
+}
+
+/// The hold's ring with its words: "40s left" says what the ring counts, and
+/// the tooltip and VoiceOver say what happens when it runs out.
+struct AskHoldCountdown: View {
+    let ask: CoreAsk
+    let fraction: Double
+    let now: Date
+    let reduced: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            AskHoldRing(fraction: fraction, reduced: reduced)
+            if let words = AskHold.words(ask, at: now) {
+                Text(words)
+                    .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit()
+                    .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).fixedSize()
+            }
+        }
+        .help(AskHold.help(ask, at: now) ?? "")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AskHold.help(ask, at: now) ?? "")
     }
 }
 
@@ -111,7 +134,7 @@ struct AskChoiceMenuItems: View {
             }
         } else {
             ForEach(choices, id: \.question) { choice in
-                Section(choice.header.map { "\($0) — \(choice.question)" } ?? choice.question) {
+                Section(choice.header.map { "\($0): \(choice.question)" } ?? choice.question) {
                     ForEach(choice.options, id: \.self) { label in
                         Toggle(label, isOn: Binding(
                             get: { picks.isPicked(label, in: choice) },

@@ -121,7 +121,7 @@ enum AskVerbs {
         case .approve, .always:
             if chooses(ask) { return "Pick one of its options" }
             if case .always = verdict, approves(ask) {
-                return "This one has no rule to remember — approve it once instead"
+                return "This one has no rule to remember. Approve it once instead"
             }
         case .choose:
             if chooses(ask) { return "Pick an answer for every question first" }
@@ -167,11 +167,21 @@ enum AskHold {
         return Date(timeIntervalSince1970: until)
     }
 
-    /// The ring's tooltip: how long JR-Bar still holds the ask.
-    static func help(_ ask: CoreAsk, at now: Date) -> String? {
+    /// Whole seconds of the hold left, for the words beside the ring.
+    static func secondsLeft(_ ask: CoreAsk, at now: Date) -> Int? {
         guard let end = end(ask, at: now) else { return nil }
-        let seconds = max(1, Int(end.timeIntervalSince(now).rounded(.up)))
-        return "JR-Bar holds this ask for \(seconds) s more — then the agent's own prompt takes over"
+        return max(1, Int(end.timeIntervalSince(now).rounded(.up)))
+    }
+
+    /// What the ring is, in words beside it: "40s left".
+    static func words(_ ask: CoreAsk, at now: Date) -> String? {
+        secondsLeft(ask, at: now).map { "\($0)s left" }
+    }
+
+    /// The ring's tooltip and what VoiceOver says for it.
+    static func help(_ ask: CoreAsk, at now: Date) -> String? {
+        guard let seconds = secondsLeft(ask, at: now) else { return nil }
+        return "JR-Bar is holding this ask for \(seconds) more \(seconds == 1 ? "second" : "seconds"). Then the agent's own prompt takes over."
     }
 }
 
@@ -435,7 +445,7 @@ final class AskAnswerDesk {
     func refusal(_ ask: CoreAsk, _ verdict: AskVerdict) -> String? {
         guard let session = ask.session, !session.isEmpty else { return Self.noSession }
         if CoreSession.isRemoteID(session) {
-            return "Runs on \(CoreSession.remoteMachine(inID: session) ?? "another Mac") — answer it there"
+            return "Runs on \(CoreSession.remoteMachine(inID: session) ?? "another Mac"): answer it there"
         }
         guard AskVerbs.allows(verdict, on: ask) else { return AskVerbs.refusal(verdict, on: ask) }
         return pending.contains(session) ? "An answer is already on its way" : nil
@@ -482,7 +492,7 @@ final class AskAnswerDesk {
     /// Said when the background service never confirmed: a timeout or a dropped
     /// connection may come after the answer went out, so the line does not
     /// claim the ask is still open.
-    static let unconfirmedLine = "Not confirmed — check the session before answering again"
+    static let unconfirmedLine = "Not confirmed: check the session before answering again"
 
     /// What a failed send says: nothing left the app for a connection that
     /// was never there; for a wait that ran out, nobody knows.

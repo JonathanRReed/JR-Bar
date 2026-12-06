@@ -497,7 +497,7 @@ struct PanelProviderSection: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name).font(JRBarTokens.TypeStyle.headline.font).lineLimit(1)
                         if !row.enabled {
-                            Text("Watching is off in \(SurfaceWords.settings) › Agents").font(JRBarTokens.TypeStyle.caption.font)
+                            Text("Watching is off in \(SettingsPageNames.path(SettingsPageNames.agents))").font(JRBarTokens.TypeStyle.caption.font)
                                 .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -642,8 +642,10 @@ struct PanelTitleBar: View {
                 Image(systemName: "moon.zzz.fill").font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(JRBarTokens.Ink.secondary).help(quiet).accessibilityLabel("Quiet: \(quiet)")
             }
-            if !store.isLive {
-                Label("Reconnecting…", systemImage: "circle.fill")
+            if !store.isLive, store.offlineNotice == nil {
+                // Coming up. A stopped service is said, with its restart, in
+                // the banner under the title.
+                Label(store.connectionTitle, systemImage: "circle.fill")
                     .font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(Tone.warning.color)
                     .help(store.connectionDescription)

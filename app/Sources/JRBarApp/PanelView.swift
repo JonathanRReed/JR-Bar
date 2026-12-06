@@ -15,8 +15,8 @@ struct PanelView: View {
         let composition = PanelComposition(store: store)
         VStack(spacing: 0) {
             PanelTitleBar(store: store)
-            if store.coreCrashed {
-                ServiceStoppedBanner { store.restartCore() }
+            if let notice = store.offlineNotice {
+                ServiceStoppedBanner(notice: notice) { store.restartCore() }
                     .padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
             } else if !store.isLive {
                 StatusBanner(store.connectionTitle, detail: store.connectionDescription)
@@ -59,7 +59,11 @@ struct PanelView: View {
         .foregroundStyle(JRBarTokens.Ink.label)
         .frame(width: panelWidth, height: composition.totalHeight, alignment: .top)
         .jrbarAccessibility(reduceMotion: store.reduceMotion || !store.marksMove)
-        .overlay(alignment: .bottom) { ToastView(text: store.toast, action: store.toastAction, reduced: store.reduceMotion, armed: store.animationsArmed) }
+        .overlay(alignment: .bottom) {
+            ToastView(text: store.toast, action: store.toastAction, reduced: store.reduceMotion, armed: store.animationsArmed,
+                      waitsForReader: store.toastWaitsForReader, onHold: { store.toastHold($0) },
+                      onDismiss: { store.dismissToast() })
+        }
         .onChange(of: store.layout) { _, layout in store.layoutDidChange(layout) }
     }
 }
@@ -649,7 +653,7 @@ struct AskRow: View {
                 // rows: an ask can be the provider's topmost
                 // live row.
                 Text(quiet).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary).lineLimit(1)
-                    .help("\(row.style.name)'s hook feed has not delivered — this row may be behind")
+                    .help("\(row.style.name)'s hook feed has not delivered. This row may be behind")
             }
         }
     }
@@ -707,9 +711,7 @@ struct AskRow: View {
             Spacer()
             staleDismiss
             if let ask = row.ask, !row.isRemote, let left = AskHold.remaining(ask, at: now) {
-                AskHoldRing(fraction: left, reduced: store.reduceMotion)
-                    .help(AskHold.help(ask, at: now) ?? "")
-                    .accessibilityLabel(AskHold.help(ask, at: now) ?? "")
+                AskHoldCountdown(ask: ask, fraction: left, now: now, reduced: store.reduceMotion)
             }
             if let ask = row.ask, ask.session != nil, !row.isRemote, let line = ask.decidedLine {
                 // Answered from JR-Bar, and the agent's own events have not
@@ -742,9 +744,9 @@ struct AskRow: View {
             } else if let ask = row.ask, ask.session != nil, !row.isRemote, AskVerbs.chooses(ask, at: now) {
                 // A held question: its options are the answer, sent
                 // through the agent's own hook — Deny declines it.
-                ActionButton("Deny ⌘D") { store.deny(ask) }
+                ActionButton(denyTitle) { store.deny(ask) }
                     .disabled(store.isAnswerPending(ask))
-                    .help("Decline the question (⌘D)")
+                    .help("Decline the question" + (ownsDeny ? " (⌘D)" : ""))
                 AskRowChoices(ask: ask, store: store)
             } else if let ask = row.ask, ask.canAnswer, !ask.wantsTextReply, ask.session != nil, !row.isRemote {
                 // Approve/Deny go through the agent's permission hook
@@ -753,9 +755,9 @@ struct AskRow: View {
                 // the refusal — not a guess — is what the toast then
                 // shows. All go quiet while the answer is on the wire
                 // so a double click cannot post twice.
-                ActionButton("Deny ⌘D") { store.deny(ask) }
+                ActionButton(denyTitle) { store.deny(ask) }
                     .disabled(store.isAnswerPending(ask))
-                    .help("Answer no (⌘D)")
+                    .help("Answer no" + (ownsDeny ? " (⌘D)" : ""))
                 if AskVerbs.alwaysAllows(ask, at: now) {
                     // Its own button, never a chord: the agent will
                     // remember this rule and stop asking.
@@ -763,7 +765,7 @@ struct AskRow: View {
                         .disabled(store.isAnswerPending(ask))
                         .help("Approve, and let \(row.style.name) remember the rule it offered")
                 }
-                ActionButton("Approve ⌘↩", prominent: true) { store.approve(ask) }
+                ActionButton(approveTitle, prominent: true) { store.approve(ask) }
                     .disabled(store.isAnswerPending(ask))
                     .help(approveHelp(ask, now: now))
             } else if row.isRemote {
@@ -782,8 +784,8 @@ struct AskRow: View {
                 ActionButton(AskAnswerHost.buttonTitle(host: row.answerHost)) { store.open(row) }
 
                     .help(row.ask?.wantsTextReply == true
-                          ? "This ask wants a typed reply — answer it in the session's window"
-                          : "The panel cannot answer this one — answer it in the session's window")
+                          ? "This ask wants a typed reply. Answer it in the session's window"
+                          : "The panel cannot answer this one. Answer it in the session's window")
             } else {
                 // No session left to open or answer: just say so.
                 Text("answer it in its own window")
@@ -840,18 +842,31 @@ struct AskRow: View {
     /// Approve's route: the agent's own hook while it holds the ask, else
     /// the terminal the daemon brings forward.
     private func approveHelp(_ ask: CoreAsk, now: Date) -> String {
-        if ask.isHeld(at: now) { return "Approve through \(row.style.name)'s own permission hook (⌘↩)" }
-        return "Bring \(row.terminalApp ?? "the terminal") forward and approve there (⌘↩)"
+        let key = ownsApprove ? " (⌘↩)" : ""
+        if ask.isHeld(at: now) { return "Approve through \(row.style.name)'s own permission hook\(key)" }
+        return "Bring \(row.terminalApp ?? "the terminal") forward and approve there\(key)"
     }
+
+    /// Whether ⌘↩ and ⌘D answer this card. Only the card a chord answers
+    /// shows it, so a glance says which ask a key press will answer. The demo
+    /// ask is the one card on screen when it is shown alone.
+    private func owns(_ chord: PanelStore.AskChord) -> Bool {
+        isDemo ? store.visibleAskRows.isEmpty : store.chordOwner(chord) == row.id
+    }
+    private var ownsApprove: Bool { owns(.approve) }
+    private var ownsDeny: Bool { owns(.deny) }
+    private var approveTitle: String { ownsApprove ? "Approve ⌘↩" : "Approve" }
+    private var denyTitle: String { ownsDeny ? "Deny ⌘D" : "Deny" }
 
     private var accessibilityHint: String {
         guard let ask = row.ask, !row.isRemote else { return "Answer it in the session's own window" }
         if let line = ask.decidedLine { return line }
         if AskVerbs.chooses(ask) {
             let keys = PanelStore.optionLabel(ask, index: 0) == nil ? "" : " with ⌘1 and up"
-            return "Pick one of its options\(keys), or deny with ⌘D"
+            return ownsDeny ? "Pick one of its options\(keys), or deny with ⌘D" : "Pick one of its options, or deny"
         }
-        return ask.canAnswer ? "Approve with ⌘Return, deny with ⌘D" : "Answer it in the session's own window"
+        guard ask.canAnswer else { return "Answer it in the session's own window" }
+        return ownsApprove ? "Approve with ⌘Return, deny with ⌘D" : "Select this ask with the arrow keys to answer it with the keyboard"
     }
 
     private func send(_ ask: CoreAsk) {
@@ -891,7 +906,7 @@ struct AskRowChoices: View {
             .controlSize(.small)
             .fixedSize()
             .disabled(store.isAnswerPending(ask))
-            .help(choices.count == 1 ? choices[0].question : "\(choices.count) questions — pick an answer for each")
+            .help(choices.count == 1 ? choices[0].question : "\(choices.count) questions: pick an answer for each")
             if picks.isComplete(choices), choices.count > 1 || choices.first?.multi == true {
                 ActionButton("Send", prominent: true) { store.sendPicks(ask) }
                     .disabled(store.isAnswerPending(ask))
@@ -1064,8 +1079,8 @@ struct PanelDevicesRow: View {
     /// names each, and says the slider sets them all.
     private var brightnessHelp: String {
         guard store.isLive else { return "Brightness needs the background service" }
-        if store.brightnessIsMixed { return "\(store.brightnessBreakdown) — dragging sets them all" }
-        return store.hasHardware ? "Brightness — strip, Dot and Screen Bar" : "Screen Bar brightness — no strip connected"
+        if store.brightnessIsMixed { return "\(store.brightnessBreakdown): dragging sets them all" }
+        return store.hasHardware ? "Brightness: strip, Dot and Screen Bar" : "Screen Bar brightness. No strip connected"
     }
 
     private var brightnessWords: String {
@@ -1144,6 +1159,13 @@ struct ToastView: View {
     var action: (title: String, run: () -> Void)? = nil
     let reduced: Bool
     var armed: Bool = true
+    /// A message to read: it waits for a pointer or focus that is on it, and
+    /// a click puts it away. A brief confirmation stays click-through.
+    var waitsForReader = false
+    var onHold: (Bool) -> Void = { _ in }
+    var onDismiss: () -> Void = {}
+    @ViewState private var hovering = false
+    @FocusState private var actionFocused: Bool
 
     /// A capsule on one line, a soft card when the message wraps.
     static let cornerRadius = JRBarTokens.Radius.group
@@ -1155,11 +1177,12 @@ struct ToastView: View {
                     Text(text)
                         .font(JRBarTokens.TypeStyle.caption.font)
                         .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .lineLimit(waitsForReader ? 4 : 2)
                         .fixedSize(horizontal: false, vertical: true)
                     if let action {
                         Button(action.title) { action.run() }
                             .buttonStyle(.plain)
+                            .focused($actionFocused)
                             .font(JRBarTokens.TypeStyle.caption.font)
                             .foregroundStyle(Color.accentColor)
                             .lineLimit(1)
@@ -1188,7 +1211,14 @@ struct ToastView: View {
         .onChange(of: text) {
             if let text { AccessibilityNotification.Announcement(text).post() }
         }
-        // Click-through unless a button is on the capsule to click.
-        .allowsHitTesting(action != nil)
+        .onHover { inside in
+            hovering = inside
+            onHold(inside || actionFocused)
+        }
+        .onChange(of: actionFocused) { _, focused in onHold(focused || hovering) }
+        .onTapGesture { if waitsForReader, action == nil { onDismiss() } }
+        // Click-through unless there is something to read, or a button on
+        // the capsule to click.
+        .allowsHitTesting(action != nil || waitsForReader)
     }
 }

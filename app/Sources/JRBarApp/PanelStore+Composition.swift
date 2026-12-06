@@ -213,7 +213,7 @@ extension PanelStore {
             do {
                 let reply = try await self.requestUsageRefresh([])
                 guard reply.ok else { throw reply.error ?? CoreReplyError(code: "refused") }
-            } catch { self.show(toast: MonitorWords.reason(error)) }
+            } catch { self.show(toast: MonitorWords.reason(error), kind: .refusal) }
         }
     }
 
@@ -224,8 +224,8 @@ extension PanelStore {
                 let reply = try await self.requestUsageRefresh([usage.id])
                 guard reply.ok else { throw reply.error ?? CoreReplyError(code: "refused") }
                 let name = usage.instanceLabel ?? ProviderPalette.displayName(for: usage.id)
-                self.show(toast: "\(name) usage refresh requested.")
-            } catch { self.show(toast: MonitorWords.reason(error)) }
+                self.show(toast: "\(name) usage refresh requested.", kind: .confirmation)
+            } catch { self.show(toast: MonitorWords.reason(error), kind: .refusal) }
         }
     }
 }
