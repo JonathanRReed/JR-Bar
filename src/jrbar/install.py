@@ -336,12 +336,16 @@ def _remember_config_original(
         if hashlib.sha256(original).hexdigest() != previous_hash:
             return
         original = saved
-    elif managed_original is True or managed_original is None and any(marker in original.lower() for marker in (
-        b"jrbar-hook", b"jrbar.hook_", b"sidepulse.hook_", b"agent-monitor hook-",
-        b"hook_entry.py", b"jrbar hooks >>>", b"jrbar-status",
-    )):
-        # An install made before receipts has no original we can restore.
-        return
+    else:
+        if managed_original is None:
+            lower = original.lower()
+            managed_original = any(marker in lower for marker in (
+                b"jrbar-hook", b"jrbar.hook_", b"sidepulse.hook_", b"agent-monitor hook-",
+                b"hook_entry.py", b"jrbar hooks >>>", b"jrbar-status",
+            ))
+        if managed_original:
+            # An install made before receipts has no original we can restore.
+            return
     target = _config_receipt_path(leaf.path)
     _prepare_install_parent(target)
     record = receipt[0] if receipt is not None else _validate_install_leaf(target, max_bytes=2 * MAX_CONFIG_BYTES)
