@@ -1264,7 +1264,7 @@ def reconnect_provider(
         except BrowserImportError as error:
             return ResignInResult(provider_id, str(error), outcome=RepairOutcome.UNAVAILABLE)
         except Exception:
-            return ResignInResult(provider_id, "Devin browser import failed. Choose the profile again in Settings > Providers, then Import again.", outcome=RepairOutcome.UNAVAILABLE)
+            return ResignInResult(provider_id, "Devin browser import failed. Choose the profile again in Settings > Agents, then Import again.", outcome=RepairOutcome.UNAVAILABLE)
         if imported is not None:
             return ResignInResult(provider_id, imported, changed=True)
         return ResignInResult(

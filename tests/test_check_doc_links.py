@@ -103,3 +103,19 @@ def test_retired_page_names_are_caught_outside_code(tmp_path: Path) -> None:
     found = {(source.name, name) for source, name in script.retired_page_names(tmp_path)}
     assert found == {("guide.md", "Agents & Usage"), ("guide.md", "Settings \u203a General \u203a Advanced"),
                      ("README.md", "Effect Studio")}
+
+
+def test_every_name_the_sidebar_dropped_is_retired_and_every_name_it_shows_is_not(tmp_path: Path) -> None:
+    """The six sidebar names, Advanced and macOS's own System Settings pages
+    stay legal; the names the pages had before are not."""
+    script = _script()
+    (tmp_path / "docs" / "user").mkdir(parents=True)
+    legal = ["Settings › General", "Settings > Agents", "Settings › Alerts", "Settings > Lights",
+             "Settings › Notch & Tools", "Settings > Toys", "Settings › Advanced",
+             "System Settings › Sound", "System Settings > General"]
+    retired = ["Settings > Providers", "Settings › Devices", "Settings > Shortcuts", "Settings › Remote",
+               "Settings > Screen Bar", "Settings › Usage", "Settings > Menu Bar", "Settings › Utilities",
+               "Alerts & Sounds", "Utilities & Toys"]
+    (tmp_path / "docs" / "user" / "guide.md").write_text("\n\n".join(legal + retired) + "\n")
+    found = {" ".join(name.split()) for _, name in script.retired_page_names(tmp_path)}
+    assert found == set(retired)

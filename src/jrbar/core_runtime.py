@@ -3103,7 +3103,7 @@ def _require_usage_on(self, provider, instance):
             label = provider_display_name(str(provider))
             raise CommandError(
                 "usage_off",
-                f"{label} usage is off. Turn it on in Settings > Providers first; "
+                f"{label} usage is off. Turn it on in Settings > Agents first; "
                 "nothing is read or sent until you do.",
             )
 
@@ -3179,7 +3179,7 @@ def _cmd_provider_action(self, args):
                 message = (
                     status_sentence(snapshot.reason_code, descriptor.label)
                     if (snapshot.reason_code or "").startswith("cliproxy_")
-                    else f"Open Settings > Providers and choose {descriptor.label} to reconnect or allow access."
+                    else f"Open Settings > Agents and choose {descriptor.label} to reconnect or allow access."
                 )
                 return {"provider": provider, "instance": instance,
                         "message": message}

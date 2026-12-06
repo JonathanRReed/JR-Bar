@@ -85,7 +85,7 @@ def test_sign_in_and_consent_are_neutral_with_their_fix():
     consent = availability_document(kiro(ProviderSourceState.NEEDS_CONSENT, "usage_consent_required",
                                          "Allow Kiro usage"), now=10, installed=True)
     assert consent["availability"] == "available"
-    assert consent["status_text"] == "Turn on Kiro usage in Settings > Providers."
+    assert consent["status_text"] == "Turn on Kiro usage in Settings > Agents."
     assert consent["action_kind"] == "manage"
 
 

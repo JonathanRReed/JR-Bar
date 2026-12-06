@@ -3,11 +3,11 @@
 Settings has six pages. Open Advanced… from the sidebar for less-used
 controls. Search (⌘F) opens the page, sheet or Studio section that has
 the setting. If the background service is down, Settings shows saved
-values and offers Restart.
+values and offers Restart background service.
 
 | Page | Controls |
 | --- | --- |
-| General | Open at login, menu bar icon, panel shortcut, automatic Keep Awake and updates |
+| General | Open at login, menu bar icon, panel shortcut, automatic Keep Awake, the update channel and updates |
 | Agents | Watch, hook actions, provider details, demo asks and usage consent |
 | Alerts | Alert style, finish alerts, quotas, quiet hours, Focus, sounds and per-provider rules |
 | Lights | Screen Bar, brightness and dimming, connected devices and Studio |
@@ -34,7 +34,7 @@ it does not get probed to fill this page. Firmware is read once on page open
 for connected, enabled hardware, or says Firmware not read. Stream Deck's Serving
 status confirms the loopback endpoint, not a connected physical deck.
 
-In Devices, **Minimum glow** lifts dim Screen Bar colors. The slider
+In Lights, **Minimum glow** lifts dim Screen Bar colors. The slider
 sets a percentage of linear display light. At zero, the bar uses the
 sampled brightness. Black beats still clear the bar, and the hardware
 strip keeps its own brightness.
