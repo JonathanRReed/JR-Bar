@@ -313,6 +313,19 @@ def test_the_hold_is_released_when_the_copy_fails(pro: Rig) -> None:
     assert pro.device.seen_image_at is None  # the device never saw an image
 
 
+def test_a_sync_failure_reports_an_unconfirmed_firmware_update(pro: Rig) -> None:
+    class FailedSync(AssertingFat):
+        def sync(self, root):
+            raise OSError("device disconnected")
+
+    pro.ops = FailedSync()
+    pro.service = pro.make_service(ops=pro.ops)
+    job = pro.run()
+    assert job.outcome == "unconfirmed"
+    assert "check its firmware" in job.what_to_do
+    assert (pro.root / "FIRMWARE.BIN").read_bytes() == make_image("pro")
+
+
 def test_the_hold_is_released_when_something_unexpected_goes_wrong(pro: Rig) -> None:
     calls = {"count": 0}
 

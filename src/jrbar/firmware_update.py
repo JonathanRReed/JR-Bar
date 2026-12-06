@@ -545,8 +545,14 @@ class FirmwareService:
                 "You can try again.",
             )
         except DriveError as error:
-            self._finish(job, "failed", code=error.code, message=error.message,
-                         what_to_do="The device is still on its old firmware.")
+            if error.outcome_unknown:
+                self._finish(
+                    job, "unconfirmed", code=error.code, message=error.message,
+                    what_to_do="Reconnect the device and check its firmware with `jrbar firmware version`.",
+                )
+            else:
+                self._finish(job, "failed", code=error.code, message=error.message,
+                             what_to_do="The device is still on its old firmware.")
         except Exception as error:  # a job must always end with an answer
             self._finish(
                 job, "failed", code="internal",
