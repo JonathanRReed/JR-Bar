@@ -110,20 +110,53 @@ def test_tool_hint_burst_refreshes_once_and_an_ask_can_bring_it_forward(monkeypa
     assert refreshes == [clock[0]]
 
 
-def test_hook_batch_does_not_wait_again_after_the_main_loop_was_busy(monkeypatch):
+def test_hook_batch_keeps_coalescing_after_the_main_loop_was_busy(monkeypatch):
     controller, clock, timers = rig(monkeypatch)
     controller._core_event_refresh_timer = None
     controller.event_refresh_pending = False
     controller._event_refresh_urgent = False
     posted = []
     controller.performSelectorOnMainThread_withObject_waitUntilDone_ = lambda *args: posted.append(args)
+    refreshes = []
+
+    def refresh(_):
+        controller.event_refresh_pending = False
+        controller._event_refresh_urgent = False
+        refreshes.append(clock[0])
+
+    controller.refreshFromEvent_ = refresh
 
     controller.schedule_event_refresh(urgent=True)
     clock[0] += 0.25
     controller.coreArmEventRefresh_(posted[0][1])
+    deadline = clock[0] + timers[0].delay
+    clock[0] += 0.02
+    if deadline <= clock[0]:
+        controller.coreFlushEventRefresh_(timers[0])
+    controller.schedule_event_refresh(urgent=True)
+    if len(posted) == 2:
+        controller.coreArmEventRefresh_(posted[1][1])
+    clock[0] += timers[-1].delay
+    controller.coreFlushEventRefresh_(timers[-1])
+    assert len(refreshes) == 1
+    assert timers[0].delay == pytest.approx(0.04)
 
-    assert timers[0].selector == "coreFlushEventRefresh:"
-    assert timers[0].delay == 0
+
+def test_a_stale_hook_arm_cannot_spend_the_new_batches_window(monkeypatch):
+    controller, clock, timers = rig(monkeypatch)
+    controller._core_event_refresh_timer = None
+    controller.event_refresh_pending = False
+    controller._event_refresh_urgent = False
+    posted = []
+    controller.performSelectorOnMainThread_withObject_waitUntilDone_ = lambda *args: posted.append(args)
+    controller.schedule_event_refresh()
+    controller.event_refresh_pending = False  # A refresh already covered this request.
+    clock[0] += 0.25
+    controller.schedule_event_refresh(urgent=True)
+    for _, payload, _ in posted:
+        controller.coreArmEventRefresh_(payload)
+    assert len(timers) == 1
+    assert timers[0].delay == pytest.approx(0.04)
 
 
 def test_a_failed_pad_probe_leaves_the_next_probe_armed(monkeypatch):
