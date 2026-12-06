@@ -27,6 +27,7 @@ from typing import Any
 
 from .private_io import (
     PRIVATE_FILE_MODE,
+    _chmod_if_needed,
     _private_parent,
     _require_leaf_identity,
     _require_private_leaf,
@@ -121,7 +122,7 @@ class UsageFileIndex:
             _require_leaf_identity(target, parent_descriptor, name, opened)
             if opened.st_dev != expected.st_dev or opened.st_ino != expected.st_ino:
                 raise OSError("usage index changed while connecting")
-            os.chmod(target, PRIVATE_FILE_MODE, follow_symlinks=False)
+            _chmod_if_needed(target, PRIVATE_FILE_MODE, opened)
             progress_budget = _configure_connection(connection)
             schema_state = _schema_state(connection, progress_budget)
             if schema_state == "missing":
@@ -218,9 +219,11 @@ class UsageFileIndex:
             self._begin()
             self._progress_budget.reset()
             existing = self._connection.execute(
-                "SELECT length(CAST(document AS BLOB)) FROM files WHERE file_key = ?",
-                (key,),
+                "SELECT length(CAST(document AS BLOB)), document IS ? FROM files WHERE file_key = ?",
+                (stored, key),
             ).fetchone()
+            if existing is not None and existing[1]:
+                return True
             exists = existing is not None
             page_size = self._connection.execute("PRAGMA page_size").fetchone()[0]
             page_count = self._connection.execute("PRAGMA page_count").fetchone()[0]
@@ -332,7 +335,7 @@ class UsageFileIndex:
                     self._path, self._parent_descriptor, self._name
                 )
                 if current is not None:
-                    os.chmod(self._path, PRIVATE_FILE_MODE, follow_symlinks=False)
+                    _chmod_if_needed(self._path, PRIVATE_FILE_MODE, current)
             except OSError:
                 pass
             self._parent_context.__exit__(None, None, None)
@@ -421,6 +424,10 @@ def _configure_connection(connection: sqlite3.Connection) -> _ProgressBudget:
     connection.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, 32)
     connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
     connection.execute("PRAGMA trusted_schema = OFF")
+    # A scan writes out of key order. Keep its dirty pages until commit.
+    # The database cap bounds this cache even on a full source rebind.
+    connection.execute(f"PRAGMA cache_size = -{MAX_DATABASE_BYTES // 1024}")
+    connection.execute("PRAGMA cache_spill = OFF")
     if hasattr(sqlite3, "SQLITE_DBCONFIG_DEFENSIVE") and hasattr(connection, "setconfig"):
         connection.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
     progress_budget = _ProgressBudget()
@@ -530,4 +537,4 @@ def _validate_sidecars(target: Path, parent_descriptor: int) -> None:
         if info is not None:
             if info.st_size > MAX_DATABASE_BYTES:
                 raise OSError("SQLite sidecar exceeds usage index disk cap")
-            os.chmod(sidecar, PRIVATE_FILE_MODE, follow_symlinks=False)
+            _chmod_if_needed(sidecar, PRIVATE_FILE_MODE, info)
