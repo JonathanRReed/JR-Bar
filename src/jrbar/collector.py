@@ -1910,7 +1910,7 @@ class LiveAgentMonitor(LiveSessionMemory):
         does. Either way the lines go through the same parse, ordering and
         watermark rules."""
         from .ipc import ProviderRefreshHint
-        from .reconcile_cursors import take_own_append
+        from .reconcile_cursors import take_new_lines, take_own_append
 
         if type(hint) is not ProviderRefreshHint:
             return
@@ -1924,9 +1924,19 @@ class LiveAgentMonitor(LiveSessionMemory):
             and len(at) == 4
             and type(line) is str
             and line.endswith("\n")
-            and take_own_append(self, hint.source_key, at)
         ):
-            self._ingest_hint_lines(hint, source, line.splitlines())
+            if take_own_append(self, hint.source_key, at):
+                lines = line.splitlines()
+            else:
+                lines = take_new_lines(
+                    self, hint.source_key, log_path, max_bytes=LATEST_STATE_MAX_BYTES,
+                    through=(at[0], at[1], at[3]),
+                )
+                if lines is None:
+                    # The append was synced, even if another writer rotated
+                    # its inode between persistence and publication.
+                    lines = line.splitlines()
+            self._ingest_hint_lines(hint, source, lines)
             return
         self.reconcile_refresh_hint(hint, log_path=log_path)
 

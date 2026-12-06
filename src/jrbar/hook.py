@@ -174,32 +174,33 @@ def write_normalized_hook_record(
     """Append one record to the provider's log; returns the line and where
     it landed, or None when that cannot be said (a compaction rewrote the
     file, or the write came in pieces)."""
-    return _write_normalized_hook_records(log_path, (record,))[0]
+    return _append_hook_lines(
+        log_path, record.source_key.provider_id, (_encode_hook_record(record),),
+    )[0]
 
 
-def _write_normalized_hook_records(
-    log_path: Path,
-    records: Sequence[NormalizedProviderRecord | InertProviderRecord],
-) -> tuple[AppendedLine | None, ...]:
-    lines = tuple(
-        json.dumps(normalized_provider_record_to_payload(record), separators=(",", ":"), sort_keys=True) + "\n"
-        for record in records
-    )
-    log_path = log_path.expanduser()
-    managed_log = log_path == default_log_path(records[0].source_key.provider_id).expanduser()
-    if not managed_log:
-        ensure_private_directory(log_path.parent, tighten_existing=False)
-    at = append_private_text_at(
-        log_path, "".join(lines), tighten_parent=managed_log, repair_line_end=True,
-    )
-    # The append is already durable, so a compaction error must not
-    # propagate: inside ``run_once`` it would skip token recording and a
-    # later drain would append the same event again.
+def _encode_hook_record(record: NormalizedProviderRecord | InertProviderRecord) -> str:
+    return json.dumps(normalized_provider_record_to_payload(record), separators=(",", ":"), sort_keys=True) + "\n"
+
+
+def _compact_hook_log(log_path: Path, *, managed: bool) -> bool:
     try:
-        if audit.compact_jsonl_file(log_path, tighten_parent=managed_log):
-            at = None
+        return audit.compact_jsonl_file(log_path, tighten_parent=managed)
     except OSError:
-        pass
+        # The append already passed its sync. Compaction can retry later.
+        return False
+
+
+def _append_hook_lines(
+    log_path: Path, provider: str, lines: Sequence[str], *, compact: bool = True,
+) -> tuple[AppendedLine | None, ...]:
+    log_path = log_path.expanduser()
+    managed = log_path == default_log_path(provider).expanduser()
+    if not managed:
+        ensure_private_directory(log_path.parent, tighten_existing=False)
+    at = append_private_text_at(log_path, "".join(lines), tighten_parent=managed, repair_line_end=True)
+    if compact and _compact_hook_log(log_path, managed=managed):
+        at = None
     if at is None:
         return (None,) * len(lines)
     device, inode, start, _ = at
@@ -253,61 +254,75 @@ def process_live_hook_batch(
     *,
     deduplicator_for: Callable[[Path], object],
     publish: Callable[[ProviderRefreshHint, AppendedLine | None], object],
+    before_apply: Callable[[int], None] = lambda _position: None,
 ) -> tuple[HookProcessingOutcome | Exception, ...]:
-    """Persist consecutive live hooks, then publish their hints in FIFO order."""
+    """Persist a ready group, then apply the effects of each event in order."""
     outcomes: list[HookProcessingOutcome | Exception] = []
-    records = []
-    hints = []
+    pending = []
+    deduplicator = deduplicator_for(hook_dedupe_path(log_path))
+
+    def individual(position, path, line, record, hint):
+        try:
+            before_apply(position)
+            return _persist_hook_record(
+                path, line, record, hint,
+                refresh=True, refresh_hint_handler=None, appended_handler=publish,
+                deduplicator_for=deduplicator_for,
+            )
+        except Exception as error:
+            return error
 
     def flush() -> None:
-        if not records:
+        if not pending:
             return
         lines = {}
 
         def append(indices: tuple[int, ...]) -> None:
-            written = _write_normalized_hook_records(log_path, [records[i] for i in indices])
+            written = _append_hook_lines(
+                log_path, provider, [pending[i][4] for i in indices], compact=False,
+            )
             lines.update(zip(indices, written, strict=True))
 
         try:
-            deduplicator.run_batch(tuple(hint.event_token.value for hint in hints), append)
-        except Exception as error:
-            outcomes.extend([error] * len(records))
+            deduplicator.run_batch(tuple(row[3].event_token.value for row in pending), append)
+        except Exception:
+            outcomes.extend(
+                individual(position, log_path, line, record, hint)
+                for position, line, record, hint, _ in pending
+            )
         else:
-            for index, hint in enumerate(hints):
-                if index not in lines:
-                    outcomes.append(HookProcessingOutcome.DUPLICATE)
-                    continue
+            for index, (position, _, _, hint, _) in enumerate(pending):
                 try:
-                    publish(hint, lines[index])
+                    before_apply(position)
+                    if index in lines:
+                        publish(hint, lines[index])
+                        outcomes.append(HookProcessingOutcome.WRITTEN)
+                    else:
+                        outcomes.append(HookProcessingOutcome.DUPLICATE)
                 except Exception as error:
                     outcomes.append(error)
-                else:
-                    outcomes.append(HookProcessingOutcome.WRITTEN)
-        records.clear()
-        hints.clear()
+            # The monitor may need to read through a specific offset in
+            # this inode. Finish applying the group before rotating it.
+            if lines:
+                managed = log_path.expanduser() == default_log_path(provider).expanduser()
+                _compact_hook_log(log_path.expanduser(), managed=managed)
+        pending.clear()
 
-    deduplicator = deduplicator_for(hook_dedupe_path(log_path))
-    for payload in payloads:
+    for position, payload in enumerate(payloads):
         try:
             actual_provider, actual_path, line = routed_hook_payload(provider, log_path, payload)
             record = _normalized_hook_record(actual_provider, line)
             hint = _refresh_hint_for_record(actual_provider, record) if record is not None else None
-            if (
-                hint is not None and actual_path == log_path
-                and isinstance(deduplicator, ResidentHookDeduplicator)
-            ):
-                records.append(record)
-                hints.append(hint)
+            if hint is not None and actual_path == log_path and isinstance(deduplicator, ResidentHookDeduplicator):
+                pending.append((position, line, record, hint, _encode_hook_record(record)))
                 continue
-            flush()
-            outcomes.append(_persist_hook_record(
-                actual_path, line, record, hint,
-                refresh=True, refresh_hint_handler=None, appended_handler=publish,
-                deduplicator_for=deduplicator_for,
-            ))
         except Exception as error:
             flush()
+            before_apply(position)
             outcomes.append(error)
+            continue
+        flush()
+        outcomes.append(individual(position, actual_path, line, record, hint))
     flush()
     return tuple(outcomes)
 

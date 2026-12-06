@@ -207,9 +207,13 @@ def request_from_pending_line(
         else None
     )
     try:
+        log_path = Path(log_path_for(provider))
+        retry_leaf = row.get("retry_log")
+        if isinstance(retry_leaf, str) and Path(retry_leaf).name == retry_leaf and retry_leaf.endswith(".jsonl"):
+            log_path = log_path.with_name(retry_leaf)
         return HookIngressRequest(
             provider,
-            log_path_for(provider),
+            str(log_path),
             payload,
             ppid=(
                 ppid
@@ -401,6 +405,22 @@ def spool_pending_hook(
         [line],
         rotate_to=base / f"{provider}{OVERFLOW_SUFFIX}",
     )
+
+
+def spool_failed_hook(request: HookIngressRequest, state_dir: Path, *, now: float) -> None:
+    """Publish one accepted record under a name the next drain will adopt."""
+    from .private_io import atomic_private_write
+
+    path = state_dir / f"{request.provider}{PENDING_SUFFIX}{DRAINING_INFIX}0-{time.time_ns()}"
+    document = {
+        "provider": request.provider, "ppid": request.ppid, "ppid_start": request.ppid_start,
+        "queued_at_ms": int(now * 1000), "payload": request.payload_text,
+    }
+    log = Path(request.log_path)
+    if log.parent == state_dir and log.name.endswith(".jsonl"):
+        document["retry_log"] = log.name
+    line = json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n"
+    atomic_private_write(path, line, overwrite=False)
 
 
 def prune_spool_leftovers(

@@ -599,6 +599,7 @@ def atomic_private_write(
     tighten_parent: bool = True,
     full_sync: bool = False,
     reuse_snapshot_blocks: bool = False,
+    durable_file: bool = True,
 ) -> Path:
     """Publish a sensitive file atomically; optional create-only never replaces.
 
@@ -621,9 +622,14 @@ def atomic_private_write(
     previous version in place, never a torn one.
 
     ``reuse_snapshot_blocks=True`` can clone an existing bounded snapshot
-    and patch the changed blocks before the same flush and rename."""
+    and patch the changed blocks before the same flush and rename.
+
+    ``durable_file=False`` publishes an atomic, reconstructible checkpoint.
+    The caller must have synced the authoritative records elsewhere."""
     if mode not in (PRIVATE_FILE_MODE, PRIVATE_DIRECTORY_MODE):
         raise ValueError("private file mode must be 0o600 or 0o700")
+    if not durable_file and (durable_directory or full_sync):
+        raise ValueError("an unsynced checkpoint cannot request durable publication")
     payload = data.encode("utf-8") if isinstance(data, str) else bytes(data)
     with _private_parent(path, tighten=tighten_parent) as (target, parent_descriptor, name):
         expected = _require_private_leaf(target, parent_descriptor, name)
@@ -674,7 +680,8 @@ def atomic_private_write(
                 _write_all(descriptor, payload)
             if cloned:
                 os.ftruncate(descriptor, len(payload))
-            _flush(descriptor, full=full_sync)
+            if durable_file:
+                _flush(descriptor, full=full_sync)
             os.close(descriptor)
             descriptor = None
 
@@ -1029,6 +1036,16 @@ def append_private_text(path: Path, text: str) -> Path:
     return path
 
 
+def _last_log_line_end(descriptor: int, size: int) -> int:
+    while size:
+        start = max(0, size - 65_536)
+        end = os.pread(descriptor, size - start, start).rfind(b"\n")
+        if end >= 0:
+            return start + end + 1
+        size = start
+    return 0
+
+
 def append_private_text_at(
     path: Path, text: str, *, tighten_parent: bool = True, repair_line_end: bool = False,
 ) -> tuple[int, int, int, int] | None:
@@ -1055,10 +1072,9 @@ def append_private_text_at(
                 raise OSError(f"refusing private append to foreign-owned file: {target}")
             _fchmod_if_needed(descriptor, PRIVATE_FILE_MODE, opened)
             data = str(text).encode("utf-8")
-            prefix_bytes = 0
             if repair_line_end:
-                # A killed appender can leave a partial last record. Keep it
-                # separate from the next complete record.
+                # Remove only the unterminated record a killed appender
+                # never finished. Completed records stay in place.
                 fcntl.flock(descriptor, fcntl.LOCK_EX)
                 size = os.fstat(descriptor).st_size
                 if size:
@@ -1069,24 +1085,29 @@ def append_private_text_at(
                     try:
                         _require_opened_leaf(target, opened, os.fstat(reader))
                         if os.pread(reader, 1, size - 1) != b"\n":
-                            data = b"\n" + data
-                            prefix_bytes = 1
+                            size = _last_log_line_end(reader, size)
+                            os.ftruncate(descriptor, size)
                     finally:
                         if reader != descriptor:
                             os.close(reader)
-            written = os.write(descriptor, data) if data else 0
-            whole = written == len(data)
-            if not whole:
-                _write_all(descriptor, data[max(0, written):])
-            os.fsync(descriptor)
-            # O_APPEND leaves the offset at the end of this write, even when
-            # another process appended after it.
-            end = os.lseek(descriptor, 0, os.SEEK_CUR)
+            try:
+                written = os.write(descriptor, data) if data else 0
+                whole = written == len(data)
+                if not whole:
+                    _write_all(descriptor, data[max(0, written):])
+                os.fsync(descriptor)
+                end = os.lseek(descriptor, 0, os.SEEK_CUR)
+            except OSError:
+                if repair_line_end:
+                    # Every hook appender takes this lock. An I/O error
+                    # leaves the old prefix intact for an individual retry.
+                    os.ftruncate(descriptor, size)
+                raise
         finally:
             os.close(descriptor)
-        if not whole:
+        if not whole and not repair_line_end:
             return None
-        return (opened.st_dev, opened.st_ino, end - len(data) + prefix_bytes, end)
+        return (opened.st_dev, opened.st_ino, end - len(data), end)
 
 
 def read_private_bytes_with_identity(
@@ -1204,6 +1225,8 @@ def read_private_log_slice(
     tighten_parent: bool | None = None,
     encoding: str = "utf-8",
     errors: str = "replace",
+    sync_read: bool = False,
+    through: tuple[int, int, int] | None = None,
 ) -> tuple[str, tuple[int, int, int]]:
     """(newly appended text, next cursor) for an append-only private log.
 
@@ -1241,6 +1264,10 @@ def read_private_log_slice(
                 _fchmod_if_needed(descriptor, PRIVATE_FILE_MODE, opened)
             identity = (opened.st_dev, opened.st_ino)
             size = opened.st_size
+            if through is not None:
+                if identity != through[:2] or through[2] > size:
+                    raise OSError("log changed before applying its appended line")
+                size = through[2]
             start = 0
             if (
                 cursor is not None
@@ -1252,7 +1279,7 @@ def read_private_log_slice(
                 start = size - max_bytes
             os.lseek(descriptor, start, os.SEEK_SET)
             chunks: list[bytes] = []
-            remaining = max_bytes
+            remaining = min(max_bytes, size - start)
             while remaining > 0:
                 chunk = os.read(descriptor, min(65_536, remaining))
                 if not chunk:
@@ -1266,6 +1293,8 @@ def read_private_log_slice(
                 opened,
             )
             payload = b"".join(chunks)
+            if sync_read and b"\n" in payload:
+                os.fsync(descriptor)
         finally:
             os.close(descriptor)
     boundary = payload.rfind(b"\n")

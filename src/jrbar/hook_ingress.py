@@ -27,7 +27,7 @@ from .hook_ingress_protocol import (
     encode_hook_ingress_response,
     explain_hook_ingress_refusal,
 )
-from .hook_pending import PENDING_REPLAY_HORIZON_SECONDS, nudge_pending_drains
+from .hook_pending import PENDING_REPLAY_HORIZON_SECONDS, nudge_pending_drains, spool_failed_hook
 from .ipc import (
     ProviderRefreshHint,
     _accept_one,
@@ -193,14 +193,13 @@ class AppOwnedHookIngressProcessor:
         from .hook import process_live_hook_batch
 
         first = requests[0]
-        for request in requests:
-            register_shim_process(request)
         return process_live_hook_batch(
             first.provider,
             confined_log_path(first.provider, first.log_path, self.confine_to),
             tuple(request.payload_text for request in requests),
             deduplicator_for=self.deduplicator_for,
             publish=self.appended_handler or self._publish_batch_hint,
+            before_apply=lambda position: register_shim_process(requests[position]),
         )
 
     def _publish_batch_hint(self, hint: ProviderRefreshHint, _appended: object) -> None:
@@ -815,6 +814,15 @@ class HookIngressService:
                     results = process.process_batch(tuple(row.request for row in batch))
             except Exception as error:
                 results = (error,) * len(batch)
+            if type(process) is AppOwnedHookIngressProcessor and process.confine_to is not None:
+                for row, result in zip(batch, results, strict=True):
+                    if isinstance(result, Exception) and row.request.queued_at_epoch is None:
+                        try:
+                            spool_failed_hook(row.request, process.confine_to, now=self._epoch())
+                        except (OSError, ValueError):
+                            # The failure receipt still reaches both the
+                            # daemon log and the configured rejection writer.
+                            pass
             receipts = []
             with self._condition:
                 self._running = ()
