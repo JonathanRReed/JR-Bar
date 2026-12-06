@@ -690,3 +690,23 @@ def test_shim_does_not_hang_on_a_fifo_planted_where_it_reads_or_spools(shim: Pat
     # No daemon is listening, so the shim goes to spool the line.
     result = _run(shim, sock_dir, "claude", json.dumps({"hook_event_name": "Stop", "session_id": "s"}))
     assert result.returncode == 0
+
+
+def test_cut_short_send_publishes_the_spool_before_the_reader_gets_eof(shim, sock_dir, tmp_path):
+    interposer = tmp_path / "hook-cut-short.dylib"
+    subprocess.run([
+        "/usr/bin/clang", "-dynamiclib", str(ROOT / "tests" / "fixtures" / "hook_cut_short_interpose.c"),
+        "-o", str(interposer),
+    ], check=True, capture_output=True, timeout=30)
+    payload = '{"hook_event_name":"PostToolUse","session_id":"synthetic"}'
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind(str(sock_dir / "hook-ingress.sock"))
+        server.listen()
+        result = subprocess.run(
+            [str(shim), "--provider", "claude"],
+            input=payload.encode(), capture_output=True, timeout=5,
+            env=dict(os.environ, JRBAR_STATE_DIR=str(sock_dir), DYLD_INSERT_LIBRARIES=str(interposer)),
+        )
+    assert result.returncode == 0, "the socket closed before its spool line was visible"
+    records = (sock_dir / "claude.pending.jsonl").read_text().splitlines()
+    assert [json.loads(line)["payload"] for line in records] == [payload]
