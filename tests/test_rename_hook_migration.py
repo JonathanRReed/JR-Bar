@@ -119,7 +119,7 @@ def test_grok_install_deletes_a_pre_rename_file_that_held_only_our_hooks__and_2_
     )
 
     assert not legacy.exists()
-    assert list(hooks_dir.glob("sidepulse.json.bak*"))
+    assert list(hooks_dir.glob("sidepulse.json.bak*")) == []
 
     # --- scenario: kiro_install_removes_the_managed_pre_rename_agent_file_only
     agents = tmp_path / ".kiro" / "agents"
