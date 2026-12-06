@@ -586,7 +586,6 @@ struct MenuBarSpacerTests {
         }
         // Up@1030 and Up2@1070 sit under one merged run.
         #expect(plan.shownCovers.contains { $0.contains(1030) && $0.contains(1070) })
-        // Off, the plan carries no shown coverage at all.
         let plain = MenuBarItemHider.plan(items: items, sections: [:], row: row,
                                           controls: controls, fitEdge: fitEdge)
         #expect(plain.shownCovers.isEmpty)
@@ -1077,7 +1076,6 @@ struct MenuBarSpacerTests {
         utility.removeBoundary()
         #expect(host.spacers.last == 0, "teardown folds the spacer")
         #expect(host.hiddenCount == 0)
-        // Stop on a parked utility is a no-op.
         utility.stop()
         #expect(host.spacers.count == 3)
     }

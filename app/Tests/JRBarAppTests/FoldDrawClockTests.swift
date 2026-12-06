@@ -14,7 +14,6 @@ struct FoldDrawClockTests {
         func invalidate() { invalidated = true }
     }
 
-    /// A factory that counts the links it makes.
     @MainActor
     final class Links {
         private(set) var made: [FakeLink] = []
@@ -146,7 +145,6 @@ struct FoldDrawClockTests {
             }
             reconcile()
             if driver.isRunning {
-                // The link's own tick: motion, ease, then the draw.
                 ticks += 1
                 motion.tick(at: t, dt: dt)
                 let angle = motion.angle ?? reference

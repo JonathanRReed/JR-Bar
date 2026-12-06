@@ -55,7 +55,6 @@ final class AgentStateMonitor {
         }
     }
 
-    /// Whether the directory is being watched.
     var isWatching: Bool { cancelWatch != nil }
 
     /// Watch the directory and read now. A second start while watching

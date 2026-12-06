@@ -88,9 +88,6 @@ SYNC_INTERVAL_SECONDS: Final = 20.0
 MAX_PHASE_TRIM_MS: Final = 250.0
 
 
-# --- the firmware's curves ---------------------------------------------------
-
-
 def _bezier(x1: float, y1: float, x2: float, y2: float) -> Callable[[float], float]:
     """A CSS cubic-bezier easing, solved by bisection. The firmware's
     ``ease`` family matches the CSS definitions to within a code."""
@@ -142,8 +139,6 @@ _FIT_WEIGHTS: Final = tuple(
 )
 
 
-# --- colour helpers ----------------------------------------------------------
-
 RGB = tuple[int, int, int]
 _BLACK: Final[RGB] = (0, 0, 0)
 
@@ -164,9 +159,6 @@ def _hex(color: tuple[float, float, float]) -> str:
 
 def _mix(start: RGB, end: RGB, weight: float) -> tuple[float, float, float]:
     return tuple(a + (b - a) * weight for a, b in zip(start, end))  # type: ignore[return-value]
-
-
-# --- per-LED timelines of one paint line -------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,9 +249,6 @@ def _steady_entry_state(body, led_count: int, *, looping: bool) -> list[RGB]:
         if type(step) is PaintStep:
             state = resting_state(step, state, led_count)
     return state
-
-
-# --- fitting a piece of curve with one firmware easing -----------------------
 
 
 def _fit(curve: _Curve, t0: float, t1: float) -> tuple[str, float, RGB, RGB]:
@@ -582,9 +571,6 @@ def _fix_run_length(lines: list[PaintStep], want: float) -> None:
     lines[-1] = PaintStep(tuple(segments))
 
 
-# --- rolls on a narrow device ------------------------------------------------
-
-
 def unroll(step: RollStep, state: list[RGB], led_count: int) -> list[PaintStep] | None:
     """A roll as the crossfades it really is, so a cut can land inside it.
 
@@ -653,9 +639,6 @@ def unroll(step: RollStep, state: list[RGB], led_count: int) -> list[PaintStep] 
             )
         )
     return steps
-
-
-# --- rotation ----------------------------------------------------------------
 
 
 def _cut_step(
@@ -848,9 +831,6 @@ def snap_rotation(program: str, phase_ms: float, *, led_count: int) -> tuple[str
     return (rotated, best) if rotated is not None else None
 
 
-# --- retiming ----------------------------------------------------------------
-
-
 def _scale_line(step: PaintStep, target: int) -> PaintStep | None:
     """One paint line stretched or shrunk so it lasts exactly ``target`` ms,
     every delay and duration scaled by the same factor. A segment with no
@@ -944,9 +924,6 @@ def retime_program(program: str, rate: float, *, led_count: int) -> str | None:
             continue
         out.append(step)
     return render_animation(Animation(animation.name, tuple(out)))
-
-
-# --- the phase of the strip --------------------------------------------------
 
 
 def phase_ms(at: float, anchor: float, lap_ms: float, *, trim_ms: float = 0.0) -> float:
@@ -1097,9 +1074,6 @@ def apply_device_timing(
     return TimedProgram(program, 0.0, predicted, 1.0, lap, "unrotated", 1.0)
 
 
-# --- the closed loop ---------------------------------------------------------
-
-
 def predicted_error_ms(
     *,
     initial_error_ms: float,
@@ -1160,8 +1134,6 @@ def clamp_trim(value: object) -> float:
         return 0.0
     return min(MAX_PHASE_TRIM_MS, max(-MAX_PHASE_TRIM_MS, number))
 
-
-# --- the period lock ---------------------------------------------------------
 
 #: The looks a linked Dot may step down through, best first. Each keeps the
 #: strip's loop length; the Dot never gets a different period.

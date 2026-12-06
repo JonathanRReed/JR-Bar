@@ -82,7 +82,6 @@ struct AskPreviewLine: View {
 }
 
 extension CoreAsk {
-    /// The preview worth a line: non-empty and not the summary again.
     var previewLine: String? {
         guard let preview = preview?.trimmingCharacters(in: .whitespacesAndNewlines), !preview.isEmpty,
               preview != summary?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }

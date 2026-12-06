@@ -8,7 +8,6 @@ public enum SettingsWords {
     public static let updatesUnavailable = "Updates are off in this build."
 }
 
-// Utility and toy settings cards.
 public extension SettingsWords {
     static let moreOptions = "More options"
     static let usesNothingWhileOff = "Uses nothing while off."
@@ -17,7 +16,6 @@ public extension SettingsWords {
     static let menuBarDragHelp = "Hold ⌘ and drag an item to the left of the JR-Bar icon to hide it."
 }
 
-// U5 utility and toy card labels.
 public extension SettingsWords {
     static let hideItemsInPlace = "Hide items where they are"
     static let hiddenItemBackground = "Hidden area background"

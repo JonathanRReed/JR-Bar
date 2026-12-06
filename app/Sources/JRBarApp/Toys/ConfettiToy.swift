@@ -791,7 +791,6 @@ final class ConfettiToy: Toy {
         return providers.sorted { $0.id < $1.id }
     }
 
-    /// Today's holiday when Seasonal is on.
     private func seasonToday() -> ConfettiSeason? {
         settings.seasonal ? ConfettiSeason.on(Date()) : nil
     }

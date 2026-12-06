@@ -20,7 +20,6 @@ func withScratchDefaults<T>(_ label: String = #function, _ body: (UserDefaults) 
     return try body(ScratchDefaults.open(suite))
 }
 
-/// The same for an async test on the main actor.
 @MainActor
 @discardableResult
 func withScratchDefaults<T>(_ label: String = #function,

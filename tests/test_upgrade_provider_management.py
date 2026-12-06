@@ -444,7 +444,6 @@ def test_provider_action_command_rejects_unknown_and_unmatched():
     with pytest.raises(CommandError) as error:
         core_runtime._cmd_provider_action(controller, {"provider": "nonsense"})
     assert error.value.code == "unknown_provider"
-    # A provider with no staged action returns an explicit unsupported reply.
     with pytest.raises(CommandError) as error:
         core_runtime._cmd_provider_action(controller, {"provider": "claude"})
     assert error.value.code == "unsupported"

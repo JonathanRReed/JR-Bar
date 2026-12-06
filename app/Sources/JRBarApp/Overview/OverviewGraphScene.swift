@@ -815,7 +815,6 @@ private struct GraphPainter {
         c.stroke(mark, with: .color(.white), style: StrokeStyle(lineWidth: size * 0.14, lineCap: .round, lineJoin: .round))
     }
 
-    /// The glow's bands, widest and faintest first.
     private static let glowBands: [(spread: CGFloat, opacity: Double)] = [(9, 0.07), (5, 0.13), (2.5, 0.22)]
 
     /// The amber glow round a capsule that waits on you, outside its edge
@@ -882,7 +881,6 @@ private struct GraphPainter {
             let worker = isWorker(id)
             let (center, radius) = nodeOrb(in: rect, side: nodeSide(id), worker: worker)
             if node.activity == .working {
-                // A comet: the head, then two fading lengths of tail.
                 let ring = radius + (worker ? 3 : 4)
                 let width: CGFloat = worker ? 1.8 : 2.3
                 let head = (time * 280 + Double(Self.seed(id) % 360)).truncatingRemainder(dividingBy: 360)

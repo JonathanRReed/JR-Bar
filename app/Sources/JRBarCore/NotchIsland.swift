@@ -77,7 +77,6 @@ public enum NotchSilhouetteGeometry {
 /// `NotchIslandLayout` owns the frame math that hangs the panel under
 /// the notch. Pure, so `NotchIslandTests` pins it without a screen.
 public struct NotchIslandRow: Equatable, Sendable, Identifiable {
-    /// The session id.
     public var id: String
     /// `SessionLabel.display`: short, no UUID, no leading provider name.
     public var label: String
@@ -372,7 +371,6 @@ public struct NotchIdleLayout: Equatable, Sendable {
     public var leftWidth: CGFloat = 0
     /// Points of content in the right shoulder; 0 draws nothing there.
     public var rightWidth: CGFloat = 0
-    /// What the right shoulder carries.
     public var right: Right = .nothing
     /// The privacy dots — mic live, camera live — sharing the right
     /// shoulder, hugging the notch like the hardware LED they mirror.
@@ -396,7 +394,6 @@ public struct NotchIdleLayout: Equatable, Sendable {
 
     public init() {}
 
-    /// The wider shoulder's content.
     public var contentWidth: CGFloat { max(leftWidth, rightWidth) }
 
     /// Each shoulder's own content width: nothing at all while bare —
@@ -567,9 +564,6 @@ public enum NotchIslandLayout {
                       height: size.height + NotchMotion.hoverGrowHeight)
     }
 
-    /// The window's frame: centred on `centerX`, its top edge `topInset`
-    /// below the screen's top edge, clamped inside the screen with
-    /// `edgeMargin` to spare.
     public static func frame(screenFrame: CGRect, centerX: CGFloat, size: CGSize, topInset: CGFloat = 0) -> CGRect {
         let width = min(size.width, max(0, screenFrame.width - 2 * edgeMargin))
         let inset = max(0, topInset)
@@ -629,7 +623,6 @@ public struct NotchPullGesture: Equatable, Sendable {
         case card
     }
 
-    /// The release verdict.
     public enum Verdict: Equatable, Sendable {
         /// The pull committed — the surface's act: open, fold, dismiss.
         case commit
@@ -855,7 +848,6 @@ public enum NotchLevelScrub {
         return Target(rawValue: String(key.dropFirst("level:".count)))
     }
 
-    /// Whether a scroll may set this level at all.
     public static func settable(_ target: Target) -> Bool { target != .keyboard }
 
     /// The level after a scroll of `fingerDelta` points (positive is
@@ -945,7 +937,6 @@ public enum NotchAskVerbs: Equatable, Sendable {
         return .answer
     }
 
-    /// Approve / Deny may draw.
     public var answers: Bool { self == .answer }
     /// Open may draw.
     public var opens: Bool {

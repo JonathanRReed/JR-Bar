@@ -27,7 +27,6 @@ public struct PanelLayout: Hashable, Sendable {
     public static let devicesHeight: Double = 82
     public static let footerHeight: Double = 34
 
-    // Rows.
     public static let sessionRowHeight: Double = 44
     public static let askRowHeight: Double = 92
     /// What an ask the person has expanded adds under its question: a
@@ -80,7 +79,6 @@ public struct PanelLayout: Hashable, Sendable {
     public var totalHeight: Double
     public var maxHeight: Double
 
-    /// The Sessions list's full content height (asks, rows, spacing, padding).
     public static func sessionsContentHeight(_ content: Content) -> Double {
         if content.sessionsEmpty { return emptySessionsHeight }
         let rows = Double(content.asks + content.sessions)

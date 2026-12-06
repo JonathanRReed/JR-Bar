@@ -116,7 +116,6 @@ final class MenuBarUtility: Toy {
     /// The hidden-items submenu's target: target/action needs an
     /// `NSObject`, so its rows' clicks land on this box and forward.
     @ObservationIgnored let menuActions = MenuBarMenuActions()
-    /// The full-bar tint underlay.
     @ObservationIgnored let underlay = MenuBarUnderlay()
     /// The daemon's facts for the rules — the agents, the asks, the
     /// usage headroom, SidePulse. Wired by the app delegate, read on
@@ -523,7 +522,6 @@ final class MenuBarUtility: Toy {
         return running ? .on : .paused("Starting")
     }
 
-    /// What the Menu Bar costs right now, from what is actually running.
     func cost(at now: TimeInterval) -> String? {
         guard isOn else { return UtilityCost.off }
         return Self.costLine(rechecking: hider.isRunning, conditionRules: systemTriggerSource.isPolling)
@@ -1037,7 +1035,6 @@ final class MenuBarUtility: Toy {
         update { $0.curation.stateRules.removeAll { $0.id == id } }
     }
 
-    /// The rules holding right now, as the card lists them.
     var holdingStateRules: [MenuBarStateRule] {
         _ = stateOutcomeVersion
         let holding = Set(stateRules.outcome.holding)
@@ -1327,7 +1324,6 @@ final class MenuBarUtility: Toy {
         if !profileID.isEmpty, deskProfileExists(profileID) { applyProfile(id: profileID) }
     }
 
-    /// Forget a desk that is not attached.
     func forgetDesk(key: String) {
         update { draft in draft.curation.deskProfiles.removeAll { $0.key == key } }
     }

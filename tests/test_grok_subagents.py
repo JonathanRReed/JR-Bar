@@ -373,9 +373,6 @@ def _fresh_links():
         links.clear()
 
 
-# --- the link table ------------------------------------------------------------
-
-
 def test_the_table_finds_the_root_through_nested_children() -> None:
     from jrbar.grok_children import GrokChildLinks
 
@@ -384,7 +381,6 @@ def test_the_table_finds_the_root_through_nested_children() -> None:
 
     assert links.root_of(GRANDCHILD) == PARENT
     assert links.root_of(CHILD) == PARENT
-    # A main session, and a session nobody linked, are not children.
     assert links.root_of(PARENT) is None
     assert links.root_of("unlinked") is None
 

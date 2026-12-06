@@ -27,7 +27,6 @@ struct AquariumSteeringTests {
         // Deterministic: same seed & clock, same nudge.
         #expect(AquariumSteering.wanderNoise(seed: 42, at: 3.7)
                 == AquariumSteering.wanderNoise(seed: 42, at: 3.7))
-        // Different seeds wander differently.
         #expect(AquariumSteering.wanderNoise(seed: 1, at: 3.7)
                 != AquariumSteering.wanderNoise(seed: 2, at: 3.7))
         // Smooth: one frame's step is tiny.

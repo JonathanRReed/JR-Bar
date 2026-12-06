@@ -60,7 +60,6 @@ struct EffectStudioView: View {
         }
     }
 
-    /// The effect library room: library, inspector, assignments.
     @ViewBuilder
     var effectsRoom: some View {
         Group {
@@ -593,7 +592,6 @@ struct EffectParameterRow: View {
         }
     }
 
-    /// "All at once" from `all_at_once`.
     static func choiceTitle(_ choice: String) -> String {
         let words = choice.replacingOccurrences(of: "_", with: " ")
         return words.prefix(1).uppercased() + words.dropFirst()
@@ -714,7 +712,6 @@ struct PaletteEditor: View {
             }
             if colors.count < maximum {
                 Button {
-                    // A new stop: a twin of the last colour, or a neutral start.
                     var next = colors
                     next.append(colors.last ?? "#4FC3F7")
                     if next.count == 1 { next.append("#B388FF") }   // palettes need two stops to mean anything

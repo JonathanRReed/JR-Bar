@@ -93,7 +93,6 @@ enum MenuBarCombinedMenu {
         }.prefix(maxListedItems))
     }
 
-    /// One row of the menu's profile list.
     struct ProfileRow: Equatable, Sendable {
         var id: String
         var title: String

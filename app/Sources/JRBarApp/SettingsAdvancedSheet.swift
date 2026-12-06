@@ -133,7 +133,6 @@ struct WebhookGroup: View {
     }
 }
 
-/// A string list with add and remove, for machine names.
 struct MachineList: View {
     @Bindable var store: SettingsStore
     let path: String

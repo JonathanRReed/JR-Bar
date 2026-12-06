@@ -297,7 +297,6 @@ private struct ToyCostLine: View {
     }
 }
 
-/// The cost line's look: the gauge and the words in a quiet capsule.
 struct ToyCostCapsule: View {
     let line: String
 

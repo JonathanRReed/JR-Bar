@@ -112,8 +112,6 @@ class ProviderSignIn:
         self._active: set[tuple[str, str]] = set()
         self._last_renewal_at: float | None = None
 
-    # -- the click ----------------------------------------------------------
-
     def sign_in(
         self,
         provider: str,
@@ -255,8 +253,6 @@ class ProviderSignIn:
             return None
         return SignInResult("staged", message, sign_in_url=opened[0] if opened else None)
 
-    # -- step 2: Claude Code renews its own Keychain item ---------------------
-
     def _now(self) -> float:
         if self._clock is not None:
             return self._clock()
@@ -353,8 +349,6 @@ class ProviderSignIn:
             "renewed",
             "Claude Code renewed its sign-in, so Claude usage is refreshing now.",
         )
-
-    # -- step 3: the owner's terminal -------------------------------------------
 
     def _open_sign_in_terminal(
         self,

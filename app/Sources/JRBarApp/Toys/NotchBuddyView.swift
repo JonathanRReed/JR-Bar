@@ -316,7 +316,6 @@ struct NotchBuddyView: View {
         switch summary.mood {
         case .asleep: return Color(nsColor: .tertiaryLabelColor)
         case .pacing, .gathering:
-            // One provider working → the buddy wears its colour.
             if let provider = summary.workingProvider {
                 return ProviderStyle.style(for: provider).accent
             }
@@ -933,7 +932,6 @@ struct BuddyFigure: View {
 
     // MARK: Easing
 
-    /// Smoothstep, clamped.
     private static func smooth(_ t: Double) -> Double {
         let t = min(max(t, 0), 1)
         return t * t * (3 - 2 * t)
@@ -1488,9 +1486,7 @@ let buddyHole = Color(nsColor: .windowBackgroundColor)
 struct BuddyEyes: View {
     let pose: BuddyFigure.Pose
     let lid: Double
-    /// The open pupil's colour.
     let pupilColor: Color
-    /// The lid's colour — the body's own.
     let lidColor: Color
     /// Pupil diameter multiplier; translucent bodies run a touch smaller.
     var pupilScale: Double = 1.0
@@ -1736,7 +1732,6 @@ private struct CatBody: View {
         .offset(x: 6.6, y: 1.3)
     }
 
-    /// One mood's tail: its resting angle with the wag on top.
     private static func tailAngle(_ mood: NotchBuddyToy.Mood, phase: TimeInterval, still: Bool) -> Double {
         let rest: Double
         let wag: Double
@@ -2174,7 +2169,6 @@ private struct SlimeBody: View {
         let baseY = 10.6
         let path = Path { p in
             p.move(to: CGPoint(x: 6.5 - halfW, y: baseY))
-            // Up the left side to the tip.
             p.addCurve(to: CGPoint(x: tipX, y: tipY),
                        control1: CGPoint(x: 6.5 - halfW - 0.4, y: baseY - 5.4),
                        control2: CGPoint(x: tipX - 3.4, y: tipY + 1.6))

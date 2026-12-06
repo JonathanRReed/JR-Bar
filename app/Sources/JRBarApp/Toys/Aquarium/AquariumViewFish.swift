@@ -65,7 +65,6 @@ extension AquariumView {
             set { yawCos = facing * max(0, newValue) }
         }
 
-        /// The head-on frame draws instead of the side view.
         var front: Bool { abs(yawCos) < AquariumTurn.frontCut }
 
         /// The mirror the head-on frame draws with: the facing the turn
@@ -79,7 +78,6 @@ extension AquariumView {
             return lead > 0 ? facing : -facing
         }
 
-        /// Take a turn's pose: its yaw, head lead, pitch and tail.
         mutating func apply(_ pose: AquariumTurn.Pose) {
             yawCos = pose.c
             lead = pose.lead
@@ -111,7 +109,6 @@ extension AquariumView {
         motion.swim.settings ?? swimSettings
     }
 
-    /// The Swimming speed setting, clamped.
     var swimTempo: Double {
         AquariumSettings.clamped(swimTuning.swimSpeed, to: AquariumSettings.swimSpeedRange)
     }
@@ -830,7 +827,6 @@ extension AquariumView {
         let blink = dead ? 0.0 : max(reduceMotion ? 0 : max(wink, drowsy), sleepy)
         let lw = CartoonFish.outlineWidth(length, ink: palette.ink)
         let wear = wearables(for: fish, care: care)
-        // The barrel roll squashes across the body, through belly-up.
         let across = length * squashY * rollY * l.roll
 
         if front {
@@ -1111,7 +1107,6 @@ extension AquariumView {
         lc.opacity = fish.state == .sinking ? 1 : l.opacity * 0.85
         // Cached glyphs keep their size between frames. Only the anchor moves.
         let (resolved, _) = textCache.chip(for: fish.label, canvas: canvas)
-        // An asking fish's chip leads with an amber dot.
         let asking = fish.state == .surfacing
         let dotRoom: Double = asking ? 9 : 0
         let chip = labelFrame(canvas: canvas, size: size, fish: fish, layout: l)

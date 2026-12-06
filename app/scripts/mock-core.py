@@ -652,8 +652,6 @@ def registry_effects() -> list[dict]:
     return effects
 
 
-# -- colour helpers -----------------------------------------------------------
-
 def _rgb(hex_color: str) -> tuple[float, float, float]:
     value = int(hex_color[1:], 16)
     return ((value >> 16 & 255) / 255.0, (value >> 8 & 255) / 255.0, (value & 255) / 255.0)
@@ -909,8 +907,6 @@ def effect_cadence(effect: dict, values: dict | None = None) -> dict | None:
         return None
     return next((dict(x) for x in BLINK_CADENCES if x["id"] == cadence_id), None)
 
-
-# -- usage history ------------------------------------------------------------
 
 USAGE_PRICING = {
     "claude": {"input_per_mtok": 3.0, "output_per_mtok": 15.0, "cache_read_per_mtok": 0.30, "as_of": "2026-09-20", "approximate": True, "estimated": True, "table_version": "jrbar-rates-v3", "currency": "USD"},
@@ -1840,8 +1836,6 @@ class World:
             if len(self.history) > 2000:
                 del self.history[: len(self.history) - 2000]
 
-    # -- construction helpers ------------------------------------------------
-
     @staticmethod
     def _session(sid, provider, label, cwd, since, *, kind="main", parent=None, origin=None, terminal=None,
                  pid=None, mode="idle", lifecycle="active", next_actor="provider"):
@@ -1853,8 +1847,6 @@ class World:
             "remote": sid.startswith("remote:"),
             "terminal": terminal, "workers": 0, "snoozed_until": None,
         }
-
-    # -- documents ------------------------------------------------------------
 
     def hello(self) -> dict:
         return {"t": "hello", "v": PROTOCOL_VERSION, "core_version": "0.8.0-mock", "pid": os.getpid(),
@@ -1965,8 +1957,6 @@ class World:
             # Forward-compatibility bait: the app must ignore this.
             "x_mock_extra": {"note": "unknown keys are fine"},
         }
-
-    # -- deck ------------------------------------------------------------------
 
     def deck_remember(self, sid: str) -> str:
         """A session seen for the first time is appended to the board (positions are stable)."""
@@ -2462,8 +2452,6 @@ class World:
         self.event_journal.append(payload)
         return payload
 
-    # -- broadcasting ---------------------------------------------------------
-
     def broadcast(self, *documents: dict) -> None:
         with self.lock:
             clients = list(self.clients)
@@ -2476,8 +2464,6 @@ class World:
             self.generation += 1
             document = self.state()
         self.broadcast(document)
-
-    # -- provider sign-in and updates (docs/CORE-PROTOCOL.md) ---------------------------
 
     #: What Fix sign-in answers per provider: (outcome, command, message, sign_in_url).
     SIGN_IN_ANSWERS: ClassVar[dict] = {
@@ -2553,8 +2539,6 @@ class World:
             self.history_inflight.discard((provider, range_name))
         self.push_log("info", f"usage_history scan finished: {provider} {range_name}")
         self.push_event("usage_history_ready", None, None, provider=provider, range=range_name, notify=False)
-
-    # -- mutations used by the timeline and commands ---------------------------
 
     def set_mode(self, sid: str, mode: str, lifecycle: str = "active", next_actor: str = "provider") -> None:
         with self.lock:
@@ -2645,8 +2629,6 @@ class World:
         with self.lock:
             agg = self.aggregate()["mode"]
         return {"needs_you": "ask", "working": "working", "done": "done"}.get(agg, "idle")
-
-    # -- timeline -------------------------------------------------------------
 
     def timeline_steps(self) -> list[tuple[str, float]]:
         """(name, pause multiplier) for every step; `--start-at N` begins at index N."""
@@ -2849,8 +2831,6 @@ class World:
             self.push_event("quota_crossed", None, f"5h window at {int(threshold)}%", provider=pid,
                             detail=f"crossed {int(threshold)}%", sound="pop")
 
-    # -- effects ----------------------------------------------------------------
-
     @staticmethod
     def _error(cid, code: str, message: str) -> dict:
         return {"t": "reply", "v": PROTOCOL_VERSION, "id": cid, "ok": False, "error": {"code": code, "message": message}}
@@ -2893,8 +2873,6 @@ class World:
         return {"assignments": [dict(a) for a in self.assignments], "active_scene": self.document.get("active_scene", "calm"),
                 "generation": self.effects_generation,
                 "completion_banners_enabled": bool(self.document.get("completion_sweep_enabled", True))}
-
-    # -- commands -------------------------------------------------------------
 
     def handle_command(self, command: dict) -> dict:
         name = command.get("name")

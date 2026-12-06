@@ -50,7 +50,6 @@ struct AquariumModelTests {
         let third = AquariumModel.reduce(sessions: [Self.session("a", ask: true)],
                                          previous: [again], now: t1 + 4)[0]
         #expect(third.stateSince == t1)
-        // A renamed session relabels the same fish.
         var renamed = Self.session("a", ask: true)
         renamed.label = "docs sweep"
         let relabelled = AquariumModel.reduce(sessions: [renamed], previous: [third], now: t1 + 5)[0]
@@ -181,7 +180,6 @@ struct AquariumModelTests {
             Self.session("a", mode: "idle_ready"),
         ], previous: [], now: now)
         #expect(fish[0].state == .idling)
-        // Idling is its own state word, not a swim.
         #expect(fish[0].state != .swimming)
         // And it keeps the same stable-swim machinery.
         #expect((0...1).contains(fish[0].lane))
@@ -289,7 +287,6 @@ struct AquariumModelTests {
         for fry in [fish[0], fish[2]] {
             #expect(fry.isFry)
             #expect(fry.anchorID == "a")
-            // The school wears its parent's species.
             #expect(fry.species == parent.species)
             // And gets the same stable swim machinery as any fish.
             #expect((0...1).contains(fry.lane))

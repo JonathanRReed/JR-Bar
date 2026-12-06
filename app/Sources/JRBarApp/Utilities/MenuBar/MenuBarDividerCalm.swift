@@ -26,13 +26,11 @@ struct MenuBarPointerGate: Equatable, Sendable {
 
     nonisolated init() {}
 
-    /// A ⌘-press on the bar: a drag may begin.
     nonisolated mutating func press(now: TimeInterval) {
         pressedAt = now
         releasedAt = nil
     }
 
-    /// The release that ends it.
     nonisolated mutating func release(now: TimeInterval) {
         guard pressedAt != nil else { return }
         pressedAt = nil
@@ -104,7 +102,6 @@ enum MenuBarPositionDiff {
 /// items sit on each side, and the last thing a drop changed.
 struct MenuBarDividerReadout: Equatable, Sendable {
     struct Input: Equatable, Sendable {
-        /// The divider is up.
         var standing = false
         /// The icon's frame while it is on the row; nil when it is not.
         var iconFrame: CGRect?
@@ -117,7 +114,6 @@ struct MenuBarDividerReadout: Equatable, Sendable {
         /// What the last wake, display or Space change left (see
         /// `MenuBarWakeRecovery`).
         var wake: MenuBarWakeRecovery.Verdict = .idle
-        /// The hidden run is drawn right now (a reveal).
         var revealed = false
         /// The bar is held still for a drag, or just after one.
         var holding = false

@@ -112,7 +112,6 @@ struct ProviderMarkTests {
     }
 
     @Test func anAccentThatAlreadyReadsIsLeftAlone() {
-        // Claude's accent reads on a dark tile: the ink is the accent itself.
         let claude = ProviderStyle.style(for: "claude").nsAccent
         #expect(ProviderMarkInk.ink(for: claude, on: .darkPlate) === claude)
         // Grok's approved grey stays readable and neutral.

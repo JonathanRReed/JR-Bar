@@ -1583,9 +1583,6 @@ def test_stale_refresh_is_superseded_then_worker_reruns_latest_settings__and_1_m
 
 
 
-# --- Providers are asked together, and answered as they arrive --------------
-
-
 class _Published:
     """The states a request's callback received, waited on by condition."""
 
@@ -1818,7 +1815,6 @@ def test_a_round_gives_up_on_a_collector_past_its_deadline_and_drops_its_late_an
         deadline_seconds=45.0,
         monotonic=lambda: clock["now"],
     )
-    # The fine collector answers promptly; the clock then passes the deadline.
     answers = collection.advance(wake_at=-1.0)
     assert hung_running.wait(30.0)
     while not any(job is fine for job, _candidate in answers):
@@ -1960,7 +1956,6 @@ def test_a_collector_past_its_deadline_is_a_transient_failure_for_that_provider_
     service.request(callback=published, providers=("codex", "claude"), force=True)
     final = published.wait_for(lambda state: not state.refreshing)
 
-    # Claude answered; Codex ran out of time and shows its last good reading.
     assert _percent(final, "claude") == 64
     assert final.by_provider("claude").state is ProviderSourceState.READY
     codex = final.by_provider("codex")
@@ -2098,9 +2093,6 @@ def test_a_partial_state_is_published_only_by_the_run_it_belongs_to(tmp_path) ->
         settings_revision=revision,
     )
     assert _percent(service.snapshot(), "codex") == 10
-
-
-# --- A replaced refresh stops waiting; a stuck provider stays busy ----------
 
 
 def test_a_forced_scoped_request_does_not_wait_behind_an_older_refreshs_slowest_provider(

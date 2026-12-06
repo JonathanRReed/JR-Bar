@@ -129,11 +129,9 @@ extension AquariumView {
             arm.fill(limb, with: .color(lime))
             arm.stroke(limb, with: .color(ink), lineWidth: 1.6)
         }
-        // The body.
         let body = Path(ellipseIn: CGRect(x: -26, y: -24, width: 52, height: 50))
         a.fill(body, with: .linearGradient(Gradient(colors: [lime, limeDark]),
                                            startPoint: CGPoint(x: -10, y: -24), endPoint: CGPoint(x: 10, y: 26)))
-        // The glowing belly.
         let belly = Path(ellipseIn: CGRect(x: -15, y: 4, width: 30, height: 17))
         a.fill(belly, with: .color(Color(red: 0.86, green: 1.0, blue: 0.70)))
         var bellyGlow = a
@@ -156,7 +154,6 @@ extension AquariumView {
         a.fill(Path(ellipseIn: pupil), with: .color(Color(red: 0.12, green: 0.08, blue: 0.20)))
         a.fill(Path(ellipseIn: CGRect(x: pupil.minX + 2, y: pupil.minY + 2, width: 3.6, height: 3.6)),
                with: .color(.white))
-        // A little smile.
         var smile = Path()
         smile.move(to: CGPoint(x: -6, y: 10))
         smile.addQuadCurve(to: CGPoint(x: 6, y: 10), control: CGPoint(x: 0, y: zipping ? 17 : 15))
@@ -178,12 +175,10 @@ extension AquariumView {
         c.translateBy(x: x, y: base)
         c.scaleBy(x: s, y: s)
         let ink = tone(Color(red: 0.12, green: 0.14, blue: 0.20))
-        // The rock it's bolted to.
         let rock = stonePath(center: CGPoint(x: 0, y: -6), width: 30, height: 14, seed: 0xBEAC)
         TankPaint.solid(&c, rock, lit: tone(Color(red: 0.62, green: 0.60, blue: 0.64)),
                         base: tone(Color(red: 0.40, green: 0.38, blue: 0.44)),
                         shade: tone(Color(red: 0.18, green: 0.17, blue: 0.22)), outline: ink.opacity(0.6))
-        // The mast and the dish.
         var mast = Path()
         mast.move(to: CGPoint(x: 0, y: -10))
         mast.addLine(to: CGPoint(x: 0, y: -46))

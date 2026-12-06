@@ -200,7 +200,6 @@ import SwiftUI
         #expect(accessibility.action(for: .needed)?.title == "Open Settings…")
         #expect(accessibility.action(for: .needed)?.opensSettings == true)
         #expect(accessibility.action(for: .granted) == nil)
-        // Words beside the dots.
         #expect(SetupPermissionStatus.granted.word == "Granted")
         #expect(SetupPermissionStatus.needed.word == "Needed")
         #expect(SetupPermissionStatus.denied.word == "Denied")

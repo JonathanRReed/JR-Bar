@@ -90,7 +90,6 @@ final class PresenceReporter {
     var ownCameraDelay: (TimeInterval) async throws -> Void = { seconds in
         try await Task.sleep(for: .seconds(seconds))
     }
-    /// The Focus re-read while connected, and the app-switch observer.
     private var focusPoll: Task<Void, Never>?
     private var activationObserver: (any NSObjectProtocol)?
 
@@ -198,7 +197,6 @@ final class PresenceReporter {
     /// daemon is there to hear it.
     var wantsSensors: Bool { isConnected() && enabled() }
 
-    /// A sensor edge from the notch's monitor.
     func noteSensors(_ state: NotchSensorState) {
         guard enabled() else { return }
         guard state != reading else { return }
@@ -225,7 +223,6 @@ final class PresenceReporter {
                          cameraInUse: reading.cameraInUse && !ownCamera && ownCameraSettling == nil)
     }
 
-    /// The connection or the daemon's presence moved.
     func coreChanged() {
         let connected = isConnected()
         let sensors = enabled()

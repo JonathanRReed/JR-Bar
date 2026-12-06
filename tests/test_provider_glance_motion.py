@@ -66,7 +66,6 @@ def test_solo_agent_honors_the_provider_animation__and_2_more() -> None:
     assert "cosine" in breathe.dsl and "repeat" in breathe.dsl
     # Blink: hard edges.
     assert "none" in blink.dsl and blink.dsl != chase.dsl
-    # Steady: no motion at all.
     assert steady.motion is MotionClass.STATIC
 
     # Another provider's setting must not leak onto codex.

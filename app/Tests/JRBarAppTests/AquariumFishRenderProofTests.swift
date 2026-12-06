@@ -305,7 +305,6 @@ struct AquariumFishRenderProofTests {
         }
         try Self.write(tank, "fish-pets-tank")
 
-        // The overlay marks over a fish, and a meal's pellets.
         let marks = Self.sheet(width: 600, height: 160) { c, _ in
             for (i, overlay) in FishOverlay.allCases.enumerated() {
                 let x = 60 + Double(i) * 110

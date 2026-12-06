@@ -20,9 +20,6 @@ def hertz(program: str, led_count: int = 8) -> float:
     ).hertz
 
 
-# --- things that really flash ------------------------------------------------
-
-
 def test_a_whole_bar_blink_reports_its_real_rate__and_2_more() -> None:
     # --- scenario: a_whole_bar_blink_reports_its_real_rate
     assert hertz("#FFFFFF 100ms none\noff 100ms none\nrepeat") == pytest.approx(

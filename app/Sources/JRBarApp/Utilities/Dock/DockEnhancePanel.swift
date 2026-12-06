@@ -49,7 +49,6 @@ final class DockPreviewActions {
         else if clickCount == 1 { onCalendarDay?(day) }
     }
 
-    /// A window card's click — the controller raises it.
     var onPick: (@MainActor (DockPreviewWindow) -> Void)?
     /// A window card's ⌥-click — raise it and keep the panel up, so a
     /// set of windows can be compared or raised in one hover.
@@ -60,9 +59,7 @@ final class DockPreviewActions {
     func pick(_ snapshot: DockPreviewWindow, flags: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
         performWindowAction(snapshot, DockEnhanceMath.keepsPanelOpen(flags) ? onPickKeepOpen : onPick)
     }
-    /// The card's × — close that window.
     var onClose: (@MainActor (DockPreviewWindow) -> Void)?
-    /// The card's – — minimize, or bring a minimized window back.
     var onMinimize: (@MainActor (DockPreviewWindow) -> Void)?
     /// The card's fullscreen verb — toggle the window's own
     /// `AXFullScreen`.
@@ -70,24 +67,18 @@ final class DockPreviewActions {
     /// The context menu's tile — snap the window into a half or
     /// quarter of the screen, DockDoor's snap verbs.
     var onTile: (@MainActor (DockPreviewWindow, DockTile) -> Void)?
-    /// The header's "New" — the app's own New Window menu item.
     var onNewWindow: (@MainActor () -> Void)?
-    /// The header's "Quit".
     var onQuitApp: (@MainActor () -> Void)?
-    /// The header's "Hide".
     var onHideApp: (@MainActor () -> Void)?
-    /// DockDoor's minimise-all — every open window to the Dock.
     var onMinimizeAll: (@MainActor () -> Void)?
     /// Close-all — every window closes, the app stays running.
     var onCloseAll: (@MainActor () -> Void)?
     /// A folder pop's click — open the entry, or the header's "Open"
     /// for the folder itself.
     var onOpen: (@MainActor (URL) -> Void)?
-    /// Aero shake on a card — minimise the app's other windows.
     var onShake: (@MainActor (DockPreviewWindow) -> Void)?
     /// A vertical flick on a card — down minimises, up restores.
     var onSwipeMinimize: (@MainActor (DockPreviewWindow, Bool) -> Void)?
-    /// The player row's transport — previous, play/pause, next.
     var onMediaCommand: (@MainActor (MediaRemoteBridge.Command) -> Void)?
     /// The player row's scrubber — seek to a playhead in seconds.
     var onMusicAllow: (@MainActor () -> Void)?
@@ -114,7 +105,6 @@ final class DockPreviewActions {
     var onCalendarEvent: (@MainActor (ShelfCalendarModel.Event) -> Void)?
     var onCalendarOpen: (@MainActor () -> Void)?
     var onNativeWindowsChange: (@MainActor () -> Void)?
-    /// The calendar row's "Join" — opens the meeting link.
     var onCalendarJoin: (@MainActor (URL?) -> Void)?
     /// A document card dropped on another app's preview — the
     /// controller opens the file in the previewed app, DockDoor's
@@ -124,15 +114,12 @@ final class DockPreviewActions {
     /// An ask row's answer came back from the shared desk — the panel
     /// refits around the line that now stands where its buttons were.
     var onAnswered: (@MainActor () -> Void)?
-    /// The context menu's Move To — the window to another display.
     var onMoveToDisplay: (@MainActor (DockPreviewWindow, CGDirectDisplayID) -> Void)?
     /// The pointer landed on a card — the controller re-takes its still
     /// when the cached one has aged past a glance, or plays it live.
     var onHoverCard: (@MainActor (DockPreviewWindow) -> Void)?
     /// The pointer left a card — a live card stops streaming.
     var onHoverCardEnd: (@MainActor (DockPreviewWindow) -> Void)?
-    /// The header's "Never Preview <App>" — the app joins the card's
-    /// exclusion list from where it bothered you.
     var onExcludeApp: (@MainActor () -> Void)?
     /// "Send to Shelf" — the file joins the notch Shelf's tray. nil (no
     /// Shelf wired) hides the verb.
@@ -141,7 +128,6 @@ final class DockPreviewActions {
     var onReveal: (@MainActor (URL) -> Void)?
     /// A folder chip's click — browse into it in place.
     var onDrillFolder: (@MainActor (URL) -> Void)?
-    /// The drilled pop's chevron — one folder back up.
     var onFolderBack: (@MainActor () -> Void)?
     var onRetryFolder: (@MainActor () -> Void)?
 }
@@ -826,7 +812,6 @@ struct DockPreviewView: View {
         return width
     }
 
-    /// The folder the pop is showing, by name.
     private var folderName: String? { content.folderShown?.lastPathComponent }
 
     private var backLabel: String {
@@ -981,7 +966,6 @@ struct DockPreviewView: View {
     /// split into its own chip, so "T3 Code (Nightly)" lays out as slim
     /// as "T3 Code" — the tag still shows, just not on the title line.
     private var appTitle: (base: String, channel: String?) {
-        // A drilled pop names the folder it shows.
         if !content.folderTrail.isEmpty, let shown = content.folderShown {
             return (shown.lastPathComponent, nil)
         }
@@ -1059,7 +1043,6 @@ struct DockPreviewCard: View {
     let actions: DockPreviewActions
     @ViewState private var hovering = false
     @ViewState private var shake = DockEnhanceMath.ShakeDetector()
-    /// One caption row's height.
     static let captionRow: CGFloat = 14
     /// The narrowest a card's plate and caption get: a portrait window's
     /// still is narrower, and centres in this column so its title still
@@ -1184,8 +1167,6 @@ struct DockPreviewCard: View {
         }
     }
 
-    /// A waiting agent's still is ringed in its provider's colour; a
-    /// guarded close's first press thickens the ring.
     private var ring: Color? {
         guard let agent, agent.isWaiting || armedNote != nil else { return nil }
         return agent.accent
@@ -1333,7 +1314,6 @@ struct DockPreviewCompactList: View {
 private struct DockFolderChip: View {
     let entry: DockFolderEntry
     let actions: DockPreviewActions
-    /// The chip's box — the grid lays out on it.
     static let width: CGFloat = 92
     static let height: CGFloat = 72
     /// Chip to chip: the cards' spacing, so the grid tightens with the
@@ -1745,7 +1725,6 @@ private struct DockAskRow: View {
     let actions: DockPreviewActions
     var metrics = DockPreviewMetrics.standard
 
-    /// The mark's ask with its session filled in, for the desk.
     private var ask: CoreAsk? {
         mark.ask.map { ask in
             var ask = ask

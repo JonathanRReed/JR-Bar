@@ -61,9 +61,6 @@ def _status(provider: str, mode: AgentMode, *, agent_id: str | None = None) -> A
     )
 
 
-# --- Named brand groups ----------------------------------------------------
-
-
 
 
 
@@ -82,9 +79,6 @@ def test_brand_seeds_and_brand_palettes_cannot_drift_apart() -> None:
 
 
 
-
-
-# --- Per-provider animation ------------------------------------------------
 
 
 def test_provider_animation_defaults_to_automatic_and_round_trips__and_2_more() -> None:

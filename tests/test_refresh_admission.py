@@ -85,8 +85,6 @@ def test_noop_is_skipped_until_a_heartbeat_or_dynamic_display__and_2_more() -> N
 
 
 
-# --- the daemon's refresh: admission sees the monitor ---------------------------
-
 import json  # noqa: E402
 import os  # noqa: E402
 import subprocess  # noqa: E402

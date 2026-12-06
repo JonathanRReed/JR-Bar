@@ -10,7 +10,6 @@ struct ConfettiStage: Equatable, Sendable {
     /// The notch's housing when the screen has one: x across the top of
     /// the screen, y from 0 to its depth.
     var notch: CGRect?
-    /// The menu bar's bottom edge.
     var menuBarBottom: Double
     /// JR-Bar's menu-bar icon, when it sits on this screen.
     var icon: CGRect?

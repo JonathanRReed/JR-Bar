@@ -164,9 +164,6 @@ GEMINI_UPDATE_ADVICE: Final = (
 )
 
 
-# ---------------------------------------------------------------------------
-# Finding the executable
-
 #: The two Homebrew prefixes the installed-agent inventory also trusts
 #: (``installed_agent_inventory.default_inventory_roots``). Homebrew makes its
 #: ``bin`` directories group-writable by the ``admin`` group, so a directory
@@ -288,10 +285,6 @@ def resolve_cli(
         if _executable_is_trusted(candidate, uid, group_writable_roots):
             return os.path.abspath(candidate)
     return None
-
-
-# ---------------------------------------------------------------------------
-# Running it
 
 
 @dataclass(frozen=True, slots=True)
@@ -445,9 +438,6 @@ def run_bounded(
     )
 
 
-# ---------------------------------------------------------------------------
-# Words that are safe to say
-
 _ANSI: Final = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 #: Things that look like a credential: a vendor prefix, a bearer header, a
 #: ``key=value`` pair whose key names a secret, or any long unbroken run.
@@ -476,10 +466,6 @@ def tail_lines(text: str, *, lines: int = OUTPUT_TAIL_LINES, cap: int = OUTPUT_C
     while kept and sum(len(line.encode("utf-8")) + 1 for line in kept) > cap:
         kept.pop(0)
     return kept
-
-
-# ---------------------------------------------------------------------------
-# Versions
 
 
 def installed_version(

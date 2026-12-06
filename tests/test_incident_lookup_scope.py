@@ -83,9 +83,6 @@ def collector_for(provider_id: str, **kwargs):
     )
 
 
-# --- only a provider that was found is looked up ----------------------------------
-
-
 def test_a_provider_whose_source_is_not_found_is_not_looked_up(tmp_path) -> None:
     asked: list[str] = []
 

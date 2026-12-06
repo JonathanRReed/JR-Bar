@@ -219,9 +219,6 @@ def test_set_setting_round_trips_auto_dim_by_dot_path(headless) -> None:  # noqa
     assert reset["reset"] == ["auto_dim"] and controller.settings.auto_dim == AutoDimSettings()
 
 
-# --- temporal smoothing ---------------------------------------------------------
-
-
 class _Clock:
     def __init__(self) -> None:
         self.now = 0.0
@@ -291,9 +288,6 @@ def test_an_unreadable_sensor_resets_the_smoother() -> None:
     reader = _SmoothedAmbientLight(unreadable, smoother)
     assert reader() is None
     assert smoother.value is None and reader.last_raw is None
-
-
-# --- learning from the slider ------------------------------------------------------
 
 
 def _votes_from(curve, base, luxes):

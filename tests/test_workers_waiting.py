@@ -77,9 +77,6 @@ def _row(document, session_id):
     return next(row for row in document["sessions"] if row["id"] == session_id)
 
 
-# --- the fact, from the projection ------------------------------------------
-
-
 def test_a_main_row_counts_its_workers_that_wait_quietly() -> None:
     statuses = (
         _main(),
@@ -92,7 +89,6 @@ def test_a_main_row_counts_its_workers_that_wait_quietly() -> None:
     main = _row(document, CLAUDE_ID)
     assert main["workers"] == 2
     assert main["workers_waiting"] == 1
-    # Only a main row carries it.
     assert "workers_waiting" not in _row(document, CLAUDE_WORKER_ID)
     assert "workers_waiting" not in _row(document, SECOND_WORKER_ID)
 
@@ -159,9 +155,6 @@ def test_two_builds_of_the_same_quiet_world_are_one_frame() -> None:
     assert not core_runtime.doc_significant_equal("state", first, opened)
 
 
-# --- which workers are quiet -------------------------------------------------
-
-
 def test_only_a_worker_with_a_hard_ask_is_quiet_and_only_while_the_setting_is_off() -> None:
     waiting = _worker(CLAUDE_WORKER_ID, waiting=True)
     busy = _worker(SECOND_WORKER_ID, waiting=False)
@@ -215,9 +208,6 @@ def test_the_two_definitions_of_quiet_agree_on_a_real_canonical_snapshot() -> No
             assert quiet_waiting_worker_ids(snapshot.statuses, settings) == ids, label
 
 
-# --- the setting on: a worker's ask is a real ask ----------------------------
-
-
 def test_a_workers_ask_counts_as_needs_you_when_worker_asks_are_on() -> None:
     worker = _worker(CLAUDE_WORKER_ID, waiting=True)
     statuses = (_main(), worker)
@@ -247,9 +237,6 @@ def test_needs_you_counts_every_ask_whichever_listed_session_it_names() -> None:
     assert counts["needs_you"] == 2
     assert counts["total"] == 1
     assert aggregate_mode(counts) == "needs_you"
-
-
-# --- the daemon wires both ---------------------------------------------------
 
 
 def _feed(controller, *statuses) -> None:
@@ -354,9 +341,6 @@ def test_the_roster_rows_carry_the_same_quiet_count(headless) -> None:  # noqa: 
     rows = {row["id"]: row for row in roster["sessions"]}
     assert rows[CLAUDE_ID]["workers_waiting"] == 1
     assert "workers_waiting" not in rows[CLAUDE_WORKER_ID]
-
-
-# --- the contract names it ---------------------------------------------------
 
 
 def test_the_protocol_doc_names_the_new_key_and_the_worker_ask_rule() -> None:

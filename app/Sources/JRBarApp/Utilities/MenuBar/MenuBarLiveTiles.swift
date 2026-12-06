@@ -67,7 +67,6 @@ final class MenuBarLiveTiles {
     /// Each capture's point width — the tile takes it.
     var imageWidths: [String: CGFloat] { images.mapValues(\.size.width) }
 
-    /// The items to keep fresh — the bar supplies its tile list.
     var itemsProvider: @MainActor () -> [MenuBarItem] = { [] }
     /// The displays' menu bar rows in Quartz coordinates — each item
     /// captures against the row it actually stands on.
@@ -154,7 +153,6 @@ final class DisplayFilterSource {
     /// The raw content listing — one fetch feeds every display's
     /// filter, so a multi-display bar still pays once per ttl.
     private var cachedContent: (at: Date, content: SCShareableContent?)?
-    /// One filter per display, built on demand from the cached content.
     private var filters: [CGDirectDisplayID: SCContentFilter] = [:]
 
     private func filter(for rect: CGRect) async -> SCContentFilter? {

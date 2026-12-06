@@ -1069,15 +1069,11 @@ fragment float4 duoFragment(FoldOut in [[stage_in]],
 }
 """
 
-    /// True when the encode has what it needs: nothing for the blackout,
-    /// the pyramid for the Duo, the full texture for the Room.
     var canDraw: Bool {
         if params.blackout > 0.5 { return true }
         return look == .duo ? duoPyramid != nil : fullTexture != nil
     }
 
-    /// The colour the pass clears to: black for the Duo and the
-    /// blackout, the room's void for the Room.
     private var clearColor: MTLClearColor {
         if look == .duo || params.blackout > 0.5 {
             return MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)

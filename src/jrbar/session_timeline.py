@@ -106,10 +106,6 @@ def _iter_lines(path: Path) -> Iterable[str]:
         return
 
 
-# ---------------------------------------------------------------------------
-# Transcript discovery
-
-
 def claude_projects_root(home: Path | None = None) -> Path:
     return (home or Path.home()) / ".claude" / "projects"
 
@@ -212,10 +208,6 @@ def _find_transcript_uncached(
     if provider == "codex":
         return _find_named(codex_sessions_root(home), sid, max_files=_FIND_MAX_FILES)
     return None
-
-
-# ---------------------------------------------------------------------------
-# Row → item projection
 
 
 def _item(

@@ -3,7 +3,6 @@ import JRBarCore
 import JRBarUI
 import SwiftUI
 
-/// The game's chrome over the water: pearls, the shop and the inspector.
 extension AquariumView {
     // MARK: Game chrome
 
@@ -175,7 +174,6 @@ extension AquariumView {
             .environment(\.colorScheme, .dark)
     }
 
-    /// A round glass button in the HUD.
     private func hudButton(_ symbol: String, label: String, help: String,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {

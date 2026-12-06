@@ -153,7 +153,6 @@ public enum NotchMotion {
     public static let panelOut: TimeInterval = 0.20
     public static let glassIn: TimeInterval = 0.18
     public static let glassOut: TimeInterval = 0.12
-    /// A pulled glass card springing back onto its anchor.
     public static let glassSpringBack: TimeInterval = 0.24
     /// How far an arriving panel drops onto its rest frame.
     public static let panelSettle: CGFloat = 6
@@ -559,8 +558,6 @@ public enum NotchReveal {
     /// has two fifths of its way to fall.
     public static let sheetStart: CGFloat = 0.45
     public static let sheetEnd: CGFloat = 0.90
-    /// The blur it arrives through, the scale it grows from, and the
-    /// lift it settles down.
     public static let sheetBlur: CGFloat = 8
     public static let sheetScale: CGFloat = 0.96
     public static let sheetLift: CGFloat = 6
@@ -627,8 +624,6 @@ public enum NotchReveal {
     public static let footBand: CGFloat = 18
     public static let footReach: CGFloat = 24
 
-    /// The height of the fade at the shape's foot: `shapeHeight` against
-    /// the height of the content laid out inside it.
     public static func footFade(shapeHeight: CGFloat, contentHeight: CGFloat) -> CGFloat {
         let short = contentHeight - shapeHeight
         guard short > 0.5 else { return 0 }

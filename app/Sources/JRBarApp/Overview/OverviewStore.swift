@@ -130,7 +130,6 @@ final class OverviewStore {
     private let ownDesk: AskAnswerDesk
     var askDesk: AskAnswerDesk { AskAnswerDesk.shared ?? ownDesk }
 
-    /// Reads usage for the rows the table leads with and the selection.
     func refreshSessionUsage(force: Bool = false) {
         var ids = rows.prefix(Self.usageRowBudget).map(\.id)
         ids.append(contentsOf: selectedIDs)
@@ -891,7 +890,6 @@ final class OverviewStore {
 
     // MARK: The desk's verbs
 
-    /// The row's ask as the desk answers it: its session filled in.
     func deskAsk(for entry: CoreRosterEntry) -> CoreAsk? {
         guard var ask = entry.session.ask else { return nil }
         if ask.session == nil { ask.session = entry.id }
@@ -927,7 +925,6 @@ final class OverviewStore {
         await answerThroughDesk(ask, .deny)
     }
 
-    /// Send Answers for a question with several parts.
     func sendPicks(entry: CoreRosterEntry) async {
         guard let ask = deskAsk(for: entry), let choices = ask.decision?.choices,
               let answers = askDesk.picks(for: ask).answers(choices) else {
@@ -950,7 +947,7 @@ final class OverviewStore {
     /// words are the ones every other surface says for it.
     enum AskAction: Equatable {
         case actionable           // approve/deny (and reply if wantsTextReply)
-        case noAsk                // nothing to answer
+        case noAsk
         case remote               // a peer's ask — answer it there
         case decided              // answered from here; the agent is being waited for
         case notAnswerable        // the daemon says this ask can't be typed
@@ -1011,8 +1008,6 @@ final class OverviewStore {
         }
     }
 
-    /// Whether the Reply… button is offered: the ask must accept free
-    /// text AND be actionable.
     func canReply(_ entry: CoreRosterEntry) -> Bool {
         askAction(for: entry) == .actionable && entry.session.ask?.wantsTextReply == true
     }
@@ -1258,7 +1253,6 @@ final class OverviewStore {
         }
     }
 
-    /// The ids and the view's name an on-screen export carries.
     var exportScope: (args: [String: JSONValue], label: String) {
         let selected = rows.filter { selectedIDs.contains($0.id) }
         let slice = selected.count >= 2 ? selected : rows
@@ -1395,7 +1389,6 @@ final class OverviewStore {
     /// The last load ended in the error path — reselecting retries.
     var timelineFailed = false
 
-    /// Load the newest page for the given roster row id.
     func loadTimeline(for id: String) async {
         // A failed load leaves a gaps-only page — reselecting the row
         // must retry rather than trusting the error artifact forever.
@@ -1773,7 +1766,6 @@ final class OverviewStore {
         }
     }
 
-    /// The request key for the current picks.
     var graphPickKey: String {
         "\(graphDays)|\(graphMetric)|\((graphProviders ?? []).joined(separator: ","))"
     }

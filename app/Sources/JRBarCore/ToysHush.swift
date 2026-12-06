@@ -73,7 +73,6 @@ public enum ConfettiRoom {
         case fire
         /// Keep it until the room clears.
         case hold
-        /// Let it go.
         case drop
     }
 

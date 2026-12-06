@@ -162,8 +162,6 @@ class CommandJournal:
         for record in settled[: len(self._records) - _MAX_ENTRIES]:
             del self._records[record.command_id]
 
-    # -- the contract -----------------------------------------------------
-
     def begin(self, command: str, args: Mapping[str, Any],
               *, command_id: str | None = None, now: float | None = None) -> CommandRecord:
         """Persist intent BEFORE the effect. Re-beginning an existing id

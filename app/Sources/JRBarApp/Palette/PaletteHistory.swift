@@ -9,7 +9,6 @@ import JRBarCore
 /// needs them, and filtered in place on every query after.
 
 struct HistoryPaletteVerbs {
-    /// Raise the History window on this row, filtered by `query`.
     var show: @MainActor (CoreHistoryRow, String) -> Void
     /// Raise the History window filtered by `query`.
     var search: @MainActor (String) -> Void

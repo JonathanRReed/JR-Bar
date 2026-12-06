@@ -104,7 +104,6 @@ enum AskingPane {
         let frontmostPID: Int32?
         let at: Date
 
-        /// The verdict still speaks for `session` now, with `pid` in front.
         func speaks(for session: String, frontmostPID pid: Int32?, now: Date) -> Bool {
             self.session == session && frontmostPID == pid && now.timeIntervalSince(at) < AskingPane.verdictLife
         }

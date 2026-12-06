@@ -183,10 +183,6 @@ class DeadAgentProcess:
     repeat: bool = False
 
 
-# --------------------------------------------------------------------------
-# Paths
-
-
 def registry_dir(state_dir: Path | None = None) -> Path:
     base = state_dir if state_dir is not None else default_state_dir()
     return Path(base) / REGISTRY_DIR_NAME
@@ -201,10 +197,6 @@ def record_path(provider: str, session_id: str, state_dir: Path | None = None) -
     return registry_dir(state_dir) / _safe_session_name(provider) / (
         _safe_session_name(session_id) + ".json"
     )
-
-
-# --------------------------------------------------------------------------
-# Process table
 
 
 def _parse_lstart(text: str) -> float | None:
@@ -459,10 +451,6 @@ def process_is_live(
     return True, "alive"
 
 
-# --------------------------------------------------------------------------
-# Discovery (runs in the hook process)
-
-
 def discover_agent_process(
     provider: str,
     *,
@@ -651,10 +639,6 @@ def note_hook_payload(
     )
 
 
-# --------------------------------------------------------------------------
-# Claude's own session index
-
-
 def _claude_sessions_dir() -> Path:
     """Where Claude Code writes ``<pid>.json``: inside ``CLAUDE_CONFIG_DIR``
     when the environment names a folder, else ``~/.claude`` (provider_homes,
@@ -798,10 +782,6 @@ def claude_session_details(
             details["cwd"] = cwd
         return details
     return None
-
-
-# --------------------------------------------------------------------------
-# Sweep (runs in the app)
 
 
 class ProcessSweeper:

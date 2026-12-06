@@ -44,7 +44,6 @@ enum MenuBarPositionCopy {
             : "\(count) saved picks need placement checks."
     }
 
-    /// One suggested app's line.
     static func suggestionLine(name: String, state: MenuBarSuggestionsContent.State) -> String {
         switch state {
         case .shown: return "\(name) is shown. Hold ⌘ and drag it left of the icon to hide it."

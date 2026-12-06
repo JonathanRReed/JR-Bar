@@ -45,9 +45,6 @@ from .wording import quota_used_from_remaining
 DAEMON_TEST_TIMEOUT_SECONDS = 8.0
 
 
-# --- documents shared by the CLI and the daemon ---------------------------
-
-
 def status_document(config: UsageHookConfig, results: UsageHookResults = SHARED_RESULTS) -> dict[str, Any]:
     """Every rule with the reason it will not run and its last result."""
     last = results.snapshot()
@@ -95,9 +92,6 @@ def run_test(
     return outcomes
 
 
-# --- daemon commands (registered in core_runtime) --------------------------
-
-
 def core_status_command(controller, _args: dict[str, Any]) -> dict[str, Any]:
     return status_document(config_for_settings(getattr(controller, "settings", None)))
 
@@ -125,9 +119,6 @@ def core_test_command(controller, args: dict[str, Any]) -> dict[str, Any]:
         "results": [{**result.to_dict(), "sentence": result.sentence()} for result in outcomes],
         "status": status_document(config),
     }
-
-
-# --- the CLI ---------------------------------------------------------------
 
 
 class _Store:
@@ -310,7 +301,6 @@ def main(argv: list[str] | None = None, *, stdout: TextIO = sys.stdout, stderr: 
             return 1
         print(f"removed rule {options.rule}", file=stdout)
         return 0
-    # test
     config = load_usage_hook_config(hooks)
     try:
         outcomes = run_test(config, event_name=options.event, provider_id=options.provider, rule_id=options.rule)

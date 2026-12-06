@@ -62,9 +62,6 @@ MAX_PROGRAM_BYTES = 512
 MAX_PROGRAM_LINES = 20
 
 
-# --- sampling ---------------------------------------------------------------
-
-
 def _luminance(pixel: tuple[int, int, int]) -> float:
     red, green, blue = (channel / 255.0 for channel in pixel)
     return 0.2126 * red + 0.7152 * green + 0.0722 * blue
@@ -208,9 +205,6 @@ def measure(name: str, program: str, led_count: int, *, compiled: bool) -> tuple
     )
 
 
-# --- PNG --------------------------------------------------------------------
-
-
 def _png_bytes(rows: list[list[tuple[int, int, int]]]) -> bytes:
     height = len(rows)
     width = len(rows[0]) if rows else 0
@@ -250,9 +244,6 @@ def write_timeline(path: Path, frames: list, *, cell_width: int = 26, cell_heigh
         rows.extend([row] * cell_height)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_png_bytes(rows))
-
-
-# --- the catalogue ----------------------------------------------------------
 
 
 def builtin_programs() -> list[tuple[str, str, int]]:

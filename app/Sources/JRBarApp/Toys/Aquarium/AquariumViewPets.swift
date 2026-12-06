@@ -11,7 +11,6 @@ struct PetPose: Equatable {
     var c: Double
 }
 
-/// The pets bought in the shop.
 extension AquariumView {
     // MARK: Shop pets
 
@@ -98,7 +97,6 @@ extension AquariumView {
     /// across the sand, and pours back. It shades toward the
     /// substrate like the real thing.
     func drawOctopus(canvas: inout GraphicsContext, size: CGSize, t: Double) {
-        // Home: the amphora's slot, else the first rock's lee.
         let homeX: Double
         let homeY: Double
         if owns(.amphora),
@@ -249,7 +247,6 @@ extension AquariumView {
         // The pack's shared target sweeps the midwater slowly.
         let cx = size.width * (0.5 + 0.28 * sin(t * 0.09))
         let cy = size.height * (0.42 + 0.10 * sin(t * 0.13 + 1.7))
-        // Reduce Motion holds the pack in its still spots.
         guard !reduceMotion else { return (0..<7).map { stillTetraPose($0, cx: cx, cy: cy, t: t) } }
         // Moving, they flock (`SchoolFlock`) after the target: they bunch,
         // split round a fish in their way and re-form. A newcomer starts
@@ -366,7 +363,6 @@ extension AquariumView {
     /// round is out with it, else nil.
     private func cleanerShrimpAim(size: CGSize, t: Double, layouts: [String: Layout],
                                   roster: [Fish]) -> (at: CGPoint, riding: Bool, client: String?) {
-        // Station: the first seeded coral or rock's top.
         let station: CGPoint
         if let perch = Self.decor.first(where: { $0.kind == .coral || $0.kind == .rock }) {
             station = CGPoint(x: perch.x * size.width,

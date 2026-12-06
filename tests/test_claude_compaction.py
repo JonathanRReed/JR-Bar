@@ -129,7 +129,6 @@ def test_idle_compaction_leaves_a_finished_session_finished() -> None:
         assert after.mode is AgentMode.COMPLETED, payload["hook_event_name"]
         assert after.event_name == "Stop"
         assert run.lifecycle() is WorkLifecycle.COMPLETED
-    # The next prompt starts a real turn.
     assert run.feed(PROMPT).mode is AgentMode.WORKING
 
 

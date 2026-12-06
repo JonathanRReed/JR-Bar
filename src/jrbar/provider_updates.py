@@ -95,9 +95,6 @@ class UpdateRecord:
     up_to_date_version: str | None = None
 
 
-# --- versions ------------------------------------------------------------------
-
-
 def _numbers(version: str | None) -> tuple[int, ...] | None:
     from .hook_compatibility import parse_version
 
@@ -109,9 +106,6 @@ def is_newer(candidate: str | None, installed: str | None) -> bool:
     """Whether ``candidate`` is a later dotted version than ``installed``."""
     later, current = _numbers(candidate), _numbers(installed)
     return later is not None and current is not None and later > current
-
-
-# --- the npm registry ---------------------------------------------------------------
 
 
 class _NoRedirects(HTTPRedirectHandler):
@@ -173,9 +167,6 @@ def _one_line(text: str) -> str:
     return collapsed[: MESSAGE_LIMIT - 1].rstrip() + "…"
 
 
-# --- the coordinator ---------------------------------------------------------------------
-
-
 class ProviderUpdates:
     """The daemon's updater and update-check state. One lives for the daemon's
     life; ``update`` and ``check`` return at once and the work runs on threads
@@ -215,8 +206,6 @@ class ProviderUpdates:
         self._running_managers: dict[str, tuple[str, str]] = {}
         self._check_running = False
         self._last_check_at: float | None = None
-
-    # -- the state document ---------------------------------------------------------
 
     def document(self) -> dict[str, dict[str, Any]]:
         """``state.provider_updates``: an entry for every provider that has
@@ -288,8 +277,6 @@ class ProviderUpdates:
             except Exception:
                 _log.warning("provider update change listener failed", exc_info=True)
 
-    # -- the click ---------------------------------------------------------------------
-
     def update(self, provider: str) -> dict[str, Any]:
         """``provider_update``: start the installation's updater, or say why not."""
         cli = PROVIDER_CLIS.get(provider)
@@ -357,8 +344,6 @@ class ProviderUpdates:
     @staticmethod
     def _refusal(provider: str, reason: str, message: str) -> dict[str, Any]:
         return {"provider": provider, "started": False, "reason": reason, "message": message}
-
-    # -- the worker --------------------------------------------------------------------------
 
     def _worker(self, provider: str, cli: ProviderCli, executable: str, command: ProviderUpdateCommand) -> None:
         phase, before, after = "failed", None, None

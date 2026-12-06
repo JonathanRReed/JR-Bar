@@ -261,9 +261,6 @@ def test_controller_seam_uses_exact_instance_profile_identity__and_1_more() -> N
 
 
 
-# --- a lapsed window is no reading ------------------------------------------
-
-
 def _controller_for(*snapshots):
     class Colors:
         @staticmethod

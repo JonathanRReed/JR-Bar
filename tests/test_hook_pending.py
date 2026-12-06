@@ -96,7 +96,6 @@ def test_drain_submits_in_file_order_and_removes_the_files__and_1_more(tmp_path:
     leftovers = pending_hook_files(tmp_path)
     assert len(leftovers) == 1
     assert leftovers[0].read_text().count("\n") == 1
-    # And the next drain, with a healthy submit, delivers it.
     assert drain_pending_hooks(submitted.append, state_dir=tmp_path, log_path_for=lambda p: f"/logs/{p}.jsonl") == 1
     assert pending_hook_files(tmp_path) == []
 
@@ -469,7 +468,6 @@ def test_a_drain_applies_one_refresh_hint_per_source_after_the_pass(tmp_path, mo
         ("claude", held[2].event_token),
         ("codex", held[1].event_token),
     ]
-    # A flush with nothing held applies nothing.
     assert hints.flush() == 0 and len(applied) == 2
 
     # A pass that raises still flushes what it held.

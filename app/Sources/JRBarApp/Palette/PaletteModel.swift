@@ -24,7 +24,6 @@ final class PaletteModel {
     /// The query the search results belong to; a late answer for an
     /// older query is dropped rather than shown under the wrong words.
     private(set) var searchedQuery = ""
-    /// A slower source is still working on the current query.
     private(set) var searching = false {
         didSet { if searching != oldValue { searchingSince = searching ? clock() : nil } }
     }
@@ -49,7 +48,6 @@ final class PaletteModel {
         }
     }
 
-    /// The list as drawn, section by section.
     private(set) var sections: [PaletteListSection] = []
     /// The same rows flattened in drawn order — what ↑/↓ walk.
     private(set) var rows: [PaletteItem] = []
@@ -205,8 +203,6 @@ final class PaletteModel {
 
     // MARK: Action panel
 
-    /// ⌘K: open the panel on the selected row. False when there is no
-    /// row or nothing to list.
     @discardableResult
     func openActions() -> Bool {
         guard let selected, !selected.actions.isEmpty else { return false }
@@ -291,7 +287,6 @@ struct PaletteSearchAnswers {
         slots[index] = items
     }
 
-    /// Every answer so far, source by source.
     var items: [PaletteItem] { slots.compactMap { $0 }.flatMap { $0 } }
     /// Every source has answered.
     var isComplete: Bool { slots.allSatisfy { $0 != nil } }

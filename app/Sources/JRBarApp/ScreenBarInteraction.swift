@@ -69,7 +69,6 @@ final class ScreenBarInteraction {
     /// The hover poll's cadence — ~20 Hz reads the pointer often enough
     /// that entry feels instant and costs nothing per tick.
     nonisolated static let moveInterval: TimeInterval = 0.05
-    /// The cadence while the pointer is far below the bar.
     nonisolated static let farMoveInterval: TimeInterval = 0.25
     nonisolated static let nearReach: CGFloat = 120
     /// The peek is a glance, not a label: it leaves on its own while the
@@ -196,7 +195,6 @@ final class ScreenBarInteraction {
     /// Nobody can see the band — the display asleep, or stepped aside for
     /// a full-screen video (`ScreenBarVisibility`): the hover poll parks.
     private(set) var parked = false
-    /// The pointer watch is armed: the subscription, or the poll.
     var isPolling: Bool { hoverTimer != nil || moveToken != nil }
     /// Whether the band polls on its own right now — the fallback's
     /// poll, or the engaged poll beside the subscription.
@@ -637,7 +635,6 @@ final class ScreenBarInteraction {
         }
     }
 
-    /// Whether the pointer is on the ear's zone, the peek, or between.
     private func pointerOnPeekSurface() -> Bool {
         let point = pointerLocation()
         return peekZoneAt(point) || peekCorridorAt(point)

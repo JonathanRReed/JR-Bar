@@ -218,7 +218,6 @@ import Testing
         return stride(from: 0, to: px.count, by: 4).map { Double(px[$0]) }
     }
 
-    /// A Duo renderer holding `buffer`.
     private static func duoRenderer(_ buffer: CVPixelBuffer) throws -> FoldRenderer {
         let renderer = try FoldRenderer(pixelFormat: .bgra8Unorm)
         renderer.look = .duo
@@ -234,7 +233,6 @@ import Testing
                            fadeLength: fadeLength, reduceMotion: false, classic: classic)
     }
 
-    /// Mean and standard deviation over a band of rows and columns.
     private static func stats(_ px: [Double], width: Int, rows: Range<Int>,
                               columns: Range<Int>) -> (mean: Double, sd: Double) {
         var values: [Double] = []

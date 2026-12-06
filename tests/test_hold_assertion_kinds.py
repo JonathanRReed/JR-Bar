@@ -74,9 +74,6 @@ def _caffeinate(factory: _Factory) -> list[tuple[str, ...]]:
     return [process.command for process in factory.processes if process.command[0] == "/usr/bin/caffeinate"]
 
 
-# --- the defaults --------------------------------------------------------------
-
-
 def test_the_settings_default_holds_the_computer_only() -> None:
     settings = AgentMonitorSettings()
     assert settings.keep_display_awake is False
@@ -103,9 +100,6 @@ def test_every_manual_lease_takes_the_computer_only_by_default(lease) -> None:
     controller.start_lease(lease)
     assert controller.update(AgentMode.IDLE_READY)
     assert factory.processes[-1].command[1] == COMPUTER
-
-
-# --- the display on purpose -------------------------------------------------------
 
 
 def test_the_display_setting_adds_the_display_to_the_agents_hold() -> None:
@@ -135,9 +129,6 @@ def test_a_display_lease_adds_the_display(lease) -> None:
     controller.start_lease(replace(lease, display=True))
     assert controller.update(AgentMode.IDLE_READY)
     assert factory.processes[-1].command[1] == COMPUTER_AND_DISPLAY
-
-
-# --- the lid ---------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

@@ -127,7 +127,6 @@ _PRIVILEGED_COMMANDS: Final = (
     "undo_clear",
     "dismiss_session",
     "mark_history_seen",
-    # Secrets, tokens, hooks, accounts and provider consent.
     "serve_token",
     "install_hooks",
     "uninstall_hooks",
@@ -155,7 +154,6 @@ _PRIVILEGED_COMMANDS: Final = (
     # them: only a person in the app.
     "adopt_seal",
     "keep_protected_change",
-    # Power, presence and lifetime.
     "set_closed_lid_policy",
     "presence",
     "environment",
@@ -163,7 +161,6 @@ _PRIVILEGED_COMMANDS: Final = (
     "reset_status",
     "audit_export",
     "quit",
-    # LED, calibration, effect, scene-pack and cue writers.
     "set_device_display",
     "apply_calibration",
     "preview_program",
@@ -191,7 +188,6 @@ _PRIVILEGED_COMMANDS: Final = (
     "eject_guard",
     "protect_sidepulse",
     "release_sidepulse",
-    # The Stream Deck / Creator Micro deck.
     "deck_pin",
     "deck_bank",
     "deck_scope",

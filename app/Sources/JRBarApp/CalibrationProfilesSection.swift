@@ -97,7 +97,6 @@ struct CalibrationProfilesSection: View {
         }
     }
 
-    /// Each slot's own hue: a warm day, an indigo night, a sky for travel.
     static func tint(_ slot: String) -> Color {
         switch slot {
         case "Day": return Color(nsColor: .systemOrange)

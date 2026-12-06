@@ -134,7 +134,6 @@ struct SettingsSealHandoffTests {
         #expect(log.values("announced") == ["1"])
     }
 
-    /// A store that records which thread read the key.
     final class ThreadNotingStore: SettingsSealKeyStoring, @unchecked Sendable {
         private let lock = NSLock()
         private var threads: [Bool] = []

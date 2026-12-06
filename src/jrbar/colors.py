@@ -49,8 +49,6 @@ from .models import MODE_PRIORITY, AgentMode, AgentStatus
 from .provider_ids import provider_display_name
 from .providers import PROVIDER_SPECS
 
-# --- Mode color keys -------------------------------------------------------
-
 MODE_IDLE = "idle"
 MODE_WORKING = "working"
 MODE_DONE = "done"
@@ -68,7 +66,6 @@ MODE_COLOR_KEYS: tuple[str, ...] = (
     MODE_ERROR,
 )
 
-#: Which mode colour a rendered state WEARS.
 _STATE_TO_MODE_KEY: dict[LedDisplayState, str] = {
     LedDisplayState.IDLE: MODE_IDLE,
     LedDisplayState.WORKING: MODE_WORKING,
@@ -472,8 +469,6 @@ def separated_error_color(ask_hex: str, error_hex: str) -> str:
     return max(lit or candidates, key=lambda candidate: perceptual_gap(ask, candidate))
 
 
-# --- Curated palette ---------------------------------------------------
-
 # Apple's own system semantic colors (systemRed/Orange/Yellow/Green/Blue/
 # Purple/Pink/Gray), not colors invented for this app. Two reasons:
 #   1. Distinctness on real hardware: an earlier palette optimized for
@@ -514,8 +509,6 @@ CURATED_PALETTE: tuple[str, ...] = (
 # Index-aligned with CURATED_PALETTE. A colour square with no name is not a
 # choice, it is a guess -- every swatch this app draws gets a word.
 
-
-# --- Blend modes -------------------------------------------------------
 
 BLEND_MODE_SPATIAL = "spatial_split"
 BLEND_MODE_COLOR = "color_blend"
@@ -612,9 +605,6 @@ ATTENTION_CREST_HOLD_FRACTION = 0.85
 DEFAULT_DONE_CELEBRATION_ENABLED = True
 
 
-# --- Hex helpers ---------------------------------------------------------
-
-
 def normalize_hex(value: object, fallback: str) -> str:
     """Validate a hex color string, or fall back to a known-good default.
 
@@ -657,9 +647,6 @@ def weighted_blend(entries: list[tuple[str, float]]) -> str:
         green += source_green * weight
         blue += source_blue * weight
     return rgb_to_hex((red / total_weight, green / total_weight, blue / total_weight))
-
-
-# --- Default assignment ---------------------------------------------------
 
 
 # Approximate brand colors for each currently-supported provider, so an
@@ -1088,9 +1075,6 @@ def relay_led_order(led_count: int, start_index: int) -> tuple[int, ...]:
 
 def _default_mode_animation() -> dict[str, str]:
     return dict(DEFAULT_MODE_ANIMATION)
-
-
-# --- ColorSettings ---------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -1689,8 +1673,6 @@ def _seeded_motion_seconds(motion: str) -> float:
 DEFAULT_DOT_TRAVEL_STYLE = "wipe"
 
 
-# --- Tool tint ---------------------------------------------------------------
-
 # bizantl/sidepulse (luka, faace13): the working head takes the hue of the
 # kind of tool the agent is using. Six families, each a colour well away
 # from the others; an MCP tool counts as web.
@@ -1967,9 +1949,6 @@ def urgency_weight(mode: AgentMode) -> int:
     if priority > 7:
         return 1
     return max(1, 8 - priority)
-
-
-# --- Per-agent single-block program ----------------------------------------
 
 
 def _color_kwargs_for_state(state: LedDisplayState, color: str) -> dict[str, str]:
@@ -2250,9 +2229,6 @@ def provider_motion_preview_program(
         settings=settings,
         provider=provider,
     )
-
-
-# --- Snapshot rendering -----------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -4127,9 +4103,6 @@ MODE_ROW_LABELS: dict[str, str] = {
     MODE_ASK: "Ask (waiting on you)",
     MODE_ERROR: "Error (something broke)",
 }
-
-
-# --- Uncommitted preview ---------------------------------------------------
 
 
 @dataclass

@@ -82,9 +82,6 @@ def sealed(headless, monkeypatch: pytest.MonkeyPatch) -> _SealedDaemon:
     return daemon
 
 
-# --- adopt_seal ------------------------------------------------------------------------
-
-
 def test_a_new_key_is_not_sealed_until_the_app_adopts_and_then_it_is(headless, monkeypatch) -> None:
     daemon = _SealedDaemon(headless, monkeypatch)
     controller = daemon.controller
@@ -155,9 +152,6 @@ def test_the_settings_seal_is_a_fact_not_a_preference(sealed: _SealedDaemon) -> 
     assert sealed.controller._core_dispatch("reset_settings", {"paths": ["settings_seal"]})["reset"] == []
 
 
-# --- the authenticated path updates the seal --------------------------------------------
-
-
 def test_a_sealed_setting_the_app_changes_is_sealed_in_the_same_write(sealed: _SealedDaemon) -> None:
     controller = sealed.controller
     controller._core_dispatch("set_setting", {"path": "serve_enabled", "value": True})
@@ -181,9 +175,6 @@ def test_a_display_change_leaves_the_seal_valid(sealed: _SealedDaemon) -> None:
     assert sealed.controller.settings.global_brightness_scale == 0.5
     assert sealed.seal.notice() is None
     assert sealed.file()[SEAL_FIELD]["mac"] == mac, "no protected value moved, so the seal did not"
-
-
-# --- a hand edit ------------------------------------------------------------------------
 
 
 def test_a_hand_edit_is_noticed_within_a_tick_written_over_and_shown(sealed: _SealedDaemon) -> None:

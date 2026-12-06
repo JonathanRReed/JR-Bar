@@ -7,7 +7,6 @@ import JRBarCore
 /// them; the Carbon/NSEvent helpers are app-side because Core does not
 /// link AppKit or HIToolbox.
 extension MenuBarHotkeyBinding {
-    /// NSEvent modifier flags → Carbon bits.
     nonisolated static func carbonModifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {
         var mods: UInt32 = 0
         if flags.contains(.command) { mods |= UInt32(cmdKey) }
@@ -17,7 +16,6 @@ extension MenuBarHotkeyBinding {
         return mods
     }
 
-    /// Carbon bits → NSEvent modifier flags.
     nonisolated static func eventModifiers(_ carbon: UInt32) -> NSEvent.ModifierFlags {
         var flags: NSEvent.ModifierFlags = []
         if carbon & UInt32(cmdKey) != 0 { flags.insert(.command) }

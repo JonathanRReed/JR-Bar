@@ -55,9 +55,6 @@ def _service(wire: Wire, *, away: bool = True, clock=None) -> PhoneAlerts:
     )
 
 
-# --- the settings -------------------------------------------------------------------
-
-
 def test_the_defaults_are_off_with_no_topic_and_the_away_condition_on() -> None:
     settings = AgentMonitorSettings()
     assert settings.ntfy_enabled is False
@@ -105,9 +102,6 @@ def test_the_apps_settings_keys_are_keys_the_daemon_serves() -> None:
         assert key in keys and key in served
 
 
-# --- where a line may go ------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("value", "url"),
     [
@@ -149,9 +143,6 @@ def test_a_topic_or_an_https_address_is_a_target(value, url) -> None:
 )
 def test_anything_else_is_not_a_target(value) -> None:
     assert parse_target(value) is None
-
-
-# --- nothing is sent without opt-in -------------------------------------------------
 
 
 def test_the_default_settings_send_nothing_whatever_happens() -> None:
@@ -220,9 +211,6 @@ def test_the_system_probe_without_a_session_is_not_away(monkeypatch) -> None:
     assert ntfy_alert.system_is_away() is False
 
 
-# --- the line itself ----------------------------------------------------------------
-
-
 def test_the_line_is_fixed_and_names_only_the_agent() -> None:
     wire = Wire()
     service = _service(wire)
@@ -276,9 +264,6 @@ def test_no_more_than_thirty_lines_an_hour() -> None:
     assert len(wire.sent) == ntfy_alert.MAX_PER_HOUR + 1
 
 
-# --- the Test button ----------------------------------------------------------------
-
-
 def test_the_test_button_sends_one_fixed_line_even_with_the_switch_off() -> None:
     wire = Wire()
     outcome = _service(wire, away=False).send_test(_settings(ntfy_enabled=False))
@@ -319,9 +304,6 @@ def test_the_real_transport_refuses_to_follow_a_redirect() -> None:
     handler = ntfy_alert._NoRedirects()
     request = Request("https://ntfy.sh/x")
     assert handler.redirect_request(request, None, 302, "Found", {}, "https://elsewhere.example/x") is None
-
-
-# --- inside the daemon --------------------------------------------------------------
 
 
 def _entry(kind, *, provider="claude"):

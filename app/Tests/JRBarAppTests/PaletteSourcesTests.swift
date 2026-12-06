@@ -687,7 +687,6 @@ struct PaletteSourcesTests {
         #expect(AppMenuReader.shortcutText(char: nil, modifiers: nil, glyph: nil) == nil)
     }
 
-    /// The pressed paths, for a menu source's verbs.
     final class PressLog: @unchecked Sendable {
         private let lock = NSLock()
         private var _pressed: [[Int]] = []

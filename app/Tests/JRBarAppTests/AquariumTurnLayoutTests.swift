@@ -623,7 +623,6 @@ struct AquariumTurnLayoutTests {
 
     @Test("a barrel roll is decided at its start: waited out through a turn, or finished through one")
     func rollIsCommitted() throws {
-        // A fish that rolls, and the moment its next roll begins.
         var found: (fish: Fish, start: Double)?
         for n in 0..<200 where found == nil {
             let fish = makeFish("roller-\(n)", since: t0 - 100)

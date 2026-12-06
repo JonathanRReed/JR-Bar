@@ -58,7 +58,6 @@ enum PaletteRanking {
         return ranked.isEmpty ? [] : [PaletteListSection(section: .results, items: ranked)]
     }
 
-    /// The empty-query list.
     static func home(_ items: [PaletteItem], usage: PaletteUsage,
                      now: Date = Date()) -> [PaletteListSection] {
         var out: [PaletteListSection] = []

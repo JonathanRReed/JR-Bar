@@ -43,7 +43,6 @@ struct MenuBarWakeRecovery: Equatable, Sendable {
 
     /// What is wrong with the icon's seat.
     enum Trouble: Equatable, Sendable {
-        /// macOS left the icon off the row.
         case offRow
         /// Other apps' items stand over the icon (their names).
         case overlapped([String])
@@ -57,7 +56,6 @@ struct MenuBarWakeRecovery: Equatable, Sendable {
         case idle
         /// An event was heard; waiting out the quiet and for a fresh read.
         case settling
-        /// Checked: the icon stands clear.
         case clear
         /// Re-seated once; the next fresh read decides.
         case reseated(Trouble)

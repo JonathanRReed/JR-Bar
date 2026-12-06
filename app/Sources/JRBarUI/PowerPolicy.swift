@@ -66,7 +66,6 @@ public struct PowerPolicy: Equatable, Sendable {
         onBattery && !keepGoing
     }
 
-    /// Normal power.
     public static let normal = PowerPolicy()
 
     public var budget: Budget {
@@ -102,7 +101,6 @@ public struct PowerPolicy: Equatable, Sendable {
 public final class PowerConditions {
     public static let shared = PowerConditions(watchesPowerSource: true)
 
-    /// The policy right now.
     public private(set) var policy: PowerPolicy
 
     @ObservationIgnored private let read: @MainActor () -> PowerPolicy

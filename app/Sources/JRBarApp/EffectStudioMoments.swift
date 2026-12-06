@@ -18,7 +18,6 @@ struct LightMoment: Identifiable, Equatable {
     let symbol: String
     /// What it means, one line.
     let meaning: String
-    /// When the daemon plays it.
     let plays: String
     let surfaces: [String]
     /// `AMBIENT_EFFECT_PRIORITY`: when two want the light, the higher wins.
@@ -399,7 +398,6 @@ struct LidTransition: Decodable, Identifiable, Equatable {
     let presets: [LidLook]
     var id: String { kind }
 
-    /// "Hello", "As shipped", "Custom program".
     var currentName: String { current ?? (shipped ? "As shipped" : "Custom program") }
 }
 

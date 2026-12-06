@@ -305,7 +305,6 @@ public enum HingeVoice: String, Codable, CaseIterable, Sendable {
     case off, creak, rustle
 }
 
-/// Who renders the fold.
 public enum FoldProvider: String, Codable, CaseIterable, Sendable {
     case jrbar, bendy, lidPlane
 }
@@ -330,9 +329,7 @@ public enum DayNightMode: String, Codable, CaseIterable, Sendable {
     case sun
     /// Night while macOS wears Dark mode, day in Light.
     case appearance
-    /// Always the bright tank.
     case alwaysDay
-    /// Always the night tank.
     case alwaysNight
 }
 
@@ -486,7 +483,6 @@ public struct AquariumSettings: Codable, Equatable, Sendable {
         return nearest ?? choices.first ?? 0
     }
 
-    /// A finite value pinned to `range`; anything else is `fallback`.
     private static func clamp(_ value: Double, to range: ClosedRange<Double>,
                               default fallback: Double) -> Double {
         guard value.isFinite else { return fallback }
@@ -521,7 +517,6 @@ public struct AquariumSettings: Codable, Equatable, Sendable {
     }
 }
 
-/// Where the tank shows a fish's name.
 public enum AquariumLabelStyle: String, Codable, CaseIterable, Sendable {
     /// A small chip under every main fish.
     case always
@@ -608,7 +603,6 @@ public struct NotchBuddySettings: Codable, Equatable, Sendable {
     public var freePosition: BuddySpot?
     /// Hidden until the next session event or a re-enable from the card.
     public var tucked: Bool
-    /// The caption under the floating buddy.
     public var showCaption: Bool
     /// The floating pet's size multiplier, stored clamped into
     /// `scaleRange` so a hand edit can't grow a screen-filling (or
@@ -961,7 +955,6 @@ public enum BuddyCharacter: String, Codable, CaseIterable, Sendable {
 /// until they opt in.
 public struct ConfettiSettings: Codable, Equatable, Sendable {
     public var enabled: Bool
-    /// Where the pieces end up.
     public var landing: ConfettiLanding
     /// Piece-count multiplier, 0.5…2 — the card's "Amount", a fine-tune
     /// on top of `intensity`.
@@ -973,7 +966,6 @@ public struct ConfettiSettings: Codable, Equatable, Sendable {
     public var palette: ConfettiPalette
     /// What the pieces are.
     public var shapes: ConfettiShapes
-    /// Which facts may fire the burst.
     public var triggers: ConfettiTriggers
     /// The dedup ring: keys of recent fires, so a repeated event id or a
     /// re-folded state can never burst twice. Bookkeeping the toy
@@ -1201,7 +1193,6 @@ public enum ConfettiScreens: String, Codable, CaseIterable, Sendable {
 /// owns the notch.
 public struct NotchSettings: Codable, Equatable, Sendable {
     public var enabled: Bool
-    /// Who renders the island.
     public var provider: NotchProvider
     /// The capsule itself. Off parks the island without touching the
     /// provider pick.

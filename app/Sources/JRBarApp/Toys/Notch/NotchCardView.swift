@@ -191,7 +191,6 @@ final class NotchCardModel {
     enum Page: Equatable {
         case now, shelf
 
-        /// Where the page sits in the row of pages.
         var position: Int { self == .now ? 0 : 1 }
     }
     private(set) var page: Page = .now {
@@ -422,9 +421,7 @@ final class NotchCardModel {
     /// toy reads this set to tell a drag that moved onto a row from one
     /// that left the island.
     @ObservationIgnored private(set) var dropHover: Set<String> = []
-    /// Any change to `dropHover`.
     @ObservationIgnored var onDropHover: (() -> Void)?
-    /// A drop landed on one of the card's targets.
     @ObservationIgnored var onDropLanded: (() -> Void)?
 
     func setDropHover(_ target: String, _ over: Bool) {
@@ -466,13 +463,11 @@ enum NotchCardStyle { case glass, island }
 extension NotchCardStyle {
     /// Headline text.
     var titleColor: Color { self == .island ? .white : .primary }
-    /// Secondary copy.
     var subColor: Color { self == .island ? .white.opacity(0.58) : .secondary }
     /// Tertiary copy — facts that may whisper.
     var faintColor: Color {
         self == .island ? .white.opacity(0.36) : Color(nsColor: .tertiaryLabelColor)
     }
-    /// Chip and meter-well fills.
     var chipFill: Color {
         self == .island ? .white.opacity(0.14) : Color(nsColor: .quaternaryLabelColor)
     }
@@ -707,7 +702,6 @@ struct NotchCardView: View {
         }
     }
 
-    /// A drop target's hover, reported to the model (`dropHover`).
     private func dropHover(_ target: String) -> Binding<Bool> {
         Binding(get: { model.dropHover.contains(target) },
                 set: { model.setDropHover(target, $0) })
@@ -1489,7 +1483,6 @@ private struct ShelfMediaRow: View {
         return nil
     }
 
-    /// Previous, play or pause on a lit disc, next.
     private func transport(_ media: AlcoveMedia) -> some View {
         HStack(spacing: 2) {
             transportButton("backward.fill", size: 11, label: "Previous track") { utility.send(.previousTrack) }

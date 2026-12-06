@@ -2,7 +2,6 @@ import AppKit
 import JRBarCore
 import SwiftUI
 
-/// The seeded decor every tank starts with.
 extension AquariumView {
     // MARK: Decor
 

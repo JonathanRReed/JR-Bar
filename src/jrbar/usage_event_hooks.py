@@ -281,9 +281,6 @@ def detect_usage_hook_events(
     return tuple(events)
 
 
-# --- Rules -----------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class UsageHookRule:
     id: str
@@ -394,9 +391,6 @@ def config_for_settings(settings: object) -> UsageHookConfig:
     )
 
 
-# --- Limiter ---------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class _CooldownReservation:
     key: tuple[str, str, str, str, str] | None
@@ -473,9 +467,6 @@ class UsageHookLimiter:
                 for stale, _at in oldest:
                     del self._last[stale]
                     del self._orders[stale]
-
-
-# --- Running ---------------------------------------------------------------
 
 
 #: The events in words, the same words the Settings Hooks section uses.

@@ -116,7 +116,6 @@ final class AgentUtility: Toy {
         onSettingsChange?(draft)
     }
 
-    /// A binding into the persisted settings.
     func bind<T>(_ keyPath: WritableKeyPath<AgentOverviewSettings, T>) -> Binding<T> {
         Binding(
             get: { self.settings()[keyPath: keyPath] },

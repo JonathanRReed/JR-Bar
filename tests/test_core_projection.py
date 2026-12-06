@@ -733,7 +733,6 @@ def test_session_labels_prefer_the_providers_own_title_then_cwd_then_short_id__a
         session_label(display_name=f"Claude {sid}", cwd=None, extras=SessionExtras(cwd="/tmp/notes/"), **common)
         == "Claude session in notes"
     )
-    # Claude's own session name wins over everything.
     assert (
         session_label(display_name=f"Claude {sid}", cwd="/x/y", extras=SessionExtras(name="jr-bar-67"), **common)
         == "jr-bar-67"
@@ -1589,12 +1588,10 @@ def test_the_aggregate_is_always_derivable_from_the_rows() -> None:
         sessions = document["sessions"]
         listed_ids = {session["id"] for session in sessions}
 
-        # The counts come from the rows.
         recomputed = aggregate_counts(
             sessions, asks=document["asks"], ready_ids=document["unseen_completions"]
         )
         assert {key: aggregate[key] for key in recomputed} == recomputed
-        # ... and the mode comes from the counts.
         assert aggregate["mode"] == aggregate_mode(recomputed)
 
         # The invariant the counts rest on: no ask without its row.
@@ -1786,9 +1783,6 @@ def test_constrained_lapse_boundary_is_strict_and_no_reset_never_lapses() -> Non
 
     assert provider["constrained"]["id"] == "credits"
     assert provider["constrained"]["candidates"] == 2
-
-
-# --- an ask the agent's hook was answered for ---------------------------------------
 
 
 class _Clock:

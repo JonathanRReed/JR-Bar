@@ -21,7 +21,6 @@ final class FirmwareStore {
     /// How a command reaches the daemon; the tests hand in a fake.
     typealias Send = @MainActor (_ name: String, _ args: [String: JSONValue]) async throws -> CoreReply
 
-    /// What the confirmation sheet is showing.
     enum SheetStage: Equatable {
         case confirm
         /// `firmware_update` was sent and the daemon has not answered yet.
@@ -90,8 +89,6 @@ final class FirmwareStore {
         }
     }
 
-    /// A device status page appeared: take the state frame's job and read the
-    /// firmware status once.
     func pageAppeared(stateJob: FirmwareJob?) async {
         receive(job: stateJob, fromState: true)
         await refresh()
@@ -139,7 +136,6 @@ final class FirmwareStore {
         sheetSettingsID = settingsID
     }
 
-    /// What the sheet shows now.
     var sheetStage: SheetStage {
         if isStarting { return .starting }
         if let id = sheetDeviceID, let job, job.device == id, watched.contains(job.id) {
@@ -169,7 +165,6 @@ final class FirmwareStore {
         return true
     }
 
-    /// An update is running on any device.
     var anyJobRunning: Bool { job?.isRunning == true }
 
     /// Whether a finished job's result should still show on its card.
@@ -209,7 +204,6 @@ final class FirmwareStore {
 
     // MARK: Reading for a card
 
-    /// The Firmware group for one Settings device card.
     func cardState(settingsID: String, kind: String, fallbackName: String) -> FirmwareCardState {
         let row = status?.device(matching: settingsID, kind: kind)
         let release = status?.release(for: row?.model ?? kind)
@@ -219,7 +213,6 @@ final class FirmwareStore {
             showFinishedJob: showsFinishedJob(job), fallbackName: fallbackName)
     }
 
-    /// The confirmation words for the open sheet's device.
     func confirmation(fallbackName: String) -> FirmwareConfirmation? {
         guard let id = sheetDeviceID, let status,
               let row = status.devices.first(where: { $0.id == id }),

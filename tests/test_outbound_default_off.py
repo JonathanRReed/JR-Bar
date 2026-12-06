@@ -38,8 +38,6 @@ from jrbar.settings import (
 ROOT = Path(__file__).resolve().parents[1]
 NOW = 1_800_000_000.0
 
-# --- the tripwire --------------------------------------------------------------------------------
-
 
 class Net:
     """Every attempt to leave the Mac (or to run a command) lands here."""
@@ -95,9 +93,6 @@ def test_the_tripwire_itself_records_and_refuses() -> None:
     assert net.calls == ["urllib.request.urlopen", "jrbar.status_feeds.build_opener"]
 
 
-# --- fresh settings, three ways --------------------------------------------------------------------
-
-
 @pytest.fixture(params=["no file", "an empty document", "unrelated keys only", "a saved default document"])
 def settings(request: pytest.FixtureRequest, tmp_path: Path) -> AgentMonitorSettings:
     if request.param == "no file":
@@ -127,9 +122,6 @@ def test_every_outbound_switch_is_off(settings: AgentMonitorSettings) -> None:
     assert settings.claude_plan_limits_consent_version == 0
 
 
-# --- provider status pages -------------------------------------------------------------------------
-
-
 def test_status_pages_ask_no_vendor(settings: AgentMonitorSettings) -> None:
     from jrbar.provider_usage_runtime import status_feed_incident_lookup
     from jrbar.status_feeds import STATUS_FEED_THREAD_NAME, shared_status_feed_poller
@@ -146,9 +138,6 @@ def test_status_pages_ask_no_vendor(settings: AgentMonitorSettings) -> None:
     assert net.calls == []
 
 
-# --- provider update checks ------------------------------------------------------------------------
-
-
 def test_update_checks_ask_no_registry(settings: AgentMonitorSettings) -> None:
     from jrbar.core_runtime import _provider_updates_of
 
@@ -160,9 +149,6 @@ def test_update_checks_ask_no_registry(settings: AgentMonitorSettings) -> None:
         updates.tick()
         assert updates.document() == {}
     assert net.calls == []
-
-
-# --- the CLIProxyAPI hub ---------------------------------------------------------------------------
 
 
 def test_the_hub_reads_no_key_and_asks_no_proxy(settings: AgentMonitorSettings) -> None:
@@ -178,9 +164,6 @@ def test_the_hub_reads_no_key_and_asks_no_proxy(settings: AgentMonitorSettings) 
         assert source(NOW + 1000.0, force=True) == ()
         assert collect_hub(settings, now=NOW, key_reader=net.trap("hub management key read")) == ()
     assert net.calls == []
-
-
-# --- usage hooks (local commands) --------------------------------------------------------------------
 
 
 def test_usage_hooks_run_nothing(settings: AgentMonitorSettings) -> None:
@@ -206,9 +189,6 @@ def test_usage_hooks_run_nothing(settings: AgentMonitorSettings) -> None:
     assert net.calls == []
 
 
-# --- Claude's own usage endpoint (claude_plan_limits_enabled) ------------------------------------------
-
-
 def test_claude_quota_fails_closed_without_a_token_and_asks_nothing() -> None:
     from jrbar import claude_quota
 
@@ -222,9 +202,6 @@ def test_claude_quota_fails_closed_without_a_token_and_asks_nothing() -> None:
         with pytest.raises(claude_quota.ClaudeQuotaUnavailableError):
             claude_quota.fetch_windows(access_token=token, requester=requester)
     assert sent == []
-
-
-# --- the controller's gates (webhooks, cloud ingest, remote peers, Claude plan limits) -----------------
 
 
 def _entry(kind: ActivityKind, **overrides) -> ActivityEntry:
@@ -257,8 +234,6 @@ class ControllerDefaultOffTests(unittest.TestCase):
         self.controller.leds_enabled = False
         # The controller starts from the loader's answer for a missing file.
         self.assertEqual(self.controller.settings.escalation_webhook_url, "")
-
-    # -- webhooks --
 
     def test_webhooks_post_nothing_without_a_url(self) -> None:
         controller = self.controller
@@ -302,8 +277,6 @@ class ControllerDefaultOffTests(unittest.TestCase):
             )
         self.assertEqual(net.calls, [])
 
-    # -- cloud ingest --
-
     def test_cloud_ingest_binds_no_port(self) -> None:
         controller = self.controller
         with (
@@ -318,8 +291,6 @@ class ControllerDefaultOffTests(unittest.TestCase):
             controller.start_cloud_ingest_server()
         self.assertIsNone(getattr(controller, "cloud_ingest", None))
         self.assertEqual(net.calls, [])
-
-    # -- remote peers --
 
     def test_remote_peers_discover_and_fetch_nothing_and_publish_nothing(self) -> None:
         controller = self.controller
@@ -346,8 +317,6 @@ class ControllerDefaultOffTests(unittest.TestCase):
         self.assertEqual((result.ledgers, result.health), ((), ()))
         publisher.request.assert_not_called()
         self.assertEqual(net.calls, [])
-
-    # -- Claude plan limits --
 
     def test_claude_plan_limits_read_no_keychain_and_fetch_nothing(self) -> None:
         from jrbar.capacity_types import SourceKey
@@ -377,9 +346,6 @@ class ControllerDefaultOffTests(unittest.TestCase):
         result = next(iter(published[0]["results"].values()))
         self.assertFalse(result["capacity_requested"])
         self.assertEqual(result["capacity_observations"], ())
-
-
-# --- Sparkle: automatic checks are decided off before the updater starts -------------------------------
 
 
 def test_sparkle_automatic_checks_are_written_off_before_the_updater_starts() -> None:

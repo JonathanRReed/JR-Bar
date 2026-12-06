@@ -239,7 +239,6 @@ extension AquariumView {
         }
         far.fill(stones, with: .color(TankPaint.color(TankPaint.mix(TankPaint.RGB(0.40, 0.40, 0.40), haze, 0.55))))
         far.fill(tufts, with: .color(TankPaint.color(TankPaint.mix(TankPaint.RGB(0.20, 0.42, 0.26), haze, 0.55))))
-        // The crest's lit lip, hazed, and the haze rolling over it.
         var lip = Path()
         var x = -2.0
         lip.move(to: CGPoint(x: x, y: backDuneTop(atX: x, in: size)))
@@ -332,7 +331,6 @@ extension AquariumView {
         glow.stroke(crest, with: .color(TankPaint.color(sand.crest, 0.14)),
                     style: StrokeStyle(lineWidth: 10, lineCap: .round))
         bed.stroke(crest, with: .color(TankPaint.color(sand.crest, 0.55)), lineWidth: 1.4)
-        // Night and the dark themes take the bed down with the water.
         let night = isDarkTheme ? max(0.55, nightFactor(t: t)) : nightFactor(t: t)
         if night > 0.01 {
             var n = bed

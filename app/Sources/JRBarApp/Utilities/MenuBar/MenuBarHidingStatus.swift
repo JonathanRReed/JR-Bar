@@ -51,7 +51,6 @@ struct MenuBarHidingStatus: Equatable, Sendable {
 
     struct Inputs: Equatable, Sendable {
         var enabled: Bool = true
-        /// The engine's own health (`MenuBarEngineHealth`).
         var engine: MenuBarEngineHealth = .divider
         /// Another manager renders: its display name, nil while JR-Bar does.
         var externalProvider: String?
@@ -67,7 +66,6 @@ struct MenuBarHidingStatus: Equatable, Sendable {
         var dividerHidden = 0
         var revealed = false
         var recovery: MenuBarWakeRecovery.Verdict = .idle
-        /// The divider found no room for the icon on this bar.
         var noRoom = false
         /// What a crowded bar costs, in items (`MenuBarRoomHelp.line`).
         var noRoomHelp: String?

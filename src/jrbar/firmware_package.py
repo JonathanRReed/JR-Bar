@@ -85,9 +85,6 @@ Opener = Callable[[urllib.request.Request, float], Any]
 Progress = Callable[[int, int | None], None]
 
 
-# --- verifying ----------------------------------------------------------------
-
-
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -185,9 +182,6 @@ def verify_image(image: bytes, release: FirmwareRelease) -> bytes:
     return image
 
 
-# --- the cache ------------------------------------------------------------------
-
-
 def cache_directory(state_dir: Path) -> Path:
     return Path(state_dir) / CACHE_DIRECTORY
 
@@ -224,9 +218,6 @@ def is_cached(state_dir: Path, release: FirmwareRelease) -> bool:
 def store_cached(state_dir: Path, release: FirmwareRelease, data: bytes) -> None:
     directory = ensure_private_directory(cache_directory(state_dir))
     atomic_private_write(directory / release.package_name, data)
-
-
-# --- downloading ----------------------------------------------------------------
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

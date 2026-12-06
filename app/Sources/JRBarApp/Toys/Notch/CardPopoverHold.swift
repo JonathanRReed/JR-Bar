@@ -17,7 +17,6 @@ import SwiftUI
 final class CardPopoverHold {
     private(set) var open: Set<String> = []
 
-    /// A popover hangs from the card.
     var isHeld: Bool { !open.isEmpty }
 
     /// Told when the card goes from not held to held or back.

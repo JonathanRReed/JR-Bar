@@ -339,7 +339,6 @@ enum DockThumbnailer {
         return !cacheServes(age: age, maxAge: hoverFreshness, cachedTag: cachedTag, tag: tag)
     }
 
-    /// The cached still's age and tag for one window, if any.
     static func cached(pid: pid_t, windowID: CGWindowID, now: Date = Date()) -> (age: TimeInterval, tag: String?)? {
         captureCache.peek(DockCaptureStore.key(pid: pid, windowID: windowID), now: now)
     }

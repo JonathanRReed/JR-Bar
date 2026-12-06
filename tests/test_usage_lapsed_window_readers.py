@@ -84,9 +84,6 @@ def temporary_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-# --- jrbar usage, reading the saved file ------------------------------------
-
-
 def test_usage_cli_store_reader_does_not_call_a_lapsed_window_constrained(
     temporary_home: Path,
 ) -> None:
@@ -153,9 +150,6 @@ def test_an_injected_store_reader_still_works_without_a_clock() -> None:
 
     assert code == 0
     assert out.getvalue().strip() == "No provider usage yet."
-
-
-# --- the loopback status endpoint -------------------------------------------
 
 
 def _raw_lane(lane_id: str, remaining: float | None, reset_at: float | None) -> dict:

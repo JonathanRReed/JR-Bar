@@ -234,9 +234,6 @@ def _home(tmp_path: Path) -> None:
     (tmp_path / "home").mkdir(exist_ok=True)
 
 
-# --- step 2: Claude Code renews its own Keychain item --------------------------
-
-
 def test_an_expired_claude_copy_is_renewed_by_one_quiet_call_in_a_private_folder(tmp_path: Path) -> None:
     b = bench(tmp_path, result=expired_claude())
 
@@ -438,9 +435,6 @@ def test_without_the_claude_cli_the_answer_says_so(tmp_path: Path) -> None:
     assert b.terminal.calls == [] and b.run.calls == []
 
 
-# --- step 3: the owner's terminal ------------------------------------------------------
-
-
 def test_grok_opens_the_terminal_on_exactly_the_tables_command(tmp_path: Path) -> None:
     needs = ResignInResult("grok", "run grok login", outcome=RepairOutcome.NEEDS_SIGN_IN)
     b = bench(tmp_path, result=needs)
@@ -603,9 +597,6 @@ def test_a_second_click_while_one_is_running_is_told_so(tmp_path: Path) -> None:
     assert first and first[0].outcome == "opened_terminal"
     # And the guard is released: a later click runs.
     assert b.fixer.sign_in("grok").outcome == "opened_terminal"
-
-
-# --- providers with no login command: the card's own staged action ---------------------
 
 
 class DictStore:
@@ -801,9 +792,6 @@ def test_a_scratch_folder_that_cannot_be_made_is_a_reported_failure(tmp_path: Pa
     assert "private working folder" in result.message and "claude auth login" in result.message
     assert [call.argv[1] for call in b.run.calls] == [], "no tool was run"
     assert b.terminal.calls == []
-
-
-# --- the daemon command ------------------------------------------------------------------
 
 
 def controller(result: provider_sign_in.SignInResult, *, snapshots=()):

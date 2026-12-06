@@ -29,7 +29,7 @@ struct BuddyHostTests {
         #expect(atNotch.docked.height > 0)
 
         toy.parkFree(at: CGPoint(x: 120, y: 300))
-        floating.drawsBuddy = true      // the free panel presents
+        floating.drawsBuddy = true
         let onDesktop = sizes()
         #expect(onDesktop.floating.height > 0)
         #expect(onDesktop.docked == .zero)

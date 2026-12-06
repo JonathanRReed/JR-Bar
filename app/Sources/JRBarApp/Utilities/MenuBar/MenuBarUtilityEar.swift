@@ -5,8 +5,6 @@ import JRBarCore
 import Observation
 import SwiftUI
 
-/// The Menu Bar utility on the Screen Bar's right ear: the feed, and the
-/// newcomers and changes it nudges about.
 extension MenuBarUtility {
     // MARK: The Screen Bar's right ear
 

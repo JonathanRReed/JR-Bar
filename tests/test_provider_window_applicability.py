@@ -160,11 +160,6 @@ def test_the_spark_family_keeps_its_own_lanes_and_claims_no_account_lane__and_2_
 
 
 
-# --------------------------------------------------------------------------
-# Present-but-unknown is not exhausted.
-# --------------------------------------------------------------------------
-
-
 def test_a_window_with_no_stated_percentage_is_unknown_not_spent__and_2_more() -> None:
     # --- scenario: a_window_with_no_stated_percentage_is_unknown_not_spent
     windows = usage_stats.codex_windows_from_limits(

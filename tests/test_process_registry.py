@@ -214,7 +214,6 @@ def test_record_roundtrip_and_liveness__and_2_more(tmp_path: Path) -> None:
     assert record is not None and record.pid == 41 and record.cwd == "/w"
     assert len(calls) == 1
 
-    # Already registered: no process table read.
     pr.note_hook_payload("codex", json.dumps({"hook_event_name": "PreToolUse", "session_id": "s1"}), state_dir=tmp_path, table_loader=loader)
     assert len(calls) == 1
 

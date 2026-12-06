@@ -92,7 +92,6 @@ struct MockDeckRoundTripTests {
         _ = try await model.deckBank(delta: -1)
         #expect(await MockCoreIntegrationTests.wait { model.deck?.banks.index == 0 })
 
-        // Rail.
         let rail = try await model.deckRail(edge: .bottom)
         #expect(rail.ok && rail.result?["edge"]?.stringValue == "bottom")
         #expect(await MockCoreIntegrationTests.wait { model.deck?.rail.edge == .bottom })

@@ -162,7 +162,6 @@ struct AquariumTurnRenderProofTests {
     func turnSequences() throws {
         for species in FishSpecies.allCases {
             let run = Self.cruiseTurn(species)
-            // Cells sized to the fish, fins and all.
             let extent = CartoonFish.art(for: species).extent
             let length = run.view.drawnSize(of: run.shots[0].fish, layout: run.shots[0].layout).length
             let cols = 12
@@ -252,7 +251,6 @@ struct AquariumTurnRenderProofTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1",
                    "set JRBAR_RENDER_PROOF=1 to write the turn proof PNGs"))
     func frontLineup() throws {
-        // Every species head-on, bare, then in each piece of wear.
         let wear: [(hat: ShopItem?, accessory: ShopItem?)] = [
             (nil, nil), (.hatCrown, nil), (.hatParty, .sunglasses), (.hatBeanie, .bowTie),
             (nil, .monocle), (nil, .headphones), (nil, .topHat), (nil, .scarf), (nil, .tinyLaptop),

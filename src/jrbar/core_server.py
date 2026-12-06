@@ -502,8 +502,6 @@ class CoreServer:
                       "sanitized_frames": 0, "dropped_unencodable": 0,
                       "refused_privileged": 0, "auth_failed": 0}
 
-    # -- lifecycle ----------------------------------------------------------
-
     def start(self) -> Path:
         with self._lock:
             if self._running:
@@ -670,8 +668,6 @@ class CoreServer:
             return
         if stat.S_ISSOCK(after.st_mode) and (after.st_dev, after.st_ino) == expected:
             raise OSError(f"socket path survived removal: {path}")
-
-    # -- publishing ---------------------------------------------------------
 
     def hello_document(self) -> dict[str, Any]:
         with self._flush_condition:
@@ -896,8 +892,6 @@ class CoreServer:
                 dead.append(client)
         if dead:
             self._drop_clients(dead)
-
-    # -- clients ------------------------------------------------------------
 
     def _accept_loop(self) -> None:
         while True:

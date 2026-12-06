@@ -16,7 +16,6 @@ struct LinkedSyncControls: View {
     @Bindable var store: SettingsStore
     /// Why the last Check sync did not start; nil once one does.
     @ViewState private var checkFailure: String?
-    /// The request is in flight.
     @ViewState private var sending = false
     /// The end the background service's reply named, until a lights frame carries it.
     @ViewState private var requestedUntil: Date?

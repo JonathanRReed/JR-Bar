@@ -124,7 +124,6 @@ import Testing
         #expect(!MicrophoneCapture.isLive([Client(pid: own, runningInput: true, microphoneDevices: 1)], ownPID: own))
         // Another app's tap on system audio runs input from no device.
         #expect(!MicrophoneCapture.isLive([Client(pid: 300, runningInput: true, microphoneDevices: 0)], ownPID: own))
-        // A call.
         #expect(MicrophoneCapture.isLive([Client(pid: 200, runningInput: false, microphoneDevices: 0),
                                           Client(pid: 400, runningInput: true, microphoneDevices: 1)], ownPID: own))
         #expect(!MicrophoneCapture.isLive([], ownPID: own))

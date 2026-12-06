@@ -1007,7 +1007,6 @@ def test_usage_graph_document_survives_a_corrupt_cache(monkeypatch, tmp_path):
 
     assert calls == [1]
     assert document["graph"]["days"] == 7
-    # The corrupt file was replaced by a readable one.
     json.loads(cache_file.read_text())
 
 

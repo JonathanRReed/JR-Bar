@@ -439,9 +439,6 @@ def low_battery_by_time_left(controller: Any, snapshot: object) -> bool:
     )
 
 
-# --- presence ------------------------------------------------------------------
-
-
 def presence_facts(controller: Any) -> PresenceFacts | None:
     facts = getattr(controller, "_core_presence", None)
     return facts if isinstance(facts, PresenceFacts) else None
@@ -651,8 +648,6 @@ def merge_history(
         limit=limit,
     )
 
-
-# --- energy per session ----------------------------------------------------------
 
 _ENERGY_SAMPLER_LOCK = threading.Lock()
 

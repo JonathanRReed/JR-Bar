@@ -126,7 +126,6 @@ struct AquariumAmbientTests {
         #expect(!AquariumSceneryView.wearsClock(panel: false, settings: settings), "the wallpaper")
         settings.saverClock = false
         #expect(!AquariumSceneryView.wearsClock(panel: true, settings: settings))
-        // And the scenery draws with it on.
         let core = CoreModel()
         let store = ToysStore(core: core, settings: SettingsStore(core: core), state: ToysState(),
                               cardModel: makeTestCardModel(), notchRuntimeEnabled: false)

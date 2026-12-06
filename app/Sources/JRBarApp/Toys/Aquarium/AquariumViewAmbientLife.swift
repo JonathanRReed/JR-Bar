@@ -2,7 +2,6 @@ import AppKit
 import JRBarCore
 import SwiftUI
 
-/// The ambient life that drifts through the water.
 extension AquariumView {
     // MARK: Ambient life
 
@@ -369,7 +368,6 @@ extension AquariumView {
         pole.addLine(to: CGPoint(x: -24, y: -62))
         c.stroke(pole, with: .color(Color(red: 0.30, green: 0.26, blue: 0.22)), lineWidth: 0.8)
 
-        // The keep, a little tapered, crenellated.
         let keep = crenellated(-14, 14, top: -40, merlon: 3.5)
         TankPaint.solid(&c, keep, lit: lit, base: base, shade: shade, outline: edge, lineWidth: 0.6)
         TankPaint.courses(&c, keep, rect: CGRect(x: -14, y: -44, width: 28, height: 44),
@@ -403,7 +401,6 @@ extension AquariumView {
             bars.addLine(to: CGPoint(x: 6, y: y))
         }
         grid.stroke(bars, with: .color(Color(red: 0.26, green: 0.23, blue: 0.25)), lineWidth: 0.6)
-        // The arch's voussoirs.
         var arch = Path()
         arch.addArc(center: CGPoint(x: 0, y: -10), radius: 6.6,
                     startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
@@ -501,8 +498,6 @@ extension AquariumView {
             let strap = Path(CGRect(x: bx - w * 0.055, y: bodyTop, width: w * 0.11, height: h * 0.60))
             TankPaint.cylinder(&c, strap, lit: brassLit, base: brass, shade: brassDark, outline: brassEdge,
                                lineWidth: w * 0.01)
-            // Over the lid the strap runs straight up its face to the
-            // dome's silhouette.
             var over = lidCtx
             over.clip(to: lid)
             let lidStrap = Path(CGRect(x: bx - w * 0.055, y: -h * 0.7, width: w * 0.11, height: h * 0.7))

@@ -78,9 +78,6 @@ def _fresh_watches():
     _Watch.made = []
 
 
-# --- the watch ----------------------------------------------------------------
-
-
 def test_the_kernel_says_when_the_process_exits() -> None:
     child = _child()
     heard: list[int] = []
@@ -159,9 +156,6 @@ def test_identity_reads_the_running_process_and_nothing_else() -> None:
 )
 def test_a_label_is_a_short_name_never_an_argument(raw, label) -> None:
     assert process_label(raw) == label
-
-
-# --- the lease ------------------------------------------------------------------
 
 
 def test_hold_awake_with_a_pid_is_a_process_lease_bounded_to_a_day() -> None:
@@ -311,9 +305,6 @@ def test_a_display_process_lease_holds_the_display_only_with_the_lid_open() -> N
     controller.observe_environment(lid_closed=True, external_display=False)
     assert controller.update(AgentMode.IDLE_READY)
     assert factory.processes[-1].command[1] == "-ims"
-
-
-# --- over the socket ---------------------------------------------------------------
 
 
 def test_hold_awake_pid_over_the_socket_and_the_exit_resyncs(powered, monkeypatch) -> None:  # noqa: F811

@@ -132,9 +132,6 @@ class AnswerRefusal(Exception):
         return self.message
 
 
-# --- what each provider's prompt takes ---------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class AnswerKey:
     """One key press: what it types, and the macOS virtual key code for it."""
@@ -223,9 +220,6 @@ def answer_keys_for_provider(provider: object) -> ProviderAnswerKeys | None:
     if type(provider) is not str:
         return None
     return ANSWER_KEYS.get(provider.strip().lower())
-
-
-# --- the facts one delivery is decided on ------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -579,8 +573,6 @@ def plan_local_reply(
         facts=facts,
     )
 
-
-# --- the macOS boundary ------------------------------------------------------
 
 _APPLICATION_SERVICES: Final = (
     "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
@@ -1144,9 +1136,6 @@ def session_host(
     )
 
 
-# --- one delivery ------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class AnswerDeliveryOutcome:
     """What one delivery did, for the socket reply and the app's status line."""
@@ -1317,9 +1306,6 @@ class LocalAnswerDelivery:
             )
             self.last_outcome = outcome
             return outcome
-
-
-# --- the registered handler --------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,7 +13,6 @@ import JRBarCore
 @MainActor
 enum SessionWindowLocator {
     enum Outcome: Equatable {
-        /// The session's own window is in front.
         case raised
         /// The window is known but has no reachable element (another
         /// Space, no AX twin): its app was activated instead.

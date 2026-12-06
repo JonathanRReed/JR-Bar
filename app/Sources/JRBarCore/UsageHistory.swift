@@ -228,7 +228,6 @@ public struct UsagePunchCard: Equatable, Sendable {
         }
     }
 
-    /// The grid cell `date` falls in.
     public static func cell(of date: Date, calendar: Calendar = .current) -> Cell {
         let weekday = (calendar.component(.weekday, from: date) - calendar.firstWeekday + 7) % 7
         return Cell(weekday: weekday, hour: calendar.component(.hour, from: date))

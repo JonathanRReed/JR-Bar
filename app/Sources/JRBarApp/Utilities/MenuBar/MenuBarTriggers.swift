@@ -58,7 +58,6 @@ struct MenuBarRuleDemand: Equatable {
 enum MenuBarTriggerEvent: Equatable, Sendable {
     case screenLocked
     case screenUnlocked
-    /// The frontmost app changed; the payload is its bundle id.
     case appActivated(bundleID: String)
     /// The clock ticked; the payload is the wall-clock hour/minute.
     /// Sources may send repeats — the engine dedupes per rule per day.
@@ -90,13 +89,10 @@ enum MenuBarTriggerEvent: Equatable, Sendable {
     /// sample; nil payloads never reach the engine (an unmeasured
     /// window says nothing about headroom).
     case quotaRemaining(Int)
-    /// Whether a SidePulse strip or Dot is present — a sample.
     case sidePulsePresent(Bool)
     /// The lid's clamshell flag — a sample (true = shut, still awake).
     case clamshell(Bool)
-    /// An app launched; the payload is its bundle id.
     case appLaunched(bundleID: String)
-    /// An app quit.
     case appTerminated(bundleID: String)
     /// How many displays are attached — a sample.
     case displayCount(Int)

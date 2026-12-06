@@ -110,7 +110,6 @@ final class FoldLidLayerView: NSView {
         redraw()
     }
 
-    /// The marks on the layers, in this view's appearance.
     private func redraw() {
         guard let root = layer else { return }
         CATransaction.begin()

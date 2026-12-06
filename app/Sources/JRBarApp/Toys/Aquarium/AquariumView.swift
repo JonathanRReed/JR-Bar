@@ -69,11 +69,8 @@ struct AquariumView: View {
         return built
     }
 
-    /// The water column's theme key — "classic" when there's no game.
     var themeKey: String { game?.themeID ?? "classic" }
-    /// The floor's substrate key.
     var substrateKey: String { game?.substrateID ?? "classic" }
-    /// The back wall's backdrop key.
     var backdropKey: String { game?.backdropID ?? "classic" }
     /// Themes dark enough that the warm sun glow cools to moonlight —
     /// the water's own style says so.
@@ -299,7 +296,6 @@ struct AquariumView: View {
                 // The ornaments' clock: the frame's own, or held where
                 // it was while the Mac rests on battery.
                 let ot = motion.ornamentClock.time(at: t, still: resting)
-                // The season's particles hold still under Reduce Motion too.
                 let st = motion.seasonClock.time(at: t, still: resting || reduceMotion)
                 // The card's measured frame rate.
                 let _ = toy?.meter.tick()
@@ -741,7 +737,6 @@ struct AquariumView: View {
         var anchors: [String: (state: FishState, x: Double, y: Double)] = [:]
         /// The stage the view last drew, so a growth spurt can bounce.
         var stages: [String: Int] = [:]
-        /// The last frame's clock, for `dt`.
         var lastT: Double = 0
         /// Tap-dropped food sinking toward the sand.
         var pellets: [FeedPellet] = []
@@ -790,7 +785,6 @@ struct AquariumView: View {
         /// evaluation would double-feed). `queueEventDrain` flushes
         /// the list once the pass returns, each event reported once.
         var pendingEvents: [PendingGameEvent] = []
-        /// A drain is already queued for after this pass.
         var eventDrainQueued = false
         /// Which fish are at their station this frame — the cue pass
         /// only draws a fish's work where it is actually doing it.
@@ -969,7 +963,6 @@ struct AquariumView: View {
             }
         }
 
-        // Claims: each pellet goes to the nearest swimmer.
         m.claims.removeAll(keepingCapacity: true)
         var foodByFish: [String: (x: Double, y: Double)] = [:]
         // A finished fish's meal: each eater swims for its pellet through

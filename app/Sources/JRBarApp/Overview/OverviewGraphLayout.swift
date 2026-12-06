@@ -154,7 +154,6 @@ struct OverviewGraphLayout: Equatable {
         static let margin: CGFloat = 28
     }
 
-    /// The Graph for these sessions.
     static func make(_ input: [OverviewGraphNode], presentation: Presentation = .map) -> OverviewGraphLayout {
         if presentation == .network { return makeNetwork(input) }
         typealias M = Metrics
@@ -189,7 +188,6 @@ struct OverviewGraphLayout: Equatable {
         for (id, members) in children { children[id] = members.sorted(by: rowOrder) }
         layout.edges.sort { ($0.from, $0.to) < ($1.from, $1.to) }
 
-        // Each family's footprint: its own node, then its workers' block.
         var extents: [String: CGSize] = [:]
         func extent(_ node: OverviewGraphNode, depth: Int) -> CGSize {
             let own = depth == 0 ? M.session : M.worker

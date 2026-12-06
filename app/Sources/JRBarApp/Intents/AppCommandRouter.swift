@@ -69,7 +69,6 @@ final class AppCommandRouter {
         DispatchQueue.main.asyncAfter(wallDeadline: .now() + delay, execute: work)
     }
 
-    /// Run one command.
     @discardableResult
     func perform(_ command: AppCommand) async -> Outcome {
         let refusal = await run(command)
@@ -83,7 +82,6 @@ final class AppCommandRouter {
     /// What the person said to a link's question.
     enum LinkAnswer: Equatable, Sendable {
         case allow
-        /// Allow, and stop asking about links of this kind.
         case allowAlways
         case cancel
     }
@@ -255,7 +253,6 @@ final class AppCommandRouter {
     }
 }
 
-/// One app action a key can be bound to on Settings › Shortcuts.
 struct AppShortcutAction: Identifiable, Equatable, Sendable {
     /// The registry id, and the key its chord persists under.
     let id: String

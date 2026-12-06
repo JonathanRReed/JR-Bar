@@ -229,7 +229,6 @@ def test_led_count_serial_read_is_memoized_and_expires(tmp_path: Path, monkeypat
     assert led_status.led_count_for_target(root / "LEDS.LED") == 8
     assert len(reads) == 2
 
-    # A disconnect invalidates the root: a swapped device is re-read.
     led_status.invalidate_led_count_cache(root)
     (root / "STATUS.TXT").write_text("serial SPD-000120\n")
     assert led_status.led_count_for_target(root / "LEDS.LED") == 2

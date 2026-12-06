@@ -72,7 +72,6 @@ struct MoveAnchor: Sendable {
     private(set) var anchor: Double?
     /// Where the lid last rested in the flat zone.
     private var restAngle: Double?
-    /// When the current rest spot was entered.
     private var restAt: TimeInterval = 0
 
     /// Seconds of stillness in the flat zone before the rest spot
@@ -264,7 +263,6 @@ struct MoveAnchor: Sendable {
 /// never flick the overlay.
 struct FoldArming: Sendable {
     enum Phase: Equatable, Sendable {
-        /// No streams, nothing captured.
         case idle
         /// Inside the band — both streams live.
         case armed
@@ -812,7 +810,6 @@ enum FoldDuoModel {
         return min(1, max(0, delta / alphaSpan))
     }
 
-    /// The pyramid level that carries `sigmaPixels` of blur.
     static func lod(sigmaPixels: Double, levels: Int = pyramidLevels) -> Double {
         let raw = log2(max(sigmaPixels, 1e-4) / levelSigma)
         return min(Double(max(1, levels) - 1), max(0, raw))

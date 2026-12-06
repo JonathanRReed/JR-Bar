@@ -284,7 +284,6 @@ final class LEDFeed {
             if event.contains(.delete) || event.contains(.rename) || event.contains(.revoke) {
                 self.resolve()
             } else {
-                // A new or replaced file: re-arm the file watch, then read.
                 if self.fileWatcher?.isActive != true { self.fileWatcher?.start() }
                 self.scheduleRead()
             }

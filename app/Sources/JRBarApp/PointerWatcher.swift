@@ -102,7 +102,6 @@ final class PointerWatcher: PointerWatching {
     /// Counts the starts, so a `died` the previous tap posted before it
     /// stopped cannot kill the one running now.
     private var startGeneration = 0
-    /// Whether the source is listening right now.
     private(set) var listening = false
     /// When a start failed — the next subscriber asks again only after
     /// `retryAfter`, so a refused source isn't hammered.

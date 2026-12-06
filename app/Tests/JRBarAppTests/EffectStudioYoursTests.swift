@@ -115,10 +115,8 @@ struct EffectStudioYoursTests {
         #expect(text.contains("\"wave_count\":3}"))
         #expect(text.contains("\"version\":2}"))
         #expect(text.contains("\"data_only\":true"))
-        // It is JSON, and it says what the pack says.
         let decoded = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
         #expect(decoded == pack)
-        // Same pack, same text.
         #expect(EffectStudioYours.text(pack) { _ in ["duration_seconds"] } == EffectStudioYours.text(pack) { _ in ["duration_seconds"] })
     }
 

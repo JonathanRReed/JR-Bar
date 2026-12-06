@@ -161,9 +161,6 @@ def run_log(b, provider: str) -> str:
     return (b.directory / f"{PROVIDER_CLIS[provider].binary}.run").read_text(encoding="utf-8")
 
 
-# --- the click starts a worker and returns at once ----------------------------------------
-
-
 def test_capabilities_use_local_installations_without_checks_or_workers(tmp_path: Path) -> None:
     b = bench(tmp_path, missing=("grok",))
     b.updates.refresh_capabilities()
@@ -389,9 +386,6 @@ def test_a_plain_failure_does_not_open_a_terminal(tmp_path: Path) -> None:
 
     assert b.updates.document()["claude"]["phase"] == "failed"
     assert b.terminal.calls == []
-
-
-# --- the limits -------------------------------------------------------------------------------------
 
 
 def test_one_update_per_provider_and_at_most_two_at_once(tmp_path: Path) -> None:
@@ -659,9 +653,6 @@ def test_a_running_update_never_changes_the_document_as_time_passes(tmp_path: Pa
     assert json.dumps(first)  # plain JSON, ready for the frame
 
 
-# --- "update available": off until turned on ---------------------------------------------------------------
-
-
 def test_with_checks_off_no_request_is_made_and_no_thread_starts(tmp_path: Path) -> None:
     registry = Registry(codex="9.9.9")
     b = bench(tmp_path, checks=False, registry=registry)
@@ -887,9 +878,6 @@ def test_dotted_versions_compare_by_number_not_by_text() -> None:
     assert is_newer("3000.4.0", "3000.3.27")
 
 
-# --- the registry request itself --------------------------------------------------------------------------------
-
-
 class _Response:
     def __init__(self, body: bytes, status: int = 200) -> None:
         self._stream = io.BytesIO(body)
@@ -964,9 +952,6 @@ def test_a_bad_registry_answer_is_none(monkeypatch: pytest.MonkeyPatch, response
     with_opener(monkeypatch, response)
 
     assert fetch_latest_version("@openai/codex") is None
-
-
-# --- the daemon commands ---------------------------------------------------------------------------------------------
 
 
 def controller():

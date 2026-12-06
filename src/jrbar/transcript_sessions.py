@@ -126,9 +126,6 @@ def _event(provider: str, source: str, name: str, *, session_id: str, cwd: str |
     )
 
 
-# --- pi -----------------------------------------------------------------------
-
-
 def pi_session_header(path: Path) -> dict[str, Any] | None:
     """The first line when it is a ``{"type": "session", ...}`` header."""
     try:
@@ -183,9 +180,6 @@ def iter_pi_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -
         elif role == "toolResult":
             failed = message.get("isError") is True
             yield _event("pi", PI_TRANSCRIPT_PROVIDER, "PostToolUseFailure" if failed else "PostToolUse", session_id=session_id, cwd=cwd, at=at, path=path, tool_name=_string(message.get("toolName")), tool_use_id=_string(message.get("toolCallId")))
-
-
-# --- gemini -------------------------------------------------------------------
 
 
 def gemini_chat_header(path: Path) -> dict[str, Any] | None:

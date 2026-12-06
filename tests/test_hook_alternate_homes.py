@@ -116,7 +116,6 @@ def test_claude_install_detect_doctor_refresh_and_uninstall_follow_claude_config
     report = hook_doctor_report(compatibility=lambda _names, _directory: {})
     assert f"config {config} (the home your environment names)" in render_hook_doctor(report)
 
-    # Refresh finds the managed hooks where they are, and rewrites them there.
     results = refresh_managed_hooks(state_dir=tmp_path / "state")
     refreshed = results["claude"]
     assert not isinstance(refreshed, Exception), refreshed

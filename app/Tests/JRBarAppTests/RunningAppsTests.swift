@@ -194,7 +194,6 @@ struct RunningAppsTests {
         var ledger = RunningAppsLedger<String>()
         ledger.insert("a", pid: 1001)
         ledger.insert("b", pid: 1002)
-        // The workspace's fresh objects for the same apps, one quit, one new.
         let result = ledger.resync([(key: "a2", pid: 1001), (key: "c2", pid: 1003), (key: "dead", pid: -1)])
         #expect(result.added == ["c2"], "only the new pid is read")
         #expect(result.quit == [1002])

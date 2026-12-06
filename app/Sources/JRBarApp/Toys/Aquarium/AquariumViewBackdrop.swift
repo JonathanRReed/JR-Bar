@@ -2,7 +2,6 @@ import AppKit
 import JRBarCore
 import SwiftUI
 
-/// The back wall's backdrop.
 extension AquariumView {
     // MARK: Backdrop
 

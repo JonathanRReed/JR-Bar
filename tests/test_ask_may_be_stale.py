@@ -151,9 +151,6 @@ def test_the_session_row_carries_the_same_word_as_the_ask_list(tmp_path: Path) -
     assert row["mode"] == "waiting_for_input"
 
 
-# --- the strip ---------------------------------------------------------------------
-
-
 def _strip(projection):
     return program_for_projection(projection, colors=ColorSettings.defaults(), led_count=8)
 
@@ -201,9 +198,6 @@ def test_working_agents_beside_a_stale_ask_keep_their_tempo(tmp_path: Path) -> N
         marked, visible_rows=tuple(replace(r, ask_may_be_stale=False) for r in marked.visible_rows)
     )
     assert _strip(marked) == _strip(unmarked)
-
-
-# --- the settings -------------------------------------------------------------------
 
 
 def test_the_two_clocks_are_settings_with_the_documented_defaults() -> None:

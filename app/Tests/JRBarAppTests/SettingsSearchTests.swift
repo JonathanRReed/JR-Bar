@@ -359,7 +359,6 @@ import Testing
         #expect(screensaver?.card == "aquarium")
         #expect(screensaver?.chapter == .toys)
         #expect(screensaver?.page == .toys)
-        // The notch card itself is searchable, on the Utilities page.
         #expect(searchable.contains { $0.title == "Notch" && $0.chapter == .notch && $0.card == "notch" })
         withExtendedLifetime(toys) {}
     }

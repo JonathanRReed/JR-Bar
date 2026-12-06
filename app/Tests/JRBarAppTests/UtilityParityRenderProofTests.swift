@@ -53,7 +53,6 @@ struct UtilityParityRenderProofTests {
         return SettingsStore(core: core)
     }
 
-    /// A settings-window sheet: the grouped form the cards sit in.
     private static func sheet<V: View>(_ content: V, width: CGFloat = 560) -> some View {
         Form { Section { content } }
             .formStyle(.grouped)
@@ -345,7 +344,6 @@ struct UtilityParityRenderProofTests {
         defer { model.utility.stop() }
         monitor.onChange?(NotchSurfaceRenderProofTests.media())
         model.show(.now)
-        // The picker's menu: the devices, the one playing checked.
         let rows = model.utility.outputs.map {
             MenuStill.Row(title: $0.name, checked: $0.id == model.utility.defaultOutput)
         }

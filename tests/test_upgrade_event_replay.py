@@ -159,7 +159,7 @@ def test_wire_frames_carry_the_same_cursor(sock_dir):
             hello = read_frame(client, buffer)
             assert hello["t"] == "hello"
             assert hello["stream"] == instance._stream_id
-            read_frame(client, buffer)  # state
+            read_frame(client, buffer)
             published = instance.publish_event({"kind": "seen-on-wire"})
             wire = read_frame(client, buffer)
             assert wire["t"] == "event"

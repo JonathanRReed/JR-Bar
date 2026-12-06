@@ -541,7 +541,6 @@ extension CoreSupervisor {
         )
     }
 
-    /// The bundled daemon of the running app, if this is a packaged bundle.
     public static func bundledCore(in bundle: Bundle) -> BundledCore? {
         bundledCore(bundlePath: bundle.bundlePath, info: bundle.infoDictionary)
     }

@@ -165,10 +165,8 @@ public struct SettingsKey: Hashable, Sendable, Identifiable {
 
     public static let all: [SettingsKey] = {
         var keys: [SettingsKey] = [
-            // General
             SettingsKey(.general, "menu_bar_icon_style", .string),
             SettingsKey(.devices, "global_brightness_scale", .number),
-            // Agents
             SettingsKey(.agents, "subagent_asks_alert", .bool),
             SettingsKey(.agents, "ask_stale_after_hours", .number),
             SettingsKey(.agents, "ask_expire_after_days", .number),
@@ -176,7 +174,6 @@ public struct SettingsKey: Hashable, Sendable, Identifiable {
             // "Update available" for the agent CLIs (registry.npmjs.org): a
             // request that leaves the Mac, so off until turned on.
             SettingsKey(.agents, "provider_update_checks_enabled", .bool),
-            // Usage
             SettingsKey(.usage, "usage_graph_providers", .stringList),
             SettingsKey(.usage, "usage_display_mode", .string),
             SettingsKey(.usage, "usage_run_out_style", .string),
@@ -194,7 +191,6 @@ public struct SettingsKey: Hashable, Sendable, Identifiable {
             // The provider status pages (status.anthropic.com and two more):
             // a request that leaves the Mac, so off until turned on.
             SettingsKey(.usage, "provider_status_feeds_enabled", .bool),
-            // Devices & Screen Bar
             SettingsKey(.devices, "devices[].led_display", .string),
             SettingsKey(.devices, "devices[].brightness", .number),
             SettingsKey(.devices, "devices[].auto_brightness_enabled", .bool),
@@ -228,7 +224,6 @@ public struct SettingsKey: Hashable, Sendable, Identifiable {
             SettingsKey(.devices, "screen_bar_notch_corner", .number),
             SettingsKey(.devices, "screen_bar_min_glow", .number),
             SettingsKey(.devices, "screen_bar_hidden_apps", .stringList),
-            // Lighting
             SettingsKey(.lighting, "colors.blend_mode", .string),
             SettingsKey(.lighting, "colors.cycle_speed_seconds", .number),
             SettingsKey(.lighting, "colors.done_celebration_enabled", .bool),
@@ -257,7 +252,6 @@ public struct SettingsKey: Hashable, Sendable, Identifiable {
             SettingsKey(.lighting, "auto_dim.ambient.min_fraction", .number),
             SettingsKey(.lighting, "auto_dim.ambient.lux_floor", .number),
             SettingsKey(.lighting, "auto_dim.ambient.lux_ceiling", .number),
-            // Notifications & Focus
             SettingsKey(.notifications, "completion_notification_enabled", .bool),
             SettingsKey(.notifications, "completion_sweep_enabled", .bool),
             SettingsKey(.notifications, "silent_session_banner_enabled", .bool),
@@ -284,7 +278,6 @@ public struct SettingsKey: Hashable, Sendable, Identifiable {
             SettingsKey(.notifications, "battery_monitoring.low_battery_alert_enabled", .bool),
             SettingsKey(.notifications, "battery_monitoring.low_battery_threshold_percent", .number),
             SettingsKey(.notifications, "battery_monitoring.low_battery_threshold_minutes", .number),
-            // Remote
             SettingsKey(.remote, "remote_peers.enabled", .bool),
             SettingsKey(.remote, "remote_peers.require_pq_kex", .bool),
             SettingsKey(.remote, "remote_peers.publish_enabled", .bool),

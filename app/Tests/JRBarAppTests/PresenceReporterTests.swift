@@ -10,8 +10,6 @@ import Testing
 @Suite("Presence reporter", .temporaryDirectory, .hangGuard)
 @MainActor
 struct PresenceReporterTests {
-    /// The daemon side: connected or not, its presence document, and
-    /// every report it was sent.
     final class FakeDaemon {
         var connected = false
         var presence: CorePresence?
@@ -154,7 +152,6 @@ struct PresenceReporterTests {
         #expect(heard == [true, false, true], "edges only")
     }
 
-    /// A reporter whose Mirror is a switch the test flips.
     private func mirrored(_ daemon: FakeDaemon, grace: TimeInterval) -> PresenceReporter {
         PresenceReporter(isConnected: { daemon.connected },
                          presence: { daemon.presence },

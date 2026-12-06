@@ -110,7 +110,6 @@ public enum LEDSLimits {
 
 // MARK: - Program
 
-/// A parsed LEDS.LED program.
 public struct LEDSProgram: Hashable, Sendable {
     public var steps: [LEDSStep]
     /// The LED count the program was validated against (2 or 8). Index
@@ -172,7 +171,6 @@ public struct LEDSProgram: Hashable, Sendable {
     /// Length in seconds of the section that repeats, or nil when nothing repeats.
     public var cycleDuration: TimeInterval? { LEDSSampler(program: self, ledCount: ledCount).cycleDuration }
 
-    /// True when the output never changes after the first frame.
     public var isStatic: Bool { LEDSSampler(program: self, ledCount: ledCount).isStatic }
 
     /// Seconds after which the output stops changing, or nil when it loops forever.

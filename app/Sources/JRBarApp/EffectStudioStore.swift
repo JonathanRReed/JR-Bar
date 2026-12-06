@@ -1184,8 +1184,6 @@ final class EffectStudioStore {
         }
     }
 
-    /// The device-scope rows of the same block — only devices an
-    /// assignment names.
     var devicePlayback: [EffectAssignment] {
         assignments?.assignments.filter { $0.scope == .device } ?? []
     }

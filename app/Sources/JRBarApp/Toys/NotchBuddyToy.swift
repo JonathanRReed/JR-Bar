@@ -77,7 +77,6 @@ final class NotchBuddyToy: Toy {
     /// How many taps have landed — the tricks cycle through the
     /// repertoire so repeated pats never repeat the same one twice.
     private(set) var trickOrdinal = 0
-    /// Which trick is up this tap.
     private(set) var trickKind: BuddyTrick.Kind = .hop
     /// When the current trick began; the view ages it out.
     private(set) var trickStartedAt: Date? {
@@ -227,7 +226,6 @@ final class NotchBuddyToy: Toy {
         return item
     }
 
-    /// Puts on an owned buddy item, or takes it off (`nil`).
     func wear(_ item: ShopItem?) {
         guard let item else { store?.state.notchBuddy.wearing = nil; return }
         guard item.category == .buddy, store?.aquarium?.game.owns(item) == true else { return }
@@ -282,7 +280,6 @@ final class NotchBuddyToy: Toy {
         turn.isResting(at: now) ? nil : turn.frame(at: now, still: still)
     }
 
-    /// Where the buddy is in life, from the crumbs it has eaten.
     var stage: BuddyStage {
         BuddyStage.of(crumbs: store?.state.notchBuddy.care.crumbsEaten ?? 0)
     }
@@ -428,10 +425,7 @@ final class NotchBuddyToy: Toy {
 
     // MARK: Arriving
 
-    /// A docked-to-floating hand-off waiting for the free panel: when it
-    /// was asked for and where the docked figure stood.
     @ObservationIgnored private var pendingHandoff: (at: Date, figureCentre: CGPoint?)?
-    /// The arrival the figure is drawing, if any (`BuddyArrival`).
     @ObservationIgnored private var arrivalStart: (fromScale: Double, fromOpacity: Double, drift: CGSize, at: Date)?
     /// How long a hand-off waits for the free panel to claim it.
     static let handoffWindow: TimeInterval = 1
@@ -544,7 +538,6 @@ final class NotchBuddyToy: Toy {
         return (Self.tuckScale(tuck), Self.tuckOpacity(tuck))
     }
 
-    /// The duck-out's size at `progress`: an ease-in down to a quarter.
     static func tuckScale(_ progress: Double) -> Double {
         1 - 0.75 * progress * progress
     }
@@ -819,7 +812,6 @@ final class NotchBuddyToy: Toy {
         /// The provider display names on the clock, in session order —
         /// the hover line's tail.
         var providers: [String] = []
-        /// What the buddy is called — the status line's subject.
         var name = ""
         /// How the friendship is doing — the pose's droop or blush.
         var care: BuddyCare.Mood = .content
@@ -1121,7 +1113,6 @@ final class NotchBuddyToy: Toy {
     /// maintains them mid-render.
     @ObservationIgnored private var shownMood: Mood?
     @ObservationIgnored private(set) var moodChange: (from: Mood, blend: [Mood: Double], at: Date)?
-    /// The latest time any summary was taken at.
     @ObservationIgnored private var latestSummaryAt: Date?
     /// The wall clock the mood's clocks are checked against; tests set it
     /// to step the clock back.
@@ -1453,7 +1444,6 @@ final class NotchBuddyToy: Toy {
 /// working their tools. A sprint means the tools are being hammered; a
 /// stroll means the agents are thinking.
 struct BuddyTempo: Equatable {
-    /// The window the rate is counted over.
     static let window: TimeInterval = 20
     /// Events a second that reads as a full sprint.
     static let sprintRate: Double = 0.8
@@ -1832,8 +1822,6 @@ struct BuddyRosterLayout: Layout {
     let inset: CGFloat
     let rowSpacing: CGFloat
 
-    /// Tiles per row for `count` tiles in `width` points: all of them
-    /// when the one row fits, else half, rounded up.
     static func perRow(count: Int, cell: CGFloat, inset: CGFloat, width: CGFloat?) -> Int {
         guard count > 0 else { return 0 }
         let oneRow = CGFloat(count) * cell - 2 * inset

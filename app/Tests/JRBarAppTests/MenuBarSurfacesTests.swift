@@ -90,7 +90,6 @@ struct MenuBarSurfacesTests {
         // throttle is what makes 2 Hz honest.
         await tiles.refreshOnce()
         #expect(captured.count == 2)
-        // B leaves the bar — its tile drops with it.
         tiles.itemsProvider = { [self.item("A", x: 100)] }
         await tiles.refreshOnce()
         #expect(Set(tiles.images.keys) == ["A"])

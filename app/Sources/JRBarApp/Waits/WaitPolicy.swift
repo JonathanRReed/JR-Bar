@@ -16,7 +16,6 @@ enum WaitStage: Int, Comparable, Sendable, CaseIterable {
 
     static func < (lhs: WaitStage, rhs: WaitStage) -> Bool { lhs.rawValue < rhs.rawValue }
 
-    /// Whether the orb is drawn at this stage.
     var showsOrb: Bool { self >= .orb }
     /// Whether the beam is drawn at this stage.
     var showsBeam: Bool { self == .beam }

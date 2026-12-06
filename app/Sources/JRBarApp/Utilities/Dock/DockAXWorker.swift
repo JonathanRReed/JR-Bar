@@ -201,7 +201,6 @@ protocol DockPreviewLane {
                                then: @escaping @MainActor @Sendable (Answer) -> Void)
 }
 
-/// The preview lane of `DockAXWorker`.
 struct DockAXPreviewLane: DockPreviewLane {
     func run<Answer: Sendable>(_ work: @escaping @Sendable () -> Answer,
                                then: @escaping @MainActor @Sendable (Answer) -> Void) {

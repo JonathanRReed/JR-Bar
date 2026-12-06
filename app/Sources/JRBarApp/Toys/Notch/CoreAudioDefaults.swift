@@ -24,10 +24,8 @@ nonisolated enum CoreAudioDefaults {
         return device
     }
 
-    /// The default output device.
     static var defaultOutput: AudioDeviceID? { defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) }
 
-    /// The default input device.
     static var defaultInput: AudioDeviceID? { defaultDevice(kAudioHardwarePropertyDefaultInputDevice) }
 
     /// The device's display name ("AirPods Pro", "MacBook Pro Speakers").
@@ -41,7 +39,6 @@ nonisolated enum CoreAudioDefaults {
         return name as String
     }
 
-    /// The device's transport (`kAudioDeviceTransportTypeBluetooth`, …).
     static func transport(of device: AudioObjectID) -> UInt32? {
         var address = globalAddress(kAudioDevicePropertyTransportType)
         var transport = UInt32(0)
@@ -109,7 +106,6 @@ nonisolated enum CoreAudioOutputs {
         var symbol: String { CoreAudioOutputs.symbol(name: name, transport: transport) }
     }
 
-    /// The glyph for a device, from its transport and a name hint.
     static func symbol(name: String, transport: UInt32?) -> String {
         let lower = name.lowercased()
         switch transport {
@@ -165,7 +161,6 @@ nonisolated enum CoreAudioOutputs {
                                   scope: kAudioObjectPropertyScopeOutput))
     }
 
-    /// A yes-or-no property of a device; nil where the device lacks it.
     private static func flag(_ selector: AudioObjectPropertySelector, of device: AudioDeviceID,
                              scope: AudioObjectPropertyScope) -> Bool? {
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope,

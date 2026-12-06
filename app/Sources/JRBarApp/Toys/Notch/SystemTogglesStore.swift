@@ -816,7 +816,6 @@ final class SystemTogglesStore {
 
     /// Keep awake for `seconds`, indefinitely (nil), or let go (0).
     func holdAwake(seconds: Int?) { state.holdAwake(seconds: seconds) }
-    /// Keep awake until the agents working now finish.
     func holdAwakeUntilAgentsFinish() { state.holdAwakeUntilAgentsFinish() }
     func setAwakeKeepsDisplay(_ on: Bool) { state.setAwakeKeepsDisplay(on) }
     /// "+30 min" on the five-minute heads-up.

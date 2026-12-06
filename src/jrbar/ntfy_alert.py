@@ -184,9 +184,6 @@ def message_for(kind: str, provider_id: object) -> str | None:
     return None
 
 
-# --- the transport ------------------------------------------------------------------
-
-
 class _NoRedirects(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None

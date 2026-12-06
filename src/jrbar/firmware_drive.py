@@ -136,9 +136,6 @@ def judge_sidecar(entry: RootEntry, content: bytes | None) -> SidecarVerdict:
     return SidecarVerdict(name, False, "holds other content")
 
 
-# --- file access ------------------------------------------------------------------
-
-
 class DriveOps:
     """The real file operations. Tests subclass this to fake a volume."""
 
@@ -220,9 +217,6 @@ class DriveOps:
             pass
         finally:
             os.close(descriptor)
-
-
-# --- inspecting and preparing -------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)

@@ -181,7 +181,6 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         return
 
-    # -- plumbing ---------------------------------------------------------
     def _read_json(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
@@ -226,7 +225,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(b"0\r\n\r\n")
         self.wfile.flush()
 
-    # -- routes -----------------------------------------------------------
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path in {"/health", "/"}:
@@ -256,7 +254,6 @@ class Handler(BaseHTTPRequestHandler):
             self.script.log({"method": "POST", "path": path, "api": "unknown"})
             self._send_json({"error": {"message": f"no route {path}"}}, 404)
 
-    # -- OpenAI Responses -------------------------------------------------
     def _responses(self, body: dict) -> None:
         final = has_tool_result(body)
         tool = pick_shell_tool(body.get("tools"))
@@ -320,7 +317,6 @@ class Handler(BaseHTTPRequestHandler):
         self._sse({"type": "response.completed", "sequence_number": 8, "response": response}, "response.completed")
         self._end_sse()
 
-    # -- OpenAI Chat Completions ------------------------------------------
     def _chat(self, body: dict) -> None:
         final = has_tool_result(body)
         tool = pick_shell_tool(body.get("tools"))
@@ -365,7 +361,6 @@ class Handler(BaseHTTPRequestHandler):
         self._chunk("data: [DONE]\n\n")
         self._end_sse()
 
-    # -- Anthropic Messages -----------------------------------------------
     def _anthropic(self, body: dict) -> None:
         final = has_tool_result(body)
         tool = pick_shell_tool(body.get("tools"))
@@ -395,7 +390,6 @@ class Handler(BaseHTTPRequestHandler):
         self._sse({"type": "message_stop"}, "message_stop")
         self._end_sse()
 
-    # -- Gemini -----------------------------------------------------------
     def _gemini(self, body: dict, *, stream: bool) -> None:
         final = has_tool_result(body)
         tool = pick_shell_tool(body.get("tools"))

@@ -49,11 +49,9 @@ SNAPSHOT_SUFFIX: Final = ".sealed"
 #: one of these is ignored (see the module doc). Keep the doc and the tests in
 #: step: ``tests/test_settings_seal.py`` fails on a setting nobody sorted.
 SEALED_KEYS: Final[tuple[str, ...]] = (
-    # Answering and the loopback server.
     "serve_enabled",
     "serve_answer_enabled",
     "dashboard_feed_privacy",
-    # Where events leave the Mac.
     "escalation_webhook_url",
     "ntfy_enabled",
     "ntfy_topic",
@@ -61,19 +59,16 @@ SEALED_KEYS: Final[tuple[str, ...]] = (
     "webhook_events",
     "cloud_ingest_enabled",
     "remote_peers",
-    # Programs the daemon runs and paths it reads.
     "usage_hooks",
     "usage_event_hook_path",
     "global_action_shortcuts",
     "cliproxy_hub",
     "provider_extra_homes",
     "claude_statusline_source",
-    # Consent to a provider request leaving the Mac.
     "claude_plan_limits_enabled",
     "claude_plan_limits_consent_version",
     "provider_status_feeds_enabled",
     "provider_update_checks_enabled",
-    # Power: keeps the Mac awake with the lid shut.
     "closed_lid_awake_policy",
     "closed_lid_grace_minutes",
     # The seals of the three consent files beside settings.json
@@ -317,8 +312,6 @@ class SettingsSeal:
         #: Bumped whenever what the app is shown changes.
         self.revision = 0
 
-    # -- facts -------------------------------------------------------------
-
     @property
     def path(self) -> Path:
         return self._path
@@ -370,8 +363,6 @@ class SettingsSeal:
                 "state": self._state.value,
                 "changed": notice.to_dict() if notice is not None else None,
             }
-
-    # -- reading a file ----------------------------------------------------
 
     def applies_to(self, target: Path) -> bool:
         try:
@@ -568,8 +559,6 @@ class SettingsSeal:
             return {}
         return sealed_values(data) if isinstance(data, dict) else {}
 
-    # -- writing a file ----------------------------------------------------
-
     def stamp(self, document: dict[str, Any], encoded: Mapping[str, Any]) -> None:
         """Seal the document about to be written. ``encoded`` is what the
         settings the daemon holds encode to; the protected values written are
@@ -597,8 +586,6 @@ class SettingsSeal:
             self._trusted = held
             self._needs_rewrite = False
             self._write_snapshot(held)
-
-    # -- the app's commands ------------------------------------------------
 
     def begin_adopt(self, encoded: Mapping[str, Any]) -> tuple[Any, ...]:
         """Seal what the daemon holds now. Returns what ``restore`` needs if the

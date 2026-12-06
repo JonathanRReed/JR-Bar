@@ -47,7 +47,6 @@ def _export_session_row(row: dict[str, Any], *, home: str) -> dict[str, Any]:
         "visibility", "axes",
     )
     out = {key: row.get(key) for key in keep if key in row}
-    # Text fields are kept but redacted; the export still reads.
     for text_key in ("label", "cwd", "short_id", "event", "tool", "message"):
         if text_key in row:
             out[text_key] = _redact_text(row.get(text_key), home=home)

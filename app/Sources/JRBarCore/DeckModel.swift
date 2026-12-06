@@ -289,7 +289,6 @@ public struct DeckSlot: Codable, Hashable, Sendable, Identifiable {
     /// Nothing assigned: no identity at all.
     public var isEmpty: Bool { identity == nil }
 
-    /// An identity the board keeps whose session is not observed.
     public var isReserved: Bool { identity != nil && session == nil }
 
     /// "Unassigned" / "Reserved" / the label, as the Python board titles
@@ -367,7 +366,6 @@ public enum DeckControls {
     public static let analogIndices = 20..<24
     public static let controlCount = 24
 
-    /// (row, column) of a key in the matrix.
     public static func position(of index: Int) -> (row: Int, column: Int)? {
         guard (0..<slotCount).contains(index) else { return nil }
         var start = 0
@@ -378,7 +376,6 @@ public enum DeckControls {
         return nil
     }
 
-    /// The key indices of each matrix row.
     public static var rowIndices: [[Int]] {
         var start = 0
         return rows.map { width in
@@ -448,7 +445,6 @@ public struct DeckBanks: Codable, Hashable, Sendable {
 
     public var hasMultiple: Bool { count > 1 }
 
-    /// "Bank 2 of 3".
     public var title: String { "Bank \(index + 1) of \(count)" }
 }
 
@@ -505,7 +501,6 @@ public enum DeckKeymapState: String, Codable, Hashable, Sendable {
     }
 }
 
-/// One editable profile/layer of the pad's keymap.
 public struct DeckKeymapLayer: Codable, Hashable, Sendable, Identifiable {
     public var profile: Int
     public var layer: Int
@@ -757,7 +752,6 @@ public struct DeckSettings: Codable, Hashable, Sendable {
         layerOwners = try? c.decodeIfPresent([DeckLayerOwner].self, forKey: .layerOwners)
     }
 
-    /// The scope a hardware layer selects, or "automatic" when unmapped.
     public func scope(forLayer layer: Int) -> String {
         layerMap?.first { $0.layer == layer }?.scope ?? "automatic"
     }
@@ -849,13 +843,11 @@ public struct DeckState: Codable, Hashable, Sendable {
 
     public func slot(bound session: String) -> DeckSlot? { keySlots.first { $0.session == session } }
 
-    /// The device is present.
     public var hasDevice: Bool { device?.connected == true }
 
     /// The rail is a host-side surface: it needs no pad, only an edge.
     public var railShown: Bool { rail.isShown }
 
-    /// Sessions bound anywhere on the current bank.
     public var boundSessions: Set<String> { Set(slots.compactMap(\.session)) }
 
     /// Slots that would leave the board on Clear absent: unpinned and not observed.

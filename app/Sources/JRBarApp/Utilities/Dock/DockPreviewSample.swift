@@ -113,7 +113,6 @@ private struct DockSampleDesk: View {
     private var dockFill: Color { dark ? Color.white.opacity(0.12) : Color.white.opacity(0.4) }
     private var dockRim: Color { Color.white.opacity(dark ? 0.16 : 0.6) }
 
-    /// The Dock's own name bubble over the hovered icon.
     private var bubble: some View {
         Text(content.appName)
             .font(.system(size: 13, weight: .regular))
@@ -140,7 +139,6 @@ private struct DockSampleDesk: View {
 
     private static let tileGap: CGFloat = 4
 
-    /// The Dock's own glass behind the tiles, reaching `dockPad` past them.
     private var dockGlass: some View {
         let count = CGFloat(DockPreviewSamples.dockIcons.count)
         let width = count * DockPreviewSample.tile + (count - 1) * Self.tileGap + DockPreviewSample.dockPad * 2
@@ -182,7 +180,6 @@ private struct DockSampleDesk: View {
         .offset(x: rulerX - 0.25)
     }
 
-    /// Half the Dock glass's run, from the hovered icon's centre.
     private var dockHalfWidth: CGFloat {
         let count = CGFloat(DockPreviewSamples.dockIcons.count)
         return (count * DockPreviewSample.tile + (count - 1) * Self.tileGap) / 2 + DockPreviewSample.dockPad
@@ -233,8 +230,6 @@ enum DockPreviewSamples {
         ExternalFileMetadata.shared.icon(URL(fileURLWithPath: path))
     }
 
-    /// An app's icon by bundle id, or the generic app icon when it
-    /// isn't installed.
     static func appIcon(_ bundleID: String) -> NSImage {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
             return NSWorkspace.shared.icon(for: .application)
@@ -251,7 +246,6 @@ enum DockPreviewSamples {
     /// content on every slider tick.
     static let safariIcon = appIcon("com.apple.Safari")
 
-    /// The sample Dock's five tiles, Safari in the middle.
     static let dockIcons: [NSImage] = [
         appIcon("com.apple.finder"), appIcon("com.apple.mail"), safariIcon,
         terminalIcon, appIcon("com.apple.Music"),

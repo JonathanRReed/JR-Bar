@@ -406,12 +406,10 @@ struct MenuBarUtilityControls: View {
         return "Reveal a hidden item briefly when it changes. " + scope
     }
 
-    /// Every listed item the utility could hide, in bar order.
     private var hideable: [MenuBarItem] {
         utility.listedItems.filter { !MenuBarItemLister.isProtected($0) }
     }
 
-    /// The override picker for one item.
     private func overrideRow(_ item: MenuBarItem) -> some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.xs) {
             LabeledContent {
@@ -651,7 +649,6 @@ private struct MenuBarProfilesControls: View {
     let utility: MenuBarUtility
     /// The save/rename field.
     @ViewState private var nameDraft = ""
-    /// The active profile's editor.
     @ViewState private var showEditor = false
 
     var body: some View {

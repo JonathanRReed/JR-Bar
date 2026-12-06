@@ -208,7 +208,6 @@ struct ScreenBarPeekTests {
         let utility = MenuBarUtility()
         utility.refreshEarFeed()
         #expect(utility.earFeed == nil, "a stopped utility lends the ear nothing")
-        // An id it does not list opens nothing.
         utility.openFromEar(itemID: "nobody")
     }
 
@@ -291,7 +290,6 @@ struct ScreenBarPeekTests {
     }
 
     @Test func onlyAClickOrAPullTradesAPinnedCardForThePeek() {
-        // Nothing pinned: every ask hangs the peek, and no card is folded.
         for intent: ScreenBarPeekIntent in [.hover, .pin, .toggle] {
             let free = ScreenBarInteraction.peekGesture(intent: intent, cardPinned: false)
             #expect(free.open && !free.unpinFirst, "\(intent) with nothing pinned")

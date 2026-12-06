@@ -1400,7 +1400,6 @@ def test_the_state_build_reads_an_unchanged_pack_store_once__and_5_more(
     controller._core_build_state()
     assert reads.count == 4
 
-    # An update with different content moves the generation.
     assert store.update(_effect_pack_payload("second-pack", "Second Pack", effects=2)).accepted
     assert controller._core_build_state()["catalog_generation"] not in (after_install, before)
     assert reads.count == 5
@@ -1435,7 +1434,7 @@ def test_the_state_build_reads_an_unchanged_pack_store_once__and_5_more(
         if not raced["done"]:
             raced["done"] = True
             assert EffectPackStore(root).install(_effect_pack_payload("raced-pack", "Raced")).accepted
-        return real_list(store)  # the counting wrapper
+        return real_list(store)
 
     monkeypatch.setattr(effect_pack_store.EffectPackStore, "list", racing_list)
     reads.count = 0
@@ -3014,9 +3013,6 @@ def test_linked_screen_bar_mirrors_a_lone_dot(headless) -> None:
     assert "screen_bar" not in lights["surfaces"]
 
 
-# --- calibration previews ----------------------------------------------------
-
-
 def _calibration_devices(controller, *, stored_gains=(1.0, 0.38, 1.0), with_dot=True):
     """A strip (and Dot) with real dry-run controllers, so the preview's
     write path runs end to end and the exact bytes stay inspectable."""
@@ -3611,9 +3607,6 @@ def test_battery_display_uses_the_strip_transfer(headless) -> None:
     assert agent_write.program == battery.last_program
 
 
-# --- clear_completed / undo_clear over the real command path -----------------
-
-
 def _visibility_snapshot(now):
     """A snapshot shaped like the owner's report: one live session and four
     rows the panel keeps calling "Done · stale" an hour later."""
@@ -3870,9 +3863,6 @@ def test_undo_clear_expires_after_its_window(cleared, monkeypatch: pytest.Monkey
     assert unknown.value.code == "not_found"
 
 
-# --- dismiss_session / mark_history_seen / serve_token -----------------------
-
-
 def test_dismiss_session_hides_a_live_row_until_it_speaks__and_2_more(cleared) -> None:
     # --- scenario: dismiss_session_hides_a_live_row_until_it_speaks
     """The row leaves ``state.sessions`` now and returns the moment the
@@ -4041,9 +4031,6 @@ def test_serve_token_answers_the_loopback_bearer(headless, monkeypatch: pytest.M
     with controller._core_lock:
         state = controller._core_documents.get("state") or {}
     assert "test-token-123" not in json.dumps(state)
-
-
-# --- scene packs over the real store ------------------------------------------
 
 
 def _scene_pack_payload(pack_id: str = "nightlab", *, version: int = 2) -> dict:
@@ -4560,8 +4547,6 @@ def test_every_hid_probe_runs_on_the_same_thread(headless, monkeypatch: pytest.M
     assert threads[0] != threading.get_ident()
 
 
-# --- answer_ask: typed replies -------------------------------------------------
-
 def _live_ask_state():
     """One canonical work holding one live ask, reduced through the real
     reducer so the generation and request phase are honest."""
@@ -4993,9 +4978,6 @@ def test_quiet_this_run_snoozes_one_row_not_its_family(headless) -> None:
     with pytest.raises(CommandError) as keyless:
         controller._core_dispatch("snooze", {"session": "gemini:session:keyless", "seconds": 60, "scope": "run"})
     assert keyless.value.code == "unsupported"
-
-
-# --- lane led-link: the Dot on the strip's recorded start ---------------------
 
 
 def _tmp_pair(controller, tmp_path: Path):

@@ -144,7 +144,6 @@ struct MenuBarHiderGuaranteeTests {
     /// the mark drawn, and slack for a fold the budget lets through late.
     static let iconBound = MenuBarItemHider.iconPasses + 4
 
-    /// Whether the hider can judge the bar this pass.
     private func judgeable(_ bar: Bar) -> Bool {
         !bar.hider.wake.isQuiet(now: Double(bar.second))
     }

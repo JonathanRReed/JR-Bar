@@ -60,7 +60,6 @@ struct BuddyCharacterTests {
         #expect(NotchBuddySettings(character: "cat", buddyName: "Nori").resolvedName == "Nori")
         #expect(NotchBuddySettings(character: "cat", buddyName: "   ").resolvedName == "Pixel",
                 "spaces are not a name")
-        // An unrecognised character names itself after Dot.
         #expect(NotchBuddySettings(character: "dragon").resolvedName == "Dot")
     }
 

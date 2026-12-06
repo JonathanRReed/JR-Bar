@@ -159,7 +159,6 @@ def program_set() -> dict[str, tuple[str, int]]:
         8,
     )
 
-    # Hand-written edge cases: every syntax feature the format supports.
     hand = {
         "edge_all_easings_8led": (
             "#000000\n#FFFFFF 700ms linear\n#000000 700ms ease\n#FF8800 700ms ease-in\n"

@@ -237,7 +237,6 @@ struct HistoryFilterBar: View {
         .monospacedDigit()
     }
 
-    /// "updated 12s ago", or "Refreshing…" while a load is out.
     private func freshness(_ loadedAt: Date) -> String {
         if store.loading { return "Refreshing…" }
         return "Updated \(UsageTime.ago(store.now.timeIntervalSince(loadedAt)))"
@@ -317,7 +316,6 @@ struct HistoryRhythm: View {
         return max(0, calendar.dateComponents([.day], from: first, to: today).day ?? 0)
     }
 
-    /// True once the loaded rows reach back the strip's fewest days.
     static func draws(_ rows: [CoreHistoryRow], today: Date, calendar: Calendar = .current) -> Bool {
         reach(from: rows.map(\.date).min(), to: calendar.startOfDay(for: today), calendar: calendar) >= minimumDays - 1
     }
@@ -343,7 +341,6 @@ struct HistoryRhythm: View {
         return first...max(first, days.last?.date ?? first)
     }
 
-    /// The day under `location` in the chart's overlay.
     private static func day(at location: CGPoint, in days: [Day], proxy: ChartProxy, geometry: GeometryProxy) -> Day? {
         guard let plot = proxy.plotFrame.map({ geometry[$0] }),
               let date: Date = proxy.value(atX: location.x - plot.origin.x) else { return nil }
@@ -523,7 +520,6 @@ struct HistoryRowView: View {
     /// Only a session still live in the daemon's state can be opened; an
     /// ended row keeps its history but loses the affordance.
     private var openable: Bool { store.isLiveSession(row.session) }
-    /// The row can open its session's transcript timeline in place.
     private var expandable: Bool { store.canExpand(row) }
     /// An ended run whose agent can pick it back up.
     private var resumable: Bool { store.canResume(row) }
@@ -911,7 +907,6 @@ enum EventLogWords {
         return parts.joined(separator: " · ")
     }
 
-    /// "1 needs you now", "3 need you now".
     static func needYou(_ count: Int) -> String {
         count == 1 ? "1 needs you now" : "\(count) need you now"
     }

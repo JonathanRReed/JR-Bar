@@ -58,7 +58,6 @@ public struct FirmwareCardState: Hashable, Sendable {
         self.result = result
     }
 
-    /// An update is running on this device now.
     public var isRunning: Bool {
         if case .running = display { return true }
         return false

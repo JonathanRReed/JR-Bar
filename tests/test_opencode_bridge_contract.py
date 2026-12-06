@@ -85,9 +85,6 @@ def home(tmp_path: Path) -> Path:
     return tmp_path
 
 
-# --- the generations ---------------------------------------------------------
-
-
 def test_the_current_template_carries_the_v3_marker() -> None:
     assert OPENCODE_PLUGIN_MARKER == "jrbar-opencode-plugin-v3"
     source = opencode_plugin_source_for_arguments(_arguments(Path("/synthetic/opencode.jsonl")))
@@ -544,8 +541,6 @@ def test_the_template_keys_an_ask_on_properties_id() -> None:
     assert "properties.id" in source
     assert "properties.requestID" in source
 
-
-# --- the bridge itself, under bun --------------------------------------------
 
 _RUNNER = """
 const captured = [];

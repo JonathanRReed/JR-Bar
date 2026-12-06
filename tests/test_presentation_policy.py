@@ -619,9 +619,6 @@ def test_noncontinuous_programs_do_not_invent_refresh_scoped_playback_anchors__a
 
 
 
-# --- one geometry (lane led-motions, 2026-09-24) -----------------------------
-
-
 def _active_glance():
     return resolve_glance(
         GlanceInputs(

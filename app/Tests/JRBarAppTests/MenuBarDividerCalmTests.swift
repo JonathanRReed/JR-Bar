@@ -212,7 +212,6 @@ struct MenuBarDividerCalmTests {
         utility.hider.reconcile()
         #expect(utility.hider.lastPlan.hidden.map(\.id) == ["Left"])
         #expect(utility.hider.lastPlan.shown.map(\.id) == ["Right"])
-        // ⌘-press on Right.
         rig.buttonDown = true
         utility.dividerDragPressed(at: CGPoint(x: 1140, y: 14))
         #expect(utility.pointerGate.pressing)
@@ -221,7 +220,6 @@ struct MenuBarDividerCalmTests {
         rig.items = [left, item("Right", x: 960)]
         for _ in 0..<4 { utility.hider.reconcile() }
         #expect(utility.hider.lastPlan.shown.map(\.id) == ["Right"], "mid-drag frames are never read")
-        // Drop.
         rig.buttonDown = false
         utility.dividerDragReleased()
         #expect(utility.dividerDropPending)

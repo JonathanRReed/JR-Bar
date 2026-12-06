@@ -468,7 +468,6 @@ final class MenuBarGlyphCamera {
     var capture: @MainActor (CGRect) async -> CGImage?
     /// Whether Screen Recording is granted — checked, never requested.
     var permitted: @MainActor () -> Bool = { CGPreflightScreenCaptureAccess() }
-    /// The bar's appearance now.
     var dark: @MainActor () -> Bool = {
         NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }

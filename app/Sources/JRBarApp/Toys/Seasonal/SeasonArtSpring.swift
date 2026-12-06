@@ -11,7 +11,6 @@ extension SeasonArt {
     static let usRed = paint(0.84, 0.16, 0.2)
     static let usBlue = paint(0.16, 0.26, 0.6)
 
-    /// A heart, lit and glossed.
     static func heart(_ c: inout Context, at p: CGPoint, size s: Double, color: Color) {
         let path = heartPath(p, s)
         let rect = CGRect(x: p.x - s * 0.55, y: p.y - s * 0.45, width: s * 1.1, height: s * 0.95)
@@ -40,7 +39,6 @@ extension SeasonArt {
         }
     }
 
-    /// A black pot brimming with gold coins.
     static func potOfGold(_ c: inout Context, at p: CGPoint, size s: Double) {
         shadow(&c, at: CGPoint(x: p.x, y: p.y + s * 0.42), width: s * 1.0)
         let coin = paint(0.98, 0.78, 0.24)
@@ -64,7 +62,6 @@ extension SeasonArt {
         shamrock(&c, at: CGPoint(x: p.x + s * 0.32, y: p.y - s * 0.3), size: s * 0.36, angle: 0.4)
     }
 
-    /// A crescent moon, horns to the right.
     static func crescent(_ c: inout Context, at p: CGPoint, size s: Double, color: Color = gold) {
         var moon = Path(ellipseIn: CGRect(x: p.x - s * 0.5, y: p.y - s * 0.5, width: s, height: s))
         moon.addPath(Path(ellipseIn: CGRect(x: p.x - s * 0.22, y: p.y - s * 0.56, width: s * 0.94, height: s * 0.94)))
@@ -191,7 +188,6 @@ extension SeasonArt {
         }
     }
 
-    /// A puff of cloud.
     static func cloud(_ c: inout Context, at p: CGPoint, size s: Double) {
         let white = paint(0.98, 0.98, 1)
         let puffs = [CGRect(x: p.x - s * 0.5, y: p.y - s * 0.2, width: s * 0.56, height: s * 0.46),
@@ -202,7 +198,6 @@ extension SeasonArt {
         }
     }
 
-    /// A star, lit and glossed.
     static func star(_ c: inout Context, at p: CGPoint, size s: Double, color: Color) {
         let rect = CGRect(x: p.x - s / 2, y: p.y - s / 2, width: s, height: s)
         c.fill(starPath(p, s / 2), with: lit(color, in: rect, light: 0.4, dark: 0.2))
@@ -238,7 +233,6 @@ extension SeasonArt {
         rim(&c, cloth, Color(white: 0.7), width: max(0.3, s * 0.02))
     }
 
-    /// A rosette: a fan of bunting, the Fourth's red, white and blue.
     static func rosette(_ c: inout Context, at p: CGPoint, size s: Double) {
         let colors = [usRed, .white, usBlue]
         for (k, color) in colors.enumerated() {

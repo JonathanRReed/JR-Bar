@@ -125,9 +125,6 @@ def test_assignment_resolution_uses_most_specific_matching_scope__and_2_more() -
 
 
 
-# --- an unreadable file or row never costs the person their assignments ---
-
-
 def _write_rows(path, rows, *, version=1) -> bytes:
     import json
 

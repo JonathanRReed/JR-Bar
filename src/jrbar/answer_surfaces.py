@@ -183,9 +183,6 @@ end tell
 """
 
 
-# --- the host ----------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class SessionHost:
     """What the process table says about where a session's CLI runs."""
@@ -270,9 +267,6 @@ def process_table_holding(
     if _ancestry_in_table(pid, table):
         return table
     return load(True)
-
-
-# --- Ghostty -----------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -387,9 +381,6 @@ def ghostty_focus_verdict(
     return None, "focused_surface_unproven"
 
 
-# --- tmux ----------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class TmuxPane:
     session: str
@@ -426,9 +417,6 @@ def tmux_clients(text: object) -> tuple[tuple[str, str], ...]:
         if len(parts) == 2 and parts[0] and parts[1]:
             rows.append((parts[0], parts[1]))
     return tuple(rows)
-
-
-# --- the macOS boundary -------------------------------------------------------
 
 
 class SurfaceRunner:
@@ -551,9 +539,6 @@ def automation_permitted(bundle_id: object) -> bool | None:
     if status == -1743:  # errAEEventNotPermitted
         return False
     return None  # -1744 would ask; -600 not running
-
-
-# --- raising -------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -713,9 +698,6 @@ def raise_session_host(
     return RaiseOutcome("none", host.app_name, bundle, "the host app did not come forward")
 
 
-# --- recording the surface at SessionStart ------------------------------------
-
-
 def _surface_key(provider: str, session_id: str) -> str:
     return f"{provider}\x1f{session_id}"
 
@@ -778,8 +760,6 @@ class SurfaceRecorder:
         self._arrived = threading.Condition(self._lock)
         self._worker: threading.Thread | None = None
 
-    # -- reading --
-
     def recorded(self, provider: object, session_id: object) -> str | None:
         """The Ghostty terminal the session started in, if one was proven."""
         return self._field(provider, session_id, "ghostty_terminal")
@@ -811,8 +791,6 @@ class SurfaceRecorder:
             record = self._loaded().get(_surface_key(provider, session_id))
         value = record.get(name) if isinstance(record, dict) else None
         return value if type(value) is str and value else None
-
-    # -- recording --
 
     def note_session_start(self, provider: object, payload_text: object, ppid: object) -> bool:
         """Queue a probe for this SessionStart; ``False`` when it is not one."""
@@ -918,8 +896,6 @@ class SurfaceRecorder:
         if not terminal_id.strip() or not _same_directory(working_directory.strip(), cwd):
             return None
         return terminal_id.strip()
-
-    # -- persistence --
 
     def _loaded(self) -> dict[str, dict[str, Any]]:
         if self._records is not None:
@@ -1064,8 +1040,6 @@ def recorded_ghostty_surface(
     except Exception:
         return None, None
 
-
-# --- open_session --------------------------------------------------------------
 
 #: Open actions that mean "take me to the session's terminal".
 RAISE_ACTIONS: Final = frozenset({"terminal", "raise"})

@@ -188,7 +188,6 @@ struct MockEffectsRoundTripTests {
         document = try await model.clearAssignment(scope: .provider, targetID: "codex")
         #expect(document.assignments.count == 5, "clearing twice is harmless")
 
-        // Export a pack from registry and pack effects, then import it back.
         let directory = TestTemporaryDirectory.currentURL.appending(path: "jrbar-pack-\(UUID().uuidString.prefix(6))")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }

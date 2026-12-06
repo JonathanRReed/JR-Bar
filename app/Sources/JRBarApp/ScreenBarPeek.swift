@@ -12,7 +12,6 @@ import SwiftUI
 /// has a notch to ask from. The ear draws marks only; the peek is where
 /// the words live.
 
-/// What the pointer asked of the peek.
 enum ScreenBarPeekIntent: Equatable {
     /// The pointer rests on the ear, or a scroll landed there: hang it
     /// for as long as the pointer stays on the ear or the peek.
@@ -140,7 +139,6 @@ enum ScreenBarPeekLayout {
         return min(maxContentWidth, max(hasWords ? wordsWidth : minContentWidth, row))
     }
 
-    /// The panel's width for that content.
     static func width(tileWidths: [CGFloat], hasWords: Bool) -> CGFloat {
         contentWidth(tileWidths: tileWidths, hasWords: hasWords) + 2 * padding
     }
@@ -468,7 +466,6 @@ final class ScreenBarPeek {
     /// Esc is being listened for — only while the peek is pinned.
     var listensForEscape: Bool { escape?.isListening == true }
 
-    /// The panel's frame while it hangs.
     var frame: NSRect? { isShown ? panel?.frame : nil }
     var canResumeHover: Bool {
         guard let hoverDismissAnchor, let panel, panelIsVisible(panel) else { return false }

@@ -117,11 +117,6 @@ def _terminate(target) -> None:
         target.applicationWillTerminate_(None)
 
 
-# --------------------------------------------------------------------------
-# capacity_view reaches the panel.
-# --------------------------------------------------------------------------
-
-
 def test_the_why_panel_carries_a_capacity_section_after_a_real_refresh(controller,) -> None:
     """The seam: one real codex refresh, and the panel gains the section.
 
@@ -271,11 +266,6 @@ def test_the_capacity_section_prints_no_payload_prompt_or_path__and_1_more(contr
     models = target.capacity_detail_models(now=time.time())
     assert models and all(type(model) is CapacityDetailModel for model in models)
 
-
-
-# --------------------------------------------------------------------------
-# capacity_history_store reaches disk, and only with consent.
-# --------------------------------------------------------------------------
 
 
 def test_capacity_history_records_nothing_until_the_owner_consents(
@@ -490,11 +480,6 @@ def test_a_history_file_that_cannot_be_read_is_no_history_not_a_crash(
     _run_codex_refresh(target, status_bar, _limits(85.0))
 
     assert CAPACITY_SECTION_TITLE in target.why_panel_body()
-
-
-# --------------------------------------------------------------------------
-# The pure renderer's own bounds.
-# --------------------------------------------------------------------------
 
 
 def test_the_renderer_refuses_anything_that_is_not_a_detail_model__and_1_more() -> None:

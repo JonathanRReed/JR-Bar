@@ -22,7 +22,6 @@ from .settings import (
     LID_ANIMATION_OPEN_ACTIVE,
 )
 
-#: The lid shapes a preset can name.
 LID_SHAPE_IRIS_OPEN = "iris_open"
 LID_SHAPE_IRIS_CLOSE = "iris_close"
 LID_SHAPE_IRIS_OPEN_ACTIVE = "iris_open_active"

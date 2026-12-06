@@ -154,9 +154,6 @@ def dot(tmp_path: Path) -> Rig:
     return Rig(tmp_path, "dot")
 
 
-# --- the happy path ---------------------------------------------------------------------
-
-
 def test_a_pro_update_runs_the_vendor_sequence_and_proves_the_new_version(pro: Rig) -> None:
     job = pro.run()
     assert (job.outcome, job.code) == ("updated", None)
@@ -225,9 +222,6 @@ def test_a_package_file_named_by_the_person_needs_no_network(pro: Rig, tmp_path:
     assert "downloading" not in pro.phases
 
 
-# --- nothing leaves the Mac without a request ---------------------------------------------
-
-
 def test_looking_at_the_status_never_reaches_the_network(pro: Rig) -> None:
     document = pro.service.status_document()
     assert pro.requests == []
@@ -251,9 +245,6 @@ def test_an_update_without_the_explicit_confirmation_is_refused(pro: Rig) -> Non
     assert caught.value.kind == "invalid_args" and pro.requests == []
     with pytest.raises(UpdateRefused):
         pro.service.begin_update(pro.ref.id, confirm="yes")  # type: ignore[arg-type]
-
-
-# --- the hold -----------------------------------------------------------------------------
 
 
 def test_no_led_write_gets_through_between_copying_and_confirmed(pro: Rig) -> None:
@@ -285,7 +276,7 @@ def test_the_hold_is_released_when_the_copy_fails(pro: Rig) -> None:
     job = pro.run()
     assert job.outcome == "failed" and job.code == "copy_failed"
     assert not firmware_hold.any_held()
-    assert pro.device.seen_image_at is None  # the device never saw an image
+    assert pro.device.seen_image_at is None
 
 
 def test_the_hold_is_released_when_something_unexpected_goes_wrong(pro: Rig) -> None:
@@ -316,9 +307,6 @@ def test_a_linked_partner_is_held_too(pro: Rig, tmp_path: Path) -> None:
     pro.run()
     assert seen and all(seen)
     assert not firmware_hold.any_held()
-
-
-# --- the restart wait -----------------------------------------------------------------------
 
 
 def test_the_new_version_is_not_believed_before_ten_seconds_have_passed(pro: Rig) -> None:
@@ -371,9 +359,6 @@ def test_a_different_device_with_another_serial_is_not_mistaken_for_it(pro: Rig,
     pro.device.new_status = pro_status("1.1.0", slot="B", serial="SPP-000999")
     job = pro.run()
     assert job.outcome == "unconfirmed"
-
-
-# --- refusals ----------------------------------------------------------------------------------
 
 
 def _refusal(rig: Rig, **kwargs) -> UpdateRefused:
@@ -487,9 +472,6 @@ def test_only_one_update_runs_at_a_time(pro: Rig) -> None:
     assert pro.service.begin_update(pro.ref.id, confirm=True).running
 
 
-# --- never the wrong image on the wrong drive --------------------------------------------------
-
-
 def test_a_pro_package_is_never_written_to_a_dot(dot: Rig, pro: Rig) -> None:
     """Handing a Dot the Pro's package fails its checks; the drive is untouched."""
     path = dot.tmp / "pro.zip"
@@ -519,9 +501,6 @@ def test_a_device_swapped_for_another_while_preparing_gets_nothing(pro: Rig) -> 
     assert not (pro.root / "FIRMWARE.BIN").exists()
     assert pro.ops.held_during == []
     assert not firmware_hold.any_held()
-
-
-# --- download failures leave the device alone ----------------------------------------------------
 
 
 def test_a_failed_download_writes_nothing_and_says_so(pro: Rig) -> None:
@@ -557,9 +536,6 @@ def test_a_drive_that_stays_full_is_refused_with_the_names_in_the_way(pro: Rig) 
     assert (pro.root / "keep-this-document-0.txt").exists()
     assert not (pro.root / "FIRMWARE.BIN").exists()
     assert not firmware_hold.any_held()
-
-
-# --- the document the app sees -------------------------------------------------------------------------
 
 
 def test_the_job_document_names_the_phase_in_plain_words(pro: Rig) -> None:

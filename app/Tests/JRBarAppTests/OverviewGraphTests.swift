@@ -20,7 +20,6 @@ import JRBarCore
                           activity: activity, label: id, lastActive: last)
     }
 
-    /// No two frames in the list overlap.
     private static func disjoint(_ frames: [CGRect]) -> Bool {
         for (index, a) in frames.enumerated() {
             for b in frames.dropFirst(index + 1) where a.insetBy(dx: 0.5, dy: 0.5).intersects(b) { return false }

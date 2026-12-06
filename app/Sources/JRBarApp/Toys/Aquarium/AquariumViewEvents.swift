@@ -122,7 +122,6 @@ extension AquariumView {
                                 alpha: (1 - p) * 0.95)
                     continue
                 }
-                // A coin: an ellipse that narrows and widens as it turns.
                 let r = 2.6 + Double((h >> 16) & 0x3) * 0.5
                 let turn = abs(cos(p * 9 + Double(i)))
                 let coin = Path(ellipseIn: CGRect(x: gx - r * max(0.2, turn), y: gy - r,
@@ -239,7 +238,6 @@ extension AquariumView {
             body.addQuadCurve(to: CGPoint(x: 40, y: 22), control: CGPoint(x: 80, y: 12))
             body.addQuadCurve(to: CGPoint(x: -110, y: 0), control: CGPoint(x: -40, y: 30))
             body.closeSubpath()
-            // The fluke, behind, beating slowly.
             var fluke = Path()
             fluke.move(to: CGPoint(x: -104, y: 0))
             fluke.addQuadCurve(to: CGPoint(x: -140, y: -16 + beat), control: CGPoint(x: -118, y: -10))
@@ -336,12 +334,10 @@ extension AquariumView {
                 c.fill(blade, with: .linearGradient(Gradient(colors: [fin, Color(red: 0.80, green: 0.50, blue: 0.08)]),
                                                     startPoint: CGPoint(x: 15, y: 0), endPoint: CGPoint(x: 27, y: 0)))
             }
-            // The tank on the back.
             let tank = Path(roundedRect: CGRect(x: -6, y: -10, width: 14, height: 5), cornerRadius: 2.5)
             TankPaint.cylinder(&c, tank, lit: Color(red: 0.96, green: 0.96, blue: 0.96),
                                base: Color(red: 0.72, green: 0.74, blue: 0.78), shade: Color(red: 0.38, green: 0.40, blue: 0.46),
                                outline: edge, lineWidth: 0.3)
-            // The body in its suit, head and hood.
             let torso = Path(ellipseIn: CGRect(x: -12, y: -5, width: 22, height: 10))
             TankPaint.solid(&c, torso, lit: suitLit, base: suit, shade: .black, outline: edge, lineWidth: 0.4)
             let head = Path(ellipseIn: CGRect(x: -18, y: -8, width: 9, height: 9))
@@ -356,7 +352,6 @@ extension AquariumView {
                    with: .color(Color(red: 0.30, green: 0.32, blue: 0.36)))
         }
         TankPaint.glow(&c, at: CGPoint(x: -19, y: 1), radius: 5, color: Color(red: 1, green: 0.98, blue: 0.86).opacity(0.8))
-        // Bubbles off the regulator.
         for k in 0..<3 {
             let bp = frac(t * 0.8 + Double(k) / 3)
             drawBubble(canvas: &canvas, at: CGPoint(x: x - 14 - bp * 6, y: y - 12 - bp * 40),

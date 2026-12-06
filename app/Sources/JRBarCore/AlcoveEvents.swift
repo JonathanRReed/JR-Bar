@@ -309,7 +309,6 @@ public enum AlcoveEventPolicy {
 /// after the gap on `.after`, and does nothing for the other two — the
 /// queue has already recorded the notice either way.
 public enum AlcoveCapsuleVerdict: Equatable, Sendable {
-    /// Nothing is showing and the gap has passed: draw it now.
     case now
     /// Nothing is showing, but the last capsule ended too recently —
     /// draw it after this delay.

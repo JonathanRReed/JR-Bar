@@ -113,11 +113,6 @@ def _run_installed_command(command: str, stdin: str) -> subprocess.CompletedProc
     )
 
 
-# --------------------------------------------------------------------------
-# Registration
-# --------------------------------------------------------------------------
-
-
 def test_antigravity_is_a_registered_hook_provider_with_its_native_event_keys__and_2_more() -> None:
     # --- scenario: antigravity_is_a_registered_hook_provider_with_its_native_event_keys
     """The spec's .events are hooks.json CONFIG KEYS, not canonical events.
@@ -180,11 +175,6 @@ def test_antigravity_hook_source_negotiates_and_is_invocable__and_1_more() -> No
 
     assert declared == {CapabilityIdentifier("live_agent_events")}
 
-
-
-# --------------------------------------------------------------------------
-# Installation
-# --------------------------------------------------------------------------
 
 
 def test_install_uses_the_grouped_shape_only_for_tool_events__and_1_more(tmp_path: Path) -> None:
@@ -291,11 +281,6 @@ def test_detection_ignores_a_foreign_command_under_our_hook_name(
     assert providers.detect_antigravity_config(tmp_path).hooks_enabled is False
 
 
-# --------------------------------------------------------------------------
-# The installed command, executed by a real shell
-# --------------------------------------------------------------------------
-
-
 def test_installed_command_writes_a_record_when_run_by_a_real_shell(
     tmp_path: Path,
 ) -> None:
@@ -377,11 +362,6 @@ def test_installed_command_survives_an_empty_payload(tmp_path: Path) -> None:
 
     assert result.returncode == 0
     assert result.stdout == "{}"
-
-
-# --------------------------------------------------------------------------
-# Identity
-# --------------------------------------------------------------------------
 
 
 def test_conversation_id_becomes_the_work_identity__and_1_more() -> None:
