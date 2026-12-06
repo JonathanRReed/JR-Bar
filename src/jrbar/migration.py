@@ -482,14 +482,16 @@ def _remove_foreign_latest_rows(path: Path, sessions: Collection[str], max_bytes
         rows = document.get(name)
         if not isinstance(rows, list):
             continue
+        provider_field, session_field = (
+            ("provider", "session_id") if name == "statuses" else ("provider_id", "work_id")
+        )
         kept = []
         for row in rows:
             key = row.get("key", row) if isinstance(row, dict) else None
             foreign = isinstance(key, dict) and (
-                key.get("provider_id") == "claude" and isinstance(key.get("work_id"), str)
-                and key["work_id"] in sessions
-                or key.get("provider") == "claude" and isinstance(key.get("session_id"), str)
-                and key["session_id"] in sessions
+                key.get(provider_field) == "claude"
+                and isinstance(key.get(session_field), str)
+                and key[session_field] in sessions
             )
             if not foreign:
                 kept.append(row)
