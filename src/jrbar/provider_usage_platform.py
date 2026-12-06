@@ -168,7 +168,9 @@ _PROVIDER_DESCRIPTORS: Final = (
         ("openai-admin-key", "openai-usage-api"),
         False,
         True,
-        True,
+        # The organization usage API reports tokens and cost, never a quota
+        # window, so the card says "no quota source" rather than an empty meter.
+        False,
     ),
     ProviderDescriptor(
         "kimi", "Kimi Code", ("kimi-code-api", "kimi-web", "kimi-cli"), False, False, True,
