@@ -4,7 +4,7 @@ import Testing
 @testable import JRBarCore
 
 extension CoreClientTests {
-    @Test("an incompatible state frame closes the subscription for a new full state",
+    @Test("an incompatible state frame closes the subscription for a new full state", .hangGuard,
           arguments: ["state", "state_delta"])
     func incompatibleStateRetiresConnection(_ type: String) async throws {
         let stub = ReplayStubCore(path: Self.temporarySocketPath())
