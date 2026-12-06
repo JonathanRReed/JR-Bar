@@ -175,7 +175,7 @@ def detect_completion_batch(
     statuses: Sequence[AgentStatus],
     now: datetime,
     *,
-    held: dict[str, datetime] | None = None,
+    held: set[str] | None = None,
 ) -> CompletionBatch:
     """Return fresh main-session active-to-completed transitions.
 
@@ -186,7 +186,7 @@ def detect_completion_batch(
     """
     current_by_agent = canonical_current_statuses(statuses)
     busy_parents = parents_with_running_subagents(statuses, now)
-    next_held: dict[str, datetime] = {}
+    next_held: set[str] = set()
 
     eligible_by_agent: dict[str, AgentStatus] = {}
     for status in current_by_agent.values():
@@ -195,14 +195,14 @@ def detect_completion_batch(
             or status.event_name == "SessionEnd"
         ):
             continue
-        was_held = held is not None and held.get(status.agent_id) == status.updated_at
+        was_held = held is not None and status.agent_id in held
         if not was_held and (
             previous_modes.get(status.agent_id) not in _ACTIVE_MODES
             or not is_recent(now, status.updated_at, COMPLETION_NOTIFY_FRESHNESS_SECONDS)
         ):
             continue
         if status.agent_id in busy_parents:
-            next_held[status.agent_id] = status.updated_at
+            next_held.add(status.agent_id)
             continue
         eligible_by_agent[status.agent_id] = status
     if held is not None:

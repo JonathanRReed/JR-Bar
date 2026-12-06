@@ -27,7 +27,7 @@ def controller_clock(monkeypatch):
 def _controller():
     controller = MagicMock()
     controller.last_agent_modes = {}
-    controller._held_completions = {}
+    controller._held_completions = set()
     controller._notification_events_by_work_key = {}
     controller._attended_prompt_epoch = {}
     controller._session_active_since = {}
@@ -102,3 +102,19 @@ def test_long_turn_with_tool_activity_still_sweeps(controller_clock):
     finished = _status("claude", AgentMode.COMPLETED, "Stop")
     tick(controller, [finished])
     assert controller.completion_sweep_until is not None
+
+
+def test_repeated_stop_does_not_discard_a_completion_held_for_a_worker(controller_clock):
+    controller = _controller()
+    tick = daemon_controller.StatusBarController.track_completions
+    working = _status("claude", AgentMode.WORKING, "UserPromptSubmit")
+    worker = _status("claude", AgentMode.TOOL_RUNNING, "PreToolUse", worker=True)
+    tick(controller, [working, worker])
+    tick(controller, [_status("claude", AgentMode.COMPLETED, "Stop"), worker])
+    controller_clock[0] += timedelta(seconds=1)
+    finished = _status("claude", AgentMode.COMPLETED, "Stop", controller_clock[0])
+    tick(controller, [finished, worker])
+    controller.post_completion_notification.assert_not_called()
+    tick(controller, [finished, _status("claude", AgentMode.COMPLETED, "Stop", worker=True)])
+    tick(controller, [finished])
+    controller.post_completion_notification.assert_called_once_with(finished)

@@ -4997,13 +4997,13 @@ class StatusBarController(NSObject):
         observed_at = datetime.now(timezone.utc)
         held = getattr(self, "_held_completions", None)
         if held is None:
-            held = self._held_completions = {}
+            held = self._held_completions = set()
         prior_events = getattr(self, "_notification_events_by_work_key", {})
-        for agent_id, occurred in held.items():
+        for agent_id in held:
             status = statuses_by_id.get(agent_id)
             if (
                 status is not None and status.mode == AgentMode.COMPLETED
-                and status.updated_at == occurred and status.work_key in prior_events
+                and status.event_name != "SessionEnd" and status.work_key in prior_events
             ):
                 completion_events.setdefault(status.work_key, prior_events[status.work_key])
         self._notification_events_by_work_key = dict(
