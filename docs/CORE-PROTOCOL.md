@@ -190,8 +190,10 @@ five seconds. Asks still take priority. Replayed expired failures stay quiet.
 T3 uses the failed run's own timestamp. Thread edits, settlement and held
 follow-ups cannot renew its signal. Cancellation, interruption and a delegated task stopped by capacity or
 transport errors read as `ended`, without a failure signal.
-Hook cancellations and stops with no reported error read as `ended`.
-Provider rate limits, spending caps and overloads never signal failure.
+Hook cancellations, rate limits, spending caps and overloads read as `ended`.
+Other hook failures read as `failed`, including failures with no error detail.
+The old OpenCode bridge used the same empty failure event for cancellation
+and errors, so that event reads as `ended` without a failure signal.
 
 T3 children without a native provider binding keep a stable T3-qualified
 identity and their explicit parent link. An absent binding is not an
