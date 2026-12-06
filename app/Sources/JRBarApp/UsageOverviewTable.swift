@@ -206,6 +206,7 @@ struct UsageOverviewChart: View {
     static func dayLabel(_ raw: String) -> String {
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.calendar = HistoryDayParse.wireCalendar(timeZone: .current)
         parser.timeZone = .current
         parser.defaultDate = Date(timeIntervalSince1970: 946_684_800)
         var parsed: Date?

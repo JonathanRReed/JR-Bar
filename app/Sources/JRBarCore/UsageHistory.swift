@@ -62,11 +62,7 @@ public struct UsageHistoryDay: Codable, Hashable, Sendable, Identifiable {
     }
 
     /// The date as a `Date` at local midnight, for the chart's axis.
-    public var day: Date? {
-        let parts = date.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
-    }
+    public var day: Date? { HistoryDayParse.date(date) }
 }
 
 public struct UsageHistoryHour: Codable, Hashable, Sendable, Identifiable {
@@ -109,13 +105,8 @@ public struct UsageHistoryHour: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var date: Date? {
-        if let at { return Date(timeIntervalSince1970: at) }
-        let pieces = hour.split(separator: "T")
-        guard pieces.count == 2 else { return nil }
-        let ymd = pieces[0].split(separator: "-").compactMap { Int($0) }
-        let hm = pieces[1].split(separator: ":").compactMap { Int($0) }
-        guard ymd.count == 3, let h = hm.first else { return nil }
-        return Calendar.current.date(from: DateComponents(year: ymd[0], month: ymd[1], day: ymd[2], hour: h))
+        if let at, at.isFinite { return Date(timeIntervalSince1970: at) }
+        return HistoryDayParse.hour(hour)
     }
 }
 

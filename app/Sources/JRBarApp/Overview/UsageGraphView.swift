@@ -480,7 +480,7 @@ struct UsageGraphView: View {
     private func dayLabel(_ day: Int, graph: CoreUsageGraph) -> String {
         let iso = calendar.days
         if day >= 0, day < iso.count {
-            if let date = Self.isoDay.date(from: iso[day]) {
+            if let date = HistoryDayParse.date(iso[day]) {
                 return Self.readoutDay.string(from: date)
             }
             return iso[day]

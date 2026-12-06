@@ -5,6 +5,7 @@ import Synchronization
 final class UsageDateFormatters: Sendable {
     enum Format: Hashable, Sendable {
         case template(String)
+        case templateWithoutDayPeriod(String)
         case shortTime
     }
 
@@ -35,6 +36,11 @@ final class UsageDateFormatters: Sendable {
             if let calendar { formatter.calendar = calendar }
             switch format {
             case .template(let template): formatter.setLocalizedDateFormatFromTemplate(template)
+            case .templateWithoutDayPeriod(let template):
+                formatter.setLocalizedDateFormatFromTemplate(template)
+                if let pattern = formatter.dateFormat {
+                    formatter.dateFormat = Self.withoutDayPeriod(pattern)
+                }
             case .shortTime:
                 formatter.dateStyle = .none
                 formatter.timeStyle = .short
@@ -43,4 +49,21 @@ final class UsageDateFormatters: Sendable {
             return read(formatter)
         }
     }
+
+    /// ICU's a, b and B fields are day periods. Quoted literals stay intact.
+    private static func withoutDayPeriod(_ pattern: String) -> String {
+        let fullRange = NSRange(pattern.startIndex..., in: pattern)
+        var result = pattern
+        for match in periodField.matches(in: pattern, range: fullRange).reversed()
+            where match.range(at: 1).location == NSNotFound {
+            guard let range = Range(match.range, in: result) else { continue }
+            let matched = result[range]
+            let betweenWords = matched.first?.isWhitespace == true && matched.last?.isWhitespace == true
+            result.replaceSubrange(range, with: betweenWords ? " " : "")
+        }
+        return result
+    }
+
+    // Capture quoted literals so the replacement preserves them.
+    private static let periodField = try! NSRegularExpression(pattern: #"('(?:[^']|'')*')|[\p{Z}\s]*[abB]+[\p{Z}\s]*"#)
 }

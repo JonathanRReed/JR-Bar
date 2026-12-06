@@ -165,10 +165,33 @@ public enum LightLog {
 public enum HistoryDayParse {
     /// `2026-09-16` (the heatmap's day key) → local midnight; nil for
     /// anything else.
+    /// The daemon's dates are Gregorian whatever calendar the person reads
+    /// in, so they are placed on a Gregorian calendar in `calendar`'s zone.
     public static func date(_ iso: String, calendar: Calendar = .current) -> Date? {
         let parts = iso.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
-        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        return wireCalendar(timeZone: calendar.timeZone)
+            .date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+
+    /// `2026-09-16T14:00` (a usage hour key) → that local hour; nil for
+    /// anything else.
+    public static func hour(_ iso: String, timeZone: TimeZone = .current) -> Date? {
+        let pieces = iso.split(separator: "T")
+        guard pieces.count == 2 else { return nil }
+        let ymd = pieces[0].split(separator: "-").compactMap { Int($0) }
+        let hm = pieces[1].split(separator: ":").compactMap { Int($0) }
+        guard ymd.count == 3, let h = hm.first else { return nil }
+        return wireCalendar(timeZone: timeZone)
+            .date(from: DateComponents(year: ymd[0], month: ymd[1], day: ymd[2], hour: h))
+    }
+
+    /// The calendar the daemon's `yyyy-MM-dd` keys are written in.
+    public static func wireCalendar(timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        calendar.timeZone = timeZone
+        return calendar
     }
 
     /// "Tue 16 Sep" — a day as the filter banners name it.
