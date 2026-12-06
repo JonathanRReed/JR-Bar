@@ -5,6 +5,8 @@ import JRBarCore
 import Observation
 import SwiftUI
 
+/// The Menu Bar utility's listing: the card's item rows and the Item
+/// Bar's tiles.
 extension MenuBarUtility {
     // MARK: Listing (the card's item rows)
 

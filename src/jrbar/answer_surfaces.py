@@ -897,6 +897,8 @@ class SurfaceRecorder:
             return None
         return terminal_id.strip()
 
+    # -- persistence --
+
     def _loaded(self) -> dict[str, dict[str, Any]]:
         if self._records is not None:
             return self._records

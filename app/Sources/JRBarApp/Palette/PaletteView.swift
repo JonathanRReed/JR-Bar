@@ -296,6 +296,7 @@ struct PaletteRowView: View {
     /// ("Needs you" under Needs you) is left off; under Results it shows.
     var sectionTitle: String?
 
+    /// The tags worth drawing under `sectionTitle`.
     static func shownTags(_ tags: [PaletteTag], under sectionTitle: String?) -> [PaletteTag] {
         guard let sectionTitle else { return tags }
         return tags.filter { $0.text.caseInsensitiveCompare(sectionTitle) != .orderedSame }

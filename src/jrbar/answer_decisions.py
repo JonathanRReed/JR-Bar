@@ -1290,6 +1290,8 @@ class DecisionBroker:
         with self._lock:
             return len(self._slots)
 
+    # -- internals --
+
     @staticmethod
     def _snapshot(slot: _Slot, *, decided: bool) -> ParkedDecision:
         facts = slot.facts

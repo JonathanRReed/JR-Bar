@@ -59,12 +59,14 @@ SEALED_KEYS: Final[tuple[str, ...]] = (
     "webhook_events",
     "cloud_ingest_enabled",
     "remote_peers",
+    # Programs the daemon runs and paths it reads.
     "usage_hooks",
     "usage_event_hook_path",
     "global_action_shortcuts",
     "cliproxy_hub",
     "provider_extra_homes",
     "claude_statusline_source",
+    # Consent to a provider request leaving the Mac.
     "claude_plan_limits_enabled",
     "claude_plan_limits_consent_version",
     "provider_status_feeds_enabled",
@@ -586,6 +588,8 @@ class SettingsSeal:
             self._trusted = held
             self._needs_rewrite = False
             self._write_snapshot(held)
+
+    # -- the app's commands ------------------------------------------------
 
     def begin_adopt(self, encoded: Mapping[str, Any]) -> tuple[Any, ...]:
         """Seal what the daemon holds now. Returns what ``restore`` needs if the
