@@ -88,6 +88,7 @@ from .project_names import repository_project as project_name
 from .provider_adapters import (
     NormalizedProviderRecord,
     hook_stop_failure_outcome,
+    hook_watermark_ends_session,
     is_compaction_boundary,
     minimize_hook_event,
     normalized_provider_record_from_payload,
@@ -606,6 +607,7 @@ def agent_status_from_canonical_work(
         request_key=request_key,
         terminal_cause=(work.terminal_cause if projected_mode is AgentMode.BLOCKED_ERROR
                         else ProviderTerminalCause.NONE),
+        session_ended=work.lifecycle is WorkLifecycle.COMPLETED and hook_watermark_ends_session(work.watermark),
     )
 
 

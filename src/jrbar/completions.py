@@ -206,7 +206,8 @@ def detect_completion_batch(
             continue
         was_held = held is not None and status.agent_id in held
         if not was_held and (
-            previous_modes.get(status.agent_id) not in _ACTIVE_MODES
+            status.session_ended
+            or previous_modes.get(status.agent_id) not in _ACTIVE_MODES
             or not is_recent(now, status.updated_at, COMPLETION_NOTIFY_FRESHNESS_SECONDS)
         ):
             continue

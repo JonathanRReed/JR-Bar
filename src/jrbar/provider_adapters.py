@@ -1794,6 +1794,11 @@ def _notification_rule(kind: NotificationKind) -> _EventRule:
     )
 
 
+def hook_watermark_ends_session(watermark: ProviderWatermark) -> bool:
+    """Recover the session end marker from the saved hook watermark."""
+    return watermark.source_key.adapter_id == "hooks" and watermark.tie_break_rank == _SESSION_END.tie_break_rank
+
+
 def _watermark(
     record: NormalizedProviderRecord | InertProviderRecord,
 ) -> ProviderWatermark:
