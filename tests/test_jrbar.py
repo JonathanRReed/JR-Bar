@@ -2089,7 +2089,8 @@ for (const event of [
             base = Path(tmp)
             config = base / "openclaw.json"
             log = base / "openclaw.jsonl"
-            config.write_text(json.dumps({"gateway": {"port": 18789}}))
+            original = json.dumps({"gateway": {"port": 18789}}).encode()
+            config.write_bytes(original)
 
             first = install_openclaw_hooks(log, config, python_executable="python3")
             second = install_openclaw_hooks(log, config, python_executable="python3")
@@ -2110,9 +2111,7 @@ for (const event of [
             self.assertTrue((handler.parent / "HOOK.md").exists())
 
             uninstall_openclaw_hooks(log, config)
-            data = json.loads(config.read_text())
-            self.assertEqual(data["gateway"], {"port": 18789})
-            self.assertNotIn("entries", data["hooks"]["internal"])
+            self.assertEqual(config.read_bytes(), original)
             self.assertFalse(handler.parent.exists())
 
         # --- scenario: openclaw_detector_requires_exact_managed_handler_source

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import fcntl
 import glob
 import hashlib
@@ -1309,7 +1310,7 @@ def install_openclaw_hooks(
             raise
     if legacy_managed is True:
         if not dry_run:
-            _remove_owned_tree(legacy_dir)
+            _remove_openclaw_handler(legacy_dir)
         changed = True
 
     return InstallResult("openclaw", config, target_log, changed, backup, dry_run)
@@ -1344,30 +1345,32 @@ def uninstall_openclaw_hooks(
         legacy_openclaw_hook_dir() if config_path is None else config.parent / "hooks" / LEGACY_OPENCLAW_HOOK_NAME
     )
     legacy_managed = _openclaw_dir_is_managed(legacy_dir)
-    hook_info = _existing_directory_kind(hook_dir)
+    current_managed = _openclaw_dir_is_managed(hook_dir)
     config_leaf = _validated_optional_config(config, dry_run=True)
     data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
-    internal = (data.get("hooks") or {}).get("internal")
+    hooks = data.get("hooks")
+    internal = hooks.get("internal") if isinstance(hooks, dict) else None
     if isinstance(internal, dict):
         entries = internal.get("entries")
         if isinstance(entries, dict):
-            entries.pop(OPENCLAW_HOOK_NAME, None)
+            if current_managed is not False:
+                entries.pop(OPENCLAW_HOOK_NAME, None)
             if legacy_managed is not False:
                 entries.pop(LEGACY_OPENCLAW_HOOK_NAME, None)
             if not entries:
                 internal.pop("entries", None)
 
-    changed = json.dumps(data, sort_keys=True) != original or hook_info is not None or legacy_managed is True
+    changed = json.dumps(data, sort_keys=True) != original or current_managed is True or legacy_managed is True
     backup = None
     if changed and not dry_run:
         if json.dumps(data, sort_keys=True) != original:
             backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
-        if hook_info is not None:
-            _remove_owned_tree(hook_dir)
+        if current_managed is True:
+            _remove_openclaw_handler(hook_dir)
         if legacy_managed is True:
-            _remove_owned_tree(legacy_dir)
+            _remove_openclaw_handler(legacy_dir)
 
     return InstallResult("openclaw", config, target_log, changed, backup, dry_run)
 
@@ -3061,34 +3064,26 @@ def _existing_regular_kind(path: Path) -> os.stat_result | None:
     return info
 
 
-def _remove_owned_tree(path: Path) -> None:
-    info = _existing_directory_kind(path)
-    if info is None:
-        return
-    directories: list[Path] = []
-    files: list[Path] = []
-    for base, names, filenames in os.walk(path, followlinks=False):
-        directory = Path(base)
-        directories.append(directory)
-        for name in names:
-            child = directory / name
-            child_info = child.lstat()
-            if stat.S_ISLNK(child_info.st_mode) or not stat.S_ISDIR(
-                child_info.st_mode
-            ) or child_info.st_uid != os.getuid() or stat.S_IMODE(child_info.st_mode) & 0o022:
-                raise OSError(f"refusing unexpected hook directory entry: {child}")
-        for name in filenames:
-            child = directory / name
-            child_info = child.lstat()
-            if stat.S_ISLNK(child_info.st_mode) or not stat.S_ISREG(
-                child_info.st_mode
-            ) or child_info.st_nlink != 1 or child_info.st_uid != os.getuid():
-                raise OSError(f"refusing unexpected hook file entry: {child}")
-            files.append(child)
-    for file_path in files:
-        file_path.unlink()
-    for directory in reversed(directories):
-        directory.rmdir()
+def _remove_openclaw_handler(path: Path) -> None:
+    """Remove JR-Bar's handler and metadata, even if a user added other files."""
+    handler = _validated_optional_config(path / "handler.ts", dry_run=True)
+    if not _decode_config(handler).startswith(("// Managed by JR-Bar", "// Managed by SidePulse")):
+        raise OSError(f"refusing to remove a changed OpenClaw handler: {handler.path}")
+    metadata = _validated_optional_config(path / "HOOK.md", dry_run=True)
+    text = _decode_config(metadata)
+    owned = [handler]
+    if "Managed\nby JR-Bar" in text or "Managed\nby SidePulse" in text:
+        owned.append(metadata)
+    with PrivateWriteTransaction() as transaction:
+        for leaf in owned:
+            _require_original_leaf(transaction, leaf)
+        for leaf in owned:
+            transaction.remove(leaf.path)
+    try:
+        path.rmdir()
+    except OSError as error:
+        if error.errno not in {errno.ENOENT, errno.ENOTEMPTY}:
+            raise
 
 
 def _ensure_trailing_newline(text: str) -> str:

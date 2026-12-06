@@ -68,3 +68,39 @@ def test_uninstalling_leaves_foreign_configs_byte_identical_and_their_modes(
         assert path.stat().st_mtime_ns == before[path]
         assert [p.name for p in path.parent.iterdir()] == [path.name], "no backup for a no-op"
     assert len(os.listdir(home)) == 3
+
+
+@pytest.mark.parametrize("installed_by_jrbar", [False, True])
+def test_openclaw_uninstall_leaves_user_files_in_the_hook_directory(
+    home: Path, tmp_path: Path, installed_by_jrbar: bool
+) -> None:
+    from jrbar.install import install_openclaw_hooks, uninstall_openclaw_hooks
+    from jrbar.providers import OPENCLAW_HOOK_NAME
+
+    config = home / ".openclaw" / "openclaw.json"
+    config.parent.mkdir(mode=0o700)
+    hooks = config.parent / "hooks" / OPENCLAW_HOOK_NAME
+    log = tmp_path / "state" / "events.jsonl"
+    if installed_by_jrbar:
+        config.write_text('{"label": "fixture"}')
+        assert install_openclaw_hooks(log, config).changed
+    else:
+        hooks.mkdir(parents=True)
+        config.write_text(
+            '{"hooks":{"internal":{"entries":{"jrbar-status":{"enabled":true}}}}}'
+        )
+        (hooks / "handler.ts").write_text("export default function custom() {}\n")
+    notes = hooks / "notes.txt"
+    notes.write_text("user notes")
+    before = config.read_bytes()
+
+    result = uninstall_openclaw_hooks(log, config)
+
+    assert notes.read_text() == "user notes"
+    assert result.changed is installed_by_jrbar
+    if installed_by_jrbar:
+        assert not (hooks / "handler.ts").exists()
+        assert config.read_bytes() == b'{"label": "fixture"}'
+    else:
+        assert (hooks / "handler.ts").exists()
+        assert config.read_bytes() == before
