@@ -216,10 +216,8 @@ done
 # the one the person had (or remove ours) before the bundle goes.
 #
 # Each step runs even when an earlier one fails, so everything that can be
-# removed is. A step that fails leaves a hook or status line pointing into
-# the app, so the script names it and stops before anything else goes. It
-# never deletes the app after that: a hook left behind would then run a
-# program that no longer exists.
+# removed is. Report unfinished hook cleanup after the other integrations
+# are removed.
 FAILED_HOOK_STEPS=""
 if ! run_as_user "$CORE_BINARY" agent-monitor uninstall claude-statusline; then
     FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
@@ -233,17 +231,6 @@ if ! run_as_user "$CORE_BINARY" sdejectguard uninstall --scope user; then
     FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
   sdejectguard uninstall --scope user"
 fi
-if [ -n "$FAILED_HOOK_STEPS" ]; then
-    {
-        echo "JR-Bar could not finish removing its hooks for $TARGET_USER. Failed:$FAILED_HOOK_STEPS"
-        echo "The lines above name the config it could not clean. JR-Bar.app was kept, and so were the"
-        echo "system helpers, the jrbar link and JR-Bar's data, because an agent's config may still"
-        echo "point into the app. Fix that config, or remove JR-Bar's entries from it by hand,"
-        echo "then run this script again."
-    } >&2
-    exit 1
-fi
-
 # Switch the login item off while the bundle is still here (the app answers
 # JRBAR_LOGIN_ITEM=off and exits). Only when the app is going: a kept app keeps
 # its choice. A failure only means it was never on.
@@ -390,6 +377,12 @@ done
 
 if [ "$DRY_RUN" -eq 1 ]; then
     printf '%s\n' "Dry run: nothing was removed for $TARGET_USER."
+elif [ -n "$FAILED_HOOK_STEPS" ]; then
+    {
+        echo "JR-Bar removed its other integrations for $TARGET_USER. Failed steps:$FAILED_HOOK_STEPS"
+        echo "See the errors above. Remove any remaining JR-Bar entries from the affected configs by hand."
+    } >&2
+    exit 1
 else
     printf '%s\n' "JR-Bar integrations removed for $TARGET_USER."
 fi

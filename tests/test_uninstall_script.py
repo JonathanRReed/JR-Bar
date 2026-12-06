@@ -410,45 +410,38 @@ def _command_log_text(flow: _RealFlow) -> str:
     return flow.command_log.read_text(encoding="utf-8") if flow.command_log.exists() else ""
 
 
-def _assert_the_app_was_kept(flow: _RealFlow, *, step: str) -> None:
+def _assert_uninstall_continued(flow: _RealFlow, *, step: str) -> None:
     result = flow.result
     assert result.returncode == 1, result.stderr
     assert step in result.stderr
-    assert "JR-Bar.app was kept" in result.stderr
     commands = _command_log_text(flow)
-    assert f"rm -rf {flow.app}" not in commands
+    assert f"rm -rf {flow.app}" in commands
     assert ".local/state/jrbar" not in commands
-    assert "Library/Application Support/JR-Bar" not in commands
-    # Nothing past the hook steps ran: no system cleanup, no link removal.
+    assert str(flow.app.parent.parent / "Library/Application Support/JR-Bar") not in commands
     for target in flow.fixed_paths.values():
-        assert str(target) not in commands
+        assert str(target) in commands
     for target in flow.fixed_directories.values():
-        assert f"rmdir {target}" not in commands
-    assert flow.app.is_dir()
+        assert f"rmdir {target}" in commands
     assert "JR-Bar integrations removed" not in result.stdout
 
 
-def test_failed_hook_uninstall_keeps_the_app_and_exits_nonzero(tmp_path: Path) -> None:
-    """A config JR-Bar could not clean still points into the app. Deleting
-    the app would leave that hook running a program that is gone."""
+def test_failed_hook_uninstall_reports_failure_after_other_cleanup(tmp_path: Path) -> None:
     flow = _real_flow(tmp_path, fail_on=("agent-monitor uninstall all",))
 
-    _assert_the_app_was_kept(flow, step="agent-monitor uninstall all")
+    _assert_uninstall_continued(flow, step="agent-monitor uninstall all")
     # The other hook steps still ran, so everything removable is removed.
     assert flow.helper_log.read_text(encoding="utf-8").splitlines() == [
         "fixture:agent-monitor uninstall claude-statusline",
         "fixture:agent-monitor uninstall all",
         "fixture:sdejectguard uninstall --scope user",
     ]
-    assert "run this script again" in flow.result.stderr
+    assert "remaining JR-Bar entries" in flow.result.stderr
 
 
-def test_failed_statusline_restore_keeps_the_app(tmp_path: Path) -> None:
-    """A symlinked ~/.claude/settings.json makes the status-line restore
-    fail first. The hooks step still runs, and the app stays."""
+def test_failed_statusline_restore_allows_other_cleanup(tmp_path: Path) -> None:
     flow = _real_flow(tmp_path, fail_on=("agent-monitor uninstall claude-statusline",))
 
-    _assert_the_app_was_kept(flow, step="agent-monitor uninstall claude-statusline")
+    _assert_uninstall_continued(flow, step="agent-monitor uninstall claude-statusline")
     assert flow.helper_log.read_text(encoding="utf-8").splitlines() == [
         "fixture:agent-monitor uninstall claude-statusline",
         "fixture:agent-monitor uninstall all",
@@ -456,10 +449,10 @@ def test_failed_statusline_restore_keeps_the_app(tmp_path: Path) -> None:
     ]
 
 
-def test_a_failed_user_guard_removal_keeps_the_app(tmp_path: Path) -> None:
+def test_a_failed_user_guard_removal_allows_other_cleanup(tmp_path: Path) -> None:
     flow = _real_flow(tmp_path, fail_on=("sdejectguard uninstall --scope user",))
 
-    _assert_the_app_was_kept(flow, step="sdejectguard uninstall --scope user")
+    _assert_uninstall_continued(flow, step="sdejectguard uninstall --scope user")
 
 
 def test_every_failed_hook_step_is_named(tmp_path: Path) -> None:
@@ -468,7 +461,7 @@ def test_every_failed_hook_step_is_named(tmp_path: Path) -> None:
         fail_on=("agent-monitor uninstall claude-statusline", "agent-monitor uninstall all"),
     )
 
-    _assert_the_app_was_kept(flow, step="agent-monitor uninstall claude-statusline")
+    _assert_uninstall_continued(flow, step="agent-monitor uninstall claude-statusline")
     assert "agent-monitor uninstall all" in flow.result.stderr
     assert "sdejectguard" not in flow.result.stderr
 

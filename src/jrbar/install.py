@@ -2049,11 +2049,7 @@ def uninstall_claude_hooks(
     config = config_path or default_claude_config_path()
     target_log = (log_path or detect_log_path("claude")).expanduser()
 
-    original_text = _read_optional_text(config, tighten=False)
-    if original_text:
-        data = json.loads(original_text)
-    else:
-        data = {}
+    data = read_json_config(config, tighten=False)
 
     original = json.dumps(data, sort_keys=True)
     hooks = data.get("hooks")
@@ -2368,8 +2364,7 @@ def read_json_config(config: Path, *, tighten: bool = True) -> dict[str, Any]:
         text = read_private_text(config, tighten=tighten)
     except FileNotFoundError:
         return {}
-    data = json.loads(text)
-    return data if isinstance(data, dict) else {}
+    return _strict_json_object(text, path=config)
 
 
 def grok_hook_entry(event_name: str, command: str) -> dict[str, Any]:

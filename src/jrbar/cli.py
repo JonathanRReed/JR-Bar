@@ -1402,10 +1402,9 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         except Exception as exc:
             # One config JR-Bar refuses to edit (a dotfiles symlink) or
             # cannot read (a commented JSON file) must not hide the other
-            # providers. Record it and go on -- unless nothing in it names
-            # JR-Bar, in which case there is nothing to remove and the
-            # person is not stopped from deleting the app over it.
-            clean = _config_names_no_jrbar(provider)
+            # providers. Only waive a read refusal when we can confirm
+            # the file never names JR-Bar. Always report parse failures.
+            clean = _config_names_no_jrbar(provider) if not isinstance(exc, ValueError) else None
             if clean is not None:
                 outcomes.append((provider, InstallResult(
                     provider, clean, log_path or default_state_dir() / f"{provider}.jsonl",
@@ -1508,7 +1507,7 @@ def print_uninstall_failure(provider: str, exc: Exception) -> None:
         )
     elif isinstance(exc, ValueError):
         hint = (
-            "JR-Bar could not read this config as plain JSON; "
+            "JR-Bar could not parse this config; "
             "remove its entries by hand."
         )
     else:

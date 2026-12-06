@@ -156,11 +156,9 @@ def test_uninstall_all_real_configs_symlink_and_jsonc(
     assert "kiro: already uninstalled" in captured.out
 
 
-def test_uninstall_all_does_not_fail_over_configs_that_never_named_jrbar(
+def test_uninstall_all_reports_unparseable_configs_and_skips_clean_symlinks(
     tmp_path: Path, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A dotfiles symlink or a commented file with no JR-Bar hook in it has
-    nothing to remove, so it must not stop the person from deleting the app."""
     outside = tmp_path / "dotfiles" / "config.toml"
     _private(outside, "# my codex settings\n")
     codex = home / ".codex" / "config.toml"
@@ -174,13 +172,13 @@ def test_uninstall_all_does_not_fail_over_configs_that_never_named_jrbar(
     code = cli.main(["uninstall", "all"])
 
     captured = capsys.readouterr()
-    assert code == 0
-    assert captured.err == ""
+    assert code == 1
+    assert "gemini: could not remove hooks (JSONDecodeError:" in captured.err
     assert outside.read_bytes() == outside_before
     assert codex.is_symlink()
     assert gemini.read_text() == commented
     assert "codex: already uninstalled" in captured.out
-    assert "gemini: already uninstalled" in captured.out
+    assert "gemini: already uninstalled" not in captured.out
 
 
 def test_uninstall_all_clean_run_is_unchanged(
@@ -203,6 +201,29 @@ def test_uninstall_all_clean_run_is_unchanged(
     # Every provider still prints its result in registry order.
     heads = [line for line in lines if not line.startswith("  ")]
     assert [line.split(":")[0] for line in heads] == list(HOOK_PROVIDERS)
+
+
+@pytest.mark.parametrize("contents", ['["jrbar-hook"]', '{"theme":'])
+def test_uninstall_all_names_unreadable_claude_json_and_removes_other_hooks(
+    home: Path, capsys: pytest.CaptureFixture[str], contents: str
+) -> None:
+    from jrbar.install import install_cursor_hooks
+
+    claude = home / ".claude" / "settings.json"
+    _private(claude, contents)
+    install_cursor_hooks(python_executable="python3")
+    cursor = home / ".cursor" / "hooks.json"
+
+    code = cli.main(["uninstall", "all"])
+    captured = capsys.readouterr()
+
+    assert claude.read_text() == contents
+    assert "cursor: removed" in captured.out
+    assert "jrbar-hook" not in cursor.read_text()
+    assert str(claude) in captured.err
+    assert "AttributeError" not in captured.err
+    assert "Claude" not in captured.out
+    assert code == 1
 
 
 def test_uninstall_all_does_not_swallow_keyboard_interrupt(
