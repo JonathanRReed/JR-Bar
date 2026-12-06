@@ -230,6 +230,28 @@ def test_offline_install_leaves_sealed_statusline_settings_alone(places, monkeyp
     assert preferences.read_bytes() == sealed
 
 
+def test_statusline_install_preserves_a_concurrent_replacement(places, monkeypatch) -> None:
+    from jrbar import claude_statusline_source as source
+
+    settings, state, shim = places
+    settings.write_bytes(b'{"theme":"before"}')
+    original_builder = source.statusline_command
+    changed_by_user = b'{"theme":"concurrent edit"}'
+
+    def edit_during_install(*args, **kwargs):
+        staged = settings.with_name("editor-save")
+        staged.write_bytes(changed_by_user)
+        staged.replace(settings)
+        return original_builder(*args, **kwargs)
+
+    monkeypatch.setattr(source, "statusline_command", edit_during_install)
+    with pytest.raises(OSError, match="changed"):
+        install_statusline(shim=shim, settings_path=settings, state_dir=state)
+
+    assert settings.read_bytes() == changed_by_user
+    assert not (state / source.BACKUP_FILE_NAME).exists()
+
+
 @pytest.mark.parametrize(
     ("argv", "puts_back"),
     [

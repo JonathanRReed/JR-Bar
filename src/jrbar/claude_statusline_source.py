@@ -39,6 +39,7 @@ import json
 import math
 import threading
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -477,30 +478,12 @@ def _backup_path(state_dir: Path) -> Path:
     return Path(state_dir) / BACKUP_FILE_NAME
 
 
-def _publish(settings_path: Path, data: dict[str, Any]) -> None:
-    from .install import (
-        _decode_config,
-        _transactional_provider_publish,
-        _validated_optional_config,
-    )
-    from .providers import detect_log_path
-
-    leaf = _validated_optional_config(settings_path, dry_run=False)
-    _decode_config(leaf)
-    _transactional_provider_publish(
-        config_leaf=leaf,
-        target_log=detect_log_path("claude"),
-        writes={settings_path: json.dumps(data, indent=2, sort_keys=False) + "\n"},
-        backup_config=True,
-    )
-
-
-def _read_settings(settings_path: Path) -> dict[str, Any]:
+def _read_settings(settings_path: Path, *, dry_run: bool):
     from .install import _decode_config, _strict_json_object, _validated_optional_config
 
-    leaf = _validated_optional_config(settings_path, dry_run=True)
+    leaf = _validated_optional_config(settings_path, dry_run=dry_run)
     text = _decode_config(leaf)
-    return _strict_json_object(text, path=settings_path) if text.strip() else {}
+    return leaf, _strict_json_object(text, path=settings_path) if text.strip() else {}
 
 
 def install_statusline(
@@ -514,74 +497,86 @@ def install_statusline(
     """Point Claude Code's statusLine at the shim. Never overwrites: an
     existing statusLine is refused, or with ``wrap`` kept (it runs after
     JR-Bar's line) and saved so uninstall can put it back."""
-    data = _read_settings(settings_path)
-    current = data.get("statusLine")
-    if is_ours(current):
-        return {"changed": False, "wrapped": " --then " in str(current.get("command")), "settings": str(settings_path)}
-    previous_command = None
-    if current is not None:
-        # Checked first: asking "keep yours?" is only fair when yes can work.
-        if not isinstance(current, dict) or current.get("type") != "command" or not isinstance(current.get("command"), str):
-            raise StatusLineInstallError(
-                "the existing statusLine is not a command JR-Bar can wrap; nothing was changed",
-                reason="not_command",
-            )
-        if not wrap:
-            raise StatusLineInstallError(
-                "Claude Code already has a statusLine; JR-Bar will not replace it. "
-                "Run again with --wrap to keep it and show JR-Bar's line above it.",
-                reason="needs_wrap",
-            )
-        previous_command = current["command"]
-    entry: dict[str, Any] = dict(current) if isinstance(current, dict) else {"type": "command"}
-    entry["type"] = "command"
-    entry["command"] = statusline_command(shim, then=previous_command)
-    entry.setdefault("padding", 0)
-    data["statusLine"] = entry
-    if not dry_run:
-        from .private_io import atomic_private_write
+    from .install import hook_mutation_lock
 
-        backup = {"version": 1, "settings": str(settings_path), "previous": current, "installed_at": time.time()}
-        atomic_private_write(_backup_path(state_dir), json.dumps(backup, sort_keys=True))
-        _publish(settings_path, data)
-    return {"changed": True, "wrapped": previous_command is not None, "settings": str(settings_path)}
+    with nullcontext() if dry_run else hook_mutation_lock(state_dir=state_dir):
+        leaf, data = _read_settings(settings_path, dry_run=dry_run)
+        current = data.get("statusLine")
+        if is_ours(current):
+            return {"changed": False, "wrapped": " --then " in str(current.get("command")), "settings": str(settings_path)}
+        previous_command = None
+        if current is not None:
+            # Checked first: asking "keep yours?" is only fair when yes can work.
+            if not isinstance(current, dict) or current.get("type") != "command" or not isinstance(current.get("command"), str):
+                raise StatusLineInstallError(
+                    "the existing statusLine is not a command JR-Bar can wrap; nothing was changed",
+                    reason="not_command",
+                )
+            if not wrap:
+                raise StatusLineInstallError(
+                    "Claude Code already has a statusLine; JR-Bar will not replace it. "
+                    "Run again with --wrap to keep it and show JR-Bar's line above it.",
+                    reason="needs_wrap",
+                )
+            previous_command = current["command"]
+        entry: dict[str, Any] = dict(current) if isinstance(current, dict) else {"type": "command"}
+        entry["type"] = "command"
+        entry["command"] = statusline_command(shim, then=previous_command)
+        entry.setdefault("padding", 0)
+        data["statusLine"] = entry
+        if not dry_run:
+            from .install import _json_config_text, _transactional_provider_publish
+            from .providers import detect_log_path
+
+            backup = {"version": 1, "settings": str(settings_path), "previous": current, "installed_at": time.time()}
+            _transactional_provider_publish(
+                config_leaf=leaf, target_log=detect_log_path("claude"),
+                writes={settings_path: _json_config_text(data), _backup_path(state_dir): json.dumps(backup, sort_keys=True)},
+                backup_config=True,
+            )
+        return {"changed": True, "wrapped": previous_command is not None, "settings": str(settings_path)}
 
 
 def uninstall_statusline(*, settings_path: Path, state_dir: Path, dry_run: bool = False) -> dict[str, Any]:
     """Put back the statusLine JR-Bar replaced, or remove JR-Bar's own.
     A statusLine that is not JR-Bar's is left alone."""
-    data = _read_settings(settings_path)
-    current = data.get("statusLine")
-    if not is_ours(current):
-        return {"changed": False, "restored": False, "settings": str(settings_path)}
-    previous = None
-    backup_file = _backup_path(state_dir)
-    try:
-        from .private_io import read_private_text
+    from .install import hook_mutation_lock
 
-        backup = json.loads(read_private_text(backup_file, max_bytes=64 * 1024))
-        if isinstance(backup, dict):
-            previous = backup.get("previous")
-    except (OSError, ValueError):
-        backup = None
-    if previous is None and " --then " in str(current.get("command")):
-        # No backup, but the wrapped command is in our own line: unwrap it.
-        import shlex
-
-        parts = shlex.split(str(current["command"]))
-        if "--then" in parts and parts.index("--then") + 1 < len(parts):
-            previous = {**current, "command": parts[parts.index("--then") + 1]}
-    if previous is None:
-        data.pop("statusLine", None)
-    else:
-        data["statusLine"] = previous
-    if not dry_run:
-        _publish(settings_path, data)
+    with nullcontext() if dry_run else hook_mutation_lock(state_dir=state_dir):
+        leaf, data = _read_settings(settings_path, dry_run=True)
+        current = data.get("statusLine")
+        if not is_ours(current):
+            return {"changed": False, "restored": False, "settings": str(settings_path)}
+        previous = None
+        backup_file = _backup_path(state_dir)
         try:
-            backup_file.unlink()
-        except OSError:
-            pass
-    return {"changed": True, "restored": previous is not None, "settings": str(settings_path)}
+            from .private_io import read_private_text
+
+            backup = json.loads(read_private_text(backup_file, max_bytes=64 * 1024))
+            if isinstance(backup, dict) and backup.get("settings") == str(settings_path):
+                previous = backup.get("previous")
+        except (OSError, ValueError):
+            backup = None
+        if previous is None and " --then " in str(current.get("command")):
+            # No backup, but the wrapped command is in our own line: unwrap it.
+            import shlex
+
+            parts = shlex.split(str(current["command"]))
+            if "--then" in parts and parts.index("--then") + 1 < len(parts):
+                previous = {**current, "command": parts[parts.index("--then") + 1]}
+        if previous is None:
+            data.pop("statusLine", None)
+        else:
+            data["statusLine"] = previous
+        if not dry_run:
+            from .install import _json_config_text, _publish_uninstall
+
+            _publish_uninstall(leaf, _json_config_text(data))
+            try:
+                backup_file.unlink()
+            except OSError:
+                pass
+        return {"changed": True, "restored": previous is not None, "settings": str(settings_path)}
 
 
 def _source_settings_are_sealed(path: Path) -> bool:

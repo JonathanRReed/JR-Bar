@@ -628,6 +628,7 @@ class _TransactionLeaf:
     original_mode: int | None
     original_identity: tuple[int, int] | None
     published_identity: tuple[int, int] | None = None
+    removed: bool = False
 
 
 @dataclass(slots=True)
@@ -760,6 +761,28 @@ class PrivateWriteTransaction:
         leaf.published_identity = published
         return published
 
+    def require_original(
+        self, path: Path, contents: bytes | None, *,
+        max_original_bytes: int, expected_identity: tuple[int, int] | None,
+        expected_parent_identity: tuple[int, int] | None,
+    ) -> None:
+        leaf = self._leaf(
+            path, max_original_bytes=max_original_bytes, expected_identity=expected_identity,
+            expected_parent_identity=expected_parent_identity,
+        )
+        if leaf.original != contents:
+            raise OSError(f"private file contents changed before transaction: {leaf.target}")
+
+    def remove(self, path: Path) -> None:
+        """Remove a leaf already checked by `require_original`."""
+        leaf = self._leaves[Path(path).expanduser()]
+        current = _require_private_leaf(leaf.target, leaf.parent_descriptor, leaf.name)
+        if current is None or (current.st_dev, current.st_ino) != leaf.original_identity:
+            raise OSError(f"private file changed during transaction: {leaf.target}")
+        os.unlink(leaf.name, dir_fd=leaf.parent_descriptor)
+        leaf.removed = True
+        _fsync_private_parent(leaf.parent_descriptor)
+
     def ensure_empty_file(
         self,
         path: Path,
@@ -819,7 +842,7 @@ class PrivateWriteTransaction:
         errors: list[OSError] = []
         for target in reversed(self._order):
             leaf = self._leaves[target]
-            if leaf.published_identity is None:
+            if leaf.published_identity is None and not leaf.removed:
                 continue
             try:
                 current = _require_private_leaf(target, leaf.parent_descriptor, leaf.name)
@@ -836,6 +859,7 @@ class PrivateWriteTransaction:
                         leaf.original_mode or PRIVATE_FILE_MODE,
                     )
                 leaf.published_identity = None
+                leaf.removed = False
             except OSError as exc:
                 errors.append(exc)
         if errors:

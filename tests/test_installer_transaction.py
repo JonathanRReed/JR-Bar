@@ -113,6 +113,34 @@ def test_hermes_install_refuses_to_replace_an_unknown_event_value(tmp_path: Path
     assert not log.exists()
 
 
+@pytest.mark.parametrize("in_place", [False, True])
+def test_hook_uninstall_refuses_a_config_changed_after_reading(tmp_path, monkeypatch, in_place) -> None:
+    from jrbar import install
+
+    config = tmp_path / "claude" / "settings.json"
+    log = tmp_path / "state" / "claude.jsonl"
+    _private_file(config, '{"ui":"before"}')
+    install_claude_hooks(log, config)
+    changed_by_user = b'{"ui":"concurrent edit"}'
+    remove = install.remove_claude_hooks_for_log
+
+    def edit_during_remove(entries, target_log):
+        if in_place:
+            config.write_bytes(changed_by_user)
+        else:
+            outside = config.with_name("write-by-editor")
+            outside.write_bytes(changed_by_user)
+            outside.chmod(0o600)
+            outside.replace(config)
+        return remove(entries, target_log)
+
+    monkeypatch.setattr(install, "remove_claude_hooks_for_log", edit_during_remove)
+    with pytest.raises(OSError, match="changed"):
+        uninstall_provider_hooks("claude", config_path=config, log_path=log)
+
+    assert config.read_bytes() == changed_by_user
+
+
 @pytest.mark.parametrize(
     ("stage", "patch_target"),
     (

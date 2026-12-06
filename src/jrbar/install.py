@@ -287,6 +287,29 @@ def _verify_provider_install(
         transaction.verify(path, expected, max_bytes=max(MAX_CONFIG_BYTES, len(expected)))
 
 
+def _require_original_leaf(transaction: PrivateWriteTransaction, leaf: _ValidatedInstallLeaf) -> None:
+    transaction.require_original(
+        leaf.path, leaf.contents, max_original_bytes=MAX_CONFIG_BYTES,
+        expected_identity=leaf.identity, expected_parent_identity=leaf.parent_identity,
+    )
+
+
+def _publish_uninstall(leaf: _ValidatedInstallLeaf, replacement: str | None) -> Path:
+    backup = _backup_path(leaf.path)
+    with PrivateWriteTransaction() as transaction:
+        _require_original_leaf(transaction, leaf)
+        transaction.write(backup, leaf.contents or b"", max_original_bytes=0,
+                          expected_parent_identity=leaf.parent_identity)
+        if replacement is None:
+            transaction.remove(leaf.path)
+        else:
+            transaction.write(leaf.path, replacement, max_original_bytes=MAX_CONFIG_BYTES,
+                              expected_identity=leaf.identity, expected_parent_identity=leaf.parent_identity)
+            _fsync_provider_parent(transaction, leaf.path)
+    _finish_backup_retention(leaf.path)
+    return backup
+
+
 def _transactional_provider_publish(
     *,
     config_leaf: _ValidatedInstallLeaf,
@@ -324,6 +347,7 @@ def _transactional_provider_publish(
             )
         for path, payload in expected_writes.items():
             leaf = validated[path]
+            _require_original_leaf(transaction, leaf)
             transaction.write(
                 path,
                 payload,
@@ -344,13 +368,6 @@ def _transactional_provider_publish(
     if backup is not None:
         _finish_backup_retention(config_leaf.path)
     return backup
-
-
-def _read_optional_text(path: Path, *, tighten: bool) -> str:
-    try:
-        return read_private_text(path, tighten=tighten)
-    except FileNotFoundError:
-        return ""
 
 
 class CodexHookTrustStatus(str, Enum):
@@ -708,7 +725,8 @@ def _strip_legacy_grok_hook_file(path: Path, target_log: Path, *, dry_run: bool)
     if not path.is_file() or path.is_symlink():
         return False
     try:
-        data = json.loads(read_private_text(path, tighten=False, max_bytes=MAX_CONFIG_BYTES))
+        leaf = _validated_optional_config(path, dry_run=True)
+        data = _strict_json_object(_decode_config(leaf), path=path)
     except (OSError, ValueError, UnicodeError):
         return False
     if not isinstance(data, dict):
@@ -731,11 +749,7 @@ def _strip_legacy_grok_hook_file(path: Path, target_log: Path, *, dry_run: bool)
         data.pop("hooks")
     if dry_run:
         return True
-    backup_file(path)
-    if data:
-        _private_config_write(path, _json_config_text(data))
-    else:
-        path.unlink(missing_ok=True)
+    _publish_uninstall(leaf, _json_config_text(data) if data else None)
     return True
 
 
@@ -807,26 +821,14 @@ def install_kiro_hooks(
     return InstallResult("kiro", config, target_log, changed, backup, dry_run)
 
 
-def _kiro_agent_file_is_managed(path: Path) -> bool:
-    try:
-        original = path.read_text() if path.is_file() and not path.is_symlink() else ""
-    except OSError:
-        return False
-    if not original:
-        return False
-    try:
-        return json.loads(original).get("description") == KIRO_MANAGED_DESCRIPTION
-    except Exception:
-        return False
-
-
 def _remove_managed_kiro_agent_file(path: Path, *, dry_run: bool) -> bool:
     """Delete a Kiro agent file only when it carries the managed description."""
-    if not _kiro_agent_file_is_managed(path):
+    config_leaf = _validated_optional_config(path, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=path)
+    if data.get("description") != KIRO_MANAGED_DESCRIPTION:
         return False
     if not dry_run:
-        backup_file(path)
-        path.unlink(missing_ok=True)
+        _publish_uninstall(config_leaf, None)
     return True
 
 
@@ -837,26 +839,13 @@ def uninstall_kiro_hooks(
 ) -> InstallResult:
     config = config_path or default_kiro_agent_config_path()
     target_log = (log_path or detect_log_path("kiro")).expanduser()
-    try:
-        original = config.read_text() if config.exists() else ""
-    except OSError:
-        # Unreadable is "not provably ours": refuse to touch it rather
-        # than crash the uninstall sweep.
-        original = ""
-    managed = False
-    if original:
-        try:
-            managed = (
-                json.loads(original).get("description")
-                == KIRO_MANAGED_DESCRIPTION
-            )
-        except Exception:
-            managed = False
-    changed = managed
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    original = _decode_config(config_leaf)
+    data = _strict_json_object(original, path=config)
+    changed = data.get("description") == KIRO_MANAGED_DESCRIPTION
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        config.unlink(missing_ok=True)
+        backup = _publish_uninstall(config_leaf, None)
     legacy = legacy_kiro_agent_config_path() if config_path is None else config.with_name("sidepulse.json")
     if _remove_managed_kiro_agent_file(legacy, dry_run=dry_run):
         changed = True
@@ -961,7 +950,8 @@ def uninstall_cursor_hooks(
 ) -> InstallResult:
     config = config_path or default_cursor_config_path()
     target_log = (log_path or detect_log_path("cursor")).expanduser()
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     hooks = data.get("hooks")
@@ -981,8 +971,7 @@ def uninstall_cursor_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, _json_config_text(data))
+        backup = _publish_uninstall(config_leaf, _json_config_text(data))
 
     return InstallResult("cursor", config, target_log, changed, backup, dry_run)
 
@@ -1070,7 +1059,8 @@ def uninstall_hermes_hooks(
     config = config_path or default_hermes_config_path()
     target_log = (log_path or detect_log_path("hermes")).expanduser()
     yaml = _hermes_yaml()
-    original_text = _read_optional_text(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    original_text = _decode_config(config_leaf)
     if original_text:
         data = yaml.load(original_text)
         if data is None:
@@ -1098,8 +1088,7 @@ def uninstall_hermes_hooks(
     changed = _hermes_dump(yaml, data) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, _hermes_dump(yaml, data))
+        backup = _publish_uninstall(config_leaf, _hermes_dump(yaml, data))
 
     return InstallResult("hermes", config, target_log, changed, backup, dry_run)
 
@@ -1269,7 +1258,8 @@ def uninstall_openclaw_hooks(
     )
     legacy_managed = _openclaw_dir_is_managed(legacy_dir)
     hook_info = _existing_directory_kind(hook_dir)
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     internal = (data.get("hooks") or {}).get("internal")
@@ -1286,8 +1276,7 @@ def uninstall_openclaw_hooks(
     backup = None
     if changed and not dry_run:
         if json.dumps(data, sort_keys=True) != original:
-            backup = backup_file(config)
-            _private_config_write(config, _json_config_text(data))
+            backup = _publish_uninstall(config_leaf, _json_config_text(data))
         if hook_info is not None:
             _remove_owned_tree(hook_dir)
         if legacy_managed is True:
@@ -1405,15 +1394,12 @@ def uninstall_pi_extension(
 ) -> InstallResult:
     config = config_path or default_pi_extension_path()
     target_log = (log_path or detect_log_path("pi")).expanduser()
-    try:
-        original = config.read_text() if config.is_file() and not config.is_symlink() else ""
-    except OSError:
-        original = ""
-    changed = bool(original) and PI_EXTENSION_MARKER in original
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    original = _decode_config(config_leaf)
+    changed = PI_EXTENSION_MARKER in original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        config.unlink(missing_ok=True)
+        backup = _publish_uninstall(config_leaf, None)
     return InstallResult("pi", config, target_log, changed, backup, dry_run)
 
 
@@ -1506,7 +1492,8 @@ def uninstall_gemini_hooks(
 ) -> InstallResult:
     config = config_path or default_gemini_config_path()
     target_log = (log_path or detect_log_path("gemini")).expanduser()
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     hooks = data.get("hooks")
@@ -1526,8 +1513,7 @@ def uninstall_gemini_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, _json_config_text(data))
+        backup = _publish_uninstall(config_leaf, _json_config_text(data))
     return InstallResult("gemini", config, target_log, changed, backup, dry_run)
 
 
@@ -2023,7 +2009,8 @@ def uninstall_antigravity_hooks(
 ) -> InstallResult:
     config = config_path or default_antigravity_config_path()
     target_log = (log_path or detect_log_path("antigravity")).expanduser()
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     entry = data.get(ANTIGRAVITY_HOOK_NAME)
@@ -2037,8 +2024,7 @@ def uninstall_antigravity_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, _json_config_text(data))
+        backup = _publish_uninstall(config_leaf, _json_config_text(data))
 
     return InstallResult("antigravity", config, target_log, changed, backup, dry_run)
 
@@ -2050,7 +2036,8 @@ def uninstall_codex_hooks(
 ) -> InstallResult:
     config = config_path or default_codex_config_path()
     target_log = (log_path or detect_log_path("codex")).expanduser()
-    original = _read_optional_text(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    original = _decode_config(config_leaf)
 
     text = strip_managed_block(original)
     text = _remove_codex_hook_state(text, config)
@@ -2061,8 +2048,7 @@ def uninstall_codex_hooks(
 
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, new_text)
+        backup = _publish_uninstall(config_leaf, new_text)
 
     return InstallResult("codex", config, target_log, changed, backup, dry_run)
 
@@ -2075,7 +2061,8 @@ def uninstall_claude_hooks(
     config = config_path or default_claude_config_path()
     target_log = (log_path or detect_log_path("claude")).expanduser()
 
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     hooks = data.get("hooks")
@@ -2097,8 +2084,7 @@ def uninstall_claude_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, _json_config_text(data))
+        backup = _publish_uninstall(config_leaf, _json_config_text(data))
 
     return InstallResult("claude", config, target_log, changed, backup, dry_run)
 
@@ -2110,7 +2096,8 @@ def uninstall_grok_hooks(
 ) -> InstallResult:
     config = config_path or default_grok_hook_config_path()
     target_log = (log_path or detect_log_path("grok")).expanduser()
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     hooks = data.get("hooks")
@@ -2132,15 +2119,7 @@ def uninstall_grok_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        if data:
-            _private_config_write(config, _json_config_text(data))
-        else:
-            try:
-                if _existing_regular_kind(config) is not None:
-                    config.unlink()
-            except FileNotFoundError:
-                pass
+        backup = _publish_uninstall(config_leaf, _json_config_text(data) if data else None)
 
     return InstallResult("grok", config, target_log, changed, backup, dry_run)
 
@@ -2152,7 +2131,8 @@ def uninstall_devin_hooks(
 ) -> InstallResult:
     config = config_path or default_devin_config_path()
     target_log = (log_path or detect_log_path("devin")).expanduser()
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     hooks = data.get("hooks")
@@ -2174,8 +2154,7 @@ def uninstall_devin_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, _json_config_text(data))
+        backup = _publish_uninstall(config_leaf, _json_config_text(data))
 
     return InstallResult("devin", config, target_log, changed, backup, dry_run)
 
@@ -2383,14 +2362,6 @@ def hook_command(
         shlex.quote(argument)
         for argument in hook_command_arguments(provider, log_path, python_executable)
     )
-
-
-def read_json_config(config: Path, *, tighten: bool = True) -> dict[str, Any]:
-    try:
-        text = read_private_text(config, tighten=tighten)
-    except FileNotFoundError:
-        return {}
-    return _strict_json_object(text, path=config)
 
 
 def grok_hook_entry(event_name: str, command: str) -> dict[str, Any]:
@@ -2945,10 +2916,6 @@ def purge_config_backups(config: Path, *, dry_run: bool = False) -> list[Path]:
             candidate.unlink(missing_ok=True)
         backups.append(candidate)
     return sorted(backups)
-
-
-def _private_config_write(path: Path, text: str) -> None:
-    atomic_private_write(path, text)
 
 
 def _existing_directory_kind(path: Path) -> os.stat_result | None:
