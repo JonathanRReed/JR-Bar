@@ -116,6 +116,18 @@ static uint64_t wall_ms(void) {
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
 
+static size_t utf8_sequence(const unsigned char *s, size_t size) {
+    unsigned char lead = s[0];
+    size_t width = lead < 0xc2 ? 0 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : lead < 0xf5 ? 4 : 0;
+    if (!width || width > size) return 0;
+    for (size_t i = 1; i < width; i++) {
+        if ((s[i] & 0xc0) != 0x80) return 0;
+    }
+    if ((lead == 0xe0 && s[1] < 0xa0) || (lead == 0xed && s[1] >= 0xa0)
+        || (lead == 0xf0 && s[1] < 0x90) || (lead == 0xf4 && s[1] >= 0x90)) return 0;
+    return width;
+}
+
 /* JSON-escape src into dst (which must hold 6*len+1 bytes). */
 static size_t json_escape(char *dst, const char *src, size_t len) {
     static const char hex[] = "0123456789abcdef";
@@ -129,6 +141,16 @@ static size_t json_escape(char *dst, const char *src, size_t len) {
         else if (c < 0x20) {
             dst[o++] = '\\'; dst[o++] = 'u'; dst[o++] = '0'; dst[o++] = '0';
             dst[o++] = hex[c >> 4]; dst[o++] = hex[c & 15];
+        } else if (c >= 0x80) {
+            size_t width = utf8_sequence((const unsigned char *)src + i, len - i);
+            if (width) {
+                memcpy(dst + o, src + i, width);
+                o += width;
+                i += width - 1;
+            } else {
+                memcpy(dst + o, "\\ufffd", 6);
+                o += 6;
+            }
         } else dst[o++] = (char)c;
     }
     dst[o] = 0;

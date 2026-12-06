@@ -625,3 +625,10 @@ def test_shim_leaves_an_unsafe_state_directory_alone(shim, sock_dir, kind) -> No
     result = _run(shim, path, "claude", b'{"hook_event_name":"Stop","session_id":"fixture"}')
     assert result.returncode == 0 and result.stdout == b""
     assert list(target.iterdir()) == []
+
+
+def test_invalid_utf8_does_not_make_the_spool_unreadable(shim, sock_dir) -> None:
+    payload = b'{"hook_event_name":"Stop","session_id":"fixture","text":"\xff"}'
+    assert _run(shim, sock_dir, "claude", payload).returncode == 0
+    row = json.loads((sock_dir / "claude.pending.jsonl").read_text(encoding="utf-8"))
+    assert json.loads(row["payload"])["text"] == "\ufffd"
