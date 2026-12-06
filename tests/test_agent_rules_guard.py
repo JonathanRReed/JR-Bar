@@ -4,10 +4,12 @@ step, not again here."""
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from scripts import check_commit_messages
 from scripts.check_agent_rules import ALLOWED, COVERS, RUN_LOOP_REVIEWED, check_text
 from scripts.check_commit_messages import subject_problem
 
@@ -112,6 +114,7 @@ def test_every_rule_says_what_it_matches() -> None:
     "menu bar: the mark is the default",
     "palette, buddy: toy verbs in the palette",
     "tests: two delivery test locals are not named like C functions, for Swift 6.3.3",
+    'Revert "usage: a broken source names its fix"',  # as Git writes it
 ])
 def test_a_commit_subject_in_the_house_format_passes(subject: str) -> None:
     assert subject_problem(subject) is None
@@ -123,6 +126,76 @@ def test_a_commit_subject_in_the_house_format_passes(subject: str) -> None:
     "usage:no space",
     "usage - wrong separator",
     "a really long area that is clearly a whole sentence with no colon at all: x",
+    "usage : space before the colon",
+    "123: a number is not an area",
+    "usage: ...",
+    "fixup! usage: a broken source names its fix",
+    "squash! usage: a broken source names its fix",
+    "CI: capitalised area",
 ])
 def test_a_commit_subject_out_of_format_fails(subject: str) -> None:
     assert subject_problem(subject) is not None
+
+
+def _git(cwd: Path, *arguments: str) -> str:
+    return subprocess.run(["git", *arguments], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def pushed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    """An origin with a good main commit and a branch whose commit is out of
+    format, as CI sees it: a detached clone with no local main."""
+    for key in ("JRBAR_COMMIT_RANGE", "CI"):
+        monkeypatch.delenv(key, raising=False)
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Synthetic")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "synthetic@example.invalid")
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _git(origin, "init", "-q", "-b", "main")
+    _git(origin, "commit", "-q", "--allow-empty", "-m", "core: a good start")
+    base = _git(origin, "rev-parse", "HEAD")
+    _git(origin, "switch", "-q", "-c", "feature")
+    _git(origin, "commit", "-q", "--allow-empty", "-m", "Fix the thing")
+    head = _git(origin, "rev-parse", "HEAD")
+    _git(origin, "switch", "-q", "main")
+    full = tmp_path / "full"
+    _git(tmp_path, "clone", "-q", "--no-checkout", origin.as_uri(), str(full))
+    _git(full, "checkout", "-q", "--detach", head)
+    _git(full, "branch", "-q", "-D", "main")
+    shallow = tmp_path / "shallow"
+    _git(tmp_path, "clone", "-q", "--depth", "1", "--branch", "feature", origin.as_uri(), str(shallow))
+    _git(shallow, "checkout", "-q", "--detach")
+    _git(shallow, "branch", "-q", "-D", "feature")
+    _git(shallow, "update-ref", "-d", "refs/remotes/origin/feature")
+    return {"base": base, "head": head, "full": full, "shallow": shallow}
+
+
+def test_ci_rejects_a_bad_subject_in_the_range_it_is_given(pushed, monkeypatch) -> None:
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setenv("JRBAR_COMMIT_RANGE", f"{pushed['base']}..{pushed['head']}")
+    assert check_commit_messages.main(["--root", str(pushed["full"])]) == 1
+
+
+def test_ci_with_no_range_compares_with_origin_main(pushed, monkeypatch) -> None:
+    monkeypatch.setenv("CI", "true")
+    assert check_commit_messages.main(["--root", str(pushed["full"])]) == 1
+
+
+def test_a_shallow_checkout_fails_in_ci_and_skips_locally(pushed, monkeypatch) -> None:
+    assert check_commit_messages.main(["--root", str(pushed["shallow"])]) == 0
+    monkeypatch.setenv("CI", "true")
+    assert check_commit_messages.main(["--root", str(pushed["shallow"])]) == 1
+
+
+def test_a_range_git_cannot_resolve_fails(pushed, monkeypatch) -> None:
+    monkeypatch.setenv("JRBAR_COMMIT_RANGE", f"{pushed['base']}..{pushed['head']}")
+    with pytest.raises(SystemExit, match=r"cannot resolve|missing"):
+        check_commit_messages.main(["--root", str(pushed["shallow"])])
+
+
+def test_the_ci_fast_job_hands_the_check_its_history_and_range() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    fast_job = workflow.split("\n  security:", 1)[1].split("\n  macos:", 1)[0]
+    assert "fetch-depth: 0" in fast_job
+    assert "JRBAR_COMMIT_RANGE:" in fast_job
