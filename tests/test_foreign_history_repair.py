@@ -180,3 +180,19 @@ def test_native_hook_history_confirms_a_shared_host_without_a_pid_record(repair_
     process_registry.record_path("devin", FOREIGN, state).unlink()
     migration.run_startup_migration()
     assert_repaired(state)
+
+
+def test_history_repair_does_not_cross_match_the_legacy_and_canonical_keys():
+    # An extra alias cannot make another provider's row a Claude duplicate.
+    other_current = {
+        "key": {"provider_id": "devin", "work_id": FOREIGN, "provider": "claude", "session_id": FOREIGN},
+    }
+    other_legacy = {
+        "provider": "devin", "session_id": FOREIGN, "provider_id": "claude", "work_id": FOREIGN,
+    }
+    foreign_current = {"key": {"provider_id": "claude", "work_id": FOREIGN}}
+    foreign_legacy = {"provider": "claude", "session_id": FOREIGN}
+    document = {"version": 3, "works": [other_current, foreign_current], "statuses": [other_legacy, foreign_legacy]}
+    actual = json.loads(migration._repair_claude_latest_text(json.dumps(document), {FOREIGN}))
+    assert actual["works"] == [other_current]
+    assert actual["statuses"] == [other_legacy]
