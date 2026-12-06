@@ -217,7 +217,7 @@ UNDECLARED: Final[Mapping[str, str]] = MappingProxyType(
         "_ambient_effect_dispatch_started_at_by_surface": "a fresh {} per read",
         "_ambient_source_health": "a fresh {} per read",
         "_ambient_turn_starts": "a fresh {} per read",
-        "_attended_prompt_monotonic": "read with None and with {}",
+        "_attended_prompt_epoch": "read with None and with {}",
         "_capacity_detail_inputs": "a fresh {} per read",
         "_capacity_refresh_deadline_timers": "a fresh {} per read",
         "_capacity_refresh_retry_timers": "a fresh {} per read",

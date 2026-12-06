@@ -4982,13 +4982,14 @@ class StatusBarController(NSObject):
         # a prompt you JUST typed means you are at that session's
         # terminal watching it -- its turn finishing is not news worth a
         # celebration sweep at you.
-        attended = getattr(self, "_attended_prompt_monotonic", None)
+        attended = getattr(self, "_attended_prompt_epoch", None)
         if attended is None:
-            attended = self._attended_prompt_monotonic = {}
-        prompt_now = time.monotonic()
+            attended = self._attended_prompt_epoch = {}
         for agent_id, status in statuses_by_id.items():
             if status.event_name == "UserPromptSubmit":
-                attended[agent_id] = prompt_now
+                prompted_at = status.updated_at.timestamp()
+                if prompted_at > attended.get(agent_id, float("-inf")):
+                    attended[agent_id] = prompted_at
         if len(attended) > 64:
             for stale_id in sorted(attended, key=attended.get)[: len(attended) - 64]:
                 del attended[stale_id]
@@ -5169,12 +5170,11 @@ class StatusBarController(NSObject):
         # session seconds ago, you are watching it finish. Only a
         # completion arriving AFTER you stepped away (no prompt within
         # the quiet window) earns the sweep.
-        sweep_now = time.monotonic()
         unattended = [
             status
             for status in batch.statuses
-            if sweep_now
-            - getattr(self, "_attended_prompt_monotonic", {}).get(
+            if observed_epoch
+            - getattr(self, "_attended_prompt_epoch", {}).get(
                 status.agent_id, float("-inf")
             )
             > ATTENDED_COMPLETION_QUIET_SECONDS
@@ -11228,10 +11228,9 @@ def unseen_completions(
             collected_at=snapshot.collected_at,
             within_seconds=within_seconds,
             acknowledged_keys=clear_agents_state_for_target(target).acknowledged_keys,
-            attended_prompt_monotonic=getattr(
-                target, "_attended_prompt_monotonic", {}
+            attended_prompt_epoch=getattr(
+                target, "_attended_prompt_epoch", {}
             ),
-            now_monotonic=time.monotonic(),
             attended_quiet_seconds=ATTENDED_COMPLETION_QUIET_SECONDS,
         )
     )

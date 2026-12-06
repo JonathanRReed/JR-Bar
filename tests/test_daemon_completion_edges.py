@@ -29,7 +29,7 @@ def _controller():
     controller.last_agent_modes = {}
     controller._held_completions = {}
     controller._notification_events_by_work_key = {}
-    controller._attended_prompt_monotonic = {}
+    controller._attended_prompt_epoch = {}
     controller._session_active_since = {}
     controller.interrupt_hold_seconds.return_value = 1.0
     controller.settings.colors.session_color.return_value = "#00ff00"
@@ -74,3 +74,31 @@ def test_parent_completion_waits_for_workers_and_alerts_once(controller_clock, p
     tick(controller, [finished, worker])
     tick(controller, [finished, worker])
     controller.post_completion_notification.assert_called_once_with(finished)
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "gemini", "opencode"])
+@pytest.mark.parametrize("prompt_age", [30, 600])
+def test_completion_uses_prompt_time_for_sweep_and_unseen_marker(controller_clock, provider, prompt_age):
+    from types import SimpleNamespace
+
+    controller = _controller()
+    tick = daemon_controller.StatusBarController.track_completions
+    prompt = _status(provider, AgentMode.WORKING, "UserPromptSubmit", NOW - timedelta(seconds=prompt_age))
+    finished = _status(provider, AgentMode.COMPLETED, "Stop")
+    tick(controller, [prompt])
+    tick(controller, [prompt])
+    tick(controller, [finished])
+    controller.post_completion_notification.assert_called_once_with(finished)
+    assert (controller.completion_sweep_until is not None) == (prompt_age > 120)
+
+    snapshot = SimpleNamespace(statuses=(finished,), stale_statuses=(), collected_at=NOW)
+    assert bool(daemon_controller.unseen_completions(snapshot, controller)) == (prompt_age > 120)
+
+
+def test_long_turn_with_tool_activity_still_sweeps(controller_clock):
+    controller = _controller()
+    tick = daemon_controller.StatusBarController.track_completions
+    tick(controller, [_status("claude", AgentMode.TOOL_RUNNING, "PreToolUse", NOW - timedelta(minutes=9))])
+    finished = _status("claude", AgentMode.COMPLETED, "Stop")
+    tick(controller, [finished])
+    assert controller.completion_sweep_until is not None

@@ -172,8 +172,7 @@ def test_unseen_completions_apply_every_acknowledgement_exclusion__and_2_more() 
                 completed_at_epoch=now.timestamp(),
             )
         },
-        attended_prompt_monotonic={attended.agent_id: 900.0},
-        now_monotonic=1_020.0,
+        attended_prompt_epoch={attended.agent_id: now.timestamp() - 120.0},
         attended_quiet_seconds=120.0,
     )
 
@@ -198,8 +197,7 @@ def test_unseen_completions_apply_every_acknowledgement_exclusion__and_2_more() 
         collected_at=now,
         within_seconds=300,
         acknowledged_keys=frozenset(),
-        attended_prompt_monotonic={},
-        now_monotonic=10_000.0,
+        attended_prompt_epoch={},
         attended_quiet_seconds=120.0,
     )
 
@@ -215,8 +213,7 @@ def test_unseen_completions_apply_every_acknowledgement_exclusion__and_2_more() 
         collected_at=now,
         within_seconds=300,
         acknowledged_keys=set(),
-        attended_prompt_monotonic={completion.agent_id: 900.0},
-        now_monotonic=1_020.001,
+        attended_prompt_epoch={completion.agent_id: now.timestamp() - 120.001},
         attended_quiet_seconds=120.0,
     )
 
@@ -259,8 +256,7 @@ def test_unseen_completion_receipts_are_exact_to_event_time_and_source__and_2_mo
         collected_at=now,
         within_seconds=300,
         acknowledged_keys={old_event_receipt, other_source_receipt},
-        attended_prompt_monotonic={},
-        now_monotonic=10_000.0,
+        attended_prompt_epoch={},
         attended_quiet_seconds=120.0,
     )
 
@@ -285,8 +281,7 @@ def test_unseen_completion_receipts_are_exact_to_event_time_and_source__and_2_mo
         collected_at=now,
         within_seconds=300,
         acknowledged_keys=frozenset(),
-        attended_prompt_monotonic={},
-        now_monotonic=10_000.0,
+        attended_prompt_epoch={},
         attended_quiet_seconds=120.0,
     )
 
@@ -317,8 +312,7 @@ def test_unseen_completion_receipts_are_exact_to_event_time_and_source__and_2_mo
         collected_at=now,
         within_seconds=300,
         acknowledged_keys={unrelated_receipt},
-        attended_prompt_monotonic={},
-        now_monotonic=10_000.0,
+        attended_prompt_epoch={},
         attended_quiet_seconds=120.0,
     )
 
