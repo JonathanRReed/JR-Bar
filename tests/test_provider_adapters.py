@@ -756,7 +756,7 @@ def test_notification_text_is_semantically_inert_without_typed_kind__and_2_more(
     assert type(without_id) is NormalizedProviderRecord
     assert without_id.notification_kind is NotificationKind.PERMISSION_REQUEST
     assert without_id_batch.request_facts == ()
-    assert without_id_batch.source_health is SourceHealth.PARTIAL
+    assert without_id_batch.source_health is SourceHealth.HEALTHY
 
 
 
@@ -769,7 +769,7 @@ def test_permission_request_without_provider_request_id_creates_no_request__and_
     assert normalized.provider_request_id is None
     assert batch.work_facts[0].lifecycle is WorkLifecycle.WAITING
     assert batch.request_facts == ()
-    assert batch.source_health is SourceHealth.PARTIAL
+    assert batch.source_health is SourceHealth.HEALTHY
     assert tuple(item.identifier.value for item in batch.diagnostics) == (
         "missing_request_identity",
     )
@@ -784,7 +784,7 @@ def test_permission_request_without_provider_request_id_creates_no_request__and_
     assert type(normalized) is NormalizedProviderRecord
     assert batch.work_facts[0].lifecycle is WorkLifecycle.WAITING
     assert batch.request_facts == ()
-    assert batch.source_health is SourceHealth.PARTIAL
+    assert batch.source_health is SourceHealth.HEALTHY
     assert tuple(item.identifier.value for item in batch.diagnostics) == (
         "insufficient_request_authority",
     )
@@ -1131,7 +1131,7 @@ def test_permission_request_with_tool_call_derives_its_request_identity__and_1_m
     """
     _normalized, batch = _batch(_event("codex", "PermissionRequest"))
 
-    assert batch.source_health is SourceHealth.PARTIAL
+    assert batch.source_health is SourceHealth.HEALTHY
     assert batch.source_freshness is SourceFreshness.FRESH
     assert tuple(item.identifier.value for item in batch.diagnostics) == (
         "missing_request_identity",

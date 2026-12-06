@@ -1940,28 +1940,18 @@ def provider_facts_for_record(
         request_facts = ()
         diagnostics = [_diagnostic("insufficient_observation_authority")]
 
-    partial = bool(diagnostics) and not (
-        work_key is None
-        and any(item.identifier.value == "missing_work_identity" for item in diagnostics)
-        and all(item.identifier.value in {"missing_work_identity", "missing_request_identity"} for item in diagnostics)
-    )
     claude_session = record.parent_work_id or record.provider_work_id
-    # A diagnostic about one record (no request identity, no request
-    # capability, no request authority) is not a loss of the source: the
-    # facts it does carry are as fresh as any. PARTIAL freshness is what
-    # the reducer reads as source loss, and it opened a timing quarantine
-    # on every Codex PermissionRequest, holding the source's next facts
-    # (the session's own SessionEnd included) until two clean batches.
-    record_limited = all(
-        item.identifier.value in _RECORD_LEVEL_DIAGNOSTICS for item in diagnostics
+    # A record can lack the identity or authority to open a request
+    # while still carrying a fresh observation of the work.
+    partial = any(
+        item.identifier.value not in _RECORD_LEVEL_DIAGNOSTICS | {"missing_work_identity"}
+        for item in diagnostics
     )
     return ProviderFactBatch(
         source_key=record.source_key,
         observation_authority=observation_authority,
         source_health=SourceHealth.PARTIAL if partial else SourceHealth.HEALTHY,
-        source_freshness=(
-            SourceFreshness.FRESH if not partial or record_limited else SourceFreshness.PARTIAL
-        ),
+        source_freshness=SourceFreshness.PARTIAL if partial else SourceFreshness.FRESH,
         observed_at_epoch=observed_at_epoch,
         watermark=watermark,
         work_facts=work_facts,
