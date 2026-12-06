@@ -5235,15 +5235,21 @@ def build_headless_controller_class() -> type:
                 return
             self.event_refresh_pending = True
             try:
-                self.performSelectorOnMainThread_withObject_waitUntilDone_("coreArmEventRefresh:", None, False)
+                self.performSelectorOnMainThread_withObject_waitUntilDone_(
+                    "coreArmEventRefresh:", time.monotonic(), False,
+                )
             except Exception:
                 self.event_refresh_pending = False
 
-        def coreArmEventRefresh_(self, _payload):
+        def coreArmEventRefresh_(self, requested_at):
             if not self.event_refresh_pending:
                 return
             interval = URGENT_HOOK_BATCH_SECONDS if self._event_refresh_urgent else HOOK_BATCH_SECONDS
-            deadline = time.monotonic() + interval
+            now = time.monotonic()
+            if requested_at is not None:
+                # Main-loop queue time already counted toward the batch.
+                interval = max(0.0, interval - (now - requested_at))
+            deadline = now + interval
             timer = self._core_event_refresh_timer
             if timer is not None:
                 if deadline >= self._core_event_refresh_deadline:

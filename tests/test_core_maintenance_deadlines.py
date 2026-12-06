@@ -110,6 +110,22 @@ def test_tool_hint_burst_refreshes_once_and_an_ask_can_bring_it_forward(monkeypa
     assert refreshes == [clock[0]]
 
 
+def test_hook_batch_does_not_wait_again_after_the_main_loop_was_busy(monkeypatch):
+    controller, clock, timers = rig(monkeypatch)
+    controller._core_event_refresh_timer = None
+    controller.event_refresh_pending = False
+    controller._event_refresh_urgent = False
+    posted = []
+    controller.performSelectorOnMainThread_withObject_waitUntilDone_ = lambda *args: posted.append(args)
+
+    controller.schedule_event_refresh(urgent=True)
+    clock[0] += 0.25
+    controller.coreArmEventRefresh_(posted[0][1])
+
+    assert timers[0].selector == "coreFlushEventRefresh:"
+    assert timers[0].delay == 0
+
+
 def test_a_failed_pad_probe_leaves_the_next_probe_armed(monkeypatch):
     controller, clock, timers = rig(monkeypatch)
     controller._core_deck_integration = lambda: (True, "synthetic")
