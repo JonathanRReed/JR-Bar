@@ -234,8 +234,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         menu.addItem(headerItem)
         menu.addItem(detailItem)
         menu.addItem(coreItem)
-        menu.addItem(restartItem)
         menu.addItem(feedItem)
+        menu.addItem(restartItem)
         menu.addItem(snoozedItem)
         menu.addItem(escalationItem)
         // The verbs come from the catalog the panel's More menu shares;
@@ -1184,7 +1184,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
         let offline = MonitorWords.isOffline(connection, supervisor: supervisor)
         restartItem.isHidden = !offline
-        let tip = offline ? MonitorWords.menuHint : nil
+        let tip = offline ? MonitorWords.menuHint(connection, supervisor: supervisor) : nil
         if tip != offlineTip {
             offlineTip = tip
             syncTooltip()

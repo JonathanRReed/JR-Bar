@@ -12,6 +12,9 @@ import Foundation
 ///   supervisor's two bad states.
 public enum MonitorWords {
     public static let label = "Background service stopped"
+    /// The headline when the service is there but JR-Bar cannot use it, so
+    /// nobody is told it stopped when it did not.
+    public static let unavailableLabel = "Background service unavailable"
     public static let sentence = "The \(SurfaceWords.backgroundService) is not connected."
     public static let reconnecting = "Reconnecting…"
     public static let starting = "Starting the \(SurfaceWords.backgroundService)…"
@@ -112,6 +115,21 @@ public enum MonitorWords {
         }
     }
 
+    /// The headline for this state: "stopped", unless JR-Bar is still retrying,
+    /// or the reason shows the service is there and does not answer or will
+    /// not let JR-Bar in.
+    public static func headline(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil) -> String {
+        switch supervisor {
+        case .crashed?, .backingOff?: return label
+        default: break
+        }
+        if case .connecting = connection { return reconnecting }
+        guard case .disconnected(let raw) = connection else { return label }
+        let text = raw.lowercased()
+        let present = ["permission denied", "owned by uid", "no hello", "timed out", "did not reply", "frame over"]
+        return present.contains(where: text.contains) ? unavailableLabel : label
+    }
+
     /// What a surface says while the service is stopped: the headline, the
     /// cause, the action. `kept` is what the surface still shows from before
     /// ("Showing the last readings."), when it shows anything.
@@ -124,12 +142,16 @@ public enum MonitorWords {
     public static func offlineNotice(_ connection: CoreModel.Connection = .idle, supervisor: CoreSupervisor.State? = nil,
                                      kept: String? = nil) -> OfflineNotice {
         let cause = offlineCause(connection, supervisor: supervisor)
-        return OfflineNotice(title: label, detail: kept.map { cause + " " + $0 } ?? cause, actionTitle: restartAction)
+        return OfflineNotice(title: headline(connection, supervisor: supervisor), detail: kept.map { cause + " " + $0 } ?? cause, actionTitle: restartAction)
     }
 
     /// The status item's tooltip line while the service is stopped: what is
     /// wrong, and where the action is.
-    public static let menuHint = "\(label). Choose \(restartAction) in this menu."
+    public static func menuHint(_ connection: CoreModel.Connection = .idle, supervisor: CoreSupervisor.State? = nil) -> String {
+        let title = headline(connection, supervisor: supervisor)
+        let cause = offlineCause(connection, supervisor: supervisor)
+        return "\(title). \(cause) Choose \(restartAction) in this menu."
+    }
 
     /// "Showing the last readings it reported." The old figures stay on the
     /// screen, marked, rather than being erased.

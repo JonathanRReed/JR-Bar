@@ -567,7 +567,7 @@ public final class SettingsSealCoordinator {
                 adoptFailure = nil
                 holder.markSealed()
             } else {
-                adoptFailure = Self.plain(reply.error) ?? "The background service would not protect the settings."
+                adoptFailure = Self.plain(reply.error) ?? reply.error?.message ?? "The background service would not protect the settings."
             }
         } catch {
             adoptFailure = "The background service did not answer when JR-Bar asked it to protect the settings."
@@ -586,7 +586,7 @@ public final class SettingsSealCoordinator {
         let args: [String: JSONValue] = keys.map { ["keys": .array($0.map { JSONValue.string($0) })] } ?? [:]
         do {
             let reply = try await send("keep_protected_change", args)
-            resultLine = reply.ok ? "The change was kept and protected." : (Self.plain(reply.error) ?? "The change could not be kept.")
+            resultLine = reply.ok ? "The change was kept and protected." : (Self.plain(reply.error) ?? reply.error?.message ?? "The change could not be kept.")
         } catch {
             resultLine = "The background service did not answer."
         }
@@ -605,7 +605,7 @@ public final class SettingsSealCoordinator {
                 holder.markSealed()
                 resultLine = "The current settings are protected."
             } else {
-                resultLine = Self.plain(reply.error) ?? "Protection could not be reset."
+                resultLine = Self.plain(reply.error) ?? reply.error?.message ?? "Protection could not be reset."
             }
         } catch {
             resultLine = "The background service did not answer."
@@ -636,8 +636,8 @@ public final class SettingsSealCoordinator {
 
     /// The daemon's refusals of these three commands, in plain words. Its own
     /// messages talk about seals and keys; a person reads what it means for
-    /// the settings. Nil for a refusal this does not know, so the caller keeps
-    /// its own sentence.
+    /// the settings. Nil for a refusal this does not know, so the daemon's own
+    /// reason is shown rather than lost.
     static func plain(_ error: CoreReplyError?) -> String? {
         switch error?.code {
         case "seal_unavailable": return "JR-Bar could not use its Keychain item, so the settings cannot be protected."

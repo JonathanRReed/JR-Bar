@@ -68,10 +68,10 @@ struct StatusMarkState: Equatable {
 enum StatusMenuLines {
     /// "Background service · Connected", "Starting the background service…",
     /// or, whatever stopped it, the one headline every surface uses. The cause
-    /// is in the panel and Settings; the restart is the item below this line.
+    /// is in the tooltip, the panel and Settings; the restart is an item below.
     static func monitor(_ connection: CoreModel.Connection, hasState: Bool,
                         supervisor: CoreSupervisor.State? = nil) -> String {
-        if MonitorWords.isOffline(connection, supervisor: supervisor) { return MonitorWords.label }
+        if MonitorWords.isOffline(connection, supervisor: supervisor) { return MonitorWords.headline(connection, supervisor: supervisor) }
         let status = MonitorWords.connection(connection, hasState: hasState)
         if case .connecting = connection { return status }
         return "Background service · \(status)"
