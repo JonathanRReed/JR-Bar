@@ -193,6 +193,11 @@ struct PolishRound2Tests {
 extension PolishRound2Tests {
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
     func normalUsageWindowProofs() async throws {
+        let app = NSApplication.shared
+        let activation = app.activationPolicy()
+        app.setActivationPolicy(.regular)
+        defer { app.setActivationPolicy(activation) }
+
         let suite = "jrbar-normal-usage-proof-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -223,6 +228,7 @@ extension PolishRound2Tests {
             window.setContentSize(size)
             window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
             try WindowPresenter.renderProofKey(window)
+            if !window.isKeyWindow { FoundationRenderProofTests.runUntilKey(window) }
             let host = controller.view
             func settle() async {
                 for _ in 0..<12 { host.layoutSubtreeIfNeeded(); window.displayIfNeeded(); await drainMainQueue() }
