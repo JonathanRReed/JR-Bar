@@ -13165,13 +13165,13 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
         self.posted: list = []
         self.controller.post_completion_notification = self.posted.append
 
-    def _ingest(self, session_id: str, event: str, **raw) -> None:
+    def _ingest(self, session_id: str, event: str, *, seconds_ago: float = 0.0, **raw) -> None:
         from jrbar.models import HookEvent
 
         self.controller.monitor.ingest_record(
             HookEvent(
                 provider="claude",
-                logged_at=datetime.now(timezone.utc),
+                logged_at=datetime.now(timezone.utc) - timedelta(seconds=seconds_ago),
                 event_name=event,
                 raw={"hook_event_name": event, **raw},
                 session_id=session_id,
@@ -13180,7 +13180,7 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
 
     def test_finishing_while_another_session_works_still_celebrates(self) -> None:
         self._ingest("busy", "UserPromptSubmit", prompt="keep going")
-        self._ingest("hero", "UserPromptSubmit", prompt="finish this")
+        self._ingest("hero", "UserPromptSubmit", prompt="finish this", seconds_ago=150)
         self.controller.refresh_(None)
         self._ingest("hero", "Stop", last_assistant_message="All done.")
         # The premise that caused the bug: with 'busy' still active, the
@@ -13194,9 +13194,6 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
             "claude:session:hero",
             [s.agent_id for s in snapshot.statuses],
         )
-        # The owner stepped away: an ATTENDED completion (prompt typed
-        # seconds ago) deliberately never sweeps -- see the test below.
-        self.controller._attended_prompt_monotonic = {"claude:session:hero": time.monotonic() - 300.0}
         self.controller.refresh_(None)
         self.assertGreater(
             getattr(self.controller, "completion_sweep_until", 0.0),
@@ -13243,12 +13240,9 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
 
     def test_unseen_badge_and_menu_row_survive_active_sessions(self) -> None:
         self._ingest("busy", "UserPromptSubmit", prompt="keep going")
-        self._ingest("hero", "UserPromptSubmit", prompt="finish this")
+        self._ingest("hero", "UserPromptSubmit", prompt="finish this", seconds_ago=150)
         self.controller.refresh_(None)
         self._ingest("hero", "Stop", last_assistant_message="All done.")
-        # The owner stepped away: an ATTENDED completion (prompt typed
-        # seconds ago) deliberately never badges or lights the gauge.
-        self.controller._attended_prompt_monotonic = {"claude:session:hero": time.monotonic() - 300.0}
         snapshot = self.controller.monitor.snapshot()
         unseen = self.status_bar.unseen_completions(snapshot, self.controller)
         self.assertIn("claude:session:hero", [s.agent_id for s in unseen])
