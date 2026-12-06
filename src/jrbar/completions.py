@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from .freshness import is_recent
@@ -62,7 +62,11 @@ def completion_events(
 def canonical_current_statuses(
     statuses: Sequence[AgentStatus],
 ) -> dict[str, AgentStatus]:
-    """Return one deterministic current main-session row per agent."""
+    """Return one main-session row per agent for transition detection.
+
+    A worker can keep its completed parent visible as working. The parent
+    still has the same stop, even after the worker finishes.
+    """
     current_by_agent: dict[str, AgentStatus] = {}
     for status in statuses:
         if not status.agent_id or status.is_subagent:
@@ -81,10 +85,15 @@ def canonical_current_statuses(
             existing.event_name,
         ):
             current_by_agent[status.agent_id] = status
-    return {
-        agent_id: current_by_agent[agent_id]
-        for agent_id in sorted(current_by_agent)
-    }
+    current = {}
+    for agent_id, status in sorted(current_by_agent.items()):
+        completed_at = status.delegated_completion_at
+        current[agent_id] = (
+            replace(status, mode=AgentMode.COMPLETED, updated_at=completed_at, delegated_completion_at=None)
+            if completed_at is not None
+            else status
+        )
+    return current
 
 
 def parents_with_running_subagents(

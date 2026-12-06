@@ -178,6 +178,7 @@ class AgentStatus:
     session_title: str | None = None
     started_at: float | None = None
     project: str | None = None
+    delegated_completion_at: datetime | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.provider, str):
