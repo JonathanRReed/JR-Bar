@@ -11,11 +11,12 @@ from jrbar.collector import LiveAgentMonitor
 from jrbar.hook_dedupe import ResidentDeduplicators
 from jrbar.hook_ingress import AppOwnedHookIngressProcessor, HookIngressRequest, HookIngressService
 from jrbar.hook_pending import orphaned_drain_files, request_from_pending_line
-from jrbar.operator_state import BootIdentifier, ClockSample, RequestPhase, WorkLifecycle
+from jrbar.operator_state import BootIdentifier, ClockSample, RequestPhase, TransitionKind, WorkLifecycle
 
 
 @pytest.mark.parametrize(("provider", "event", "extra"), [
     ("claude", "PermissionRequest", {"tool_name": "Read", "tool_use_id": "request"}),
+    ("claude", "PermissionRequest", {"tool_name": "Read", "tool_use_id": "request", "_fixture_new_turn": True}),
     ("claude", "Notification", {"notification_type": "permission_prompt"}),
     ("claude", "PreToolUse", {"tool_name": "Read", "tool_use_id": "tool"}),
     ("claude", "PostToolUse", {"tool_name": "Read", "tool_use_id": "tool"}),
@@ -29,6 +30,8 @@ from jrbar.operator_state import BootIdentifier, ClockSample, RequestPhase, Work
     ("codex", "SessionEnd", {}),
 ])
 def test_failed_live_hook_retries_with_its_admission_timestamp(tmp_path, monkeypatch, provider, event, extra):
+    extra = dict(extra)
+    new_turn = extra.pop("_fixture_new_turn", False)
     path = tmp_path / f"{provider}.jsonl"
     clock = [1796572800.123456]
     original = clock[0]
@@ -81,12 +84,18 @@ def test_failed_live_hook_retries_with_its_admission_timestamp(tmp_path, monkeyp
         assert json.loads(path.read_text())["occurred_at_epoch"] == stopped
         failing[0] = False
         clock[0] += 10
+        if new_turn:
+            processor(HookIngressRequest(provider, str(path), json.dumps({
+                "hook_event_name": "UserPromptSubmit", "session_id": "fixture-session", "event_id": "new-turn",
+            })), admitted_at=clock[0])
         processor(record)
-        stop_row, retry_row = map(json.loads, path.read_text().splitlines())
-        assert stop_row["occurred_at_epoch"] == stopped
-        assert retry_row["occurred_at_epoch"] == original
-        assert monitor.operator_state.works[0].lifecycle is WorkLifecycle.COMPLETED
+        rows = list(map(json.loads, path.read_text().splitlines()))
+        assert rows[0]["occurred_at_epoch"] == stopped
+        assert rows[-1]["occurred_at_epoch"] == original
+        lifecycle = WorkLifecycle.ACTIVE if new_turn else WorkLifecycle.COMPLETED
+        assert monitor.operator_state.works[0].lifecycle is lifecycle
         assert all(request.phase is RequestPhase.RESOLVED for request in monitor.operator_state.requests)
+        assert all(event.kind is not TransitionKind.REQUEST_OPENED for event in monitor._pending_operator_events)
     finally:
         hold.set()
         service.close(timeout_seconds=5)

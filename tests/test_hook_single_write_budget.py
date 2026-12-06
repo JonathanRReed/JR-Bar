@@ -2,6 +2,8 @@
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -22,6 +24,10 @@ def payload(index):
 
 
 def test_300_single_hooks_stay_under_checkpoint_write_budget(tmp_path, monkeypatch):
+    from jrbar import hook_ingress
+
+    # Pin count-triggered publication independently of the idle test.
+    monkeypatch.setattr(hook_ingress, "_CHECKPOINT_IDLE_SECONDS", None)
     path = tmp_path / "claude.jsonl"
     checkpoint = hook.hook_dedupe_path(path)
     resident = ResidentDeduplicators()
@@ -81,7 +87,7 @@ def test_300_single_hooks_stay_under_checkpoint_write_budget(tmp_path, monkeypat
     assert json.loads(checkpoint.read_bytes())["tokens"][-1] == "fixture-event-0000299"
 
 
-@pytest.mark.parametrize("state", ["legacy", "missing", "torn", "past-end", "rotated", "large-delta"])
+@pytest.mark.parametrize("state", ["legacy", "missing", "torn", "past-end", "rotated", "large-delta", "missing-log", "torn-log"])
 def test_first_hook_checks_only_a_bounded_tail(tmp_path, monkeypatch, state):
     path = tmp_path / "claude.jsonl"
     checkpoint = hook.hook_dedupe_path(path)
@@ -92,7 +98,7 @@ def test_first_hook_checks_only_a_bounded_tail(tmp_path, monkeypatch, state):
     path.write_text("".join(template.replace("fixture-event-0000000", token) for token in tokens))
     stat = path.stat()
     document = {"version": 1, "tokens": tokens[-128:]}
-    if state in {"past-end", "rotated", "large-delta"}:
+    if state in {"past-end", "rotated", "large-delta", "missing-log", "torn-log"}:
         inode = stat.st_ino + int(state == "rotated")
         offset = 0 if state == "large-delta" else stat.st_size + int(state == "past-end")
         document["log_cursor"] = [stat.st_dev, inode, offset]
@@ -101,6 +107,11 @@ def test_first_hook_checks_only_a_bounded_tail(tmp_path, monkeypatch, state):
         if state == "torn":
             raw = raw[:-2] + ',"unfinished'
         checkpoint.write_text(raw)
+    if state == "missing-log":
+        path.unlink()
+    if state == "torn-log":
+        with path.open("ab") as log:
+            log.write(b'{"record_kind":"normalized","event_token":"unfinished')
     read = os.read
     examined = []
 
@@ -179,4 +190,63 @@ def test_idle_worker_checkpoints_after_publishing_hook(tmp_path, monkeypatch):
         assert HookEventDeduplicator(checkpoint).tokens() == ("fixture-event-0000001",)
     finally:
         assert service.close(timeout_seconds=5)
+        resident.close()
+
+
+def test_restart_recovers_a_whole_unpublished_suffix(tmp_path):
+    path = tmp_path / "claude.jsonl"
+    checkpoint = hook.hook_dedupe_path(path)
+    hook.process_hook_payload("claude", path, payload(-1), refresh=False)
+    initial = checkpoint.read_bytes()
+    payloads = [payload(index) for index in range(100)]
+    child = """
+import json, os, sys
+from pathlib import Path
+from jrbar.hook import process_hook_payload, HookProcessingOutcome
+from jrbar.hook_dedupe import ResidentDeduplicators
+dedupe = ResidentDeduplicators()
+for event in json.loads(sys.argv[2]):
+    assert process_hook_payload('claude', Path(sys.argv[1]), event,
+        refresh=False, deduplicator_for=dedupe) is HookProcessingOutcome.WRITTEN
+os._exit(47)
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", child, str(path), json.dumps(payloads)], timeout=30,
+    )
+    assert result.returncode == 47
+    assert checkpoint.read_bytes() == initial
+    resident = ResidentDeduplicators()
+    try:
+        for event in payloads:
+            assert hook.process_hook_payload(
+                "claude", path, event, refresh=False, deduplicator_for=resident,
+            ) is hook.HookProcessingOutcome.DUPLICATE
+        assert len(path.read_bytes().splitlines()) == 101
+    finally:
+        resident.close()
+
+
+def test_upgrade_validates_only_the_rows_after_the_saved_anchor(tmp_path, monkeypatch):
+    from jrbar import provider_adapters
+
+    path = tmp_path / "claude.jsonl"
+    _, _, shaped = hook.routed_hook_payload("claude", path, payload(0))
+    template = hook._encode_hook_record(hook._normalized_hook_record("claude", shaped))
+    names = [f"fixture-event-{i:07d}" for i in range(300)]
+    path.write_text("".join(template.replace(names[0], token) for token in names))
+    checkpoint = hook.hook_dedupe_path(path)
+    checkpoint.write_text(json.dumps({"version": 1, "tokens": names[-130:-2]}))
+    decode = provider_adapters.normalized_provider_record_from_payload
+    validated = []
+
+    def count(document):
+        validated.append(document.get("event_token"))
+        return decode(document)
+
+    monkeypatch.setattr(provider_adapters, "normalized_provider_record_from_payload", count)
+    resident = ResidentHookDeduplicator(checkpoint)
+    try:
+        assert not resident.accept(names[-1])
+        assert validated == names[-3:]
+    finally:
         resident.close()

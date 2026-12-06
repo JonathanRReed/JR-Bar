@@ -168,10 +168,28 @@ class HookEventDeduplicator:
         from .hook import _refresh_hint_for_record
         from .provider_adapters import NormalizedProviderRecord, normalized_provider_record_from_payload
 
-        recovered = []
+        new_log = cursor is None or cursor[:2] != at[:2] or cursor[2] > at[2]
+        anchor = tokens[-1] if new_log and tokens else None
+        suffix = []
         for line in text.splitlines():
             try:
-                record = normalized_provider_record_from_payload(json.loads(line))
+                row = json.loads(line)
+                if not isinstance(row, dict):
+                    continue
+                if (
+                    anchor is not None and row.get("event_token") == anchor
+                    and type(normalized_provider_record_from_payload(row)) is NormalizedProviderRecord
+                ):
+                    # The legacy checkpoint already covers this prefix.
+                    suffix.clear()
+                    continue
+            except (ValueError, TypeError, RecursionError):
+                continue
+            suffix.append(row)
+        recovered = []
+        for row in suffix:
+            try:
+                record = normalized_provider_record_from_payload(row)
                 if type(record) is NormalizedProviderRecord:
                     # The minimized row already carries the token that was
                     # synced. Inert rows still need their derived token.
@@ -184,8 +202,8 @@ class HookEventDeduplicator:
                 recovered.append(hint.event_token.value)
         # A baseline JSON file has no cursor. Its newest token marks the
         # existing prefix when it still appears in the bounded log tail.
-        if (cursor is None or cursor[:2] != at[:2]) and tokens and tokens[-1] in recovered:
-            recovered = recovered[len(recovered) - recovered[::-1].index(tokens[-1]):]
+        if anchor in recovered:
+            recovered = recovered[len(recovered) - recovered[::-1].index(anchor):]
         for token in recovered:
             self._remember(tokens, token)
         return at
