@@ -56,12 +56,14 @@ def process_resources() -> dict[str, int]:
             (name, ctypes.c_uint64) for name in (
                 "user_ns", "system_ns", "idle_wakeups", "interrupt_wakeups", "pageins",
                 "wired_bytes", "rss_bytes", "footprint_bytes", "start", "exit",
+                "child_user_ns", "child_system_ns", "child_idle_wakeups", "child_interrupt_wakeups",
+                "child_pageins", "child_elapsed", "disk_bytes_read", "disk_bytes_written",
             )
         ]
 
     usage = Usage()
     library = ctypes.CDLL("/usr/lib/libproc.dylib")
-    if library.proc_pid_rusage(os.getpid(), 0, ctypes.byref(usage)) != 0:
+    if library.proc_pid_rusage(os.getpid(), 2, ctypes.byref(usage)) != 0:
         raise OSError("proc_pid_rusage failed")
     return {name: int(getattr(usage, name)) for name, _ in Usage._fields_[1:]}
 
@@ -85,6 +87,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     timer_registrations = collections.Counter()
     thread_starts = collections.Counter()
     startup_at = time.monotonic()
+    startup_disk_start = process_resources()["disk_bytes_written"]
 
     original_thread_start = threading.Thread.start
 
@@ -329,6 +332,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         sizes = collections.Counter()
         pending = b""
         first_state_seconds = None
+        startup_disk_bytes = None
         app_replies = set()
         provider_usage_requested = False
         history_requested = False
@@ -515,6 +519,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                     if frame.get("t") == "state":
                         if first_state_seconds is None:
                             first_state_seconds = time.monotonic() - startup_at
+                            startup_disk_bytes = process_resources()["disk_bytes_written"] - startup_disk_start
                             if app_idle:
                                 if memory_timeline:
                                     save_vmmap("start")
@@ -618,6 +623,11 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                   "native_threads_at_end": len(thread_cpu()),
                   "cpu_percent": 100 * cpu_seconds / measured_seconds, "cpu_seconds": cpu_seconds,
                   "cpu_seconds_per_minute": cpu_seconds * 60 / measured_seconds,
+                  "startup_disk_bytes_written": startup_disk_bytes,
+                  "disk_bytes_written_per_minute": (
+                      (resource_end["disk_bytes_written"] - resource_start["disk_bytes_written"])
+                      * 60 / measured_seconds
+                  ),
                   "wakeups_per_minute": {key: (resource_end[key] - resource_start[key]) * 60 / measured_seconds
                       for key in ("idle_wakeups", "interrupt_wakeups")},
                   "footprint_max_mb": max((row["footprint_bytes"] for row in resource_samples), default=0) / 1048576,
@@ -710,7 +720,7 @@ def main():
     parser.add_argument("--quiet-counters", action="store_true", help="sample counters at the idle window boundaries")
     parser.add_argument("--memory-timeline", action="store_true", help="measure start, working memory, and a final history request")
     parser.add_argument("--hook-bursts", action="store_true", help="send a synthetic tool pair per second and session")
-    parser.add_argument("--check-budget", action="store_true", help="check the synthetic CPU, memory, wakeup and stall limits")
+    parser.add_argument("--check-budget", action="store_true", help="check the synthetic CPU, memory, disk, wakeup and stall limits")
     parser.add_argument("--source", type=Path, help="replay a frozen src directory from an earlier run")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -751,11 +761,17 @@ def main():
     for key, directory in (("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache")):
         (root / directory).mkdir()
         env[key] = str(root / directory)
-    env.update(JRBAR_TESTING="1", JRBAR_STATE_DIR=str(root / "state"), PYTHONPATH=str(root / "src"))
+    env.update(
+        JRBAR_TESTING="1", JRBAR_STATE_DIR=str(root / "state"),
+        PYTHONPATH=str(root / "src"), PYTHONDONTWRITEBYTECODE="1",
+    )
     if args.in_process_history:
         env["JRBAR_USAGE_INDEX_IN_PROCESS"] = "1"
     shutil.copyfile(__file__, root / "probe.py")
-    command = [sys.executable, "-X", "importtime", str(root / "probe.py"), str(root), "--child", "--seconds", str(args.seconds), "--sessions", str(args.sessions)]
+    command = [
+        sys.executable, "-B", "-X", "importtime", str(root / "probe.py"), str(root),
+        "--child", "--seconds", str(args.seconds), "--sessions", str(args.sessions),
+    ]
     if args.trace:
         command.append("--trace")
     if args.profile:

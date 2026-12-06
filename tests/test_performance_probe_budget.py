@@ -8,6 +8,8 @@ def daemon_receipt():
         "workload_valid": True, "duration_seconds": 60, "cpu_percent": 1.2,
         "rss_max_mb": 80, "loop_over_250ms": 0,
         "wakeups_per_minute": {"interrupt_wakeups": 1500},
+        "startup_disk_bytes_written": 500_000,
+        "disk_bytes_written_per_minute": 500_000,
         "workload": "idle", "messages_per_minute": {"state_delta": 2},
     }
 
@@ -22,6 +24,8 @@ def test_daemon_probe_headroom_is_separate_from_release_budgets():
 @pytest.mark.parametrize("field,value", [
     ("workload_valid", False), ("tracing", True), ("profiling", True),
     ("duration_seconds", 30), ("wakeups_per_minute", {"interrupt_wakeups": 10001}),
+    ("startup_disk_bytes_written", 2 * 1024 * 1024 + 1),
+    ("disk_bytes_written_per_minute", 2 * 1024 * 1024 + 1),
     ("messages_per_minute", {"state_delta": 9}),
 ])
 def test_daemon_rejects_invalid_or_busy_idle_receipts(field, value):
