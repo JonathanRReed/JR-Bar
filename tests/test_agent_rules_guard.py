@@ -30,6 +30,8 @@ HOME = "/" + "Users/"  # split so this file's own text is not a seeded case
     ("scripts/click.sh", "cliclick c:10,10", "posted-input"),
     ("scripts/click.sh", 'osascript -e \'tell application "System Events" to keystroke "q"\'', "posted-input"),
     ("app/Tests/JRBarAppTests/XTests.swift", "event.post(tap: .cghidEventTap)", "posted-input"),
+    ("src/jrbar/usage_cli.py", 'bar = "\u2588" * filled + "\u2591" * empty', "block-meter"),
+    ("examples/xbar/jrbar.5s.py", 'print("Claude \u2588\u2588\u2588\u2591\u2591 60%")', "block-meter"),
     ("app/Tests/JRBarAppTests/ClockTests.swift", "RunLoop.main.run(until: Date().addingTimeInterval(1))",
      "test-run-loop"),
     ("app/Tests/JRBarAppTests/ClockTests.swift", "Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in }",
@@ -50,6 +52,7 @@ def test_a_seeded_violation_fails(path: str, text: str, rule: str) -> None:
     ("app/Tests/JRBarAppTests/AskTests.swift", '#expect(line == "remembering a rule is never a keystroke")'),
     ("app/Tests/JRBarAppTests/AquariumRenderProofTests.swift", "RunLoop.main.run(until: Date())"),
     ("app/Tests/JRBarAppTests/ClockTests.swift", "clock.advance(by: 1)"),
+    ("src/jrbar/usage_cli.py", 'line = f"Claude  {percent}% used, resets in {minutes} min"'),
 ])
 def test_the_clean_form_passes(path: str, text: str) -> None:
     assert check_text(path, text) == []

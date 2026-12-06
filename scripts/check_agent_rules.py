@@ -12,6 +12,9 @@ Each rule names the files it reads and fails with the line that breaks it:
 - ``posted-input``: a script or test posts a key or a click or moves the
   pointer (the app's sources have the same rule in
   ``check_design_tokens.py``).
+- ``block-meter``: the daemon, the CLI, the shim or an example draws a meter
+  out of block characters. Numbers and words, never meters (the app's
+  Swift has the same rule in ``check_design_tokens.py``).
 - ``test-run-loop``: a Swift behaviour test spins the main run loop or
   schedules a Timer. Swift Testing suites crank time by hand; render proofs,
   which wait for real frames, are exempt.
@@ -52,6 +55,7 @@ POSTED_INPUT = re.compile(
     r"|\.post\(tap:"
     r"|System Events\"?[^\n]*\b(?:keystroke|key code|click)\b"
 )
+BLOCK_METER = re.compile(r"[\u2580-\u259f\u25a0\u25a1\u25b0\u25b1]+")
 TEST_RUN_LOOP = re.compile(r"\bTimer\.(?:scheduledTimer|publish)\b|\bRunLoop\.(?:main|current)\.run\b")
 
 #: Files that define or test these patterns, so they hold them on purpose.
@@ -73,6 +77,7 @@ RUN_LOOP_GRANDFATHERED = frozenset({
 
 _TEST_TREES = ("tests/", "app/Tests/")
 _TOOL_TREES = ("scripts/", "tests/", "app/Tests/", "app/scripts/", "packaging/", "hook/", "Makefile")
+_TEXT_TREES = ("src/", "scripts/", "hook/", "examples/")
 _SKIP_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".pdf", ".zip", ".gz", ".pkg", ".dmg", ".woff2", ".ttf")
 
 
@@ -119,6 +124,9 @@ def check_text(path: str, text: str) -> list[Violation]:
             found.append(Violation("apple-prefs-write", path, number, line))
         for number, line, _ in _lines(POSTED_INPUT, text):
             found.append(Violation("posted-input", path, number, line))
+    if path.startswith(_TEXT_TREES):
+        for number, line, _ in _lines(BLOCK_METER, text):
+            found.append(Violation("block-meter", path, number, line))
     if path.startswith("app/Tests/") and path.endswith(".swift"):
         name = PurePosixPath(path).name
         if "RenderProof" not in name and path not in RUN_LOOP_GRANDFATHERED:
@@ -130,7 +138,7 @@ def check_text(path: str, text: str) -> list[Violation]:
 def check(root: Path) -> list[Violation]:
     found: list[Violation] = []
     for path in tracked_files(root):
-        if path.endswith(_SKIP_SUFFIXES) or not path.startswith((*_TEST_TREES, *_TOOL_TREES)):
+        if path.endswith(_SKIP_SUFFIXES) or not path.startswith((*_TEST_TREES, *_TOOL_TREES, *_TEXT_TREES)):
             continue
         file = root / path
         if not file.is_file():
