@@ -68,6 +68,30 @@ def test_the_launcher_exits_zero_once_the_bundle_is_gone(
     assert result.stdout == b"" and not record.exists()
 
 
+@pytest.mark.parametrize(
+    ("args", "out"),
+    [
+        (["--provider", "cursor"], b"{}\n"),
+        (["--provider", "gemini"], b"{}\n"),
+        (["--provider", "claude", "--emit-empty-json"], b"{}\n"),
+        (["--statusline", "--then", "/bin/cat"], b"sample status input\n"),
+        (["--provider", "claude", "--then", "/bin/cat"], b""),
+    ],
+)
+def test_missing_bundle_launcher_preserves_provider_stdout(tmp_path, home, args, out) -> None:
+    shim = _bundle_shim(tmp_path / "apps", tmp_path / "ran")
+    launcher = stable_hook_shim(shim)
+    assert launcher is not None
+    shim.unlink()
+
+    result = subprocess.run(
+        [str(launcher), *args], input=b"sample status input\n", timeout=5, capture_output=True
+    )
+
+    assert result.returncode == 0
+    assert result.stdout == out
+
+
 def test_a_shim_outside_a_bundle_is_used_as_it_is(
     tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

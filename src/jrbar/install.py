@@ -1588,8 +1588,30 @@ def stable_hook_shim(real: Path | None = None) -> Path | None:
         "# JR-Bar's hook launcher. Provider configs run this path so that a\n"
         "# moved or removed JR-Bar.app never makes an agent's tool call fail.\n"
         f"target={shlex.quote(str(real))}\n"
-        '[ -x "$target" ] || exit 0\n'
-        'exec "$target" "$@"\n'
+        """if [ -x "$target" ]; then exec "$target" "$@"; fi
+provider= then= statusline= emit_empty=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --provider|--log|--then)
+            if [ "$#" -gt 1 ]; then
+                case "$1" in
+                    --provider) provider=$2 ;;
+                    --then) then=$2 ;;
+                esac
+                shift
+            fi ;;
+        --statusline) statusline=1 ;;
+        --emit-empty-json) emit_empty=1 ;;
+    esac
+    shift
+done
+if [ -n "$statusline" ]; then
+    if [ -n "$then" ]; then exec /bin/sh -c "$then"; fi
+elif [ -n "$emit_empty" ] || [ "$provider" = cursor ] || [ "$provider" = gemini ]; then
+    printf '%s\\n' '{}'
+fi
+exit 0
+"""
     )
     try:
         if launcher.is_file() and not launcher.is_symlink() and launcher.read_text(encoding="utf-8") == body \
