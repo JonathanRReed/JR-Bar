@@ -40,7 +40,7 @@ Usage: sudo ./scripts/uninstall-macos.sh [options]
 
   --user NAME    Remove user-owned JR-Bar integrations for NAME.
   --keep-app     Keep JR-Bar.app (in ~/Applications or /Applications).
-  --purge-state  Also remove JR-Bar settings, logs, and local history.
+  --purge-state  Also remove JR-Bar settings, logs, history, and config backups.
   --purge-keychain
                  Also delete the provider keys and settings seal JR-Bar saved
                  in the login Keychain.
@@ -223,7 +223,11 @@ if ! run_as_user "$CORE_BINARY" agent-monitor uninstall claude-statusline; then
     FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
   agent-monitor uninstall claude-statusline"
 fi
-if ! run_as_user "$CORE_BINARY" agent-monitor uninstall all; then
+HOOK_PURGE=()
+if [ "$PURGE_STATE" -eq 1 ]; then
+    HOOK_PURGE=(--purge-backups)
+fi
+if ! run_as_user "$CORE_BINARY" agent-monitor uninstall all ${HOOK_PURGE[@]+"${HOOK_PURGE[@]}"}; then
     FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
   agent-monitor uninstall all"
 fi

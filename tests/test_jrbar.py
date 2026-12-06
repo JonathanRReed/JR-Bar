@@ -1656,7 +1656,7 @@ for (const event of [
                         "[[hooks.PreToolUse]]",
                         "[[hooks.PreToolUse.hooks]]",
                         'type = "command"',
-                        f"command = '''echo old >> {log}'''",
+                        f"command = '''sidepulse hook-log --provider codex --log {log}'''",
                         "",
                         "[hooks.state]",
                         'source = "keep-me"',
@@ -1679,7 +1679,7 @@ for (const event of [
             self.assertIn("jrbar.hook_client", text)
             self.assertIn("--provider codex", text)
             self.assertIn(str(log), text)
-            self.assertNotIn("echo old", text)
+            self.assertNotIn("sidepulse hook-log", text)
 
         # --- scenario: codex_installer_repeat_preserves_managed_block_before_trust_state
         """An installed Codex config must not be rewritten only to move hook tables."""
@@ -1687,7 +1687,7 @@ for (const event of [
             base = Path(tmp)
             config = base / "config.toml"
             log = base / "codex.jsonl"
-            current_command = f"fixture hook_entry.py --provider codex --log {log}"
+            current_command = f"python3 /fixture/sidepulse/hook_entry.py --provider codex --log {log}"
             events = CODEX_EVENTS
             lines = [
                 "[features]",
@@ -1741,7 +1741,7 @@ for (const event of [
             base = Path(tmp)
             config = base / "config.toml"
             log = base / "codex.jsonl"
-            current_command = f"fixture hook_entry.py --provider codex --log {log}"
+            current_command = f"python3 /fixture/sidepulse/hook_entry.py --provider codex --log {log}"
             events = CODEX_EVENTS
             lines = [
                 "[features]",
@@ -1802,7 +1802,7 @@ for (const event of [
             base = Path(tmp)
             config = base / "config.toml"
             log = base / "codex.jsonl"
-            current_command = f"fixture hook_entry.py --provider codex --log {log}"
+            current_command = f"python3 /fixture/sidepulse/hook_entry.py --provider codex --log {log}"
             events = CODEX_EVENTS
             lines = [
                 "[features]",
@@ -1831,7 +1831,7 @@ for (const event of [
                     'matcher = "*"',
                     "[[hooks.PreToolUse.hooks]]",
                     'type = "command"',
-                    "command = '''legacy hook_entry.py --provider codex'''",
+                    "command = '''python3 /legacy/sidepulse/hook_entry.py --provider codex'''",
                     "",
                     "[[hooks.PreToolUse]]",
                     'matcher = "*"',
@@ -1851,7 +1851,7 @@ for (const event of [
 
             self.assertTrue(result.changed)
             text = config.read_text()
-            self.assertNotIn("legacy hook_entry.py", text)
+            self.assertNotIn("/legacy/sidepulse/hook_entry.py", text)
             self.assertIn("echo preserve-unrelated-hook", text)
             self.assertEqual(text.count(current_command), len(events))
             self.assertEqual(text.count("# >>> jrbar hooks >>>"), 1)

@@ -238,6 +238,17 @@ def test_uninstall_all_does_not_swallow_keyboard_interrupt(
         cli.main(["uninstall", "all", "--dry-run"])
 
 
+def test_purge_removes_only_jrbar_named_config_backups(home: Path) -> None:
+    config = _install_claude(home)
+    foreign = config.with_name(f"{config.name}.bak.my-copy")
+    foreign.write_text("keep me")
+
+    assert cli.main(["uninstall", "claude", "--purge-backups"]) == 0
+
+    assert list(config.parent.glob(f"{config.name}.bak.*")) == [foreign]
+    assert foreign.read_text() == "keep me"
+
+
 def test_a_failure_is_never_described_as_a_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

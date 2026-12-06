@@ -2051,8 +2051,10 @@ def uninstall_codex_hooks(
     original = _read_optional_text(config, tighten=False)
 
     text = strip_managed_block(original)
-    text = remove_codex_hook_blocks_for_log(text, target_log)
-    new_text = _normalize_config_text(text) if text != original else original
+    text = _remove_codex_hook_state(text, config)
+    new_text = remove_codex_hook_blocks_for_log(text, target_log)
+    if new_text != original:
+        tomllib.loads(new_text)
     changed = new_text != original
 
     backup = None
@@ -2667,49 +2669,116 @@ def toml_basic_string_escape(value: str) -> str:
 
 
 def strip_managed_block(text: str) -> str:
-    # Codex may append its own tables between these comments when it rewrites
-    # config.toml.  Remove only the comments; hook tables are removed below.
-    return "\n".join(
-        line for line in text.splitlines() if line.strip() not in MANAGED_MARKERS
-    ) + ("\n" if text.endswith("\n") else "")
-
-
-def remove_codex_hook_blocks_for_log(text: str, log_path: Path) -> str:
-    target = str(log_path)
+    # Codex can write other tables between the markers. Only remove our markers here.
     lines = text.splitlines(keepends=True)
-    out: list[str] = []
-    index = 0
-
-    while index < len(lines):
-        event_match = re.match(r"\s*\[\[hooks\.([A-Za-z0-9_]+)\]\]\s*$", lines[index])
-        if event_match and event_match.group(1) in CODEX_EVENTS:
-            event_name = event_match.group(1)
-            end = index + 1
-            nested = re.compile(rf"\s*\[\[hooks\.{re.escape(event_name)}\.hooks\]\]\s*$")
-            table = re.compile(r"\s*\[.*\]\s*$")
-            while end < len(lines):
-                if table.match(lines[end]) and not nested.match(lines[end]):
-                    break
-                end += 1
-            block = "".join(lines[index:end])
-            if (
-                target in block
-                or "sidepulse hook-log" in block
-                or "sidepulse hook-client" in block
-                or "agent-monitor hook-client" in block
-                or "hook_entry.py" in block
-                or any(module in block for module in HOOK_CLIENT_MODULES)
-            ):
-                index = end
+    kept = []
+    for index, line in enumerate(lines):
+        if line.strip() in MANAGED_MARKERS:
+            continue
+        if index and lines[index - 1].strip() in {MANAGED_START, LEGACY_MANAGED_START}:
+            if line.strip() == "# Provider-neutral status collection. Do not edit inside this block.":
                 continue
+        kept.append(line)
+    return "".join(kept)
 
-        if "Event logging hooks:" in lines[index] and target in text:
+
+_CODEX_TABLE_LINE = re.compile(r"^[ \t]*\[.*\][ \t]*(?:#.*)?$")
+
+
+def _codex_table_end(lines: list[str], begin: int) -> int:
+    return next(
+        (index for index in range(begin + 1, len(lines)) if _CODEX_TABLE_LINE.fullmatch(lines[index].rstrip("\r\n"))),
+        len(lines),
+    )
+
+
+def _is_codex_hook_command(command: object) -> bool:
+    if not isinstance(command, str):
+        return False
+    if is_jrbar_hook_command(command, "codex"):
+        return True
+    try:
+        args = shlex.split(command)
+    except ValueError:
+        return False
+    return (
+        len(args) > 1
+        and Path(args[0]).name == "sidepulse"
+        and args[1] in {"hook-log", "hook-client"}
+        and _command_option(args, "--provider") == "codex"
+    )
+
+
+def _codex_chunk(lines: list[str], first: int, end: int) -> tuple[str, str]:
+    # Standalone comments and blank lines at the end can describe the next table.
+    last = end
+    while last > first + 1 and (not lines[last - 1].strip() or lines[last - 1].lstrip().startswith("#")):
+        last -= 1
+    return "".join(lines[first:last]), "".join(lines[last:end])
+
+
+def remove_codex_hook_blocks_for_log(text: str, _log_path: Path) -> str:
+    lines = text.splitlines(keepends=True)
+    out = []
+    index = 0
+    while index < len(lines):
+        match = re.fullmatch(r"\s*\[\[hooks\.([A-Za-z0-9_]+)\]\][ \t]*(?:#.*)?", lines[index].rstrip("\r\n"))
+        if match is None or match[1] not in CODEX_EVENTS:
+            out.append(lines[index])
             index += 1
             continue
+        event = match[1]
+        group, after_group = _codex_chunk(lines, index, _codex_table_end(lines, index))
+        index = _codex_table_end(lines, index)
+        kept = []
+        removed = False
+        nested = re.compile(rf"\s*\[\[hooks\.{re.escape(event)}\.hooks\]\][ \t]*(?:#.*)?")
+        while index < len(lines) and nested.fullmatch(lines[index].rstrip("\r\n")):
+            end = _codex_table_end(lines, index)
+            handler, tail = _codex_chunk(lines, index, end)
+            record = tomllib.loads(handler)["hooks"][event]["hooks"][0]
+            if _is_codex_hook_command(record.get("command")):
+                removed = True
+                kept.append((False, tail))
+            else:
+                kept.append((True, handler + tail))
+            index = end
+        if not removed or any(foreign for foreign, _ in kept):
+            out.append(group)
+        out.append(after_group)
+        out.extend(chunk for _, chunk in kept)
+    return "".join(out)
 
-        out.append(lines[index])
-        index += 1
 
+def _remove_codex_hook_state(text: str, config: Path) -> str:
+    from .codex_hook_trust import trusted_hashes_for_config
+
+    owned = trusted_hashes_for_config(text, config, is_ours=_is_codex_hook_command)
+    if not owned:
+        return text
+    document = tomllib.loads(text)
+    state = document.get("hooks", {}).get("state")
+    if not isinstance(state, dict):
+        return text
+    keys = {key for key, digest in owned.items()
+            if isinstance(state.get(key), dict) and state[key].get("trusted_hash") == digest}
+    if not keys:
+        return text
+    headers = {f'[hooks.state."{toml_basic_string_escape(key)}"]' for key in keys}
+    if keys == state.keys():
+        headers.add("[hooks.state]")
+    lines = text.splitlines(keepends=True)
+    out = []
+    index = 0
+    while index < len(lines):
+        if lines[index].strip() in headers:
+            end = _codex_table_end(lines, index)
+            _, tail = _codex_chunk(lines, index, end)
+            out.append(tail)
+            index = end
+        else:
+            out.append(lines[index])
+            index += 1
     return "".join(out)
 
 
@@ -2855,6 +2924,27 @@ def backup_file(path: Path) -> Path | None:
     return backup
 
 
+def purge_config_backups(config: Path, *, dry_run: bool = False) -> list[Path]:
+    if _existing_directory_kind(config.parent) is None:
+        return []
+    prefix = re.escape(config.name)
+    generated = re.compile(rf"{prefix}\.bak\.\d{{8}}T\d{{6}}\.\d{{6}}Z\.\d+\.\d+\.[0-9a-f]{{32}}")
+    backups = []
+    for candidate in config.parent.glob(_backup_pattern(config.name)):
+        if generated.fullmatch(candidate.name) is None:
+            continue
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+            continue
+        if not dry_run:
+            candidate.unlink(missing_ok=True)
+        backups.append(candidate)
+    return sorted(backups)
+
+
 def _private_config_write(path: Path, text: str) -> None:
     atomic_private_write(path, text)
 
@@ -2922,10 +3012,3 @@ def _remove_owned_tree(path: Path) -> None:
 
 def _ensure_trailing_newline(text: str) -> str:
     return text if not text or text.endswith("\n") else text + "\n"
-
-
-def _normalize_config_text(text: str) -> str:
-    stripped = text.strip()
-    if not stripped:
-        return ""
-    return stripped + "\n"

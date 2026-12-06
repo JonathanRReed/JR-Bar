@@ -800,6 +800,7 @@ def build_parser(prog: str = "agent-monitor") -> argparse.ArgumentParser:
     uninstall.add_argument("provider", choices=("all", *HOOK_PROVIDERS), nargs="?", default="all")
     add_provider_log_arguments(uninstall)
     uninstall.add_argument("--dry-run", action="store_true", help="Show what would change.")
+    uninstall.add_argument("--purge-backups", action="store_true", help="Remove config backups created by JR-Bar.")
     uninstall.set_defaults(func=cmd_uninstall)
 
     hook_log = subparsers.add_parser("hook-log", help="Internal hook logging entry point.")
@@ -1427,6 +1428,17 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         print(f"  log: {outcome.log_path}")
         if outcome.backup_path:
             print(f"  backup: {outcome.backup_path}")
+        if args.purge_backups:
+            from .install import purge_config_backups
+
+            try:
+                backups = purge_config_backups(outcome.config_path, dry_run=args.dry_run)
+            except OSError as exc:
+                print(f"{provider}: could not purge backups for {outcome.config_path} ({exc})", file=sys.stderr)
+                failed = True
+            else:
+                for path in backups:
+                    print(f"  {'would remove' if args.dry_run else 'removed'} backup: {path}")
     if args.provider == "all" and not failed and not args.dry_run:
         # Every hook that ran the launcher is gone; the launcher goes too.
         from .install import remove_stable_hook_shim

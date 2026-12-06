@@ -73,6 +73,30 @@ def test_shared_json_hook_edits_keep_unknown_entries_and_utf8(
     assert "café 🚀" in config.read_text()
 
 
+def test_codex_uninstall_keeps_foreign_hooks_and_only_their_trust(tmp_path: Path) -> None:
+    from jrbar.codex_hook_trust import hook_state_key, trusted_hashes_for_config
+    from jrbar.install import uninstall_codex_hooks, update_codex_trusted_hashes
+
+    config = tmp_path / "codex" / "config.toml"
+    old_log = tmp_path / "old" / "codex.jsonl"
+    text = (
+        "[features]\nhooks = true\n\n"
+        "[[hooks.Stop]]\n[[hooks.Stop.hooks]]\n"
+        f'command = "echo {old_log}"\n'
+        "[[hooks.Stop.hooks]]\n"
+        f'command = "/fixture/jrbar-hook --provider codex --log {old_log}"\n'
+    )
+    foreign_key = hook_state_key(config, "Stop", 0, 0)
+    hashes = trusted_hashes_for_config(text, config, is_ours=lambda _command: True)
+    _private_file(config, update_codex_trusted_hashes(text, hashes))
+
+    assert uninstall_codex_hooks(tmp_path / "new" / "codex.jsonl", config).changed
+
+    installed = tomllib.loads(config.read_text())
+    assert installed["hooks"]["Stop"] == [{"hooks": [{"command": f"echo {old_log}"}]}]
+    assert installed["hooks"]["state"] == {foreign_key: {"trusted_hash": hashes[foreign_key]}}
+
+
 @pytest.mark.parametrize(
     ("stage", "patch_target"),
     (
