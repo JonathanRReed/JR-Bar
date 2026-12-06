@@ -19,6 +19,7 @@ final class ProviderListStore {
     @ObservationIgnored var onRowsChange: (() -> Void)?
     @ObservationIgnored private var legacy: MenuBarProviderPreferences
     @ObservationIgnored private var migrationScheduled = false
+    @ObservationIgnored private var refreshAgain = false
     @ObservationIgnored private var rowsRevision = 0
     @ObservationIgnored private var acceptedGeneration = -1
     @ObservationIgnored private var connectionRevision: UInt64 = 0
@@ -84,17 +85,27 @@ final class ProviderListStore {
     /// Call on page open or after an external provider edit. Retain last good
     /// rows on failure; a late read cannot replace a completed write.
     func refresh() async {
-        guard !loading else { return }
+        if loading {
+            refreshAgain = true
+            return
+        }
         loading = true
-        let revision = rowsRevision
         defer { loading = false }
-        do {
-            let result = try await readRows()
-            guard revision == rowsRevision else { return }
-            rows = result
-            failure = nil
-            onRowsChange?()
-        } catch { failure = Self.words(error) }
+        repeat {
+            refreshAgain = false
+            let revision = rowsRevision
+            do {
+                let result = try await readRows()
+                if revision == rowsRevision {
+                    rows = result
+                    failure = nil
+                    onRowsChange?()
+                    checkConsentAgainstUsage()
+                }
+            } catch {
+                if revision == rowsRevision { failure = Self.words(error) }
+            }
+        } while refreshAgain
     }
 
     func setTracked(_ row: ProviderRow, _ on: Bool) async throws {
@@ -244,6 +255,10 @@ final class ProviderListStore {
     }
 
     private func rereadConsent() {
+        if loading {
+            refreshAgain = true
+            return
+        }
         guard pendingConsentRead == nil else { return }
         pendingConsentRead = Task { [weak self] in
             await self?.refresh()
