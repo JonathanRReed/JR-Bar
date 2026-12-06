@@ -237,7 +237,7 @@ def _strict_json_object(text: str, *, path: Path) -> dict[str, Any]:
             result[key] = value
         return result
 
-    data = json.loads(text, object_pairs_hook=reject_duplicates)
+    data = json.loads(text.removeprefix("\ufeff"), object_pairs_hook=reject_duplicates)
     if not isinstance(data, dict):
         raise ValueError(f"Expected an object at the top level of {path}")
     return data
@@ -245,10 +245,11 @@ def _strict_json_object(text: str, *, path: Path) -> dict[str, Any]:
 
 def _json_config_text(data: dict[str, Any], leaf: _ValidatedInstallLeaf) -> str:
     original = _decode_config(leaf)
-    if original.strip():
+    content = original.removeprefix("\ufeff")
+    if content.strip():
         from .json_config_edit import edit_json_config
 
-        return edit_json_config(original, data)
+        return original[:len(original) - len(content)] + edit_json_config(content, data)
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     # An existing JSON escape may decode to an unpaired surrogate.
     return text.encode("utf-8", "backslashreplace").decode("utf-8")

@@ -135,3 +135,16 @@ def test_a_mention_of_the_shim_does_not_mark_the_config_as_managed(tmp_path, pro
     assert uninstall_provider_hooks(provider, config_path=config, log_path=log).changed
 
     assert config.read_bytes() == original
+
+
+def test_json_config_keeps_its_utf8_bom(tmp_path: Path) -> None:
+    config = tmp_path / "config.json"
+    original = b'\xef\xbb\xbf{"theme":"fixture"}\r\n'
+    config.write_bytes(original)
+    log = tmp_path / "claude.jsonl"
+
+    assert install_provider_hooks("claude", config_path=config, log_path=log).changed
+    assert config.read_bytes().startswith(b"\xef\xbb\xbf")
+    assert json.loads(config.read_bytes())["theme"] == "fixture"
+    assert uninstall_provider_hooks("claude", config_path=config, log_path=log).changed
+    assert config.read_bytes() == original
