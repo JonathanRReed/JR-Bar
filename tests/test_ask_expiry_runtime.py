@@ -121,3 +121,25 @@ def test_a_stale_ask_earns_no_escalation_and_a_fresh_one_does(cleared) -> None: 
     controller.track_ask_blocked(_projection(_row(old, stale=True), _row(new, stale=False)))
     assert controller.ask_blocked_since is not None
     assert set(controller.ask_blocked_by_agent) == {"claude:session:new"}
+
+
+def test_resumed_session_can_finish_after_its_previous_ask_expired(cleared, monkeypatch):  # noqa: F811
+    controller = cleared
+    provider = "claude"
+    session = "resumed"
+    expired_at = 1_800_000_000.0
+    controller.ask_dismissals.mark_expired(provider, session, at=expired_at)
+    record = [SimpleNamespace(pid=200, cwd=None, ended_at_epoch=expired_at - 1, end_reason="hook")]
+    monkeypatch.setattr(process_registry, "load_record", lambda *_: record[0])
+    monkeypatch.setattr(process_registry, "pid_exists", lambda _pid: False)
+    monkeypatch.setattr(controller, "_core_session_title", lambda *_: (None, None))
+
+    def end_at(when):
+        return AgentStatus(
+            provider, f"{provider}:session:{session}", session, AgentMode.COMPLETED,
+            datetime.fromtimestamp(when, timezone.utc), "SessionEnd", session_id=session,
+        )
+
+    assert controller._core_extras_for(end_at(expired_at - 1)).provider_ended is False
+    record[0] = SimpleNamespace(pid=201, cwd=None, ended_at_epoch=expired_at + 1, end_reason="hook")
+    assert controller._core_extras_for(end_at(expired_at + 1)).provider_ended is True

@@ -78,9 +78,12 @@ class AskDismissals:
                     del self._expired[old]
         return True
 
-    def was_expired(self, provider: object, session_id: object) -> bool:
+    def was_expired(
+        self, provider: object, session_id: object, *, ended_at: float | None = None,
+    ) -> bool:
         with self._lock:
-            return (provider, session_id) in self._expired
+            expired_at = self._expired.get((provider, session_id))
+            return expired_at is not None and (ended_at is None or ended_at <= expired_at)
 
     def keys(self) -> frozenset[tuple[str, int]]:
         with self._lock:

@@ -8875,6 +8875,7 @@ def build_headless_controller_class() -> type:
                 except Exception:
                     record = None
                 shared_host = str(getattr(status, "provider", "")) in SHARED_HOST_PROVIDERS
+                ended_at = record.ended_at_epoch if record is not None else None
                 if record is not None:
                     cwd = record.cwd or None
                     if shared_host:
@@ -8897,7 +8898,9 @@ def build_headless_controller_class() -> type:
                             pid = record.pid
                 # A session whose ask JR-Bar closed by age ended by the Mac's
                 # own record, not the agent's: never the green "done".
-                if self.ask_dismissals.was_expired(status.provider, session_id):
+                if self.ask_dismissals.was_expired(
+                    status.provider, session_id, ended_at=ended_at if provider_ended else None,
+                ):
                     provider_ended = False
                 name, cwd = self._core_session_title(status.provider, session_id, pid or (record.pid if record else None), cwd)
             origin_label = getattr(status, "origin", None)
