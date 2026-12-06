@@ -45,7 +45,7 @@ def test_opencode_bare_session_error_does_not_flash_failure(tmp_path, interrupte
     assert failure_signal_until(status) is None
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex", "grok", "opencode", "cursor", "gemini", "hermes", "antigravity"])
+@pytest.mark.parametrize("provider", ["claude", "codex", "grok", "opencode", "cursor", "gemini", "hermes", "antigravity", "kiro"])
 @pytest.mark.parametrize(("cause", "expected"), [
     ("MessageAbortedError", "ended"),
     ("rate_limit", "capacity"),
@@ -55,7 +55,7 @@ def test_opencode_bare_session_error_does_not_flash_failure(tmp_path, interrupte
 ])
 def test_terminal_outcomes_across_providers(tmp_path, provider, cause, expected):
     status = _turn(tmp_path, provider, {
-        "hook_event_name": "StopFailure", "error": cause,
+        "hook_event_name": "stop_failure" if provider == "kiro" else "StopFailure", "error": cause,
         "antigravity": {"conversationId": "ses_fixture"},
     })
     if expected == "ended":

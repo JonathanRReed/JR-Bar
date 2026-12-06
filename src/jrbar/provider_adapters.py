@@ -1593,10 +1593,10 @@ def running_background_tasks(raw: object) -> int:
 
 
 _CAPACITY_ERRORS = frozenset({
-    "429", "ratelimit", "ratelimiterror", "toomanyrequests", "resourceexhausted",
+    "429", "ratelimit", "ratelimiterror", "ratelimitexceeded", "toomanyrequests", "resourceexhausted",
     "usagelimitexceeded", "quotaexceeded", "quotaexhausted", "insufficientquota",
     "billingerror", "spendcap", "spendcapexceeded", "insufficientcredits",
-    "overloaded", "overloadederror", "serveroverloaded",
+    "overloaded", "overloadederror", "serveroverloaded", "sessionbudgetexceeded",
 })
 _CANCEL_ERRORS = frozenset({
     "aborterror", "messageabortederror", "aborted", "cancelled", "canceled",
@@ -1645,6 +1645,20 @@ def _stop_failure_outcome(record: HookEvent) -> tuple[_EventRule, ProviderTermin
     ):
         return _STOP_FAILURE, ProviderTerminalCause.NONE
     return _STOP_INCOMPLETE, ProviderTerminalCause.NONE
+
+
+def hook_stop_failure_outcome(record: HookEvent) -> tuple[WorkLifecycle, ProviderTerminalCause]:
+    """Project StopFailure in a raw transcript or a normalized hook log."""
+    if record.raw.get("record_kind") == "normalized":
+        cause = record.raw.get("terminal_cause")
+        if cause in (
+            ProviderTerminalCause.CODEX_USAGE_LIMIT.value, ProviderTerminalCause.CLAUDE_RATE_LIMIT.value,
+            ProviderTerminalCause.CAPACITY_LIMIT.value,
+        ):
+            return WorkLifecycle.FAILED, ProviderTerminalCause(cause)
+        return WorkLifecycle.FAILED, ProviderTerminalCause.NONE
+    rule, cause = _stop_failure_outcome(record)
+    return WorkLifecycle.FAILED if rule is _STOP_FAILURE else WorkLifecycle.UNKNOWN, cause
 
 
 def minimize_hook_event(

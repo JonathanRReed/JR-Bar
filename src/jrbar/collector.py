@@ -86,6 +86,7 @@ from .private_io import (
 from .project_names import repository_project as project_name
 from .provider_adapters import (
     NormalizedProviderRecord,
+    hook_stop_failure_outcome,
     is_compaction_boundary,
     minimize_hook_event,
     normalized_provider_record_from_payload,
@@ -3450,11 +3451,8 @@ def codex_transcript_event(
 
     if payload_type == "task_complete":
         usage_limit = codex_usage_limit_terminal(payload)
-        event_name = (
-            "StopFailure"
-            if usage_limit or codex_failed_turn_terminal(payload)
-            else "Stop"
-        )
+        error_class = codex_failed_turn_terminal(payload)
+        event_name = "StopFailure" if usage_limit or error_class else "Stop"
         message = (
             None
             if event_name == "StopFailure"
@@ -3468,6 +3466,8 @@ def codex_transcript_event(
             "transcript_path": str(path),
             "source": CODEX_TRANSCRIPT_PROVIDER,
         }
+        if error_class is not None:
+            raw["error_code"] = error_class
         if message:
             raw["last_assistant_message"] = message
         return HookEvent(
@@ -3487,19 +3487,15 @@ def codex_transcript_event(
     return None
 
 
-def codex_failed_turn_terminal(payload: Mapping[str, Any]) -> bool:
-    """A turn that ended with one of Codex's typed failure classes.
-
-    Only the structured ``codex_error_info`` counts, never the message
-    text; the error itself is not copied anywhere.
-    """
+def codex_failed_turn_terminal(payload: Mapping[str, Any]) -> str | None:
+    """Read only the allowlisted Codex error class, without its details."""
     error = payload.get("error")
     if type(error) is not dict:
-        return False
+        return None
     info = error.get("codex_error_info")
     if type(info) is dict and len(info) == 1:
         info = next(iter(info))
-    return type(info) is str and info in CODEX_FAILED_TURN_CLASSIFICATIONS
+    return info if type(info) is str and info in CODEX_FAILED_TURN_CLASSIFICATIONS else None
 
 
 def codex_usage_limit_terminal(payload: Mapping[str, Any]) -> bool:
@@ -3823,6 +3819,9 @@ def _devin_persisted_label(record: HookEvent, work_id: str | None) -> str | None
 def status_from_event(record: HookEvent, metadata: StatusMetadata | None = None) -> AgentStatus | None:
     from .lineage_adapters import hook_parent_links
     mode = mode_for_event(record)
+    terminal_cause = ProviderTerminalCause.NONE
+    if record.event_name == "StopFailure" and mode is AgentMode.BLOCKED_ERROR:
+        terminal_cause = hook_stop_failure_outcome(record)[1]
     if mode is None:
         return None
 
@@ -3861,6 +3860,7 @@ def status_from_event(record: HookEvent, metadata: StatusMetadata | None = None)
         message=_capped_detail(record.message),
         origin=record.origin or metadata.origin or origin_label_from_payload(record.provider, record.raw),
         parent_links=hook_parent_links(record),
+        terminal_cause=terminal_cause,
     )
 
 
@@ -3871,7 +3871,10 @@ def mode_for_event(record: HookEvent) -> AgentMode | None:
     if explicit_mode is not None:
         return explicit_mode
 
-    if event in {"PermissionDenied", "StopFailure"}:
+    if event == "StopFailure":
+        lifecycle, _cause = hook_stop_failure_outcome(record)
+        return AgentMode.BLOCKED_ERROR if lifecycle is WorkLifecycle.FAILED else AgentMode.ENDED_UNCONFIRMED
+    if event == "PermissionDenied":
         return AgentMode.BLOCKED_ERROR
     if event == "PostToolUseFailure":
         # A tool failure the agent moved past.

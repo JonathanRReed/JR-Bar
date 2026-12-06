@@ -1869,6 +1869,7 @@ def reduce_operator_state(
                 and fact.lifecycle is WorkLifecycle.FAILED
                 and fact.terminal_cause is ProviderTerminalCause.NONE
                 and fact.key.source_key.adapter_id == "hooks"
+                and fact.terminal_event == "stop_failure"
                 and 0 <= fact.watermark.occurred_at_epoch - existing.watermark.occurred_at_epoch <= 3
             ):
                 continue
