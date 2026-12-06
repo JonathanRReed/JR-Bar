@@ -20,6 +20,12 @@ final class ReconstructedTimelineViewState {
 /// call or a failure reads lands everywhere at once.
 struct ReconstructedTimelineView: View {
     let reconstruction: SessionReconstruction
+    @Environment(\.locale) private var locale
+    @Environment(\.timeZone) private var timeZone
+
+    static func timeLabel(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .standard, locale: locale, timeZone: timeZone))
+    }
     @Bindable var viewState: ReconstructedTimelineViewState
     /// Inside a pane that already scrolls (the Overview inspector): the
     /// rows lay out inline instead of in a scroll view of their own.
@@ -287,7 +293,7 @@ struct ReconstructedTimelineView: View {
                 .jrbarType(.caption).fontWeight(.medium).monospacedDigit()
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
-                .fixedSize()
+                .minimumScaleFactor(0.75)
                 .frame(width: Self.clockWidth, alignment: .leading)
                 .padding(.top, Self.nodeInset + 3)
             node()
@@ -354,8 +360,10 @@ struct ReconstructedTimelineView: View {
     // MARK: Rows
 
     private func row(_ item: ReconstructedItem, last: Bool) -> some View {
-        spineRow(clock: item.at.map { Self.clock.string(from: Date(timeIntervalSince1970: $0)) } ?? "—",
-                 last: last, small: item.kind == .toolResult) {
+        let clock = item.at.map {
+            Self.timeLabel(Date(timeIntervalSince1970: $0), locale: locale, timeZone: timeZone)
+        }
+        return spineRow(clock: clock ?? "—", last: last, small: item.kind == .toolResult) {
             if item.kind == .toolResult {
                 dot(Self.tint(item))
             } else {
@@ -536,10 +544,4 @@ struct ReconstructedTimelineView: View {
         default: return .secondary
         }
     }
-
-    private static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
 }
