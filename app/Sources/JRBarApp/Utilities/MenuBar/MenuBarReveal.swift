@@ -120,7 +120,9 @@ final class MenuBarReveal {
     /// The armed rehide's cancel token, whatever clock supplied it.
     private var cancelPendingRehide: (() -> Void)?
     private var rehideRevision = 0
-    private var deferredFocusHide = false
+    private enum RehideReason { case gesture, rule, focusChange }
+    private var rehideReason: RehideReason?
+    private var revealMode: MenuBarSettings.RehideMode?
     private var screenObserver: NSObjectProtocol?
     /// The poll's last inside-ness — entry is the gesture, not presence.
     private var hoverInside = false
@@ -342,8 +344,7 @@ final class MenuBarReveal {
     func frontAppChanged() {
         guard revealed, settings().rehideMode == .focusChange else { return }
         if itemMenuOpen() || suppressed() || holdOpen {
-            deferredFocusHide = true
-            armClock(Self.hoverPollInterval)
+            armClock(Self.hoverPollInterval, reason: .focusChange)
             return
         }
         Self.log.notice("reveal: the front app changed")
@@ -652,7 +653,7 @@ final class MenuBarReveal {
         retireDeferredFocusHide()
         revealedByHover = false
         revealed = true
-        armClock(max(0.5, seconds))
+        armClock(max(0.5, seconds), reason: .rule)
     }
 
     /// A deliberate hide — the chevron's own toggle. Drops the pending
@@ -662,18 +663,32 @@ final class MenuBarReveal {
         trace("cancel revealed=\(revealed) revision=\(rehideRevision)")
         revealed = false
         revealedByHover = false
-        deferredFocusHide = false
+        cancelRehideClock()
+    }
+
+    private func cancelRehideClock() {
         rehideRevision += 1
         cancelPendingRehide?()
         cancelPendingRehide = nil
+        rehideReason = nil
     }
 
     private func retireDeferredFocusHide() {
-        guard deferredFocusHide else { return }
-        deferredFocusHide = false
-        rehideRevision += 1
-        cancelPendingRehide?()
-        cancelPendingRehide = nil
+        guard rehideReason == .focusChange else { return }
+        cancelRehideClock()
+    }
+
+    /// Apply a changed rehide mode to the items already revealed.
+    func noteRehideSettings() {
+        let current = settings()
+        guard current.rehideMode != revealMode else { return }
+        revealMode = current.rehideMode
+        guard revealed, rehideReason != .rule else { return }
+        if current.rehideMode == .timed {
+            armRehide(revealedByHover ? hoverExitGrace : current.rehideSeconds)
+        } else {
+            cancelRehideClock()
+        }
     }
 
     /// The bar dismissed: if a reveal is still out, give it a short
@@ -693,15 +708,20 @@ final class MenuBarReveal {
     /// The settings-driven clock. Click-scoped mode arms none — a
     /// click off the row (`outsideDown`) is the only fold it knows.
     private func armRehide(_ seconds: TimeInterval) {
-        guard settings().rehideMode == .timed else { return }
-        armClock(seconds)
+        let mode = settings().rehideMode
+        revealMode = mode
+        guard mode == .timed else {
+            if rehideReason == .gesture { cancelRehideClock() }
+            return
+        }
+        armClock(seconds, reason: .gesture)
     }
 
     /// The clock itself — the explicit `rearm(for:)` seconds and the
     /// re-arm a fired timer earns are clocks regardless of mode.
-    private func armClock(_ seconds: TimeInterval) {
-        cancelPendingRehide?()
-        rehideRevision += 1
+    private func armClock(_ seconds: TimeInterval, reason: RehideReason) {
+        cancelRehideClock()
+        rehideReason = reason
         let revision = rehideRevision
         trace("armed seconds=\(seconds) hover=\(revealedByHover) revision=\(revision)")
         cancelPendingRehide = scheduleRehide(seconds) { [weak self] in
@@ -709,7 +729,9 @@ final class MenuBarReveal {
             self.trace("fired revision=\(revision) current=\(self.rehideRevision)")
             guard self.rehideRevision == revision else { return }
             self.rehideRevision += 1
-            self.rehideTimerFired()
+            self.cancelPendingRehide = nil
+            self.rehideReason = nil
+            self.rehideTimerFired(reason)
         }
     }
 
@@ -717,17 +739,14 @@ final class MenuBarReveal {
     /// reveal serves — the row or the open bar — or a listed item's
     /// menu is open, it re-arms briefly instead of folding the items
     /// out from under it.
-    func rehideTimerFired() {
-        cancelPendingRehide = nil
+    private func rehideTimerFired(_ reason: RehideReason) {
         // A cancelled reveal owes no hide — the covers already stand.
         guard revealed else { return }
-        if deferredFocusHide {
-            guard settings().rehideMode == .focusChange else {
-                retireDeferredFocusHide()
-                return
-            }
+        if reason == .gesture, settings().rehideMode != .timed { return }
+        if reason == .focusChange {
+            guard settings().rehideMode == .focusChange else { return }
             if itemMenuOpen() || suppressed() || holdOpen {
-                armClock(Self.hoverPollInterval)
+                armClock(Self.hoverPollInterval, reason: reason)
                 return
             }
             cancelReveal()
@@ -742,7 +761,7 @@ final class MenuBarReveal {
         let isSuppressed: Bool? = surfaceHeld || menuOpen == true ? nil : suppressed()
         trace("guard row=\(onRow) bar=\(onBar) hold=\(holdOpen) menu=\(menuOpen.map { String($0) } ?? "skipped") suppressed=\(isSuppressed.map { String($0) } ?? "skipped")")
         if surfaceHeld || menuOpen == true || isSuppressed == true {
-            armClock(revealedByHover ? hoverExitGrace : 0.5)
+            armClock(revealedByHover ? hoverExitGrace : 0.5, reason: reason)
             return
         }
         revealed = false
