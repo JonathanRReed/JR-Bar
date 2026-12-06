@@ -1109,6 +1109,9 @@ Vocabulary:
   it never heard one: the moment itself, so a client computes the age on
   its own clock instead of reading `heard_age_seconds`, which ticks in
   every frame. `heard_age_seconds` stays, with the same meaning, for now.
+- `health.sources.<provider>.unusable_hook_records` counts hook records this
+  daemon could not map or assign to a session. It is present after the first
+  such record. It does not change source health or hide another session’s ask.
 - `focus` is the quiet state in the words a client reads: `mode` is the
   active quiet mode (`mute`, `dim`, `pause`, `asks_only`, `dark`) or the
   literal `off` -- never null -- while nothing quiet is in effect.

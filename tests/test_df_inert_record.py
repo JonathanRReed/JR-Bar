@@ -39,5 +39,6 @@ def test_an_inert_hook_leaves_other_sessions_asks_live(tmp_path, provider, ask, 
         request.key for request in after.operator_state.requests if request.phase is RequestPhase.LIVE_UNACKNOWLEDGED
     } == live
     assert after.operator_state.source_watermarks == before.operator_state.source_watermarks
+    assert dict(after.unusable_hooks) == {provider: 1}
     projection = regate_actionable_attention(project_attention(after, AgentMonitorSettings()), live)
     assert {row.request_key for row in projection.actionable_attention} == live

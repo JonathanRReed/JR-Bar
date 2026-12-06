@@ -1880,6 +1880,7 @@ def build_state_document(
     sessions, plus finished ones nobody has acknowledged yet. Everything
     older is in ``list_history``, and ``hidden_count`` says how many main
     sessions that is (see ``completion_visibility``)."""
+    unusable_hooks = dict(getattr(snapshot, "unusable_hooks", ()))
     group_resolution = _agent_group_resolution(snapshot, now=now)
     projected, ask_ids = project_session_rows(
         snapshot,
@@ -2005,6 +2006,9 @@ def build_state_document(
                     # The moment itself: stable between events, so a client
                     # ages it on its own clock.
                     "heard_at": epoch(getattr(intake, "event_accepted_at", None)),
+                    **({"unusable_hook_records": count} if (
+                        count := unusable_hooks.get(str(getattr(intake, "provider", "")), 0)
+                    ) else {}),
                 }
                 for intake in (getattr(intake_report, "providers", ()) or ())
             },

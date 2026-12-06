@@ -971,6 +971,7 @@ class MonitorSnapshot:
     operator_state: CanonicalOperatorState | None = None
     operator_events: tuple[CanonicalOperatorEvent, ...] = ()
     restore_health: RestoreHealth = RestoreHealth.NOT_ATTEMPTED
+    unusable_hooks: tuple[tuple[str, int], ...] = ()
 
     @cached_property
     def agent_group_resolution(self):
@@ -1717,6 +1718,7 @@ class LiveAgentMonitor(LiveSessionMemory):
         self.operator_state = empty_operator_state()
         self._canonical_projection = _CanonicalProjection()
         self._pending_operator_events: tuple[CanonicalOperatorEvent, ...] = ()
+        self._unusable_hooks: dict[str, int] = {}
         self._status_metadata_by_session: dict[str, StatusMetadata] = {}
         self._status_metadata_by_status: dict[str, StatusMetadata] = {}
         self._status_overlays_by_work_key: dict[WorkKey, CanonicalStatusOverlay] = {}
@@ -2006,6 +2008,9 @@ class LiveAgentMonitor(LiveSessionMemory):
                 observed_at_epoch=clock.wall_epoch,
             )
             if batch.unusable_hook:
+                provider = batch.source_key.provider_id
+                with self.lock:
+                    self._unusable_hooks[provider] = min(self._unusable_hooks.get(provider, 0) + 1, 2**31 - 1)
                 continue
             batches.append(batch)
             if type(normalized) is NormalizedProviderRecord:
@@ -2169,6 +2174,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             state = self.operator_state
             events = self._pending_operator_events
             self._pending_operator_events = ()
+            unusable_hooks = tuple(sorted(self._unusable_hooks.items()))
             health = self.restore_health
             supplemental, project_works = self._snapshot_inputs_locked(state, now)
         snapshot = _snapshot_from_operator_state(
@@ -2196,7 +2202,7 @@ class LiveAgentMonitor(LiveSessionMemory):
         for _child, harness, reason in sorted(failures - previous):
             logging.getLogger(__name__).info("unlinked worker: harness=%s reason=%s", harness, reason)
         self._lineage_failures = failures
-        return snapshot
+        return replace(snapshot, unusable_hooks=unusable_hooks) if unusable_hooks else snapshot
 
     def load_latest_state(self) -> None:
         if self.latest_state_path is None:
