@@ -47,6 +47,8 @@ DEFAULTS: Final[Mapping[str, object]] = MappingProxyType(
         "_capacity_notice_until": 0.0,
         "_claude_credential": None,
         "_claude_needs_sign_in": False,
+        "_completion_holds": None,
+        "_completion_holds_dirty": False,
         "_completion_summaries": None,
         "_held_completions": None,
         "_core_confetti_gate": None,
