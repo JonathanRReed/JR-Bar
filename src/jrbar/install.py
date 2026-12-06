@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import base64
 import errno
 import fcntl
 import glob
-import hashlib
 import json
 import os
 import queue
@@ -23,18 +21,14 @@ from collections import defaultdict, deque
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, Final
 
+from .hook_config_receipt import digest, edit_receipt, undo_edit
 from .private_io import (
     PrivateWriteTransaction,
-    RetentionPolicy,
-    atomic_private_write,
-    enforce_retention,
     ensure_private_directory,
-    read_private_bytes,
     read_private_bytes_with_identity,
     read_private_text,
     read_private_text_with_identity,
@@ -103,11 +97,10 @@ MANAGED_END = "# <<< jrbar hooks <<<"
 LEGACY_MANAGED_START = "# >>> agent-monitor hooks >>>"
 LEGACY_MANAGED_END = "# <<< agent-monitor hooks <<<"
 MANAGED_MARKERS = frozenset({MANAGED_START, MANAGED_END, LEGACY_MANAGED_START, LEGACY_MANAGED_END})
-BACKUP_MAX_FILES = 5
 
 
 def _backup_pattern(name: str) -> str:
-    """The glob that matches only the backups ``_backup_path`` names:
+    """The glob that matches the old installer's backup names:
     ``<name>.bak.<UTC stamp>.<pid>.<thread>.<32 hex digits>``. A copy a person
     made by hand (``<name>.bak.before-experiment``) is not ours to trim."""
     return f"{glob.escape(name)}.bak.????????T??????.??????Z.*.*.{'?' * 32}"
@@ -267,24 +260,6 @@ def _strict_hooks_object(data: dict[str, Any], *, path: Path) -> dict[str, Any]:
     return hooks
 
 
-def _backup_path(path: Path) -> Path:
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-    return path.with_name(
-        f"{path.name}.bak.{stamp}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}"
-    )
-
-
-def _finish_backup_retention(path: Path) -> None:
-    enforce_retention(
-        path.parent,
-        RetentionPolicy(
-            max_files=BACKUP_MAX_FILES,
-            patterns=(_backup_pattern(path.name),),
-            recursive=False,
-        ),
-    )
-
-
 def _fsync_provider_parent(transaction: PrivateWriteTransaction, path: Path) -> None:
     transaction.fsync_parent(path)
 
@@ -304,75 +279,65 @@ def _require_original_leaf(transaction: PrivateWriteTransaction, leaf: _Validate
     )
 
 
-def _config_receipt_path(path: Path) -> Path:
-    key = hashlib.sha256(os.fsencode(path.absolute())).hexdigest()
-    return default_state_dir() / "hook-originals" / f"{key}.json"
+def _config_receipt_path(path: Path, *, kind: str = "hooks") -> Path:
+    key = digest(os.fsencode(path.absolute()))
+    return default_state_dir() / "hook-edits" / f"{key}.{kind}.json"
 
 
-def _read_config_receipt(path: Path) -> tuple[_ValidatedInstallLeaf, str, bytes] | None:
+def _read_config_receipt(path: Path, *, kind: str = "hooks") -> tuple[_ValidatedInstallLeaf, dict] | None:
     try:
-        receipt = _validate_install_leaf(_config_receipt_path(path), max_bytes=2 * MAX_CONFIG_BYTES)
-        if receipt.contents is None:
-            return None
-        data = json.loads(receipt.contents)
-        original = base64.b64decode(data["original"], validate=True)
-        if len(original) <= MAX_CONFIG_BYTES and isinstance(data["installed_hash"], str):
-            return receipt, data["installed_hash"], original
-    except (OSError, ValueError, TypeError, KeyError):
-        return None
+        leaf = _validate_install_leaf(_config_receipt_path(path, kind=kind), max_bytes=MAX_CONFIG_BYTES)
+        if leaf.contents is not None:
+            data = json.loads(leaf.contents)
+            if isinstance(data, dict) and data.get("version") == 2:
+                return leaf, data
+    except (OSError, ValueError):
+        pass
     return None
 
 
-def _remember_config_original(
+def _remember_config_edit(
     transaction: PrivateWriteTransaction, leaf: _ValidatedInstallLeaf, installed: bytes,
-    managed_original: bool | None,
+    managed_original: bool, *, kind: str = "hooks",
 ) -> None:
     original = leaf.contents
     if original is None:
         return
-    receipt = _read_config_receipt(leaf.path)
-    if receipt is not None:
-        _, previous_hash, saved = receipt
-        if hashlib.sha256(original).hexdigest() != previous_hash:
+    previous = _read_config_receipt(leaf.path, kind=kind)
+    if previous is not None:
+        restored = undo_edit(original, previous[1])
+        if restored is None and managed_original:
+            _require_original_leaf(transaction, previous[0])
+            transaction.remove(previous[0].path)
             return
-        original = saved
-    else:
-        if managed_original is None:
-            lower = original.lower()
-            managed_original = any(marker in lower for marker in (
-                b"jrbar-hook", b"jrbar.hook_", b"sidepulse.hook_", b"agent-monitor hook-",
-                b"hook_entry.py", b"jrbar hooks >>>", b"jrbar-status",
-            ))
-        if managed_original:
-            # An install made before receipts has no original we can restore.
-            return
-    target = _config_receipt_path(leaf.path)
+        if restored is not None:
+            original = restored
+    elif managed_original:
+        return
+    edits = edit_receipt(original, installed)
+    if edits is None or undo_edit(installed, edits) != original:
+        return
+    target = _config_receipt_path(leaf.path, kind=kind)
     _prepare_install_parent(target)
-    record = receipt[0] if receipt is not None else _validate_install_leaf(target, max_bytes=2 * MAX_CONFIG_BYTES)
-    transaction.require_original(
-        target, record.contents, max_original_bytes=2 * MAX_CONFIG_BYTES,
-        expected_identity=record.identity, expected_parent_identity=record.parent_identity,
-    )
+    record = _validate_install_leaf(target, max_bytes=MAX_CONFIG_BYTES)
+    _require_original_leaf(transaction, record)
     transaction.write(
-        target,
-        json.dumps({"installed_hash": hashlib.sha256(installed).hexdigest(),
-                    "original": base64.b64encode(original).decode("ascii")}),
-        max_original_bytes=2 * MAX_CONFIG_BYTES,
+        target, json.dumps(edits), max_original_bytes=MAX_CONFIG_BYTES,
         expected_identity=record.identity, expected_parent_identity=record.parent_identity,
     )
 
 
 def _publish_uninstall(
-    leaf: _ValidatedInstallLeaf, replacement: str | bytes | None, *, restore_original: bool = True,
-) -> Path:
-    backup = _backup_path(leaf.path)
-    receipt = _read_config_receipt(leaf.path) if restore_original else None
-    if receipt is not None and hashlib.sha256(leaf.contents or b"").hexdigest() == receipt[1]:
-        replacement = receipt[2]
+    leaf: _ValidatedInstallLeaf, replacement: str | bytes | None, *, receipt_kind: str = "hooks",
+) -> None:
+    purge_config_backups(leaf.path)
+    receipt = _read_config_receipt(leaf.path, kind=receipt_kind)
+    if receipt is not None:
+        original = undo_edit(leaf.contents or b"", receipt[1])
+        if original is not None:
+            replacement = original
     with PrivateWriteTransaction() as transaction:
         _require_original_leaf(transaction, leaf)
-        transaction.write(backup, leaf.contents or b"", max_original_bytes=0,
-                          expected_parent_identity=leaf.parent_identity)
         if replacement is None:
             transaction.remove(leaf.path)
         else:
@@ -380,14 +345,8 @@ def _publish_uninstall(
                               expected_identity=leaf.identity, expected_parent_identity=leaf.parent_identity)
             _fsync_provider_parent(transaction, leaf.path)
         if receipt is not None:
-            record = receipt[0]
-            transaction.require_original(
-                record.path, record.contents, max_original_bytes=2 * MAX_CONFIG_BYTES,
-                expected_identity=record.identity, expected_parent_identity=record.parent_identity,
-            )
-            transaction.remove(record.path)
-    _finish_backup_retention(leaf.path)
-    return backup
+            _require_original_leaf(transaction, receipt[0])
+            transaction.remove(receipt[0].path)
 
 
 def _transactional_provider_publish(
@@ -395,11 +354,11 @@ def _transactional_provider_publish(
     config_leaf: _ValidatedInstallLeaf,
     target_log: Path,
     writes: dict[Path, str | bytes],
-    backup_config: bool,
     after_publish=None,
     remember_config: bool = False,
-    managed_original: bool | None = None,
-) -> Path | None:
+    managed_original: bool = False,
+    receipt_kind: str = "hooks",
+) -> None:
     validated: dict[Path, _ValidatedInstallLeaf] = {config_leaf.path: config_leaf}
     for path in writes:
         target = Path(path).expanduser()
@@ -408,25 +367,13 @@ def _transactional_provider_publish(
             validated[target] = _validate_install_leaf(target, max_bytes=MAX_CONFIG_BYTES)
     _prepare_install_parent(target_log)
     log_leaf = _validate_install_marker(target_log)
-    backup = (
-        _backup_path(config_leaf.path)
-        if backup_config and config_leaf.contents is not None
-        else None
-    )
+    purge_legacy_hook_state()
+    purge_config_backups(config_leaf.path)
     expected_writes = {
         Path(path).expanduser(): data.encode("utf-8") if isinstance(data, str) else bytes(data)
         for path, data in writes.items()
     }
     with PrivateWriteTransaction() as transaction:
-        if backup is not None:
-            backup_parent = _prepare_install_parent(backup)
-            transaction.write(
-                backup,
-                config_leaf.contents or b"",
-                max_original_bytes=0,
-                expected_identity=None,
-                expected_parent_identity=backup_parent,
-            )
         for path, payload in expected_writes.items():
             leaf = validated[path]
             _require_original_leaf(transaction, leaf)
@@ -440,7 +387,8 @@ def _transactional_provider_publish(
         if after_publish is not None:
             after_publish(transaction, expected_writes)
         if remember_config and config_leaf.path in expected_writes:
-            _remember_config_original(transaction, config_leaf, expected_writes[config_leaf.path], managed_original)
+            _remember_config_edit(transaction, config_leaf, expected_writes[config_leaf.path], managed_original,
+                                  kind=receipt_kind)
         transaction.ensure_empty_file(
             target_log,
             expected_identity=log_leaf.identity,
@@ -449,9 +397,6 @@ def _transactional_provider_publish(
         for path in expected_writes:
             _fsync_provider_parent(transaction, path)
         _verify_provider_install(transaction, expected_writes)
-    if backup is not None:
-        _finish_backup_retention(config_leaf.path)
-    return backup
 
 
 class CodexHookTrustStatus(str, Enum):
@@ -643,7 +588,6 @@ def install_codex_hooks(
                 config_leaf=config_leaf,
                 target_log=target_log,
                 writes={config: new_text},
-                backup_config=True,
                 remember_config=True,
                 managed_original=managed_original,
                 after_publish=after_publish,
@@ -660,7 +604,6 @@ def install_codex_hooks(
                     config_leaf=config_leaf,
                     target_log=target_log,
                     writes={config: trusted_text},
-                    backup_config=True,
                     remember_config=True,
                     managed_original=managed_original,
                 )
@@ -748,7 +691,6 @@ def install_claude_hooks(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: _json_config_text(data, config_leaf)},
-            backup_config=True,
             remember_config=True,
         )
 
@@ -800,7 +742,6 @@ def install_grok_hooks(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: _json_config_text(data, config_leaf)},
-            backup_config=True,
             remember_config=True,
         )
 
@@ -907,7 +848,6 @@ def install_kiro_hooks(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: new_text},
-            backup_config=bool(original),
         )
     legacy = legacy_kiro_agent_config_path() if config_path is None else config.with_name("sidepulse.json")
     if _remove_managed_kiro_agent_file(legacy, dry_run=dry_run):
@@ -975,7 +915,6 @@ def install_devin_hooks(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: _json_config_text(data, config_leaf)},
-            backup_config=True,
             remember_config=True,
         )
 
@@ -1032,7 +971,6 @@ def install_cursor_hooks(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: _json_config_text(data, config_leaf)},
-            backup_config=True,
             remember_config=True,
         )
 
@@ -1141,7 +1079,6 @@ def install_hermes_hooks(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: _hermes_dump(yaml, data)},
-            backup_config=True,
             remember_config=True,
         )
 
@@ -1308,7 +1245,6 @@ def install_openclaw_hooks(
                 config_leaf=config_leaf,
                 target_log=target_log,
                 writes=writes,
-                backup_config=json.dumps(data, sort_keys=True) != original,
                 remember_config=True,
             )
         except BaseException:
@@ -1482,7 +1418,6 @@ def install_pi_extension(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: new_text},
-            backup_config=bool(original),
         )
     return InstallResult("pi", config, target_log, changed, backup, dry_run)
 
@@ -1580,7 +1515,6 @@ def install_gemini_hooks(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: _json_config_text(data, config_leaf)},
-            backup_config=True,
             remember_config=True,
         )
     return InstallResult("gemini", config, target_log, changed, backup, dry_run)
@@ -1900,7 +1834,6 @@ def install_opencode_plugin(
             config_leaf=plugin_leaf,
             target_log=target_log,
             writes={plugin: source},
-            backup_config=False,
         )
     elif not dry_run:
         _prepare_install_parent(target_log)
@@ -2097,7 +2030,6 @@ def install_antigravity_hooks(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: _json_config_text(data, config_leaf)},
-            backup_config=True,
             remember_config=True,
         )
 
@@ -2402,6 +2334,9 @@ def uninstall_provider_hooks(provider: str, **kwargs: Any) -> InstallResult:
     if kwargs.get("dry_run"):
         return _uninstall_provider_hooks_unlocked(provider, **kwargs)
     with hook_mutation_lock(state_dir=state_dir, timeout=timeout):
+        purge_legacy_hook_state(state_dir)
+        config = kwargs.get("config_path") or kwargs.get("plugin_path") or PROVIDER_REGISTRY[provider].config_path(None)
+        _purge_provider_backups(provider, Path(config))
         return _uninstall_provider_hooks_unlocked(provider, **kwargs)
 
 
@@ -3049,27 +2984,6 @@ def ensure_codex_hooks_feature(text: str) -> str:
     return "".join(lines)
 
 
-def backup_file(path: Path) -> Path | None:
-    try:
-        contents = read_private_bytes(path)
-    except FileNotFoundError:
-        return None
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-    backup = path.with_name(
-        f"{path.name}.bak.{stamp}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}"
-    )
-    atomic_private_write(backup, contents)
-    enforce_retention(
-        path.parent,
-        RetentionPolicy(
-            max_files=BACKUP_MAX_FILES,
-            patterns=(_backup_pattern(path.name),),
-            recursive=False,
-        ),
-    )
-    return backup
-
-
 def purge_config_backups(config: Path, *, dry_run: bool = False) -> list[Path]:
     if _existing_directory_kind(config.parent) is None:
         return []
@@ -3085,10 +2999,38 @@ def purge_config_backups(config: Path, *, dry_run: bool = False) -> list[Path]:
             continue
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
             continue
-        if not dry_run:
-            candidate.unlink(missing_ok=True)
-        backups.append(candidate)
+        if dry_run or unlink_private_file_if_unchanged(candidate, expected_identity=(info.st_dev, info.st_ino)):
+            backups.append(candidate)
     return sorted(backups)
+
+
+def _purge_provider_backups(provider: str, config: Path) -> None:
+    purge_config_backups(config)
+    if provider in {"grok", "kiro"}:
+        purge_config_backups(config.with_name("sidepulse.json"))
+
+
+def purge_legacy_hook_state(state_dir: Path | None = None) -> None:
+    """Remove the old full-config and status-line copies without reading them."""
+    roots = {default_state_dir(), Path.home() / ".local/state/jrbar"}
+    if state_dir is not None:
+        roots.add(state_dir)
+    for root in roots:
+        statusline = root / "claude-statusline-backup.json"
+        if (info := _existing_regular_kind(statusline)) is not None:
+            unlink_private_file_if_unchanged(statusline, expected_identity=(info.st_dev, info.st_ino))
+        directory = root / "hook-originals"
+        if _existing_directory_kind(directory) is None:
+            continue
+        for path in directory.iterdir():
+            if re.fullmatch(r"[a-f0-9]{64}\.json", path.name) and (info := _existing_regular_kind(path)) is not None:
+                unlink_private_file_if_unchanged(path, expected_identity=(info.st_dev, info.st_ino))
+
+
+def purge_legacy_hook_backups() -> None:
+    purge_legacy_hook_state()
+    for provider, spec in PROVIDER_REGISTRY.items():
+        _purge_provider_backups(provider, spec.config_path(None))
 
 
 def _existing_directory_kind(path: Path) -> os.stat_result | None:

@@ -520,25 +520,25 @@ def test_openclaw_late_write_failure_rolls_back_all_provider_owned_files__and_1_
 
 
 
-def test_provider_backups_are_bounded_and_retain_exact_preinstall_bytes(
-    tmp_path: Path,
-) -> None:
-    """Dropping retention would grow private provider backups without bound."""
-    config = tmp_path / "claude" / "settings.json"
-    log = tmp_path / "state" / "claude.jsonl"
-    _private_log(log)
-    expected_snapshots: list[bytes] = []
+def test_provider_edit_receipts_do_not_accumulate_after_config_changes(tmp_path: Path, monkeypatch) -> None:
+    from jrbar.state_paths import default_state_dir
 
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    config = tmp_path / "claude/settings.json"
+    log = tmp_path / "state/claude.jsonl"
+    _private_log(log)
     for revision in range(8):
-        original = json.dumps({"unrelated": revision}, indent=2).encode() + b"\n"
-        _private_file(config, original.decode())
-        expected_snapshots.append(original)
+        original = json.dumps({"private": f"fixture-private-{revision}"}, indent=2) + "\n"
+        _private_file(config, original)
         install_claude_hooks(log, config, python_executable="python3")
 
-    backups = sorted(config.parent.glob(f"{config.name}.bak.*"))
-    assert len(backups) == 5
-    assert {backup.read_bytes() for backup in backups}.issubset(set(expected_snapshots))
-    assert json.loads(config.read_text())["unrelated"] == 7
+    assert list(config.parent.glob(f"{config.name}.bak.*")) == []
+    receipts = list((default_state_dir() / "hook-edits").glob("*.json"))
+    assert len(receipts) == 1
+    assert "fixture-private" not in receipts[0].read_text()
+    assert uninstall_provider_hooks("claude", config_path=config, log_path=log).changed
+    assert config.read_text() == original
+    assert not receipts[0].exists()
 
 
 @pytest.mark.parametrize(
@@ -587,23 +587,16 @@ def test_each_provider_post_verify_failure_rolls_back_only_its_owned_files(
     assert log.read_text() == ""
 
 
-def test_retention_trims_only_the_backups_the_installer_made(tmp_path: Path) -> None:
-    from jrbar.install import BACKUP_MAX_FILES, backup_file
+def test_purge_leaves_handmade_provider_backups_alone(tmp_path: Path) -> None:
+    from jrbar.install import purge_config_backups
 
     config = tmp_path / "settings.json"
     _private_file(config, "{}")
-    # Copies a person made by hand sit beside the config and share its prefix.
-    own = []
-    for index in range(1, BACKUP_MAX_FILES + 2):
-        mine = tmp_path / f"settings.json.bak.before-experiment-{index}"
-        mine.write_text(f"hand-made {index}")
-        own.append(mine)
+    manual = config.with_name(f"{config.name}.bak.before-experiment")
+    manual.write_text("hand-made copy")
+    generated = config.with_name(f"{config.name}.bak.20260101T000000.000000Z.1.2." + "a" * 32)
+    generated.write_text("previous installer copy")
 
-    for index in range(BACKUP_MAX_FILES + 3):
-        config.write_text(str(index))
-        backup_file(config)
-
-    assert all(path.read_text().startswith("hand-made") for path in own if path.exists())
-    assert all(path.exists() for path in own), "a person's own copies are never trimmed"
-    made = [path for path in tmp_path.glob("settings.json.bak.*") if path not in own]
-    assert len(made) == BACKUP_MAX_FILES
+    assert purge_config_backups(config) == [generated]
+    assert manual.read_text() == "hand-made copy"
+    assert not generated.exists()

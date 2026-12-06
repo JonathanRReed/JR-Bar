@@ -115,16 +115,16 @@ def test_wrap_then_unwrap_restores_it_exactly(places) -> None:
     assert _read(settings) == {"statusLine": theirs, "model": "opus"}
 
 
-def test_unwrap_works_even_without_the_backup(places) -> None:
+def test_unwrap_restores_the_command_without_a_backup(places) -> None:
     settings, state, shim = places
     theirs = {"type": "command", "command": "echo hi"}
     settings.write_text(json.dumps({"statusLine": theirs}))
     install_statusline(shim=shim, settings_path=settings, state_dir=state, wrap=True)
-    (state / "claude-statusline-backup.json").unlink()
+    assert not (state / "claude-statusline-backup.json").exists()
 
     uninstall_statusline(settings_path=settings, state_dir=state)
 
-    assert _read(settings)["statusLine"]["command"] == "echo hi"
+    assert _read(settings)["statusLine"] == theirs
 
 
 def test_uninstall_leaves_someone_elses_statusline_alone(places) -> None:
@@ -249,7 +249,7 @@ def test_statusline_install_preserves_a_concurrent_replacement(places, monkeypat
         install_statusline(shim=shim, settings_path=settings, state_dir=state)
 
     assert settings.read_bytes() == changed_by_user
-    assert not (state / source.BACKUP_FILE_NAME).exists()
+    assert not (state / "claude-statusline-backup.json").exists()
 
 
 @pytest.mark.parametrize(

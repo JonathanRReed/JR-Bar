@@ -2214,7 +2214,7 @@ for (const event of [
             data = json.loads(config.read_text())
             commands = [hook["command"] for entry in data["hooks"]["PreToolUse"] for hook in entry["hooks"]]
             self.assertTrue(first.changed)
-            self.assertIsNotNone(first.backup_path)
+            self.assertIsNone(first.backup_path)
             self.assertFalse(second.changed)
             self.assertEqual(config.read_text(), first_text)
             self.assertEqual(commands.count(agent_deck), 1)
@@ -9162,7 +9162,7 @@ class PrivateStateSecurityTests(unittest.TestCase):
     def test_socket_and_openclaw_path_safety(self) -> None:
         """The socket is private before listen; IPC refuses symlink sockets
         and never unlinks a swapped path; the OpenClaw installer
-        round-trips privately with bounded backups and refuses a
+        round-trips privately with removable hook edits and refuses a
         symlinked hook directory."""
         # --- scenario: socket_is_private_before_listen_and_remains_functional
         import socket as socket_module
@@ -9248,8 +9248,7 @@ class PrivateStateSecurityTests(unittest.TestCase):
             self.assertTrue(socket_path.is_symlink())
             self.assertEqual(outside.read_text(), "outside")
 
-        # --- scenario: openclaw_installer_round_trip_is_private_and_backups_are_bounded
-        from jrbar.install import BACKUP_MAX_FILES, backup_file
+        # --- scenario: openclaw_installer_round_trip_keeps_no_config_copy
 
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -9263,8 +9262,7 @@ class PrivateStateSecurityTests(unittest.TestCase):
             handler_dir = base / "hooks" / "jrbar-status"
             self.assertTrue(result.changed)
             self.assertEqual(json.loads(config.read_text())["unknown"], {"keep": True})
-            self.assertEqual(result.backup_path.read_text(), json.dumps(original))
-            preserved_config = result.backup_path.read_text()
+            self.assertIsNone(result.backup_path)
             unrelated_nested = base / "unrelated-provider-state"
             unrelated_nested.mkdir(mode=0o755)
             unrelated_nested.chmod(0o755)
@@ -9272,25 +9270,16 @@ class PrivateStateSecurityTests(unittest.TestCase):
                 self.assertEqual(self._mode(directory), 0o700, directory)
             for path in (
                 config,
-                result.backup_path,
                 log,
                 handler_dir / "handler.ts",
                 handler_dir / "HOOK.md",
             ):
                 self.assertEqual(self._mode(path), 0o600, path)
 
-            for index in range(BACKUP_MAX_FILES + 3):
-                config.write_text(str(index))
-                backup_file(config)
-            backups = sorted(base.glob("openclaw.json.bak.*"))
-            self.assertEqual(len(backups), BACKUP_MAX_FILES)
-            self.assertTrue(all(self._mode(path) == 0o600 for path in backups))
+            self.assertEqual(list(base.glob("openclaw.json.bak.*")), [])
             self.assertEqual(self._mode(unrelated_nested), 0o755)
-
-            config.write_text(json.dumps(json.loads(preserved_config)))
-            install_openclaw_hooks(log, config, python_executable="python3")
             uninstall_openclaw_hooks(log, config)
-            self.assertEqual(json.loads(config.read_text())["unknown"], {"keep": True})
+            self.assertEqual(config.read_text(), json.dumps(original))
 
         # --- scenario: openclaw_install_and_uninstall_refuse_symlink_hook_directory
         with tempfile.TemporaryDirectory() as tmp:

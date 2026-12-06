@@ -51,7 +51,6 @@ from .wording import quota_used
 STATUSLINE_SOURCE_ID = "claude-statusline"
 STATUSLINE_TEXT_NAME = "statusline.txt"
 READING_FILE_NAME = "claude-statusline.json"
-BACKUP_FILE_NAME = "claude-statusline-backup.json"
 MAX_TEXT_BYTES = 256
 MAX_PAYLOAD_BYTES = 256 * 1024
 #: A reading older than this no longer stands in for OAuth.
@@ -474,10 +473,6 @@ def claude_settings_path(home: Path | None = None, env=None) -> Path:
     return primary_claude_projects(env=env, home=home).parent / "settings.json"
 
 
-def _backup_path(state_dir: Path) -> Path:
-    return Path(state_dir) / BACKUP_FILE_NAME
-
-
 def _read_settings(settings_path: Path, *, dry_run: bool):
     from .install import _decode_config, _strict_json_object, _validated_optional_config
 
@@ -495,9 +490,9 @@ def install_statusline(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Point Claude Code's statusLine at the shim. Never overwrites: an
-    existing statusLine is refused, or with ``wrap`` kept (it runs after
-    JR-Bar's line) and saved so uninstall can put it back."""
-    from .install import hook_mutation_lock
+    existing statusLine is refused, or with ``wrap`` kept in the command so
+    it runs after JR-Bar's line and can be unwrapped on uninstall."""
+    from .install import hook_mutation_lock, purge_legacy_hook_state
 
     with nullcontext() if dry_run else hook_mutation_lock(state_dir=state_dir):
         leaf, data = _read_settings(settings_path, dry_run=dry_run)
@@ -522,17 +517,18 @@ def install_statusline(
         entry: dict[str, Any] = dict(current) if isinstance(current, dict) else {"type": "command"}
         entry["type"] = "command"
         entry["command"] = statusline_command(shim, then=previous_command)
-        entry.setdefault("padding", 0)
+        if current is None:
+            entry["padding"] = 0
         data["statusLine"] = entry
         if not dry_run:
             from .install import _json_config_text, _transactional_provider_publish
             from .providers import detect_log_path
 
-            backup = {"version": 1, "settings": str(settings_path), "previous": current, "installed_at": time.time()}
+            purge_legacy_hook_state(state_dir)
             _transactional_provider_publish(
                 config_leaf=leaf, target_log=detect_log_path("claude"),
-                writes={settings_path: _json_config_text(data, leaf), _backup_path(state_dir): json.dumps(backup, sort_keys=True)},
-                backup_config=True,
+                writes={settings_path: _json_config_text(data, leaf)},
+                remember_config=current is None, receipt_kind="statusline",
             )
         return {"changed": True, "wrapped": previous_command is not None, "settings": str(settings_path)}
 
@@ -540,25 +536,17 @@ def install_statusline(
 def uninstall_statusline(*, settings_path: Path, state_dir: Path, dry_run: bool = False) -> dict[str, Any]:
     """Put back the statusLine JR-Bar replaced, or remove JR-Bar's own.
     A statusLine that is not JR-Bar's is left alone."""
-    from .install import hook_mutation_lock
+    from .install import hook_mutation_lock, purge_legacy_hook_state
 
     with nullcontext() if dry_run else hook_mutation_lock(state_dir=state_dir):
         leaf, data = _read_settings(settings_path, dry_run=True)
+        if not dry_run:
+            purge_legacy_hook_state(state_dir)
         current = data.get("statusLine")
         if not is_ours(current):
             return {"changed": False, "restored": False, "settings": str(settings_path)}
         previous = None
-        backup_file = _backup_path(state_dir)
-        try:
-            from .private_io import read_private_text
-
-            backup = json.loads(read_private_text(backup_file, max_bytes=64 * 1024))
-            if isinstance(backup, dict) and backup.get("settings") == str(settings_path):
-                previous = backup.get("previous")
-        except (OSError, ValueError):
-            backup = None
-        if previous is None and " --then " in str(current.get("command")):
-            # No backup, but the wrapped command is in our own line: unwrap it.
+        if " --then " in str(current.get("command")):
             import shlex
 
             parts = shlex.split(str(current["command"]))
@@ -571,11 +559,7 @@ def uninstall_statusline(*, settings_path: Path, state_dir: Path, dry_run: bool 
         if not dry_run:
             from .install import _json_config_text, _publish_uninstall
 
-            _publish_uninstall(leaf, _json_config_text(data, leaf), restore_original=False)
-            try:
-                backup_file.unlink()
-            except OSError:
-                pass
+            _publish_uninstall(leaf, _json_config_text(data, leaf), receipt_kind="statusline")
         return {"changed": True, "restored": previous is not None, "settings": str(settings_path)}
 
 
