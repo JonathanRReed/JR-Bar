@@ -529,11 +529,11 @@ def test_scan_provider_pass_reports_what_the_bounded_scan_left(tmp_path, monkeyp
     seen: dict = {}
 
     def fake(cache, **options):
+        assert cache is None
         seen.update(options)
         return totals
 
     monkeypatch.setattr("jrbar.provider_homes.scan_usage_all_homes", fake)
-    monkeypatch.setattr(history, "default_state_dir", lambda *_a, **_k: tmp_path)
 
     bounded = history.scan_provider_pass("codex", days=30, home=tmp_path, seconds=1.5)
     assert [record[0] for record in bounded.records] == ["codex"]

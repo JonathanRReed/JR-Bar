@@ -22,7 +22,6 @@ from typing import Any, Final
 
 from . import usage_stats
 from .local_token_history import LOCAL_HISTORY_PROVIDERS
-from .state_paths import default_state_dir
 
 RANGE_DAYS: Final = {"7d": 7, "30d": 30, "90d": 90, "365d": 365}
 HOURS_SHOWN: Final = 7 * 24
@@ -389,7 +388,7 @@ def scan_provider_pass(
     # provider_extra_homes), each real folder once.
     options = {} if seconds is None else {"budget": usage_stats.ScanBudget(seconds)}
     totals = scan_usage_all_homes(
-        default_state_dir() / "usage-scan-cache.json",
+        None,
         aggregate=True,
         since_epoch=start.timestamp(),
         provider_ids=(provider,),

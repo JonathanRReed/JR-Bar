@@ -747,7 +747,7 @@ def _build_payload(
     # Every Claude and Codex home (CLAUDE_CONFIG_DIR, CODEX_HOME and
     # provider_extra_homes), each real folder once (provider_homes).
     totals = native_reuse.collect(settings, period_start.timestamp(), native_binding) if native_reuse is not None and native_binding is not None else scan_usage_all_homes(
-        default_state_dir() / "usage-scan-cache.json",
+        None,
         aggregate=True,
         since_epoch=period_start.timestamp(), provider_ids=provider_ids,
         budget=usage_stats.ScanBudget(GRAPH_PASS_SECONDS),

@@ -368,7 +368,30 @@ def run_startup_migration() -> MigrationReport | None:
         remove_foreign_claude_history(default_state_dir())
     except (OSError, ValueError) as exc:
         _log.warning("migration: foreign Claude hooks not removed (%s)", type(exc).__name__)
+    try:
+        _remove_retired_usage_sidecar(default_state_dir())
+    except OSError as exc:
+        _log.warning("migration: legacy usage sidecar not removed (%s)", type(exc).__name__)
     return report
+
+
+def _remove_retired_usage_sidecar(state_dir: Path) -> None:
+    """Retire the old graph sidecar only when its JSON cache is absent."""
+    from .private_io import unlink_private_file_if_unchanged
+
+    graph_cache = state_dir / "usage-scan-cache.json"
+    try:
+        graph_cache.lstat()
+        return
+    except FileNotFoundError:
+        pass
+    sidecar = state_dir / "usage-scan-cache.files.sqlite3"
+    try:
+        info = sidecar.lstat()
+    except FileNotFoundError:
+        return
+    if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1:
+        unlink_private_file_if_unchanged(sidecar, expected_identity=(info.st_dev, info.st_ino))
 
 
 def remove_foreign_claude_history(state_dir: Path) -> None:

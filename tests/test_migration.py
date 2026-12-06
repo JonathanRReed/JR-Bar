@@ -304,3 +304,26 @@ def test_cli_setup_runs_the_migration_first(monkeypatch: pytest.MonkeyPatch, cap
     out = capsys.readouterr().out
     assert "migration: would copy 1 SidePulse entries" in out
     assert "config: 1 -> /new/config" in out
+
+
+@pytest.mark.parametrize("held_by", [None, "legacy-cache", "symlink"])
+def test_startup_removes_only_the_orphaned_legacy_usage_sidecar(tmp_path, monkeypatch, held_by):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr("jrbar.status_bar_launch.remove_retired_launch_agents", lambda: [])
+    state = tmp_path / "jrbar"
+    state.mkdir(mode=0o700)
+    sidecar = state / "usage-scan-cache.files.sqlite3"
+    active = state / "token-history.sqlite3"
+    active.write_bytes(b"synthetic active database")
+    if held_by == "symlink":
+        sidecar.symlink_to(active)
+    else:
+        sidecar.write_bytes(b"synthetic legacy database")
+    if held_by == "legacy-cache":
+        (state / "usage-scan-cache.json").write_text("{}")
+
+    migration.run_startup_migration()
+    migration.run_startup_migration()
+    assert sidecar.exists() == (held_by is not None)
+    assert active.read_bytes() == b"synthetic active database"
