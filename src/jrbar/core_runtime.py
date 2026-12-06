@@ -8107,6 +8107,8 @@ def build_headless_controller_class() -> type:
             )
             server.start()
             self._core = server
+            if os.environ.get("JRBAR_SUPERVISED") == "1":
+                print("jrbar core: socket ready", flush=True)
             # A decide-lane hold that lapses, is let go or is decided changes
             # what every ask card may offer; the broker says so here.
             from .answer_decisions import default_decision_broker

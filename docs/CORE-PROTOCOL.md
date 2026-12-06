@@ -62,7 +62,9 @@ A saved Factory API key takes priority over its browser session.
   is set or the app bundles a core executable. In other builds the app
   connects to the configured socket. A verified listener on the core socket
   makes a second daemon exit 75. The app retries in ten seconds.
-  A probe failure has its own error and leaves the path in place. A supervised
+  The bundled core writes `jrbar core: socket ready` once it is listening.
+  The app starts its connection then. A probe failure has its own error
+  and leaves the path in place. A supervised
   daemon (`JRBAR_SUPERVISED=1`) exits on its own when its parent is gone, and
   is handed a new app secret on its stdin at every start (see "Who may send
   what"). When the app finds that the daemon on the socket will not take its

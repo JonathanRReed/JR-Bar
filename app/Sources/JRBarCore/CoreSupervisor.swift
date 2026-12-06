@@ -54,6 +54,8 @@ public final class CoreSupervisor: @unchecked Sendable {
     /// twice). Nil, or a nil answer: the child gets the secret alone.
     public let sealKey: (@Sendable () -> SettingsSealHandoff?)?
     private let serveToken: (@Sendable () -> String?)?
+    private let waitsForSocket: Bool
+    static let socketReadyLine = "jrbar core: socket ready"
 
     public var onOutput: (@Sendable (_ stream: String, _ line: String) -> Void)?
     public var onStateChange: (@Sendable (State) -> Void)?
@@ -82,10 +84,11 @@ public final class CoreSupervisor: @unchecked Sendable {
     public init(executable: String, arguments: [String] = [], environment: [String: String]? = nil,
                 maxFailures: Int = 10, failureWindow: TimeInterval = 120, backoffScale: Double = 1.0,
                 authSecret: CoreAuthSecret? = nil, sealKey: (@Sendable () -> SettingsSealHandoff?)? = nil,
-                serveToken: (@Sendable () -> String?)? = nil) {
+                serveToken: (@Sendable () -> String?)? = nil, waitsForSocket: Bool = false) {
         self.authSecret = authSecret
         self.sealKey = sealKey
         self.serveToken = serveToken
+        self.waitsForSocket = waitsForSocket
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
@@ -266,6 +269,7 @@ public final class CoreSupervisor: @unchecked Sendable {
         }
         let output = CoreProcessOutput(stdout: stdout.fileHandleForReading, stderr: stderr.fileHandleForReading,
                                        queue: queue) { [weak self] stream, line in
+            if stream == "stdout", line == Self.socketReadyLine { self?.childReady(generation: myGeneration) }
             self?.onOutput?(stream, line)
         }
         process.terminationHandler = { [weak self] finished in
@@ -304,11 +308,24 @@ public final class CoreSupervisor: @unchecked Sendable {
         let pid = process.processIdentifier
         authSecret?.setDaemonPID(pid)
         let newState = State.running(pid: pid)
-        let changed = replaceState(newState)
+        let changed = !waitsForSocket && replaceState(newState)
         lock.unlock()
         onOutput?("supervisor", "core started (pid \(pid))")
         // The state was committed under the lock; only announce it if a
         // racing stop() has not already published `.stopped`.
+        if changed, state == newState { onStateChange?(newState) }
+    }
+
+    private func childReady(generation expectedGeneration: Int) {
+        lock.lock()
+        guard waitsForSocket, !stopping, generation == expectedGeneration,
+              let child = process, child.isRunning else {
+            lock.unlock()
+            return
+        }
+        let newState = State.running(pid: child.processIdentifier)
+        let changed = replaceState(newState)
+        lock.unlock()
         if changed, state == newState { onStateChange?(newState) }
     }
 
@@ -585,6 +602,7 @@ extension CoreSupervisor {
     public convenience init(bundled: BundledCore, backoffScale: Double = 1.0, authSecret: CoreAuthSecret? = nil,
                             sealKey: (@Sendable () -> SettingsSealHandoff?)? = nil) {
         self.init(executable: bundled.executable, arguments: ["core"], environment: bundled.environment,
-                  backoffScale: backoffScale, authSecret: authSecret, sealKey: sealKey, serveToken: { ServeToken.load() })
+                  backoffScale: backoffScale, authSecret: authSecret, sealKey: sealKey,
+                  serveToken: { ServeToken.load() }, waitsForSocket: true)
     }
 }

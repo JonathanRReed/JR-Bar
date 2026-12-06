@@ -33,12 +33,16 @@ struct CoreSupervisorTests {
         let retry = Mutex<(@Sendable () -> Void)?>(nil)
         let script = """
         if [ -f "$1" ]; then exit 75; fi
+        echo '\(CoreSupervisor.socketReadyLine)'
         exec /usr/bin/python3 -u -c 'import signal; print("ready"); signal.pause()'
         """
         let supervisor = CoreSupervisor(
-            executable: "/bin/sh", arguments: ["-c", script, "fixture", occupied.path], maxFailures: 1
+            executable: "/bin/sh", arguments: ["-c", script, "fixture", occupied.path], maxFailures: 1,
+            waitsForSocket: true
         )
         let ready = TestSignal()
+        let log = Log()
+        supervisor.onStateChange = { log.add($0) }
         supervisor.onOutput = { _, line in if line == "ready" { ready.signal() } }
         supervisor.externalRetryHook = { delay, action in
             #expect(delay == 10)
@@ -49,6 +53,7 @@ struct CoreSupervisorTests {
         supervisor.start()
         #expect(await scheduled.wait())
         #expect(supervisor.state == .externalDaemon)
+        #expect(log.states == [.externalDaemon])
         #expect(supervisor.recentFailures == 0)
         try FileManager.default.removeItem(at: occupied)
         let action = try #require(retry.withLock { $0 })
