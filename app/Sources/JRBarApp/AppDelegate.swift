@@ -845,7 +845,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         refreshAlcoveFollowing()
         feed?.start()
         monitor?.start()
-        if supervisor == nil { core.start() }
+        Self.updateCoreConnection(for: supervisor == nil ? nil : .idle, start: core.start, stop: core.stop)
         // Turn on whatever the Utilities page has on — a parked utility
         // owns nothing until this lands.
         if isolatedPreview == nil {
@@ -1220,14 +1220,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         supervisor.onStateChange = { [weak self, weak core, weak store] state in
             Task { @MainActor [weak self, weak core, weak store] in
                 store?.supervisorState = state
-                switch state {
-                case .running:
+                Self.updateCoreConnection(for: state, start: {
                     core?.start()
                     core?.retryNow()
-                case .externalDaemon:
+                }, stop: {
                     core?.stop()
-                default: break
-                }
+                })
                 self?.coreDidChange()
             }
         }
@@ -1247,6 +1245,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 guard let self, let supervisor, !self.isQuitting else { return }
                 self.coreLifecycle.async { supervisor.start() }
             }
+        }
+    }
+
+    static func updateCoreConnection(for state: CoreSupervisor.State?, start: () -> Void, stop: () -> Void) {
+        switch state {
+        case nil, .running?: start()
+        case .externalDaemon?: stop()
+        default: break
         }
     }
 

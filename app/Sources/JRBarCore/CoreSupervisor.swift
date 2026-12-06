@@ -77,6 +77,7 @@ public final class CoreSupervisor: @unchecked Sendable {
     var secretGenerator: @Sendable () -> Data? = { CoreAuthSecret.generate() }
     /// Tests hold the deadline action and advance it without waiting.
     var restartEscalationHook: (@Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void)?
+    var externalRetryHook: (@Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void)?
 
     public init(executable: String, arguments: [String] = [], environment: [String: String]? = nil,
                 maxFailures: Int = 10, failureWindow: TimeInterval = 120, backoffScale: Double = 1.0,
@@ -330,10 +331,11 @@ public final class CoreSupervisor: @unchecked Sendable {
             self.process = nil
             authSecret?.set(nil)
         }
-        // The child uses EX_TEMPFAIL for an occupied core socket. Keep the
-        // existing service intact and let the person decide when to retry.
+        // EX_TEMPFAIL means a confirmed listener. Retry without counting
+        // it as a crash or removing the existing service.
         let occupied = current && !stopping && signal == nil && exit.status == 75
         let occupiedChanged = occupied && replaceState(.externalDaemon)
+        let retry = occupied ? scheduleRestart(generation: generation) : nil
         lock.unlock()
         if let signal {
             onOutput?("supervisor", "core exited on signal \(signal)")
@@ -343,6 +345,11 @@ public final class CoreSupervisor: @unchecked Sendable {
         guard current, !stopping else { return }
         if occupied {
             if occupiedChanged, state == .externalDaemon { onStateChange?(.externalDaemon) }
+            if let retry {
+                let delay: TimeInterval = 10
+                if let externalRetryHook { externalRetryHook(delay, retry.action) }
+                else { queue.asyncAfter(deadline: .now() + delay, execute: retry.work) }
+            }
             return
         }
         recordFailure(generation: generation)
@@ -367,22 +374,30 @@ public final class CoreSupervisor: @unchecked Sendable {
             return
         }
         let delay = CoreBackoff.delay(afterFailures: failures) * backoffScale
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.lock.lock()
-            let cancelled = self.stopping || self.process != nil || self.launching
-                || self.generation != expectedGeneration
-            if self.generation == expectedGeneration { self.restartTimer = nil }
-            self.lock.unlock()
-            if !cancelled { self.spawn() }
-        }
-        restartTimer?.cancel()
-        restartTimer = work
+        let work = scheduleRestart(generation: expectedGeneration)
         let newState = State.backingOff(failures: failures, delay: delay)
         let changed = replaceState(newState)
         lock.unlock()
         if changed, state == newState { onStateChange?(newState) }
-        queue.asyncAfter(deadline: .now() + delay, execute: work)
+        queue.asyncAfter(deadline: .now() + delay, execute: work.work)
+    }
+
+    // Must be called under lock.
+    private func scheduleRestart(generation expectedGeneration: Int)
+        -> (work: DispatchWorkItem, action: @Sendable () -> Void) {
+        let action: @Sendable () -> Void = { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let cancelled = self.stopping || self.process != nil || self.launching
+                || self.generation != expectedGeneration || self.restartTimer == nil
+            if self.generation == expectedGeneration { self.restartTimer = nil }
+            self.lock.unlock()
+            if !cancelled { self.spawn() }
+        }
+        let work = DispatchWorkItem(block: action)
+        restartTimer?.cancel()
+        restartTimer = work
+        return (work, action)
     }
 
     private func prunedExits() -> [Date] {

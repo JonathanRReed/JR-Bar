@@ -59,9 +59,10 @@ A saved Factory API key takes priority over its browser session.
   instead; only a reply with nothing writable in it is dropped.
 - Clients: up to 4 at once; the fifth is refused. A connection is `unauthenticated` until it proves it is the JR-Bar app (see "Who may send what"); the peer's pid is recorded in the daemon's log lines about it.
 - Lifecycle: the app launches the daemon as a child when `JRBAR_CORE_EXEC`
-  is set (`CoreSupervisor`), otherwise it connects to whatever listens.
-  The daemon refuses to start (exit 2) while another JR-Bar, the old
-  Python status bar included, owns the hook event socket. A supervised
+  is set or the app bundles a core executable. In other builds the app
+  connects to the configured socket. A verified listener on the core socket
+  makes a second daemon exit 75. The app retries in ten seconds.
+  A probe failure has its own error and leaves the path in place. A supervised
   daemon (`JRBAR_SUPERVISED=1`) exits on its own when its parent is gone, and
   is handed a new app secret on its stdin at every start (see "Who may send
   what"). When the app finds that the daemon on the socket will not take its

@@ -208,12 +208,10 @@ class CoreSocketInUseError(OSError):
 def core_socket_occupied(path: Path) -> bool:
     try:
         guard, identity = _open_existing_socket_path(path)
-    except OSError:
+    except FileNotFoundError:
         return False
     try:
-        return not _existing_socket_refuses_connections(guard, identity)
-    except OSError:
-        return True
+        return not _existing_socket_refuses_connections(guard, identity, report_probe_error=True)
     finally:
         guard.close()
 
@@ -548,7 +546,7 @@ class CoreServer:
                 try:
                     identity = _bind_socket_in_guard(server, guard)
                 except OSError as error:
-                    if error.errno == errno.EADDRINUSE:
+                    if error.errno == errno.EADDRINUSE and core_socket_occupied(path):
                         raise CoreSocketInUseError(f"another process took the core socket: {path}") from error
                     raise
                 guard.chmod_socket(identity, 0o600)
@@ -683,8 +681,8 @@ class CoreServer:
         if info.st_uid != os.geteuid():
             raise OSError(f"refusing a core socket owned by another user: {guard.target}")
         expected = _identity(info)
-        if not _existing_socket_refuses_connections(guard, expected):
-            raise CoreSocketInUseError(f"refusing to replace a live or unproven socket: {guard.target}")
+        if not _existing_socket_refuses_connections(guard, expected, report_probe_error=True):
+            raise CoreSocketInUseError(f"another process already owns the core socket at {guard.target}")
         guard.unlink_socket(expected)
 
     @staticmethod

@@ -88,6 +88,25 @@ struct StatusMenuLinesTests {
                 == "Background service unavailable")
     }
 
+    @Test func occupiedSocketNamesTheOtherListenerUntilRecovery() {
+        #expect(StatusMenuLines.monitor(.idle, hasState: false, supervisor: .externalDaemon)
+            == "Another process is using JR-Bar's background service socket.")
+        #expect(StatusMenuLines.monitor(.connected, hasState: true, supervisor: .running(pid: 42))
+            == "Background service · Connected")
+    }
+
+    @MainActor @Test func theAppWaitsForItsOwnDaemonBeforeConnecting() {
+        var transitions: [String] = []
+        let start = { transitions.append("connected") }
+        let stop = { transitions.append("disconnected") }
+
+        AppDelegate.updateCoreConnection(for: .idle, start: start, stop: stop)
+        #expect(transitions.isEmpty)
+        AppDelegate.updateCoreConnection(for: .externalDaemon, start: start, stop: stop)
+        AppDelegate.updateCoreConnection(for: .running(pid: 42), start: start, stop: stop)
+        #expect(transitions == ["disconnected", "connected"])
+    }
+
     @Test func noLineShowsRawText() {
         let raw = ["core closed the socket", "core sent no hello within 5 s", "Connection refused"]
         for reason in raw {

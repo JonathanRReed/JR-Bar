@@ -1899,6 +1899,26 @@ def test_core_reports_an_occupied_socket_before_starting_services(short_tmp_path
     assert "already owns" in capsys.readouterr().err
 
 
+def test_core_reports_a_failed_socket_probe_as_its_own_error(short_tmp_path, monkeypatch, capsys) -> None:
+    import socket
+
+    from jrbar import core_runtime
+
+    path = short_tmp_path / "core.sock"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as existing:
+        existing.bind(str(path))
+    inode = path.stat().st_ino
+    monkeypatch.setattr(core_runtime, "authority_from_process", lambda **_kwargs: pytest.fail("daemon started"))
+
+    def refuse(*_args):
+        raise PermissionError("fixture socket access denied")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    assert core_runtime.run_core(["--socket", str(path)]) != 75
+    assert "fixture socket access denied" in capsys.readouterr().err
+    assert path.stat().st_ino == inode
+
+
 def test_serve_server_tracks_serve_enabled_and_the_token__and_2_more(headless, monkeypatch: pytest.MonkeyPatch) -> None:
     # --- scenario: serve_server_tracks_serve_enabled_and_the_token
     """Settings > Remote's switch runs the loopback endpoint it describes."""

@@ -5598,6 +5598,7 @@ def build_headless_controller_class() -> type:
             except Exception:
                 # AppKit swallows exceptions raised in delegate callbacks; a
                 # daemon that came up half-way must say so and stop.
+                self._core_startup_exit_status = 1
                 legacy.log_status_bar(f"core: launch failed: {traceback.format_exc(limit=8)}")
                 self._core_stop_server()
                 _application().terminate_(self)
@@ -10112,7 +10113,12 @@ def run_core(argv: list[str] | None = None) -> int:
     os.environ.pop(SERVE_ACCESS_TOKEN_ENV, None)
     args = build_core_parser().parse_args(argv)
     socket_path = Path(args.socket).expanduser() if args.socket else default_core_socket_path()
-    if core_socket_occupied(socket_path):
+    try:
+        occupied = core_socket_occupied(socket_path)
+    except OSError as error:
+        print(f"jrbar core: could not check the core socket at {socket_path}: {error}", file=sys.stderr)
+        return 1
+    if occupied:
         print(f"jrbar core: another process already owns the core socket at {socket_path}.", file=sys.stderr)
         return CORE_SOCKET_IN_USE_EXIT
     from . import daemon_controller as legacy_module
@@ -10164,7 +10170,7 @@ def run_core(argv: list[str] | None = None) -> int:
 
     if another_instance_alive():
         print("jrbar core: another JR-Bar (core or status bar) already owns the event socket; exiting.", file=sys.stderr)
-        return CORE_SOCKET_IN_USE_EXIT
+        return 1
 
     from .application_composition import compose_status_bar_application
     from .daemon_loop import application as daemon_application
