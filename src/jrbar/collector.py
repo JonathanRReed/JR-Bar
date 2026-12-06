@@ -2333,8 +2333,8 @@ class LiveAgentMonitor(LiveSessionMemory):
                     overlays=MappingProxyType(overlays),
                 )
                 digest = hashlib.blake2b(serialized.encode("utf-8"), digest_size=16).digest()
-                # A debounced write of the bytes already on disk is skipped;
-                # the shutdown flush always writes. The directory is not
+                # A debounced write of the bytes already on disk is skipped.
+                # The shutdown flush also verifies the file. The directory is not
                 # fsynced: after a crash the restore replays the logs past
                 # whichever version the rename left.
                 if force or digest != self._latest_state_digest:
@@ -2342,6 +2342,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                         self.latest_state_path,
                         serialized,
                         durable_directory=False,
+                        reuse_snapshot_blocks=True,
                     )
                     self._latest_state_digest = digest
             except (OSError, ValueError):
