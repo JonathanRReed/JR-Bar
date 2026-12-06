@@ -199,9 +199,15 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
             return false
         }
         key.sealedBefore = true
+        return updateSealedKey(key) { query, changes in
+            SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+        }
+    }
+
+    func updateSealedKey(_ key: SettingsSealKey, updateItem: ([String: Any], [String: Any]) -> OSStatus) -> Bool {
         let update = [kSecValueData as String: SettingsSealKeyItem.encode(key)]
         let query = baseQuery(allowPrompt: false)
-        return SecItemUpdate(query as CFDictionary, update as CFDictionary) == errSecSuccess
+        return updateItem(query, update) == errSecSuccess
     }
 
     // `kSecUseAuthenticationUIFail` is the one way to refuse a prompt on the
@@ -230,15 +236,30 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
               SecAccessCreate(Self.label as CFString, [me] as CFArray, &access) == errSecSuccess, let access else {
             return .unavailable(.failed(errSecParam))
         }
-        var add = baseQuery(allowPrompt: allowPrompt)
+        var add: [String: Any] = [:]
         add[kSecValueData as String] = SettingsSealKeyItem.encode(key)
         add[kSecAttrAccess as String] = access
         add[kSecAttrLabel as String] = Self.label
         add[kSecAttrComment as String] = "Protects the JR-Bar settings that switch on answering, webhooks and other sensitive features. Only JR-Bar reads it."
-        let status = SecItemAdd(add as CFDictionary, nil)
+        let status = addKeychainItem(allowPrompt: allowPrompt, attributes: add) { query in
+            SecItemAdd(query as CFDictionary, nil)
+        }
         if status == errSecDuplicateItem { return loadOrCreate(allowPrompt: false) }
         guard status == errSecSuccess else { return .unavailable(.of(status: status)) }
         return .key(key)
+    }
+
+    func addKeychainItem(allowPrompt: Bool, attributes: [String: Any],
+                         addItem: ([String: Any]) -> OSStatus) -> OSStatus {
+        var query = baseQuery(allowPrompt: allowPrompt)
+        query.merge(attributes) { _, new in new }
+        let status = addItem(query)
+        if !allowPrompt, status == errSecParam || status == errSecUnimplemented {
+            // Some file-based Keychains accept this option on reads only.
+            query.removeValue(forKey: kSecUseAuthenticationUI as String)
+            return addItem(query)
+        }
+        return status
     }
 }
 

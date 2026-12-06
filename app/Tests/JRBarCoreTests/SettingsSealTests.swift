@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Security
 import Testing
 @testable import JRBarCore
 
@@ -41,6 +42,40 @@ struct SettingsSealTests {
     }
 
     // MARK: The item
+
+    @Test("first seal creation retries only when the Keychain rejects the no-prompt option")
+    func firstCreationWithAnOlderKeychain() {
+        let store = KeychainSettingsSealKeyStore(service: "fixture", account: "fixture")
+        let uiKey = kSecUseAuthenticationUI as String
+        var queries: [[String: Any]] = []
+        let status = store.addKeychainItem(allowPrompt: false, attributes: [:]) { query in
+            queries.append(query)
+            return queries.count == 1 ? errSecParam : errSecSuccess
+        }
+        #expect(status == errSecSuccess)
+        #expect(queries.count == 2)
+        #expect(queries.first?[uiKey] as? String == kSecUseAuthenticationUIFail as String)
+        #expect(queries.last?[uiKey] == nil)
+
+        queries.removeAll()
+        let locked = store.addKeychainItem(allowPrompt: false, attributes: [:]) { query in
+            queries.append(query)
+            return errSecInteractionNotAllowed
+        }
+        #expect(locked == errSecInteractionNotAllowed)
+        #expect(queries.count == 1)
+    }
+
+    @Test("recording a sealed item disallows Keychain prompts")
+    func recordingNeverPrompts() {
+        let store = KeychainSettingsSealKeyStore(service: "fixture", account: "fixture")
+        let key = SettingsSealKey(bytes: Self.keyBytes, sealedBefore: true)
+        #expect(store.updateSealedKey(key) { query, changes in
+            #expect(query[kSecUseAuthenticationUI as String] as? String == kSecUseAuthenticationUIFail as String)
+            #expect(changes[kSecValueData as String] as? Data == SettingsSealKeyItem.encode(key))
+            return errSecSuccess
+        })
+    }
 
     @Test("the item is 32 key bytes, plus one marker byte once the settings were sealed")
     func itemFormat() {
