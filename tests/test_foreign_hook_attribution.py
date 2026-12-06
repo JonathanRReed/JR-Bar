@@ -117,6 +117,8 @@ def test_foreign_history_stays_gone_after_restart(tmp_path, monkeypatch):
         logged_at=hook_logged_at(NOW),
         refresh_hint_handler=lambda hint: monitor.reconcile_refresh_hint(hint, log_path=log),
     )
+    native = process_registry.ProcessEntry(200, 1, NOW - 50, "/bin/devin", None)
+    process_registry.record_agent_process("devin", SESSION, native, state_dir=state_dir, now=NOW)
     monitor.write_latest_state()
 
     remove_foreign_claude_history(state_dir)

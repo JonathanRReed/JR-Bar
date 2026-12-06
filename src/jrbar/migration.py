@@ -34,9 +34,17 @@ import tempfile
 import time
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field, replace
+from itertools import islice
 from pathlib import Path
+from uuid import uuid4
 
-from .private_io import atomic_private_write, ensure_private_directory, read_private_text
+from .private_io import (
+    atomic_private_write,
+    ensure_private_directory,
+    read_private_text,
+    read_private_text_with_identity,
+    unlink_private_file_if_unchanged,
+)
 from .sd_eject_guard_launch import default_user_data_dir
 from .settings import default_config_dir, legacy_config_dirs
 from .state_paths import default_state_dir, legacy_state_dirs
@@ -366,8 +374,8 @@ def run_startup_migration() -> MigrationReport | None:
         print(line, flush=True)
     try:
         remove_foreign_claude_history(default_state_dir())
-    except (OSError, ValueError) as exc:
-        _log.warning("migration: foreign Claude hooks not removed (%s)", type(exc).__name__)
+    except (OSError, OverflowError, RecursionError, TypeError, ValueError) as exc:
+        _log.warning("migration: foreign history repair deferred (%s)", type(exc).__name__)
     try:
         _remove_retired_usage_sidecar(default_state_dir())
     except OSError as exc:
@@ -377,8 +385,6 @@ def run_startup_migration() -> MigrationReport | None:
 
 def _remove_retired_usage_sidecar(state_dir: Path) -> None:
     """Retire the old graph sidecar only when its JSON cache is absent."""
-    from .private_io import unlink_private_file_if_unchanged
-
     graph_cache = state_dir / "usage-scan-cache.json"
     try:
         graph_cache.lstat()
@@ -394,108 +400,154 @@ def _remove_retired_usage_sidecar(state_dir: Path) -> None:
         unlink_private_file_if_unchanged(sidecar, expected_identity=(info.st_dev, info.st_ino))
 
 
-def remove_foreign_claude_history(state_dir: Path) -> None:
-    """Remove old foreign Claude hooks while their process evidence is on disk."""
-    from .activity_ledger_store import ACTIVITY_LEDGER_NAME, load_activity_ledger, save_activity_ledger
-    from .collector import LATEST_STATE_MAX_BYTES
-    from .hook import hook_dedupe_path
-    from .hook_dedupe import HookEventDeduplicator
+_FOREIGN_HISTORY_MARKER = "repaired-foreign-claude-history.json"
+_HISTORY_SCAN_LIMIT = 8192
+_LOG_REPAIR_BYTES = 32 * 1024 * 1024
+
+
+def _bounded_directory(path: Path, limit: int) -> tuple[Path, ...]:
+    try:
+        with os.scandir(path) as entries:
+            names = tuple(Path(entry.path) for entry in islice(entries, limit + 1))
+    except FileNotFoundError:
+        return ()
+    if len(names) > limit:
+        raise ValueError("history directory exceeds the repair limit")
+    return names
+
+
+def _native_history_sessions(state_dir: Path, provider: str) -> set[str]:
+    try:
+        text = read_private_text(state_dir / f"{provider}.jsonl", max_bytes=_LOG_REPAIR_BYTES, tighten=False)
+    except FileNotFoundError:
+        return set()
+    sessions = set()
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if (
+            isinstance(row, dict)
+            and row.get("provider_id", provider) == provider
+            and row.get("source_instance_id") in (None, "default", "global")
+            and row.get("parent_work_id") is None
+            and not (row.get("agent_id") or row.get("agentId"))
+        ):
+            session = row.get("provider_work_id") or row.get("session_id") or row.get("sessionId")
+            if isinstance(session, str):
+                sessions.add(session)
+    return sessions
+
+
+def _foreign_claude_records(state_dir: Path):
     from .process_registry import (
         MAX_RECORD_BYTES,
         AgentProcessRecord,
         claude_session_index,
+        load_record,
         provider_for_executable,
         registry_dir,
     )
+    from .provider_homes import claude_homes, configured_extra_homes
 
-    registry = registry_dir(state_dir) / "claude"
     foreign = {}
-    for path in registry.glob("*.json"):
-        try:
-            record = AgentProcessRecord.from_payload(json.loads(
-                read_private_text(path, max_bytes=MAX_RECORD_BYTES, tighten=False)
-            ))
-        except (OSError, TypeError, ValueError):
+    native_history = {}
+    for path in _bounded_directory(registry_dir(state_dir) / "claude", _HISTORY_SCAN_LIMIT):
+        if path.suffix != ".json":
             continue
-        if record is not None and record.provider == "claude":
-            owner = provider_for_executable(record.command)
-            if owner is not None and owner != "claude":
-                foreign[record.session_id] = path
+        try:
+            original, file_identity = read_private_text_with_identity(path, max_bytes=MAX_RECORD_BYTES, tighten=False)
+            payload = json.loads(original)
+            record = AgentProcessRecord.from_payload(payload) if isinstance(payload, dict) else None
+        except (OSError, TypeError, ValueError, OverflowError, RecursionError):
+            continue
+        if record is None or record.provider != "claude" or record.started_at_epoch is None:
+            continue
+        owner = provider_for_executable(record.command)
+        if owner in {None, "claude"}:
+            continue
+        native = load_record(owner, record.session_id, state_dir=state_dir)
+        matched_process = (
+            native is not None
+            and native.provider == owner
+            and native.session_id == record.session_id
+            and native.pid == record.pid
+            and native.started_at_epoch == record.started_at_epoch
+            and provider_for_executable(native.command) == owner
+        )
+        if not matched_process:
+            if owner not in native_history:
+                native_history[owner] = _native_history_sessions(state_dir, owner)
+            if record.session_id not in native_history[owner]:
+                continue
+        foreign[record.session_id] = (owner, path, original, file_identity)
     if not foreign:
-        return
-    for session in claude_session_index():
+        return foreign
+
+    active_sessions: set[str] = set()
+    count = _HISTORY_SCAN_LIMIT
+    for home in claude_homes(extras=configured_extra_homes().get("claude", ())):
+        sessions = home / "sessions"
+        _bounded_directory(sessions, 512)
+        active_sessions.update(claude_session_index(sessions))
+        for project in _bounded_directory(home / "projects", count):
+            if not project.is_dir():
+                continue
+            paths = _bounded_directory(project, count)
+            count -= 1 + len(paths)
+            if count < 0:
+                raise ValueError("Claude transcript index exceeds the repair limit")
+            for path in paths:
+                if path.suffix == ".jsonl":
+                    foreign.pop(path.stem, None)
+    for session in active_sessions:
         foreign.pop(session, None)
-    if not foreign:
-        return
+    return foreign
 
-    log = state_dir / "claude.jsonl"
-    with HookEventDeduplicator(hook_dedupe_path(log)).write_lock():
-        _remove_foreign_hook_lines(log, foreign.keys())
 
-    latest = state_dir / "latest.json"
-    _remove_foreign_latest_rows(latest, foreign.keys(), LATEST_STATE_MAX_BYTES)
-
-    path = state_dir / ACTIVITY_LEDGER_NAME
-    ledger = load_activity_ledger(path).ledger
-    agent_ids = {f"claude:session:{session}" for session in foreign}
-    entries = tuple(
-        entry for entry in ledger.entries
-        if entry.provider != "claude" or entry.subject_id not in agent_ids
+def _local_claude_record(row: object, *, field: str = "provider_id") -> bool:
+    return (
+        isinstance(row, dict)
+        and row.get(field, "claude") == "claude"
+        and row.get("source_instance_id") in (None, "default", "global")
+        and row.get("adapter_id", "hooks") == "hooks"
     )
-    if entries != ledger.entries:
-        save_activity_ledger(path, replace(ledger, entries=entries))
-
-    # Remove the attribution evidence last, so an interrupted migration can
-    # resume before the monitor restores or replays any of these files.
-    for path in foreign.values():
-        path.unlink(missing_ok=True)
 
 
-def _remove_foreign_hook_lines(log: Path, sessions: Collection[str]) -> None:
-    try:
-        lines = read_private_text(log, max_bytes=32 * 1024 * 1024).splitlines(keepends=True)
-    except FileNotFoundError:
-        lines = []
+def _repair_claude_hook_text(text: str, sessions: Collection[str]) -> str:
     kept = []
-    for line in lines:
+    for line in text.splitlines(keepends=True):
         try:
             row = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             row = None
-        foreign = (
-            isinstance(row, dict) and row.get("provider_id", "claude") == "claude"
-            and any(
-                isinstance(value, str) and value in sessions
-                for value in (
-                    row.get("provider_work_id"), row.get("parent_work_id"),
-                    row.get("session_id"), row.get("sessionId"),
-                )
-            )
-        )
-        if not foreign:
-            kept.append(line)
-    if len(kept) != len(lines):
-        atomic_private_write(log, "".join(kept))
+        if _local_claude_record(row) and any(
+            isinstance(row.get(field), str) and row[field] in sessions
+            for field in ("provider_work_id", "parent_work_id", "session_id", "sessionId")
+        ):
+            continue
+        kept.append(line)
+    return "".join(kept)
 
-def _remove_foreign_latest_rows(path: Path, sessions: Collection[str], max_bytes: int) -> None:
-    try:
-        document = json.loads(read_private_text(path, max_bytes=max_bytes))
-    except (FileNotFoundError, ValueError):
-        return
-    if not isinstance(document, dict) or document.get("version", 1) not in {1, 2, 3}:
-        return
+
+def _repair_claude_latest_text(text: str, sessions: Collection[str]) -> str:
+    document = json.loads(text)
+    if not isinstance(document, dict) or document.get("version", 1) not in (1, 2, 3):
+        raise ValueError("unsupported latest state for history repair")
     foreign_sessions = set(sessions)
     children: dict[str, set[str]] = {}
-    works = document.get("works")
-    if isinstance(works, list):
-        for row in works:
-            if not isinstance(row, dict):
-                continue
-            key, parent = row.get("key"), row.get("parent_key")
-            if isinstance(key, dict) and isinstance(parent, dict) and key.get("provider_id") == "claude":
-                child_id, parent_id = key.get("work_id"), parent.get("work_id")
-                if isinstance(child_id, str) and isinstance(parent_id, str):
-                    children.setdefault(parent_id, set()).add(child_id)
+    works = document.get("works", [])
+    if not isinstance(works, list):
+        raise ValueError("invalid latest state for history repair")
+    for row in works:
+        if not isinstance(row, dict):
+            continue
+        key, parent = row.get("key"), row.get("parent_key")
+        if _local_claude_record(key) and _local_claude_record(parent):
+            child_id, parent_id = key.get("work_id"), parent.get("work_id")
+            if isinstance(child_id, str) and isinstance(parent_id, str):
+                children.setdefault(parent_id, set()).add(child_id)
     pending = list(foreign_sessions)
     while pending:
         added = children.get(pending.pop(), set()) - foreign_sessions
@@ -512,19 +564,114 @@ def _remove_foreign_latest_rows(path: Path, sessions: Collection[str], max_bytes
         )
         kept = []
         for row in rows:
+            if name == "statuses" and isinstance(row, dict) and row.get("work_key") is not None:
+                if not _local_claude_record(row["work_key"]):
+                    kept.append(row)
+                    continue
             key = row.get("key", row) if isinstance(row, dict) else None
-            foreign = isinstance(key, dict) and (
-                key.get(provider_field) == "claude"
+            if (
+                _local_claude_record(key, field=provider_field)
                 and isinstance(key.get(session_field), str)
                 and key[session_field] in foreign_sessions
-            )
-            if not foreign:
+            ):
+                changed = True
+            else:
                 kept.append(row)
-        if len(kept) != len(rows):
-            document[name] = kept
-            changed = True
-    if changed:
-        atomic_private_write(path, json.dumps(document, separators=(",", ":")) + "\n")
+        document[name] = kept
+    return json.dumps(document, separators=(",", ":")) + "\n" if changed else text
+
+
+def _repair_claude_activity(ledger, owners: dict[str, str]):
+    retained = [
+        entry for entry in ledger.entries
+        if not (
+            entry.provider == "claude"
+            and entry.source_instance_id in (None, "default", "global")
+            and entry.subject_id in owners
+        )
+    ]
+    known = {(entry.provider, entry.identity) for entry in retained}
+    for entry in ledger.entries:
+        if (
+            entry.provider != "claude"
+            or entry.source_instance_id not in (None, "default", "global")
+            or entry.subject_id not in owners
+        ):
+            continue
+        owner = owners[entry.subject_id]
+        relabelled = replace(entry, provider=owner, subject_id=owner + entry.subject_id[len("claude"):])
+        identity = (owner, relabelled.identity)
+        if identity not in known:
+            retained.append(relabelled)
+            known.add(identity)
+    return replace(ledger, entries=tuple(retained))
+
+
+def remove_foreign_claude_history(state_dir: Path, *, now: Callable[[], float] = time.time) -> None:
+    """Repair proven duplicate identities once, with an archive before each change."""
+    from .activity_ledger_store import (
+        ACTIVITY_LEDGER_NAME,
+        ActivityRestoreHealth,
+        _encode_document,
+        load_activity_ledger,
+    )
+    from .collector import LATEST_STATE_MAX_BYTES
+    from .hook import hook_dedupe_path
+    from .hook_dedupe import HookEventDeduplicator
+
+    marker = state_dir / _FOREIGN_HISTORY_MARKER
+    if marker.exists():
+        return
+    log = state_dir / "claude.jsonl"
+    with HookEventDeduplicator(hook_dedupe_path(log)).write_lock():
+        if marker.exists():
+            return
+        foreign = _foreign_claude_records(state_dir)
+        originals = {}
+        edits = {}
+
+        def plan(path: Path, limit: int, rewrite) -> None:
+            try:
+                original = read_private_text(path, max_bytes=limit, tighten=False)
+            except FileNotFoundError:
+                return
+            updated = rewrite(original)
+            if updated != original:
+                originals[str(path.relative_to(state_dir))] = original
+                edits[path] = updated
+
+        if foreign:
+            activity = state_dir / ACTIVITY_LEDGER_NAME
+            restored = load_activity_ledger(activity)
+            if restored.health not in {ActivityRestoreHealth.HEALTHY, ActivityRestoreHealth.MISSING}:
+                raise ValueError("activity history is unreadable")
+            owners = {f"claude:session:{session}": evidence[0] for session, evidence in foreign.items()}
+            repaired = _repair_claude_activity(restored.ledger, owners)
+            plan(log, _LOG_REPAIR_BYTES, lambda text: _repair_claude_hook_text(text, foreign.keys()))
+            plan(
+                state_dir / "latest.json", LATEST_STATE_MAX_BYTES,
+                lambda text: _repair_claude_latest_text(text, foreign.keys()),
+            )
+            if repaired != restored.ledger:
+                plan(activity, _LOG_REPAIR_BYTES, lambda _: _encode_document(repaired))
+            for _, path, original, _ in foreign.values():
+                originals[str(path.relative_to(state_dir))] = original
+
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now()))
+        if originals:
+            archive = state_dir / "archive" / f"foreign-claude-history-{stamp}-{uuid4().hex}.json"
+            atomic_private_write(
+                archive, json.dumps({"version": 1, "originals": originals}, ensure_ascii=False),
+                overwrite=False, full_sync=True,
+            )
+            for path, updated in edits.items():
+                atomic_private_write(path, updated, full_sync=True)
+            for _, path, _, file_identity in foreign.values():
+                if not unlink_private_file_if_unchanged(path, expected_identity=file_identity):
+                    raise OSError("attribution changed during history repair")
+
+        atomic_private_write(marker, json.dumps({"version": 1, "completed_at": stamp}), full_sync=True)
+        print(f"History repair: corrected {len(foreign)} foreign Claude sessions.", flush=True)
 
 
 __all__ = [
