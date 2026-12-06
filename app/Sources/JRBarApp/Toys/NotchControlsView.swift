@@ -470,7 +470,7 @@ struct NotchControlsView: View {
             SettingLabel(title: "Mic & camera indicators",
                          subtitle: toy.sensorsDrawable
                             ? "Show when the camera or microphone is in use. These indicators never open either device."
-                            : "Turn off Notch wings in Devices to show these indicators beside the notch.")
+                            : "Turn off Notch wings in \(SettingsPageNames.lights) to show these indicators beside the notch.")
         }
         Toggle(isOn: toy.bind(\.mirror)) {
             SettingLabel(title: "Mirror",

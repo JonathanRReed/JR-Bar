@@ -124,7 +124,7 @@ final class LEDSStudioModel {
     func useAsStudioProgram() {
         guard analysis.playable else { return }
         write("studio_program", .string(text),
-              done: "Saved as the Studio program. Devices › Display › Studio program plays it.")
+              done: "Saved as the Studio program. \(SettingsPageNames.path(SettingsPageNames.lights, "Display", "Studio program")) plays it.")
     }
 
     func saveToShelf(named name: String) {
@@ -335,7 +335,7 @@ final class LEDSStudioModel {
     /// program the firmware check refused, or a plan that wrote nothing,
     /// says so instead of claiming a startup program that is not there.
     static func burnOutcome(_ result: JSONValue?, device: String, name: String) -> (burned: Bool, message: String) {
-        let burned = "Burned into \(name)'s INIT.LED — it plays at power-up"
+        let burned = "Burned into \(name)'s INIT.LED. It plays at power-up"
         let row = result?["devices"]?.arrayValue?.first { $0["device"]?.stringValue == device }
         if let row {
             if row["written"]?.boolValue == true { return (true, burned) }
@@ -356,7 +356,7 @@ final class LEDSStudioModel {
     /// A refusal in words: an older monitor has no `burn_init` at all.
     static func burnFailure(_ error: CoreReplyError?) -> String {
         if error?.code == "unknown_command" {
-            return "This background service can't burn INIT.LED yet — nothing was written."
+            return "This background service can't burn INIT.LED yet. Nothing was written."
         }
         return "Burn refused: \(error?.sentence ?? "unknown error")"
     }
@@ -586,7 +586,7 @@ struct LEDSStudioView: View {
                       systemImage: "rectangle.topthird.inset.filled")
             }
             .disabled(!model.analysis.playable || model.inFlight || !store.isLive)
-            .help("Plays the compiled program on the band for ten seconds, then the lights go back — no hardware needed")
+            .help("Plays the compiled program on the band for ten seconds, then the lights go back. No hardware needed")
             ForEach(model.devices, id: \.id) { device in
                 let surface = device.kind == "dot" ? "dot" : "hardware"
                 let name = device.name ?? (device.kind == "dot" ? "Dot" : "strip")
@@ -608,7 +608,7 @@ struct LEDSStudioView: View {
             Text(model.isSavedProgram
                  ? "This is the Studio program. A device set to Display › Studio program plays it."
                  : model.savedProgram.isEmpty
-                    ? "Keep this program, then choose Studio program in Studio › Devices › Display."
+                    ? "Keep this program, then choose Studio program in \(SettingsPageNames.path(SettingsPageNames.lights, "Display"))."
                     : "Differs from the saved Studio program.")
                 .jrbarType(.callout)
                 .foregroundStyle(.secondary)

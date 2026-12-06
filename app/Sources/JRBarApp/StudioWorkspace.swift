@@ -240,7 +240,7 @@ private struct StudioPlanInspector: View {
                     }
                     Divider()
                 }
-                Button("Open Devices", action: openDevices)
+                Button("Open \(SettingsPageNames.lights)", action: openDevices)
             }.padding(JRBarTokens.Space.lg)
         }
     }

@@ -246,7 +246,7 @@ struct U5RenderProofTests {
                 if step != .done { store.goNext() }
             }
             store.stopPermissionUpdates()
-            try await U5Proof.render(ToastView(text: "New provider found: Gemini", action: ("Open Providers", {}), reduced: true).padding(24),
+            try await U5Proof.render(ToastView(text: "New provider found: Gemini", action: ("Open \(SettingsPageNames.agents)", {}), reduced: true).padding(24),
                 name: "setup-new-provider", width: 500, dark: dark)
             try await U5Proof.render(WhatsNewView(entries: WhatsNewCatalog.entries, tryIt: { _ in nil }, onDone: {}),
                                      name: "whats-new", width: WhatsNewView.width, dark: dark)

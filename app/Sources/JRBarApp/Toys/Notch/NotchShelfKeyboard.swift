@@ -62,7 +62,7 @@ extension NotchToy {
         case .glass:
             return useGlassShelfKeyboard()
         case .none:
-            return "The Notch utility is off — turn it on in Utilities."
+            return "The Notch utility is off. Turn it on in \(SettingsPageNames.path(SettingsPageNames.notchAndTools))."
         }
     }
 
