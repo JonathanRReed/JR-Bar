@@ -424,10 +424,8 @@ def _configure_connection(connection: sqlite3.Connection) -> _ProgressBudget:
     connection.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, 32)
     connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
     connection.execute("PRAGMA trusted_schema = OFF")
-    # A scan writes out of key order. Keep its dirty pages until commit.
-    # The database cap bounds this cache even on a full source rebind.
-    connection.execute(f"PRAGMA cache_size = -{MAX_DATABASE_BYTES // 1024}")
-    connection.execute("PRAGMA cache_spill = OFF")
+    connection.execute("PRAGMA cache_size = -4096")
+    connection.execute("PRAGMA cache_spill = ON")
     if hasattr(sqlite3, "SQLITE_DBCONFIG_DEFENSIVE") and hasattr(connection, "setconfig"):
         connection.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
     progress_budget = _ProgressBudget()
