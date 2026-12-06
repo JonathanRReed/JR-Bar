@@ -1672,6 +1672,10 @@ def reduce_operator_state(
     if len(acknowledged_requests) > MAX_CANONICAL_REQUESTS:
         raise OperatorStateValidationError("invalid acknowledged requests")
 
+    if batch.unusable_hook:
+        record_diagnostics = tuple(ReducerDiagnostic(item.identifier, item.count) for item in batch.diagnostics)
+        return ReductionResult(previous, (), frozenset(), record_diagnostics)
+
     diagnostics: dict[str, int] = {}
     previous_works = previous.works_by_key
     works = previous_works

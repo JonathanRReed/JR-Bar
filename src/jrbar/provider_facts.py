@@ -557,6 +557,9 @@ class ProviderRequestFact:
             raise ProviderFactValidationError("invalid request fact")
 
 
+UNUSABLE_HOOK_DIAGNOSTICS: Final = frozenset({"missing_work_identity", "unknown_provider_event"})
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderFactBatch:
     source_key: SourceKey
@@ -569,6 +572,21 @@ class ProviderFactBatch:
     request_facts: tuple[ProviderRequestFact, ...]
     diagnostics: tuple[ProviderFactDiagnostic, ...]
     claude_activity: tuple[WorkIdentifier, ClaudeActivityUpdate] | None = None
+
+    @property
+    def unusable_hook(self) -> bool:
+        """An unmapped event or missing session says nothing about other work."""
+        if (
+            self.source_key.adapter_id != "hooks"
+            or self.work_facts
+            or self.request_facts
+            or self.claude_activity is not None
+        ):
+            return False
+        ids = {diagnostic.identifier.value for diagnostic in self.diagnostics}
+        return bool(ids & UNUSABLE_HOOK_DIAGNOSTICS) and ids <= (
+            UNUSABLE_HOOK_DIAGNOSTICS | {"missing_request_identity"}
+        )
 
     def __post_init__(self) -> None:
         if self.claude_activity is not None:

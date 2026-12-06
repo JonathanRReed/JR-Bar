@@ -45,6 +45,7 @@ from .provider_contracts import (
 from .provider_facts import (
     DEVIN_SUBAGENT_WORK_PREFIX,
     MAX_SAFE_LABEL_LENGTH,
+    UNUSABLE_HOOK_DIAGNOSTICS,
     EventToken,
     NextActor,
     ObservationAuthority,
@@ -816,14 +817,8 @@ def _record_matches_provider_table(record: NormalizedProviderRecord) -> bool:
     ).values()
 
 _EVENT_ID_FIELDS: Final = ("event_id", "eventId", "hook_event_id", "hookEventId")
-#: Inert diagnostics that say nothing about the source's health. Claude sends
-#: a routine idle_prompt about a minute after every idle turn, and the reducer
-#: read its inert batch as the whole provider source going quiet: every live
-#: ask of every session went stale and the next hook event was dropped. Commit
-#: 50afc7b0 (2026-09-23) fixed that one type at a time; a notification with an
-#: unfamiliar name on a well-formed record now never opens a quarantine.
-#: ``unknown_provider_event`` stays a loss: it means misrouting or drift.
-_SOURCE_NEUTRAL_INERT_DIAGNOSTICS: Final = frozenset({"unknown_notification_kind"})
+# These records carry diagnostics without evidence of a source outage.
+_SOURCE_NEUTRAL_INERT_DIAGNOSTICS: Final = UNUSABLE_HOOK_DIAGNOSTICS | {"unknown_notification_kind"}
 #: Diagnostics that describe one record's limits, not the source's health.
 _RECORD_LEVEL_DIAGNOSTICS: Final = frozenset(
     {
@@ -1852,10 +1847,6 @@ def provider_facts_for_record(
 
     watermark = _watermark(record)
     if type(record) is InertProviderRecord:
-        # A notification type the adapter does not name carries no lifecycle
-        # and no request, so it says nothing about the source's ability to
-        # report: the batch keeps its diagnostic and stays healthy. Every
-        # other inert record is malformed or misrouted and reads as loss.
         source_neutral = (
             record.diagnostic.identifier.value in _SOURCE_NEUTRAL_INERT_DIAGNOSTICS
         )
@@ -1949,7 +1940,11 @@ def provider_facts_for_record(
         request_facts = ()
         diagnostics = [_diagnostic("insufficient_observation_authority")]
 
-    partial = bool(diagnostics)
+    partial = bool(diagnostics) and not (
+        work_key is None
+        and any(item.identifier.value == "missing_work_identity" for item in diagnostics)
+        and all(item.identifier.value in {"missing_work_identity", "missing_request_identity"} for item in diagnostics)
+    )
     claude_session = record.parent_work_id or record.provider_work_id
     # A diagnostic about one record (no request identity, no request
     # capability, no request authority) is not a loss of the source: the

@@ -1982,6 +1982,8 @@ class LiveAgentMonitor(LiveSessionMemory):
                 observation_authority=source.registration.observation_authority,
                 observed_at_epoch=clock.wall_epoch,
             )
+            if batch.unusable_hook:
+                continue
             batches.append(batch)
             if type(normalized) is NormalizedProviderRecord:
                 lineage.extend(normalized.parent_links)

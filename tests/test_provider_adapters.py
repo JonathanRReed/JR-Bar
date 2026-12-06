@@ -646,7 +646,7 @@ def test_static_provider_event_conformance_is_exact__and_2_more() -> None:
             )
             assert fact_source.source_instance_id == "source:local-01"
 
-    # --- scenario: unknown_event_is_inert_partial_and_text_cannot_classify_it
+    # --- scenario: unknown_event_is_source_neutral_and_text_cannot_classify_it
     """Unknown provider copy must not create lifecycle, request, failure, or completion truth."""
     normalized, batch = _batch(
         _event(
@@ -661,8 +661,9 @@ def test_static_provider_event_conformance_is_exact__and_2_more() -> None:
     assert normalized.diagnostic.identifier.value == "unknown_provider_event"
     assert batch.work_facts == ()
     assert batch.request_facts == ()
-    assert batch.source_health is SourceHealth.PARTIAL
-    assert batch.source_freshness is SourceFreshness.PARTIAL
+    assert batch.source_health is SourceHealth.HEALTHY
+    assert batch.source_freshness is SourceFreshness.FRESH
+    assert batch.unusable_hook
 
     # --- scenario: question_phrases_paths_and_raw_failures_do_not_override_typed_events
     """Message and payload heuristics would reintroduce phantom asks and failures."""
@@ -1182,10 +1183,10 @@ def test_an_informational_notification_type_leaves_the_source_healthy(
 
 @pytest.mark.parametrize(
     "identifier",
-    sorted(_INERT_DIAGNOSTIC_IDS - {"unknown_notification_kind"}),
+    sorted(_INERT_DIAGNOSTIC_IDS - {"unknown_notification_kind", "unknown_provider_event"}),
 )
 def test_every_other_inert_diagnostic_still_reads_as_source_loss(identifier: str) -> None:
-    """The neutral set is exactly one id: any other inert record stays PARTIAL/PARTIAL."""
+    """Timing, identity and contract failures still report partial coverage."""
     source = _source("claude")
     contract = _contract("claude")
     record = InertProviderRecord(
