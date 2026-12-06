@@ -536,12 +536,17 @@ def install_statusline(
 def uninstall_statusline(*, settings_path: Path, state_dir: Path, dry_run: bool = False) -> dict[str, Any]:
     """Put back the statusLine JR-Bar replaced, or remove JR-Bar's own.
     A statusLine that is not JR-Bar's is left alone."""
-    from .install import hook_mutation_lock, purge_legacy_hook_state
+    from .install import _regular_config_has_no_markers, hook_mutation_lock, purge_legacy_hook_state
 
     with nullcontext() if dry_run else hook_mutation_lock(state_dir=state_dir):
-        leaf, data = _read_settings(settings_path, dry_run=True)
         if not dry_run:
             purge_legacy_hook_state(state_dir)
+        try:
+            leaf, data = _read_settings(settings_path, dry_run=True)
+        except (OSError, ValueError):
+            if _regular_config_has_no_markers(settings_path, (STATUSLINE_FLAG,)):
+                return {"changed": False, "restored": False, "settings": str(settings_path)}
+            raise
         current = data.get("statusLine")
         if not is_ours(current):
             return {"changed": False, "restored": False, "settings": str(settings_path)}

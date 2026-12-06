@@ -34,6 +34,7 @@ from .hook import hook_log_main
 from .hook_client import hook_client_main
 from .install import (
     HookVerificationError,
+    _regular_config_has_no_markers,
     InstallResult,
     hook_command_arguments,
     install_note,
@@ -1428,9 +1429,8 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         except Exception as exc:
             # One config JR-Bar refuses to edit (a dotfiles symlink) or
             # cannot read (a commented JSON file) must not hide the other
-            # providers. Only waive a read refusal when we can confirm
-            # the file never names JR-Bar. Always report parse failures.
-            clean = _config_names_no_jrbar(provider) if not isinstance(exc, ValueError) else None
+            # providers. Waive a refusal when the file carries no hook marker.
+            clean = _config_names_no_jrbar(provider) if isinstance(exc, (OSError, ValueError)) else None
             if clean is not None:
                 outcomes.append((provider, InstallResult(
                     provider, clean, log_path or default_state_dir() / f"{provider}.jsonl",
@@ -1472,9 +1472,12 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-#: What any JR-Bar hook line carries, in today's names and the older ones.
-_JRBAR_MARKERS = ("jrbar", "sidepulse", "agent-monitor")
-_MAX_INSPECTED_CONFIG_BYTES = 4 * 1024 * 1024
+# Executables, module names and provider plugin identifiers written by JR-Bar.
+_JRBAR_MARKERS = (
+    "jrbar-hook", "sidepulse-hook", "jrbar.", "sidepulse.hook_", "sidepulse_cli.hook_",
+    "agent_monitor.hook_", "hook_entry.py", "hook_client.py", "agent-monitor hook-",
+    "sidepulse hook-", "jrbar-core", "jr-bar.app/contents/", "jrbar-status",
+)
 
 
 def _config_names_no_jrbar(provider: str) -> Path | None:
@@ -1485,17 +1488,9 @@ def _config_names_no_jrbar(provider: str) -> Path | None:
         config = provider_spec(provider).config_path(None)
     except Exception:
         return None
-    try:
-        with open(config, "rb") as handle:
-            data = handle.read(_MAX_INSPECTED_CONFIG_BYTES + 1)
-    except FileNotFoundError:
+    if _regular_config_has_no_markers(config, _JRBAR_MARKERS):
         return config
-    except OSError:
-        return None
-    if len(data) > _MAX_INSPECTED_CONFIG_BYTES:
-        return None
-    text = data.decode("utf-8", "replace").lower()
-    return None if any(marker in text for marker in _JRBAR_MARKERS) else config
+    return None
 
 
 def _failure_reason(exc: Exception) -> str:

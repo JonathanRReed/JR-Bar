@@ -156,7 +156,7 @@ def test_uninstall_all_real_configs_symlink_and_jsonc(
     assert "kiro: already uninstalled" in captured.out
 
 
-def test_uninstall_all_reports_unparseable_configs_and_skips_clean_symlinks(
+def test_uninstall_all_does_not_fail_over_configs_that_never_named_jrbar(
     tmp_path: Path, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     outside = tmp_path / "dotfiles" / "config.toml"
@@ -165,20 +165,20 @@ def test_uninstall_all_reports_unparseable_configs_and_skips_clean_symlinks(
     codex.parent.mkdir(mode=0o700)
     codex.symlink_to(outside)
     gemini = home / ".gemini" / "settings.json"
-    commented = '// my gemini settings\n{"theme": "dark"}\n'
+    commented = '// My notes mention JR-Bar.\n{"theme": "dark"}\n'
     _private(gemini, commented)
     outside_before = outside.read_bytes()
 
     code = cli.main(["uninstall", "all"])
 
     captured = capsys.readouterr()
-    assert code == 1
-    assert "gemini: could not remove hooks (JSONDecodeError:" in captured.err
+    assert code == 0
+    assert captured.err == ""
     assert outside.read_bytes() == outside_before
     assert codex.is_symlink()
     assert gemini.read_text() == commented
     assert "codex: already uninstalled" in captured.out
-    assert "gemini: already uninstalled" not in captured.out
+    assert "gemini: already uninstalled" in captured.out
 
 
 def test_uninstall_all_clean_run_is_unchanged(
@@ -203,7 +203,7 @@ def test_uninstall_all_clean_run_is_unchanged(
     assert [line.split(":")[0] for line in heads] == list(HOOK_PROVIDERS)
 
 
-@pytest.mark.parametrize("contents", ['["jrbar-hook"]', '{"theme":'])
+@pytest.mark.parametrize("contents", ['["jrbar-hook"]', '{"hooks": {"command": "jrbar-hook"'])
 def test_uninstall_all_names_unreadable_claude_json_and_removes_other_hooks(
     home: Path, capsys: pytest.CaptureFixture[str], contents: str
 ) -> None:

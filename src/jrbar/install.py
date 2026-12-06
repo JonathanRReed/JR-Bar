@@ -272,6 +272,24 @@ def _verify_provider_install(
         transaction.verify(path, expected, max_bytes=max(MAX_CONFIG_BYTES, len(expected)))
 
 
+def _regular_config_has_no_markers(config: Path, markers: tuple[str, ...]) -> bool:
+    """Check for an owned marker when a config refused a safe edit."""
+    max_bytes = 4 * MAX_CONFIG_BYTES
+    try:
+        with open(config, "rb", opener=lambda path, flags: os.open(path, flags | os.O_NONBLOCK)) as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return False
+            data = handle.read(max_bytes + 1)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    if len(data) > max_bytes:
+        return False
+    text = data.decode("utf-8", "replace").lower()
+    return not any(marker in text for marker in markers)
+
+
 def _require_original_leaf(transaction: PrivateWriteTransaction, leaf: _ValidatedInstallLeaf) -> None:
     transaction.require_original(
         leaf.path, leaf.contents, max_original_bytes=MAX_CONFIG_BYTES,
