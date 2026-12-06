@@ -100,9 +100,8 @@ struct AskDetailSurfaceTests {
         #expect(desk.pending.isEmpty)
     }
 
-    @Test("the plan's action is the session")
-    func planActionIsTheSession() {
-        #expect(AskDetailCopy.sessionActionTitle == "Answer in the session")
+    @Test("plan approval is distinct from command approval")
+    func distinguishesPlanAndCommand() {
         #expect(Self.plan.isPlanApproval)
         #expect(!Self.command.isPlanApproval)
     }

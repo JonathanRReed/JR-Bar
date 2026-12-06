@@ -13,7 +13,6 @@ import Testing
 struct ErrorIsNotAnAskTests {
     @Test("the deck's failure key is its own colour, not the ask one")
     func deckLighting() {
-        #expect(DeckLighting.errorHex == "#B00020")
         #expect(DeckLighting.errorHex != DeckLighting.askHex)
         #expect(DeckSlotState.failure.lightingHex == DeckLighting.errorHex)
         #expect(DeckSlotState.inputRequired.lightingHex == DeckLighting.askHex)

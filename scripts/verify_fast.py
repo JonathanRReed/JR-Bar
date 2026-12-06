@@ -48,6 +48,7 @@ CONTRACT_TESTS: Final = (
     # The protocol doc names every command the daemon answers.
     "tests/test_core_protocol_doc_contract.py",
     "tests/test_design_token_guard.py",
+    "tests/test_swift_test_gates.py",
 )
 FIXTURE_TESTS: Final = (
     "tests/test_provider_adapters.py",
@@ -119,6 +120,7 @@ def build_steps(*, python: str, root: Path, fix: bool) -> tuple[GateStep, ...]:
     )
     ordinary = (
         GateStep("Ruff", (python, "-m", "ruff", "check", *CHECK_PATHS)),
+        GateStep("Swift test gates", (python, str(root / "scripts" / "swift_test_gates.py"), "check")),
         GateStep("Design tokens", (python, str(root / "scripts" / "check_design_tokens.py"), "--root", str(root))),
         GateStep("Import smoke", (python, "-c", import_code)),
         _pytest_step(python, "Contract tests", CONTRACT_TESTS),

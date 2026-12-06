@@ -21,10 +21,9 @@ struct FoldCaptureModeTests {
             #expect(!FoldCaptureMode.stillWanted(defaults: suite, dual: false))
             suite.set(false, forKey: FoldCaptureMode.stillKey)
             #expect(!FoldCaptureMode.stillWanted(defaults: suite, dual: false))
-            suite.set(true, forKey: FoldCaptureMode.stillKey)
+            suite.set(true, forKey: "jrbar.foldStillCapture")
             #expect(FoldCaptureMode.stillWanted(defaults: suite, dual: false))
         }
-        #expect(FoldCaptureMode.stillKey == "jrbar.foldStillCapture")
     }
 
     @Test("the Room's two streams never turn into a still")

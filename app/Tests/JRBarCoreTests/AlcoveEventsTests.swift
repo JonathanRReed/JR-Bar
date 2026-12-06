@@ -576,7 +576,7 @@ extension AlcoveEventsTests {
         }
         let faster = AlcoveMedia(title: "Track", playing: true, elapsed: 30, timestamp: 1000, playbackRate: 2)
         #expect(faster != normal)
-        #expect(faster == faster)
+        #expect(faster.liveElapsed(at: at) == 50)
         #expect(AlcoveMedia(title: "Track", playing: true, playbackRate: 2).liveElapsed(at: at) == nil)
         let overflow = AlcoveMedia(title: "Track", playing: true, elapsed: 30, timestamp: 1000,
                                    playbackRate: .greatestFiniteMagnitude)

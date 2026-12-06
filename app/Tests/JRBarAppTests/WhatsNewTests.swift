@@ -142,8 +142,7 @@ import Testing
         #expect(WhatsNewView.versionLine(bundle: Bundle(for: WhatsNewWindowController.self)).isEmpty == false)
     }
 
-    @Test func releaseCardRenderProofs() throws {
-        guard ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" else { return }
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1")) func releaseCardRenderProofs() throws {
         let card = WhatsNewView(entries: WhatsNewCatalog.entries, tryIt: { _ in nil }, onDone: {})
         let hosting = NSHostingController(rootView: card)
         let size = WhatsNewWindowController.contentSize(of: hosting)
