@@ -10109,7 +10109,7 @@ def build_core_parser() -> argparse.ArgumentParser:
 
 
 def run_core(argv: list[str] | None = None) -> int:
-    serve_access_token = os.environ.pop(SERVE_ACCESS_TOKEN_ENV, None) or None
+    os.environ.pop(SERVE_ACCESS_TOKEN_ENV, None)
     args = build_core_parser().parse_args(argv)
     socket_path = Path(args.socket).expanduser() if args.socket else default_core_socket_path()
     if core_socket_occupied(socket_path):
@@ -10211,7 +10211,7 @@ def run_core(argv: list[str] | None = None) -> int:
     controller._core_seal = seal
     controller._core_socket_path = socket_path
     controller._core_authority = authority
-    controller._core_serve_access_token = serve_access_token
+    controller._core_serve_access_token = authority.serve_access_token
     _install_log_mirror(lambda: getattr(controller, "_core", None))
     application.setDelegate_(controller)
 

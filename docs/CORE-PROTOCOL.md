@@ -222,6 +222,10 @@ user; it trusts the app.
   read from the Keychain item the app created for it and is never written
   anywhere else, so it is not in an argument, an environment variable or a
   file, and unlike the secret it is the same at every start.
+- When the app supplies a bearer token for the local status server, its UTF-8
+  bytes follow the secret and any seal key on the same pipe.
+  `JRBAR_SERVE_TOKEN_BYTES` gives the byte count, up to 4,096.
+  The child's environment and arguments carry no token.
 - A daemon started any other way (`python -m jrbar core` by hand, a test, a
   LaunchAgent) has no secret. It still serves every unprivileged command
   below; it refuses every privileged one. The one exception is development:

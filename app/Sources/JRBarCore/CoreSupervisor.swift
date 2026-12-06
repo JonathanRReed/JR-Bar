@@ -53,6 +53,7 @@ public final class CoreSupervisor: @unchecked Sendable {
     /// start (the holder keeps it in memory, so this never reads the Keychain
     /// twice). Nil, or a nil answer: the child gets the secret alone.
     public let sealKey: (@Sendable () -> SettingsSealHandoff?)?
+    private let serveToken: (@Sendable () -> String?)?
 
     public var onOutput: (@Sendable (_ stream: String, _ line: String) -> Void)?
     public var onStateChange: (@Sendable (State) -> Void)?
@@ -79,9 +80,11 @@ public final class CoreSupervisor: @unchecked Sendable {
 
     public init(executable: String, arguments: [String] = [], environment: [String: String]? = nil,
                 maxFailures: Int = 10, failureWindow: TimeInterval = 120, backoffScale: Double = 1.0,
-                authSecret: CoreAuthSecret? = nil, sealKey: (@Sendable () -> SettingsSealHandoff?)? = nil) {
+                authSecret: CoreAuthSecret? = nil, sealKey: (@Sendable () -> SettingsSealHandoff?)? = nil,
+                serveToken: (@Sendable () -> String?)? = nil) {
         self.authSecret = authSecret
         self.sealKey = sealKey
+        self.serveToken = serveToken
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
@@ -231,14 +234,21 @@ public final class CoreSupervisor: @unchecked Sendable {
         if let environment { childEnvironment.merge(environment) { _, new in new } }
         // A new child, a new secret: only this child's stdin pipe carries it.
         childEnvironment.removeValue(forKey: Self.handoffEnvironmentKey)
+        childEnvironment.removeValue(forKey: "JRBAR_SERVE_ACCESS_TOKEN")
+        childEnvironment.removeValue(forKey: Self.serveTokenBytesEnvironmentKey)
         var handoff: Pipe?
         var childSecret: Data?
         if authSecret != nil {
             let seal = sealKey?()
-            if let secret = secretGenerator(), let pipe = Self.makeHandoffPipe(carrying: secret, sealKey: seal?.key) {
+            let suppliedToken = serveToken?()
+            let candidate = suppliedToken.map { Data($0.utf8) }
+            let token = candidate.flatMap { (1...4096).contains($0.count) ? $0 : nil }
+            if let secret = secretGenerator(),
+               let pipe = Self.makeHandoffPipe(carrying: secret, sealKey: seal?.key, serveToken: token) {
                 childSecret = secret
                 handoff = pipe
                 childEnvironment[Self.handoffEnvironmentKey] = Self.handoffAnnouncement(sealKey: seal)
+                childEnvironment[Self.serveTokenBytesEnvironmentKey] = token.map { String($0.count) }
             } else {
                 onOutput?("supervisor", "could not make an app secret; the background service will refuse privileged commands")
             }
@@ -404,6 +414,7 @@ public final class CoreSupervisor: @unchecked Sendable {
     /// 32 bytes from it once (64 with a seal key) and then points stdin at
     /// /dev/null. The variable names a channel and carries no secret.
     static let handoffEnvironmentKey = "JRBAR_AUTH_STDIN"
+    static let serveTokenBytesEnvironmentKey = "JRBAR_SERVE_TOKEN_BYTES"
 
     /// What the variable says the pipe holds: "1" the secret alone, "2" the
     /// secret and a seal key that has sealed the settings before, "3" the
@@ -417,14 +428,14 @@ public final class CoreSupervisor: @unchecked Sendable {
     /// is closed, so the child reads those bytes and then end-of-file. Both
     /// ends are close-on-exec in this process, so no other child it starts
     /// inherits either; only the dup onto the daemon's stdin survives its exec.
-    static func makeHandoffPipe(carrying secret: Data, sealKey: Data? = nil) -> Pipe? {
+    static func makeHandoffPipe(carrying secret: Data, sealKey: Data? = nil, serveToken: Data? = nil) -> Pipe? {
         let pipe = Pipe()
         for handle in [pipe.fileHandleForReading, pipe.fileHandleForWriting] {
             let flags = fcntl(handle.fileDescriptor, F_GETFD)
             guard flags >= 0, fcntl(handle.fileDescriptor, F_SETFD, flags | FD_CLOEXEC) == 0 else { return nil }
         }
         do {
-            try pipe.fileHandleForWriting.write(contentsOf: secret + (sealKey ?? Data()))
+            try pipe.fileHandleForWriting.write(contentsOf: secret + (sealKey ?? Data()) + (serveToken ?? Data()))
             try pipe.fileHandleForWriting.close()
         } catch {
             try? pipe.fileHandleForReading.close()
@@ -514,12 +525,10 @@ extension CoreSupervisor {
         }
 
         /// The environment every invocation of the bundled binary gets: the
-        /// shim every provider hook must run, the commit for `doctor`, and
-        /// the status endpoint's bearer token so `serve` can authenticate.
+        /// shim every provider hook must run and the commit for `doctor`.
         public var environment: [String: String] {
             var environment = ["JRBAR_HOOK_EXEC": hookShim, "PYTHONUNBUFFERED": "1"]
             if let commit { environment["JRBAR_COMMIT"] = commit }
-            if let token = ServeToken.load() { environment["JRBAR_SERVE_ACCESS_TOKEN"] = token }
             return environment
         }
 
@@ -561,6 +570,6 @@ extension CoreSupervisor {
     public convenience init(bundled: BundledCore, backoffScale: Double = 1.0, authSecret: CoreAuthSecret? = nil,
                             sealKey: (@Sendable () -> SettingsSealHandoff?)? = nil) {
         self.init(executable: bundled.executable, arguments: ["core"], environment: bundled.environment,
-                  backoffScale: backoffScale, authSecret: authSecret, sealKey: sealKey)
+                  backoffScale: backoffScale, authSecret: authSecret, sealKey: sealKey, serveToken: { ServeToken.load() })
     }
 }
