@@ -2801,7 +2801,7 @@ def _codex_table_end(begin: int, tables: list[int], length: int) -> int:
 
 
 def _is_codex_hook_command(command: object) -> bool:
-    return _registered_hook_log(command, "codex") is not None
+    return _registered_hook_log(command, "codex", allow_legacy_default_log=True) is not None
 
 
 def _codex_chunk(lines: list[str], first: int, end: int, top_level: set[int]) -> tuple[str, str]:
@@ -2956,7 +2956,9 @@ def remove_json_command_hooks_for_log(
     return cleaned_entries
 
 
-def _registered_hook_log(command: object, provider: str) -> str | None:
+def _registered_hook_log(
+    command: object, provider: str, *, allow_legacy_default_log: bool = False,
+) -> str | None:
     """Recognize the complete invocation written by a hook installer."""
     if not isinstance(command, str):
         return None
@@ -2969,12 +2971,23 @@ def _registered_hook_log(command: object, provider: str) -> str | None:
         return None
     if arguments and arguments[-1] in {"--decide", "--emit-empty-json"}:
         arguments.pop()
-    if len(arguments) < 5 or arguments[-4:-1] != ["--provider", provider, "--log"]:
+    if len(arguments) >= 5 and arguments[-4:-1] == ["--provider", provider, "--log"]:
+        prefix, log = arguments[:-4], arguments[-1]
+        if not log or log in {"|", "&&", "||", ";"}:
+            return None
+    elif allow_legacy_default_log and len(arguments) >= 4 and arguments[-2:] == ["--provider", provider]:
+        prefix, log = arguments[:-2], ""
+    else:
         return None
-    prefix = arguments[:-4]
     stage = _jrbar_hook_stage(arguments)
-    if stage != arguments and not (len(prefix) == 2 and Path(prefix[0]).name == "sidepulse"
-                                   and prefix[1] in {"hook-log", "hook-client"}):
+    legacy_script = (
+        len(prefix) == 2 and Path(prefix[0]).name.startswith("python")
+        and Path(prefix[1]).name == "hook_entry.py" and (prefix[1] == "hook_entry.py" or stage == arguments)
+    )
+    legacy_cli = len(prefix) == 2 and Path(prefix[0]).name == "sidepulse" and prefix[1] in {"hook-log", "hook-client"}
+    if not log and not (legacy_script or legacy_cli):
+        return None
+    if stage != arguments and not (legacy_script or legacy_cli):
         return None
     if Path(prefix[0]).name == HOOK_SHIM_NAME:
         prefix_length = 1
@@ -2982,9 +2995,9 @@ def _registered_hook_log(command: object, provider: str) -> str | None:
         prefix_length = 3
     else:
         prefix_length = 2
-    if len(prefix) != prefix_length or not arguments[-1] or arguments[-1] in {"|", "&&", "||", ";"}:
+    if len(prefix) != prefix_length:
         return None
-    return arguments[-1]
+    return log
 
 
 def _is_legacy_managed_command(command: Any, provider: str) -> bool:

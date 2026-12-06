@@ -847,7 +847,7 @@ def test_event_queue_is_bounded_and_drops_oldest__and_1_more(sock_dir: Path,
             return _TimingOutProbe()
 
     monkeypatch.setattr(ipc, "socket", _SocketModule)
-    with pytest.raises(OSError, match="unproven"):
+    with pytest.raises(TimeoutError, match="probe timed out under load"):
         core_server.CoreServer._unlink_stale(path)
     monkeypatch.undo()
     assert path.exists(), "an ambiguous probe must never remove the path"
