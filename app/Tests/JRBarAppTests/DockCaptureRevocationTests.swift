@@ -21,10 +21,9 @@ struct DockCaptureRevocationTests {
     }
 
     @Test func scopedAccessibilityDenialIsPerTarget() {
-        #expect(AppleDockReader.targetDenied(.apiDisabled, scopedAccess: true))
-        #expect(AppleDockReader.targetDenied(.cannotComplete, scopedAccess: true))
-        #expect(!AppleDockReader.targetDenied(.cannotComplete, scopedAccess: false))
-        #expect(!AppleDockReader.targetDenied(.noValue, scopedAccess: true))
+        #expect(AppleDockReader.targetDenied(.apiDisabled))
+        #expect(!AppleDockReader.targetDenied(.cannotComplete))
+        #expect(!AppleDockReader.targetDenied(.noValue))
     }
 
     @MainActor
