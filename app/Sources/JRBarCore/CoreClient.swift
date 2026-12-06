@@ -878,7 +878,8 @@ public final class CoreClient: @unchecked Sendable {
 
     /// Called when `hello` lands. Same stream + a cursor behind the
     /// daemon's tail means the drop ate frames: ask `replay_events` for
-    /// the suffix. A new stream (first connect, daemon restart) anchors
+    /// the suffix. An empty journal starts before its first event, so
+    /// replay on that stream has no `after` cursor. A new stream anchors
     /// at the tail instead — replaying a restarted journal would surface
     /// events this client never subscribed to.
     private func beginResumableStream(hello: CoreHello, socket: Int32) {
@@ -887,9 +888,10 @@ public final class CoreClient: @unchecked Sendable {
         let sameStream = stream == lastStream
         let resumeFrom = lastEventCursor
         lock.unlock()
-        if sameStream, let resumeFrom, resumeFrom != hello.cursor {
+        if sameStream, resumeFrom != hello.cursor {
+            let args: [String: JSONValue] = resumeFrom.map { ["after": .string($0)] } ?? [:]
             let command = CoreCommand(id: nextCommandID(), name: "replay_events",
-                                      args: ["after": .string(resumeFrom)])
+                                      args: args)
             guard let bytes = try? CoreCodec.encode(command: command) else { return }
             lock.lock()
             replayReplyID = command.id
