@@ -19,13 +19,14 @@ public struct SessionUsageTokens: Codable, Hashable, Sendable {
         self.output = output
     }
 
-    public var total: Int { input + cachedInput + cacheCreation + output }
+    public var total: Int { input.saturatingAdd(cachedInput).saturatingAdd(cacheCreation).saturatingAdd(output) }
 
     /// Share of everything the run sent that came from the prompt cache.
     public var cacheShare: Double? {
-        let sent = input + cachedInput + cacheCreation
+        guard input >= 0, cachedInput >= 0, cacheCreation >= 0 else { return nil }
+        let sent = Double(input) + Double(cachedInput) + Double(cacheCreation)
         guard sent > 0 else { return nil }
-        return Double(cachedInput) / Double(sent)
+        return Double(cachedInput) / sent
     }
 
     enum CodingKeys: String, CodingKey {

@@ -50,7 +50,9 @@ public enum MonitorWords {
 
     /// The supervisor restarts a monitor that exited.
     public static func restarting(failures: Int, delay: TimeInterval) -> String {
-        let seconds = max(1, Int(delay.rounded(.up)))
+        guard let seconds = Int(clampingFinite: delay.rounded(.up), to: 1...Int.max) else {
+            return "The background service stopped. Restarting."
+        }
         return "The background service stopped. Restarting in \(seconds) s."
     }
 

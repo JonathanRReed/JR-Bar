@@ -416,8 +416,7 @@ struct LRCLIBRecord: Decodable {
     /// Whole seconds for the nearest-match window — a non-finite or
     /// absurd server value is "un-durated", never a trap in `Int()`.
     var durationSeconds: Int? {
-        guard let duration, duration.isFinite else { return nil }
-        return Int(min(max(duration.rounded(), 0), 86_400))
+        duration.flatMap { Int(clampingFinite: $0.rounded(), to: 0...86_400) }
     }
 
     var synced: SyncedLyrics? {

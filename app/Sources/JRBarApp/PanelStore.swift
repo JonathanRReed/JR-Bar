@@ -1837,7 +1837,7 @@ final class PanelStore {
     /// A drag sets them all (`set_brightness "all"`), which ends it.
     var brightnessIsMixed: Bool {
         guard localBrightness == nil else { return false }
-        return Set(brightnessReadings.map { Int(($0.fraction * 100).rounded()) }).count > 1
+        return Set(brightnessReadings.compactMap { Int(clampingFinite: ($0.fraction * 100).rounded()) }).count > 1
     }
 
     /// "Pro 80% · Dot 40% · Screen Bar 100%".

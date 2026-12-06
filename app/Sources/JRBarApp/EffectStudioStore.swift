@@ -612,7 +612,7 @@ final class EffectStudioStore {
 
     var hardwarePreviewRemaining: Int {
         guard let until = hardwarePreviewUntil else { return 0 }
-        return max(0, Int(until.timeIntervalSince(now).rounded(.up)))
+        return Int(clampingFinite: until.timeIntervalSince(now).rounded(.up), to: 0...Int.max) ?? 0
     }
 
     /// The surface a hardware preview plays on: the Pro strip when one is

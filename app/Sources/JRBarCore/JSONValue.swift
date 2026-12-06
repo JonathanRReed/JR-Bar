@@ -37,7 +37,7 @@ public indirect enum JSONValue: Hashable, Sendable {
 
     public var intValue: Int? {
         guard let value = doubleValue, value.isFinite, abs(value) < 1e15 else { return nil }
-        return Int(value)
+        return Int(clampingFinite: value)
     }
 
     public var boolValue: Bool? {

@@ -114,7 +114,7 @@ public struct LyricsQuery: Hashable, Sendable {
                   // non-finite or absurd duration means "don't ask",
                   // not a trap in the query key.
                   duration: media.duration.flatMap {
-                      $0.isFinite ? Int(min(max($0.rounded(), 0), 86_400)) : nil
+                      Int(clampingFinite: $0.rounded(), to: 0...86_400)
                   })
     }
 

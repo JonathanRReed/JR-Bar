@@ -625,21 +625,26 @@ struct EffectParameterRow: View {
                     .frame(width: 58, alignment: .trailing)
             }
         case .integerSlider(let range):
+            let reading = value.doubleValue.flatMap { $0.isFinite ? $0 : nil }
             HStack(spacing: 8) {
-                Slider(value: Binding(get: { value.doubleValue ?? Double(range.lowerBound) }, set: { onChange(.number($0.rounded())) }),
+                Slider(value: Binding(get: { reading ?? Double(range.lowerBound) }, set: { onChange(.number($0.rounded())) }),
                        in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
-                Text("\(Int(value.doubleValue ?? 0))" + unitSuffix)
+                Text("\(reading.flatMap { Int(clampingFinite: $0) } ?? 0)" + unitSuffix)
                     .jrbarType(.callout).monospacedDigit()
                     .foregroundStyle(.secondary)
                     .frame(width: 58, alignment: .trailing)
             }
         case .stepper(let range):
+            let whole = Binding(
+                get: { value.doubleValue.flatMap { Int(clampingFinite: $0) } ?? 0 },
+                set: { onChange(.number(Double($0))) }
+            )
             HStack(spacing: 6) {
-                TextField("", value: Binding(get: { Int(value.doubleValue ?? 0) }, set: { onChange(.number(Double($0))) }), format: .number)
+                TextField("", value: whole, format: .number)
                     .textFieldStyle(.roundedBorder)
                     .jrbarType(.callout).monospacedDigit()
                     .frame(width: 110)
-                Stepper("", value: Binding(get: { Int(value.doubleValue ?? 0) }, set: { onChange(.number(Double($0))) }), in: range)
+                Stepper("", value: whole, in: range)
                     .labelsHidden()
             }
         case .numberField:

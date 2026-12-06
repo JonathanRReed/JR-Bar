@@ -93,7 +93,7 @@ struct LinkedSyncControls: View {
     }
 
     static func trimText(_ value: Double) -> String {
-        let whole = Int(value.rounded())
+        guard let whole = Int(clampingFinite: value.rounded()) else { return "—" }
         if whole == 0 { return "0 ms" }
         return whole > 0 ? "+\(whole) ms" : "\(whole) ms"
     }
@@ -129,7 +129,7 @@ struct LinkedClockRows: View {
             .disabled(!extending)
         SettingSlider(store, SettingsFormRows.syncTolerance.title,
                       subtitle: "How far the Dot may drift before it is re-synced. Wider means fewer Dot rewrites.",
-                      path: SettingsFormRows.syncTolerance.path, in: 20...200, step: 5, default: 40) { "\(Int($0.rounded())) ms" }
+                      path: SettingsFormRows.syncTolerance.path, in: 20...200, step: 5, default: 40) { "\(Int(clampingFinite: $0.rounded()) ?? 40) ms" }
             .disabled(!extending || !correcting)
     }
 }

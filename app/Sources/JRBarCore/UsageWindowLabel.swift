@@ -134,7 +134,7 @@ public enum UsageWindowLabel {
         guard !pct.isNaN else { return 0 }
         let clamped = min(100, max(0, pct))
         if clamped >= 99.95 { return 100 }
-        return min(99, Int(clamped.rounded()))
+        return Int(clampingFinite: clamped.rounded(), to: 0...99) ?? 0
     }
 
     /// What is left of a window as a whole number, the complement of

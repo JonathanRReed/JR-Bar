@@ -95,7 +95,7 @@ struct UsageOverviewTable: View {
         let cost = store.providers.reduce(0.0) { $0 + ($1.estimatedCostUSD ?? 0) }
         var parts: [String] = []
         if tokens > 0 { parts.append("\(UsageFormat.tokens(tokens)) tokens") }
-        if showCost, cost > 0 { parts.append("≈ \(UsageFormat.cost(cost)) estimated") }
+        if showCost, let cost, cost > 0 { parts.append("≈ \(UsageFormat.cost(cost)) estimated") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ") + " across providers at last readings"
     }
 
@@ -236,7 +236,7 @@ struct UsageOverviewChart: View {
                     } label: {
                         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
                             Text(ProviderPalette.displayName(for: provider)).font(JRBarTokens.TypeStyle.caption.font)
-                            Text(UsageFormat.tokens(Int(total))).font(JRBarTokens.TypeStyle.heading.font).monospacedDigit()
+                            Text(UsageFormat.tokens(total)).font(JRBarTokens.TypeStyle.heading.font).monospacedDigit()
                         }.foregroundStyle(hidden.contains(provider) ? JRBarTokens.Ink.stale : color(provider, index: providers.firstIndex(of: provider) ?? 0))
                     }.buttonStyle(.plain)
                     .accessibilityLabel("\(ProviderPalette.displayName(for: provider)), \(Int(total)) tokens")
@@ -264,7 +264,7 @@ struct UsageOverviewChart: View {
             .chartXSelection(value: $selected)
             .chartYAxis { AxisMarks(position: .leading, values: axis.ticks) { value in
                 AxisGridLine().foregroundStyle(JRBarTokens.Ink.separator)
-                AxisValueLabel { if let number = value.as(Double.self) { Text(UsageFormat.tokens(Int(number))) } }
+                AxisValueLabel { if let number = value.as(Double.self) { Text(UsageFormat.tokens(number)) } }
                     .font(JRBarTokens.TypeStyle.caption.font)
             } }
             .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { value in
@@ -282,7 +282,7 @@ struct UsageOverviewChart: View {
                             if graph.labels.indices.contains(selected) { Text(graph.labels[selected]).fontWeight(.semibold) }
                             ForEach(providers.filter { !hidden.contains($0) }, id: \.self) { provider in
                                 if let value = data.byDay[selected]?.first(where: { $0.providerId == provider })?.value {
-                                    Text(ProviderPalette.displayName(for: provider) + " · " + UsageFormat.tokens(Int(value)))
+                                    Text(ProviderPalette.displayName(for: provider) + " · " + UsageFormat.tokens(value))
                                 }
                             }
                         }.font(JRBarTokens.TypeStyle.caption.font).padding(JRBarTokens.Space.sm).frame(width: width)

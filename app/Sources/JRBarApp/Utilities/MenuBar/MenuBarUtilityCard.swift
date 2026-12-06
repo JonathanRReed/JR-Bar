@@ -581,7 +581,7 @@ struct MenuBarUtilityControls: View {
                 Slider(value: utility.bind(\.coverRoundness),
                        in: MenuBarSettings.coverRoundnessRange)
                     .frame(width: 160)
-                ValueText(text: "\(Int(utility.settings().coverRoundness)) pt")
+                ValueText(text: "\(Int(clampingFinite: utility.settings().coverRoundness) ?? 0) pt")
             }
         } label: {
             SettingLabel(title: "Rounded ends", subtitle: "Set how rounded the ends of hidden areas look.")
@@ -1342,7 +1342,7 @@ struct MenuBarHoverTimingControls: View {
                     Slider(value: utility.bind(\.hoverRevealSeconds), in: MenuBarSettings.hoverRevealRange)
                         .frame(width: 160)
                         .accessibilityLabel("Show after hovering")
-                    ValueText(text: "\(Int((utility.settings().hoverRevealSeconds * 1000).rounded())) ms")
+                    ValueText(text: "\(Int(clampingFinite: (utility.settings().hoverRevealSeconds * 1000).rounded()) ?? 0) ms")
                         .frame(width: 60, alignment: .trailing)
                 }
             }
@@ -1355,7 +1355,7 @@ struct MenuBarHoverTimingControls: View {
                         Slider(value: utility.bind(\.hoverHideSeconds), in: MenuBarSettings.hoverHideRange)
                             .frame(width: 160)
                             .accessibilityLabel("Hide after leaving")
-                        ValueText(text: "\(Int((utility.settings().hoverHideSeconds * 1000).rounded())) ms")
+                        ValueText(text: "\(Int(clampingFinite: (utility.settings().hoverHideSeconds * 1000).rounded()) ?? 0) ms")
                             .frame(width: 60, alignment: .trailing)
                     }
                 }

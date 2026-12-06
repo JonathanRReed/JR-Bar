@@ -498,7 +498,7 @@ struct ThresholdRow: View {
 
     private func binding(_ index: Int) -> Binding<Int> {
         Binding(
-            get: { Int(thresholds[index].rounded()) },
+            get: { Int(clampingFinite: thresholds[index].rounded(), to: 0...100) ?? [90, 95][index] },
             set: { value in
                 var values = thresholds
                 values[index] = Double(value)

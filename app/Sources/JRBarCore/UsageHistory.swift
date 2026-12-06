@@ -34,7 +34,7 @@ public struct UsageHistoryDay: Codable, Hashable, Sendable, Identifiable {
     public var costUsd: Double
 
     public var id: String { date }
-    public var totalTokens: Int { tokensIn + tokensOut + cacheRead }
+    public var totalTokens: Int { tokensIn.saturatingAdd(tokensOut).saturatingAdd(cacheRead) }
 
     public init(date: String, tokensIn: Int = 0, tokensOut: Int = 0, cacheRead: Int = 0, costUsd: Double = 0) {
         self.date = date
@@ -79,7 +79,7 @@ public struct UsageHistoryHour: Codable, Hashable, Sendable, Identifiable {
     public var costUsd: Double
 
     public var id: String { hour }
-    public var totalTokens: Int { tokensIn + tokensOut + cacheRead }
+    public var totalTokens: Int { tokensIn.saturatingAdd(tokensOut).saturatingAdd(cacheRead) }
 
     public init(hour: String, at: Double? = nil, tokensIn: Int = 0, tokensOut: Int = 0, cacheRead: Int = 0, costUsd: Double = 0) {
         self.hour = hour
@@ -204,7 +204,7 @@ public struct UsagePunchCard: Equatable, Sendable {
             let weekday = calendar.component(.weekday, from: date)          // 1...7, Sunday first
             let row = (weekday - calendar.firstWeekday + 7) % 7
             let column = calendar.component(.hour, from: date)
-            cells[row][column] += hour.totalTokens
+            cells[row][column] = cells[row][column].saturatingAdd(hour.totalTokens)
         }
         let symbols = calendar.shortWeekdaySymbols
         let labels = (0..<7).map { symbols[(calendar.firstWeekday - 1 + $0) % 7] }
@@ -437,8 +437,11 @@ public struct UsageHistory: Codable, Hashable, Sendable {
 
     /// Share of all input-side tokens served from cache, 0...1.
     public var cacheShare: Double? {
-        let base = totalInput + totalCacheRead
+        let input = totalInput
+        let cache = totalCacheRead
+        guard input >= 0, cache >= 0 else { return nil }
+        let base = Double(input) + Double(cache)
         guard base > 0 else { return nil }
-        return Double(totalCacheRead) / Double(base)
+        return Double(cache) / base
     }
 }

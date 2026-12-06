@@ -1297,7 +1297,7 @@ public struct CoreUsageTokens: Codable, Hashable, Sendable {
     public var output: Int
 
     /// Everything the provider counted, cache reads included.
-    public var total: Int { input + cachedInput + output }
+    public var total: Int { input.saturatingAdd(cachedInput).saturatingAdd(output) }
 
     public init(input: Int = 0, cachedInput: Int = 0, output: Int = 0) {
         self.input = input

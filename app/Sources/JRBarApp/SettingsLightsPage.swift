@@ -173,7 +173,7 @@ extension SettingsStore {
         let glow = read(SettingsPath("\(prefix).resting_glow")) ?? 0
         let brightness = read(SettingsPath("\(prefix).brightness")) ?? 255
         if r == 1, g == 1, b == 1, glow == 0, brightness >= 255 { return "Uncalibrated" }
-        var summary = String(format: "R %.2f · G %.2f · B %.2f · glow %d%%", r, g, b, Int((glow * 100).rounded()))
+        var summary = String(format: "R %.2f · G %.2f · B %.2f · glow %d%%", r, g, b, Int(clampingFinite: (glow * 100).rounded(), to: 0...100) ?? 0)
         if brightness < 255 {
             summary += String(format: " · %d%%", Int((brightness / 255 * 100).rounded()))
         }

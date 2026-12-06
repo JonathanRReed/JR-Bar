@@ -128,7 +128,7 @@ struct UsageTokenChart: View {
     }
 
     private func formatted(_ value: Double) -> String {
-        metric == .tokens ? UsageFormat.tokens(Int(value)) : UsageFormat.cost(value, currency: history.pricing?.currency ?? "USD")
+        metric == .tokens ? UsageFormat.tokens(value) : UsageFormat.cost(value, currency: history.pricing?.currency ?? "USD")
     }
 
     static func staleDash(_ kind: String) -> [CGFloat] {

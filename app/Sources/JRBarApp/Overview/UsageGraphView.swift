@@ -90,7 +90,7 @@ struct UsageGraphView: View {
         guard let raw, raw.isFinite, days > 0 else { return nil }
         let day = raw.rounded()
         guard day >= 0, day < Double(days) else { return nil }
-        return Int(day)
+        return Int(exactly: day)
     }
 
     var body: some View {
@@ -490,13 +490,6 @@ struct UsageGraphView: View {
             : "Day \(day + 1)"
     }
 
-    private static let isoDay: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter
-    }()
-
     private static let readoutDay: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "EEE, MMM d"
@@ -666,7 +659,7 @@ struct UsageGraphView: View {
             return value == value.rounded() ? UsageFormat.grouped(value) : nil
         case "percent": return UsageNumber.used(value)
         default:
-            return value == value.rounded() ? UsageFormat.tokens(Int(saturating: value)) : nil
+            return value == value.rounded() ? UsageFormat.tokens(value) : nil
         }
     }
 
@@ -691,7 +684,7 @@ struct UsageGraphView: View {
         case "cost": return UsageFormat.cost(value)
         case "sessions": return UsageFormat.grouped(value)
         case "percent": return UsageNumber.used(value)
-        default: return UsageFormat.tokens(Int(saturating: value))
+        default: return UsageFormat.tokens(value)
         }
     }
 }

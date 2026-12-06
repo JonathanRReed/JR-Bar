@@ -2201,12 +2201,12 @@ final class NotchToy: Toy {
     func noteTimerFired(_ entry: ShelfTimerModel.Entry) {
         let s = settings
         guard s.enabled, s.provider == .jrbar, s.islandEnabled, islandVisible,
-              !islandExpanded else { return }
-        offer(AlcoveNotice(id: "timer:\(entry.id):\(Int(entry.deadline.timeIntervalSince1970))",
+              !islandExpanded, let deadline = Int(clampingFinite: entry.deadline.timeIntervalSince1970) else { return }
+        offer(AlcoveNotice(id: "timer:\(entry.id):\(deadline)",
                            kind: .timer, title: entry.label,
                            subtitle: entry.watchSession != nil ? "still working" : "done",
                            session: entry.watchSession,
-                           key: "timer:\(entry.id):\(Int(entry.deadline.timeIntervalSince1970))"))
+                           key: "timer:\(entry.id):\(deadline)"))
     }
 
     /// A due timer breathes the strips, whether or not the island can
