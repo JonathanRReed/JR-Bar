@@ -309,6 +309,8 @@ def snapshot_from_reading(
     account_discriminator: str | None = None,
 ) -> ProviderUsageSnapshot:
     """A READY Claude snapshot whose lanes say they came from Claude Code."""
+    from .provider_usage_parsers import PERIOD_MINUTES
+
     labels = {key: (lane, label) for key, lane, label in _WINDOWS}
     lanes = tuple(
         UsageLane(
@@ -322,6 +324,7 @@ def snapshot_from_reading(
             feature=None,
             bindable=True,
             source_id=STATUSLINE_SOURCE_ID,
+            window_minutes=PERIOD_MINUTES[labels[key][0]],
         )
         for key, window in reading.windows
     )

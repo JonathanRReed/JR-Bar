@@ -15,6 +15,12 @@ _PROVIDER_ID = re.compile(r"[a-z][a-z0-9-]{0,31}\Z")
 _LANE_ID = re.compile(r"[a-z0-9][a-z0-9._:-]{0,127}\Z")
 _SOURCE_INSTANCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._~:-]{0,63}\Z")
 _MAX_LANES: Final = 64
+#: The longest window a lane may state: a year. Anything longer is a
+#: misread number, not a quota period.
+MAX_WINDOW_MINUTES: Final = 366 * 24 * 60
+#: A window this long is a weekly one, whatever the lane is called: six to
+#: eight days, so a "7d" lane and a "weekly" lane are judged alike.
+WEEKLY_WINDOW_MINUTES: Final = (6 * 24 * 60, 8 * 24 * 60)
 DEFAULT_SOURCE_INSTANCE_ID: Final = "default"
 
 
@@ -199,6 +205,12 @@ class UsageLane:
     feature: str | None
     bindable: bool
     source_id: str
+    #: How long this lane's window is, in minutes, when the provider says so
+    #: or the parser knows it (a 5-hour window, a 7-day window, a billing
+    #: period with a stated start and end). Pace and the weekly-reset rule
+    #: read the period from here, not from the lane's name. None means the
+    #: length is unknown, and nothing is inferred from it.
+    window_minutes: float | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -227,6 +239,13 @@ class UsageLane:
             or float(self.reset_at) < 0.0
         ):
             raise ValueError("reset_at must be a finite nonnegative timestamp")
+        if self.window_minutes is not None and (
+            isinstance(self.window_minutes, bool)
+            or not isinstance(self.window_minutes, (int, float))
+            or not math.isfinite(float(self.window_minutes))
+            or not 0.0 < float(self.window_minutes) <= MAX_WINDOW_MINUTES
+        ):
+            raise ValueError("window_minutes must be a positive length of at most a year")
         if self.model is not None and (
             not isinstance(self.model, str) or not self.model.strip()
         ):
@@ -244,6 +263,11 @@ class UsageLane:
             self,
             "reset_at",
             None if self.reset_at is None else float(self.reset_at),
+        )
+        object.__setattr__(
+            self,
+            "window_minutes",
+            None if self.window_minutes is None else float(self.window_minutes),
         )
 
 
@@ -433,6 +457,7 @@ def normalize_dynamic_lane(
     scope: str = "all",
     model: str | None = None,
     feature: str | None = None,
+    window_minutes: float | None = None,
 ) -> UsageLane:
     known = lane_id in known_lane_ids
     inferred_model = model or _model_from_lane(lane_id, label)
@@ -447,7 +472,52 @@ def normalize_dynamic_lane(
         feature=feature,
         bindable=known,
         source_id=source_id,
+        window_minutes=window_minutes,
     )
+
+
+def is_weekly_window(lane: UsageLane) -> bool:
+    """Whether this lane's own window is a week long.
+
+    Read from the lane's stated window, so Factory's ``standard-7d`` and
+    Antigravity's ``gemini-weekly`` count alike. A lane that states no
+    window falls back to the canonical ids a reading saved before lanes
+    carried their window used.
+    """
+    minutes = lane_window_minutes(lane)
+    if minutes is None:
+        return False
+    low, high = WEEKLY_WINDOW_MINUTES
+    return low <= minutes <= high
+
+
+def lane_window_minutes(lane: object) -> float | None:
+    """The lane's window length in minutes, or None when it is unknown.
+
+    The lane's own ``window_minutes`` wins. A lane read before lanes carried
+    their window (a saved reading, a peer on an older build) falls back to
+    the canonical ids every parser used for those windows.
+    """
+    stated = getattr(lane, "window_minutes", None)
+    if isinstance(stated, (int, float)) and not isinstance(stated, bool) and stated > 0:
+        return float(stated)
+    return LEGACY_WINDOW_MINUTES_BY_LANE_ID.get(getattr(lane, "lane_id", ""))
+
+
+#: The window lengths older readings imply by their lane id alone. Only a
+#: fallback for lanes that do not state their window: a new parser states it
+#: on the lane instead of adding a row here.
+LEGACY_WINDOW_MINUTES_BY_LANE_ID: Final = {
+    "five-hour": 5 * 60,
+    "weekly": 7 * 24 * 60,
+    "weekly-opus": 7 * 24 * 60,
+    "weekly-sonnet": 7 * 24 * 60,
+    "fable-only": 7 * 24 * 60,
+    "monthly": 30 * 24 * 60,
+    "daily": 24 * 60,
+    "gemini-weekly": 7 * 24 * 60,
+    "claude-gpt-weekly": 7 * 24 * 60,
+}
 
 
 def select_authoritative_snapshot(
@@ -620,6 +690,8 @@ __all__ = [
     "UsageLane",
     "failure_snapshot",
     "is_invented_antigravity_lane",
+    "is_weekly_window",
+    "lane_window_minutes",
     "is_invented_antigravity_reading",
     "most_constrained_lane",
     "normalize_dynamic_lane",

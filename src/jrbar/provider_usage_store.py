@@ -40,6 +40,9 @@ def _lane_document(lane: UsageLane) -> dict[str, object]:
         "feature": lane.feature,
         "bindable": lane.bindable,
         "source_id": lane.source_id,
+        # Optional on read: an older file or peer has no window, and an
+        # older reader ignores the key.
+        **({"window_minutes": lane.window_minutes} if lane.window_minutes is not None else {}),
     }
 
 
@@ -124,6 +127,7 @@ def _lane(value: object) -> UsageLane | None:
             feature=value.get("feature"),
             bindable=value.get("bindable"),
             source_id=value.get("source_id"),
+            window_minutes=value.get("window_minutes"),
         )
     except (OverflowError, TypeError, ValueError):
         return None

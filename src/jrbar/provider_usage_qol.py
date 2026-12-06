@@ -7,7 +7,12 @@ import math
 from dataclasses import dataclass
 
 from .duration_words import duration
-from .provider_usage_platform import ProviderSourceState, ProviderUsageSnapshot, UsageLane
+from .provider_usage_platform import (
+    ProviderSourceState,
+    ProviderUsageSnapshot,
+    UsageLane,
+    is_weekly_window,
+)
 
 #: A TIMING reset: the old window's boundary passed between two reads and
 #: remaining rose. The clock proves it, so it is announced at once.
@@ -196,8 +201,9 @@ def _lane_map(snapshot: ProviderUsageSnapshot) -> dict[str, UsageLane]:
     return {lane.lane_id: lane for lane in snapshot.lanes}
 
 
-def _is_weekly_reset_lane(lane_id: str) -> bool:
-    return lane_id == "weekly" or lane_id.endswith("-weekly")
+def _is_weekly_reset_lane(lane: UsageLane) -> bool:
+    """A lane whose own window is a week long (``is_weekly_window``)."""
+    return is_weekly_window(lane)
 
 
 def _event_id(
@@ -310,7 +316,7 @@ def detect_reset_events(
             jumped = gain >= RESET_JUMP_POINTS
             early_weekly = (
                 before.state is ProviderSourceState.READY
-                and _is_weekly_reset_lane(lane_after.lane_id)
+                and _is_weekly_reset_lane(lane_after)
                 and after.observed_at < lane_before.reset_at
                 and (gain >= RESET_TIMING_POINTS or full_refill)
             )

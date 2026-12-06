@@ -19,7 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from .provider_usage_collectors import ProviderHttpError, _default_http_json
-from .provider_usage_parsers import _snapshot
+from .provider_usage_parsers import PERIOD_MINUTES, _snapshot
 from .provider_usage_platform import ProviderSourceState, UsageLane, failure_snapshot
 
 _ENDPOINTS = {"us-east-1": "https://codewhisperer.us-east-1.amazonaws.com/",
@@ -50,7 +50,7 @@ def _reset(value):
 
 def _lane(name, label, used, limit, reset):
     return UsageLane("kiro", name, label, max(0, 100 * (1 - used / limit)), reset,
-                     "account", None, "coding", True, _SOURCE)
+                     "account", None, "coding", True, _SOURCE, PERIOD_MINUTES["monthly"])
 
 
 def parse_kiro_usage(payload, *, observed_at):

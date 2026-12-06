@@ -5,9 +5,10 @@ actually matters mid-session is "am I going to MAKE it to the reset."
 Pace compares what you've used against how far into the window you are,
 and projects when the lane runs dry if the current rate holds.
 
-Window durations aren't carried on lanes -- they're inferred from the
-canonical lane ids every provider parser normalizes to. A lane whose
-duration is unknown gets no pace reading rather than a guessed one.
+Each lane states its own window length (``UsageLane.window_minutes``); a
+lane read before lanes carried one falls back to its canonical id. A lane
+whose length is still unknown gets no pace reading rather than a guessed
+one, but a lane with nothing left says "out" whatever it is called.
 """
 
 from __future__ import annotations
@@ -17,24 +18,11 @@ from dataclasses import dataclass
 from typing import Final
 
 from .duration_words import duration
+from .provider_usage_platform import LEGACY_WINDOW_MINUTES_BY_LANE_ID, lane_window_minutes
 
-#: Canonical lane ids -> window minutes. Only lanes whose duration is
-#: KNOWN get a pace reading.
-WINDOW_MINUTES_BY_LANE_ID: Final = {
-    "five-hour": 5 * 60,
-    "weekly": 7 * 24 * 60,
-    "weekly-opus": 7 * 24 * 60,
-    "weekly-sonnet": 7 * 24 * 60,
-    "fable-only": 7 * 24 * 60,
-    "monthly": 30 * 24 * 60,
-    # Beyond claude/codex: lanes without a row here never get a pace
-    # verdict, a glance color, or a critical-pace alert -- devin's daily
-    # lane sat at 0% remaining with no "out" verdict possible (audit,
-    # 2026-08-26).
-    "daily": 24 * 60,
-    "gemini-weekly": 7 * 24 * 60,
-    "claude-gpt-weekly": 7 * 24 * 60,
-}
+#: The window lengths older readings imply by their lane id. Kept for
+#: callers that still import it; a lane's own ``window_minutes`` wins.
+WINDOW_MINUTES_BY_LANE_ID: Final = LEGACY_WINDOW_MINUTES_BY_LANE_ID
 
 #: Below this much of the window elapsed, usage says nothing about pace.
 MIN_ELAPSED_FRACTION: Final = 0.04
@@ -71,24 +59,29 @@ def lane_pace(
     reset_at: float | None,
     lane_id: str,
     now: float,
+    window_minutes: float | None = None,
 ) -> PaceReading | None:
-    """Pace for one lane, or None when there isn't enough to judge."""
-    window_minutes = WINDOW_MINUTES_BY_LANE_ID.get(lane_id)
-    if (
-        remaining_percent is None
-        or reset_at is None
-        or window_minutes is None
-        or reset_at <= now
-    ):
+    """Pace for one lane, or None when there isn't enough to judge.
+
+    ``window_minutes`` is the lane's own window length; without it the
+    lane id's legacy length is used. An empty lane is "out" whether or not
+    its window is known, unless its reset has already passed (the window it
+    describes is over).
+    """
+    if remaining_percent is None or (reset_at is not None and reset_at <= now):
         return None
-    window_seconds = window_minutes * 60.0
+    used = max(0.0, min(100.0, 100.0 - remaining_percent))
+    if used >= 99.5:
+        return PaceReading(PACE_OUT, float("inf"), None)
+    if window_minutes is None:
+        window_minutes = LEGACY_WINDOW_MINUTES_BY_LANE_ID.get(lane_id)
+    if reset_at is None or window_minutes is None:
+        return None
+    window_seconds = float(window_minutes) * 60.0
     elapsed = window_seconds - (reset_at - now)
     if elapsed <= 0.0:
         return None
     elapsed_fraction = min(1.0, elapsed / window_seconds)
-    used = max(0.0, min(100.0, 100.0 - remaining_percent))
-    if used >= 99.5:
-        return PaceReading(PACE_OUT, float("inf"), None)
     if elapsed_fraction < MIN_ELAPSED_FRACTION:
         return None
     expected_used = elapsed_fraction * 100.0
@@ -104,6 +97,17 @@ def lane_pace(
     if ratio <= SURPLUS_RATIO:
         return PaceReading(PACE_SURPLUS, ratio, exhaustion)
     return PaceReading(PACE_ON_PACE, ratio, exhaustion)
+
+
+def pace_for_lane(lane, *, now: float) -> PaceReading | None:
+    """``lane_pace`` for a ``UsageLane``, reading the lane's own window."""
+    return lane_pace(
+        remaining_percent=lane.remaining_percent,
+        reset_at=lane.reset_at,
+        lane_id=lane.lane_id,
+        now=now,
+        window_minutes=lane_window_minutes(lane),
+    )
 
 
 def pace_phrase(reading: PaceReading | None, *, now: float) -> str | None:
@@ -136,6 +140,7 @@ __all__ = [
     "PaceReading",
     "critical_pace_transitions",
     "lane_pace",
+    "pace_for_lane",
     "pace_phrase",
     "pace_window_key",
 ]
@@ -174,12 +179,7 @@ def critical_pace_transitions(
             for lane in getattr(snapshot, "lanes", ()):
                 if getattr(lane, "bindable", True) is False:
                     continue
-                pace = lane_pace(
-                    remaining_percent=lane.remaining_percent,
-                    reset_at=lane.reset_at,
-                    lane_id=lane.lane_id,
-                    now=now,
-                )
+                pace = pace_for_lane(lane, now=now)
                 if pace is None:
                     continue
                 key = pace_window_key(snapshot, lane)
@@ -196,12 +196,7 @@ def critical_pace_transitions(
         for lane in getattr(snapshot, "lanes", ()):
             if getattr(lane, "bindable", True) is False:
                 continue
-            pace = lane_pace(
-                remaining_percent=lane.remaining_percent,
-                reset_at=lane.reset_at,
-                lane_id=lane.lane_id,
-                now=now,
-            )
+            pace = pace_for_lane(lane, now=now)
             if pace is None or pace.verdict not in {PACE_CRITICAL, PACE_OUT}:
                 continue
             key = pace_window_key(snapshot, lane)

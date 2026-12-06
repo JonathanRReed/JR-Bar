@@ -265,7 +265,7 @@ def _clock_words(epoch: float, now: float) -> str:
 def _pace_event_fields(state, key: str, provider_id: str, label: str, *, now: float) -> dict:
     """The ``quota_pace`` event for one alert: the lane, how much is left,
     when it runs out at this rate and when it resets, in History's words."""
-    from .usage_pace import PACE_OUT, lane_pace, pace_window_key
+    from .usage_pace import PACE_OUT, pace_for_lane, pace_window_key
 
     fields: dict = {"provider": provider_id, "label": label}
     for snapshot in getattr(state, "snapshots", ()):
@@ -274,12 +274,7 @@ def _pace_event_fields(state, key: str, provider_id: str, label: str, *, now: fl
         for lane in getattr(snapshot, "lanes", ()):
             if pace_window_key(snapshot, lane) != key:
                 continue
-            reading = lane_pace(
-                remaining_percent=lane.remaining_percent,
-                reset_at=lane.reset_at,
-                lane_id=lane.lane_id,
-                now=now,
-            )
+            reading = pace_for_lane(lane, now=now)
             fields["lane"] = lane.lane_id
             fields["instance"] = getattr(snapshot, "source_instance_id", "default")
             fields["remaining_percent"] = lane.remaining_percent
