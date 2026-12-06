@@ -758,6 +758,7 @@ class HookIngressService:
 
     def _run(self) -> None:
         while True:
+            command = result = receipt = None
             with self._condition:
                 while not self._pending and self._accepting:
                     self._condition.wait()
@@ -841,6 +842,7 @@ class HookIngressService:
 
     def _serve(self) -> None:
         while True:
+            connection = None
             with self._server_lock:
                 server = self._server_socket
                 wakeup = self._accept_wakeup
@@ -882,6 +884,7 @@ class HookIngressService:
     def _read_connections(self) -> None:
         current = threading.current_thread()
         while True:
+            connection = parked = None
             with self._readers_ready:
                 idle_until = time.monotonic() + HOOK_INGRESS_READER_IDLE_SECONDS
                 while self._server_running and not self._pending_connections:

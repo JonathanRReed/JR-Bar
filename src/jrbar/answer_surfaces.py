@@ -851,6 +851,7 @@ class SurfaceRecorder:
 
     def _drain(self) -> None:
         while True:
+            item = None
             with self._lock:
                 if not self._queue:
                     self._arrived.wait(30.0)

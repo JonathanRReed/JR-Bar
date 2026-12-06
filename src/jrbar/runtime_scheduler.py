@@ -677,6 +677,7 @@ class LatestWinsWorker:
 
     def _run(self) -> None:
         while True:
+            command = result = victim = None
             command = self._take_next_command()
             if command is None:
                 return

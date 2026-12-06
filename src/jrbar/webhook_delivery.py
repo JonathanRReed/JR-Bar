@@ -454,6 +454,7 @@ class WebhookDeliveryService:
 
     def _run(self) -> None:
         while True:
+            queued = request = callback = authorize = endpoint = result = None
             queued = self._next()
             if queued is None:
                 return

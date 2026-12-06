@@ -835,6 +835,7 @@ class CoreServer:
 
     def _flush_loop(self) -> None:
         while True:
+            body = frame = frames = None
             with self._flush_condition:
                 while self._running:
                     ready = self._ready_kinds_locked()
@@ -901,6 +902,7 @@ class CoreServer:
 
     def _accept_loop(self) -> None:
         while True:
+            client = connection = None
             with self._lock:
                 server = self._server
                 wakeup = self._accept_wakeup
@@ -1045,6 +1047,7 @@ class CoreServer:
         buffer = bytearray()
         connection = client.connection
         while client.alive and self._running:
+            chunk = line = None
             try:
                 chunk = connection.recv(65536)
             except OSError:
@@ -1228,6 +1231,7 @@ class CoreServer:
                 self._log(f"core slow-lane setup failed: {exc}")
         queue = self._slow_queues[lane]
         while True:
+            client = args = reply = None
             background = None
             with self._slow_condition:
                 while (self._running and generation == self._slow_generation and not queue
