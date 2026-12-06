@@ -624,6 +624,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                   "cpu_percent": 100 * cpu_seconds / measured_seconds, "cpu_seconds": cpu_seconds,
                   "cpu_seconds_per_minute": cpu_seconds * 60 / measured_seconds,
                   "startup_disk_bytes_written": startup_disk_bytes,
+                  "startup_fixture": "empty-synthetic-home",
                   "disk_bytes_written_per_minute": (
                       (resource_end["disk_bytes_written"] - resource_start["disk_bytes_written"])
                       * 60 / measured_seconds

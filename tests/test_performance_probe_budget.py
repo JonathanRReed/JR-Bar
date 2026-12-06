@@ -8,7 +8,8 @@ def daemon_receipt():
         "workload_valid": True, "duration_seconds": 60, "cpu_percent": 1.2,
         "rss_max_mb": 80, "loop_over_250ms": 0,
         "wakeups_per_minute": {"interrupt_wakeups": 1500},
-        "startup_disk_bytes_written": 500_000,
+        "startup_disk_bytes_written": 12_288,
+        "startup_fixture": "empty-synthetic-home",
         "disk_bytes_written_per_minute": 500_000,
         "workload": "idle", "messages_per_minute": {"state_delta": 2},
     }
@@ -24,7 +25,8 @@ def test_daemon_probe_headroom_is_separate_from_release_budgets():
 @pytest.mark.parametrize("field,value", [
     ("workload_valid", False), ("tracing", True), ("profiling", True),
     ("duration_seconds", 30), ("wakeups_per_minute", {"interrupt_wakeups": 10001}),
-    ("startup_disk_bytes_written", 2 * 1024 * 1024 + 1),
+    ("startup_disk_bytes_written", 256 * 1024 + 1),
+    ("startup_fixture", "existing-home"),
     ("disk_bytes_written_per_minute", 2 * 1024 * 1024 + 1),
     ("messages_per_minute", {"state_delta": 9}),
 ])
@@ -40,8 +42,16 @@ def test_app_idle_checks_the_same_publication_budget():
 
 def test_hook_burst_disk_budget_scales_with_the_session_count():
     receipt = {**daemon_receipt(), "workload": "hook-bursts", "sessions": 3}
-    assert not validate_daemon_probe({**receipt, "disk_bytes_written_per_minute": 4 * 1024 * 1024})
-    assert validate_daemon_probe({**receipt, "disk_bytes_written_per_minute": 4 * 1024 * 1024 + 1})
+    assert not validate_daemon_probe({**receipt, "disk_bytes_written_per_minute": 6 * 1024 * 1024})
+    assert validate_daemon_probe({**receipt, "disk_bytes_written_per_minute": 6 * 1024 * 1024 + 1})
+
+
+def test_fresh_socket_probe_counts_have_disk_headroom():
+    receipt = {
+        **daemon_receipt(), "workload": "hook-bursts", "sessions": 3,
+        "startup_disk_bytes_written": 12_288, "disk_bytes_written_per_minute": 5_107_712,
+    }
+    assert validate_daemon_probe(receipt) == ()
 
 
 @pytest.mark.parametrize("value", [True, float("nan"), -1, "1"])

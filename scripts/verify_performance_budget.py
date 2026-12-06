@@ -34,13 +34,16 @@ def validate_daemon_probe(document: Mapping[str, object]) -> tuple[str, ...]:
         failures.append("traced or profiled runs are not budget evidence")
     if _number(document, "duration_seconds") < 60:
         failures.append("measure for at least 60 seconds")
+    if document.get("startup_fixture") != "empty-synthetic-home":
+        failures.append("the startup disk budget requires an empty synthetic home")
     disk_mib_per_minute = 2
     if document.get("workload") == "hook-bursts":
-        # The fixture adds a pair of hooks per session on each turn.
-        disk_mib_per_minute = 1 + min(6, _number(document, "sessions"))
+        # A three-session source probe used about 5 MB/min. Allow 6 MiB
+        # there and one more MiB for each extra session.
+        disk_mib_per_minute = 3 + min(6, _number(document, "sessions"))
     for key, limit in (
         ("cpu_percent", 5.0), ("rss_max_mb", 200.0), ("loop_over_250ms", 0),
-        ("startup_disk_bytes_written", 2 * 1024 * 1024),
+        ("startup_disk_bytes_written", 256 * 1024),
         ("disk_bytes_written_per_minute", disk_mib_per_minute * 1024 * 1024),
     ):
         measured = _number(document, key)

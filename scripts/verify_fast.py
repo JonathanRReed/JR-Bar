@@ -78,6 +78,7 @@ FOCUSED_TESTS: Final = (
     "tests/test_hook_client.py",
     "tests/test_hook_ingress.py",
     "tests/test_daemon_disk_writes.py",
+    "tests/test_sqlite_write_bounds.py",
     "tests/test_provider_reset_delivery_feedback.py",
     "tests/test_provider_usage_sync_service.py",
     "tests/test_provider_usage_controller_actions.py",
