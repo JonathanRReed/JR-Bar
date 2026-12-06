@@ -19,12 +19,12 @@ I/O.
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import math
 import os
 import socket
-import stat
 import struct
 import threading
 import time
@@ -36,13 +36,24 @@ from typing import Any, Final
 from . import __version__
 from .core_auth import AUTH_COMMAND, CoreAuthority, loggable_name
 from .core_state_slices import StatePublication, StateSlices
-from .ipc import _accept_one, _AcceptWakeup, _same_uid_peer
+from .ipc import (
+    _accept_one,
+    _AcceptWakeup,
+    _bind_socket_in_guard,
+    _existing_socket_refuses_connections,
+    _identity,
+    _open_existing_socket_path,
+    _same_uid_peer,
+    _SocketPathGuard,
+)
+from .private_io import ensure_private_directory
 from .state_paths import default_state_dir
 
 _log = logging.getLogger(__name__)
 
 PROTOCOL_VERSION: Final = 1
 CORE_SOCKET_NAME: Final = "core.sock"
+CORE_SOCKET_IN_USE_EXIT: Final = 75
 MAX_FRAME_BYTES: Final = 1024 * 1024
 MAX_CLIENTS: Final = 4
 STATE_MIN_INTERVAL_SECONDS: Final = 1.0 / 20.0
@@ -75,7 +86,6 @@ MAX_QUEUED_FRAMES: Final = 128
 # shed frames stay replayable. In-memory by design — replay survives
 # socket churn, not a daemon restart (a new stream id makes that honest).
 MAX_JOURNAL_EVENTS: Final = 512
-STALE_SOCKET_PROBE_TIMEOUT_SECONDS: Final = 0.5
 # One refusal line per command name per this many seconds: a process that
 # hammers a privileged command must not fill the log.
 REFUSAL_LOG_INTERVAL_SECONDS: Final = 30.0
@@ -189,6 +199,23 @@ class CommandError(Exception):
 
 def default_core_socket_path() -> Path:
     return default_state_dir() / CORE_SOCKET_NAME
+
+
+class CoreSocketInUseError(OSError):
+    """The existing core socket cannot safely be replaced."""
+
+
+def core_socket_occupied(path: Path) -> bool:
+    try:
+        guard, identity = _open_existing_socket_path(path)
+    except OSError:
+        return False
+    try:
+        return not _existing_socket_refuses_connections(guard, identity)
+    except OSError:
+        return True
+    finally:
+        guard.close()
 
 
 def _peer_pid(connection: socket.socket) -> int | None:
@@ -470,7 +497,8 @@ class CoreServer:
         self._accept_thread: threading.Thread | None = None
         self._accept_wakeup: _AcceptWakeup | None = None
         self._running = False
-        self._own_inode: int | None = None
+        self._path_guard: _SocketPathGuard | None = None
+        self._bound_identity: tuple[int, int] | None = None
 
         self._flush_condition = threading.Condition()
         self._pending: dict[str, dict[str, Any]] = {}
@@ -509,22 +537,36 @@ class CoreServer:
             if self._running:
                 raise OSError("core server is already running")
             path = self.socket_path
-            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            ensure_private_directory(path.parent)
+            guard = _SocketPathGuard(path)
+            server = None
+            identity = None
             try:
-                os.chmod(path.parent, 0o700)
-            except OSError:
-                pass
-            self._unlink_stale(path)
-            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            previous_umask = os.umask(0o177)
-            try:
-                server.bind(str(path))
-            finally:
-                os.umask(previous_umask)
-            os.chmod(path, 0o600)
-            server.listen(8)
-            self._own_inode = os.stat(path).st_ino
-            self._accept_wakeup = _AcceptWakeup()
+                self._clear_socket_path(guard)
+                guard.assert_absent()
+                server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                try:
+                    identity = _bind_socket_in_guard(server, guard)
+                except OSError as error:
+                    if error.errno == errno.EADDRINUSE:
+                        raise CoreSocketInUseError(f"another process took the core socket: {path}") from error
+                    raise
+                guard.chmod_socket(identity, 0o600)
+                server.listen(8)
+                guard.assert_socket_identity(identity)
+                self._accept_wakeup = _AcceptWakeup()
+            except BaseException:
+                if server is not None:
+                    server.close()
+                if identity is not None:
+                    try:
+                        guard.unlink_owned_socket(identity)
+                    except OSError:
+                        pass
+                guard.close()
+                raise
+            self._path_guard = guard
+            self._bound_identity = identity
             self._server = server
             self._running = True
             # One incarnation, one stream: pid + start epoch identifies
@@ -570,6 +612,10 @@ class CoreServer:
             server = self._server
             self._server = None
             wakeup = self._accept_wakeup
+            guard = self._path_guard
+            identity = self._bound_identity
+            self._path_guard = None
+            self._bound_identity = None
             clients = list(self._clients)
             self._clients = []
         with self._flush_condition:
@@ -605,12 +651,14 @@ class CoreServer:
                 if self._accept_wakeup is wakeup:
                     self._accept_wakeup = None
             wakeup.close()
-        try:
-            if self._own_inode is not None and os.stat(self.socket_path).st_ino == self._own_inode:
-                self.socket_path.unlink()
-        except OSError:
-            pass
-        self._own_inode = None
+        if guard is not None:
+            try:
+                if identity is not None:
+                    guard.unlink_owned_socket(identity)
+            except OSError:
+                pass
+            finally:
+                guard.close()
         self._notify_client_change()
 
     @property
@@ -628,48 +676,24 @@ class CoreServer:
             return any(client.alive and client.environment_reported for client in self._clients)
 
     @staticmethod
-    def _unlink_stale(path: Path) -> None:
-        """Unlink the socket path only when a live listener is DISPROVEN.
+    def _clear_socket_path(guard: _SocketPathGuard) -> None:
+        if guard.leaf() is None:
+            return
+        info = guard.socket_leaf()
+        if info.st_uid != os.geteuid():
+            raise OSError(f"refusing a core socket owned by another user: {guard.target}")
+        expected = _identity(info)
+        if not _existing_socket_refuses_connections(guard, expected):
+            raise CoreSocketInUseError(f"refusing to replace a live or unproven socket: {guard.target}")
+        guard.unlink_socket(expected)
 
-        A clean refusal (``ECONNREFUSED``) means nobody listens on that
-        inode. A probe TIMEOUT means the opposite of proof: a wedged or
-        overloaded live daemon reads exactly like that, and unlinking its
-        path lets a second daemon steal it -- the split-brain this method
-        exists to prevent. Ambiguous outcomes refuse to start instead.
-        Mirrors ``ipc._existing_socket_refuses_connections``.
-        """
+    @staticmethod
+    def _unlink_stale(path: Path) -> None:
+        guard = _SocketPathGuard(path)
         try:
-            info = path.lstat()
-        except FileNotFoundError:
-            return
-        if not stat.S_ISSOCK(info.st_mode):
-            raise OSError(f"refusing to replace a non-socket at {path}")
-        expected = (info.st_dev, info.st_ino)
-        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            probe.settimeout(STALE_SOCKET_PROBE_TIMEOUT_SECONDS)
-            probe.connect(str(path))
-        except ConnectionRefusedError:
-            pass  # proven dead; re-verify the inode below, then unlink
-        except OSError:
-            raise OSError(f"refusing to replace a live or unproven socket: {path}")
-        else:
-            raise OSError(f"another core is listening on {path}")
+            CoreServer._clear_socket_path(guard)
         finally:
-            probe.close()
-        try:
-            current = path.lstat()
-        except FileNotFoundError:
-            return
-        if not stat.S_ISSOCK(current.st_mode) or (current.st_dev, current.st_ino) != expected:
-            raise OSError(f"socket path changed while proving staleness: {path}")
-        path.unlink()
-        try:
-            after = path.lstat()
-        except FileNotFoundError:
-            return
-        if stat.S_ISSOCK(after.st_mode) and (after.st_dev, after.st_ino) == expected:
-            raise OSError(f"socket path survived removal: {path}")
+            guard.close()
 
     # -- publishing ---------------------------------------------------------
 
