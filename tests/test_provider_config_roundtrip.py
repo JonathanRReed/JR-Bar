@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import stat
 import sys
 from pathlib import Path
 
@@ -43,15 +44,19 @@ def test_provider_round_trip_preserves_config_bytes(tmp_path: Path, provider: st
             original = b"{\r\n\t" + keep_visible + b"\r\n}\r\n" if unusual else b"{\n  " + keep_visible + b"\n}\n"
         config.write_bytes(original)
 
+    original_mode = 0o640 if unusual else 0o644
+    user_config.chmod(original_mode)
     log_dir = tmp_path / "local-state"
     config_kwarg = "plugin_path" if provider == "opencode" else "config_path"
     options = {config_kwarg: config, "log_path": log_dir / f"{provider}.jsonl"}
     installed = install_provider_hooks(provider, **options, python_executable=sys.executable)
     assert installed.changed
     assert keep_visible in user_config.read_bytes()
+    assert stat.S_IMODE(user_config.stat().st_mode) == original_mode
 
     assert uninstall_provider_hooks(provider, **options).changed
     assert user_config.read_bytes() == original
+    assert stat.S_IMODE(user_config.stat().st_mode) == original_mode
     if config != user_config:
         assert not config.exists()
 

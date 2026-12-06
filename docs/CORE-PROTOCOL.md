@@ -2686,7 +2686,7 @@ PyObjC. The socket command and its ownership rules are unchanged.
 
 ## Hook shim
 
-Hook install edits the provider's config in place. JR-Bar records the
+Hook install publishes its change to the provider's config atomically. JR-Bar records the
 installed file's hash and the byte edits it can undo without saving the
 person's settings. Uninstall can restore the exact bytes when that receipt
 still matches. If the person has edited the file, uninstall looks for
@@ -2696,8 +2696,8 @@ while continuing with the other providers.
 `jrbar-hook` (`hook/jrbar-hook.c`, built by `hook/build.sh` into
 `hook/build/jrbar-hook`) is the compiled hook command. Provider configs
 invoke it as `jrbar-hook --provider codex --log <path>` (`--log` is kept
-for compatibility; the daemon decides where records go). It reads stdin
-(max 1 MiB), connects to `$XDG_STATE_HOME/jrbar/hook-ingress.sock`
+for compatibility; the daemon decides where records go). It forwards up to
+1 MiB of content to `$XDG_STATE_HOME/jrbar/hook-ingress.sock`
 (`JRBAR_STATE_DIR` overrides the directory) and sends one frame in the
 existing ingress wire format:
 
