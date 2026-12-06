@@ -34,15 +34,18 @@ def validate_daemon_probe(document: Mapping[str, object]) -> tuple[str, ...]:
         failures.append("traced or profiled runs are not budget evidence")
     if _number(document, "duration_seconds") < 60:
         failures.append("measure for at least 60 seconds")
-    for key, limit in (("cpu_percent", 5.0), ("rss_max_mb", 200.0), ("loop_over_250ms", 0)):
+    real_shaped = document.get("workload") == "real-shaped"
+    cpu_limit = 12.0 if real_shaped else 5.0
+    for key, limit in (("cpu_percent", cpu_limit), ("rss_max_mb", 200.0), ("loop_over_250ms", 0)):
         measured = _number(document, key)
         if measured > limit:
             failures.append(f"{key}: measured {measured:g}, probe limit {limit:g}")
     wakeups = document.get("wakeups_per_minute")
     if not isinstance(wakeups, Mapping):
         raise ValueError("missing wakeups_per_minute")
-    if _number(wakeups, "interrupt_wakeups") > 10_000:
-        failures.append("interrupt wakeups exceed 10000 per minute")
+    wakeup_limit = 6500 if real_shaped else 10_000
+    if _number(wakeups, "interrupt_wakeups") > wakeup_limit:
+        failures.append(f"interrupt wakeups exceed {wakeup_limit} per minute")
     if document.get("workload") in {"idle", "app-idle"}:
         messages = document.get("messages_per_minute")
         if not isinstance(messages, Mapping):

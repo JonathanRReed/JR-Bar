@@ -34,6 +34,14 @@ def test_app_idle_checks_the_same_publication_budget():
     assert validate_daemon_probe({**receipt, "messages_per_minute": {"state_delta": 9}})
 
 
+def test_real_shaped_probe_checks_active_cpu_and_wakeups_per_minute():
+    receipt = {**daemon_receipt(), "workload": "real-shaped", "cpu_percent": 12.0,
+               "wakeups_per_minute": {"interrupt_wakeups": 6500}}
+    assert validate_daemon_probe(receipt) == ()
+    assert len(validate_daemon_probe({**receipt, "cpu_percent": 12.01,
+                                    "wakeups_per_minute": {"interrupt_wakeups": 6501}})) == 2
+
+
 @pytest.mark.parametrize("value", [True, float("nan"), -1, "1"])
 def test_daemon_rejects_invalid_numbers(value):
     with pytest.raises(ValueError):

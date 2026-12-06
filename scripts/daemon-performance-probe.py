@@ -24,6 +24,7 @@ import json
 import os
 import resource
 import secrets
+import select
 import shutil
 import signal
 import socket
@@ -66,10 +67,20 @@ def process_resources() -> dict[str, int]:
     return {name: int(getattr(usage, name)) for name, _ in Usage._fields_[1:]}
 
 
+def _wait_for_socket(root, stop):
+    deadline = time.monotonic() + 120
+    while not (root / "core.sock").exists():
+        if time.monotonic() >= deadline:
+            return False
+        stop.wait(0.05)
+    return True
+
+
 def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool = False,
           census: bool = False, mixed: bool = False, idle: bool = False, profile_main: bool = False,
           app_idle: bool = False, no_devices: bool = False, history_rows: int = 0,
-          quiet_counters: bool = False, memory_timeline: bool = False, hook_bursts: bool = False) -> None:
+          quiet_counters: bool = False, memory_timeline: bool = False, hook_bursts: bool = False,
+          real_shaped: bool = False, warmup: float = 30) -> None:
     sys.path.insert(0, str(root / "src"))
     if trace:
         tracemalloc.start(1)
@@ -107,8 +118,11 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     subprocess.Popen = guarded_popen
 
     def audit(event, args):
-        if event == "socket.connect" and args[0].family != socket.AF_UNIX:
-            raise OSError("network is disabled in the synthetic workload")
+        if event == "socket.connect":
+            if args[0].family != socket.AF_UNIX:
+                raise OSError("network is disabled in the synthetic workload")
+            if real_shaped and not os.fsdecode(args[1]).startswith(str(root) + "/"):
+                raise OSError("external sockets are disabled in the synthetic workload")
 
     sys.addaudithook(audit)
     from jrbar import core_runtime
@@ -131,9 +145,16 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     _status_bar_production.BatteryObservationService = lambda: BatteryObservationService(reader=lambda **_: battery)
     device_inventory.inventory_mounts = lambda **_: ()
 
-    secret = secrets.token_bytes(32) if app_idle else None
-    if app_idle:
+    secret = secrets.token_bytes(32) if app_idle or real_shaped else None
+    if secret is not None:
         core_runtime.authority_from_process = lambda **_: CoreAuthority(secret)
+
+    if real_shaped:
+        from jrbar import t3_process
+
+        # The external fixture drives this database. The installed T3
+        # process is incidental to the isolated workload.
+        t3_process.t3_code_running = lambda **_: True
 
     if mixed or app_idle:
         from jrbar.settings import default_settings_path
@@ -165,26 +186,37 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     cls._core_deck_probe_now = lambda self: None
     census_seconds = collections.Counter()
     census_calls = collections.Counter()
+    transcript_io = collections.Counter()
     live_thread_names = []
+    hook_stages = collections.defaultdict(dict)
 
     def thread_cpu():
-        class Info(ctypes.Structure):
-            _fields_ = [("user", ctypes.c_uint64), ("system", ctypes.c_uint64)] + [
-                (name, ctypes.c_int32) for name in ("usage", "policy", "state", "flags", "sleep", "curpri", "pri", "maxpri")
-            ] + [("name", ctypes.c_char * 64)]
-
-        lib = ctypes.CDLL("/usr/lib/libproc.dylib")
-        lib.proc_pidinfo.restype = ctypes.c_int
-        lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
-        ids = (ctypes.c_uint64 * 1024)()
-        count = lib.proc_pidinfo(os.getpid(), 6, 0, ids, ctypes.sizeof(ids)) // 8
+        mach = ctypes.CDLL(None)
+        task = ctypes.c_uint.in_dll(mach, "mach_task_self_")
+        ports = ctypes.POINTER(ctypes.c_uint)()
+        count = ctypes.c_uint()
+        if mach.task_threads(task, ctypes.byref(ports), ctypes.byref(count)):
+            return {}
         names = {thread.native_id: thread.name for thread in threading.enumerate()}
         result = {}
-        for identity in ids[:count]:
-            info = Info()
-            if lib.proc_pidinfo(os.getpid(), 5, identity, ctypes.byref(info), ctypes.sizeof(info)) == ctypes.sizeof(info):
-                result[identity] = {"name": names.get(identity) or bytes(info.name).decode(errors="replace"),
-                    "seconds": (info.user + info.system) / 1e9}
+        try:
+            for port in ports[:count.value]:
+                try:
+                    identifier = (ctypes.c_uint64 * 3)()
+                    identifier_words = ctypes.c_uint(6)
+                    basic = (ctypes.c_int * 10)()
+                    basic_words = ctypes.c_uint(10)
+                    if (mach.thread_info(port, 4, ctypes.byref(identifier), ctypes.byref(identifier_words))
+                            or mach.thread_info(port, 3, ctypes.byref(basic), ctypes.byref(basic_words))):
+                        continue
+                    identity = identifier[0]
+                    result[identity] = {"name": names.get(identity, "native"),
+                                        "seconds": basic[0] + basic[2] + (basic[1] + basic[3]) / 1e6}
+                finally:
+                    mach.mach_port_deallocate(task, port)
+        finally:
+            mach.vm_deallocate(task, ctypes.cast(ports, ctypes.c_void_p),
+                               ctypes.c_size_t(count.value * ctypes.sizeof(ctypes.c_uint)))
         return result
 
     def measure(target, name, label):
@@ -195,8 +227,9 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             try:
                 return original(*args, **kwargs)
             finally:
-                census_seconds[label] += time.thread_time() - before
-                census_calls[label] += 1
+                key = label(*args, **kwargs) if callable(label) else label
+                census_seconds[key] += time.thread_time() - before
+                census_calls[key] += 1
 
         setattr(target, name, measured)
 
@@ -211,20 +244,120 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 ("applyTranscriptReplayChunk_", "transcript_chunk")):
             if hasattr(cls, name):
                 measure(cls, name, label)
-        from jrbar import core_server, hook_ingress, ipc, process_registry
+        from jrbar import core_server, hook_ingress, ipc, process_registry, t3_compat
         from jrbar.collector import AgentMonitor
         from jrbar.core_server import CoreServer
         from jrbar.daemon_loop import application
         from jrbar.hook_ingress import AppOwnedHookIngressProcessor, HookIngressService
+        from jrbar.token_history_index import TokenHistoryIndex
         from jrbar.transcript_runtime import TranscriptFallbackService
 
         measure(process_registry, "_list_processes_uncached", "process_table")
-        measure(CoreServer, "_encode", "server_encoding")
+        measure(CoreServer, "_encode", (
+            lambda _server, _document, kind: "state_encoding" if kind == "state" else "server_encoding"
+        ) if real_shaped else "server_encoding")
         measure(CoreServer, "_fan_out", "server_delivery")
         measure(HookIngressService, "_handle_connection", "hook_connection")
         measure(AppOwnedHookIngressProcessor, "__call__", "hook_processing")
         measure(AgentMonitor, "_cached_transcript_records", "transcript_cache")
         measure(TranscriptFallbackService, "_scan", "transcript_scan")
+        if real_shaped:
+            from jrbar import collector, core_state
+            from jrbar.collector import LiveAgentMonitor
+
+            measure(TokenHistoryIndex, "_scan_inventory", "token_inventory")
+            measure(TokenHistoryIndex, "_incremental_pass", "token_index")
+            measure(t3_compat, "_read_v2_snapshot", "t3_query")
+            measure(cls, "handle_appended_hook_line", "hook_apply")
+            measure(AgentMonitor, "_transcript_source_signature", "transcript_signatures")
+            measure(collector, "file_signature", "file_stat")
+            measure(core_state, "stable_digest", "refresh_digest")
+            measure(LiveAgentMonitor, "snapshot", "roster_snapshot")
+            open_path = Path.open
+            transcript_roots = tuple(str(root / relative) + "/" for relative in (
+                "home/.claude/projects", "home/.codex/sessions", "home/.grok/sessions"))
+
+            class CountedRead:
+                def __init__(self, handle):
+                    self.handle = handle
+
+                def __enter__(self):
+                    self.handle.__enter__()
+                    transcript_io["opens"] += 1
+                    return self
+
+                def __exit__(self, *error):
+                    return self.handle.__exit__(*error)
+
+                def __getattr__(self, name):
+                    return getattr(self.handle, name)
+
+                def read(self, size=-1):
+                    data = self.handle.read(size)
+                    transcript_io["reads"] += 1
+                    transcript_io["bytes"] += len(data)
+                    return data
+
+                def __iter__(self):
+                    for line in self.handle:
+                        transcript_io["bytes"] += len(line)
+                        yield line
+
+            def counted_open(path, mode="r", *args, **kwargs):
+                handle = open_path(path, mode, *args, **kwargs)
+                if mode == "rb" and str(path).startswith(transcript_roots):
+                    return CountedRead(handle)
+                return handle
+
+            Path.open = counted_open
+
+            def latency_identity(request):
+                if request.provider != "claude":
+                    return None
+                payload = json.loads(request.payload_text)
+                return payload.get("session_id") if payload.get("hook_event_name") == "SessionStart" else None
+
+            submit = HookIngressService.submit
+            process = AppOwnedHookIngressProcessor.__call__
+            publish = CoreServer.publish_state
+            fan_out = CoreServer._fan_out
+
+            def stamped_submit(service, request):
+                identity = latency_identity(request)
+                if identity is not None:
+                    hook_stages[identity]["queued"] = time.monotonic()
+                return submit(service, request)
+
+            def stamped_process(processor, request):
+                identity = latency_identity(request)
+                if identity is not None:
+                    hook_stages[identity]["worker"] = time.monotonic()
+                try:
+                    return process(processor, request)
+                finally:
+                    if identity is not None:
+                        hook_stages[identity]["applied"] = time.monotonic()
+
+            def stamped_publish(server, document):
+                at = time.monotonic()
+                for row in document.get("sessions", ()):
+                    stages = hook_stages.get(str(row.get("id", "")).rsplit(":", 1)[-1])
+                    if stages is not None:
+                        stages.setdefault("projected", at)
+                return publish(server, document)
+
+            def stamped_fan_out(server, frame, *args, **kwargs):
+                if frame.startswith(b'{"t":"state",'):
+                    at = time.monotonic()
+                    for identity, stages in list(hook_stages.items()):
+                        if "fan_out" not in stages and identity.encode() in frame:
+                            stages["fan_out"] = at
+                return fan_out(server, frame, *args, **kwargs)
+
+            HookIngressService.submit = stamped_submit
+            AppOwnedHookIngressProcessor.__call__ = stamped_process
+            CoreServer.publish_state = stamped_publish
+            CoreServer._fan_out = stamped_fan_out
         for listener in (core_server, hook_ingress, ipc):
             measure(listener, "_accept_one", "listener_select")
         condition = application().condition
@@ -272,6 +405,94 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     core_runtime.build_headless_controller_class = lambda: Factory
     stop = threading.Event()
 
+    def sample_real():
+        from jrbar.core_runtime import CoreCallableBox
+        from jrbar.memory_probe import resident_bytes
+
+        if not _wait_for_socket(root, stop):
+            raise RuntimeError("core did not start")
+        command = [sys.executable, str(root / "daemon_probe_workload.py"),
+                   str(root), str(seconds), str(warmup)]
+        with original_run(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as driver:
+            driver.stdin.write(secret.hex() + "\n")
+            driver.stdin.flush()
+            if driver.stdout.readline().strip() != "ready":
+                raise RuntimeError("synthetic workload did not warm up")
+            for counter in (census_seconds, census_calls, transcript_io, loop_waits, wait_sources, timer_registrations):
+                counter.clear()
+            hook_stages.clear()
+            if profile:
+                yappi.start(builtins=True, profile_threads=True)
+            thread_start = thread_cpu() if census else {}
+            threads_started = thread_starts.copy()
+            resource_start = process_resources()
+            cpu_start = time.process_time()
+            started = time.monotonic()
+            driver.stdin.write("start\n")
+            driver.stdin.flush()
+            rss = [resident_bytes()]
+            latency = []
+            while not select.select([driver.stdout], [], [], 1)[0]:
+                if time.monotonic() - started > seconds + 30:
+                    driver.terminate()
+                    raise RuntimeError("synthetic workload exceeded the measurement deadline")
+                rss.append(resident_bytes())
+                posted = time.monotonic()
+                def pong(at=posted):
+                    latency.append((time.monotonic() - at) * 1000)
+                holder[0].performSelectorOnMainThread_withObject_waitUntilDone_(
+                    "runCoreCallable:", CoreCallableBox(pong), False)
+            resource_end = process_resources()
+            cpu_seconds = time.process_time() - cpu_start
+            elapsed = time.monotonic() - started
+            thread_end = thread_cpu()
+            threads_created = thread_starts - threads_started
+            if driver.stdout.readline().strip() != "end" or driver.wait(timeout=10):
+                raise RuntimeError("synthetic workload failed")
+        traffic = json.loads((root / "traffic.json").read_bytes())
+        shape = json.loads((root / "shape.json").read_bytes())
+        admissions = traffic["measurements"]
+        for identity, received in traffic.pop("received", {}).items():
+            if identity in hook_stages:
+                hook_stages[identity]["received"] = received
+        elapsed_stages = {}
+        for before, after in zip(("queued", "worker", "applied", "projected", "fan_out"),
+                                 ("worker", "applied", "projected", "fan_out", "received")):
+            elapsed_stages[f"{before}_to_{after}_ms"] = [
+                (stages[after] - stages[before]) * 1000 for stages in hook_stages.values()
+                if before in stages and after in stages]
+        accepted = admissions.get("HookIngressDisposition.ACCEPTED", 0)
+        expected = int(seconds * shape["hooks_per_second"])
+        report = {
+            "workload": "real-shaped", "shape": shape, "tracing": trace,
+            "profiling": profile or profile_main, "duration_seconds": seconds, "measured_seconds": elapsed,
+            "source_commit": (root / "revision.txt").read_text().strip(),
+            "source_sha256": (root / "source-sha256.txt").read_text().strip(),
+            "cpu_seconds": cpu_seconds, "cpu_seconds_per_minute": cpu_seconds * 60 / elapsed,
+            "cpu_percent": 100 * cpu_seconds / elapsed, "rss_max_mb": max(rss) / 1048576,
+            "loop_over_250ms": sum(value > 250 for value in latency),
+            "native_threads_at_end": len(thread_end),
+            "wakeups_per_minute": {key: (resource_end[key] - resource_start[key]) * 60 / elapsed
+                                   for key in ("idle_wakeups", "interrupt_wakeups")},
+            "traffic": traffic,
+            "hook_stages": elapsed_stages if census else None,
+            "workload_valid": (accepted == expected and traffic["accepted_commands"] == 3
+                               and not traffic["refused_commands"] and traffic["max_visible_sessions"] >= shape["active"]
+                               and admissions.get("polls") == -int(-seconds // shape["poll_seconds"])
+                               and bool(traffic["hook_latency_ms"])),
+            "cpu_census": {key: {"seconds": value, "calls": census_calls[key]}
+                           for key, value in census_seconds.items()} if census else None,
+            "transcript_io": dict(transcript_io) if census else None,
+            "threads_created": dict(threads_created),
+            "cpu_threads": [{"name": value["name"], "seconds": value["seconds"] - thread_start.get(key, {}).get("seconds", 0)}
+                            for key, value in thread_end.items()] if census else None,
+            "timer_registrations": dict(timer_registrations) if census else None,
+            "loop_waits": dict(loop_waits) if census else None,
+            "thread_waits": dict(wait_sources) if census else None,
+        }
+        (root / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+        os.kill(os.getpid(), signal.SIGTERM)
+
     def sample():
         from jrbar.hook_ingress_protocol import HookIngressRequest, submit_hook_ingress
         from jrbar.memory_probe import resident_bytes
@@ -279,11 +500,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         from jrbar.state_paths import default_state_dir
 
         sock = root / "core.sock"
-        deadline = time.monotonic() + 120
-        while not sock.exists():
-            if time.monotonic() >= deadline:
-                raise RuntimeError("core did not start")
-            stop.wait(0.05)
+        if not _wait_for_socket(root, stop):
+            raise RuntimeError("core did not start")
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         client.connect(str(sock))
         client.settimeout(0.2)
@@ -662,14 +880,14 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
 
     def sampling_thread():
         try:
-            sample()
+            (sample_real if real_shaped else sample)()
         except BaseException:
             import traceback
             (root / "probe-error.txt").write_text(traceback.format_exc())
             os.kill(os.getpid(), signal.SIGTERM)
 
     threading.Thread(target=sampling_thread, name="synthetic-workload", daemon=True).start()
-    main_profiler = cProfile.Profile() if profile_main else None
+    main_profiler = cProfile.Profile(time.thread_time) if profile_main else None
     if main_profiler is not None:
         main_profiler.enable()
     try:
@@ -704,6 +922,9 @@ def main():
     workload = parser.add_mutually_exclusive_group()
     workload.add_argument("--idle", action="store_true", help="leave the daemon idle after startup")
     workload.add_argument("--app-idle", action="store_true", help="seed sessions and report workspace facts once, then idle")
+    workload.add_argument("--real-shaped", action="store_true", help="drive active transcripts, T3 and mixed clients")
+    parser.add_argument("--shape", type=Path, help="JSON overrides for the synthetic real-shaped workload")
+    parser.add_argument("--warmup", type=float, default=30, help="real-shaped warmup in seconds")
     parser.add_argument("--no-devices", action="store_true", help="leave both synthetic LED devices disconnected")
     parser.add_argument("--history-rows", type=int, default=0, help="force a 30-day scan with this many rows per session")
     parser.add_argument("--in-process-history", action="store_true", help="use the daemon's history rollback setting")
@@ -714,6 +935,26 @@ def main():
     parser.add_argument("--source", type=Path, help="replay a frozen src directory from an earlier run")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.real_shaped:
+        from daemon_probe_workload import DEFAULT_SHAPE
+
+        shape = dict(DEFAULT_SHAPE)
+        if args.shape and not args.child:
+            supplied = json.loads(args.shape.read_text())
+            if (not isinstance(supplied, dict) or supplied.keys() - shape.keys()
+                    or any(type(value) is not int or value < 1 for value in supplied.values())):
+                parser.error("--shape requires known integer parameters greater than zero")
+            shape.update(supplied)
+        if args.warmup < 1 or args.seconds < 1 or args.mixed or args.trace or args.hook_bursts:
+            parser.error("--real-shaped requires positive measurement and warmup times and runs alone")
+        if (shape["clients"] < 2 or not shape["active"] <= shape["t3_visible_threads"] <= shape["t3_threads"]
+                or not ((shape["active"] + 1) // 2 <= shape["recent_claude"] <= shape["claude_files"])
+                or not (shape["active"] // 2 <= shape["recent_codex"] <= shape["codex_files"])):
+            parser.error("--shape must include two clients and a transcript and T3 row for each active session")
+        if args.check_budget and shape != DEFAULT_SHAPE:
+            parser.error("--check-budget requires the default real-shaped workload")
+    elif args.shape:
+        parser.error("--shape requires --real-shaped")
     if args.app_idle and args.mixed:
         parser.error("--app-idle and --mixed are separate workloads")
     if args.history_rows < 0 or (args.history_rows and not args.app_idle):
@@ -728,7 +969,8 @@ def main():
     if args.child:
         child(root, args.seconds, args.sessions, args.trace, args.profile, args.census,
               args.mixed, args.idle or args.app_idle, args.profile_main, args.app_idle,
-              args.no_devices, args.history_rows, args.quiet_counters, args.memory_timeline, args.hook_bursts)
+              args.no_devices or args.real_shaped, args.history_rows, args.quiet_counters,
+              args.memory_timeline, args.hook_bursts, args.real_shaped, args.warmup)
         return
     ingress = root / "state/jrbar/hook-ingress.sock"
     if len(os.fsencode(ingress)) >= 104:
@@ -756,6 +998,18 @@ def main():
         env["JRBAR_USAGE_INDEX_IN_PROCESS"] = "1"
     shutil.copyfile(__file__, root / "probe.py")
     command = [sys.executable, "-X", "importtime", str(root / "probe.py"), str(root), "--child", "--seconds", str(args.seconds), "--sessions", str(args.sessions)]
+    if args.real_shaped:
+        from daemon_probe_workload import prepare
+
+        env = {key: env[key] for key in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+                                        "JRBAR_TESTING", "JRBAR_STATE_DIR", "PYTHONPATH")}
+        env.update(PATH="/usr/bin:/bin", TMPDIR=str(root))
+        if args.in_process_history:
+            env["JRBAR_USAGE_INDEX_IN_PROCESS"] = "1"
+        shutil.copyfile(Path(__file__).with_name("daemon_probe_workload.py"), root / "daemon_probe_workload.py")
+        (root / "shape.json").write_text(json.dumps(shape))
+        prepare(root, shape)
+        command.extend(("--real-shaped", "--warmup", str(args.warmup)))
     if args.trace:
         command.append("--trace")
     if args.profile:
@@ -773,7 +1027,7 @@ def main():
         command.append("--hook-bursts")
     with (root / "stdout.log").open("w") as out, (root / "importtime.log").open("w") as err:
         result = subprocess.run(command, env=env, stdout=out, stderr=err,
-                                timeout=args.seconds + (300 if args.memory_timeline else 180), check=False)
+                                timeout=args.seconds + args.warmup + (300 if args.memory_timeline else 150), check=False)
     if result.returncode != 0 or not (root / "report.json").exists():
         raise SystemExit(f"probe failed ({result.returncode}); inspect {root}")
     report = (root / "report.json").read_text()
