@@ -62,8 +62,12 @@ final class NotificationBridge: NSObject, UNUserNotificationCenterDelegate {
             return token
         }
 
+        func isCurrent(_ identifier: String, token: UUID) -> Bool {
+            tokens[identifier] == token
+        }
+
         mutating func finish(_ identifier: String, token: UUID) -> Bool {
-            guard tokens[identifier] == token else { return false }
+            guard isCurrent(identifier, token: token) else { return false }
             tokens[identifier] = nil
             return true
         }
@@ -110,7 +114,9 @@ final class NotificationBridge: NSObject, UNUserNotificationCenterDelegate {
     /// `request` rides an ask banner's userInfo, so its Approve and Deny
     /// answer the episode it was posted for and no later one.
     /// `timeSensitive` overrides the urgency the category would give.
-    func deliver(_ notification: EventDelivery.Notification, request: String? = nil, timeSensitive: Bool? = nil) {
+    /// A banner with a `whileCurrent` guard needs its own identifier.
+    func deliver(_ notification: EventDelivery.Notification, request: String? = nil, timeSensitive: Bool? = nil,
+                 whileCurrent: (@MainActor @Sendable () -> Bool)? = nil) {
         guard let center else {
             onLog?("notification (unbundled, not shown): \(notification.title) — \(notification.body)")
             return
@@ -118,8 +124,15 @@ final class NotificationBridge: NSObject, UNUserNotificationCenterDelegate {
         registerCategories()
         let token = pendingDeliveries.begin(notification.identifier)
         ensureAuthorized { [weak self] granted in
-            guard let self, self.pendingDeliveries.finish(notification.identifier, token: token) else { return }
-            guard granted else { self.onLog?("notification skipped: permission denied"); return }
+            guard let self, self.pendingDeliveries.isCurrent(notification.identifier, token: token) else { return }
+            guard granted, whileCurrent?() != false else {
+                _ = self.pendingDeliveries.finish(notification.identifier, token: token)
+                if !granted { self.onLog?("notification skipped: permission denied") }
+                return
+            }
+            if whileCurrent == nil {
+                _ = self.pendingDeliveries.finish(notification.identifier, token: token)
+            }
             let content = UNMutableNotificationContent()
             content.title = notification.title
             content.body = notification.body
@@ -131,9 +144,19 @@ final class NotificationBridge: NSObject, UNUserNotificationCenterDelegate {
             content.userInfo["identifier"] = notification.identifier
             let request = UNNotificationRequest(identifier: notification.identifier, content: content, trigger: nil)
             center.add(request) { [weak self] error in
-                guard let error else { return }
-                let message = "notification failed: \(error.localizedDescription)"
-                Task { @MainActor [weak self] in self?.onLog?(message) }
+                let message = error.map { "notification failed: \($0.localizedDescription)" }
+                guard whileCurrent != nil || message != nil else { return }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if let whileCurrent {
+                        let stillPending = self.pendingDeliveries.finish(notification.identifier, token: token)
+                        if !stillPending || !whileCurrent() {
+                            self.withdraw(identifier: notification.identifier)
+                            return
+                        }
+                    }
+                    if let message { self.onLog?(message) }
+                }
             }
         }
     }

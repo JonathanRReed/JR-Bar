@@ -61,6 +61,7 @@ struct AskNoticeHoldTests {
                 if event.kind == "ask_opened" { delivery.toast = event.id }
                 return delivery
             }
+            core.handle(.connected)
             core.onEvent = { [weak coordinator] event in coordinator?.handle(event) }
         }
 
