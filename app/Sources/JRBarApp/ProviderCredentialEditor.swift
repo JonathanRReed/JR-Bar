@@ -239,6 +239,8 @@ struct ProviderCredentialEditor: View {
 
 @MainActor
 struct ProviderCredentialControls: View {
+    nonisolated static let apiKeyAnchorTitle = "API key"
+
     let row: ProviderRow
     let core: CoreModel
     let onChanged: @MainActor () -> Void
@@ -284,10 +286,10 @@ struct ProviderCredentialControls: View {
                     keyControls.padding(.top, 6)
                 }
                 .jrbarType(.callout)
-                .modifier(FeatureRowAnchor(title: Self.apiKeyTitle(row)))
+                .modifier(FeatureRowAnchor(title: Self.apiKeyAnchorTitle))
             } else {
                 ProviderSavedCredentialControls(row: row, core: core, account: "api-key", onChanged: onChanged)
-                    .modifier(FeatureRowAnchor(title: Self.apiKeyTitle(row)))
+                    .modifier(FeatureRowAnchor(title: Self.apiKeyAnchorTitle))
                 if row.id == "kimi" {
                     DisclosureGroup("Manual web session") {
                         VStack(alignment: .leading, spacing: 6) {
@@ -320,7 +322,7 @@ struct ProviderCredentialControls: View {
     }
 
     nonisolated static func apiKeyTitle(_ row: ProviderRow) -> String {
-        if row.id == "factory" { return "API key" }
+        if ["factory", "devin"].contains(row.id) { return apiKeyAnchorTitle }
         let hasKey = row.credentials.contains { $0.account == "api-key" && $0.available }
         return ProviderSavedCredentialControls.actionTitle(credential: "API key", saved: hasKey)
     }

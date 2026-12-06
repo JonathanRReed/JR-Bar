@@ -694,7 +694,8 @@ final class SettingsStore {
             }
             if ["factory", "kimi", "kilo"].contains(row.id) {
                 rows.append(SettingsSearchEntry(.usage, "Provider usage", ProviderCredentialControls.apiKeyTitle(row),
-                                                keywords: names + ["credentials", "billing", "sign in"], card: card))
+                                                keywords: names + ["credentials", "billing", "sign in"], card: card,
+                                                anchorTitle: ProviderCredentialControls.apiKeyAnchorTitle))
             }
             return rows
         }

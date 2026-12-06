@@ -24,6 +24,7 @@ struct SettingsSearchEntry: Hashable, Identifiable, Sendable {
     /// is simply not there.
     let hint: String?
     let deviceID: String?
+    private let anchorTitle: String?
 
     var providerID: String? {
         guard let card, card.hasPrefix("provider:") else { return nil }
@@ -51,11 +52,14 @@ struct SettingsSearchEntry: Hashable, Identifiable, Sendable {
 
 
     var id: String { "\(chapter.rawValue)/\(group)/\(title)/\(deviceID ?? card ?? "")" }
+    var rowAnchor: String { SettingsStore.rowAnchor(anchorTitle ?? title) }
 
     init(_ chapter: SettingsStore.Chapter, _ group: String, _ title: String,
-         subtitle: String? = nil, keywords: [String] = [], card: String? = nil, hint: String? = nil, deviceID: String? = nil) {
+         subtitle: String? = nil, keywords: [String] = [], card: String? = nil, hint: String? = nil,
+         deviceID: String? = nil, anchorTitle: String? = nil) {
         self.hint = hint
         self.deviceID = deviceID
+        self.anchorTitle = anchorTitle
         self.chapter = chapter
         self.group = group
         self.title = title

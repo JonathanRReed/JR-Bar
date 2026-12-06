@@ -48,7 +48,8 @@ struct ProviderUsageSearchDestinationTests {
             }
             if entry.title == "Add API key…" {
                 let titles = await SettingsRenderProofTests.settingsPreference(SettingsFeatureRowTitles.self, in: root)
-                #expect(titles.contains(entry.title))
+                #expect(titles.contains("API key"))
+                #expect(entry.rowAnchor == SettingsStore.rowAnchor("API key"))
                 #expect(labels.contains("Add \(ProviderStyle.style(for: id).name) API key"))
             } else {
                 #expect(labels.contains(entry.title), "No \(entry.title) control on the \(provider) page: \(labels)")

@@ -123,7 +123,7 @@ struct SettingsSheetContent: View {
                     let anchor = entry.card.map(SettingsStore.cardAnchor)
                         ?? entry.advancedGroup.map { SettingsStore.groupAnchor($0.rawValue) }
                     proxy.scrollTo(anchor ?? SettingsStore.groupAnchor(entry.group), anchor: .top)
-                    proxy.scrollTo(SettingsStore.rowAnchor(entry.title), anchor: .top)
+                    proxy.scrollTo(entry.rowAnchor, anchor: .top)
                 }
             }
         }

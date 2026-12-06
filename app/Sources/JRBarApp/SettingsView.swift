@@ -228,7 +228,7 @@ struct SettingsPageContainer: View {
         guard !Task.isCancelled else { return }
         withAnimation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation(reduceMotion: reduceMotion)) {
             if let target { proxy.scrollTo(target, anchor: .top) }
-            proxy.scrollTo(SettingsStore.rowAnchor(hit.title), anchor: .top)
+            proxy.scrollTo(hit.rowAnchor, anchor: .top)
         }
         guard let card else { return }
         try? await Task.sleep(for: .seconds(2.4))
