@@ -27,6 +27,8 @@ public final class CoreSupervisor: @unchecked Sendable {
         case backingOff(failures: Int, delay: TimeInterval)
         /// Too many exits in the window; waiting for `restart()`.
         case crashed(failures: Int)
+        /// Another process already owns the core socket.
+        case externalDaemon
         case stopped
     }
 
@@ -318,6 +320,10 @@ public final class CoreSupervisor: @unchecked Sendable {
             self.process = nil
             authSecret?.set(nil)
         }
+        // The child uses EX_TEMPFAIL for an occupied core socket. Keep the
+        // existing service intact and let the person decide when to retry.
+        let occupied = current && !stopping && signal == nil && exit.status == 75
+        let occupiedChanged = occupied && replaceState(.externalDaemon)
         lock.unlock()
         if let signal {
             onOutput?("supervisor", "core exited on signal \(signal)")
@@ -325,6 +331,10 @@ public final class CoreSupervisor: @unchecked Sendable {
             onOutput?("supervisor", "core exited with status \(process.terminationStatus)")
         }
         guard current, !stopping else { return }
+        if occupied {
+            if occupiedChanged, state == .externalDaemon { onStateChange?(.externalDaemon) }
+            return
+        }
         recordFailure(generation: generation)
     }
 

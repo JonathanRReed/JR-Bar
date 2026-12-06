@@ -63,7 +63,15 @@ from .core_projection import (
     why_detail,
     why_for_glance,
 )
-from .core_server import SLOW_LANE_RECEIVED_AT, CommandError, CoreServer, default_core_socket_path
+from .core_server import (
+    CORE_SOCKET_IN_USE_EXIT,
+    SLOW_LANE_RECEIVED_AT,
+    CommandError,
+    CoreServer,
+    CoreSocketInUseError,
+    core_socket_occupied,
+    default_core_socket_path,
+)
 from .core_usage_samples import SAMPLES_FILE_NAME, UsageSampleBuffer
 from .dashboard_feed import DashboardCache, DashboardHistory
 from .env import SERVE_ACCESS_TOKEN_ENV
@@ -5582,6 +5590,11 @@ def build_headless_controller_class() -> type:
                 return None
             try:
                 self._core_launch()
+            except CoreSocketInUseError as error:
+                self._core_startup_exit_status = CORE_SOCKET_IN_USE_EXIT
+                legacy.log_status_bar(str(error))
+                self._core_stop_server()
+                _application().terminate_(self)
             except Exception:
                 # AppKit swallows exceptions raised in delegate callbacks; a
                 # daemon that came up half-way must say so and stop.
@@ -10098,6 +10111,10 @@ def build_core_parser() -> argparse.ArgumentParser:
 def run_core(argv: list[str] | None = None) -> int:
     serve_access_token = os.environ.pop(SERVE_ACCESS_TOKEN_ENV, None) or None
     args = build_core_parser().parse_args(argv)
+    socket_path = Path(args.socket).expanduser() if args.socket else default_core_socket_path()
+    if core_socket_occupied(socket_path):
+        print(f"jrbar core: another process already owns the core socket at {socket_path}.", file=sys.stderr)
+        return CORE_SOCKET_IN_USE_EXIT
     from . import daemon_controller as legacy_module
 
     # First of all: take the secret the supervising app put on our stdin pipe
@@ -10147,7 +10164,7 @@ def run_core(argv: list[str] | None = None) -> int:
 
     if another_instance_alive():
         print("jrbar core: another JR-Bar (core or status bar) already owns the event socket; exiting.", file=sys.stderr)
-        return 2
+        return CORE_SOCKET_IN_USE_EXIT
 
     from .application_composition import compose_status_bar_application
     from .daemon_loop import application as daemon_application
@@ -10192,7 +10209,7 @@ def run_core(argv: list[str] | None = None) -> int:
     holder.append(controller)
     controller._core_companions = companions
     controller._core_seal = seal
-    controller._core_socket_path = Path(args.socket).expanduser() if args.socket else None
+    controller._core_socket_path = socket_path
     controller._core_authority = authority
     controller._core_serve_access_token = serve_access_token
     _install_log_mirror(lambda: getattr(controller, "_core", None))
@@ -10205,7 +10222,7 @@ def run_core(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, _terminate)
     print(f"jrbar core {CORE_VERSION} starting (pid {os.getpid()})", flush=True)
     application.run()
-    return 0
+    return getattr(controller, "_core_startup_exit_status", 0)
 
 
 __all__ = [

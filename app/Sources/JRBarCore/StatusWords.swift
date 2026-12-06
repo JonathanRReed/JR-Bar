@@ -11,6 +11,7 @@ import Foundation
 /// - `restarting(failures:delay:)` and `crashed(failures:)` are the
 ///   supervisor's two bad states.
 public enum MonitorWords {
+    public static let externalDaemon = "Another process is using JR-Bar's background service socket."
     public static let label = "Background service stopped"
     public static let sentence = "The \(SurfaceWords.backgroundService) is not connected."
     public static let reconnecting = "Reconnecting…"

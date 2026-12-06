@@ -21,6 +21,20 @@ struct CoreSupervisorTests {
         func add(_ state: CoreSupervisor.State) { lock.lock(); _states.append(state); lock.unlock() }
     }
 
+    @Test("a socket owned by another daemon stops restarts")
+    func externalDaemonStopsRestarts() async {
+        let stopped = TestSignal()
+        let supervisor = CoreSupervisor(executable: "/bin/sh", arguments: ["-c", "exit 75"], maxFailures: 1)
+        supervisor.onStateChange = { state in
+            if case .running = state { return }
+            stopped.signal()
+        }
+        defer { supervisor.stop(gracePeriod: 0) }
+        supervisor.start()
+        #expect(await stopped.wait())
+        #expect(String(describing: supervisor.state) == "externalDaemon")
+    }
+
     @Test("a child that exits at once is restarted on the backoff schedule, then given up on")
     func restartsThenGivesUp() async throws {
         let log = Log()

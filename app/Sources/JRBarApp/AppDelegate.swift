@@ -845,7 +845,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         refreshAlcoveFollowing()
         feed?.start()
         monitor?.start()
-        core.start()
+        if supervisor == nil { core.start() }
         // Turn on whatever the Utilities page has on — a parked utility
         // owns nothing until this lands.
         if isolatedPreview == nil {
@@ -1220,7 +1220,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         supervisor.onStateChange = { [weak self, weak core, weak store] state in
             Task { @MainActor [weak self, weak core, weak store] in
                 store?.supervisorState = state
-                if case .running = state { core?.retryNow() }
+                switch state {
+                case .running:
+                    core?.start()
+                    core?.retryNow()
+                case .externalDaemon:
+                    core?.stop()
+                default: break
+                }
                 self?.coreDidChange()
             }
         }

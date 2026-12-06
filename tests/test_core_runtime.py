@@ -1883,6 +1883,22 @@ def test_daemon_removes_serve_token_before_startup_can_spawn_children(monkeypatc
         core_runtime.run_core([])
 
 
+def test_core_reports_an_occupied_socket_before_starting_services(short_tmp_path, monkeypatch, capsys) -> None:
+    import socket
+
+    from jrbar import core_runtime
+
+    path = short_tmp_path / "core.sock"
+    monkeypatch.setattr(core_runtime, "authority_from_process", lambda **_kwargs: pytest.fail("daemon started"))
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as existing:
+        existing.bind(str(path))
+        existing.listen()
+        inode = path.stat().st_ino
+        assert core_runtime.run_core(["--socket", str(path)]) == 75
+        assert path.stat().st_ino == inode
+    assert "already owns" in capsys.readouterr().err
+
+
 def test_serve_server_tracks_serve_enabled_and_the_token__and_2_more(headless, monkeypatch: pytest.MonkeyPatch) -> None:
     # --- scenario: serve_server_tracks_serve_enabled_and_the_token
     """Settings > Remote's switch runs the loopback endpoint it describes."""
