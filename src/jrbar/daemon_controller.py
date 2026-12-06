@@ -4973,13 +4973,6 @@ class StatusBarController(NSObject):
                 InterruptionClass.COURTESY,
             }
         }
-        self._notification_events_by_work_key = dict(
-            sorted(
-                completion_events.items(),
-                key=lambda item: item[1].occurred_at_epoch,
-                reverse=True,
-            )[:MAX_NOTIFICATION_ACTION_BINDINGS]
-        )
         previous_modes = getattr(self, "last_agent_modes", {})
         statuses_by_id = canonical_current_statuses(statuses)
         current_modes = {
@@ -5001,6 +4994,24 @@ class StatusBarController(NSObject):
                 del attended[stale_id]
         self.last_agent_modes = current_modes
         observed_at = datetime.now(timezone.utc)
+        held = getattr(self, "_held_completions", None)
+        if held is None:
+            held = self._held_completions = {}
+        prior_events = getattr(self, "_notification_events_by_work_key", {})
+        for agent_id, occurred in held.items():
+            status = statuses_by_id.get(agent_id)
+            if (
+                status is not None and status.mode == AgentMode.COMPLETED
+                and status.updated_at == occurred and status.work_key in prior_events
+            ):
+                completion_events.setdefault(status.work_key, prior_events[status.work_key])
+        self._notification_events_by_work_key = dict(
+            sorted(
+                completion_events.items(),
+                key=lambda item: item[1].occurred_at_epoch,
+                reverse=True,
+            )[:MAX_NOTIFICATION_ACTION_BINDINGS]
+        )
         # Stint tracking for ledger durations: ``_session_active_since``
         # remembers when this process first saw a session live. A session
         # already running on the FIRST tick (a daemon restart behind work
@@ -5031,8 +5042,9 @@ class StatusBarController(NSObject):
         self._activity_tracking_warm = True
         batch = detect_completion_batch(
             previous_modes,
-            tuple(statuses_by_id.values()),
+            statuses,
             observed_at,
+            held=held,
         )
         # What each finishing session last said, as one scrubbed line. It
         # rides the live ``completed`` event only (the ledger row stays
@@ -5070,7 +5082,7 @@ class StatusBarController(NSObject):
         # frees its row. The recorded entries above already read the map,
         # so pruning here cannot rob a just-written row of its duration.
         for agent_id, status in statuses_by_id.items():
-            if agent_id in active_since and status.mode not in _ACTIVE_MODES:
+            if agent_id in active_since and status.mode not in _ACTIVE_MODES and agent_id not in held:
                 del active_since[agent_id]
         for gone in [key for key in active_since if key not in statuses_by_id]:
             del active_since[gone]
