@@ -131,6 +131,8 @@ struct SettingsProvidersPage: View {
 }
 
 struct SettingsProviderDetail: View {
+    nonisolated static let readUsageTitle = "Read usage"
+
     let store: SettingsStore
     let provider: String
     @ViewState private var asksForConsent = false
@@ -167,8 +169,8 @@ struct SettingsProviderDetail: View {
                 presentationToggle(SettingsFormRows.showInPanel.title, enabled: store.providerList.showsInPanel(row), row: row) {
                     try await store.providerList.setPanelVisible(row, $0)
                 }
-                SettingsRow("Read usage", subtitle: Self.usageSubtitle(row.usageConsent)) {
-                    Toggle("Read usage", isOn: Binding(
+                SettingsRow(Self.readUsageTitle, subtitle: Self.usageSubtitle(row.usageConsent)) {
+                    Toggle(Self.readUsageTitle, isOn: Binding(
                         get: { row.usageConsent?.granted ?? false },
                         set: { on in
                             if on { asksForConsent = true }
@@ -195,6 +197,7 @@ struct SettingsProviderDetail: View {
                 AgentRow(store: store, provider: provider, doctor: doctor.entry(for: provider, live: store.isLive), showsActions: false)
                     .padding(JRBarTokens.Space.md)
             }
+            .id(SettingsStore.cardAnchor("provider:\(row.id)"))
             .disabled(!store.isLive)
             .confirmationDialog("Read \(ProviderPalette.displayName(for: provider)) usage?", isPresented: WindowPresenter.presentation($asksForConsent),
                                 titleVisibility: .visible) {

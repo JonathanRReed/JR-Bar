@@ -46,7 +46,6 @@ struct CoreErrorWordsTests {
                 MonitorWords.reason(error),
                 UsageCenterStore.describe(error),
                 EffectStudioStore.describe(error),
-                ProviderUsageSwitchesModel.words(for: error),
             ]
             for words in helpers {
                 #expect(Self.isPlain(words), "\(error) -> \(words)")

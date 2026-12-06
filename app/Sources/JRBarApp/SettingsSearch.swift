@@ -1,5 +1,6 @@
 import Foundation
 import JRBarCore
+import JRBarUI
 
 /// Settings › search: one entry per titled row, so "lid closed" or
 /// "alert burst" lands on the right page without knowing where it lives.
@@ -24,6 +25,11 @@ struct SettingsSearchEntry: Hashable, Identifiable, Sendable {
     let hint: String?
     let deviceID: String?
 
+    var providerID: String? {
+        guard let card, card.hasPrefix("provider:") else { return nil }
+        return String(card.dropFirst("provider:".count))
+    }
+
     /// The page that holds the chapter.
     var advancedGroup: SettingsAdvancedGroup? { SettingsAdvancedGroup.holding(self) }
 
@@ -37,6 +43,7 @@ struct SettingsSearchEntry: Hashable, Identifiable, Sendable {
     }
 
     var destination: String {
+        if let providerID { return page.title + " › " + ProviderPalette.displayName(for: providerID) }
         if let advancedGroup { return "Advanced › " + advancedGroup.rawValue }
         if chapter == .lighting { return SurfaceWords.studio }
         return page.title
@@ -197,10 +204,6 @@ enum SettingsSearch {
         .init(.general, "Menu bar", "Providers in the icon",
               keywords: ["provider order", "reorder", "hide provider", "show provider"]),
         SettingsFormRows.watchTranscripts,
-        .init(.usage, ProviderUsageSwitchesGroup.title, ProviderUsageSwitchesGroup.title,
-              subtitle: "Choose which providers show usage. Connect a Factory browser session in its provider row.",
-              keywords: ["factory", "droid", "browser", "sign in", "api key", "credentials", "subscription", "billing"],
-              hint: "Provider controls load when the background service is connected."),
         SettingsFormRows.alertMeForSubAgentAsks.search,
         SettingsFormRows.mayBeStaleAfter.search,
         SettingsFormRows.expireUnansweredAfter.search,

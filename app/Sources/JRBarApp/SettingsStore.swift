@@ -256,7 +256,6 @@ final class SettingsStore {
     }
 
     let core: CoreModel
-    let providerUsage = ProviderUsageSwitchesModel(active: false)
     /// Settings › Devices & Lighting › Firmware (`FirmwareStore.swift`).
     let firmware: FirmwareStore
     let t3Integration = T3CodeModel()
@@ -662,7 +661,12 @@ final class SettingsStore {
     /// the shortcut catalogue, the toys and utilities as they are, and
     /// the titled rows inside their cards.
     var searchEntries: [SettingsSearchEntry] {
-        var entries = SettingsSearch.rows + SettingsSearch.pages + SettingsSearch.shortcutRows
+        let providerOptions = [SettingsFormRows.showInMenuBar.title, SettingsFormRows.showInPanel.title,
+                               SettingsFormRows.openSessionsIn.title]
+        var entries = SettingsSearch.rows.filter {
+            $0.chapter != .agents || !providerOptions.contains($0.title)
+        }
+        entries += SettingsSearch.pages + SettingsSearch.shortcutRows
         for device in deviceEntries where device.kind != "screen_bar" {
             let isDot = device.kind == "dot"
             let hardware = SettingsSearch.rows.filter {
@@ -677,16 +681,20 @@ final class SettingsStore {
         entries += providerList.providers.flatMap { row -> [SettingsSearchEntry] in
             let name = ProviderPalette.displayName(for: row.id)
             let card = "provider:\(row.id)"
-            var rows = [SettingsSearchEntry(.agents, "Providers", name, card: card)]
-            rows += ["Show in menu bar", "Show in panel", "Open sessions in"].map { title in
-                SettingsSearchEntry(.agents, "Provider options", title, keywords: [name], card: card)
+            let names = [name, row.id, ProviderStyle.style(for: row.id).name]
+            let providerAliases = row.id == "factory" ? names + ["droid", "browser", "sign in"] : names
+            var rows = [SettingsSearchEntry(.agents, "Providers", name, keywords: providerAliases, card: card)]
+            rows += providerOptions.map { title in
+                SettingsSearchEntry(.agents, "Provider options", title, keywords: names, card: card)
             }
             if row.usageConsent != nil {
-                rows.append(SettingsSearchEntry(.usage, "Provider usage", "Show \(name) usage",
-                                                subtitle: row.usageConsent?.detail, card: card))
+                rows.append(SettingsSearchEntry(.usage, "Provider usage", SettingsProviderDetail.readUsageTitle,
+                                                subtitle: row.usageConsent?.detail,
+                                                keywords: providerAliases + ["show", "quota", "subscription"], card: card))
             }
             if ["factory", "kimi", "kilo"].contains(row.id) {
-                rows.append(SettingsSearchEntry(.usage, "Provider usage", "\(name) API key", card: card))
+                rows.append(SettingsSearchEntry(.usage, "Provider usage", ProviderCredentialControls.apiKeyTitle(row),
+                                                keywords: names + ["credentials", "billing", "sign in"], card: card))
             }
             return rows
         }
@@ -798,8 +806,8 @@ final class SettingsStore {
         }
         if entry.title == SettingsFormRows.openTheShelf.title { sheet = .feature("notch") }
         openFolds.formUnion(folds(holding: entry))
-        if let card = entry.card, card.hasPrefix("provider:") {
-            selectedProvider = String(card.dropFirst("provider:".count))
+        if let provider = entry.providerID {
+            selectedProvider = provider
             subpage = nil
         } else if let card = entry.card {
             expandedCards.insert(card)

@@ -59,25 +59,16 @@ struct UsageConsentRenderProofTests {
         let (core, process) = try await WindowsRenderProofTests.mock(startAt: 6, extra: ["--usage-scenario", "consent"])
         defer { process.terminate(); core.stop() }
         let settings = SettingsStore(core: core)
-        settings.open(chapter: .usage)
-        let model = ProviderUsageSwitchesModel()
-        model.refresh(core: core)
-        try await WindowsRenderProofTests.settle { model.switchRows.count == 4 }
-        try write("usage-consent-settings-usage",
+        await settings.providerList.refresh()
+        let cursor = try #require(settings.providerList.providers.first { $0.id == "cursor" })
+        let hits = settings.searchEntries.filter { $0.card == "provider:cursor" && $0.chapter == .usage }
+        settings.reveal(try #require(hits.first))
+        let provider = try #require(settings.selectedProvider)
+        try write("usage-consent-settings-provider",
                   size: CGSize(width: SettingsRenderProofTests.paneWidth, height: 900),
-                  Form {
-                      Section { SettingsPageHeader(page: .agents) }
-                      ProviderUsageSwitchesGroup(store: settings, model: model)
-                  }
-                  .formStyle(.grouped)
-                  .environment(settings))
-        // Turning one on changes that provider's row and no other.
-        let cursor = try #require(model.switchRows.first { $0.id == "cursor" })
-        model.set(cursor, on: true, core: core)
-        try await WindowsRenderProofTests.settle {
-            model.switchRows.first { $0.id == "cursor" }?.usageConsent?.granted == true
-        }
-        #expect(model.switchRows.filter { $0.usageConsent?.granted == true }.map(\.id) == ["cursor"])
+                  SettingsProviderDetail(store: settings, provider: provider).environment(settings))
+        try await settings.providerList.setUsageConsent(cursor, true)
+        #expect(settings.providerList.providers.filter { $0.usageConsent?.granted == true }.map(\.id) == ["cursor"])
     }
 
     @Test(.enabled(if: WindowsRenderProofTests.enabled))

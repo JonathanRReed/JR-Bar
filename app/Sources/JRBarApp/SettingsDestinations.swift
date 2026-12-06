@@ -40,7 +40,7 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
     }
 
     static func holding(_ entry: SettingsSearchEntry) -> Self? {
-        if entry.card?.hasPrefix("provider:") == true { return nil }
+        if entry.providerID != nil { return nil }
         switch entry.chapter {
         case .advanced: return .diagnostics
         case .privacy: return .privacy
@@ -63,7 +63,7 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
         case .agents, .usage:
             if [SettingsFormRows.showThePanel.title, SettingsFormRows.claudePlanLimits.title, SettingsFormRows.keepTokenHistory.title, SettingsFormRows.checkForAgentUpdates.title].contains(entry.title) { return nil }
             if SettingsFold.isAdvanced(chapter: entry.chapter, group: entry.group)
-                || ["Lead with", "Run-out time", "Graph providers", "Graph range", SurfaceWords.usageCenter, "Provider usage", "Coming soon"].contains(entry.title) {
+                || ["Lead with", "Run-out time", "Graph providers", "Graph range", SurfaceWords.usageCenter, "Coming soon"].contains(entry.title) {
                 return .agents
             }
             return nil
