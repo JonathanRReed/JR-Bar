@@ -831,6 +831,10 @@ def _cmd_answer_ask(self, args):
                 "stale_request",
                 "that request was replaced — the card is stale; answer the current ask",
             )
+    from .provider_facts import SourceFreshness
+
+    if getattr(request, "source_freshness", None) is SourceFreshness.RESTORED:
+        raise CommandError("stale_request", "waiting for the provider to confirm this ask")
     surface = getattr(self, "local_answer_surface", None)
     if surface is None:
         raise CommandError("unsupported", "no local answer surface is registered")

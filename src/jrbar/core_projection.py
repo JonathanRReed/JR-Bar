@@ -912,11 +912,14 @@ def _answer_flags(
     """
     from .answer_in_place import answer_capability_for_request
     from .answer_local import host_offers_focused_tab_proof
+    from .provider_facts import SourceFreshness
 
     if request is None:
         return (False, False)
     if decision_parked:
         return (True, False)
+    if getattr(request, "source_freshness", None) is SourceFreshness.RESTORED:
+        return (False, False)
     work_key = getattr(getattr(request, "key", None), "work_key", None)
     source_key = getattr(work_key, "source_key", None)
     if source_key is None or not isinstance(contracts_by_source, Mapping):

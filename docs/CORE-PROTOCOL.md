@@ -754,6 +754,11 @@ Vocabulary:
   daemon refuses `stale_request` when the live request has moved on;
   `asks` itself is ordered by `opened_at` so a provider re-emitting a
   pending prompt never shuffles a card out from under the pointer.
+- A daemon restart on the same boot restores the open asks it saved while
+  the source clock was trustworthy. The opening time and request identity
+  stay the same. Approval or reply through a terminal requires a fresh
+  provider observation. A reboot or a clock discontinuity holds saved asks
+  until the source confirms them.
 - **An unanswered ask stays on every surface until it is settled.** It does
   not expire into idle at an hour (it used to read `Ask` at 59 minutes and
   idle at 61), and no age alone hides it. It leaves `asks` only when:

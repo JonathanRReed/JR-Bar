@@ -70,6 +70,7 @@ from .operator_state import (
     RequestPhase,
     RetainedOrderMark,
     SemanticEventKey,
+    _clock_discontinuous,
     apply_acknowledgements,
     apply_ask_dismissals,
     empty_operator_state,
@@ -598,7 +599,7 @@ def agent_status_from_canonical_work(
         not in {SourceFreshness.FRESH, SourceFreshness.PARTIAL}
         and not (
             work.source_freshness is SourceFreshness.RESTORED
-            and matching_overlay
+            and (open_request or matching_overlay)
         ),
         work_key=work.key,
         parent_links=overlay.status.parent_links if overlay is not None else (),
@@ -2179,6 +2180,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             state, health = _operator_state_from_document(
                 document,
                 restore_work_keys=self.restore_work_keys,
+                restore_clock=self._clock_sampler(),
             )
         except FileNotFoundError:
             self.restore_health = RestoreHealth.MISSING
@@ -2627,13 +2629,15 @@ def _legacy_order_coverage(state: CanonicalOperatorState) -> CanonicalOperatorSt
     ))
 
 
-def _v3_state_from_document(document: dict) -> CanonicalOperatorState:
+def _v3_state_from_document(
+    document: dict, *, restore_clock: ClockSample | None = None
+) -> CanonicalOperatorState:
     additions = {"work_order_marks", "request_order_marks", "source_order_floors"}
     if not _has_exact_fields(document, _LATEST_DOCUMENT_FIELDS | additions):
         raise ValueError("invalid latest-state document")
     base = {key: value for key, value in document.items() if key not in additions}
     base["version"] = 2
-    state = _v2_state_from_document(base)
+    state = _v2_state_from_document(base, restore_clock=restore_clock)
     return replace(state,
         work_order_marks=_order_marks_from_payload(document["work_order_marks"], work_key_from_payload),
         request_order_marks=_order_marks_from_payload(document["request_order_marks"], request_key_from_payload),
@@ -2747,6 +2751,8 @@ def _work_from_payload(payload: object) -> CanonicalWorkTruth:
 
 
 def _restored_request_eligibility(phase: RequestPhase) -> AcknowledgementEligibility:
+    if phase is RequestPhase.LIVE_ACKNOWLEDGED:
+        return AcknowledgementEligibility.ALREADY_ACKNOWLEDGED
     if phase is RequestPhase.RESOLVED:
         return AcknowledgementEligibility.RESOLVED
     if phase is RequestPhase.STALE_HOLD:
@@ -2763,7 +2769,9 @@ def _resolved_tombstone(request: CanonicalRequestTruth) -> bool:
     )
 
 
-def _request_from_payload(payload: object) -> CanonicalRequestTruth:
+def _request_from_payload(
+    payload: object, *, resume_work_keys: frozenset[WorkKey]
+) -> CanonicalRequestTruth:
     expected_fields = _REQUEST_FIELDS | {"observed_at_epoch"} if type(payload) is dict and "observed_at_epoch" in payload else _REQUEST_FIELDS
     if not _has_exact_fields(payload, expected_fields):
         raise ValueError("invalid request restore row")
@@ -2794,8 +2802,8 @@ def _request_from_payload(payload: object) -> CanonicalRequestTruth:
     SourceFreshness(payload["source_freshness"])
     phase = (
         RequestPhase.STALE_HOLD
-        if persisted_phase
-        in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
+        if key.work_key not in resume_work_keys
+        and persisted_phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
         else persisted_phase
     )
     return CanonicalRequestTruth(
@@ -2860,7 +2868,9 @@ def _presentation_overlays_from_document(
     return overlays
 
 
-def _v2_state_from_document(document: object) -> CanonicalOperatorState:
+def _v2_state_from_document(
+    document: object, *, restore_clock: ClockSample | None = None
+) -> CanonicalOperatorState:
     # source_timing is OPTIONAL (older documents must restore)
     if not (
         _has_exact_fields(document, _LATEST_DOCUMENT_FIELDS)
@@ -2889,7 +2899,24 @@ def _v2_state_from_document(document: object) -> CanonicalOperatorState:
     ):
         raise ValueError("invalid latest-state document")
     works = tuple(_work_from_payload(item) for item in works_payload)
-    parsed_requests = [_request_from_payload(item) for item in requests_payload]
+    last_clock = clock_from_payload(document["last_clock"])
+    uncertain = tuple(_source_key_from_payload(item) for item in uncertain_payload)
+    continuous = (
+        last_clock is not None
+        and restore_clock is not None
+        and not _clock_discontinuous(last_clock, restore_clock)
+    )
+    resume_work_keys = frozenset(
+        work.key for work in works
+        if continuous
+        and not work.timing_uncertain
+        and work.key.source_key not in uncertain
+        and work.source_health is SourceHealth.HEALTHY
+        and work.lifecycle in {WorkLifecycle.WAITING, WorkLifecycle.ACTIVE}
+    )
+    parsed_requests = [
+        _request_from_payload(item, resume_work_keys=resume_work_keys) for item in requests_payload
+    ]
     requests = tuple(
         request for request in parsed_requests if not _resolved_tombstone(request)
     )
@@ -2908,8 +2935,20 @@ def _v2_state_from_document(document: object) -> CanonicalOperatorState:
         )
         for work in works
     )
+    # A waiting notification has no request row to bring back. Keep its
+    # wait visible on the same clock, with the original observation time.
+    if resume_work_keys:
+        requests_by_key = {request.key: request for request in requests}
+        works = tuple(
+            replace(work, source_freshness=SourceFreshness.FRESH)
+            if work.key in resume_work_keys
+            and work.lifecycle is WorkLifecycle.WAITING
+            and work.next_actor is NextActor.USER
+            and _status_request_key(work, requests_by_key) is None
+            else work
+            for work in works
+        )
     watermarks = tuple(_watermark_from_payload(item) for item in watermarks_payload)
-    uncertain = tuple(_source_key_from_payload(item) for item in uncertain_payload)
     if any(item is None for item in watermarks) or any(item is None for item in uncertain):
         raise ValueError("invalid latest-state document")
     continuity = clock_continuity_from_payload(document["clock_continuity"])
@@ -2934,7 +2973,7 @@ def _v2_state_from_document(document: object) -> CanonicalOperatorState:
         timing_uncertain_sources=uncertain,
         _source_timing=source_timing,
         clock_continuity=continuity,
-        last_clock=clock_from_payload(document["last_clock"]),
+        last_clock=last_clock,
     )
     request_keys_by_work: dict[WorkKey, list[RequestKey]] = {}
     for request in state.requests:
@@ -3153,6 +3192,7 @@ def _operator_state_from_document(
     document: object,
     *,
     restore_work_keys: tuple[WorkKey, ...],
+    restore_clock: ClockSample | None = None,
 ) -> tuple[CanonicalOperatorState, RestoreHealth]:
     if type(document) is not dict:
         raise ValueError("invalid latest-state document")
@@ -3166,9 +3206,9 @@ def _operator_state_from_document(
     if type(version) is not int:
         raise ValueError("invalid latest-state version")
     if version == 2:
-        return _legacy_order_coverage(_v2_state_from_document(document)), RestoreHealth.HEALTHY
+        return _legacy_order_coverage(_v2_state_from_document(document, restore_clock=restore_clock)), RestoreHealth.HEALTHY
     if version == 3:
-        return _v3_state_from_document(document), RestoreHealth.HEALTHY
+        return _v3_state_from_document(document, restore_clock=restore_clock), RestoreHealth.HEALTHY
     if version == 1:
         state, health = _v1_state_from_document(
             document,
