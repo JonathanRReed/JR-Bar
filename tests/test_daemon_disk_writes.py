@@ -343,9 +343,10 @@ ResidentDeduplicators(max_tokens=4)(Path(sys.argv[1])).accept("five")
     assert json.loads(path.read_bytes())["tokens"] == ["one", "two", "three", "four"]
 
 
-def test_dedupe_reader_skips_torn_legacy_append(tmp_path):
+@pytest.mark.parametrize("tail", [b'to', b'to\xc3'])
+def test_dedupe_reader_skips_torn_legacy_append(tmp_path, tail):
     path = tmp_path / "claude.jsonl.dedupe.json"
-    path.write_text('{"version":1,"tokens":["one","two","to')
+    path.write_bytes(b'{"version":1,"tokens":["one","two","' + tail)
     assert HookEventDeduplicator(path, max_tokens=4).tokens() == ("one", "two")
 
 

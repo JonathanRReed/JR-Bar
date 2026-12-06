@@ -113,7 +113,9 @@ class HookEventDeduplicator:
                 raise OSError("unsafe hook dedupe state file")
             if info.st_size > _MAX_STATE_BYTES:
                 return [], None
-            raw = read_private_text(self.path, max_bytes=_MAX_STATE_BYTES, tighten=False)
+            raw = read_private_text(
+                self.path, max_bytes=_MAX_STATE_BYTES, tighten=False, errors="surrogateescape",
+            )
         except (FileNotFoundError, UnicodeError):
             return [], None
         document = _decode_window(raw)
