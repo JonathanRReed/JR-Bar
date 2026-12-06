@@ -3,8 +3,8 @@
 ``python -m jrbar.hook_client`` is the command that runs when no compiled shim
 is installed. A payload past 1 MiB (a PostToolUse carrying screenshots, a
 PermissionRequest for a very large Write) used to vanish there, so the daemon
-never saw the tool finish or the ask. For Claude and Codex it now sends the
-same small ``payload_truncated`` record as hook/jrbar-hook.c, and these tests
+never saw the tool finish or the ask. It now sends the same small
+``payload_truncated`` record as hook/jrbar-hook.c, and these tests
 feed the same payload to both and compare the two records byte for byte.
 """
 
@@ -13,7 +13,6 @@ from __future__ import annotations
 import io
 import json
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -29,8 +28,6 @@ from tests.test_hook_shim_oversize import (
     _write_ask_or_done,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-SHIM = ROOT / "hook" / "build" / "jrbar-hook"
 LOG = Path("/tmp/jrbar-test/claude.jsonl")
 
 
@@ -42,15 +39,6 @@ def state_dir(short_tmp_path):
         yield path
     finally:
         shutil.rmtree(path, ignore_errors=True)
-
-
-@pytest.fixture(scope="module")
-def shim() -> Path:
-    if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
-        pytest.skip("clang not available")
-    if not SHIM.exists() or SHIM.stat().st_mtime < (ROOT / "hook" / "jrbar-hook.c").stat().st_mtime:
-        subprocess.run([str(ROOT / "hook" / "build.sh")], check=True, capture_output=True)
-    return SHIM
 
 
 class _Buffer(io.BytesIO):
@@ -135,19 +123,16 @@ def test_an_oversize_ask_is_sent_plain_and_never_held_for_a_verdict(
 
 
 @pytest.mark.parametrize("provider", ["gemini", "opencode", "pi", "devin"])
-def test_other_providers_are_dropped_as_before(
+def test_other_providers_keep_their_stdout_when_delivering_metadata(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], provider: str
 ) -> None:
-    _capture_client(monkeypatch)
-    monkeypatch.setattr(
-        hook_client,
-        "run_hook_client",
-        lambda *_args: pytest.fail(f"an oversize {provider} payload reached admission"),
-    )
+    sent = _capture_client(monkeypatch)
     _feed(monkeypatch, _compact(_post_tool_use()))
 
     assert hook_client.hook_client_main(provider, LOG) == 0
 
+    assert len(sent) == 1 and sent[0][:2] == (provider, LOG)
+    assert json.loads(sent[0][2])["payload_truncated"] is True
     assert capsys.readouterr().out == ("{}\n" if provider in ("cursor", "gemini") else "")
 
 

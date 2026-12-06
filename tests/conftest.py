@@ -210,6 +210,19 @@ def short_tmp_path(tmp_path_factory):
     path.mkdir(mode=0o700)
     return path
 
+@pytest.fixture(scope="session")
+def shim(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Build the hook in a directory owned by this pytest worker."""
+    if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
+        pytest.skip("clang not available")
+    directory = tmp_path_factory.mktemp("hook-build")
+    subprocess.run(
+        [str(_ROOT_PATH / "hook" / "build.sh")], check=True, capture_output=True,
+        env=dict(os.environ, JRBAR_HOOK_BUILD_DIR=str(directory)),
+    )
+    return directory / "jrbar-hook"
+
+
 # Every guard below patches through its own `pytest.MonkeyPatch`, never the
 # test's shared `monkeypatch` fixture. A merged test that calls
 # `monkeypatch.undo()` between scenarios reverts everything that fixture

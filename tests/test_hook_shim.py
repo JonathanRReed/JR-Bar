@@ -21,9 +21,6 @@ from jrbar.hook_ingress_protocol import (
     encode_hook_ingress_response,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-SHIM = ROOT / "hook" / "build" / "jrbar-hook"
-
 
 @pytest.fixture
 def sock_dir(short_tmp_path):
@@ -35,15 +32,6 @@ def sock_dir(short_tmp_path):
         yield path
     finally:
         _shutil.rmtree(path, ignore_errors=True)
-
-
-@pytest.fixture(scope="module")
-def shim() -> Path:
-    if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
-        pytest.skip("clang not available")
-    if not SHIM.exists() or SHIM.stat().st_mtime < (ROOT / "hook" / "jrbar-hook.c").stat().st_mtime:
-        subprocess.run([str(ROOT / "hook" / "build.sh")], check=True, capture_output=True)
-    return SHIM
 
 
 class _FakeIngress:
@@ -280,11 +268,11 @@ def test_shim_appends_past_the_cap_when_the_spool_cannot_rotate(shim: Path, sock
     assert (overflow / "keep").exists()
     shutil.rmtree(overflow)
 
-    # --- scenario: the state directory is read-only (root renames regardless)
+    # --- scenario: the state directory is private and read-only (root renames regardless)
     if os.geteuid() == 0:
         return
     fill()
-    sock_dir.chmod(0o555)
+    sock_dir.chmod(0o500)
     try:
         spool_quickly('{"hook_event_name":"Stop","session_id":"read-only-state"}')
     finally:

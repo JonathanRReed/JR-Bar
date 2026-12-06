@@ -52,18 +52,6 @@ def sock_dir(short_tmp_path):
 
 
 @pytest.fixture(scope="module")
-def shim(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
-        pytest.skip("clang not available")
-    directory = tmp_path_factory.mktemp("clock-shim")
-    subprocess.run(
-        [str(ROOT / "hook" / "build.sh")], check=True, capture_output=True,
-        env=dict(os.environ, JRBAR_HOOK_BUILD_DIR=str(directory)),
-    )
-    return directory / "jrbar-hook"
-
-
-@pytest.fixture(scope="module")
 def clock_interposer(tmp_path_factory: pytest.TempPathFactory) -> Path:
     interposer = tmp_path_factory.mktemp("clock") / "hook-clock-interpose.dylib"
     subprocess.run(

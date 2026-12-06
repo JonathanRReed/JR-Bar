@@ -407,7 +407,7 @@ def _read_bounded_payload(provider: str = "") -> tuple[str | None, bool]:
         import select
 
         stream = sys.stdin.buffer
-        deadline = time.monotonic() + 0.03
+        deadline = None
         bytes_left = _RECORD_EXTRA_BYTES
         try:
             descriptor = stream.fileno()
@@ -415,18 +415,20 @@ def _read_bounded_payload(provider: str = "") -> tuple[str | None, bool]:
             descriptor = None
 
         def read_more() -> bytes:
-            nonlocal bytes_left
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or bytes_left <= 0:
+            nonlocal bytes_left, deadline
+            if bytes_left <= 0:
                 return b""
             try:
                 size = min(bytes_left, 8192)
                 if descriptor is None:
                     chunk = stream.read(size)
-                elif select.select([descriptor], [], [], remaining)[0]:
-                    chunk = stream.read1(size)
                 else:
-                    return b""
+                    now = time.monotonic()
+                    if deadline is None:
+                        deadline = now + 0.03
+                    if not select.select([descriptor], [], [], max(0.0, deadline - now))[0]:
+                        return b""
+                    chunk = stream.read1(size)
                 bytes_left -= len(chunk)
                 return chunk
             except (OSError, ValueError):

@@ -254,26 +254,29 @@ static uint64_t fnv1a64(const char *p, size_t n) {
 }
 
 #define META_EXTRA_BYTES (128 * 1024)
+#define META_LINEAGE_LOOKAHEAD 8192
 #define META_SCAN_TIMEOUT_MS 30
 
 struct json_input {
     const char *bytes;
     size_t pos, len, remaining;
     uint64_t deadline;
-    int cut_short;
+    int read_more, cut_short;
     char chunk[8192];
 };
 
 static int json_peek(struct json_input *in) {
     if (in->pos == in->len) {
-        int64_t left = (int64_t)in->deadline - (int64_t)now_ms();
-        if (!in->deadline) return EOF;
-        if (!in->remaining || left <= 0) {
+        if (!in->read_more) return EOF;
+        if (!in->remaining) {
             in->cut_short = 1;
             return EOF;
         }
+        uint64_t now = now_ms();
+        if (!in->deadline) in->deadline = now + META_SCAN_TIMEOUT_MS;
+        int left = now < in->deadline ? (int)(in->deadline - now) : 0;
         struct pollfd ready = { STDIN_FILENO, POLLIN, 0 };
-        int status = poll(&ready, 1, (int)left);
+        int status = poll(&ready, 1, left);
         if (status <= 0) {
             in->cut_short = 1;
             return EOF;
@@ -439,7 +442,10 @@ static int collect_metadata(struct metadata *meta, struct json_input *in, const 
     if (json_nonspace(in) != '{') return 0;
     in->pos++;
     for (;;) {
-        if (!antigravity && metadata_complete(meta)) in->remaining = 0;
+        // A little lookahead keeps lineage that follows a value just past
+        // the initial buffer, without waiting for the rest of a large stream.
+        if (!antigravity && metadata_complete(meta) && in->remaining > META_LINEAGE_LOOKAHEAD)
+            in->remaining = META_LINEAGE_LOOKAHEAD;
         int c = json_nonspace(in);
         if (c == ',') { in->pos++; continue; }
         if (c != '"') break;
@@ -509,7 +515,7 @@ static __attribute__((noinline)) size_t build_metadata(
         && info.st_size > (off_t)(n + META_EXTRA_BYTES);
     struct json_input head = {
         .bytes = b, .len = n, .remaining = file_tail ? 0 : META_EXTRA_BYTES,
-        .deadline = now_ms() + META_SCAN_TIMEOUT_MS,
+        .read_more = !file_tail,
     };
     if (!collect_metadata(&meta, &head, provider, 0)) return 0;
     if (file_tail && !metadata_complete(&meta)) {
@@ -535,11 +541,10 @@ static __attribute__((noinline)) size_t build_metadata(
     }
     if ((!found[0].len || !found[1].len) && !head.cut_short && !file_tail) return 0;
     size_t o = 0;
-    const char *marker = "{\"payload_truncated\":true";
-    if (!meta_put(out, cap, &o, marker, strlen(marker))) return 0;
+    if (!meta_put(out, cap, &o, "{", 1)) return 0;
     for (size_t k = 0; k < META_KEY_COUNT; k++) {
         if (!found[k].len) continue;
-        if (!meta_put(out, cap, &o, ",", 1)) return 0;
+        if (o > 1 && !meta_put(out, cap, &o, ",", 1)) return 0;
         if (k == 1 && !strcmp(provider, "antigravity")) {
             const char *key = "\"antigravity\":{\"conversationId\":\"";
             if (!meta_put(out, cap, &o, key, strlen(key))
@@ -553,15 +558,18 @@ static __attribute__((noinline)) size_t build_metadata(
             || !meta_put(out, cap, &o, "\"", 1)) return 0;
     }
     if (meta.input_len) {
-        if (!meta_put(out, cap, &o, ",\"tool_input\":", strlen(",\"tool_input\":"))
+        const char *key = o > 1 ? ",\"tool_input\":" : "\"tool_input\":";
+        if (!meta_put(out, cap, &o, key, strlen(key))
             || !meta_put(out, cap, &o, meta.input, meta.input_len)) return 0;
     }
     if (meta.has_fingerprint) {
         char text[48];
-        int written = snprintf(text, sizeof text, ",\"payload_fingerprint\":\"%016llx\"", (unsigned long long)meta.fingerprint);
+        int written = snprintf(text, sizeof text, "%s\"payload_fingerprint\":\"%016llx\"",
+                               o > 1 ? "," : "", (unsigned long long)meta.fingerprint);
         if (written <= 0 || (size_t)written >= sizeof text || !meta_put(out, cap, &o, text, (size_t)written)) return 0;
     }
-    if (!meta_put(out, cap, &o, "}", 1)) return 0;
+    const char *marker = o > 1 ? ",\"payload_truncated\":true}" : "\"payload_truncated\":true}";
+    if (!meta_put(out, cap, &o, marker, strlen(marker))) return 0;
     return o;
 }
 

@@ -44,18 +44,6 @@ def sock_dir(short_tmp_path):
         shutil.rmtree(path, ignore_errors=True)
 
 
-@pytest.fixture(scope="module")
-def shim(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
-        pytest.skip("clang not available")
-    directory = tmp_path_factory.mktemp("oversize-shim")
-    subprocess.run(
-        [str(ROOT / "hook" / "build.sh")], check=True, capture_output=True,
-        env=dict(os.environ, JRBAR_HOOK_BUILD_DIR=str(directory)),
-    )
-    return directory / "jrbar-hook"
-
-
 def _compact(document: object) -> str:
     return json.dumps(document, separators=(",", ":"))
 
@@ -384,9 +372,7 @@ def test_oversize_statusline_passes_all_of_stdin_to_the_previous_command(shim: P
 
 
 def test_metadata_records_keep_each_providers_stdout_contract(shim: Path, sock_dir: Path) -> None:
-    """Other providers name their identity differently (Cursor's conversation,
-    Antigravity's envelope); a record that carried only a session id would be
-    read as a malformed one, so their oversize payloads are dropped as before."""
+    """A shorter hook record still gets the normal provider reply."""
     payload = _compact(_post_tool_use())
     ingress = _FakeIngress(sock_dir)
     try:

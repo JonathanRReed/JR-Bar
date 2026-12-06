@@ -31,8 +31,6 @@ from jrbar.hook_ingress_protocol import (
 from jrbar.hook_pending import drain_pending_hooks
 from jrbar.providers import opencode_plugin_source_for_arguments
 
-ROOT = Path(__file__).resolve().parents[1]
-
 PERMISSION = {
     "hook_event_name": "PermissionRequest",
     "session_id": "decide-session",
@@ -58,18 +56,6 @@ def sock_dir(short_tmp_path):
         yield path
     finally:
         shutil.rmtree(path, ignore_errors=True)
-
-
-@pytest.fixture(scope="module")
-def shim(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
-        pytest.skip("clang not available")
-    directory = tmp_path_factory.mktemp("decide-shim")
-    subprocess.run(
-        [str(ROOT / "hook" / "build.sh")], check=True, capture_output=True,
-        env=dict(os.environ, JRBAR_HOOK_BUILD_DIR=str(directory)),
-    )
-    return directory / "jrbar-hook"
 
 
 #: Far below the 45 s hold: a hook back inside this was never held.
