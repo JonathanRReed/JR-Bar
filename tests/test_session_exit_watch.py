@@ -131,3 +131,35 @@ def test_mount_edge_requests_an_inventory_read_and_keeps_a_slow_recovery():
     controller._core_liveness_watch.watching_mounts = False
     controller._device_inventory_stable_polls = 20
     assert controller._device_inventory_interval() == 10.0
+
+
+def test_a_dead_shared_watch_is_restarted_on_the_next_unchanged_sweep(monkeypatch):
+    controller = core_runtime.build_headless_controller_class()()
+    controller._device_inventory_active = True
+    controller._core_liveness_watch_lock = threading.Lock()
+    controller._core_liveness_watch = None
+    controller._core_liveness_watch_closed = False
+    controller._runtime_worker_monotonic = lambda: 100.0
+    ident = {500: 2000}
+    seen = []
+
+    class Watch:
+        def __init__(self, _on_exit):
+            self.alive = True
+            self.mount = None
+            seen.append(self)
+
+        def update(self, identities):
+            self.identities = dict(identities)
+
+        def watch_mounts(self, callback):
+            self.mount = callback
+
+    monkeypatch.setattr("jrbar.process_watch.ProcessExitSet", Watch)
+    controller._core_update_liveness_watches(ident)
+    seen[0].alive = False
+    controller.reap_dead_agent_processes = lambda: False
+    controller._core_run_liveness(None)
+    assert len(seen) == 2
+    assert seen[1].identities == ident
+    assert seen[1].mount == controller._core_mount_changed

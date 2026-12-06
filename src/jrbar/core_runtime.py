@@ -5485,6 +5485,7 @@ def build_headless_controller_class() -> type:
             self._core_supervisor_pid = None
             self._core_liveness_due = None
             self._core_liveness_watch = None
+            self._core_liveness_identities: dict[int, int] = {}
             self._core_liveness_watch_closed = False
             self._core_liveness_watch_lock = threading.Lock()
             self._core_last_stage_event = 0
@@ -5950,6 +5951,10 @@ def build_headless_controller_class() -> type:
             ))
 
         def _core_run_liveness(self, command) -> None:
+            watch = getattr(self, "_core_liveness_watch", None)
+            identities = getattr(self, "_core_liveness_identities", None)
+            if identities is not None and (watch is None or not watch.alive):
+                self._core_update_liveness_watches(identities)
             sweeper = getattr(self, "_process_sweeper", None)
             if getattr(command, "payload", False) and sweeper is not None:
                 sweeper.refresh_before_next_sweep()
@@ -5961,9 +5966,17 @@ def build_headless_controller_class() -> type:
 
         def _core_update_liveness_watches(self, identities) -> None:
             with self._core_liveness_watch_lock:
+                self._core_liveness_identities = dict(identities)
                 watch = self._core_liveness_watch
-                if watch is None and identities:
+                stopped = watch is not None and not watch.alive
+                if stopped:
+                    self._core_liveness_watch = watch = None
+                if watch is None and (identities or self._device_inventory_active):
                     watch = self._core_start_kernel_watch()
+                    if watch is not None and self._device_inventory_active:
+                        watch.watch_mounts(self._core_mount_changed)
+                    if watch is not None and stopped:
+                        legacy.log_status_bar("core: restarted the process and mount watch")
             if watch is not None:
                 watch.update(identities)
 
