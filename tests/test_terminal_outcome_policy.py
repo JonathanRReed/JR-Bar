@@ -69,9 +69,57 @@ def test_terminal_outcomes_across_providers(tmp_path, provider, cause, expected)
     assert not signals_failure(status, now=NOW + timedelta(seconds=5))
 
 
-def test_named_opencode_error_immediately_after_interrupt_stays_ended(tmp_path):
+def test_named_opencode_error_immediately_after_interrupt_stays_failed(tmp_path):
     status = _turn(tmp_path, "opencode", {
         "hook_event_name": "StopFailure", "error": "UnknownError",
     }, interrupted=True)
+    assert status.mode is AgentMode.BLOCKED_ERROR
+    assert signals_failure(status, now=NOW)
+
+
+@pytest.mark.parametrize("provider", ["claude", "opencode", "grok", "codex", "gemini", "kiro"])
+@pytest.mark.parametrize("error", ["AuthenticationError", "Connection reset by peer"])
+def test_distinct_failures_after_interrupt_are_visible(tmp_path, provider, error):
+    status = _turn(
+        tmp_path, provider, {"hook_event_name": "StopFailure", "error": error}, interrupted=True,
+    )
+    assert status.mode is AgentMode.BLOCKED_ERROR
+    assert status.event_name == "StopFailure"
+    assert signals_failure(status, now=NOW)
+    assert not signals_failure(status, now=NOW + timedelta(seconds=5))
+
+
+def test_nested_status_code_is_capacity_without_a_failure_signal(tmp_path):
+    status = _turn(tmp_path, "opencode", {"hook_event_name": "StopFailure", "error": {"data": {"statusCode": 429}}})
+    assert status.is_capacity_limited
+    assert not signals_failure(status, now=NOW)
+
+
+def test_explicit_abort_wins_over_a_capacity_code(tmp_path):
+    status = _turn(tmp_path, "opencode", {
+        "hook_event_name": "StopFailure",
+        "error": {"name": "MessageAbortedError", "statusCode": 429},
+    })
     assert status.mode is AgentMode.ENDED_UNCONFIRMED
-    assert failure_signal_until(status) is None
+    assert not status.is_capacity_limited
+
+
+def test_typed_cancellation_replay_is_quiet_at_three_seconds(tmp_path):
+    monitor = LiveAgentMonitor(
+        clock_sampler=lambda: ClockSample(NOW.timestamp(), 100.0, BootIdentifier("fixture")),
+    )
+    path = tmp_path / "opencode.jsonl"
+    for offset, event in (
+        (-4, {"hook_event_name": "UserPromptSubmit"}),
+        (-3, {"hook_event_name": "Interrupt"}),
+        (0, {"hook_event_name": "StopFailure", "error": "MessageAbortedError"}),
+    ):
+        process_hook_payload(
+            "opencode", path, json.dumps({"session_id": "ses_fixture", **event}),
+            logged_at=hook_logged_at(NOW.timestamp() + offset),
+            refresh_hint_handler=lambda hint: monitor.reconcile_refresh_hint(hint, log_path=path),
+        )
+    snapshot = monitor.snapshot()
+    (status,) = snapshot.statuses
+    assert status.mode is AgentMode.ENDED_UNCONFIRMED
+    assert not signals_failure(status, now=NOW)

@@ -148,7 +148,7 @@ def test_serialized_codex_cause_cannot_gain_private_transcript_authority():
 
 def test_raw_codex_hook_cannot_claim_private_usage_limit_provenance():
     normalized = record("codex", error="usage_limit_exceeded")
-    assert normalized.terminal_cause is ProviderTerminalCause.CAPACITY_LIMIT
+    assert normalized.terminal_cause is ProviderTerminalCause.NONE
     assert not batch(normalized).work_facts[0].has_codex_usage_limit_provenance
 
 

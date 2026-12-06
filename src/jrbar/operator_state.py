@@ -1863,17 +1863,6 @@ def reduce_operator_state(
                     diagnostics.get("lower_authority_fact_ignored", 0) + 1
                 )
                 continue
-            # Some hooks report the same cancel again as a terminal error.
-            if (
-                existing is not None
-                and existing.terminal_cause is ProviderTerminalCause.INTERRUPTED
-                and fact.lifecycle is WorkLifecycle.FAILED
-                and fact.terminal_cause is ProviderTerminalCause.NONE
-                and fact.key.source_key.adapter_id == "hooks"
-                and fact.terminal_event == "stop_failure"
-                and 0 <= fact.watermark.occurred_at_epoch - existing.watermark.occurred_at_epoch <= 3
-            ):
-                continue
             edit_works()[fact.key] = CanonicalWorkTruth(
                 key=fact.key,
                 lifecycle=fact.lifecycle,

@@ -1604,23 +1604,26 @@ def _stop_failure_outcome(record: HookEvent) -> tuple[_EventRule, ProviderTermin
     }
     if identifiers & _CANCEL_ERRORS:
         return _STOP_INTERRUPTED, ProviderTerminalCause.NONE
-    if identifiers & _CAPACITY_ERRORS:
+    # Codex's raw hook can report a generic rate limit, but its private
+    # usage-limit marker needs the trusted transcript outcome above.
+    capacity_identifiers = _CAPACITY_ERRORS
+    if record.provider == "codex":
+        capacity_identifiers = capacity_identifiers - {"usagelimitexceeded"}
+    if identifiers & capacity_identifiers:
         cause = (
             ProviderTerminalCause.CLAUDE_RATE_LIMIT
             if record.provider == "claude" and error == "rate_limit"
             else ProviderTerminalCause.CAPACITY_LIMIT
         )
         return _STOP_FAILURE, cause
-    if (
-        identifiers
-        or (record.provider == "cursor" and (raw.get("status") == "error" or record.event_name == "stop:error"))
-        or (record.provider == "hermes" and (_hermes_outcome_value(raw, "failed")[2] is True
-                                            or record.event_name == "on_session_end:failed"))
-        or (envelope is not None and (envelope.get("terminationReason") == "error" or error))
-        or record._terminal_provenance is not None
-    ):
-        return _STOP_FAILURE, ProviderTerminalCause.NONE
-    return _STOP_INCOMPLETE, ProviderTerminalCause.NONE
+    # An older OpenCode bridge forwarded both aborts and errors as an
+    # empty StopFailure. Keep that ambiguous outcome quiet.
+    if record.provider == "opencode" and not any(
+        type(value) is int or (type(value) is str and value.strip())
+        for value in values
+    ) and not (isinstance(error, dict) and error):
+        return _STOP_INCOMPLETE, ProviderTerminalCause.NONE
+    return _STOP_FAILURE, ProviderTerminalCause.NONE
 
 
 def hook_stop_failure_outcome(record: HookEvent) -> tuple[WorkLifecycle, ProviderTerminalCause]:
