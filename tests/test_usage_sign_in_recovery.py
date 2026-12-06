@@ -84,6 +84,14 @@ def test_every_watched_source_belongs_to_a_registered_provider() -> None:
     assert set(CREDENTIAL_SOURCES) <= set(PROVIDERS)
 
 
+def test_antigravity_waits_on_the_clock_not_on_the_gemini_sign_in(tmp_path) -> None:
+    """Antigravity reads the Gemini CLI's file only to name the account. Its
+    sign-in lives in the Antigravity app, so watching that file would leave a
+    signed-out Antigravity waiting on a file that never changes."""
+    assert credential_source_paths(tmp_path, "antigravity") == ()
+    assert not watches_credentials("antigravity")
+
+
 @pytest.mark.parametrize("provider_id", PROVIDERS)
 def test_a_signed_out_provider_recovers_without_a_relaunch(tmp_path, provider_id: str) -> None:
     clock, calls = [START], []

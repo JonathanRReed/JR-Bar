@@ -1417,9 +1417,9 @@ def test_a_real_antigravity_reading_is_kept_and_marked_stale_when_the_app_closes
 
 def test_an_antigravity_sign_in_refusal_retries_hourly_or_when_forced(tmp_path) -> None:
     """With no invented fallback lane to mask it, a server that answers
-    401/403 reaches the terminal gate. With no sign-in file to watch (none
-    exists in this home), the gate asks again once an hour, never sooner,
-    and a forced refresh always asks. It used to wait for a relaunch."""
+    401/403 reaches the terminal gate. Its sign-in lives in the Antigravity
+    app, with no file to watch, so the gate asks again once an hour, never
+    sooner, and a forced refresh always asks. It used to wait for a relaunch."""
     settings = default_provider_usage_settings()
     calls: list[float] = []
     clock = {"now": 1000.0}

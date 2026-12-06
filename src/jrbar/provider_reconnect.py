@@ -63,7 +63,8 @@ def _grok_auth(home: Path) -> tuple[Path, ...]:
 def _gemini_auth(home: Path) -> tuple[Path, ...]:
     # The Gemini CLI writes this file when the person signs in and JR-Bar
     # never rewrites it, so a change here is always the CLI's own.
-    # Antigravity reads the same file.
+    # Antigravity reads it only to name the account: its sign-in lives in the
+    # Antigravity app, so Antigravity is not watched here and retries hourly.
     from .provider_auth_paths import gemini_auth_path
 
     return (gemini_auth_path(home),)
@@ -105,7 +106,6 @@ CREDENTIAL_SOURCES: dict[str, Callable[[Path], tuple[Path, ...]]] = {
     "claude": _claude_credentials,
     "grok": _grok_auth,
     "gemini": _gemini_auth,
-    "antigravity": _gemini_auth,
     "cursor": _cursor_state,
     "opencode": _opencode_auth,
     "kimi": _kimi_credentials,
