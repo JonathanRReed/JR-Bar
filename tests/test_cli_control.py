@@ -175,6 +175,24 @@ def test_unrelated_frames_do_not_extend_the_cli_reply_deadline(tmp_path, monkeyp
     assert reads == 4
 
 
+def test_top_level_help_lists_the_routed_commands(capsys) -> None:
+    with pytest.raises(SystemExit) as exit_help:
+        cli_entry.jrbar_main(["--help"])
+    assert exit_help.value.code == 0
+    help_text = capsys.readouterr().out
+    for name in cli_control.VERBS | {"usage", "usage-hooks", "providers", "integrations"}:
+        assert name in help_text
+
+
+def test_toggle_rejects_a_typo_before_opening_a_link(capsys) -> None:
+    opened: list[str] = []
+    with pytest.raises(SystemExit) as error:
+        run(["toggle", "tyop"], opened=opened)
+    assert error.value.code == 2
+    assert "tyop" in capsys.readouterr().err
+    assert not opened
+
+
 def test_status_lists_the_waiting_ask_first(core, capsys) -> None:
     assert run(["status"], core) == 0
     out = capsys.readouterr().out.splitlines()

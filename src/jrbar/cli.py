@@ -180,7 +180,32 @@ def build_jrbar_parser() -> argparse.ArgumentParser:
     add_jrbar_firmware_parser(subparsers)
     add_jrbar_core_parser(subparsers)
     add_jrbar_hooks_parser(subparsers)
+    for name, summary in {
+        "status": "Read the monitor's current state.",
+        "quiet": "Pause or quiet alerts.",
+        "snooze": "Snooze agent alerts.",
+        "set": "Write a monitor setting.",
+        "get": "Read a monitor setting.",
+        "confetti": "Ask for a burst of confetti.",
+        "toggle": "Flip or set an app toggle.",
+        "awake": "Keep the Mac awake.",
+        "deepwork": "Start or stop a Deep Work session.",
+        "open": "Open a JR-Bar window.",
+        "usage": "View provider usage.",
+        "usage-hooks": "Manage local usage collection.",
+        "providers": "Manage provider usage sources.",
+        "integrations": "Manage app integrations.",
+    }.items():
+        routed = subparsers.add_parser(name, help=summary)
+        routed.add_argument("remaining", nargs=argparse.REMAINDER)
+        routed.set_defaults(func=_run_routed_jrbar_command)
     return parser
+
+
+def _run_routed_jrbar_command(args: argparse.Namespace) -> int:
+    from .cli_entry import jrbar_main
+
+    return jrbar_main([args.command, *args.remaining])
 
 
 def add_jrbar_firmware_parser(subparsers: argparse._SubParsersAction) -> None:

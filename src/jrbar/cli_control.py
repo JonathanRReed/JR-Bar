@@ -465,6 +465,18 @@ def cmd_confetti(
     return 0
 
 
+def _toggle_name(name: str) -> str:
+    key = name.lower().replace("-", "").replace("_", "")
+    if key in TOGGLE_NAMES or key in {
+        "keepawake", "caffeinate", "darkmode", "appearance", "desktopicons", "icons",
+        "hiddenfiles", "dotfiles", "sound", "output", "screensaver", "lockscreen",
+        "dockautohide", "autohide", "microphone", "micmute", "mutemic",
+        "unmount", "ejectall", "sleepnow", "suspend",
+    }:
+        return name
+    raise argparse.ArgumentTypeError(f"unknown toggle {name!r}. Choose from {', '.join(TOGGLE_NAMES)}.")
+
+
 def cmd_toggle(args: argparse.Namespace, opener: Callable[[str], None]) -> int:
     query = "" if args.state == "flip" else "?" + urlencode({"on": "1" if args.state == "on" else "0"})
     opener(f"jrbar://toggle/{quote(args.name)}{query}")
@@ -530,30 +542,30 @@ def cmd_awake_while(
         print(f"jrbar awake: {command[0]}: {exc.strerror or exc}", file=sys.stderr)
         return 126
     fallback = None
-    try:
-        _hold_while(child.pid, label, connect)
-        print(f"jrbar awake: holding the Mac awake while {label} runs", file=sys.stderr)
-    except ControlError as exc:
-        if exc.status == EXIT_NO_CORE:
-            try:
-                fallback = spawn(
-                    [*CAFFEINATE_WHILE, str(child.pid)],
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                print(
-                    f"jrbar awake: the monitor is not running; caffeinate holds the Mac awake while {label} runs",
-                    file=sys.stderr,
-                )
-            except OSError as spawn_error:
-                print(f"jrbar awake: nothing could hold the Mac awake: {spawn_error}", file=sys.stderr)
-        else:
-            print(f"jrbar awake: {exc}; {label} runs without a hold", file=sys.stderr)
-    # Ctrl-C reaches the command through the terminal; this process waits
-    # for it to finish and reports its status rather than dying first.
+    # The terminal sends Ctrl-C to the child too. Keep waiting for its status
+    # even if the signal arrives while the monitor is connecting.
     restore = (ignore_interrupts or _ignore_interrupts)()
     try:
+        try:
+            _hold_while(child.pid, label, connect)
+            print(f"jrbar awake: holding the Mac awake while {label} runs", file=sys.stderr)
+        except ControlError as exc:
+            if exc.status == EXIT_NO_CORE:
+                try:
+                    fallback = spawn(
+                        [*CAFFEINATE_WHILE, str(child.pid)],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    print(
+                        f"jrbar awake: the monitor is not running; caffeinate holds the Mac awake while {label} runs",
+                        file=sys.stderr,
+                    )
+                except OSError as spawn_error:
+                    print(f"jrbar awake: nothing could hold the Mac awake: {spawn_error}", file=sys.stderr)
+            else:
+                print(f"jrbar awake: {exc}; {label} runs without a hold", file=sys.stderr)
         returncode = child.wait()
     finally:
         restore()
@@ -675,7 +687,7 @@ def build_parser() -> argparse.ArgumentParser:
     confetti.add_argument("--why", help="what earned it, for History and Event Replay")
 
     toggle = commands.add_parser("toggle", help="Flip or set a quick toggle in the app.")
-    toggle.add_argument("name", help=", ".join(TOGGLE_NAMES))
+    toggle.add_argument("name", type=_toggle_name, help=", ".join(TOGGLE_NAMES))
     toggle.add_argument("state", nargs="?", choices=("flip", "on", "off"), default="flip")
 
     awake = commands.add_parser(
