@@ -62,7 +62,9 @@ struct WindowsRenderProofTests {
 
     // MARK: Fixtures
 
-    static let now = Date()
+    /// A fixed clock, so a picture made before a change and one made after it
+    /// differ only where the change is.
+    static let now = Date(timeIntervalSince1970: 1_800_000_000)
     static var t: Double { now.timeIntervalSince1970 }
 
     static func liveCore(_ state: CoreState) -> CoreModel {
