@@ -2793,8 +2793,10 @@ late, not refused.
 
 `--decide` (the decide lane, installed only on Claude's and Codex's
 `PermissionRequest`) adds `"decide_ms":50000` to the header. Delivery and
-spooling are unchanged and keep the 250 ms budget; the shim then keeps
-reading for up to 50 s after its payload arrived. The daemon replies with
+spooling keep the 250 ms budget. The shim allows 1.5 s after delivery for
+the disposition and up to 50 s after its payload arrived for a verdict.
+If the shim closes before admission, the daemon records the event without
+parking the request for a verdict. The daemon replies with
 the disposition line and, when a click decides, one more line -- the
 verdict document -- and closes the connection; the shim prints that line
 only if it is whole, follows `accepted` and opens a

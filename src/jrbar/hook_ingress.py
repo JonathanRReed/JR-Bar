@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import select
 import socket
 import threading
 import time
@@ -321,6 +322,17 @@ def _pid_alive(pid: int) -> bool:
         return True
     return True
 
+
+def _decision_peer_open(connection: socket.socket) -> bool:
+    # The shim half-closes its write end to finish the frame. POLLHUP
+    # distinguishes a peer that has also closed its read end.
+    try:
+        poll = select.poll()
+        poll.register(connection, select.POLLOUT)
+        closed = select.POLLHUP | select.POLLERR | select.POLLNVAL
+        return all(not (flags & closed) for _, flags in poll.poll(0))
+    except (OSError, ValueError):
+        return False
 
 def _bounded_increment(value: int, amount: int = 1) -> int:
     return min(MAX_HOOK_INGRESS_METRIC_COUNT, value + max(0, amount))
@@ -1016,6 +1028,7 @@ class HookIngressService:
         except Exception:
             return False
 
+
     def _park_decision(self, request: HookIngressRequest):
         """A ``--decide`` request the lane can hold, parked BEFORE the payload
         is queued, so the state that shows the ask already shows it as
@@ -1065,9 +1078,13 @@ class HookIngressService:
         delivered = False
         peer = _peer_pid(connection)
         try:
+            if not _decision_peer_open(connection):
+                broker.release_slot(slot)
+                return
             verdict = broker.wait(
                 slot,
-                alive=None if peer is None else (lambda: _pid_alive(peer)),
+                alive=lambda: _decision_peer_open(connection) and (peer is None or _pid_alive(peer)),
+                check_seconds=0.2,
             )
             if verdict is not None:
                 from .hook_ingress_protocol import encode_hook_decision
@@ -1135,7 +1152,8 @@ class HookIngressService:
             disposition = self._accept_statusline(request)
         else:
             self._observe_for_decisions(request)
-            parked = self._park_decision(request)
+            if request.decide_ms is not None and _decision_peer_open(connection):
+                parked = self._park_decision(request)
             disposition = self.submit(request)
             if parked is not None and disposition is not HookIngressDisposition.ACCEPTED:
                 self._unpark(parked)

@@ -20,6 +20,7 @@ from .state_paths import candidate_state_dirs, default_state_dir
 HOOK_INGRESS_SOCKET_NAME: Final = "hook-ingress.sock"
 HOOK_INGRESS_PROTOCOL_VERSION: Final = 1
 HOOK_INGRESS_SEND_TIMEOUT_SECONDS: Final = 0.03
+HOOK_DECISION_ADMISSION_SECONDS: Final = 1.5
 MAX_HOOK_INGRESS_PAYLOAD_BYTES: Final = 1024 * 1024
 MAX_HOOK_INGRESS_HEADER_BYTES: Final = 8 * 1024
 MAX_HOOK_INGRESS_WIRE_BYTES: Final = (
@@ -520,7 +521,7 @@ def submit_hook_ingress_for_decision(
             client.sendall(encoded)
             client.shutdown(socket.SHUT_WR)
             received = b""
-            read_deadline = min(deadline, monotonic() + 0.2)
+            read_deadline = min(deadline, monotonic() + HOOK_DECISION_ADMISSION_SECONDS)
             while len(received) <= MAX_HOOK_INGRESS_RESPONSE_BYTES + MAX_HOOK_DECISION_BYTES:
                 remaining = read_deadline - monotonic()
                 if remaining <= 0.0:

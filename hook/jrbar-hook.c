@@ -76,6 +76,7 @@
 #define MAX_SPOOL_BYTES (16 * 1024 * 1024)
 #define HARD_BUDGET_MS 250
 #define REPLY_TIMEOUT_MS 200
+#define DECIDE_ADMISSION_MS 1500
 /* Kept back from delivery for the spool's lock, so a frame the budget cut
  * short can still wait out another shim's append or rotation. */
 #define SPOOL_RESERVE_MS 10
@@ -514,7 +515,8 @@ static int deliver(const char *dir, const char *frame, size_t frame_len, uint64_
     pfd.events = POLLIN;
     if (reply) {
         size_t got = 0;
-        uint64_t read_deadline = now_ms() + REPLY_TIMEOUT_MS;
+        uint64_t read_deadline = now_ms() + DECIDE_ADMISSION_MS;
+        if (read_deadline > decide_deadline) read_deadline = decide_deadline;
         int accepted = 0;
         while (got < reply_cap) {
             left = (int64_t)read_deadline - (int64_t)now_ms();

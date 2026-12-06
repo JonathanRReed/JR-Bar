@@ -32,7 +32,6 @@ from jrbar.hook_pending import drain_pending_hooks
 from jrbar.providers import opencode_plugin_source_for_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
-SHIM = ROOT / "hook" / "build" / "jrbar-hook"
 
 PERMISSION = {
     "hook_event_name": "PermissionRequest",
@@ -62,12 +61,15 @@ def sock_dir(short_tmp_path):
 
 
 @pytest.fixture(scope="module")
-def shim() -> Path:
+def shim(tmp_path_factory: pytest.TempPathFactory) -> Path:
     if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
         pytest.skip("clang not available")
-    if not SHIM.exists() or SHIM.stat().st_mtime < (ROOT / "hook" / "jrbar-hook.c").stat().st_mtime:
-        subprocess.run([str(ROOT / "hook" / "build.sh")], check=True, capture_output=True)
-    return SHIM
+    directory = tmp_path_factory.mktemp("decide-shim")
+    subprocess.run(
+        [str(ROOT / "hook" / "build.sh")], check=True, capture_output=True,
+        env=dict(os.environ, JRBAR_HOOK_BUILD_DIR=str(directory)),
+    )
+    return directory / "jrbar-hook"
 
 
 #: Far below the 45 s hold: a hook back inside this was never held.
@@ -298,7 +300,7 @@ def test_decide_steps_aside_when_ingress_never_acknowledges(shim: Path, sock_dir
                     peer.settimeout(5)
                     with peer.makefile("rb") as reader:
                         assert decode_hook_ingress_request(reader.read()) is not None
-                    assert process.communicate(timeout=2) == (b"", b"")
+                    assert process.communicate(timeout=5) == (b"", b"")
                     assert process.returncode == 0
             finally:
                 if process.poll() is None:
@@ -339,7 +341,26 @@ def test_python_decide_uses_a_short_admission_deadline(tmp_path: Path) -> None:
         monotonic=lambda: now,
     )
     assert disposition == (HookIngressDisposition.SUBMISSION_AMBIGUOUS, None)
-    assert now == pytest.approx(0.2)
+    assert now == pytest.approx(1.5)
+
+
+def test_decide_never_parks_a_request_after_the_shim_steps_aside(tmp_path: Path) -> None:
+    broker = _broker()
+    submitted = []
+    service = HookIngressService(decision_broker=broker, peer_uid_reader=lambda _peer: os.getuid())
+    service.submit = lambda request: submitted.append(request) or HookIngressDisposition.ACCEPTED
+    request = HookIngressRequest(
+        "claude", str(tmp_path / "events.jsonl"), json.dumps(PERMISSION), decide_ms=50_000,
+    )
+    server, client = socket.socketpair()
+    with server, client:
+        client.sendall(encode_hook_ingress_request(request))
+        client.close()
+
+        assert service._handle_connection(server) is None
+
+    assert len(submitted) == 1
+    assert not broker.parked_event.is_set()
 
 
 def test_the_shim_prints_the_verdict_a_click_sends__and_2_more(shim: Path, sock_dir: Path) -> None:
