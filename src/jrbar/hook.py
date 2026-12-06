@@ -259,7 +259,7 @@ def process_hook_payload(
         log_path,
         payload_text,
         logged_at=logged_at,
-        infer_provider=infer_provider,
+        **({} if infer_provider else {"infer_provider": False}),
     )
     record = _normalized_hook_record(actual_provider, line)
     if record is None:
