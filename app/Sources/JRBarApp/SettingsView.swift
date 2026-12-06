@@ -245,9 +245,12 @@ struct SettingsPageContainer: View {
             if !featureHasHeading {
                 SettingsPageHeader(page: page)
             }
-            if let seal = store.seal, seal.notice != nil || seal.resultLine != nil {
-                Section {
-                    SettingsSealBanner(seal: seal)
+            if let seal = store.seal {
+                let showsResult = seal.result?.place != .providerUsage || store.selectedProvider == nil
+                if seal.notice != nil || (showsResult && seal.result != nil) {
+                    Section {
+                        SettingsSealBanner(seal: seal, showsResult: showsResult)
+                    }
                 }
             }
             if !featureHasHeading { SettingsPageNotice(store: store, page: page) }
