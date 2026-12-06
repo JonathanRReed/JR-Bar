@@ -38,8 +38,6 @@ from jrbar.install import (
     resolve_codex_hook_trust,
 )
 
-# --- The Codex installer's trust handshake -------------------------------
-
 
 def test_no_codex_binary_is_not_the_same_as_nothing_to_trust() -> None:
     """Both used to be an empty dict, and the installer returned on it.

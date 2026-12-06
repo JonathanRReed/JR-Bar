@@ -16,14 +16,12 @@ enum MenuBarBarLayout {
     /// A glyph tile's width range: the item's own width, clamped.
     static let minTileWidth: CGFloat = 22
     static let maxTileWidth: CGFloat = 120
-    /// Air between tiles.
     static let tileGap: CGFloat = 4
     /// Breathing room inside the glass, around the row.
     static let padding: CGFloat = 8
     /// The air between the panel and the menu bar it hangs from — the
     /// gap is what makes it a floating surface.
     static let barGap: CGFloat = 6
-    /// Right-edge margin from the screen's edge.
     static let edgeMargin: CGFloat = 6
     /// The viewport shows at most this many tiles; the rest remain scrollable.
     static let maxTiles = 24
@@ -37,7 +35,6 @@ enum MenuBarBarLayout {
         return count * tileSize + max(0, count - 1) * tileGap
     }
 
-    /// A row of tiles of these widths, with the gaps between.
     static func rowWidth(widths: [CGFloat]) -> CGFloat {
         widths.reduce(0, +) + CGFloat(max(0, widths.count - 1)) * tileGap
     }
@@ -100,8 +97,6 @@ enum MenuBarBarLayout {
     static let noteHeight: CGFloat = 32
     static let noteMaxWidth: CGFloat = 640
 
-    /// The note's glass for `text`: the text at the note's font, its
-    /// mark and the padding, never wider than `noteMaxWidth`.
     static func noteSize(_ text: String) -> NSSize {
         let font = NSFont.systemFont(ofSize: 12, weight: .medium)
         let width = (text as NSString).size(withAttributes: [.font: font]).width
@@ -425,7 +420,6 @@ struct MenuBarEarFeed: Equatable {
         /// Where the item sits now — the choice already made.
         var section: MenuBarItemSection
 
-        /// The peek's heading for it.
         var heading: String {
             kind == .newcomer ? "New in your menu bar" : "Changed while tucked away"
         }
@@ -545,7 +539,6 @@ final class MenuBarNewcomerMemory {
         self.save = save
     }
 
-    /// Backed by `defaults` under `key`.
     convenience init(defaults: UserDefaults = .standard, key: String = "jrbar.menubar.seenMenuBarApps") {
         self.init(load: { defaults.stringArray(forKey: key) },
                   save: { defaults.set($0, forKey: key) })
@@ -772,7 +765,6 @@ struct MenuBarBarView: View {
     var onClearFilter: @MainActor () -> Void = {}
     var onQueryChange: @MainActor (String) -> Void = { _ in }
     var filterEditor = MenuBarFilterEditor()
-    /// The tile under the pointer, for its plate.
     @ViewState private var hoveredID: String?
     /// Reduce Motion keeps a pressed tile still; its plate still darkens.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1143,7 +1135,6 @@ final class MenuBarBar {
         tiles.start()
     }
 
-    /// The photographed faces for `items`.
     private func glyphs(for items: [MenuBarItem]) -> [String: MenuBarGlyphCache.Face] {
         var faces: [String: MenuBarGlyphCache.Face] = [:]
         for item in items {
@@ -1281,7 +1272,6 @@ final class MenuBarBar {
         }
     }
 
-    /// The note, gone.
     func closeNote() {
         noteExpiry?.cancel()
         noteExpiry = nil

@@ -618,7 +618,6 @@ final class NotchIslandWindow: NSPanel {
         return changed
     }
 
-    /// A click elsewhere, another window taking key: the keyboard goes.
     override func resignKey() {
         super.resignKey()
         guard keyboardWanted else { return }

@@ -320,10 +320,6 @@ def _with_local_totals(
     )
 
 
-# ---------------------------------------------------------------------------
-# The gate.
-
-
 class ConsentGatedCollector:
     """A collector that only makes its request, or reads its sign-in, once the
     person has turned the provider on.
@@ -551,9 +547,6 @@ def overlay_usage_off(
     return off
 
 
-# ---------------------------------------------------------------------------
-# What counts as already working, for the migration.
-
 #: Lane sources that are read from files on this Mac and need no consent.
 LOCAL_LANE_SOURCES = frozenset({"codex-rollouts", "claude-statusline", "claude-transcripts", "opencode-db"})
 
@@ -644,10 +637,6 @@ def migrate_usage_consent(
         # Not saved: the next start tries again, and nothing was turned on.
         return UsageConsentMigrationReport(False, reason="not_saved")
     return UsageConsentMigrationReport(True, tuple(migrated))
-
-
-# ---------------------------------------------------------------------------
-# Commands.
 
 
 def usage_consent_row(preference: ProviderPreference) -> dict[str, object]:

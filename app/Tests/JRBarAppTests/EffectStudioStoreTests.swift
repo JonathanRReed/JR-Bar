@@ -38,10 +38,8 @@ import Testing
             Self.makeEffect("y", meaning: "second group"),
             Self.makeEffect("z", meaning: "first group"),
         ])
-        // "In use" with nothing used empties every group.
         let none = EffectStudioStore.libraryGroups(from: catalog, matching: "", filter: .inUse) { _ in false }
         #expect(none.isEmpty)
-        // With only "z" used, its group survives alone, in first-seen order.
         let used = EffectStudioStore.libraryGroups(from: catalog, matching: "", filter: .inUse) { $0.id == "z" }
         #expect(used.map(\.title) == ["First group"])
         #expect(used[0].effects.map(\.id) == ["z"])

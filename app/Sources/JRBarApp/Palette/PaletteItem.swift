@@ -53,7 +53,6 @@ enum PaletteTint: Hashable, Sendable {
 
 /// A row's leading mark.
 enum PaletteIcon: Hashable, Sendable {
-    /// An SF Symbol on a tinted tile.
     case symbol(String, PaletteTint)
     /// A running app's own icon — the menu-bar rows. The pid is the
     /// cheap lookup; the bundle id answers once the app has relaunched.
@@ -117,11 +116,9 @@ struct PaletteShortcut: Hashable, Sendable {
         PaletteShortcut(.character(c), [.command, .shift])
     }
 
-    /// Return — the row's first verb.
     static let primary = PaletteShortcut(.returnKey)
     /// ⌘Return — the row's second verb.
     static let secondary = PaletteShortcut(.returnKey, .command)
-    /// ⌘K — the action panel.
     static let actionPanel = PaletteShortcut.command("k")
 
     /// The keycaps the footer and the action panel draw, menu order:
@@ -143,7 +140,6 @@ struct PaletteShortcut: Hashable, Sendable {
     /// "⌘⇧H" — the one-string form, for VoiceOver and tests.
     var display: String { keycaps.joined() }
 
-    /// The words VoiceOver reads: "Command Shift H".
     var spoken: String {
         var words: [String] = []
         if modifiers.contains(.control) { words.append("Control") }
@@ -187,7 +183,6 @@ struct PaletteInput {
 struct PaletteAction: Identifiable {
     let id: String
     let title: String
-    /// The action panel's leading symbol.
     let symbol: String
     /// Its own chord, beyond the ↩ / ⌘↩ the row's order gives the first
     /// two verbs.
@@ -259,9 +254,7 @@ struct PaletteItem: Identifiable {
     /// subtitle do not already say what matters.
     var accessibilityNote: String?
 
-    /// The verb Return runs; nil when Return opens the action panel.
     var primary: PaletteAction? { opensActions ? nil : actions.first }
-    /// The verb ⌘Return runs.
     var secondary: PaletteAction? { action(for: .secondary) }
 
     /// The chord a verb answers to on this row: Return and ⌘Return for
@@ -298,7 +291,6 @@ protocol PaletteSource {
     /// `items()` itself must only read: the palette re-asks it whenever
     /// something it read changes, so a write there would loop.
     func prepare()
-    /// The rows known without a query.
     func items() -> [PaletteItem]
     /// Rows that only exist for a query — a full-text hit, a "search
     /// for …" row. Async so a slow store can never stall typing; the

@@ -33,7 +33,6 @@ struct FoldedIconCache {
 
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost {
-    /// The `AXIdentifier` JR-Bar's own status item carries.
     nonisolated static let accessibilityIdentifier = "com.jonathanreed.jrbar.status-item"
     /// The one autosave name the item registers under — the key macOS
     /// files the person's ⌘-drag placement under.
@@ -117,7 +116,6 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     var onOpenProviderUsage: (@MainActor (String) -> Void)?
     var onOpenEffects: (@MainActor () -> Void)?
     var onOpenControlCenter: (@MainActor () -> Void)?
-    /// The ⇧⌘K palette.
     var onOpenPalette: (@MainActor () -> Void)?
     /// What's New, through the same route `jrbar://window/whats-new` takes.
     var onOpenWhatsNew: (@MainActor () -> Void)? = {
@@ -1264,7 +1262,6 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         return button.convert(window.convertPoint(fromScreen: screenPoint), from: nil)
     }
 
-    /// Refresh the menu just before it opens.
     func preparedMenu() -> NSMenu {
         refreshMenuDetail()
         prepareConditionalRows()
@@ -1294,7 +1291,6 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         onUnsnoozeAll?()
     }
 
-    /// One of the catalog's verbs, named by the item's `representedObject`.
     @objc private func performVerb(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let verb = AppMenuVerb(rawValue: raw) else { return }
         perform(verb)

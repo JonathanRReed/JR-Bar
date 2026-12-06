@@ -304,7 +304,6 @@ enum AppleDockReader {
         return AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success
     }
 
-    /// The card's –: minimize, or bring back a minimized window.
     @discardableResult
     static func setMinimized(_ window: DockPreviewWindow, _ minimized: Bool) -> Bool {
         guard let element = window.element else { return false }
@@ -433,11 +432,8 @@ enum AppleDockReader {
 
     /// What pressing the header's "New" came to.
     enum NewWindowPress: Equatable, Sendable {
-        /// The app's own menu item took the press.
         case pressed
-        /// The app's menus offer no New Window item.
         case noMenuItem
-        /// The item is there and the app refused the press.
         case refused
 
         /// The line the preview shows, nil when the press went through.
@@ -532,7 +528,6 @@ enum AppleDockReader {
 /// hover, sweep and observer burst, and a hang either surface saw spares
 /// the other.
 enum DockPreviewRead {
-    /// The app answered: its windows, possibly none.
     case windows([DockPreviewWindow])
     /// The app did not answer inside the timeout. The wait was paid
     /// once, and the pid now rests.

@@ -117,7 +117,6 @@ final class FoldOverlayWindow: NSPanel {
         return ids.prefix(Int(count)).first { CGDisplayIsBuiltin($0) != 0 }
     }
 
-    /// The `NSScreen` sitting on the built-in display, when it has one.
     static func builtinScreen() -> NSScreen? {
         guard let id = builtinDisplayID() else { return nil }
         return NSScreen.screens.first {

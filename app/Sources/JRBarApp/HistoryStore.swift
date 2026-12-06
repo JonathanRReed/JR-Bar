@@ -501,7 +501,6 @@ final class HistoryStore {
 
     // MARK: Keyboard
 
-    /// The rows in the order the window shows them (days, newest first).
     var displayed: [CoreHistoryRow] { days.flatMap(\.rows) }
 
     /// A palette hit: the Activity tab (the Events tab has no filter to
@@ -518,7 +517,6 @@ final class HistoryStore {
         selectedID = row.id
     }
 
-    /// ↑/↓ move the selection through the displayed rows.
     func moveSelection(by delta: Int) {
         let rows = displayed
         guard !rows.isEmpty else { return }

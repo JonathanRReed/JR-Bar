@@ -77,9 +77,6 @@ def _peaks(settings: ColorSettings) -> dict[LedDisplayState, str]:
     }
 
 
-# --- colourblind simulation (Vienot/Brettel/Mollon + CIEDE2000) ------------
-
-
 def _linear(hex_color: str) -> list[float]:
     cleaned = hex_color.lstrip("#")
     return [srgb_to_linear(int(cleaned[i : i + 2], 16) / 255.0) for i in (0, 2, 4)]
@@ -188,9 +185,6 @@ def worst_case_separation(first: str, second: str) -> float:
 # Below this, two lights are not reliably separable at a glance on a small dim
 # emitter, so hue alone may not carry a distinction across them.
 CONFUSABLE_DELTA_E = 20.0
-
-
-# --- loudness --------------------------------------------------------------
 
 
 def test_ask_reads_louder_than_working__and_2_more() -> None:
@@ -443,9 +437,6 @@ def test_attention_states_have_distinct_rhythms_and_terminal_states_rest__and_2_
             if motion in {MOTION_BEAT, MOTION_BLINK}:
                 assert cycle_ms >= MIN_FLASH_CYCLE_MS
 
-
-
-# --- end to end ------------------------------------------------------------
 
 
 def test_a_waiting_agent_beats_while_a_working_one_chases__and_1_more() -> None:

@@ -867,8 +867,6 @@ def test_a_command_is_typed_into_the_owners_terminal_the_way_a_new_session_is(tm
         assert error.value.code == code
 
 
-# --- is the owner looking at it -------------------------------------------------
-
 TERMINAL_CODEX = _table(
     _entry(500, 400, "/opt/homebrew/Caskroom/codex/0.155.1/bin/codex"),
     _entry(400, 300, "/bin/zsh"),

@@ -342,7 +342,6 @@ struct MenuBarGlyphCacheTests {
         // A mid-fade pair is refused even when forced.
         frames = [cgImage(raster()), cgImage(raster(glyph: (110, 110, 110)))]
         #expect(await camera.photograph([tile], rows: [row], force: true).isEmpty)
-        // A changed picture reaches onChange.
         var changed: [String] = []
         camera.onChange = { changed.append($0.id) }
         frames = [cgImage(raster(offset: 2)), cgImage(raster(offset: 2))]
@@ -366,7 +365,6 @@ struct MenuBarGlyphCacheTests {
         let row = CGRect(x: 0, y: 0, width: 2000, height: 24)
         let tile = item("a", x: 100)
 
-        // The bar shifted between the frames: refused.
         var answers = [item("a", x: 100), item("a", x: 70)]
         camera.locate = { _ in answers.isEmpty ? nil : answers.removeFirst() }
         #expect(await camera.photograph([tile], rows: [row]).isEmpty)
@@ -375,7 +373,6 @@ struct MenuBarGlyphCacheTests {
         answers = [item("a", x: 100)]
         #expect(await camera.photograph([tile], rows: [row]).isEmpty)
 
-        // Nothing to photograph at all: no capture is taken.
         captured = []
         camera.locate = { _ in nil }
         #expect(await camera.photograph([tile], rows: [row]).isEmpty)

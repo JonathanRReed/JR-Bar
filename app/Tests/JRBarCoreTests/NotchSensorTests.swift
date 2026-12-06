@@ -39,7 +39,6 @@ struct NotchSensorTests {
 
     @Test("the dots share the right shoulder, hugging the notch")
     func rightShoulder() {
-        // Sensors alone: the right shoulder is theirs.
         let mic = NotchSensorState(microphoneInUse: true)
         var layout = NotchIsland.idleLayout(NotchIslandSummary(), media: nil,
                                             earsDrawn: false, sensors: mic)
@@ -59,7 +58,6 @@ struct NotchSensorTests {
         #expect(layout.right == .attention(count: 3))
         #expect(layout.rightWidth == 5 + NotchIsland.sensorSeparatorWidth + 22,
                 "mic dot, separator, then the amber dot and count")
-        // Media too.
         layout = NotchIsland.idleLayout(NotchIslandSummary(),
                                         media: AlcoveMedia(title: "Daybreak", playing: true),
                                         earsDrawn: false, sensors: mic)

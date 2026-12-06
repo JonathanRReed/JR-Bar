@@ -51,9 +51,6 @@ def stray_indices(program: str, led_count: int = DOT_LED_COUNT) -> tuple[int, ..
     return leds_addressed_beyond(program, led_count)
 
 
-# --- the role vocabulary ----------------------------------------------------
-
-
 def test_roles_are_exactly_four_and_default_to_extend__and_2_more() -> None:
     # --- scenario: roles_are_exactly_four_and_default_to_extend
     assert DOT_ROLE_CHOICES == ("extend", "asks", "status", "call")
@@ -259,9 +256,6 @@ def test_the_beacon_breathes_rather_than_blinks__and_2_more() -> None:
 
 
 
-# --- plan_dot_surface: the whole surface ------------------------------------
-
-
 def test_status_role_claims_nothing__and_2_more() -> None:
     # --- scenario: status_role_claims_nothing
     assert plan_dot_surface(role="status", strip_program=LIVE_DOT_DEFECT) is None
@@ -329,9 +323,6 @@ def test_plan_applies_the_dots_brightness_as_one_leading_line__and_2_more() -> N
 def test_unknown_role_plans_as_extend():
     plan = plan_dot_surface(role="whatever", strip_program=LIVE_DOT_DEFECT, strip_led_count=8)
     assert plan.role == "extend"
-
-
-# --- skew compensation: the late restart plays the strip's phase ------------
 
 
 def _firmware_frames(program: str, *, start_ms: int, frames: int, step_ms: int, led_count: int = 2):
@@ -434,9 +425,6 @@ def test_the_plan_is_period_locked_and_carries_no_phase__and_2_more() -> None:
     assert _loop_span_ms(compiled_dot, DOT_LED_COUNT) == _loop_span_ms(compiled_strip, 8)
 
 
-# --- the write boundary: no program for the wrong device, ever --------------
-
-
 @pytest.fixture
 def dot_volume(tmp_path):
     """A directory the LED-count table classifies as a two-LED Dot."""
@@ -487,8 +475,6 @@ def test_an_eight_led_program_still_reaches_an_eight_led_strip(tmp_path):
     (volume / "LEDS.LED").write_text("off\n", encoding="utf-8")
     write_led_program(LIVE_DOT_DEFECT, device_path=volume, dry_run=True)
 
-
-# --- the live 2026-09-10 defect: an LED painted once, then stranded ---------
 
 #: Exactly what the SidePulse Pro was playing when the owner caught the Dot
 #: holding one lit LED it could not explain. A whole-strip finite cue: four
@@ -599,9 +585,6 @@ def test_narrowing_invents_no_colour_the_source_did_not_have__and_2_more() -> No
     assert max(unaddressed_leds(narrowed).values()) == 0
     assert narrowed.splitlines()[0].endswith("1:#000000 500ms")
 
-
-
-# --- the same invariants over the whole effect corpus -----------------------
 
 
 @cache
@@ -740,9 +723,6 @@ def test_narrowing_keeps_the_strips_brightness_repeat_and_line_count__and_2_more
     assert max(unaddressed_leds(_steady_state_variant(LIVE_DOT_STRANDED)).values()) > 0
 
 
-# --- the Dot keeps the strip's clock ----------------------------------------
-
-
 def _loop_span_ms(program: str, led_count: int) -> int:
     """The span of the section that repeats, or of the whole one-shot."""
     from jrbar.animation import (
@@ -803,9 +783,6 @@ def test_downsample_preserves_line_span_of_a_chase__and_3_more() -> None:
     shifted = shift_program_phase(downsample_program(chase, source_leds=8), 12)
     assert shifted is not None
     assert _loop_span_ms(shifted, DOT_LED_COUNT) == _loop_span_ms(chase, 8)
-
-
-# --- the other direction: the Screen Bar mirroring a lone Dot ---------------
 
 
 def test_upsample_widens_a_dot_program_for_the_screen_bar__and_3_more() -> None:
@@ -895,9 +872,6 @@ def test_upsample_round_trips_through_downsample() -> None:
         ), name
     assert saw_dot_program
 
-
-
-# --- the period lock and pulse rotation over the whole corpus ----------------
 
 
 @pytest.mark.full_suite

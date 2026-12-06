@@ -40,9 +40,6 @@ SECRET = bytes(range(32))
 DOC = Path(__file__).resolve().parents[1] / "docs" / "CORE-PROTOCOL.md"
 
 
-# --- the handshake as plain functions -----------------------------------------
-
-
 def test_the_proof_is_an_hmac_sha256_over_the_nonce_and_never_the_secret() -> None:
     nonce = "0123456789abcdef0123456789abcdef"
     expected = hmac.new(SECRET, b"jrbar-core-auth-v1\n" + nonce.encode(), hashlib.sha256).hexdigest()
@@ -114,9 +111,6 @@ def test_bad_proofs_wait_longer_each_time_and_the_wait_is_capped() -> None:
 def test_the_secret_must_be_32_bytes() -> None:
     with pytest.raises(ValueError):
         CoreAuthority(b"short")
-
-
-# --- the secret hand-off ------------------------------------------------------
 
 
 def _pipe_with(data: bytes) -> int:
@@ -249,9 +243,6 @@ def test_the_secret_is_in_no_environment_argument_or_inherited_stdin_of_a_child(
     assert report["grandchild"]["stdin"] == ""
 
 
-# --- the privilege table ------------------------------------------------------
-
-
 def test_every_registered_command_has_a_row_in_the_privilege_table() -> None:
     registered = set(core_runtime.command_names())
 
@@ -364,9 +355,6 @@ def test_the_protocol_doc_names_every_open_command_in_its_privilege_section() ->
             assert f"`{name}`" not in open_part, f"{name} is privileged but listed as open"
     for name in ("answer_ask", "serve_token", "install_hooks", "deck_press"):
         assert f"`{name}`" in privileged_part
-
-
-# --- a real daemon socket, two connections -------------------------------------
 
 
 @pytest.fixture
@@ -815,9 +803,6 @@ def test_slow_lane_commands_obey_the_same_gate(sock_dir: Path) -> None:
         server.stop()
     assert done.is_set()
     assert ran == ["doctor"]
-
-
-# --- the paths that must keep working, and the ones that must not ---------------
 
 
 def test_the_daemons_own_serve_answer_path_dispatches_in_process_not_over_the_socket(daemon: _Daemon) -> None:

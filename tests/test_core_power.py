@@ -320,9 +320,6 @@ def test_the_daemons_low_power_reads_time_left_too(powered) -> None:
     assert controller.low_power_active(BatterySnapshot(percent=3, is_plugged=False, battery_present=True)) is True
 
 
-# --- presence ------------------------------------------------------------------
-
-
 def test_presence_quiets_a_call_and_holds_the_ladder_at_the_light(powered, monkeypatch) -> None:
     from jrbar import presence as presence_module
     from tests.test_core_runtime import _TimerAPI

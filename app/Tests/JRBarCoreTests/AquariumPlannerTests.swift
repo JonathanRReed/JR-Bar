@@ -113,7 +113,6 @@ import Testing
     @Test func aq13_parallelMarkersNeedWorkingMainWithWorkers() {
         let working = session(mode: "working", workers: 3)
         #expect(AquariumPlanner.plan(for: working, now: now).parallelMarkers == 3)
-        // Idle or done workers don't draw markers.
         #expect(AquariumPlanner.plan(for: session(mode: "idle_ready", workers: 3), now: now).parallelMarkers == 0)
         // Non-main rows never own a school.
         #expect(AquariumPlanner.plan(for: session(mode: "working", workers: 3, kind: "worker"), now: now).parallelMarkers == 0)

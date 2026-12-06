@@ -522,7 +522,6 @@ extension CartoonFish {
                                       corner(x, -0.43 - h), k(x + 0.012, -0.43 - h * 0.6),
                                       corner(x + 0.035, -0.42)]))
         }
-        // Rings across the trunk, square to the spine.
         var rings = Path()
         for i in 2..<(spine.count - 3) {
             let a = spine[i - 1], b = spine[i + 1], c = spine[i]

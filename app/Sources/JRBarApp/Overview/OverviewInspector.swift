@@ -8,8 +8,6 @@ import SwiftUI
 // on. Each is a header, then sections in wells, the same shapes the rest
 // of the windows use.
 
-/// A section of the inspector: a small title, an optional trailing
-/// control, and its content under it.
 struct OverviewInspectorSection<Trailing: View, Content: View>: View {
     let title: String
     @ViewBuilder var trailing: () -> Trailing

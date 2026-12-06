@@ -109,11 +109,6 @@ def controller(request):
     return case.controller, case.status_bar
 
 
-# --------------------------------------------------------------------------
-# The mapping boundary.
-# --------------------------------------------------------------------------
-
-
 def test_only_the_two_declared_codex_ceilings_become_lanes__and_2_more() -> None:
     # --- scenario: only_the_two_declared_codex_ceilings_become_lanes
     """An undeclared Codex window must be dropped, not borrow a declared lane."""
@@ -217,11 +212,6 @@ def test_used_percent_is_inverted_exactly_once__and_2_more() -> None:
             observed_at=NOW,
         )
 
-
-
-# --------------------------------------------------------------------------
-# End to end: a real refresh reaches the dropdown, with nothing raw in it.
-# --------------------------------------------------------------------------
 
 
 def _run_codex_refresh(target, status_bar, limits):
@@ -557,11 +547,6 @@ def test_the_publish_path_refuses_a_result_that_still_carries_raw_windows__and_1
 
 
 
-# --------------------------------------------------------------------------
-# Forgiven readings have to LOOK forgiven.
-# --------------------------------------------------------------------------
-
-
 def _forgiven_observations(*, health_kind, has_last_known_good, observed_at):
     """Contract-stamped lanes from a source the authority layer forgives."""
     descriptor = _descriptor()
@@ -697,11 +682,6 @@ def test_a_healthy_reading_publishes_without_the_stale_marker(controller) -> Non
 
     model = target._usage_provider_models["codex"]
     assert model.stale is False
-
-
-# --------------------------------------------------------------------------
-# The execution context matches the WHOLE source identity.
-# --------------------------------------------------------------------------
 
 
 def _foreign_lane(source: SourceKey) -> QuotaLaneObservation:

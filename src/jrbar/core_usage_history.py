@@ -277,7 +277,6 @@ def usage_history_document(
         )
         total = int(inp) + int(cached_in) + int(cache_create) + int(out)
         model_tokens[display_name] = model_tokens.get(display_name, 0) + total
-        # The per-model split the Usage Center's breakdown draws.
         model_split = model_rows.setdefault(display_name, {"tokens": 0, "cost_usd": 0.0, "records": 0})
         model_split["tokens"] += total
         model_split["cost_usd"] += cost
@@ -499,7 +498,6 @@ class UsageHistoryService:
         #: interpreter shutdown.
         self.stopping = threading.Event()
 
-    # -- public ---------------------------------------------------------------
     def document(
         self,
         provider: str,
@@ -600,7 +598,6 @@ class UsageHistoryService:
         with self._state_lock:
             return any(entry.inflight is not None for entry in self._entries.values())
 
-    # -- internals -------------------------------------------------------------
     def close(self) -> None:
         """Start nothing further; a scan already running finishes on its own."""
         self.stopping.set()

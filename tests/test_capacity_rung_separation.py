@@ -57,11 +57,6 @@ def _model(**kwargs):
     return build_provider_usage_view(provider_id, provider_title, windows, **defaults)
 
 
-# --------------------------------------------------------------------------
-# A capacity row shows a capacity fact, or says it has none.
-# --------------------------------------------------------------------------
-
-
 def test_a_provider_with_no_ceiling_says_so_instead_of_borrowing_one__and_2_more() -> None:
     # --- scenario: a_provider_with_no_ceiling_says_so_instead_of_borrowing_one
     """The owner's Claude row, exactly: local activity, no quota window."""
@@ -147,11 +142,6 @@ def test_a_window_with_no_usable_percentage_carries_no_reading__and_2_more() -> 
     assert line == "Last 365 days: 1 session"
     assert "Claude" not in line
 
-
-
-# --------------------------------------------------------------------------
-# Never a confident percentage for an unattested reading.
-# --------------------------------------------------------------------------
 
 
 def _codex_descriptor():

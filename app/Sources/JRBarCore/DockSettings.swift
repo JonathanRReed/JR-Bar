@@ -120,7 +120,6 @@ public enum DockPreviewTrigger: String, Codable, CaseIterable, Sendable {
     case middleClick
 }
 
-/// How the ⌥⇥ strip orders its windows.
 public enum DockSwitcherOrder: String, Codable, CaseIterable, Sendable {
     /// The most recent window first — the window server's z-order.
     case recent
@@ -146,7 +145,6 @@ public enum DockSwitcherStyle: String, Codable, CaseIterable, Sendable {
 public enum DockPreviewSpacing: String, CaseIterable, Sendable {
     case tight, standard, roomy
 
-    /// The scale this stop stores.
     public var scale: Double {
         switch self {
         case .tight: return 0.6
@@ -204,7 +202,6 @@ public struct DockEnhanceSettings: Codable, Equatable, Sendable {
     public var shortcutsPreview: Bool
     public var musicPlayer: Bool
     public var musicFullControls: Bool
-    /// The size of window previews and native app cards.
     public var previewSize: DockPreviewSize
     public var previewSizeOverrides: [String: DockPreviewSize]
     /// Thumbnails for windows on other Spaces and minimized windows

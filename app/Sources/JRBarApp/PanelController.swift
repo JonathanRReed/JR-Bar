@@ -421,7 +421,6 @@ final class PanelController {
             if Self.fieldKeepsKey(keyCode: event.keyCode, flags: flags, typingInField: typingInField) { return event }
             switch event.keyCode {
             case 53:                                                // Esc
-                // A find query goes first; the next Esc closes.
                 if !typingInField, store.clearFind() { return nil }
                 close(); return nil
             case 51:                                                // ⌘⌫ on the selected row

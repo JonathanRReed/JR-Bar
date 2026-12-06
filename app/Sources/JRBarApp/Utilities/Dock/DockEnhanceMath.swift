@@ -244,7 +244,6 @@ enum DockEnhanceMath {
         edge == .bottom ? tile.height : tile.width
     }
 
-    /// A window thumbnail uses the shared size table, with an optional window aspect.
     static func cardSize(size: DockPreviewSize, aspect: CGFloat? = nil) -> CGSize {
         let box = size.thumbnail
         guard let aspect, aspect.isFinite, aspect > 0 else { return box }
@@ -314,8 +313,6 @@ enum DockEnhanceMath {
         list.contains(bundleID) ? list : list + [bundleID]
     }
 
-    /// The front app's Dock tile: its bundle URL first, else its name —
-    /// app tiles only.
     static func frontTileIndex(bundleURL: URL?, name: String?,
                                tiles: [(url: URL?, title: String?, isApp: Bool)]) -> Int? {
         func path(_ url: URL?) -> String? {
@@ -719,7 +716,6 @@ struct DockPlacement: Equatable {
         return place
     }
 
-    /// The magnified icon's reach past `anchor`, when it counts.
     func reach(anchor: CGRect, edge: DockEdge) -> CGFloat {
         guard coversLabel, magnifying else { return 0 }
         return DockEnhanceMath.magnifiedReach(tileExtent: DockEnhanceMath.tileExtent(anchor, edge: edge),
@@ -747,8 +743,6 @@ struct DockPlacement: Equatable {
         return CGSize(width: min(720, width), height: height)
     }
 
-    /// The frame for a panel of `size` over the tile `anchor`, whose
-    /// name bubble reads `title`.
     func frame(anchor: CGRect, edge: DockEdge, size: CGSize, screen: CGRect, title: String) -> CGRect {
         DockEnhanceMath.panelFrame(anchor: anchor, edge: edge, size: size, screen: screen, gap: gap,
                                    labelClearance: labelClearance(title: title, edge: edge),
@@ -775,7 +769,6 @@ struct DockPreviewMetrics: Equatable {
     let rowPadV: CGFloat
     /// A compact-list row's padding across.
     let listPadH: CGFloat
-    /// The window-preview header's icon.
     let headerIcon: CGFloat
     /// The header's verb discs, at least 20 points.
     let verbDisc: CGFloat
@@ -805,10 +798,8 @@ struct DockSwitcherMetrics: Equatable {
     let stripInset: CGFloat
     /// Card to card along the strip.
     let cardGap: CGFloat
-    /// The zoom pane's width.
     let zoomWidth: CGFloat
 
-    /// A card's corner in the strip.
     static let cardRadius: CGFloat = 14
     /// The glass's corner, near-concentric with the strip's cards.
     var cornerRadius: CGFloat { Self.cardRadius + stripInset - 2 }

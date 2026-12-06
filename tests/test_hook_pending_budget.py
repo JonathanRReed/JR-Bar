@@ -305,9 +305,6 @@ def test_the_startup_budget_is_short_enough_to_open_the_sockets_promptly() -> No
     assert 0.5 <= PENDING_STARTUP_BUDGET_SECONDS <= 3.0
 
 
-# --- live hooks wait behind the backlog ---------------------------------------
-
-
 class _Gate(threading.Event):
     """The hold: an Event that says when the ingress worker starts waiting on
     it, and can let an injected clock move while it waits."""
@@ -517,9 +514,6 @@ def test_a_service_with_no_hold_is_unchanged(tmp_path: Path) -> None:
         assert processed == [1]
     finally:
         assert service.close(timeout_seconds=WAIT)
-
-
-# --- the launch wires it ------------------------------------------------------
 
 
 def test_the_launch_bounds_its_drain_and_hands_the_ingress_the_hold(

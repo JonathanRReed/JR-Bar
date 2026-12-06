@@ -32,7 +32,6 @@ def test_update_replaces_an_installed_pack(headless, monkeypatch: pytest.MonkeyP
     installed = controller._core_dispatch("import_effect_pack", {"path": first["path"]})
     assert installed["imported"]["effects"] == 1
 
-    # Updating a pack that is not installed is refused, not installed.
     other = controller._core_dispatch("export_effect_pack", {"ids": ["pulse"], "path": str(tmp_path / "other.json"), "name": "Other"})
     with pytest.raises(CommandError) as missing:
         controller._core_dispatch("import_effect_pack", {"path": other["path"], "update": True})

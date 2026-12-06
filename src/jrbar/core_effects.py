@@ -84,9 +84,6 @@ _PACK_ID_PATTERN: Final = re.compile(r"[^A-Za-z0-9._-]+")
 _HEX: Final = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
-# --- documents ----------------------------------------------------------------
-
-
 def pack_id_of(identifier: str) -> str | None:
     parts = identifier.split(":")
     return parts[1] if len(parts) >= 3 and parts[0] == "pack" else None
@@ -272,9 +269,6 @@ def registry_with_packs(packs: Iterable[EffectPack], base: EffectRegistry = EFFE
     return registry
 
 
-# --- parameters ---------------------------------------------------------------
-
-
 #: Parameters retired on 2026-09-24 because nothing could ever make them
 #: do anything (no meaning in the firmware's language, or no data to show).
 #: A stored assignment or a pack that still carries one is not an error:
@@ -376,9 +370,6 @@ def effect_cadence(effect: EffectDefinition, parameters: Mapping[str, Any]) -> d
         return cadence_document(blink_cadence(cadence_id))
     except KeyError:
         return None
-
-
-# --- rendering ----------------------------------------------------------------
 
 
 def _builtin_program(identifier: str, color: str) -> str | None:
@@ -638,9 +629,6 @@ def catalog_document(
     }
 
 
-# --- assignments --------------------------------------------------------------
-
-
 def assignment_key(scope: str, target_id: str | None) -> str:
     return f"{scope}|{target_id or ''}"
 
@@ -709,9 +697,6 @@ def assignment_document(
         # setting, and it lives here so an assignment reply carries it.
         "completion_banners_enabled": bool(completion_banners_enabled),
     }
-
-
-# --- packs ----------------------------------------------------------------------
 
 
 def export_pack_id(name: str | None, path: Path) -> str:

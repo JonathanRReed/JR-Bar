@@ -266,7 +266,6 @@ struct AquariumControlsView: View {
             set: { toy.store?.state.aquarium = $0 })
     }
 
-    /// A binding onto one aquarium setting in the toys' store.
     private func bind<Value>(_ key: WritableKeyPath<AquariumSettings, Value>) -> Binding<Value> {
         let toy = self.toy
         return Binding(

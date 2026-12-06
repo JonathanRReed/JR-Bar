@@ -61,9 +61,6 @@ def _status(session: str, mode: AgentMode = AgentMode.WORKING, *, provider: str 
     )
 
 
-# --- the pure vocabulary ----------------------------------------------------
-
-
 def test_receipt_sentences_are_the_python_apps_own__and_2_more() -> None:
     # --- scenario: receipt_sentences_are_the_python_apps_own
     assert receipt_message("keymap_verified") == "Creator Micro 2 stored keymap verified. Reconnect if needed, then check inputs."
@@ -179,9 +176,6 @@ def test_slot_colours_follow_the_lighting_layer__and_1_more() -> None:
                                backup_at=None, keymap_generation=0, layers=[], input_check=False, last_input=None,
                                settings={})["rail"] == {"edge": "off"}
 
-
-
-# --- the daemon --------------------------------------------------------------
 
 
 def _board_with(controller, statuses) -> None:
@@ -385,7 +379,6 @@ def test_deck_press_reveals_answers_or_refuses(headless, monkeypatch: pytest.Mon
         controller._core_dispatch("deck_press", {"index": 14})
     assert (aux.value.code, aux.value.message) == ("not_found", "Configure this control in the Creator Micro window.")
 
-    # A working session: reveal.
     reply = controller._core_dispatch("deck_press", {"index": work_key})
     assert reply["action"] == "reveal_session" and reply["session"] == live[1].agent_id and reply["receipt"] == "navigation_requested"
     assert revealed and revealed[-1][0] == reply["identity"]
@@ -536,9 +529,6 @@ def test_physical_inputs_become_events_and_state__and_1_more(headless) -> None: 
 
 
 
-# --- keymap setup against the fake device -----------------------------------
-
-
 class _FakeAdapter(Device):
     """The setup tests' fake pad behind the adapter surface the setup
     controller expects (connect / close / conflict)."""
@@ -655,7 +645,7 @@ def test_plan_apply_and_restore_run_the_setup_path_without_alerts(deck_live) -> 
     assert plan["changes"][0].startswith("Key 0: KC_A -> KV_OAI_AG00;")
     assert plan["preview"].startswith("Selected profile 1, layer 1:")
     assert device.writes == []  # inspection only reads
-    assert _pad_handed_back(controller)  # the pad was handed back
+    assert _pad_handed_back(controller)
     state = controller._core_build_state()["deck"]
     assert state["keymap"]["layers"] == [
         {"profile": 0, "layer": 0, "label": "Profile 1 / Layer 1: Layer 1", "scope": "automatic", "owner": "jrbar"}

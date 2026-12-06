@@ -9,7 +9,6 @@ import Testing
 /// the recorder enforces, and the recorder's key grammar — all over a
 /// recording registrar, never real Carbon.
 @Suite struct HotkeyCenterTests {
-    /// The registrar a test injects: records every call, can refuse.
     final class Recorder: MenuBarHotkeyRegistering {
         var onHotKey: ((UInt32) -> Void)?
         var registered: [(chord: HotkeyChord, id: UInt32)] = []

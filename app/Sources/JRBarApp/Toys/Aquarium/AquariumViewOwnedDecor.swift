@@ -3,7 +3,6 @@ import AppKit
 import JRBarCore
 import SwiftUI
 
-/// The decor bought in the shop, back row then front row.
 extension AquariumView {
     // MARK: Owned decor — back row
 
@@ -143,7 +142,6 @@ extension AquariumView {
             TankPaint.solid(&c, hull, lit: woodLit, base: wood, shade: woodDark, outline: edge, lineWidth: 0.7, rim: 0.22)
             var inner = c
             inner.clip(to: hull)
-            // Planking that follows the hull's sweep.
             var planks = Path()
             for k in 0..<6 {
                 let y = -3.0 - Double(k) * 4.2
@@ -308,7 +306,6 @@ extension AquariumView {
             }
             folds.stroke(drape, with: .color(shade.opacity(0.6)), lineWidth: 0.55)
             folds.stroke(drape.offsetBy(dx: -0.6, dy: -0.4), with: .color(.white.opacity(0.35)), lineWidth: 0.35)
-            // The neck and head.
             let neck = Path(CGRect(x: -2.6, y: -32, width: 5.2, height: 5))
             TankPaint.cylinder(&c, neck, lit: lit, base: base, shade: shade, outline: edge, lineWidth: 0.35)
             let head = Path(ellipseIn: CGRect(x: -6, y: -45, width: 12, height: 14.5))
@@ -362,12 +359,10 @@ extension AquariumView {
             // Standing: x, height, whole (capital) or snapped.
             let standing: [(x: Double, h: Double, whole: Bool)] = [(-28, 50, false), (-4, 64, true)]
             for col in standing {
-                // Base: a torus over a square plinth.
                 let plinth = Path(CGRect(x: col.x - 9, y: -4, width: 18, height: 4))
                 TankPaint.solid(&c, plinth, lit: lit, base: base, shade: shade, outline: edge, lineWidth: 0.4)
                 let torus = Path(roundedRect: CGRect(x: col.x - 8, y: -7, width: 16, height: 3.4), cornerRadius: 1.7)
                 TankPaint.cylinder(&c, torus, lit: lit, base: base, shade: shade, outline: edge, lineWidth: 0.35)
-                // The shaft, a little narrower at the top.
                 var shaft = Path()
                 let top = -col.h
                 shaft.move(to: CGPoint(x: col.x - 6.5, y: -7))
@@ -384,7 +379,6 @@ extension AquariumView {
                 shaft.addLine(to: CGPoint(x: col.x + 6.5, y: -7))
                 shaft.closeSubpath()
                 TankPaint.cylinder(&c, shaft, lit: lit, base: base, shade: shade, outline: edge, lineWidth: 0.45)
-                // Flutes: a dark groove with a lit edge beside it.
                 var flutes = c
                 flutes.clip(to: shaft)
                 var grooves = Path()
@@ -655,7 +649,6 @@ extension AquariumView {
              tone(Color(red: 1.0, green: 0.92, blue: 0.82)), "anemone"),
         ]
         for head in heads {
-            // The column.
             var column = Path()
             column.move(to: CGPoint(x: head.x - head.r * 0.55, y: 0))
             column.addQuadCurve(to: CGPoint(x: head.x - head.r * 0.8, y: -head.r * 0.9),
@@ -712,7 +705,6 @@ extension AquariumView {
         let glowColor = Color(red: 0.55, green: 0.85, blue: 0.98)
         // The glow first — under the glass it reads as coming through.
         TankPaint.glow(&c, at: CGPoint(x: 0, y: -24), radius: 28, color: glowColor.opacity(0.30 * pulse + 0.08))
-        // The brass base: a turned foot and a collar.
         let foot = Path(roundedRect: CGRect(x: -11, y: -4, width: 22, height: 4), cornerRadius: 1.5)
         let collar = Path(roundedRect: CGRect(x: -9, y: -8, width: 18, height: 4.5), cornerRadius: 1.2)
         let brassLit = tone(Color(red: 1.0, green: 0.88, blue: 0.54))
@@ -720,7 +712,6 @@ extension AquariumView {
         let brassDark = tone(Color(red: 0.36, green: 0.24, blue: 0.09))
         TankPaint.cylinder(&c, foot, lit: brassLit, base: brass, shade: brassDark, outline: brassDark.opacity(0.6), lineWidth: 0.4)
         TankPaint.cylinder(&c, collar, lit: brassLit, base: brass, shade: brassDark, outline: brassDark.opacity(0.6), lineWidth: 0.4)
-        // The dome.
         var dome = Path()
         dome.move(to: CGPoint(x: -9.5, y: -8))
         dome.addCurve(to: CGPoint(x: 9.5, y: -8),
@@ -1242,7 +1233,6 @@ extension AquariumView {
                 c.fill(Path(ellipseIn: CGRect(x: dx - 0.01, y: -0.345, width: 0.03, height: 0.03)),
                        with: .color(.white.opacity(0.9)))
             }
-            // The big claw.
             var claw = Path()
             claw.move(to: CGPoint(x: 0.40, y: 0.06))
             claw.addQuadCurve(to: CGPoint(x: 0.66, y: -0.14), control: CGPoint(x: 0.62, y: 0.06))
@@ -1294,7 +1284,6 @@ extension AquariumView {
         drawSnailBody(canvas: &canvas, size: size, t: t, sim: m.snail)
     }
 
-    /// The snail at its sim's pose.
     func drawSnailBody(canvas: inout GraphicsContext, size: CGSize, t: Double, sim: SnailSim) {
         let tone = decorTone()
         let x = size.width * sim.x

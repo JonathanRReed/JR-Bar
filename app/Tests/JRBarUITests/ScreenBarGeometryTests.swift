@@ -638,7 +638,6 @@ extension ScreenBarGeometryTests {
         // No aux areas, simulate off → no slot (the floating pill).
         #expect(ScreenBarGeometry.islandSlot(auxLeft: nil, auxRight: nil,
                                              screenFrame: frame, simulated: false) == nil)
-        // Simulate on → a centered synthetic band.
         let sim = ScreenBarGeometry.islandSlot(auxLeft: nil, auxRight: nil,
                                                screenFrame: frame, simulated: true)
         #expect(sim?.centerX == 720)

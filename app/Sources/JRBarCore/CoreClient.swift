@@ -118,7 +118,6 @@ public final class CoreClient: @unchecked Sendable {
     /// the client drops the socket and reconnects instead of parking at
     /// "connected, waiting for state" forever.
     public let helloTimeout: TimeInterval
-    /// Bound on the nonblocking connect handshake.
     public let connectTimeout: TimeInterval
     /// Kernel-level per-send bound (SO_SNDTIMEO): a daemon that stops
     /// draining the socket can never block a write past this.

@@ -329,7 +329,6 @@ final class LEDStripLayerView: NSView {
         var phase: TimeInterval
         var displayLEDCount: Int? = nil
 
-        /// The dots' row: `count` LEDs at `dotSize`, `spacing` apart.
         static func dotsSize(count: Int, dotSize: CGFloat, spacing: CGFloat) -> CGSize {
             let n = CGFloat(max(0, count))
             return CGSize(width: max(0, n * dotSize + (n - 1) * spacing), height: dotSize)
@@ -366,7 +365,6 @@ final class LEDStripLayerView: NSView {
     private var dotLayers: [CALayer] = []
     private let bandGlow = CALayer()
     private let bandLayer = CAGradientLayer()
-    /// The colours on the layers now.
     private(set) var shownColors: [RGB] = []
     /// Frames drawn since the view was made.
     private(set) var framesDrawn = 0

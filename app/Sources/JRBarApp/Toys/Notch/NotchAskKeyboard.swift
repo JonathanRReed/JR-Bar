@@ -72,7 +72,6 @@ struct NotchAskFocus: Equatable, Sendable {
     enum Result: Equatable, Sendable {
         /// The focus moved (or stayed on a single verb).
         case moved
-        /// The person pressed the focused verb.
         case press(NotchAskVerbKey)
         /// The keyboard lets go; nothing is answered.
         case release

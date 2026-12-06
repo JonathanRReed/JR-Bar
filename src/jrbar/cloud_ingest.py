@@ -59,10 +59,6 @@ from .request_deadline import RequestDeadlines
 from .state_paths import CLOUD_INGEST_TOKEN_FILE
 from .state_paths import cloud_ingest_token_path as default_token_path
 
-# ---------------------------------------------------------------------------
-# Wire surface
-# ---------------------------------------------------------------------------
-
 WIRE_VERSION = 1
 INGEST_PATH = "/v1/agent-event"
 LOOPBACK_HOST = "127.0.0.1"
@@ -153,11 +149,6 @@ class IngestResponse:
             separators=(",", ":"),
             sort_keys=True,
         ).encode("utf-8")
-
-
-# ---------------------------------------------------------------------------
-# Bounds
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,11 +257,6 @@ class _SessionTable:
         return len(self._seen)
 
 
-# ---------------------------------------------------------------------------
-# Shared secret
-# ---------------------------------------------------------------------------
-
-
 def _valid_token(value: object) -> str | None:
     if type(value) is not str:
         return None
@@ -314,11 +300,6 @@ def rotate_ingest_token(path: Path) -> str:
     return token
 
 
-# ---------------------------------------------------------------------------
-# Loopback checks
-# ---------------------------------------------------------------------------
-
-
 def host_without_port(value: str) -> str:
     text = value.strip()
     if text.startswith("["):
@@ -345,11 +326,6 @@ def is_loopback_host(value: object) -> bool:
         return ipaddress.ip_address(text).is_loopback
     except ValueError:
         return False
-
-
-# ---------------------------------------------------------------------------
-# Canonical event
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -587,11 +563,6 @@ def hook_event_from_cloud_event(event: CloudAgentEvent) -> HookEvent:
     )
 
 
-# ---------------------------------------------------------------------------
-# The socket-free core
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class CloudIngestStats:
     accepted: int
@@ -632,8 +603,6 @@ class CloudIngest:
     def __repr__(self) -> str:  # pragma: no cover - defensive, but cheap
         # The secret never reaches a traceback, a test dump or a log line.
         return f"CloudIngest(enabled={self.config.enabled}, token=<redacted>)"
-
-    # -- admission ---------------------------------------------------------
 
     def handle(
         self,
@@ -739,8 +708,6 @@ class CloudIngest:
             text[len(BEARER_PREFIX) :].strip().encode("utf-8"), self._token
         )
 
-    # -- delivery ----------------------------------------------------------
-
     def wait_for_event(self, timeout: float) -> CloudAgentEvent | None:
         try:
             return self._queue.get(timeout=timeout)
@@ -820,10 +787,6 @@ class _HeaderLookup:
     def has(self, name: str) -> bool:
         return name.casefold() in self._values
 
-
-# ---------------------------------------------------------------------------
-# The HTTP adapter
-# ---------------------------------------------------------------------------
 
 _HANDLER_TIMEOUT_SECONDS = 5.0
 _MAX_CONCURRENT_CONNECTIONS = 8

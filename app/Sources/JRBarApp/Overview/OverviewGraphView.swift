@@ -727,7 +727,6 @@ private struct GraphHoverCard: View {
     }
 }
 
-/// A hub's card: the provider, and its sessions by state.
 private struct GraphHubCard: View {
     let provider: String
     let sessions: [OverviewGraphNode]
@@ -735,7 +734,6 @@ private struct GraphHubCard: View {
 
     private static let order: [SessionActivity] = [.waiting, .failed, .working, .done, .idle, .ended]
 
-    /// "6 sessions in 3 projects".
     private var reach: String {
         let many = sessions.count == 1 ? "1 session" : "\(sessions.count) sessions"
         let across = projects == 1 ? "1 project" : "\(projects) projects"

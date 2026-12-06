@@ -26,7 +26,6 @@ struct ProviderStyle: Hashable, Sendable {
     /// every provider in the table).
     var fallback: Glyph = .symbol(ProviderStyle.unknownSymbol)
 
-    /// An unknown provider's symbol, and the fallback of last resort.
     static let unknownSymbol = "questionmark"
 
     /// What a surface draws for this provider, resolved: the mark itself
@@ -79,7 +78,6 @@ struct ProviderStyle: Hashable, Sendable {
 
     private static let inkCache = Mutex<[String: NSColor]>([:])
 
-    /// A tile's ink in the given colour scheme.
     func markInk(dark: Bool) -> Color { markInk(on: dark ? .darkPlate : .lightPlate) }
 
     /// Accent colours from `src/sidepulse/colors.py` (brand table plus the
@@ -179,7 +177,6 @@ extension SessionActivity {
     /// know it. Everything else is quiet.
     var wordIsLoud: Bool { self == .waiting || self == .failed }
 
-    /// The colour the state WORD takes in a row.
     var wordColor: Color {
         if wordIsLoud { return tint }
         return self == .ended ? Color.secondary.opacity(0.65) : .secondary

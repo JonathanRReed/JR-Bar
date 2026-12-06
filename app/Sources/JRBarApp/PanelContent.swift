@@ -122,7 +122,6 @@ struct PanelComposition {
         return rows
     }
 
-    /// The tallest run of whole rows from the top that fits `height`.
     static func wholeRows(_ rows: [CGFloat], within height: CGFloat) -> CGFloat {
         var used: CGFloat = 0
         for row in rows {

@@ -72,7 +72,6 @@ struct Hairline: View {
     }
 }
 
-/// A provider tile using the shared component.
 struct ProviderTile: View {
     let style: ProviderStyle
     var size: CGFloat = 20
@@ -123,7 +122,6 @@ struct ActivityMark: View {
         .accessibilityHidden(true)
     }
 
-    /// The mark at rest — `phase` false — or its reduced-motion form.
     @ViewBuilder
     static func still(_ activity: SessionActivity, accent: Color, reduced: Bool) -> some View {
         switch activity {
@@ -280,8 +278,6 @@ struct ConnectionDot: View {
         }
     }
 
-    /// Only a connecting dot in an open panel pulses, and only with
-    /// motion allowed.
     static func pulses(_ state: PanelStore.ConnectionDot, reduced: Bool, active: Bool) -> Bool {
         state == .connecting && !reduced && active
     }
@@ -314,7 +310,6 @@ struct ConnectionDot: View {
     }
 }
 
-/// The connecting dot's pulse, for as long as the view is shown.
 struct PulsingConnectionDot: View {
     let color: Color
     @ViewState private var phase = false
@@ -837,8 +832,6 @@ struct AskRow: View {
         }
     }
 
-    /// Approve's route: the agent's own hook while it holds the ask, else
-    /// the terminal the daemon brings forward.
     private func approveHelp(_ ask: CoreAsk, now: Date) -> String {
         if ask.isHeld(at: now) { return "Approve through \(row.style.name)'s own permission hook (⌘↩)" }
         return "Bring \(row.terminalApp ?? "the terminal") forward and approve there (⌘↩)"
@@ -1014,7 +1007,6 @@ struct PanelDevicesRow: View {
                             if chip.id == "screen_bar" {
                                 store.toggleScreenBar()
                             } else {
-                                // Pro and Dot chips open their page.
                                 store.openSettings(page: .devices)
                             }
                         }

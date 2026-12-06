@@ -9,7 +9,6 @@ enum PaletteKeyCommand: Equatable {
     case pageDown
     /// Return (or the keypad's Enter) with no modifiers.
     case submit
-    /// ⎋.
     case cancel
     /// A modified chord a verb may claim — ⌘Return, ⌘K, ⌘⇧H.
     case chord(PaletteShortcut)

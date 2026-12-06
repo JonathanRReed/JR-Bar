@@ -109,7 +109,6 @@ class Check:
         print(f"  skip  {name}  {detail}")
 
 
-# -- daemon socket ------------------------------------------------------------
 def core_command(name: str, args: dict | None = None, *, timeout: float = 120.0) -> tuple[dict, dict | None]:
     """One command over core.sock; returns (reply, state-on-connect)."""
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -165,7 +164,6 @@ def session_row(
         time.sleep(1.0)
 
 
-# -- hook log -------------------------------------------------------------------
 def log_path(provider: str) -> Path:
     return STATE_DIR / f"{provider}.jsonl"
 
@@ -233,7 +231,6 @@ def in_order(names: list[str], wanted: tuple[str, ...]) -> bool:
     return all(any(name == seen for seen in remaining) for name in wanted)
 
 
-# -- mock ------------------------------------------------------------------------
 class Mock:
     def __init__(self, scratch: Path, *extra: str) -> None:
         self.log = scratch / f"mock-{int(time.time() * 1000)}.jsonl"
@@ -264,7 +261,6 @@ class Mock:
             self.process.kill()
 
 
-# -- processes ------------------------------------------------------------------
 def clean_env(extra: dict[str, str]) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC", "CODEX_", "PI_CODING", "GEMINI", "GOOGLE_GEMINI"))}
     env.update(extra)
@@ -282,7 +278,6 @@ def run(argv: list[str], *, env: dict[str, str], cwd: Path, timeout: float) -> t
         return "timeout", out
 
 
-# -- scratch homes ----------------------------------------------------------------
 def retarget(home: Path, base_url: str) -> None:
     """Point an existing scratch CODEX_HOME at a different mock port."""
     config = home / "config.toml"
@@ -351,7 +346,6 @@ def gemini_home(scratch: Path) -> Path | None:
     return home
 
 
-# -- drills -----------------------------------------------------------------------
 def check_turn(check: Check, provider: str, label: str, since: int, session: str | None, *, timeout: float) -> str | None:
     names, session = wait_for_events(provider, since, session, FULL_TURN, timeout=timeout)
     if session and in_order(names, FULL_TURN):

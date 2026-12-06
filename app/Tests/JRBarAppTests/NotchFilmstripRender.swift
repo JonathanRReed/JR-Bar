@@ -210,7 +210,6 @@ enum NotchFilmstripRender {
         ]
         let plotRect = NSRect(x: margin, y: 30, width: CGFloat(width) - margin - 24, height: CGFloat(height) - 70)
         let end = dense.last?.t ?? 1
-        // Ticks.
         NSColor(white: 0.25, alpha: 1).setStroke()
         let font = NSFont.monospacedSystemFont(ofSize: 15, weight: .regular)
         var tick = 0.0

@@ -3,7 +3,6 @@ import ApplicationServices
 import JRBarCore
 import OSLog
 
-/// One leaf of an app's menu bar, as the palette lists it.
 struct AppMenuEntry: Sendable, Equatable {
     /// The way back to the element at press time: the menu bar item's
     /// index, then each item's index down the submenus. Elements are not
@@ -185,13 +184,11 @@ final class AppMenuPaletteSource: PaletteSource {
         }
     }
 
-    /// Menu rows shown for a query at most.
     static let limit = 8
     /// Two letters before menus are searched: one letter matches most
     /// of any app's menu.
     static let minimumQuery = 2
 
-    /// The app a read is for.
     struct MenuApp: Sendable {
         let pid: pid_t
         let name: String

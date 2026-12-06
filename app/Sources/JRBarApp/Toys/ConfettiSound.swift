@@ -18,7 +18,6 @@ enum ConfettiSound {
     nonisolated static let gain: Double = 0.32
     /// The cached file's name in the sounds folder.
     nonisolated static let key = "confetti-pop"
-    /// The pop as a WAV, built once.
     nonisolated static let wavData: Data = wav(from: samples(), sampleRate: sampleRate)
 
     /// Plays the burst's pop through `player` at a pitch step near

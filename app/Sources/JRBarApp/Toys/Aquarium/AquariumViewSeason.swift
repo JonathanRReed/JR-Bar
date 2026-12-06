@@ -8,7 +8,6 @@ import SwiftUI
 /// which holds still under Reduce Motion and while the tank rests on
 /// battery, and stops with the pass when the window is covered.
 extension AquariumView {
-    /// Today's occasion: a fixture's, or the app's.
     var season: SeasonalOccasion? {
         if let fixture { return fixture.season }
         return toy?.store?.seasonal.occasion

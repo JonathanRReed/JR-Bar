@@ -28,7 +28,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         present()
     }
 
-    /// Opens the window on the page that holds a chapter, scrolled to it.
     func show(chapter: SettingsStore.Chapter) {
         store.open(chapter: chapter)
         present()

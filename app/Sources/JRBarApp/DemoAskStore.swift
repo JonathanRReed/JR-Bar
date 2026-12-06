@@ -12,7 +12,6 @@ import Observation
 final class DemoAskStore {
     static let shared = DemoAskStore()
 
-    /// The demo while it is up; nil when there is none.
     private(set) var ask: CoreAsk?
     /// The clock `show` stamps the demo with; tests hand in their own.
     @ObservationIgnored var clock: @MainActor () -> Date = { Date() }

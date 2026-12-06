@@ -37,7 +37,6 @@ public enum EventLogCategory: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    /// The chip's word.
     public var word: String {
         switch self {
         case .asks: return "Asks"

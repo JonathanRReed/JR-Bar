@@ -31,7 +31,6 @@ public enum SeasonalHoliday: String, CaseIterable, Codable, Sendable, Identifiab
 
     public var id: String { rawValue }
 
-    /// The name in Settings.
     public var displayName: String {
         switch self {
         case .newYear: return "New Year"
@@ -188,7 +187,6 @@ public struct SeasonalCalendarEntry: Equatable, Sendable {
     public var title: String
     public var start: Date
     public var end: Date
-    /// From the Birthdays calendar.
     public var isBirthday: Bool
     /// The birthday's contact, when the calendar names one.
     public var contactID: String?

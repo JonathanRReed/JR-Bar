@@ -166,9 +166,6 @@ class DecisionResult(str, Enum):
     UNSUPPORTED = "unsupported"
 
 
-# --- the payload ---------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class ChoiceQuestion:
     """One question of a held AskUserQuestion, as the card offers it."""
@@ -508,8 +505,6 @@ def decision_document(
     return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}
 
 
-# --- what the card shows ---------------------------------------------------------
-
 _SECRET_RUN: Final = re.compile(r"(?<![A-Za-z0-9_\-+=])[A-Za-z0-9_\-+=]{32,}")
 _PATCH_FILE: Final = re.compile(r"^\*\*\* (?:Update|Add|Delete) File: (.+)$", re.MULTILINE)
 
@@ -772,9 +767,6 @@ def tool_risk(tool_name: object, tool_input: object) -> str | None:
     return None
 
 
-# --- the broker --------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class ParkedDecision:
     """What the projection and ``answer_ask`` see of one parked request."""
@@ -959,8 +951,6 @@ class DecisionBroker:
             raise ValueError("invalid decision broker change handler")
         self._on_change = on_change
 
-    # -- parking (the ingress side) --
-
     def park(
         self,
         facts: PermissionFacts,
@@ -1063,8 +1053,6 @@ class DecisionBroker:
         """The parked connection's report: the verdict line was written."""
         slot.delivered = bool(ok)
         slot.delivered_event.set()
-
-    # -- answering (the answer_ask side) --
 
     def decide(
         self,
@@ -1263,8 +1251,6 @@ class DecisionBroker:
                     and (work_id is None or decided_work == work_id)
                 ):
                     del self._decided[key]
-
-    # -- reading (the projection side) --
 
     def parked(
         self,

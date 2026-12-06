@@ -286,7 +286,6 @@ def test_release_shell_surfaces_delegate_to_the_contract__and_1_more() -> None:
         "SPARKLE_KEY_ACCOUNT",
     )
     for name in release_artifact_contract.SIGNING_IDENTITY_OVERRIDES:
-        # Every one of them reads with a default, in both scripts.
         assert f'"${{{name}:-' in builder or f'{name}="${{{name}:-' in builder
         assert f"${{{name}:-" in gate
         # Neither script may abort merely because one is unset.

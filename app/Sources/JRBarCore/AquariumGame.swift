@@ -522,7 +522,6 @@ public struct FishCare: Codable, Equatable, Sendable {
         variant = variantRaw.flatMap(AquariumVariant.init(rawValue:))?.rawValue
     }
 
-    /// The mark it earned, if any.
     public var earnedVariant: AquariumVariant? { variant.flatMap(AquariumVariant.init(rawValue:)) }
 
     /// No feeding and no work for `starveAfter`: the hungry mouth.
@@ -586,7 +585,6 @@ public enum AquariumEvent: Equatable, Sendable {
     case workTick(seconds: Double, working: [String])
     /// A session reached `done`; the reducer dedupes by pet record.
     case sessionCompleted(id: String)
-    /// A fish reached a dropped pellet.
     case pelletEaten(fishID: String)
     /// Shop purchase; denied when unaffordable or already owned, and
     /// locked while the tank level hasn't reached the item's tier.
@@ -602,7 +600,6 @@ public enum AquariumEvent: Equatable, Sendable {
     case selectSubstrate(ShopItem)
     /// Apply an owned backdrop item's back wall.
     case selectBackdrop(ShopItem)
-    /// A dig at the buried treasure by id.
     case digTreasure(String)
     /// A queued visitor finished its pass across the tank.
     case visitorShown(AquariumVisitor)
@@ -611,7 +608,6 @@ public enum AquariumEvent: Equatable, Sendable {
     case visitorDeparted(AquariumVisitor)
     /// A quota lane reset — the submarine comes to look.
     case quotaReset
-    /// A clicked pearl drop.
     case collectDrop(String)
     /// The heartbeat: starvation, pearl drops, snail collection.
     case tick
@@ -710,9 +706,7 @@ public enum AquariumGameEffect: Equatable, Sendable {
     case alienShooed(Int)
     /// The reef's harvest went into the wallet; carries the pearls.
     case harvestCollected(Int)
-    /// A builder reached this level.
     case builderGrew(ReefBuilder, level: Int)
-    /// A builder did not grow, and why.
     case growDenied(ReefBuilder, ReefGrowDenial)
 }
 
@@ -726,7 +720,6 @@ public enum AquariumVariant: String, Codable, CaseIterable, Sendable {
     /// Six star specks: its session led six sub-agents at once.
     case starry
 
-    /// The inspector's word for it.
     public var word: String {
         switch self {
         case .tide: return "tide-striped"
@@ -1625,7 +1618,6 @@ public struct AquariumGame: Codable, Equatable, Sendable {
         return best?.builder
     }
 
-    /// The item the fish wears, if any.
     public func hat(for fishID: String) -> ShopItem? {
         hats[fishID].flatMap(ShopItem.init(rawValue:))
     }

@@ -102,7 +102,6 @@ enum SeasonArt {
         return path
     }
 
-    /// A star with `points` tips, outer radius `r`.
     static func starPath(_ p: CGPoint, _ r: Double, points: Int = 5, inner: Double = 0.45,
                          rotation: Double = -.pi / 2) -> Path {
         var path = Path()
@@ -151,7 +150,6 @@ enum SeasonArt {
             rim(&c, path, orange, width: max(0.4, s * 0.025))
         }
         gloss(&c, in: CGRect(x: p.x - w * 0.12, y: body.minY, width: w * 0.42, height: body.height), opacity: 0.35)
-        // The stem.
         var stem = Path()
         stem.move(to: CGPoint(x: p.x - s * 0.05, y: body.minY + s * 0.04))
         stem.addQuadCurve(to: CGPoint(x: p.x + s * 0.12, y: body.minY - s * 0.2),
@@ -183,7 +181,6 @@ enum SeasonArt {
         c.fill(mouth, with: .color(face))
     }
 
-    /// A little bat, wings out; `flap` (−1…1) lifts them.
     static func bat(_ c: inout Context, at p: CGPoint, size s: Double, flap: Double = 0) {
         let ink = paint(0.26, 0.18, 0.36)
         let lift = flap * s * 0.25
@@ -339,7 +336,6 @@ enum SeasonArt {
         local.stroke(vein, with: .color(color.mix(with: .black, by: 0.35).opacity(0.7)), lineWidth: max(0.3, s * 0.04))
     }
 
-    /// An acorn with its cap.
     static func acorn(_ c: inout Context, at p: CGPoint, size s: Double) {
         let nut = CGRect(x: p.x - s * 0.28, y: p.y - s * 0.12, width: s * 0.56, height: s * 0.6)
         c.fill(Path(ellipseIn: nut), with: lit(paint(0.8, 0.55, 0.28), in: nut))

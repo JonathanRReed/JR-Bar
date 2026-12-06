@@ -28,7 +28,6 @@ enum ConfettiPhysics {
         return vt * (t - tf * (1 - exp(-t / tf)))
     }
 
-    /// The settle's speed `t` seconds in: vt·(1 − e^(−t/tf)).
     static func settleVelocity(vt: Double, tf: Double, t: Double) -> Double {
         vt * (1 - exp(-max(0, t) / tf))
     }
@@ -164,7 +163,6 @@ enum ConfettiPhysics {
         return (lift, 1 + 0.5 * dip - 0.4 * stretch, 1 - dip + stretch)
     }
 
-    /// Smoothstep, clamped.
     static func smooth(_ t: Double) -> Double {
         let t = min(max(t, 0), 1)
         return t * t * (3 - 2 * t)

@@ -59,7 +59,6 @@ enum UtilityRivals {
         /// Other names its process may carry ("Dropzone 4").
         var otherNames: [String] = []
         let roles: Set<Role>
-        /// Where a role's surface can be handed to it.
         var handoffs: [Role: Handoff] = [:]
 
         var id: String { name }
@@ -148,7 +147,6 @@ enum UtilityRivals {
         Rival(name: "Keepresso", bundleIDs: [], roles: [.keepAwake]),
     ]
 
-    /// The rivals for `role` among `apps` — each once, in table order.
     nonisolated static func running(for role: Role,
                                     in apps: [(bundleID: String?, name: String?)]) -> [Rival] {
         known.filter { rival in
@@ -163,7 +161,6 @@ enum UtilityRivals {
         running(for: role, among: RunningApps.shared)
     }
 
-    /// The rivals for `role` the index says are running, in table order.
     @MainActor
     static func running(for role: Role, among index: RunningApps) -> [Rival] {
         known.filter { rival in

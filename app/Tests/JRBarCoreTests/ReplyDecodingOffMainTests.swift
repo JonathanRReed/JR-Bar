@@ -9,7 +9,6 @@ import Testing
 /// synchronous decode returns, errors included.
 @Suite("Reply decoding off the main actor")
 struct ReplyDecodingOffMainTests {
-    /// A model that records which thread decoded it.
     struct ThreadProbe: Decodable, Sendable {
         let onMain: Bool
         init(from decoder: Decoder) throws { onMain = Thread.isMainThread }

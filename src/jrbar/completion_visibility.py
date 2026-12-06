@@ -54,7 +54,6 @@ FINISHED_LIFECYCLES: Final = frozenset({"completed", "ended", "failed"})
 #: they travel through JSON; compare them with a millisecond of slack.
 ACKNOWLEDGED_EPSILON: Final = 0.001
 
-#: What ``session_visibility`` answers.
 VISIBLE_LIVE: Final = "live"
 VISIBLE_COMPLETION: Final = "completion"
 HIDDEN: Final = "hidden"

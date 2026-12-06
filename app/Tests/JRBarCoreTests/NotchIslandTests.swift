@@ -105,7 +105,7 @@ struct NotchIslandTests {
                 CoreUsageWindow(key: "five-hour", name: "5h", usedPct: 62),
                 CoreUsageWindow(key: "weekly", name: "7d", usedPct: 30),
             ]),
-            CoreProviderUsage(id: "pi"),                                  // no windows
+            CoreProviderUsage(id: "pi"),
             CoreProviderUsage(id: "codex", windows: [CoreUsageWindow(name: "Daily", usedPct: nil)]),
         ])
         let meters = NotchIsland.meters(usage)
@@ -249,7 +249,6 @@ struct NotchIslandTests {
         // centred on the notch — every face shares one centre, so a
         // morph never travels sideways.
         #expect(uneven.windowShoulder == 40 + NotchIslandLayout.bodyInset)
-        // No notch: a floating pill sized to the content.
         let floating = NotchIslandLayout.floatingSize(contentWidth: 30)
         #expect(floating.height == 24)
         #expect(floating.width == 96)
@@ -260,7 +259,6 @@ struct NotchIslandTests {
         let frame = NotchIslandLayout.frame(screenFrame: Self.screen, centerX: 756,
                                             size: CGSize(width: 209, height: 48))
         #expect(frame == CGRect(x: 651.5, y: 934, width: 209, height: 48))
-        // Off-centre islands clamp inside the screen with a margin.
         let clamped = NotchIslandLayout.frame(screenFrame: Self.screen, centerX: 4,
                                               size: CGSize(width: 200, height: 48))
         #expect(clamped.minX == NotchIslandLayout.edgeMargin)

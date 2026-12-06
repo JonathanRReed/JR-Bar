@@ -12,9 +12,7 @@ public struct UtilitiesState: Codable, Equatable, Sendable {
     /// `enabled` is the only gate until a later phase puts a switch on
     /// the page itself.
     public var enabled: Bool
-    /// The Menu Bar utility.
     public var menuBar: MenuBarSettings
-    /// The Dock utility.
     public var dock: DockSettings
     /// The Agent Overview utility's card: per-provider alert rules and
     /// "quiet while you watch" (docs/UTILITIES.md).
@@ -310,7 +308,6 @@ public struct MenuBarSettings: Codable, Equatable, Sendable {
         }
     }
 
-    /// The card's rehide dial.
     public static let rehideRange: ClosedRange<Double> = 1...15
     /// The card's custom-spacing dial — 0 is the system default, the
     /// presets live inside the range too.
@@ -334,7 +331,6 @@ public struct MenuBarSettings: Codable, Equatable, Sendable {
     /// The card's cover-roundness dial — past half the row's depth the
     /// run ends are a pill anyway.
     public static let coverRoundnessRange: ClosedRange<Double> = 0...14
-    /// The tint's default strength.
     public static let defaultCoverTintOpacity: Double = 0.35
 
     public init(enabled: Bool = true, provider: MenuBarProvider = .jrbar,
@@ -427,13 +423,11 @@ public struct MenuBarSettings: Codable, Equatable, Sendable {
         return min(1, max(0, value))
     }
 
-    /// The cover's end rounding pinned to the dial.
     public static func clampedRoundness(_ value: Double) -> Double {
         guard value.isFinite else { return 0 }
         return min(coverRoundnessRange.upperBound, max(coverRoundnessRange.lowerBound, value))
     }
 
-    /// The section an item sits in; unlisted is shown.
     public func section(for itemID: String) -> MenuBarItemSection {
         sections[itemID] ?? .shown
     }
@@ -654,7 +648,6 @@ public struct PaletteUsage: Codable, Equatable, Sendable {
         entries.removeValue(forKey: key)
     }
 
-    /// The key's score decayed to `now`; zero for a key never used.
     public func score(for key: String, at now: Date = Date()) -> Double {
         guard let entry = entries[key] else { return 0 }
         return Self.decayed(entry.score, from: entry.lastUsed, to: now.timeIntervalSince1970)

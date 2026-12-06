@@ -560,8 +560,6 @@ struct ScreenBarRightNowRow: View {
 /// camera indicators are switched off, so it never reads On for a hold
 /// that could not engage.
 enum ScreenBarCameraHold {
-    /// Whether the camera hold can see a camera: the sensor monitor is
-    /// reading, and the indicators it serves are switched on.
     static func readable(monitorReading: Bool, indicatorsOn: Bool) -> Bool {
         monitorReading && indicatorsOn
     }

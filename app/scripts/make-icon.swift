@@ -50,7 +50,6 @@ func drawIcon(side: CGFloat) {
     // A soft sheen across the top third.
     let sheen = NSGradient(colorsAndLocations: (NSColor.white.withAlphaComponent(0.10), 0.0), (NSColor.white.withAlphaComponent(0.0), 1.0))!
     sheen.draw(in: NSRect(x: tileRect.minX, y: tileRect.maxY - 300 * s, width: tileRect.width, height: 300 * s), angle: -90)
-    // Faint vignette at the bottom corners.
     let vignette = NSGradient(colorsAndLocations: (NSColor.black.withAlphaComponent(0.0), 0.0), (NSColor.black.withAlphaComponent(0.28), 1.0))!
     vignette.draw(in: NSRect(x: tileRect.minX, y: tileRect.minY, width: tileRect.width, height: 260 * s), angle: -90)
     NSGraphicsContext.restoreGraphicsState()

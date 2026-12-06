@@ -313,7 +313,6 @@ def test_the_usage_runtime_adds_hub_accounts_after_the_configured_ones(hub: Fake
         snapshot for snapshot in state.snapshots if not snapshot.source_instance_id.startswith("cliproxy:")
     )
 
-    # A refresh scoped to another provider keeps the hub rows it already had.
     scoped = service.refresh_now(providers=("grok",), force=True)
     assert len(calls) == 1
     assert [s for s in scoped.snapshots if s.source_instance_id.startswith("cliproxy:")] == hub_rows

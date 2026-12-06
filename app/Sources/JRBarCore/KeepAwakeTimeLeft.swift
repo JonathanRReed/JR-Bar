@@ -51,7 +51,6 @@ public enum KeepAwakeSteam: Int, Comparable, Sendable, CaseIterable {
 }
 
 extension KeepAwakeReading {
-    /// The steam for this hold at `now`.
     public func steam(now: Date) -> KeepAwakeSteam {
         guard holding else { return .none }
         guard case .lease(.until(let end)) = state else { return .full }

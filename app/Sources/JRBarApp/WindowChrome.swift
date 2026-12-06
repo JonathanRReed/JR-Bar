@@ -7,8 +7,6 @@ import SwiftUI
 // History, the Usage Center, Studio, the Creator Micro window and
 // the Overview all take them from here, so the windows read as one app.
 
-/// Corner radii the windows share: cards, the wells inside them, and
-/// the controls on them.
 enum WindowMetrics {
     static let cardRadius: CGFloat = 16
     static let wellRadius: CGFloat = 10

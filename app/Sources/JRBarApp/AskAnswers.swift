@@ -14,7 +14,6 @@ import Observation
 /// Nothing here answers on its own. Every verdict starts from an
 /// explicit click, and Always allow only ever from its own button.
 
-/// One explicit answer to an ask.
 enum AskVerdict: Equatable, Sendable {
     case approve
     case deny
@@ -222,7 +221,6 @@ struct AskChoicePicks: Equatable, Sendable {
         picked[choice.question] = labels.isEmpty ? nil : labels
     }
 
-    /// How many of `choices` have a pick.
     func answered(_ choices: [CoreAskChoice]) -> Int {
         choices.filter { !labels(for: $0).isEmpty }.count
     }
@@ -275,7 +273,6 @@ enum AskChoiceLayout: Equatable {
         return .buttons(choice.options)
     }
 
-    /// The menu's own title — what it will do.
     static func menuTitle(_ choices: [CoreAskChoice], picks: AskChoicePicks) -> String {
         if choices.count == 1, choices.first?.multi == false { return "Choose…" }
         let done = picks.answered(choices)
@@ -367,7 +364,6 @@ final class AskAnswerDesk {
     /// rather than waiting for `ask_resolved`.
     @ObservationIgnored var onAnswered: @MainActor (_ session: String, _ request: String?) -> Void = { _, _ in }
 
-    /// Sessions with an answer in flight.
     private(set) var pending: Set<String> = []
     /// When each in-flight answer left — the wait rule's clock for the
     /// panel's ask card (an orb from 2 s, a beam from 3 s).

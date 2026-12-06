@@ -107,9 +107,6 @@ def _hand_grant_usage(document: dict, provider: str = "codex") -> None:
             row["usage_consented_at"] = NOW
 
 
-# --- provider-usage.json -------------------------------------------------------------
-
-
 def test_a_usage_consent_written_by_hand_grants_nothing_and_is_put_back(rig: Rig) -> None:
     rig.grant_usage("claude")
     rig.settle()
@@ -373,9 +370,6 @@ def test_keeping_a_held_grant_does_not_take_a_later_one_with_it(rig: Rig) -> Non
     assert not rig.usage().settings.preference("grok").usage_consented
 
 
-# --- browser-consent.json ------------------------------------------------------------
-
-
 def _browser_row() -> dict:
     return {
         "provider_id": "claude",
@@ -546,9 +540,6 @@ def test_dropping_a_browser_consent_by_hand_is_accepted(rig: Rig) -> None:
     assert rig.seal.notice() is None
 
 
-# --- integrations.json ---------------------------------------------------------------
-
-
 def test_an_integration_switched_on_by_hand_stays_off_and_is_put_back(rig: Rig) -> None:
     path = rig.paths[INTEGRATIONS]
     save_integration_settings(IntegrationSettings(), path)
@@ -595,9 +586,6 @@ def test_the_daemons_own_integration_change_is_sealed(rig: Rig) -> None:
 
     assert load_integration_settings(path).settings.t3code_enabled is True
     assert rig.seal.notice() is None
-
-
-# --- when nothing is sealed ----------------------------------------------------------
 
 
 def test_with_no_seal_installed_the_files_read_and_write_as_ever(tmp_path: Path) -> None:

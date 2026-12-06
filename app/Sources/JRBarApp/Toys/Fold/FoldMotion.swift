@@ -82,7 +82,6 @@ struct FoldLidTracker: Sendable {
 
     mutating func reset() { self = FoldLidTracker() }
 
-    /// Seats the tracker on `angle` with no motion, as a first reading.
     mutating func seat(_ angle: Double, at t: TimeInterval) {
         guard angle.isFinite, t.isFinite else { return }
         self = FoldLidTracker()

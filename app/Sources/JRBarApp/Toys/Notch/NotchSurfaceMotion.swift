@@ -18,7 +18,6 @@ enum NotchSurfaceMotion {
         return generation
     }
 
-    /// `NotchMotion.panelCurve` for Core Animation.
     static var panelCurve: CAMediaTimingFunction {
         let curve = NotchMotion.panelCurve
         return CAMediaTimingFunction(controlPoints: curve.x1, curve.y1, curve.x2, curve.y2)

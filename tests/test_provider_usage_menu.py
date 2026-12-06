@@ -650,7 +650,6 @@ def test_pace_verdicts_cover_fast_surplus_on_pace_and_critical__and_2_more() -> 
     healthy = (snap(55.0),)   # on pace
     critical = (snap(30.0),)  # projected dry before reset
 
-    # Transition INTO critical: one alert.
     alerts = critical_pace_transitions(
         healthy, critical, now=base, seen_keys=frozenset()
     )

@@ -417,9 +417,6 @@ def test_the_v2_projection_database_is_opened_query_only(tmp_path: Path) -> None
         connection.close()
 
 
-# -- Which file is live -----------------------------------------------------
-
-
 def _legacy(base: Path) -> Path:
     target = base / "userdata" / "state.sqlite"
     target.parent.mkdir(parents=True, exist_ok=True)

@@ -30,7 +30,6 @@ struct OverviewLoadOrderTests {
             }
         }
 
-        /// Suspends until `count` requests have arrived.
         func untilRequests(_ count: Int) async {
             if pending.count >= count { return }
             await withCheckedContinuation { resume in watchers.append((count, resume)) }

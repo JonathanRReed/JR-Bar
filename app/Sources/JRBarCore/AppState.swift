@@ -15,7 +15,6 @@ public struct AppState: Codable, Equatable, Sendable {
     public var bundledHooksInstalledFor: String?
     /// The first packaged launch has registered the login item.
     public var loginItemRegistered: Bool
-    /// The Screen Bar is shown under the notch.
     public var showScreenBar: Bool
     /// `menu_bar_icon_style`: the daemon's settings dataclass carries the
     /// field and round-trips it in the document, but the document only

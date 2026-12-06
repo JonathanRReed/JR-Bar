@@ -121,7 +121,6 @@ def test_doctor_says_whether_the_decide_lane_is_installed(tmp_path: Path, shim: 
     (home / ".claude").mkdir(parents=True)
     log = tmp_path / "state" / "claude.jsonl"
     install_claude_hooks(log_path=log, config_path=home / ".claude" / "settings.json")
-    # With an explicit home the doctor reads that home's state directory.
     state_dir = home / ".local" / "state" / "jrbar"
     state_dir.mkdir(parents=True)
     (state_dir / "claude.pending.jsonl").write_text('{"payload":"{}"}\n{"payload":"{}"}\n')

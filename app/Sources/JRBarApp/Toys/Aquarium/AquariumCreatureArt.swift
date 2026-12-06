@@ -33,7 +33,6 @@ enum CreaturePaint {
         }
     }
 
-    /// A glossy highlight: a soft white oval in `rect`.
     static func gloss(_ c: inout GraphicsContext, _ rect: CGRect, opacity: Double = 0.6) {
         c.fill(Path(ellipseIn: rect), with: .radialGradient(
             Gradient(colors: [.white.opacity(opacity), .white.opacity(0)]),
@@ -149,7 +148,6 @@ enum PetArt {
         let farFront = paddle(CGPoint(x: 12, y: 2), CGPoint(x: 0 + flap * 3, y: 20 - flap * 8), width: 7)
         solid(&c, farFront, dim: true)
         solid(&c, paddle(CGPoint(x: -17, y: 3), CGPoint(x: -29, y: 8 + flap * 2), width: 5.5), dim: true)
-        // The head and neck.
         let neck = CartoonFish.spline([CartoonFish.k(14, -6), CartoonFish.k(27, -8), CartoonFish.k(33, -3),
                                        CartoonFish.k(27, 4), CartoonFish.k(14, 5)])
         solid(&c, neck, dim: false)

@@ -20,7 +20,6 @@ enum MenuBarProfiles {
     /// default appearance. It is not a `Profile` — there is nothing to
     /// rename or delete.
     nonisolated static let noneID = "none"
-    /// The name the built-in state shows.
     nonisolated static let noneName = "None"
 
     /// Follow a mapped display after two uninterrupted observations.

@@ -185,9 +185,6 @@ def test_no_mounted_sidepulse_is_a_plain_message(
     assert "no mounted SidePulse" in capsys.readouterr().err
 
 
-# --- the pinned catalog and the update facts -------------------------------------------
-
-
 def test_the_latest_versions_come_from_the_catalog() -> None:
     assert firmware.LATEST_KNOWN_VERSIONS == {"pro": "1.1.0", "dot": "1.1.14"}
     for release in firmware.RELEASES:

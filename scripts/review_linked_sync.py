@@ -285,9 +285,6 @@ def simulate(
     return result
 
 
-# --- PNG ----------------------------------------------------------------------
-
-
 def render(result: SimResult, path: Path, *, tolerance_ms: float = 40.0, scale_ms: float = 400.0) -> None:
     """Two panels. On top, thirty seconds from minute one at 20 ms a column:
     the Pro's eight LEDs, the Dot as simulated, the Dot as it should be. A
@@ -384,9 +381,6 @@ def render_continue(
     rows.extend(trace)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_png_bytes(rows))
-
-
-# --- the catalogue -------------------------------------------------------------
 
 
 #: The live idle roll (colour list + rolls), a travelling chase, a breath.

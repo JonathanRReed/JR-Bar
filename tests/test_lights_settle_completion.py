@@ -87,14 +87,12 @@ def test_the_lights_settle_a_completion_after_the_glow__and_the_bound_is_stated(
     # Overnight is the same answer.
     assert lights_at(9 * 3600.0).lifecycle_mode is LifecycleMode.IDLE
 
-    # The settled projection paints the idle whisper, not the done light.
     colors = _owner_like_colors()
     state_fresh, _ = program_for_projection(just_after, colors=colors, brightness=POLICY_FLOOR_NOMINAL)
     state_settled, _ = program_for_projection(settled, colors=colors, brightness=POLICY_FLOOR_NOMINAL)
     assert state_fresh is LedDisplayState.DONE
     assert state_settled is LedDisplayState.IDLE
 
-    # The menu's own projection still remembers the completion.
     at_rest = NOON + timedelta(seconds=COMPLETED_GLOW_SECONDS + 1.0)
     remembered = _projection([finished], collected_at=at_rest)
     assert remembered.lifecycle_mode is LifecycleMode.COMPLETED_RECENTLY
@@ -181,9 +179,6 @@ def test_the_unseen_completion_glance_expires_and_goes_dark() -> None:
         acknowledged_at_epoch=created + 5.0,
     )
     assert plan_glance_light(acknowledged, now_epoch=created + 6.0).notification_count == 0
-
-
-# --- the controller's own lights clock -------------------------------------------------
 
 
 def test_sync_leds_hands_the_hardware_a_settled_projection() -> None:

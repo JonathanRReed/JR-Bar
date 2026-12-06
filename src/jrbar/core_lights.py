@@ -90,9 +90,6 @@ def _apply_settings(controller: Any, candidate: Any, *, touched: list[str]) -> i
     return core_runtime._apply_settings_document(controller, candidate.to_dict(), touched=touched)
 
 
-# --- the cues -------------------------------------------------------------------
-
-
 def _with_milestone_count(controller: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The odometer row says where it stands -- "37 finished, next at 50"
     -- so its cue arrives with a meaning you could see coming. The count is
@@ -173,9 +170,6 @@ def augment_lights_cues(controller: Any, document: dict[str, Any]) -> None:
         cue = cue_for_id(family)
         if cue is not None:
             entry["cue"] = {"id": cue.id, "name": cue.name}
-
-
-# --- INIT.LED -------------------------------------------------------------------------
 
 
 def _burn_targets(controller: Any, device: object) -> list[Any]:
@@ -276,9 +270,6 @@ def burn_init(controller: Any, args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# --- calibration profiles ------------------------------------------------------------
-
-
 def calibration_profile(controller: Any, args: dict[str, Any]) -> dict[str, Any]:
     """Save the current calibration into a slot, apply one, or delete one."""
     from .settings import CALIBRATION_PROFILE_SLOTS
@@ -332,9 +323,6 @@ def calibration_profile(controller: Any, args: dict[str, Any]) -> dict[str, Any]
     if matched is not None:
         reply["matched"] = matched
     return reply
-
-
-# --- situation preview -------------------------------------------------------------------
 
 
 def resolve_effect(controller: Any, args: dict[str, Any]) -> dict[str, Any]:
@@ -410,8 +398,6 @@ def resolve_effect(controller: Any, args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# --- a blend mode against a fleet --------------------------------------------------------
-
 #: The largest strip a preview renders for: the Pro's eight and the Dot's
 #: two are the devices; the band renders the strip's program.
 _PREVIEW_LED_COUNTS = (2, 8)
@@ -484,9 +470,6 @@ def preview_fleet(controller: Any, args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# --- auto-dim that learns from the slider ------------------------------------------------
-
-
 def note_brightness_nudge(controller: Any, value: float, *, now: float | None = None) -> None:
     """A panel slider move is a vote for how bright the lights should be
     at the light the sensor reads right now -- counted only while auto-dim
@@ -545,9 +528,6 @@ def auto_dim_learning(controller: Any, args: dict[str, Any]) -> dict[str, Any]:
     return document
 
 
-# --- write health --------------------------------------------------------------------------
-
-
 def augment_device_health(document: dict[str, Any]) -> None:
     """``state.devices[].write_health`` for every device with a volume:
     the last write's latency, how many programs the safety compiler had to
@@ -560,8 +540,6 @@ def augment_device_health(document: dict[str, Any]) -> None:
             if health is not None:
                 device["write_health"] = health
 
-
-# --- colour vision ---------------------------------------------------------------------------
 
 _MAX_CANDIDATE_COLORS = 64
 
@@ -607,9 +585,6 @@ def check_palette(controller: Any, args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# --- the light log -------------------------------------------------------------------------
-
-
 def list_light_log(controller: Any, args: dict[str, Any]) -> dict[str, Any]:
     """What JR-Bar tried to show, where, and what became of it -- the
     content-free effect history (200 events) nothing displayed: "14:02 shown
@@ -639,9 +614,6 @@ def list_light_log(controller: Any, args: dict[str, Any]) -> dict[str, Any]:
         "total": len(rows),
         "last_seen": history.last_seen_epoch,
     }
-
-
-# --- Focus -------------------------------------------------------------------------------
 
 
 def list_focuses(_controller: Any, _args: dict[str, Any]) -> dict[str, Any]:

@@ -92,7 +92,6 @@ struct ConfettiTriggerPolicyTests {
             CoreEvent(id: "6", kind: "quota_reset", provider: "claude", lane: "five-hour"),
             settings: settings) == nil,
             "an unpicked provider stays quiet")
-        // With the weekly toggle off a picked provider's weekly lane still fires.
         var noWeekly = settings
         noWeekly.triggers.quotaReset = false
         #expect(ConfettiTriggerPolicy.eventFire(
@@ -163,7 +162,6 @@ struct ConfettiTriggerPolicyTests {
         // Confirmed an hour ago, offered again on connect: celebrate.
         #expect(ConfettiTriggerPolicy.eventFire(
             reset(at: now.timeIntervalSince1970 - 3600), settings: settings, now: now) != nil)
-        // Just inside the window.
         #expect(ConfettiTriggerPolicy.eventFire(
             reset(at: now.timeIntervalSince1970 - window + 1), settings: settings, now: now) != nil)
         // At and past it: genuinely old news — a restart never re-fires it.

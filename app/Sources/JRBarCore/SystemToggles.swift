@@ -28,7 +28,6 @@ public enum SystemToggle: String, CaseIterable, Codable, Sendable {
     case micMute
     /// Every removable volume out, except the SidePulse strips.
     case eject
-    /// The Mac to sleep now.
     case sleep
 
     /// The chip's label — short, verb-first, One Switch grammar.

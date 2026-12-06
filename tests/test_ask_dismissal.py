@@ -40,9 +40,6 @@ OPENED = 1_800_000_000.0
 STALE_AGE = 7 * HOUR
 
 
-# --- the store --------------------------------------------------------------------
-
-
 def test_the_store_remembers_a_dismissal_by_session_and_opening_time() -> None:
     store = AskDismissals()
     assert store.add("claude:session:a", OPENED + 0.0004, at=OPENED + 5)
@@ -129,9 +126,6 @@ def test_rows_that_do_not_read_are_left_out_without_costing_the_rest(tmp_path: P
     assert load_ask_dismissals(path).keys() == frozenset({("claude:session:a", 5)})
 
 
-# --- the canonical view and the monitor --------------------------------------------
-
-
 def _live_dismissal(session) -> frozenset[tuple[str, int]]:
     snapshot = session.snapshot()
     (status,) = [s for s in snapshot.statuses if s.agent_id.endswith(SESSION)]
@@ -158,12 +152,10 @@ def test_the_monitor_holds_a_dismissed_ask_and_leaves_the_others(tmp_path: Path)
         s.is_hard_ask and s.agent_id.endswith(SESSION)
         for s in (*snapshot.statuses, *snapshot.stale_statuses)
     )
-    # The mailbox stops calling it Needs You.
     assert project_canonical_mailbox(snapshot.operator_state).needs_you_count == 0
     # Nothing was written to the agent's side.
     assert session.log.read_text() == log_before
 
-    # A NEW ask on the same session is a different ask and shows.
     session.at(3.0 + STALE_AGE + 60)
     session.ask("pwd")
     assert len(session.asks()) == 1
@@ -198,9 +190,6 @@ def test_an_ask_that_names_no_request_is_dismissed_by_its_session_and_time() -> 
     other = frozenset({ask_dismissal_key(status.agent_id, asked_at.timestamp() + 5)})
     assert _status_without_dismissed_ask(status, {}, other) is status
     assert _status_without_dismissed_ask(status, {}, frozenset()) is status
-
-
-# --- the command -------------------------------------------------------------------
 
 
 def _ask_status(*, agent_id: str, minutes_ago: float, event_name: str = "PermissionRequest"):

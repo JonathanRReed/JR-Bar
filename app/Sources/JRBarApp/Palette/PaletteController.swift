@@ -202,7 +202,6 @@ final class PaletteController {
     var sources: @MainActor () -> [any PaletteSource] = { [] }
     /// The frecency table, read at open.
     var usage: @MainActor () -> PaletteUsage = { PaletteUsage() }
-    /// A row ran — record it against its id.
     var recordUse: @MainActor (String) -> Void = { _ in }
     /// Pin or unpin a row by id — the frecency table's favorites. nil
     /// leaves the verb off every row.
@@ -228,7 +227,6 @@ final class PaletteController {
 
     let model = PaletteModel()
     let hud = PaletteHUD()
-    /// The panel on screen, while the palette is open.
     private var panel: PalettePanel?
     /// The panel kept between opens, and the prompt its view was built
     /// with: a reopen reloads the model and orders this one front again
@@ -338,7 +336,6 @@ final class PaletteController {
         return reset
     }
 
-    /// ⌘⇧P — pin or unpin the row.
     static let favoriteChord = PaletteShortcut.commandShift("p")
 
     /// Whether a row can be a favorite: not an ask or a session — those

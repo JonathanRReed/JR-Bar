@@ -703,8 +703,6 @@ def lub_dub(
     ]
 
 
-# --- The Dot's travel ------------------------------------------------------
-
 #: How a travelling motion plays on two LEDs: the wipe (LED 0 rises, LED 1
 #: rises, LED 0 falls, LED 1 falls) or the older soft crossfade.
 DOT_TRAVEL_WIPE = "wipe"
@@ -756,9 +754,6 @@ def dot_wipe(
         f"{second}:{floor_color} {_time(quarter)} cosine",
     ]
     return lap * max(1, min(MAX_WIPE_LAPS, int(laps)))
-
-
-# --- Tails a person can shape -----------------------------------------------
 
 
 def periodic_tail(tail: tuple[float, ...], *, crests: int, led_count: int) -> tuple[float, ...]:
@@ -813,8 +808,6 @@ def scaled_tail(tail: tuple[float, ...], *, low: float, high: float) -> tuple[fl
         round(lo + (value - bottom) * (hi - lo) / (top - bottom), 3) for value in tail
     )
 
-
-# --- New motions ------------------------------------------------------------
 
 #: How much dimmer each ring of a ripple is than the one inside it.
 RIPPLE_DECAY = 0.22
@@ -1009,8 +1002,6 @@ def land(
     return lines
 
 
-# --- Lid transitions (upstream's iris, reimplemented) -----------------------
-
 #: Upstream sidepulse #38's lid-open colours: the working cyan at the centre
 #: opening out to the done green at the rim.
 IRIS_OPEN_START = "#00E5FF"
@@ -1074,8 +1065,6 @@ def iris_close(
         segments.append(f"{index}:{to} {_time(step)} ease{tail}")
     return ["; ".join(segments), f"{to} {_time(max(MIN_STEP_MS, int(hold_ms)))}"]
 
-
-# --- Strip direction --------------------------------------------------------
 
 LED_DIRECTION_FORWARD = "forward"
 LED_DIRECTION_REVERSED = "reversed"
@@ -1148,8 +1137,6 @@ def oriented_program(program: str, *, led_count: int, direction: str) -> str:
     _checked, after = read_program(text, led_count=count)
     return program if errors_only(after) else text
 
-
-# --- One dispatcher ---------------------------------------------------------
 
 # Motion names, spelled here so this module never imports ``colors``.
 BREATHE = "breathe"

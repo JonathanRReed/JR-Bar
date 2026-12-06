@@ -91,7 +91,6 @@ public final class CoreModel {
     /// Called when a connection could not be authenticated, so the app can
     /// restart the daemon it supervises (once) or say what is wrong.
     @ObservationIgnored public var onAuthRefused: (@MainActor (CoreAuthRefusal) -> Void)?
-    /// Called when a connection has been authenticated.
     @ObservationIgnored public var onAuthenticated: (@MainActor () -> Void)?
     /// Called with every `settings` frame, after the model has taken it.
     @ObservationIgnored public var onSettingsFrame: (@MainActor (CoreSettings) -> Void)?
@@ -455,7 +454,6 @@ public final class CoreModel {
     @ObservationIgnored private var clearRequestGeneration: UInt64 = 0
     @ObservationIgnored private var acceptedClearGeneration: UInt64 = 0
 
-    /// True while the last clear is still inside the undo window.
     public var canUndoClear: Bool {
         guard let lastClear else { return false }
         return Date().timeIntervalSince(lastClear.at) < EventPolicy.undoWindow

@@ -148,7 +148,6 @@ public struct SchoolFlock: Equatable, Sendable {
         return t < time || t - time >= Self.step * 0.99
     }
 
-    /// The member `id`, if it swims here.
     public func member(_ id: String) -> Member? {
         index(of: id).map { members[$0] }
     }
@@ -336,7 +335,6 @@ public struct SchoolFlock: Equatable, Sendable {
             let reach = obstacle.radius + k.avoidMargin + look
             guard od < reach else { continue }
             let near = min(1, max(0, 1 - (od - obstacle.radius) / max(1, reach - obstacle.radius)))
-            // Off it…
             x += ox / od * near * cap * 1.6
             y += oy / od * near * cap * 1.6
             // …and round it, if it lies ahead.

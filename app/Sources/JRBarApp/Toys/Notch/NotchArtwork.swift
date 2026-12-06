@@ -14,7 +14,6 @@ import JRBarCore
 final class NotchArtworkStore {
     static let shared = NotchArtworkStore()
 
-    /// One decoded cover.
     struct Art: @unchecked Sendable {
         /// The thumbnail — at most `thumbnailPixels` on its long side.
         let image: NSImage

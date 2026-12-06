@@ -46,7 +46,6 @@ class DndSource(str, Enum):
     AWAY = "away"
 
 
-#: The sources a presence report can contribute.
 PRESENCE_DND_SOURCES = frozenset({DndSource.CALL, DndSource.CALENDAR, DndSource.AWAY})
 
 

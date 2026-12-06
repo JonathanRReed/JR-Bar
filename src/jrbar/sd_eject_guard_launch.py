@@ -653,9 +653,6 @@ class _path_context:
         return None
 
 
-# --- the guard's real state, and protecting the mounted SidePulse ------------
-
-
 @dataclass(frozen=True)
 class SdEjectGuardStatus:
     """What launchd actually has, not what the installer meant.

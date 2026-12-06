@@ -229,7 +229,6 @@ struct BuddyInteractionTests {
 
     // MARK: Strip link
 
-    /// A lights document with `program` on the screen_bar surface.
     private func applyProgram(_ program: String, anchor: Double?, to core: CoreModel) {
         core.apply(.lights(CoreLights(surfaces: [
             "screen_bar": CoreLightSurface(program: program, anchor: anchor)

@@ -15,7 +15,6 @@ import SwiftUI
 /// left-facing and rotates for pitch without the paths knowing. No
 /// image assets anywhere.
 enum CartoonFish {
-    /// What the fish is saying with its mouth.
     enum MouthKind: Equatable, Sendable {
         /// Just ate: a big open smile and happy, squinting eyes.
         case smile
@@ -28,7 +27,6 @@ enum CartoonFish {
     /// The colours one fish is painted in: its species' coat
     /// (docs/TOYS.md) as the tank's water and light leave it.
     struct Palette: Sendable {
-        /// The flank.
         var body: Color
         /// The back, where the surface lights it.
         var light: Color
@@ -47,7 +45,6 @@ enum CartoonFish {
         var fin: Color
         /// The fins that carry the species' second colour.
         var accent: Color
-        /// The bold markings.
         var mark: Color
         /// The water at the fish's depth; fins thin toward it.
         var fog: Color
@@ -141,7 +138,6 @@ enum CartoonFish {
         }
     }
 
-    /// Where the fish is in its swim this frame.
     struct Swim: Sendable {
         /// The tail beat's phase in radians; the caller advances it
         /// faster the faster the fish swims.
@@ -185,7 +181,6 @@ enum CartoonFish {
             case fixed
         }
 
-        /// Which side of the body the fin draws on.
         enum Layer: Sendable {
             /// The far side, seen through the water behind the body.
             case far

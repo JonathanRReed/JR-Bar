@@ -205,7 +205,6 @@ final class MenuBarItemHider {
     var barShowing: @MainActor () -> Bool = { MenuBarItemHider.currentBarShowing() }
     /// This process, so the icon's own items never count as overlapping it.
     var ourPID: pid_t = ProcessInfo.processInfo.processIdentifier
-    /// The utility's write path for a control's length.
     var setControlLength: @MainActor (MenuBarItemSection, CGFloat) -> Void = { _, _ in }
     /// Sections that stand revealed whatever the gestures say — a
     /// standing "Show everything" folds the divider away so every item
@@ -358,7 +357,6 @@ final class MenuBarItemHider {
     private var independentMoves = 0
     /// Concealed lengths written lately, for the oscillation backstop.
     private var recentWrites: [(at: MenuBarElapsed, length: CGFloat, geometry: String, moves: Int)] = []
-    /// The backstop's hold, when the cap is one.
     var oscillationHold: (length: CGFloat, geometry: String)? {
         seatCap.flatMap { $0.kind == .held ? ($0.length, $0.geometry) : nil }
     }
@@ -2184,13 +2182,11 @@ final class MenuBarItemHider {
     /// The context the last failed capture was in, and how many failed.
     private var blendFailure: (context: String, count: Int)?
     private var blendProbeInFlight = false
-    /// When the backend was asked for the capture in flight.
     private var blendProbeStartedAt: MenuBarElapsed?
     /// Bumped by a re-form and by a timed-out capture: a capture that
     /// lands from an older one is discarded.
     private var blendEpoch = 0
     private var blendProbeSerial = 0
-    /// The probe's pixel source — the shared display filter.
     private let blendFilterSource = DisplayFilterSource()
     /// Test seam for the probe's capture; nil reads the screen.
     var captureBar: (@MainActor (CGRect) async -> CGImage?)?
@@ -2306,7 +2302,6 @@ final class MenuBarItemHider {
         alwaysHiddenShutter.orderOut()
     }
 
-    /// The covers standing now, for diagnostics and tests.
     var standingCovers: [ClosedRange<CGFloat>] {
         hiddenShutter.coveredRanges + alwaysHiddenShutter.coveredRanges
     }
@@ -2347,7 +2342,6 @@ final class MenuBarItemHider {
         return abs(frame.width - startFrame.width) > 0.5
     }
 
-    /// Make the shutters match the plan and the reveal state.
     private func updateShutters(plan: MenuBarHidePlan, row: CGRect, open: Set<MenuBarItemSection>,
                                 controls: MenuBarControlFrames) {
         guard !shuttersSuppressed else {

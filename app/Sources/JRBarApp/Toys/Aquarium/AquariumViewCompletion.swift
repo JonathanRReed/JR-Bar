@@ -3,7 +3,6 @@ import AppKit
 import JRBarCore
 import SwiftUI
 
-/// The completion effects: the meal a finished run drops and the fish that come to eat it.
 extension AquariumView {
     // MARK: Completion FX
 

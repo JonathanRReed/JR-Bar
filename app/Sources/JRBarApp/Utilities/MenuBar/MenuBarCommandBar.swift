@@ -15,11 +15,9 @@ enum MenuBarCommandAction: Equatable, Sendable {
     case openItem(itemID: String)
     /// Bring the hidden run back on the re-hide clock.
     case revealHidden
-    /// The same for the always-hidden run.
     case revealAlwaysHidden
     /// The reveal toggle: the Item Bar or the inline reveal, as set.
     case toggleHidden
-    /// Every listed app hidden.
     case hideAll
     /// Every app shown, and kept that way.
     case showAll
@@ -29,7 +27,6 @@ enum MenuBarCommandAction: Equatable, Sendable {
     /// updated in place, as the card's Save does. Built with an empty
     /// name; the typed words fill it (`filled(with:)`).
     case saveProfile(name: String)
-    /// A saved profile renamed to the typed words.
     case renameProfile(id: String, name: String)
     /// A rule's action, now — Bartender's "run now".
     case runRule(id: String)
@@ -61,7 +58,6 @@ struct MenuBarCommandInput: Equatable, Sendable {
     var existingNames: [String] = []
 }
 
-/// One verb on a menu-bar row.
 struct MenuBarCommandVerb: Equatable, Sendable {
     let id: String
     let title: String
@@ -74,8 +70,6 @@ struct MenuBarCommandVerb: Equatable, Sendable {
     var input: MenuBarCommandInput?
 }
 
-/// One menu-bar row: an app (every item it owns), a bar-wide command,
-/// a profile or a rule.
 struct MenuBarCommand: Equatable, Identifiable, Sendable {
     enum Kind: Equatable, Sendable { case app, command, profile, rule }
 
@@ -89,7 +83,6 @@ struct MenuBarCommand: Equatable, Identifiable, Sendable {
     /// An app row's icon lookup.
     var ownerPID: Int32?
     var bundleID: String?
-    /// A command row's symbol.
     var symbol = "menubar.rectangle"
     var tint: PaletteTint = .gray
     var keywords: [String] = []
@@ -311,7 +304,6 @@ enum MenuBarCommands {
             verbs: verbs)
     }
 
-    /// The bar-wide commands.
     nonisolated static func commandRows() -> [MenuBarCommand] {
         [
             MenuBarCommand(
@@ -514,7 +506,6 @@ extension MenuBarCommand {
 /// keystroke.
 @MainActor
 final class MenuBarCommandBar {
-    /// The live item list the app rows are built from.
     var items: @MainActor () -> [MenuBarItem] = { [] }
     /// The effective section map — decides each app's Hide or Show.
     var sections: @MainActor () -> [String: MenuBarItemSection] = { [:] }
@@ -527,7 +518,6 @@ final class MenuBarCommandBar {
     var rules: @MainActor () -> [MenuBarTriggerRule] = { [] }
     /// Every menu-bar verb lands here.
     var onAction: @MainActor (MenuBarCommandAction) -> String? = { _ in nil }
-    /// The Utilities settings page, as the app delegate opens it.
     var openSettings: @MainActor () -> Void = {}
     /// The rest of JR-Bar's rows, registered once by the app delegate.
     var sources: [any PaletteSource] = []
@@ -543,7 +533,6 @@ final class MenuBarCommandBar {
         }
     }
 
-    /// The menu bar's rows at this moment.
     func menuBarItems() -> [PaletteItem] {
         let commands = running()
             ? MenuBarCommands.build(items: items(), sections: sections(),

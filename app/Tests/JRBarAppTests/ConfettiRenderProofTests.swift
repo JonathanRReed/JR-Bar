@@ -134,7 +134,6 @@ struct ConfettiRenderProofTests {
         }
     }
 
-    /// Each palette and shape set in the card's preview tile, still.
     @Test(.enabled(if: enabled, "set JRBAR_RENDER_PROOF=1 to write the confetti frames"))
     func palettesAndShapes() throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

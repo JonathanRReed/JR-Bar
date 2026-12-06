@@ -106,7 +106,6 @@ enum PaletteArguments {
         return nil
     }
 
-    /// The phrases that start a Keep Awake session.
     static let awakeWords: Set<String> = ["awake", "keep awake", "stay awake", "caffeinate", "no sleep", "coffee"]
 
     /// How long a typed Keep Awake asks for, and how it was asked.

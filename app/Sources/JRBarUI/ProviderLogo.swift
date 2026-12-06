@@ -109,7 +109,6 @@ public final class ProviderLogo: @unchecked Sendable {
 /// black (on light) to clear it: the hue stays, and the LEDs and the
 /// tile's own plate keep the raw accent.
 public enum ProviderMarkInk {
-    /// Where a mark sits.
     public enum Surface: Sendable, Equatable {
         /// A tile's plate (the accent at 18 % over a dark window).
         case darkPlate

@@ -193,9 +193,6 @@ class UpdateJob:
         }
 
 
-# --- the rules ---------------------------------------------------------------------
-
-
 def battery_refusal(snapshot: object | None) -> Refusal | None:
     """Refuse on battery power below the floor. An unreadable battery or a
     desktop Mac (no battery) does not block: only a known low one does."""
@@ -261,9 +258,6 @@ def eligibility(
     return battery_refusal(battery)
 
 
-# --- the service --------------------------------------------------------------------
-
-
 class FirmwareService:
     """Everything the daemon and the CLI need to look at and run an update.
 
@@ -310,8 +304,6 @@ class FirmwareService:
         self._lock = threading.Lock()
         self._job: UpdateJob | None = None
         self._ids = itertools.count(1)
-
-    # -- looking --------------------------------------------------------------------
 
     def release_for(self, model: str) -> FirmwareRelease | None:
         return next((release for release in self._releases if release.model == model), None)
@@ -416,8 +408,6 @@ class FirmwareService:
             "download_host": PACKAGE_HOST,
         }
 
-    # -- starting -------------------------------------------------------------------
-
     def _find(self, device_id: object) -> DeviceRef:
         if not isinstance(device_id, str) or not device_id:
             raise UpdateRefused("invalid_args", "device_required", "Say which device to update.")
@@ -491,8 +481,6 @@ class FirmwareService:
             daemon=True,
         ).start()
         return job
-
-    # -- running --------------------------------------------------------------------
 
     def _notify(self) -> None:
         if self._on_change is not None:

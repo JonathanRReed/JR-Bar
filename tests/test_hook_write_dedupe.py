@@ -272,9 +272,6 @@ def test_hook_logged_at_formats_a_queued_epoch_like_a_live_stamp() -> None:
     assert len(hook.hook_logged_at()) == len("2026-09-22T12:00:00.250000Z")
 
 
-# --- the daemon's live ingress: resident dedupe, one fsync, no reread ----------
-
-
 def _claude_payload(session: str, event: str) -> str:
     import json
 

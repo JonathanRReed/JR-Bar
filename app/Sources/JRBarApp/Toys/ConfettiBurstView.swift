@@ -418,7 +418,6 @@ final class ConfettiDrawMeter {
         samples.reserveCapacity(600)
     }
 
-    /// Times one frame's drawing.
     func measure(_ draw: () -> Void) {
         let state = Self.signposter.beginInterval("draw")
         let start = DispatchTime.now().uptimeNanoseconds

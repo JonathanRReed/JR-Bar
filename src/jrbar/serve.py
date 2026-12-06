@@ -490,8 +490,6 @@ class _ServeHandler(BaseHTTPRequestHandler):
             return
         self._serve_answer()
 
-    # -- answering (serve_answers.py) ------------------------------------------
-
     def _answer_source(self):
         """The wired answer source when this request may use it, after
         sending the refusal itself when it may not. Never anonymous."""

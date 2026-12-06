@@ -81,7 +81,6 @@ struct ControlCenterView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// The Python window's footnote and its observed-input line.
     private var footnote: some View {
         VStack(spacing: 4) {
             HStack(spacing: 6) {

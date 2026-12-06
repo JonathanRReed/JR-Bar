@@ -227,7 +227,6 @@ def test_gemini_answers_a_reference_quote_without_transcripts() -> None:
     assert history.price_quote("gemini", "Gemini 3.8 Flash").source == "table"
 
 
-# -- UsageHistoryService --------------------------------------------------------
 class _Clock:
     def __init__(self, start: float = 1_000.0) -> None:
         self.now = start

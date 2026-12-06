@@ -3017,9 +3017,6 @@ def _lid_animation_setting(
     )
 
 
-# --- The file layer: versioned, lossless, and safe against outside edits ---------
-
-
 class SettingsWriteRefusedError(RuntimeError):
     """A settings document is newer than this writer can safely preserve."""
 

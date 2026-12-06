@@ -70,7 +70,6 @@ enum MenuBarLayers {
         return "\(what) until \(clock) — your picks come back then."
     }
 
-    /// The card's line while a "while" rule's overlay stands.
     nonisolated static func ruleOverlayNote(_ kind: MenuBarOverlay.Kind) -> String {
         let what = kind == .hideEverything
             ? "A while rule has everything tucked away" : "A while rule is showing everything"

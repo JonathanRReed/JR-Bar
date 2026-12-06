@@ -394,7 +394,6 @@ public final class StatusIconRenderer: @unchecked Sendable {
             let ink: NSColor = template ? .black : .labelColor
             let midY = imageSize.height / 2
             var x = edgeInset
-            // The state dot.
             let dot = NSRect(x: x, y: midY - dotDiameter / 2, width: dotDiameter, height: dotDiameter)
             drawDot(spec, rect: dot, color: dotColor, ink: ink)
             x += dotDiameter + dotGap

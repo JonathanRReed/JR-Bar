@@ -208,7 +208,6 @@ struct SettingsRenderProofTests {
         return Fixture(core: core, settings: settings, toys: toys, utilities: utilities)
     }
 
-    /// Every card id on the Utilities and Toys pages.
     private static func cardIDs(_ fixture: Fixture) -> [String] {
         var ids = [fixture.utilities.menuBar.id, fixture.utilities.dock.id,
                    fixture.utilities.agents.id]

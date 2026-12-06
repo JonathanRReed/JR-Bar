@@ -63,7 +63,6 @@ struct PaletteView: View {
 
     // MARK: Search
 
-    /// The open verb's field, when one is open.
     private var input: PaletteInput? { model.inputAction?.input }
 
     /// One field, two jobs: the query, or — while a verb waits for

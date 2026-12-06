@@ -65,7 +65,7 @@ def test_appended_lines_parse_without_a_full_reread(tmp_path, counting_full_pars
 
     first = usage_stats.scan_usage(root, cache)
     assert first.input_tokens == 2000
-    assert counting_full_parse == [str(transcript)]  # cold scan reads it
+    assert counting_full_parse == [str(transcript)]
 
     _append_lines(transcript, [_assistant_row("msg_c", inp=7000, out=1)])
     second = usage_stats.scan_usage(root, cache)

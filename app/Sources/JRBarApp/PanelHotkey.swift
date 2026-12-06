@@ -65,7 +65,6 @@ final class PanelHotkey {
                   title: isShelf ? "Open the shelf" : "Show the panel", defaultChord: chord)
     }
 
-    /// The chord a registration would use now.
     var chord: HotkeyChord? { chordSource() }
 
     func setEnabled(_ enabled: Bool) {

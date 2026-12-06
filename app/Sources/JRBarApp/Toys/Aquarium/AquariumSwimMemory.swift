@@ -107,7 +107,6 @@ final class TankSwimMemory {
     var schools: [String: School] = [:]
     static let tetraSchoolKey = "tetra-school"
 
-    /// The school under `key`, made on first use.
     func school(_ key: String) -> School {
         if let school = schools[key] { return school }
         let school = School()
@@ -164,7 +163,6 @@ final class TankSwimMemory {
         return o.angle
     }
 
-    /// Remember where `fish` was drawn this frame.
     func record(_ fish: Fish, layout l: AquariumView.Layout, t: Double) {
         drawn[fish.id] = Drawn(state: fish.state, x: l.x, y: l.y, yawCos: l.yawCos,
                                pitch: l.pitch, scale: l.scale, lead: l.lead, wag: l.wag,

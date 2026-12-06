@@ -23,8 +23,6 @@ from jrbar.core_server import CommandError
 from jrbar.settings import AgentMonitorSettings
 from tests.test_core_runtime import headless  # noqa: F401  (the headless daemon fixture)
 
-# --- the cue catalogue -----------------------------------------------------------
-
 
 def test_every_cue_has_a_name_a_meaning_and_a_real_family() -> None:
     assert len(AMBIENT_CUES) == 11
@@ -110,9 +108,6 @@ def test_the_lights_document_names_the_cue_on_each_surface(monkeypatch: pytest.M
     # The Dot's own heartbeat is a display, not a cue; nothing is staged on the strip.
     assert "cue" not in document["surfaces"]["dot"]
     assert "cue" not in document["surfaces"]["hardware"]
-
-
-# --- the commands ---------------------------------------------------------------------
 
 
 @pytest.fixture

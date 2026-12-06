@@ -26,7 +26,6 @@ struct MenuBarCoreFacts: Equatable, Sendable {
     /// Dot. The Screen Bar is ours and virtual; it never counts.
     nonisolated static let sidePulseKinds: Set<String> = ["pro", "dot"]
 
-    /// Whether any SidePulse device is present on the daemon's list.
     nonisolated static func sidePulsePresent(_ devices: [CoreDevice]) -> Bool {
         devices.contains { sidePulseKinds.contains($0.kind) && $0.isPresent }
     }
@@ -41,7 +40,6 @@ struct MenuBarCoreFacts: Equatable, Sendable {
         return remaining.min().map { Int($0.rounded(.down)) }
     }
 
-    /// The facts from a live model and the panel's merged aggregate.
     @MainActor
     static func read(core: CoreModel, aggregate: AgentAggregateState) -> MenuBarCoreFacts {
         guard core.isLive else { return MenuBarCoreFacts() }

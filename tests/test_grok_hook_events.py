@@ -165,9 +165,6 @@ def test_a_subagents_cancel_is_not_the_sessions_stop() -> None:
     assert event is not None
 
 
-# --- the reducer: what the row shows after each ordering ---------------------
-
-
 def _ago(seconds: float) -> str:
     moment = datetime.now(timezone.utc) - timedelta(seconds=seconds)
     return moment.strftime("%Y-%m-%dT%H:%M:%S.%fZ")

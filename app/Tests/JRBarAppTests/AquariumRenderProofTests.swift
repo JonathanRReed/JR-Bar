@@ -242,7 +242,6 @@ struct AquariumRenderProofTests {
             // The two remaining visitors, each pinned mid-parade.
             ("aquarium-abyss-visitors", "abyss", "black", "reefwall", 0, .whale),
             ("aquarium-diver", "classic", "classic", "reefwall", 0.45, .diver),
-            // The rest of the shop's water.
             ("aquarium-reef", "reef", "classic", "classic", 0, nil),
             ("aquarium-lagoon", "lagoon", "white", "classic", 0, nil),
             ("aquarium-twilight", "twilight", "classic", "rocky", 0.2, nil),
@@ -309,7 +308,6 @@ struct AquariumRenderProofTests {
             if try Self.writePNG(AquariumView(fixture: keep), size: shot.size, name: shot.name,
                                  into: dir) { written += 1 }
         }
-        // The oyster open with its pearl, and the snail at its errands.
         if try Self.writePNG(Self.sandPets(), size: CGSize(width: 640, height: 360),
                              name: "aquarium-oyster-open", into: dir) { written += 1 }
         if try Self.writePNG(Self.sandPets(arcade: true), size: CGSize(width: 640, height: 360),
@@ -362,8 +360,6 @@ struct AquariumRenderProofTests {
         reefFixture.game?.streakDays = 4
         reefFixture.game?.reef = AquariumReef(bought: ["kelp": 8, "oyster": 2, "anemone": 1],
                                               harvest: ["kelp": 131.4, "oyster": 22, "anemone": 9])
-        // The kelp bed in the tank: a new bed, a grown one holding a
-        // harvest, and a tall one glowing with a big one.
         for (name, level, harvest) in [("new", 1, 0.0), ("grown", 9, 45.0), ("tall", 30, 900.0)] {
             var bed = Self.fixture(themeID: "classic", substrateID: "classic", backdropID: "classic",
                                    night: 0, visitor: nil)
@@ -521,7 +517,6 @@ struct AquariumRenderProofTests {
         return sum / Double(w * h)
     }
 
-    /// A day tank in `theme` with nobody in it.
     private static func quietTank(theme: String, substrate: String = "classic") -> AquariumView.Fixture {
         var fixture = Self.fixture(themeID: theme, substrateID: substrate,
                                    backdropID: "classic", night: 0, visitor: nil)
@@ -604,7 +599,6 @@ struct AquariumRenderProofTests {
 
     // MARK: Pearls that stay put
 
-    /// Draws one drops pass at `time` and returns the first drop's box.
     private static func dropBox(_ tank: AquariumView, layouts: [String: AquariumView.Layout],
                                 at time: Double) -> CGRect? {
         let renderer = ImageRenderer(content: Canvas { canvas, size in

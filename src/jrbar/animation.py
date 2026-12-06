@@ -66,8 +66,6 @@ from .device_writer import (
     DeviceWriteError,
 )
 
-# --- The grammar, as measured ---------------------------------------------
-
 MAX_PROGRAM_BYTES = MAX_LED_BYTES
 MAX_PROGRAM_LINES = MAX_LED_LINES
 MAX_TIME_MS = 65535
@@ -123,9 +121,6 @@ _SECONDS_RE = re.compile(r"\A(\d+)(?:\.(\d+))?[sS]\Z")
 _INDEXED_RE = re.compile(r"\A(\d+):(.+)\Z")
 
 
-# --- Problems --------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class AnimationProblem:
     """One thing wrong with an animation, in words a person can act on.
@@ -177,9 +172,6 @@ def _warning(step: int | None, code: str, message: str) -> AnimationProblem:
 
 def _where(step: int | None) -> str:
     return "" if step is None else f"step {step}: "
-
-
-# --- Values ----------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,9 +285,6 @@ class Animation:
     steps: tuple[Step, ...] = ()
 
 
-# --- Duration --------------------------------------------------------------
-
-
 def step_duration_ms(step: Step) -> int:
     """How long one step occupies. Zero for the steps that take no time."""
     if type(step) is PaintStep:
@@ -323,9 +312,6 @@ def loop_duration_ms(animation: Animation) -> int | None:
     if repeat_at is None:
         return None
     return sum(step_duration_ms(step) for step in animation.steps[:repeat_at])
-
-
-# --- Rendering -------------------------------------------------------------
 
 
 def format_time(milliseconds: int) -> str:
@@ -390,9 +376,6 @@ def render_step(step: Step) -> str:
 def render_animation(animation: Animation) -> str:
     """Model to text with NO validation. Use compile_animation to get bytes."""
     return "\n".join(render_step(step) for step in animation.steps)
-
-
-# --- Validation ------------------------------------------------------------
 
 
 def normalize_led_count(value: object) -> int:
@@ -903,9 +886,6 @@ def compile_animation(
     return render_animation(animation)
 
 
-# --- Parsing ---------------------------------------------------------------
-
-
 def _parse_time(token: str) -> int | None:
     match = _MS_RE.match(token)
     if match:
@@ -1260,9 +1240,6 @@ def describe_problems(problems: tuple[AnimationProblem, ...]) -> str:
     """Every problem as one printable block, errors first."""
     ordered = list(errors_only(problems)) + list(warnings_only(problems))
     return "\n".join(problem.message for problem in ordered)
-
-
-# --- Burning to INIT.LED ---------------------------------------------------
 
 
 class AnimationBurnError(RuntimeError):

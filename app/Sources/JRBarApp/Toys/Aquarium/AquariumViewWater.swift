@@ -2,7 +2,6 @@ import AppKit
 import JRBarCore
 import SwiftUI
 
-/// The water column: each theme's gradient and the light through it.
 extension AquariumView {
     // MARK: Water
 
@@ -14,7 +13,6 @@ extension AquariumView {
         var stops: [(location: Double, rgb: TankPaint.RGB)]
         var light: TankPaint.RGB
         var shafts: Double
-        /// How the tank is drawn in this water, beyond its colours.
         var style = TankStyle()
     }
 
@@ -30,7 +28,6 @@ extension AquariumView {
         var ink = 0.0
         /// A saturation push on the fish, 0 none.
         var vivid = 0.0
-        /// The bubbles' size.
         var bubbleScale = 1.0
         /// Dark enough that the warm sun glow cools to moonlight.
         var dark = false

@@ -269,8 +269,6 @@ TRANSFER_HEADROOM: Final = 4.0
 #: within one fetch: limit_kbits * 1024 / 8 * timeout. Asserted by test.
 MAX_TRANSFER_BYTES: Final = 8 * MAX_PAYLOAD_BYTES
 
-# --- Wire document ----------------------------------------------------
-
 REMOTE_LEDGER_DOCUMENT: Final = "jrbar-remote-ledger"
 LEGACY_REMOTE_LEDGER_DOCUMENT: Final = "sidepulse-remote-ledger"
 REMOTE_LEDGER_VERSION: Final = 1
@@ -533,18 +531,12 @@ def discover_peers(
     return parse_tailscale_status(stdout, limit=limit)
 
 
-# --- Ledger rows ------------------------------------------------------
-
-
 def remote_agent_id(machine: str, source_agent_id: str, *, source_namespace: str | None = None) -> str:
     """Keep friendly labels while separating rows from distinct connected hosts."""
     identity = f"remote:{machine}:{source_agent_id}"
     if source_namespace is not None:
         identity += "~" + hashlib.sha256(source_namespace.encode("utf-8")).hexdigest()[:32]
     return identity
-
-
-# --- Publishing -------------------------------------------------------
 
 
 def _row_payload(status: AgentStatus, *, include_messages: bool) -> dict[str, object]:
@@ -661,9 +653,6 @@ def publish_local_ledger(
     target = path or default_remote_ledger_path()
     atomic_private_write(target, payload)
     return target
-
-
-# --- Parsing ----------------------------------------------------------
 
 
 def _strict_object(pairs: list[tuple[object, object]]) -> dict[object, object]:
@@ -848,9 +837,6 @@ def parse_remote_ledger_document(
         dropped_rows=dropped,
         claimed_machine=claimed,
     )
-
-
-# --- Read-only transport ---------------------------------------------
 
 
 class PeerReader(Protocol):
@@ -1064,9 +1050,6 @@ class SecureShellPeerReader:
             shutil.rmtree(workspace, ignore_errors=True)
 
 
-# --- Per-peer breaker -------------------------------------------------
-
-
 def record_peer_failure(
     breaker: PeerBreaker,
     *,
@@ -1091,9 +1074,6 @@ def record_peer_success(breaker: PeerBreaker) -> PeerBreaker:
 
 def breakers_by_host(breakers: Iterable[PeerBreaker]) -> dict[str, PeerBreaker]:
     return {breaker.host: breaker for breaker in breakers if type(breaker) is PeerBreaker}
-
-
-# --- Bounded refresh --------------------------------------------------
 
 
 #: A desk with no other agent machine on it does not need `tailscale status`
@@ -1219,18 +1199,6 @@ def _unreachable(
         failure=failure,
         breaker_open=breaker_open,
     )
-
-
-# --- Merged view ------------------------------------------------------
-
-
-# --- Interrupt mute policy -------------------------------------------
-
-
-# --- Settings ---------------------------------------------------------
-
-
-# --- One-call facade --------------------------------------------------
 
 
 def collect_remote_ledgers(

@@ -23,7 +23,6 @@ public struct PresenceReporting: Equatable, Sendable {
     /// same report only; a new edge never waits on an old failure.
     public static let retryInterval: TimeInterval = 10
 
-    /// The last report the daemon took, and when.
     public private(set) var lastSent: CorePresenceReport?
     public private(set) var lastSentAt: Date?
     /// The last report the daemon did not take, and when; cleared by the

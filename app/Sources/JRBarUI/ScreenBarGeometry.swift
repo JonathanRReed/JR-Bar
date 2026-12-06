@@ -423,7 +423,6 @@ public enum ScreenBarGeometry {
         return max(ScreenBarDesign.minBandWidth, min(maximumSlotWidth, hardware))
     }
 
-    /// The band's slot for `screen` (`slotWidth(hardware:)`).
     public static func slotWidth(of screen: NSScreen) -> CGFloat {
         slotWidth(hardware: hardwareSlotWidth(of: screen))
     }

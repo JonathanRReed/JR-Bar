@@ -228,7 +228,6 @@ enum ScreenBarSensorDots {
     /// last dot to the mark's own zone.
     static let inset: CGFloat = NotchIsland.sensorSeparatorWidth
 
-    /// The dots' own width.
     static func width(_ sensors: NotchSensorState?) -> CGFloat {
         let dots = sensors.map { $0.anyInUse ? $0.dotCount : 0 } ?? 0
         return dots > 0 ? CGFloat(dots) * diameter + CGFloat(dots - 1) * spacing : 0

@@ -37,8 +37,6 @@ from jrbar.colors import (
 from jrbar.led_status import ASK_AMBER, ERROR_RED, LedDisplayState, program_for_display_state
 from jrbar.models import AgentMode, AgentStatus
 
-# --- the key itself --------------------------------------------------------
-
 
 def test_error_is_a_first_class_mode_colour__and_2_more() -> None:
     # --- scenario: error_is_a_first_class_mode_colour
@@ -88,9 +86,6 @@ def test_a_settings_file_written_before_the_key_existed_still_loads() -> None:
     assert loaded.mode_color(MODE_IDLE) == "#010203"
 
 
-
-
-# --- the invariant that survives any configuration -------------------------
 
 
 _SAMPLE_COLOURS = (
@@ -154,9 +149,6 @@ def test_the_rescued_colour_is_still_a_light() -> None:
             colors_module.relative_luminance(rendered)
             >= colors_module.IDENTITY_LUMINANCE_FLOOR
         )
-
-
-# --- every surface ---------------------------------------------------------
 
 
 def _failed_status() -> AgentStatus:

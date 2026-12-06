@@ -49,7 +49,6 @@ public enum FirmwareOutcome: String, Codable, Hashable, Sendable {
     }
 }
 
-/// Where the package came from (`download`, `cache`, `file`).
 public enum FirmwareSource: String, Codable, Hashable, Sendable {
     case download, cache, file
     case unknown
@@ -431,7 +430,6 @@ public struct FirmwareRelease: Codable, Hashable, Sendable {
     }
 }
 
-/// The `firmware_status` reply.
 public struct FirmwareStatusReply: Codable, Hashable, Sendable {
     public var catalog: [FirmwareRelease]
     public var devices: [FirmwareDevice]

@@ -152,11 +152,6 @@ class _MultiHeaders:
         return list(self._pairs)
 
 
-# ---------------------------------------------------------------------------
-# Off by default
-# ---------------------------------------------------------------------------
-
-
 def test_ingest_is_off_until_explicitly_enabled__and_2_more() -> None:
     # --- scenario: ingest_is_off_until_explicitly_enabled
     """Deletion: drop the `if not self.config.enabled` gate in `_admit`."""
@@ -197,11 +192,6 @@ def test_start_cloud_ingest_returns_none_without_opt_in(tmp_path):
     )
     assert started is None
     assert not (tmp_path / "token").exists()
-
-
-# ---------------------------------------------------------------------------
-# Loopback only
-# ---------------------------------------------------------------------------
 
 
 def test_server_refuses_non_loopback_host__and_2_more() -> None:
@@ -253,11 +243,6 @@ def test_non_loopback_host_header_is_refused__and_2_more() -> None:
     assert _post(ingest, path="/").reason is IngestReason.NOT_FOUND
     assert ingest.drain() == ()
 
-
-
-# ---------------------------------------------------------------------------
-# Shared secret
-# ---------------------------------------------------------------------------
 
 
 def test_missing_or_wrong_token_is_refused__and_2_more() -> None:
@@ -463,11 +448,6 @@ def test_idle_sessions_expire_so_the_cap_is_not_permanent__and_2_more() -> None:
         with pytest.raises(ValueError):
             CloudIngestLimits(**bad)
 
-
-
-# ---------------------------------------------------------------------------
-# Content discipline
-# ---------------------------------------------------------------------------
 
 
 def test_unknown_fields_are_refused_not_ignored__and_2_more() -> None:
@@ -777,11 +757,6 @@ def test_sub_agents_arrive_as_sub_agents():
     assert status.agent_id == "claude:agent:worker-7"
     assert status.is_subagent is True
     assert status.parent_agent_id == "claude:session:parent-1"
-
-
-# ---------------------------------------------------------------------------
-# Reachability: a real socket, a real monitor, a real ledger row
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture

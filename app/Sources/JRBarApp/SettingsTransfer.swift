@@ -432,8 +432,6 @@ struct SettingsBundle: Equatable, Sendable {
     /// An export is a few kilobytes; anything past this is not one.
     nonisolated static let maxFileBytes = 4 * 1024 * 1024
 
-    /// Reads the file at `url`, refusing one over `maxFileBytes` before
-    /// it is loaded.
     static func read(contentsOf url: URL) throws -> SettingsBundle {
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         if size > maxFileBytes { throw ReadError.tooLarge }

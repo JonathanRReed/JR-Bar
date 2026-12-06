@@ -124,9 +124,6 @@ def _tampered(value: object) -> object:
     return "tampered"
 
 
-# --- the list ----------------------------------------------------------------------
-
-
 def test_every_setting_is_sorted_into_open_sealed_or_reviewed_unsealed() -> None:
     document_keys = set(AgentMonitorSettings().to_dict())
     open_keys = set(core_auth.OPEN_SETTING_ROOTS)
@@ -192,9 +189,6 @@ def test_the_seal_commands_are_privileged_and_named_in_the_doc() -> None:
     assert CoreAuthority(bytes(32)).requires_app("adopt_seal", {})
 
 
-# --- the MAC -----------------------------------------------------------------------
-
-
 def test_the_mac_is_stable_whatever_the_key_order_or_spacing() -> None:
     names = ("serve_answer_enabled", "escalation_webhook_url")
     first = seal_mac(KEY, {"serve_answer_enabled": False, "escalation_webhook_url": "", "x": 1}, names)
@@ -220,9 +214,6 @@ def test_the_mac_covers_values_names_and_absence_and_depends_on_the_key() -> Non
 def test_the_key_must_be_32_bytes(home: Path) -> None:
     with pytest.raises(ValueError):
         SettingsSeal(b"short", path=home / "settings.json")
-
-
-# --- sealing and checking a real file ----------------------------------------------
 
 
 def test_a_sealed_save_loads_back_as_the_daemon_wrote_it(home: Path) -> None:
@@ -507,9 +498,6 @@ def test_a_file_edit_cannot_relax_sealed_post_quantum_ssh(home: Path) -> None:
     assert seal.notice().keys == ("remote_peers",)
 
 
-# --- the states without a seal -------------------------------------------------------
-
-
 def test_with_no_key_the_daemon_behaves_as_it_always_did(home: Path) -> None:
     logs = _Logs()
     seal = _make(home, key=None, logs=logs)
@@ -602,9 +590,6 @@ def test_a_seal_check_that_fails_closes_the_protected_keys(home: Path, monkeypat
     monkeypatch.setattr(seal, "view", broken)
 
     assert load_settings(home / "settings.json").serve_answer_enabled is False
-
-
-# --- the key's hand-off ----------------------------------------------------------------
 
 
 def _pipe(payload: bytes) -> int:

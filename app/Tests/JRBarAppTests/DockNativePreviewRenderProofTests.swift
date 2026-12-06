@@ -22,7 +22,6 @@ struct DockNativePreviewRenderProofTests {
             calendarColor: .init(red: 0.25, green: 0.5, blue: 0.9), location: location)
     }
 
-    /// A whole preview: the fixed-size medium widget inside the preview's own padding.
     static var sceneWidth: CGFloat { DockPreviewSize.medium.widgetSize.width + 2 * DockPreviewSize.medium.outerPadding }
     static let calendarModes = ["none", "all-day", "ongoing", "many", "long-title", "no-access", "loading"]
     static func state(_ mode: String) -> DockCalendarPreview.State {
@@ -69,7 +68,6 @@ struct DockNativePreviewRenderProofTests {
                                             calendar: Self.utc, actions: actions)
                     .padding(14)
                     .background(dark ? Color(nsColor: .windowBackgroundColor) : Color.white)
-                // The card is the medium widget, a fixed size, plus the padding above.
                 let widget = DockPreviewSize.medium.widgetSize
                 try ProofRender.write(card, size: CGSize(width: widget.width + 28, height: widget.height + 28),
                     name: "dock-calendar-\(mode)-\(theme)", dark: dark, settle: 0)

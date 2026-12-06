@@ -72,9 +72,6 @@ def _focus() -> signals.InterruptBudget:
     return signals.InterruptBudget(focus_active=True)
 
 
-# --- A. Focus is an input to the interrupt decision -------------------
-
-
 @pytest.mark.parametrize("kind", COURTESY_KINDS)
 def test_a_focus_holds_every_courtesy_signal(kind: str) -> None:
     """The owner's sentence, as an assertion: "I'm in a meeting -- do
@@ -308,9 +305,6 @@ def test_an_undeclared_kind_is_refused__and_2_more() -> None:
 
 
 
-# --- Nothing above 2Hz, ever ------------------------------------------
-
-
 def test_nothing_the_budget_grants_ever_repeats_faster_than_two_hertz__and_2_more() -> None:
     # --- scenario: nothing_the_budget_grants_ever_repeats_faster_than_two_hertz
     """Every kind, at every speed the settings pane can dial, including
@@ -366,9 +360,6 @@ def test_nothing_the_budget_grants_ever_repeats_faster_than_two_hertz__and_2_mor
 
 
 
-# --- Settings ---------------------------------------------------------
-
-
 def test_the_burst_budget_round_trips_and_a_junk_value_cannot_land() -> None:
     from jrbar.settings import load_settings, save_settings
 
@@ -382,9 +373,6 @@ def test_the_burst_budget_round_trips_and_a_junk_value_cannot_land() -> None:
         path = Path(tmp) / "settings.json"
         save_settings(AgentMonitorSettings().with_alert_burst(5), path)
         assert load_settings(path).alert_burst == 5
-
-
-# --- Wired: the controller's effect sites all ask the one gate --------
 
 
 @pytest.fixture()

@@ -100,14 +100,11 @@ enum MenuBarStateRuleEngine {
         }
     }
 
-    /// Whether a rule holds: enabled, its level known, and the level
-    /// (or its negation) true.
     nonisolated static func holds(_ rule: MenuBarStateRule, in levels: MenuBarLevels) -> Bool {
         guard rule.enabled, let holds = holds(rule.condition, in: levels) else { return false }
         return rule.negated ? !holds : holds
     }
 
-    /// The outcome of every holding rule.
     nonisolated static func resolve(_ rules: [MenuBarStateRule],
                                     levels: MenuBarLevels) -> MenuBarStateOutcome {
         var outcome = MenuBarStateOutcome()
@@ -146,7 +143,6 @@ enum MenuBarStateRuleEngine {
 final class MenuBarStateRunner {
     /// The rules — the utility reads them from settings.
     var rules: @MainActor () -> [MenuBarStateRule] = { [] }
-    /// The bar's layers moved — the utility re-plans.
     var onLayersChange: @MainActor () -> Void = {}
     /// Anything in the outcome moved — the card's "holding now" line.
     var onOutcomeChange: @MainActor () -> Void = {}
@@ -155,7 +151,6 @@ final class MenuBarStateRunner {
 
     private(set) var levels = MenuBarLevels()
     private(set) var outcome = MenuBarStateOutcome()
-    /// When the rule overlay and the rule profile took hold.
     private(set) var overlaySince: Date?
     private(set) var profileSince: Date?
     private var quietRenewal: Task<Void, Never>?

@@ -171,8 +171,6 @@ extension DockTileApp {
 /// How a hover finds the running app behind a tile or a pid. Never an AX
 /// read — both are workspace lookups, which is why they stay on main.
 struct DockTileApps {
-    /// The app a tile stands for: by bundle id, else by the tile's title
-    /// among the regular apps.
     var forTile: @MainActor (DockAXItem, String?) -> DockTileApp? = { item, bundleID in
         let running = bundleID.flatMap {
             NSRunningApplication.runningApplications(withBundleIdentifier: $0).first
@@ -358,7 +356,6 @@ final class DockEnhanceController {
     @ObservationIgnored private var frontAppRequest: (id: UUID, pid: pid_t)?
     @ObservationIgnored private let hoverRead = DockHoverRead()
     @ObservationIgnored private var quickQuitReadPending = false
-    /// The dock list element and its AX frame, with the time read.
     @ObservationIgnored private var cachedList: (element: AXUIElement, frame: CGRect, at: TimeInterval)?
     @ObservationIgnored private var axReadCadence = DockAXReadCadence()
     /// Apple's Dock magnification, re-read with the permission probe.
@@ -1469,7 +1466,6 @@ final class DockEnhanceController {
         reframe()
     }
 
-    /// The header's chevron: one folder back up the trail.
     private func folderBack() {
         guard !preview.folderTrail.isEmpty else { return }
         preview.folderTrail.removeLast()
@@ -1514,8 +1510,6 @@ final class DockEnhanceController {
         if let rerun { refreshLiveWindows(force: rerun.force) }
     }
 
-    /// The landing half of a live refresh: merge the answer into the cards
-    /// as they stand now.
     private func applyLiveWindows(_ reading: DockPreviewRead, pid: pid_t) {
         let old = preview.windows
         // An app that did not answer is no news: the old cards stay (an
@@ -2154,7 +2148,6 @@ final class DockEnhanceController {
         return preview.windows.firstIndex { $0.id == id }
     }
 
-    /// The card's –: minimize, or bring a minimized window back.
     private func toggleMinimized(_ window: DockPreviewWindow) {
         let target = !window.minimized
         let generationAtPress = generation

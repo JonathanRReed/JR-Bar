@@ -160,7 +160,6 @@ enum DockAgentMatch {
     /// inside a terminal title is noise, not evidence.
     static let minimumNeedle = 3
 
-    /// The strongest evidence `title` carries for `mark`, or nil.
     static func evidence(title: String, for mark: DockAgentMark) -> Evidence? {
         let haystack = title.lowercased()
         guard !haystack.isEmpty else { return nil }
@@ -227,9 +226,7 @@ enum DockAgentMatch {
         return live.min { $0.urgency < $1.urgency }
     }
 
-    /// The title half of `match`: the exclusive pairs the evidence makes.
     private static func titleMatch(marks: [DockAgentMark], candidates: [Candidate]) -> [String: DockAgentMark] {
-        // Every (session, window, evidence) claim, host-filtered.
         var claims: [(mark: Int, window: Int, evidence: Evidence)] = []
         for (m, mark) in marks.enumerated() {
             for (w, candidate) in candidates.enumerated() {
@@ -243,10 +240,8 @@ enum DockAgentMatch {
             let mine = claims.filter { $0.mark == m }
             guard let best = mine.map(\.evidence).max() else { continue }
             let top = mine.filter { $0.evidence == best }
-            // The session's sole strongest claimant…
             guard top.count == 1 else { continue }
             let window = top[0].window
-            // …and nobody else's claim on that window is as strong.
             let rivals = claims.filter { $0.window == window && $0.mark != m && $0.evidence >= best }
             guard rivals.isEmpty else { continue }
             result[candidates[window].key] = marks[m]

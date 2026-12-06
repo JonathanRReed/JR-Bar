@@ -58,7 +58,6 @@ SLOT_STATES: Final = (
 KEYMAP_STATES: Final = ("stock", "applied", "recovering", "unknown")
 INPUT_KINDS: Final = ("press", "dial", "joystick", "analog")
 
-# The keymap setup receipt wording.
 SETUP_RECEIPT_MESSAGES: Final = {
     "keymap_verified": "Creator Micro 2 stored keymap verified. Reconnect if needed, then check inputs.",
     "recovery_required": "A transfer was interrupted. Backup retained. Choose Restore device keymap, not Apply again.",
