@@ -466,25 +466,28 @@ def _status_request_key(
     work: CanonicalWorkTruth,
     requests: Mapping[RequestKey, CanonicalRequestTruth] | None,
 ) -> RequestKey | None:
-    """The request a session row stands for: its first open ask, the one the
-    card, the answer and the attention gate all mean.
+    """Prefer an open ask, then retain the key of a held or closed ask.
 
-    Resolved tombstones stay linked to the work, and one may sort ahead of
-    the ask that is open now. Naming it would gate the real ask out as "no
-    longer live", so a tombstone is named only when nothing is open (which is
-    what lets that gate demote a row whose ask the state has closed).
+    A newer wait without a request identity is a separate observation.
+    Keep the old key for gating only if it could still describe this wait.
     """
     if not work.request_keys:
         return None
-    if requests is not None:
-        for key in work.request_keys:
-            request = requests.get(key)
-            if request is not None and request.phase in {
-                RequestPhase.LIVE_UNACKNOWLEDGED,
-                RequestPhase.LIVE_ACKNOWLEDGED,
-            }:
-                return key
-    return work.request_keys[0]
+    if requests is None:
+        return work.request_keys[0]
+    fallback = None
+    for key in work.request_keys:
+        request = requests.get(key)
+        if request is None:
+            continue
+        if request.phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}:
+            return key
+        if fallback is None and (
+            work.lifecycle is not WorkLifecycle.WAITING
+            or compare_watermarks(work.watermark, request.watermark) is not WatermarkOrder.NEWER
+        ):
+            fallback = key
+    return fallback
 
 
 def _canonical_agent_id(work: CanonicalWorkTruth) -> str:
@@ -524,12 +527,13 @@ def agent_status_from_canonical_work(
             for key in work.request_keys
             if (request := requests.get(key)) is not None
         )
+    request_key = _status_request_key(work, requests)
     mode, event_name = {
         WorkLifecycle.IDLE: (AgentMode.IDLE_READY, "SessionStart"),
         WorkLifecycle.ACTIVE: (AgentMode.WORKING, "UserPromptSubmit"),
         WorkLifecycle.WAITING: (
             AgentMode.WAITING_FOR_INPUT,
-            "PermissionRequest" if work.request_keys else "Waiting",
+            "PermissionRequest" if request_key is not None else "Waiting",
         ),
         WorkLifecycle.COMPLETED: (AgentMode.COMPLETED, "Stop"),
         WorkLifecycle.FAILED: (AgentMode.BLOCKED_ERROR, "StopFailure"),
@@ -598,7 +602,7 @@ def agent_status_from_canonical_work(
         ),
         work_key=work.key,
         parent_links=overlay.status.parent_links if overlay is not None else (),
-        request_key=_status_request_key(work, requests),
+        request_key=request_key,
         terminal_cause=(work.terminal_cause if projected_mode is AgentMode.BLOCKED_ERROR
                         else ProviderTerminalCause.NONE),
     )
