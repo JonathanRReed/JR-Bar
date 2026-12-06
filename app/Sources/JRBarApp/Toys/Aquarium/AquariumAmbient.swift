@@ -32,6 +32,7 @@ final class AquariumAmbientController {
     private var idleTimer: Timer?
     private var inputMonitors: [Any] = []
     private let readIdle: () -> Double
+    private let readPresence: () -> DesktopPresence
     var hasIdleDeadline: Bool { idleTimer != nil }
     var watchingInput: Bool { watchTimer != nil }
     private var watchTimer: Timer?
@@ -39,9 +40,11 @@ final class AquariumAmbientController {
     private var workspaceObservers: [NSObjectProtocol] = []
     private var distributedObservers: [NSObjectProtocol] = []
 
-    init(toy: AquariumToy, readIdle: @escaping () -> Double = AquariumAmbientController.idleSeconds) {
+    init(toy: AquariumToy, readIdle: @escaping () -> Double = AquariumAmbientController.idleSeconds,
+         readPresence: @escaping () -> DesktopPresence = DesktopPresence.current) {
         self.toy = toy
         self.readIdle = readIdle
+        self.readPresence = readPresence
         let center = NotificationCenter.default
         observers.append(center.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -69,6 +72,11 @@ final class AquariumAmbientController {
             forName: FoldSessionState.lockedNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.suspendSaver() }
+        })
+        distributedObservers.append(DistributedNotificationCenter.default().addObserver(
+            forName: FoldSessionState.unlockedNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleIdleDeadline() }
         })
     }
 
@@ -116,7 +124,7 @@ final class AquariumAmbientController {
 
     /// Input only re-arms a spent deadline; movement never creates a timer per event.
     func inputReceived() {
-        guard toy?.isOn == true, settings.idleFillMinutes > 0 else { return }
+        guard toy?.isOn == true, settings.idleFillMinutes > 0, !readPresence().parked else { return }
         if !savers.isEmpty { dismissSaver() }
         armed = true
         if idleTimer == nil {
@@ -128,7 +136,7 @@ final class AquariumAmbientController {
         idleTimer?.invalidate()
         idleTimer = nil
         stopInputObservation()
-        guard toy?.isOn == true, settings.idleFillMinutes > 0, savers.isEmpty else { return }
+        guard toy?.isOn == true, settings.idleFillMinutes > 0, savers.isEmpty, !readPresence().parked else { return }
         guard let delay = AquariumScreensaver.deadlineDelay(
             enabled: toy?.isOn == true, showing: !savers.isEmpty,
             idleSeconds: idle ?? readIdle(), minutes: settings.idleFillMinutes) else {
@@ -193,7 +201,7 @@ final class AquariumAmbientController {
     func checkIdle() {
         idleTimer?.invalidate()
         idleTimer = nil
-        guard toy?.isOn == true, savers.isEmpty, let toy else { return }
+        guard toy?.isOn == true, savers.isEmpty, !readPresence().parked, let toy else { return }
         defer {
             if savers.isEmpty && idleTimer == nil && settings.idleFillMinutes > 0 {
                 startInputObservation()

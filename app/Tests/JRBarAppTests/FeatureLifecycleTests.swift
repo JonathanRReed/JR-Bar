@@ -56,6 +56,48 @@ struct FeatureLifecycleTests {
         stopped(tank.lifecycleResources, feature: "aquarium")
     }
 
+    @Test(arguments: [DesktopPresence(displaysAsleep: true), DesktopPresence(locked: true),
+                      DesktopPresence(sessionInactive: true)])
+    func aquariumWaitsForTheDesktopBeforeReadingIdleTime(_ initial: DesktopPresence) throws {
+        let toys = store(CoreModel(socketPath: "/nonexistent-aquarium-presence.sock"))
+        defer { toys.shutdown() }
+        let tank = try #require(toys.aquarium)
+        tank.isOn = true
+        toys.state.aquarium.idleFillMinutes = 5
+        var presence = initial
+        var reads = 0
+        let ambient = AquariumAmbientController(toy: tank, readIdle: {
+            reads += 1
+            return 0
+        }, readPresence: { presence })
+        defer { ambient.tearDown() }
+
+        ambient.scheduleIdleDeadline()
+        #expect(!ambient.hasIdleDeadline)
+        #expect(reads == 0)
+        presence = DesktopPresence()
+        ambient.scheduleIdleDeadline()
+        #expect(ambient.hasIdleDeadline)
+        #expect(reads == 1)
+    }
+
+    @Test func foldSeedsDisplaySleepBeforeArming() {
+        let core = CoreModel(socketPath: "/nonexistent-fold-presence.sock")
+        let toys = store(core)
+        defer { toys.shutdown() }
+        let pumps = PumpFactory()
+        var runtime = FoldToy.Runtime()
+        runtime.displaysAreAsleep = { true }
+        runtime.initialSessionState = { (false, true) }
+        runtime.receivesSystemNotifications = false
+        let fold = FoldToy(core: core, store: toys, makeTickLink: { _ in nil },
+                           sensor: LidAngleSensor(makePump: { pumps.make() }), runtime: runtime)
+        defer { fold.shutdown() }
+        fold.isOn = true
+        #expect(fold.screenAsleep)
+        #expect(fold.overlay == nil)
+    }
+
     @Test("Fold retires its panel after the arming cooldown", arguments: [false, true])
     func foldRetiresItsPanelAtRest(reduceMotion: Bool) async throws {
         let screen = try #require(NSScreen.main)
@@ -77,6 +119,7 @@ struct FeatureLifecycleTests {
         var time = CACurrentMediaTime()
         let runtime = FoldToy.Runtime(now: { time }, screen: { screen },
             displayFacts: { (true, false) }, reduceMotion: { reduceMotion },
+            displaysAreAsleep: { false },
             initialSessionState: { (false, true) }, receivesSystemNotifications: false,
             hasCapturePermission: { false },
             makeShaderCache: { shaders }, makeCapture: { _, _ in EmptyFoldSource() })
