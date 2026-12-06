@@ -379,6 +379,7 @@ def _transactional_provider_publish(
     remember_config: bool = False,
     managed_original: bool = False,
     receipt_kind: str = "hooks",
+    preserve_config_metadata: bool = True,
 ) -> None:
     validated: dict[Path, _ValidatedInstallLeaf] = {config_leaf.path: config_leaf}
     for path in writes:
@@ -404,7 +405,7 @@ def _transactional_provider_publish(
                 max_original_bytes=MAX_CONFIG_BYTES,
                 expected_identity=leaf.identity,
                 expected_parent_identity=leaf.parent_identity,
-                preserve_metadata=path == config_leaf.path,
+                preserve_metadata=preserve_config_metadata and path == config_leaf.path,
             )
         if after_publish is not None:
             after_publish(transaction, expected_writes)
@@ -871,6 +872,7 @@ def install_kiro_hooks(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: new_text},
+            preserve_config_metadata=False,
         )
     legacy = legacy_kiro_agent_config_path() if config_path is None else config.with_name("sidepulse.json")
     if _remove_managed_kiro_agent_file(legacy, dry_run=dry_run):
@@ -1456,6 +1458,7 @@ def install_pi_extension(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: new_text},
+            preserve_config_metadata=False,
         )
     return InstallResult("pi", config, target_log, changed, backup, dry_run)
 
@@ -1872,6 +1875,7 @@ def install_opencode_plugin(
             config_leaf=plugin_leaf,
             target_log=target_log,
             writes={plugin: source},
+            preserve_config_metadata=False,
         )
     elif not dry_run:
         _prepare_install_parent(target_log)
