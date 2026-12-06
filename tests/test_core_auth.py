@@ -884,3 +884,26 @@ def test_the_cli_prints_a_plain_sentence_when_the_app_has_to_make_the_change(
     # A display preference from the same terminal is still taken.
     assert cli_control.main(["set", "global_brightness_scale", "0.5"], socket_path=daemon.server.socket_path) == 0
     assert [name for name, _ in daemon.calls] == ["set_setting"]
+
+
+def test_status_pollers_do_not_change_app_presence(daemon: _Daemon) -> None:
+    from queue import Queue
+
+    changes = Queue()
+    daemon.server._on_client_change = changes.put
+    poller, app = daemon.peer(), daemon.peer()
+    try:
+        assert poller.call("ping")["ok"]
+        assert app.authenticate(SECRET)["ok"]
+        assert changes.get(timeout=2) == 1
+        another_poller = daemon.peer()
+        try:
+            assert another_poller.call("ping")["ok"]
+        finally:
+            another_poller.close()
+        assert changes.empty()
+    finally:
+        app.close()
+        poller.close()
+    assert changes.get(timeout=2) == 0
+    assert changes.empty()

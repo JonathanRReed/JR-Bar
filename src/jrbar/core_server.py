@@ -428,6 +428,7 @@ class CoreServer:
         self._max_clients = max_clients
         self._peer_uid_reader = peer_uid_reader
         self._on_client_change = on_client_change
+        self._app_connected = False
         self._log = log or (lambda _line: None)
         self._clock = clock
         # Who may send a privileged command (core_auth.py). The runtime always
@@ -1171,6 +1172,7 @@ class CoreServer:
             self._reject_auth(client, command_id, authority, "auth_failed", "the proof did not match")
             return
         client.authenticated = True
+        self._notify_client_change()
         self._log(f"core {client.who} authenticated")
         reply = self._reply(command_id, ok=True)
         reply["result"] = {"authenticated": True}
@@ -1388,12 +1390,17 @@ class CoreServer:
             self._notify_client_change()
 
     def _notify_client_change(self) -> None:
-        if self._on_client_change is None:
-            return
-        try:
-            self._on_client_change(self.client_count)
-        except Exception:
-            _log.warning("client-count change listener failed", exc_info=True)
+        with self._lock:
+            _log.debug("core: clients=%d", self.client_count)
+            app_connected = any(client.alive and client.authenticated for client in self._clients)
+            if app_connected == self._app_connected:
+                return
+            self._app_connected = app_connected
+            if self._on_client_change is not None:
+                try:
+                    self._on_client_change(int(app_connected))
+                except Exception:
+                    _log.warning("app presence listener failed", exc_info=True)
 
 
 class CommandRouter:

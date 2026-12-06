@@ -6193,7 +6193,6 @@ def build_headless_controller_class() -> type:
             except (TypeError, ValueError):
                 clients = 0
             self.coreWorkspaceFallback_(None)
-            legacy.log_status_bar(f"core: clients={clients}")
             if clients == 0:
                 # The app went away: from here on, what happens is "while you
                 # were away" until it comes back and looks.

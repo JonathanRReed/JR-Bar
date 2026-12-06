@@ -10558,7 +10558,7 @@ class StatusBarController(NSObject):
         )
         is_running = self.keep_awake.process_running()
         if was_running != is_running:
-            log_status_bar(f"keep_awake={'active' if is_running else 'released'}")
+            log_status_bar_debug(f"keep_awake={'active' if is_running else 'released'}")
         if self.keep_awake.last_error != self.last_keep_awake_error:
             self.last_keep_awake_error = self.keep_awake.last_error
             if self.last_keep_awake_error:

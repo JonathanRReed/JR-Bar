@@ -10,6 +10,7 @@ output, dedupe)``.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import tomllib
@@ -695,14 +696,13 @@ class UsageHistoryService:
                 try:
                     if error is not None:
                         self._log(f"core: usage history scan {provider} {range_name} failed: {error}")
-                    else:
-                        still = f" reading={reading}" if reading else ""
-                        self._log(
-                            f"core: usage history scan {provider} {range_name} {finished - started:.1f}s "
-                            f"records={document['records'] if document else 0}{still}"
-                        )
                 except Exception:
                     pass
+            if error is None:
+                logging.getLogger(__name__).debug(
+                    "core: usage history scan %s %s %.1fs records=%d reading=%d",
+                    provider, range_name, finished - started, document["records"] if document else 0, reading,
+                )
             if self._publish is not None and owed:
                 try:
                     if document is not None:
