@@ -24,7 +24,7 @@ set -euo pipefail
 
 PACKAGE_ID="com.jonathanreed.jrbar"
 LEGACY_PACKAGE_ID="io.sidepulse.app"
-AGENT_LABELS="com.jonathanreed.jrbar.core com.jonathanreed.jrbar.ui com.jonathanreed.jrbar.app io.sidepulse.agentstatus com.sidepulse.agentstatus"
+AGENT_LABELS="com.jonathanreed.jrbar.core com.jonathanreed.jrbar.ui com.jonathanreed.jrbar.app io.sidepulse.agentstatus com.sidepulse.agentstatus com.jonathanreed.jrbar.sdejectguard io.sidepulse.sdejectguard"
 RECEIPT_DIR="/var/db/jrbar"
 LEGACY_RECEIPT_DIR="/var/db/sidepulse"
 PURGE_STATE=0

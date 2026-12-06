@@ -227,8 +227,9 @@ def _real_flow(
     if agent_jobs:
         agents = home / "Library/LaunchAgents"
         agents.mkdir(parents=True)
-        for name in ("core", "ui"):
-            (agents / f"com.jonathanreed.jrbar.{name}.plist").write_text("fixture")
+        for label in ("com.jonathanreed.jrbar.core", "com.jonathanreed.jrbar.ui",
+                      "com.jonathanreed.jrbar.sdejectguard", "io.sidepulse.sdejectguard"):
+            (agents / f"{label}.plist").write_text("fixture")
 
     system_root = tmp_path / "system"
     fixed_paths = {
@@ -435,8 +436,9 @@ def test_uninstall_cleans_agents_links_and_state_after_app_was_trashed(tmp_path:
     assert not flow.helper_log.exists()
     commands = _command_log_text(flow)
     home = flow.app.parent.parent
-    for suffix in ("core", "ui"):
-        plist = home / "Library/LaunchAgents" / f"com.jonathanreed.jrbar.{suffix}.plist"
+    for label in ("com.jonathanreed.jrbar.core", "com.jonathanreed.jrbar.ui",
+                  "com.jonathanreed.jrbar.sdejectguard", "io.sidepulse.sdejectguard"):
+        plist = home / "Library/LaunchAgents" / f"{label}.plist"
         assert f"launchctl bootout gui/501 {plist}" in commands
     assert f"rm -f {home / '.local/bin/jrbar'}" in commands
     assert str(custom_state / "jrbar") in commands
