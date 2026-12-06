@@ -1038,8 +1038,10 @@ def install_hermes_hooks(
 
     for event_name in HERMES_EVENTS:
         entries = hooks.get(event_name)
-        if not isinstance(entries, list):
+        if entries is None:
             entries = []
+        elif not isinstance(entries, list):
+            raise ValueError(f"Expected hooks.{event_name} list in {config}")
         cleaned = _remove_flat_jrbar_hooks(list(entries), "hermes")
         # Hooks time out per invocation; ours just appends a JSON line,
         # so a tight timeout keeps a wedged filesystem from ever

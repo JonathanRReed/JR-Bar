@@ -97,6 +97,22 @@ def test_codex_uninstall_keeps_foreign_hooks_and_only_their_trust(tmp_path: Path
     assert installed["hooks"]["state"] == {foreign_key: {"trusted_hash": hashes[foreign_key]}}
 
 
+@pytest.mark.parametrize("value", ["enabled", "{command: 'echo keep me'}", "true"])
+def test_hermes_install_refuses_to_replace_an_unknown_event_value(tmp_path: Path, value: str) -> None:
+    from jrbar.install import install_hermes_hooks
+
+    config = tmp_path / "hermes" / "config.yaml"
+    log = tmp_path / "state" / "hermes.jsonl"
+    original = f"hooks:\n  pre_tool_call: {value}\n"
+    _private_file(config, original)
+
+    with pytest.raises(ValueError, match=r"hooks\.pre_tool_call"):
+        install_hermes_hooks(log, config)
+
+    assert config.read_text() == original
+    assert not log.exists()
+
+
 @pytest.mark.parametrize(
     ("stage", "patch_target"),
     (
