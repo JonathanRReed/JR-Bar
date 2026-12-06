@@ -4395,10 +4395,9 @@ _WORKING_SHAPED_MODES = frozenset({AgentMode.WORKING, AgentMode.TOOL_RUNNING, Ag
 
 
 def is_compaction_record(record: HookEvent) -> bool:
-    """A Claude Code compaction event: PreCompact, PostCompact, or the
-    SessionStart that follows a compaction (provider_adapters, issue #82)."""
-    return record.provider == "claude" and (
-        record.event_name in {"PreCompact", "PostCompact"} or is_compaction_boundary(record)
+    """Compaction hooks and the Claude session restart after compaction."""
+    return record.event_name in {"PreCompact", "PostCompact"} or (
+        record.provider == "claude" and is_compaction_boundary(record)
     )
 
 

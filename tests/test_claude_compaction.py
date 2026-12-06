@@ -178,13 +178,13 @@ def test_the_transition_rule_reads_only_what_it_is_given() -> None:
     assert not should_ignore_status_transition(finished, compact, set())
 
 
-def test_other_agents_compaction_is_left_as_it_was() -> None:
+def test_codex_compaction_is_also_maintenance() -> None:
     normalized, event = _records({"session_id": "c-1", "cwd": "/work/demo", "hook_event_name": "PreCompact"},
                                  provider="codex")
-    assert not is_compaction_record(event)
+    assert is_compaction_record(event)
     source = _registered_hook_source("codex")
     batch = provider_facts_for_record(
         normalized, contract=source.contract,
         observation_authority=source.registration.observation_authority, observed_at_epoch=NOW.timestamp(),
     )
-    assert batch.work_facts[0].lifecycle is WorkLifecycle.ACTIVE
+    assert batch.work_facts == ()

@@ -394,33 +394,15 @@ _NOTIFICATION = _rule(
     NextActor.UNKNOWN,
     50,
 )
+# Compaction can run during a turn or after it ends. Keep the lifecycle
+# the work already had, including any open ask.
 _PRE_COMPACT = _rule(
-    ProviderEventName.PRE_COMPACT,
-    WorkLifecycle.ACTIVE,
-    NextActor.PROVIDER,
-    25,
-)
-_POST_COMPACT = _rule(
-    ProviderEventName.POST_COMPACT,
-    WorkLifecycle.ACTIVE,
-    NextActor.PROVIDER,
-    26,
-)
-# Claude Code compacts a conversation in the middle of a turn, and also on
-# its own about an hour after a turn ended ("idle compaction": PreCompact,
-# a summary SubagentStop, SessionStart with source "compact", PostCompact,
-# and then nothing). Compaction is maintenance: it never starts a turn. With
-# a lifecycle of its own it moved a finished session to active, and with no
-# Stop to follow the lights played "working" all night (SidePulse issue
-# #82). These rules carry no lifecycle, so the work keeps the state it had:
-# active in the middle of a turn, finished or idle after one.
-_CLAUDE_PRE_COMPACT = _rule(
     ProviderEventName.PRE_COMPACT,
     None,
     NextActor.UNKNOWN,
     25,
 )
-_CLAUDE_POST_COMPACT = _rule(
+_POST_COMPACT = _rule(
     ProviderEventName.POST_COMPACT,
     None,
     NextActor.UNKNOWN,
@@ -579,8 +561,8 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "PostToolUseFailure": _FAILURE,
         "PermissionRequest": _PERMISSION_REQUEST,
         "Notification": _NOTIFICATION,
-        "PreCompact": _CLAUDE_PRE_COMPACT,
-        "PostCompact": _CLAUDE_POST_COMPACT,
+        "PreCompact": _PRE_COMPACT,
+        "PostCompact": _POST_COMPACT,
         "SubagentStart": _SUBAGENT_START,
         "SubagentStop": _SUBAGENT_STOP,
         "Stop": _STOP,
@@ -1545,7 +1527,7 @@ def _provider_event_rule(record: HookEvent) -> tuple[_EventRule | None, str | No
     if is_compaction_boundary(record):
         # The session Claude restarts after compacting is the same turn, or
         # the same finished one: not a new idle session.
-        return _CLAUDE_POST_COMPACT, None
+        return _POST_COMPACT, None
     return _PROVIDER_EVENT_RULES.get(record.provider, {}).get(record.event_name), None
 
 
