@@ -26,7 +26,7 @@ def test_native_and_foreign_hook_show_one_session(tmp_path, monkeypatch, provide
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     parent = process_registry.ProcessEntry(200, 1, NOW - 50, f"/bin/{executable}", None)
     _processes(monkeypatch, {200: parent})
-    monkeypatch.setattr(hook_ingress, "_native_hooks_enabled", lambda owner: owner == provider)
+    monkeypatch.setattr(hook_ingress, "_native_hook_covers", lambda owner, _: owner == provider)
     monkeypatch.setattr(hook_ingress, "_replay_arguments", lambda _: {"logged_at": hook_logged_at(NOW)})
     monitor = LiveAgentMonitor(clock_sampler=lambda: ClockSample(NOW, NOW, BootIdentifier("boot")))
     for owner in (provider, "claude"):
@@ -54,7 +54,7 @@ def test_hook_config_matrix(tmp_path, monkeypatch, native, parent_known):
     parent = process_registry.ProcessEntry(200, 1, NOW - 50, executable, None)
     shell = process_registry.ProcessEntry(201, 200, NOW - 1, "/bin/sh", None)
     _processes(monkeypatch, {200: parent, 201: shell})
-    monkeypatch.setattr(hook_ingress, "_native_hooks_enabled", lambda owner: owner == native)
+    monkeypatch.setattr(hook_ingress, "_native_hook_covers", lambda owner, _: owner == native)
     process = AppOwnedHookIngressProcessor(lambda hint: None, confine_to=tmp_path)
 
     for config in process_registry.PROVIDER_PROCESS_NAMES:
@@ -152,3 +152,69 @@ def test_known_grok_hook_delivers_when_only_the_compatible_config_is_installed(t
     assert process(request) is HookProcessingOutcome.WRITTEN
     assert [status.provider for status in monitor.snapshot().statuses] == ["grok"]
     assert not (state_dir / "claude.jsonl").exists()
+
+
+@pytest.mark.parametrize(
+    ("owner", "native_prompt", "native_stop"),
+    [
+        ("codex", "UserPromptSubmit", "Stop"),
+        ("cursor", "beforeSubmitPrompt", "stop"),
+        ("devin", "UserPromptSubmit", "Stop"),
+        ("gemini", "BeforeAgent", "AfterAgent"),
+        ("grok", "UserPromptSubmit", "Stop"),
+        ("kiro", "userPromptSubmit", "stop"),
+        ("opencode", "UserPromptSubmit", "Stop"),
+    ],
+)
+@pytest.mark.parametrize("configured", ["prompt", "stop"])
+def test_foreign_copy_is_dropped_only_for_covered_event(
+    tmp_path, monkeypatch, owner, native_prompt, native_stop, configured,
+):
+    from types import SimpleNamespace
+
+    executable = min(process_registry.PROVIDER_PROCESS_NAMES[owner])
+    parent = process_registry.ProcessEntry(200, 1, NOW - 50, executable, None)
+    _processes(monkeypatch, {200: parent})
+    configured_event = native_prompt if configured == "prompt" else native_stop
+    def detector(_):
+        return SimpleNamespace(hooks_enabled=True, hook_events=(configured_event,))
+
+    monkeypatch.setattr("jrbar.providers.provider_spec", lambda _: SimpleNamespace(detector=detector))
+    for event, covered in (("UserPromptSubmit", configured == "prompt"), ("Stop", configured == "stop")):
+        request = HookIngressRequest(
+            "claude", str(tmp_path / "claude.jsonl"),
+            json.dumps({"hook_event_name": event, "session_id": SESSION}), ppid=200, ppid_start=NOW - 50,
+        )
+        routed, _ = hook_ingress._route_shim_hook(request, state_dir=tmp_path)
+        if covered:
+            assert routed is None
+        else:
+            assert routed is not None
+            assert routed.provider == owner
+            assert routed.log_path == str(tmp_path / f"{owner}.jsonl")
+
+
+def test_foreign_permission_hook_cannot_reserve_a_decision_slot(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    parent = process_registry.ProcessEntry(200, 1, NOW - 50, "/bin/claude", None)
+    foreign = process_registry.ProcessEntry(201, 1, NOW - 50, "/bin/devin", None)
+    _processes(monkeypatch, {200: parent, 201: foreign})
+    broker = Mock()
+    service = hook_ingress.HookIngressService(decision_broker=broker, socket_path=tmp_path / "unused.sock")
+    payload = json.dumps({
+        "hook_event_name": "PermissionRequest", "session_id": SESSION,
+        "tool_name": "Read", "tool_input": {"file_path": "/work/example.txt"},
+    })
+    try:
+        def request(pid):
+            return HookIngressRequest(
+                "claude", str(tmp_path / "claude.jsonl"), payload,
+                ppid=pid, ppid_start=NOW - 50, decide_ms=5000,
+            )
+
+        assert service._park_decision(request(200)) is broker.park.return_value
+        assert service._park_decision(request(201)) is None
+        broker.park.assert_called_once()
+    finally:
+        service.close(timeout_seconds=5)

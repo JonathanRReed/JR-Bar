@@ -289,12 +289,26 @@ def _shim_hook_owner(request: HookIngressRequest) -> str | None:
     return hook_parent_provider(request.ppid, request.ppid_start)
 
 
-def _native_hooks_enabled(provider: str) -> bool:
-    from .providers import provider_spec
+def _native_hook_covers(provider: str, payload_text: str) -> bool:
+    from .providers import canonical_event_name, provider_spec
 
     try:
-        return provider_spec(provider).detector(None).hooks_enabled
-    except (OSError, ValueError):
+        payload = json.loads(payload_text)
+        if not isinstance(payload, dict):
+            return False
+        event = canonical_event_name(
+            payload.get("hook_event_name") or payload.get("hookEventName")
+            or payload.get("event_name") or payload.get("eventName")
+        )
+        if event is None:
+            return False
+        config = provider_spec(provider).detector(None)
+        return config.hooks_enabled and any(
+            canonical_event_name(installed) == event
+            for installed in config.hook_events
+            if installed not in {"beforeShellExecution", "afterShellExecution", "beforeMCPExecution", "afterMCPExecution"}
+        )
+    except (OSError, ValueError, RecursionError):
         return False
 
 
@@ -304,7 +318,7 @@ def _route_shim_hook(
     owner = _shim_hook_owner(request)
     if owner is None or owner == request.provider:
         return request, owner is None
-    if _native_hooks_enabled(owner):
+    if _native_hook_covers(owner, request.payload_text):
         return None, False
     # Some agents only load a compatible hook config. Keep that delivery,
     # using its real provider and that provider's own managed ledger.
