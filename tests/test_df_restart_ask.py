@@ -63,7 +63,7 @@ def test_restored_ask_needs_provider_confirmation_before_a_terminal_answer(tmp_p
     snapshot = run.monitor.snapshot()
     controller = SimpleNamespace(last_snapshot=snapshot, current_operator_state=snapshot.operator_state)
     monkeypatch.setattr("jrbar.answer_decisions.answer_through_decision_lane", lambda *_, **kw: None)
-    with pytest.raises(CommandError, match="waiting for the provider to confirm this ask") as refused:
+    with pytest.raises(CommandError, match="Answer it in the agent") as refused:
         _cmd_answer_ask(controller, {"session": "claude:session:s1", "decision": "approve"})
     assert refused.value.code == "stale_request"
 

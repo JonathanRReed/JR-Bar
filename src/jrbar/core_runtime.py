@@ -779,6 +779,8 @@ def _cmd_answer_ask(self, args):
     from .answer_local import raise_application, session_host
 
     status = _find_status(self, args.get("session"))
+    if getattr(status, "restored_ask", False) is True:
+        raise CommandError("stale_request", "This ask was restored after a restart. Answer it in the agent's session.")
     # The decide lane first: a PermissionRequest the agent's own hook is
     # holding for JR-Bar is answered by replying to that hook, from any
     # terminal, with nothing typed (answer_decisions.py). ``None`` is "not
@@ -808,12 +810,9 @@ def _cmd_answer_ask(self, args):
         reply_text = normalized
     state = getattr(self, "current_operator_state", None)
     work_key = getattr(status, "work_key", None)
-    request = None
-    if state is not None and work_key is not None:
-        for candidate in state.requests:
-            if candidate.key.work_key == work_key and candidate.phase.value.startswith("live"):
-                request = candidate
-                break
+    from .core_projection import _request_for_status
+
+    request = _request_for_status(state, status)
     if request is None:
         raise CommandError("not_found", "no live ask for that session")
     # A card pinned to one request must never answer its replacement: when
@@ -834,7 +833,7 @@ def _cmd_answer_ask(self, args):
     from .provider_facts import ObservationAuthority
 
     if getattr(request, "_observation_authority", None) is ObservationAuthority.RESTORED_LAST_KNOWN:
-        raise CommandError("stale_request", "waiting for the provider to confirm this ask")
+        raise CommandError("stale_request", "This ask was restored after a restart. Answer it in the agent's session.")
     surface = getattr(self, "local_answer_surface", None)
     if surface is None:
         raise CommandError("unsupported", "no local answer surface is registered")

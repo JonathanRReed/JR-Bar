@@ -180,6 +180,7 @@ class AgentStatus:
     project: str | None = None
     delegated_completion_at: datetime | None = None
     session_ended: bool = False
+    restored_ask: bool = False
 
     def __post_init__(self) -> None:
         if isinstance(self.provider, str):

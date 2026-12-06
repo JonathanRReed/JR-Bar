@@ -74,6 +74,7 @@ from .operator_state import (
     apply_acknowledgements,
     apply_ask_dismissals,
     empty_operator_state,
+    expire_restored_asks,
     reduce_operator_state,
     request_opened_epoch,
     semantic_event_key_from_payload,
@@ -479,18 +480,26 @@ def _status_request_key(
     if requests is None:
         return work.request_keys[0]
     fallback = None
+    restored = None
     for key in work.request_keys:
         request = requests.get(key)
         if request is None:
             continue
         if request.phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}:
-            return key
+            if request._observation_authority is not ObservationAuthority.RESTORED_LAST_KNOWN:
+                return key
+            restored = restored or key
+            continue
         if fallback is None and (
             work.lifecycle is not WorkLifecycle.WAITING
-            or compare_watermarks(work.watermark, request.watermark) is not WatermarkOrder.NEWER
+            or compare_watermarks(work.watermark, request.watermark) is WatermarkOrder.OLDER
+            or (
+                request.phase is not RequestPhase.RESOLVED
+                and compare_watermarks(work.watermark, request.watermark) is WatermarkOrder.EQUAL
+            )
         ):
             fallback = key
-    return fallback
+    return restored or fallback
 
 
 def _canonical_agent_id(work: CanonicalWorkTruth) -> str:
@@ -531,6 +540,7 @@ def agent_status_from_canonical_work(
             if (request := requests.get(key)) is not None
         )
     request_key = _status_request_key(work, requests)
+    request = requests.get(request_key) if requests is not None and request_key is not None else None
     mode, event_name = {
         WorkLifecycle.IDLE: (AgentMode.IDLE_READY, "SessionStart"),
         WorkLifecycle.ACTIVE: (AgentMode.WORKING, "UserPromptSubmit"),
@@ -609,6 +619,11 @@ def agent_status_from_canonical_work(
         terminal_cause=(work.terminal_cause if projected_mode is AgentMode.BLOCKED_ERROR
                         else ProviderTerminalCause.NONE),
         session_ended=work.lifecycle is WorkLifecycle.COMPLETED and hook_watermark_ends_session(work.watermark),
+        restored_ask=projected_mode is AgentMode.WAITING_FOR_INPUT and (
+            request._observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+            if request is not None
+            else request_key is None and work.observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+        ),
     )
 
 
@@ -2129,6 +2144,14 @@ class LiveAgentMonitor(LiveSessionMemory):
             ),
         )
 
+    def _expire_restored_asks_locked(self, now: datetime) -> None:
+        previous = self.operator_state
+        state = expire_restored_asks(previous, now_epoch=now.timestamp())
+        if state is not previous:
+            self.operator_state = state
+            self._latest_state_dirty = True
+            self.revision += 1
+
     def _snapshot_inputs_locked(self, state: CanonicalOperatorState, now: datetime):
         overlays = MappingProxyType(dict(self._status_overlays_by_work_key))
         supplemental = self._supplemental_statuses_locked(state)
@@ -2141,6 +2164,7 @@ class LiveAgentMonitor(LiveSessionMemory):
     def snapshot(self) -> MonitorSnapshot:
         now = _canonical_datetime(self._clock_sampler().wall_epoch)
         with self.lock:
+            self._expire_restored_asks_locked(now)
             self._reapply_acknowledgements_locked()
             state = self.operator_state
             events = self._pending_operator_events
@@ -2242,6 +2266,7 @@ class LiveAgentMonitor(LiveSessionMemory):
     ) -> dict[str, AgentStatus]:
         now = _canonical_datetime(self._clock_sampler().wall_epoch)
         with self.lock:
+            self._expire_restored_asks_locked(now)
             self._reapply_acknowledgements_locked()
             state = self.operator_state
             health = self.restore_health
@@ -2825,6 +2850,7 @@ def _request_from_payload(
         eligible_elapsed_seconds=elapsed,
         _observation_authority=ObservationAuthority.RESTORED_LAST_KNOWN,
         observed_at_epoch=payload.get("observed_at_epoch"),
+        restored_episode=persisted_phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED},
     )
 
 

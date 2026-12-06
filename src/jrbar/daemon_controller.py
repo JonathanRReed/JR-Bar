@@ -4614,11 +4614,17 @@ class StatusBarController(NSObject):
         # An ask that may be stale (``ask_lifetime``) is still shown, but it
         # earns no escalation: no ramp, no chime, no webhook, no new episode
         # when the daemon restarts. The person left it a long time ago.
+        canonical = getattr(self, "current_operator_state", None)
+        restored_episodes = {
+            request.key for request in canonical.requests if request.restored_episode
+        } if isinstance(canonical, CanonicalOperatorState) else set()
         current = {
             row.agent_id
             for row in projection.actionable_attention
             if row.agent_id
-            and not getattr(row, "ask_may_be_stale", False)
+            and not row.ask_may_be_stale
+            and not row.source_status.restored_ask
+            and row.request_key not in restored_episodes
             and (
                 row.request_key is None
                 or row.request_key not in acknowledged
@@ -5462,6 +5468,7 @@ class StatusBarController(NSObject):
                             if candidate.phase is RequestPhase.LIVE_UNACKNOWLEDGED
                             and candidate.next_actor is NextActor.USER
                             and candidate.source_freshness is SourceFreshness.FRESH
+                            and not candidate.restored_episode
                             and candidate.key not in quiet_requests
                         ),
                         None,

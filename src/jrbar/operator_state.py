@@ -21,7 +21,7 @@ from itertools import chain
 from types import MappingProxyType
 from typing import Final
 
-from .ask_lifetime import ask_dismissal_key
+from .ask_lifetime import ASK_EXPIRES_UNANSWERED_SECONDS, ask_dismissal_key
 from .capacity_types import SourceKey
 from .claude_activity import ClaudeObservations
 from .provider_contracts import DiagnosticIdentifier
@@ -426,6 +426,7 @@ class CanonicalRequestTruth:
         repr=False,
     )
     observed_at_epoch: float | None = None
+    restored_episode: bool = False
 
     def __post_init__(self) -> None:
         if type(self.watermark) is not ProviderWatermark:
@@ -1556,6 +1557,8 @@ def _new_request_truth(
             RequestPhase.UNKNOWN_EXPIRED,
             RequestPhase.STALE_HOLD,
         }
+        if previous is not None and previous.restored_episode and previous.phase is RequestPhase.STALE_HOLD:
+            reopening = False
         if restored or source_freshness is not SourceFreshness.FRESH:
             phase = RequestPhase.STALE_HOLD
         else:
@@ -1603,6 +1606,10 @@ def _new_request_truth(
             eligible_elapsed_seconds=eligible,
             _observation_authority=observation_authority,
             observed_at_epoch=replay_observed_at,
+            restored_episode=(
+                previous is not None and previous.restored_episode
+                and semantic_key == previous.semantic_event_key
+            ),
         ),
         transition,
     )
@@ -2116,6 +2123,17 @@ def reduce_operator_state(
 
     elapsed_delta = _advance_elapsed(previous, clock)
     source_timing = {item.source_key: item for item in decision.source_timing}
+    new_requests_by_work: dict[WorkKey, ProviderWatermark] = {}
+    for key, request in requests.items():
+        if (
+            request._observation_authority <= ObservationAuthority.RESTORED_LAST_KNOWN
+            or request.phase not in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
+            or request.watermark == getattr(previous_requests.get(key), "watermark", None)
+        ):
+            continue
+        retained = new_requests_by_work.get(key.work_key)
+        if retained is None or compare_watermarks(request.watermark, retained) is WatermarkOrder.NEWER:
+            new_requests_by_work[key.work_key] = request.watermark
     for key, request in tuple(requests.items()):
         source = key.work_key.source_key
         provider_live = _retained_request_is_live(request)
@@ -2127,7 +2145,25 @@ def reduce_operator_state(
         )
         owner = works.get(key.work_key)
         prior_owner = previous_works.get(key.work_key)
+        newer_activity = new_requests_by_work.get(key.work_key)
         if (
+            owner is not None and owner.observation_authority > ObservationAuthority.RESTORED_LAST_KNOWN
+            and (newer_activity is None or compare_watermarks(owner.watermark, newer_activity) is WatermarkOrder.NEWER)
+        ):
+            newer_activity = owner.watermark
+        if (
+            provider_live and request._observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+            and newer_activity is not None
+            and compare_watermarks(newer_activity, request.watermark) is WatermarkOrder.NEWER
+        ):
+            phase = RequestPhase.RESOLVED
+            retained = request_marks.get(key)
+            if retained is None or compare_watermarks(newer_activity, retained.watermark) is WatermarkOrder.NEWER:
+                request_marks[key] = RetainedOrderMark(
+                    newer_activity, batch.observation_authority, newer_activity.occurred_at_epoch,
+                )
+            request_events[key] = _event(key, TransitionKind.REQUEST_RESOLVED, newer_activity, freshness)
+        elif (
             provider_live
             and owner is not None
             and owner.lifecycle in {WorkLifecycle.COMPLETED, WorkLifecycle.FAILED}
@@ -2178,6 +2214,11 @@ def reduce_operator_state(
                 if provider_live
                 else request.phase
             )
+        elif (
+            provider_live and request.phase is RequestPhase.STALE_HOLD
+            and request._observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+        ):
+            phase = RequestPhase.STALE_HOLD
         elif provider_live:
             phase = (
                 RequestPhase.LIVE_ACKNOWLEDGED
@@ -2555,6 +2596,48 @@ def request_opened_epoch(request: CanonicalRequestTruth) -> float:
         request.opened_at_epoch
         if request.opened_at_epoch is not None
         else request.observed_at_epoch
+    )
+
+
+def expire_restored_asks(state: CanonicalOperatorState, *, now_epoch: float) -> CanonicalOperatorState:
+    """Age out unconfirmed asks without telling the provider they were answered."""
+    expired = {
+        request.key for request in state.requests
+        if request._observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+        and request.phase is not RequestPhase.RESOLVED
+        and now_epoch - request_opened_epoch(request) >= ASK_EXPIRES_UNANSWERED_SECONDS
+    }
+    expired_work_keys = {key.work_key for key in expired}
+    live_work_keys = {
+        request.key.work_key for request in state.requests
+        if request.key not in expired
+        and request.phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
+    }
+    old_waits = {
+        work.key for work in state.works
+        if work.observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+        and work.lifecycle is WorkLifecycle.WAITING
+        and (
+            work.key in expired_work_keys and work.key not in live_work_keys if work.request_keys
+            else now_epoch - work.observed_at_epoch >= ASK_EXPIRES_UNANSWERED_SECONDS
+        )
+    }
+    if not expired and not old_waits:
+        return state
+    return replace(
+        state,
+        works=tuple(
+            replace(work, lifecycle=WorkLifecycle.UNKNOWN, next_actor=NextActor.NONE)
+            if work.key in old_waits else work
+            for work in state.works
+        ),
+        requests=tuple(
+            replace(
+                request, phase=RequestPhase.RESOLVED,
+                acknowledgement_eligibility=AcknowledgementEligibility.RESOLVED,
+            ) if request.key in expired else request
+            for request in state.requests
+        ),
     )
 
 

@@ -1544,14 +1544,14 @@ _DECISION_NAMES: Final = {
 
 
 def _live_request(controller: object, status: object) -> object | None:
+    from .core_projection import _request_for_status
+    from .provider_facts import ObservationAuthority
+
     state = getattr(controller, "current_operator_state", None)
-    work_key = getattr(status, "work_key", None)
-    if state is None or work_key is None:
+    request = _request_for_status(state, status)
+    if getattr(request, "_observation_authority", None) is ObservationAuthority.RESTORED_LAST_KNOWN:
         return None
-    for candidate in getattr(state, "requests", ()) or ():
-        if candidate.key.work_key == work_key and candidate.phase.value.startswith("live"):
-            return candidate
-    return None
+    return request
 
 
 def answer_through_decision_lane(
