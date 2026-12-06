@@ -50,7 +50,7 @@ def test_hook_edits_refuse_read_only_configs(tmp_path: Path, uninstall: bool) ->
     before = config.read_bytes()
     config.chmod(0o444)
 
-    with pytest.raises(PermissionError, match="read-only.*settings.json"):
+    with pytest.raises(PermissionError, match=r"read-only.*settings\.json"):
         if uninstall:
             uninstall_provider_hooks("claude", config_path=config, log_path=log)
         else:
@@ -110,6 +110,27 @@ def test_hook_install_preserves_an_editor_save_during_scratch_sync(tmp_path: Pat
     assert saved
     assert config.read_text() == replacement
     _assert_no_installer_scratch(tmp_path)
+
+
+@pytest.mark.parametrize("original", [
+    '["features"]\nfoo = true\n',
+    '[ features ]\nhooks = false\n',
+    'features = { hooks = false }\nmodel = "fixture"\n',
+    'features = { other = true }\nmodel = "fixture"\n',
+    'features.hooks = false\nmodel = "fixture"\n',
+    'features.other = true\nmodel = "fixture"\n',
+    "[ 'features' ] # people can quote table names\n'hooks' = false # keep my note\n",
+    '[features]\n"hooks" = false # keep my note\n',
+])
+def test_codex_accepts_valid_feature_spellings_and_keeps_the_original_bytes(tmp_path: Path, original: str) -> None:
+    config = tmp_path / "codex/config.toml"
+    log = tmp_path / "state/codex.jsonl"
+    _private_file(config, original)
+    parsed = tomllib.loads(original)
+    assert install_codex_hooks(log, config).changed
+    assert tomllib.loads(config.read_text())["features"] == {**parsed["features"], "hooks": True}
+    assert uninstall_provider_hooks("codex", config_path=config, log_path=log).changed
+    assert config.read_bytes() == original.encode()
 
 
 @pytest.mark.parametrize("original", ["[features]", "[features]\nfoo = true"])

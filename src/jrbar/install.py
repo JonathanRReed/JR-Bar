@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
 
@@ -2954,6 +2955,37 @@ def remove_json_command_hooks_for_log(
     return cleaned_entries
 
 
+def _registered_hook_log(command: object, provider: str) -> str | None:
+    """Recognize the complete invocation written by a hook installer."""
+    if not isinstance(command, str):
+        return None
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        arguments = list(lexer)
+    except ValueError:
+        return None
+    if arguments and arguments[-1] in {"--decide", "--emit-empty-json"}:
+        arguments.pop()
+    if len(arguments) < 5 or arguments[-4:-1] != ["--provider", provider, "--log"]:
+        return None
+    prefix = arguments[:-4]
+    stage = _jrbar_hook_stage(arguments)
+    if stage != arguments and not (len(prefix) == 2 and Path(prefix[0]).name == "sidepulse"
+                                   and prefix[1] in {"hook-log", "hook-client"}):
+        return None
+    if Path(prefix[0]).name == HOOK_SHIM_NAME:
+        prefix_length = 1
+    elif prefix[1:2] in (["-m"], ["agent-monitor"]):
+        prefix_length = 3
+    else:
+        prefix_length = 2
+    if len(prefix) != prefix_length or not arguments[-1] or arguments[-1] in {"|", "&&", "||", ";"}:
+        return None
+    return arguments[-1]
+
+
 def _is_legacy_managed_command(command: Any, provider: str) -> bool:
     log = _registered_hook_log(command, provider)
     return log is not None and is_legacy_log_path(Path(log))
@@ -2968,28 +3000,70 @@ def is_jrbar_json_hook_command(
 
 
 def ensure_codex_hooks_feature(text: str) -> str:
+    document = tomllib.loads(text)
+    features = document.get("features", {})
+    if not isinstance(features, dict) or ("hooks" in features and type(features["hooks"]) is not bool):
+        raise ValueError("Codex features.hooks must be a boolean. Set it to true and retry.")
+    if features.get("hooks") is True:
+        return text
+    expected = {**document, "features": {**features, "hooks": True}}
     lines = text.splitlines(keepends=True)
-    top_level = _toml_top_level_lines(lines)
-    features_index = None
-    for index in sorted(top_level):
-        if re.fullmatch(r"\[features\][ \t]*(?:#.*)?", lines[index].strip()):
-            features_index = index
-            break
+    top_level = sorted(_toml_top_level_lines(lines))
+    tables = _toml_tables(lines, set(top_level))
+    features_index = next((index for index in tables if tomllib.loads(lines[index]) == {"features": {}}), None)
 
-    if features_index is None:
+    def checked(candidate: str) -> str | None:
+        try:
+            return candidate if tomllib.loads(candidate) == expected else None
+        except tomllib.TOMLDecodeError:
+            return None
+
+    def edited(start: int, end: int, value: str) -> str:
+        return "".join(lines[:start]) + value + "".join(lines[end:])
+
+    if features_index is None and "features" not in document:
         return _ensure_trailing_newline(text) + "\n[features]\nhooks = true\n"
 
-    end = _codex_table_end(features_index, _toml_tables(lines, top_level), len(lines))
+    if features_index is not None:
+        start = features_index + 1
+        limit = _codex_table_end(features_index, tables, len(lines))
+    else:
+        start, limit = 0, tables[0] if tables else len(lines)
 
-    for index in range(features_index + 1, end):
-        if index in top_level and re.match(r"\s*hooks\s*=", lines[index]):
-            lines[index] = "hooks = true\n"
-            return "".join(lines)
+    if "hooks" not in features:
+        assignment = "hooks = true\n" if features_index is not None else "features.hooks = true\n"
+        before = "".join(lines[:limit])
+        candidate = checked(_ensure_trailing_newline(before) + assignment + "".join(lines[limit:]))
+        if candidate is not None:
+            return candidate
 
-    if not lines[end - 1].endswith("\n"):
-        lines[end - 1] += "\n"
-    lines.insert(end, "hooks = true\n")
-    return "".join(lines)
+    # Parse a single assignment at a time to find the feature declaration.
+    # Validate the whole edit so a match in a string or comment cannot change it.
+    boundaries = [index for index in top_level if start <= index < limit] + [limit]
+    for first, last in pairwise(boundaries):
+        statement = "".join(lines[first:last])
+        try:
+            entry = tomllib.loads(statement)
+        except tomllib.TOMLDecodeError:
+            continue
+        if features_index is not None:
+            if entry.get("hooks") is not False:
+                continue
+        elif not isinstance(entry.get("features"), dict):
+            continue
+
+        if features.get("hooks") is False:
+            for match in re.finditer(r"\bfalse\b", statement):
+                candidate = checked(edited(first, last, statement[:match.start()] + "true" + statement[match.end():]))
+                if candidate is not None:
+                    return candidate
+        else:
+            insertion = ", hooks = true" if entry["features"] else "hooks = true"
+            for match in reversed(list(re.finditer(r"\}", statement))):
+                candidate = checked(edited(first, last, statement[:match.start()] + insertion + statement[match.start():]))
+                if candidate is not None:
+                    return candidate
+    raise ValueError("JR-Bar could not safely edit Codex features.hooks. Set it to true in config.toml and retry.")
 
 
 def purge_config_backups(config: Path, *, dry_run: bool = False) -> list[Path]:
