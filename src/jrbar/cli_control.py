@@ -190,10 +190,17 @@ class CoreConnection:
             self._socket.close()
             self._socket = None
 
-    def _frames(self) -> Iterator[dict[str, Any]]:
+    def _time_left(self, deadline: float) -> float:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ControlError("the monitor did not answer in time")
+        return remaining
+
+    def _frames(self, deadline: float) -> Iterator[dict[str, Any]]:
         assert self._socket is not None
         while True:
             while b"\n" in self._buffer:
+                self._time_left(deadline)
                 line, _, rest = bytes(self._buffer).partition(b"\n")
                 self._buffer = bytearray(rest)
                 try:
@@ -205,6 +212,7 @@ class CoreConnection:
             if len(self._buffer) > 1 << 20:
                 raise ControlError("the monitor sent an oversized frame", 1)
             try:
+                self._socket.settimeout(self._time_left(deadline))
                 chunk = self._socket.recv(65536)
             except TimeoutError:
                 raise ControlError("the monitor did not answer in time", 1) from None
@@ -219,7 +227,7 @@ class CoreConnection:
         for frame in self._seen:
             if frame.get("t") == kind:
                 return frame
-        for frame in self._frames():
+        for frame in self._frames(time.monotonic() + self.timeout):
             self._seen.append(frame)
             if frame.get("t") == kind:
                 return frame
@@ -237,15 +245,17 @@ class CoreConnection:
         """Send one command and return its reply's ``result``; a refused
         reply raises with the daemon's own words."""
         assert self._socket is not None
+        deadline = time.monotonic() + self.timeout
         self._next_id += 1
         identifier = f"cli-{self._next_id}"
         frame = {"t": "command", "v": 1, "id": identifier, "name": name, "args": args}
         payload = (json.dumps(frame, separators=(",", ":"), ensure_ascii=True) + "\n").encode("ascii")
         try:
+            self._socket.settimeout(self._time_left(deadline))
             self._socket.sendall(payload)
         except OSError as exc:
             raise ControlError(f"could not send {name}: {exc}", 1) from None
-        for reply in self._frames():
+        for reply in self._frames(deadline):
             if reply.get("t") != "reply" or reply.get("id") != identifier:
                 self._seen.append(reply)
                 continue
