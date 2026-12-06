@@ -49,3 +49,30 @@ def test_atomic_replacement_and_directory_replacement_wake_the_watch(tmp_path):
         watcher.close()
         watcher._thread.join(timeout=3)
         assert not watcher._thread.is_alive()
+
+
+@pytest.mark.skipif(not hasattr(select, "kqueue"), reason="Darwin kqueue")
+def test_existing_file_writes_and_writes_after_replacement_wake_the_watch(tmp_path):
+    path = tmp_path / "settings.json"
+    replacement = tmp_path / "replacement"
+    replacement.write_text('{"replaced":true}')
+    path.write_text("{}")
+    watcher = SettingsWatcher([path])
+    try:
+        assert watcher._ready.wait(3)
+        assert watcher.changed(now=0)
+        path.write_text('{"enabled":true}')
+        assert watcher._dirty.wait(2)
+        assert watcher.changed(now=1)
+
+        os.replace(replacement, path)
+        assert watcher._dirty.wait(2)
+        assert watcher.changed(now=2)
+        with path.open("a") as handle:
+            handle.write("\n")
+        assert watcher._dirty.wait(2)
+        assert watcher.changed(now=3)
+    finally:
+        watcher.close()
+        watcher._thread.join(timeout=3)
+        assert not watcher._thread.is_alive()
