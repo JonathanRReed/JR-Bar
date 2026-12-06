@@ -19,7 +19,7 @@ DEFAULT_SHAPE = {
     "claude_files": 8317, "codex_files": 66, "grok_files": 76,
     "recent_claude": 24, "recent_codex": 12, "recent_bytes": 600_000,
     "active": 10, "registry_claude": 899, "registry_codex": 416,
-    "append_bytes_per_second": 41_000, "hooks_per_second": 4,
+    "append_bytes_per_second": 48_000, "hooks_per_second": 1,
     "t3_threads": 512, "t3_visible_threads": 64, "t3_runs_per_thread": 12, "clients": 2,
     "poll_seconds": 15,
 }
