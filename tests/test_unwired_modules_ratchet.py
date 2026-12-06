@@ -50,7 +50,7 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "jrbar"
 KNOWN_UNWIRED: dict[str, str] = {
     "claude_cli_usage": (
         "Reserved for a later release; 0.10.0 must not call it. "
-        "See docs/archive/2026-10-25-claude-cli-usage-pty.md."
+        "See docs/archive/2026-10-25-claude-cli-usage-pty.md in git history (a0ce52d7)."
     ),
 }
 

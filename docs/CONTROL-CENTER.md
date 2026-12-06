@@ -202,6 +202,6 @@ tell you, and what still has to be checked by hand on the Mac:
   for live providers.
 - Existing SidePulse Pro/Dot LED output still works.
 
-[FINAL-TESTING.md](FINAL-TESTING.md) is the full handoff and evidence boundary;
+FINAL-TESTING.md is the full handoff and evidence boundary;
 [PRODUCTION-RELEASE.md](PRODUCTION-RELEASE.md) is signing, notarization,
 installation and the update feed.

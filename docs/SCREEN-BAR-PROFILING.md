@@ -47,7 +47,7 @@ gap the native exporter closes. Until it exists, a trace alone does not
 complete a row of the matrix.
 
 For a CPU diagnostic, the Activity Monitor export and its analyzer are in
-[Local verification](LOCAL-VERIFICATION.md). The release gate takes its
+Local verification. The release gate takes its
 performance numbers from the evidence file described in the
 [production release gate](PRODUCTION-RELEASE.md).
 

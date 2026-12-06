@@ -55,8 +55,7 @@ install it. This page lists everything else.
 
 - [CONTRIBUTING](../CONTRIBUTING.md) and [AGENTS](../AGENTS.md) (for coding
   agents)
-- [Local verification](LOCAL-VERIFICATION.md) and
-  [final testing](FINAL-TESTING.md)
+- `make fast` for every change and `make final-test` before a release
 - [Releasing](PRODUCTION-RELEASE.md); `make release-check` runs the release
   preconditions without publishing
 - [Repository hygiene](REPOSITORY-HYGIENE.md)
@@ -70,8 +69,7 @@ install it. This page lists everything else.
 
 ## History
 
-Plans, audits, research notes and the pre-0.8 specs, kept for provenance.
-Nothing in the build reads them. They all live in [archive/](archive/): the
-dated plans and audits once they are done, the repair handoff, the 0.8 plan,
-the vision, the build spec, the feature disposition ledger, the upgrade
-ledger and the research notes.
+Plans, audits, research notes and the pre-0.8 specs lived in `docs/archive/`
+until 2026-12-06. Nothing in the build read them and no agent used them, so
+they were removed; git history keeps them. The upstream refresh ledgers
+`scripts/check_upstreams.py` reads stay in [archive/](archive/).

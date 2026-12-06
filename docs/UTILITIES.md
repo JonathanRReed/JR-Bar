@@ -59,7 +59,7 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > hotkey) draws the hidden items on the bar for the rehide delay; what the
 > run right of the notch cannot hold at once waits in the Hidden Items List, which
 > opens by itself when a reveal leaves items parked. Research and sources:
-> [archive/research/2026-10-07-menu-bar-ice-model.md](archive/research/2026-10-07-menu-bar-ice-model.md).
+> archive/research/2026-10-07-menu-bar-ice-model.md.
 >
 > **One engine, the divider.** The **divider** is the only engine: the
 > JR-Bar icon grows a blank spacer left of itself, capped under half the
