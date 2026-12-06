@@ -12,6 +12,7 @@ from . import audit
 from .grok_children import GROK_CHILD_LINKS, GrokChildLinks, stamp_child_identity
 from .hook_dedupe import HookEventDeduplicator
 from .ipc import ProviderRefreshHint, send_refresh_hint
+from .models import parse_utc_datetime
 from .origin import annotate_payload_with_origin
 from .private_io import append_private_text_at, ensure_private_directory
 from .provider_adapters import (
@@ -75,7 +76,8 @@ def format_hook_payload(
         return {"logged_at": timestamp, "event": payload}
     if isinstance(payload, dict):
         line = dict(payload)
-        line["logged_at"] = timestamp if logged_at is not None else line.get("logged_at") or timestamp
+        supplied = line.get("logged_at")
+        line["logged_at"] = supplied if logged_at is None and parse_utc_datetime(supplied) is not None else timestamp
         return line
     return {"logged_at": timestamp, "event": payload}
 

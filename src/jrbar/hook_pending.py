@@ -192,8 +192,6 @@ def request_from_pending_line(
     # hours later from registering whatever process reused the pid, so a
     # spooled line without one replays without its ppid too.
     started = finite_hook_number(ppid_start)
-    if type(ppid_start) in (int, float) and started is None:
-        return None
     if started is not None and started < 0.0:
         started = None
     # Lines from a shim older than the stamp replay at drain time. A stamp

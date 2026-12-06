@@ -2439,24 +2439,23 @@ def parse_log_line(provider: str, line: str, *, infer_provider: bool = True) -> 
     else:
         raw = obj
         logged_at = raw.get("logged_at") or raw.get("timestamp")
-    if not logged_at:
-        # Normalized hook records carry occurred_at_epoch and nothing
-        # else. Ignoring it re-stamped every REPLAYED event with parse
-        # time, so a replay-built monitor could never age anything out --
-        # yesterday's sessions read as seconds old on every refresh.
+    parsed_time = parse_utc_datetime(logged_at)
+    if parsed_time is None:
+        parsed_time = parse_utc_datetime(raw.get("timestamp"))
+    if parsed_time is None:
         epoch = obj.get("occurred_at_epoch")
-        if epoch is None and isinstance(raw, dict):
+        if epoch is None:
             epoch = raw.get("occurred_at_epoch")
-        if epoch is not None:
-            if type(epoch) not in (int, float):
-                return None
+        if type(epoch) in (int, float):
             try:
-                logged_at = datetime.fromtimestamp(epoch, timezone.utc)
+                parsed_time = datetime.fromtimestamp(epoch, timezone.utc)
             except (OverflowError, OSError, ValueError):
                 return None
-    parsed_time = datetime.now(timezone.utc) if logged_at is None else parse_utc_datetime(logged_at)
-    if parsed_time is None:
-        return None
+        elif epoch is not None or logged_at is not None or raw.get("timestamp") is not None:
+            # The ledger has no trustworthy time. Do not replay it as new work.
+            return None
+        else:
+            parsed_time = datetime.now(timezone.utc)
     if infer_provider:
         provider = infer_provider_from_payload(provider, raw)
 

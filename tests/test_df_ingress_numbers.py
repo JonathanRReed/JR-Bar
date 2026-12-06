@@ -40,7 +40,10 @@ def test_request_constructor_refuses_an_unrepresentable_epoch(field):
         HookIngressRequest("claude", "/logs/test.jsonl", "{}", **{field: HUGE})
 
 
-def test_spool_reader_refuses_an_unrepresentable_ppid_start():
-    assert request_from_pending_line(json.dumps({
-        "provider": "claude", "payload": "{}", "ppid": 10, "ppid_start": HUGE
-    })) is None
+def test_spool_reader_keeps_a_stop_without_an_unrepresentable_ppid_start():
+    payload = '{"hook_event_name":"Stop","session_id":"s1"}'
+    request = request_from_pending_line(json.dumps({
+        "provider": "claude", "payload": payload, "ppid": 10, "ppid_start": HUGE
+    }))
+    assert request.payload_text == payload
+    assert request.ppid is request.ppid_start is None
