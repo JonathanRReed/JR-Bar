@@ -234,21 +234,23 @@ TABLE_RETRY_SECONDS = 2.0
 TABLE_FAILURE_BACKOFF_SECONDS = 10.0
 
 
-def list_processes(runner=subprocess.run, *, fresh: bool = False) -> dict[int, ProcessEntry]:
+def list_processes(runner=subprocess.run, *, fresh: bool = False,
+                   required_pid: int | None = None) -> dict[int, ProcessEntry]:
     """One ``ps`` fork for the whole table; empty on any failure.
 
     ``fresh`` reads past the cache, and refreshes it for everyone: a process
     younger than the cached table -- an agent started a second ago -- is
-    not in it.
+    not in it. ``required_pid`` bypasses a cached table missing that process.
 
     This waits on a child process, so it never runs on the daemon's run
     loop: code there reads ``cached_process_table()`` and asks a
     ``ProcessTableRefresher`` for a newer one."""
     global _table_cache
     cacheable = runner is subprocess.run
-    if cacheable and not fresh and _table_cache is not None:
-        at, table = _table_cache
-        if time.monotonic() - at < TABLE_CACHE_SECONDS:
+    cached = _table_cache
+    if cacheable and not fresh and cached is not None:
+        at, table = cached
+        if time.monotonic() - at < TABLE_CACHE_SECONDS and (required_pid is None or required_pid in table):
             return table
     captured_at = time.monotonic()
     table = _list_processes_uncached(runner)
@@ -623,13 +625,8 @@ def note_hook_payload(
             return
         if type(occurred) in {float, int} and occurred <= existing.ended_at_epoch:
             return
-    warm_table = cached_process_table() if table_loader is list_processes else None
-    table = table_loader()
+    table = list_processes(required_pid=start_pid) if table_loader is list_processes else table_loader()
     if start_pid is not None:
-        if start_pid not in table and warm_table is not None and table is warm_table[1]:
-            # A hook can start after the cached table was captured. A
-            # cache miss already read the live table and needs no retry.
-            table = list_processes(fresh=True)
         origin = table.get(start_pid)
         if origin is None:
             return
