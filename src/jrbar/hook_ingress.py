@@ -178,7 +178,7 @@ class AppOwnedHookIngressProcessor:
             refresh_hint_handler=self.refresh_hint_handler,
             appended_handler=self.appended_handler,
             deduplicator_for=self.deduplicator_for,
-            infer_provider=owner is None,
+            **({"infer_provider": False} if owner is not None else {}),
             **_replay_arguments(request),
         )
 
@@ -362,7 +362,7 @@ def _process_request(request: HookIngressRequest) -> object:
         request.provider,
         Path(request.log_path),
         request.payload_text,
-        infer_provider=owner is None,
+        **({"infer_provider": False} if owner is not None else {}),
         **_replay_arguments(request),
     )
 
