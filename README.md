@@ -167,8 +167,7 @@ JR-Bar refreshes only hooks its detector can prove JR-Bar already manages;
 inactive hooks stay inactive and custom log paths stay in place. Codex's
 trust hash is recomputed locally for the exact command written. How each
 provider is read, and what its usage windows mean, is in
-[docs/NATIVE-PROVIDERS.md](docs/NATIVE-PROVIDERS.md);
-adding one is [docs/PROVIDER-ADAPTER-GUIDE.md](docs/PROVIDER-ADAPTER-GUIDE.md).
+[docs/NATIVE-PROVIDERS.md](docs/NATIVE-PROVIDERS.md).
 
 ## Install
 
@@ -269,8 +268,7 @@ background service pushes `state`, `lights`, `settings` and `event` documents, t
 sends commands (`open_session`, `answer_ask`, `set_setting`,
 `preview_program`, `deck_press`, …) and replaces its model wholesale on
 every frame. The contract is [docs/CORE-PROTOCOL.md](docs/CORE-PROTOCOL.md);
-the process map, data paths and module map are
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the bundle and signing are
+the bundle and signing are
 [packaging/README.md](packaging/README.md).
 
 ## Development

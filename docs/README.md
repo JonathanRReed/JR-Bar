@@ -38,12 +38,9 @@ install it. This page lists everything else.
 
 ## How it works
 
-- [Architecture](ARCHITECTURE.md): the three processes, data paths and
-  the module map
 - [Core protocol](CORE-PROTOCOL.md): every document and command between
   the app and the daemon
-- [Native provider usage](NATIVE-PROVIDERS.md) and the
-  [provider adapter guide](PROVIDER-ADAPTER-GUIDE.md)
+- [Native provider usage](NATIVE-PROVIDERS.md)
 - [Top-of-screen contract](TOP-OF-SCREEN.md): how Notch, Screen Bar, Menu
   Bar and Dock share the top of the display
 - [Effect authoring guide](EFFECT-AUTHORING-GUIDE.md)
