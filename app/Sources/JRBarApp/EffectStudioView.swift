@@ -65,8 +65,8 @@ struct EffectStudioView: View {
     var effectsRoom: some View {
         Group {
             if !store.isLive {
-                WindowEmptyState(symbol: "bolt.horizontal.circle", title: MonitorWords.label,
-                                 text: "The effect registry, packs and assignments live in the background service. The studio fills in when the background service reconnects.",
+                WindowEmptyState(symbol: "bolt.horizontal.circle", title: "No effects to show",
+                                 text: MonitorWords.waitingFor("Effects, packs and assignments"),
                                  tint: Tone.neutral.color)
             } else if store.catalog == nil, let error = store.loadError, !store.loading {
                 WindowEmptyState(symbol: "exclamationmark.triangle", title: "Could not load effects",
@@ -228,7 +228,7 @@ struct EffectLibraryPane: View {
     private var emptyState: some View {
         if store.catalog?.effects.isEmpty ?? true {
             WindowEmptyState(symbol: "sparkles", title: "No effects installed",
-                             text: "The registry is empty — import a pack from the toolbar to add some.")
+                             text: "The registry is empty. Import a pack from the toolbar to add some.")
         } else {
             VStack(spacing: 6) {
                 WindowEmptyState(symbol: "magnifyingglass", title: store.search.isEmpty ? "Nothing in this filter" : "Nothing matches",
@@ -391,7 +391,7 @@ struct EffectInspectorPane: View {
                 .frame(maxWidth: .infinity)
                 .help("Previewing on \(shape)")
             if store.reduceMotion, let fallback = effect.reduceMotionFallback {
-                Label("Reduce Motion is on — “\(store.catalog?.effect(fallback)?.label ?? fallback)” plays instead",
+                Label("Reduce Motion is on. “\(store.catalog?.effect(fallback)?.label ?? fallback)” plays instead",
                       systemImage: "figure.walk.motion")
                     .jrbarType(.caption)
                     .foregroundStyle(.secondary)
@@ -416,7 +416,7 @@ struct EffectInspectorPane: View {
                 }
                 .disabled(store.hardwarePreviewActive || store.hardwarePreviewInFlight || !store.isLive)
                 .help(store.previewSurface.map { "Play this effect on \($0.name) (\($0.ledCount) LEDs) for 5 seconds, then revert" }
-                      ?? "No strip or Dot is connected — play it on the Screen Bar for 5 seconds, then revert")
+                      ?? "No strip or Dot is connected. Play it on the Screen Bar for 5 seconds, then revert")
                 Button {
                     store.beginAssigning(effect)
                 } label: {
@@ -686,7 +686,7 @@ struct PaletteEditor: View {
     var body: some View {
         HStack(spacing: 6) {
             if colors.isEmpty {
-                Text(allowEmpty ? "None yet — tones come from the session's colour" : "None yet")
+                Text(allowEmpty ? "None yet: tones come from the session's colour" : "None yet")
                     .jrbarType(.caption)
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1017,7 +1017,7 @@ struct ProviderPlaybackRow: View {
             }
             .buttonStyle(.plain)
             .help(playback.provider.map { "Show \(effectLabel($0))" }
-                  ?? "No motion of its own — assign one to \(playback.name)")
+                  ?? "No motion of its own. Assign one to \(playback.name)")
             ForEach(playback.instances) { assignment in
                 subline(assignment, detail: "instance \(instanceName(of: assignment))")
             }
@@ -1257,11 +1257,11 @@ struct AssignSheet: View {
             Picker("State", selection: $store.draftTarget) {
                 ForEach(EffectSemantic.assignable) { Text($0.label).tag($0.rawValue) }
             }
-            Text("Ask and Error keep their reserved alerts. Change their colours in \(SurfaceWords.settings) > Devices.")
+            Text("Ask and Error keep their reserved alerts. Change their colours in \(SettingsPageNames.path(SettingsPageNames.lights)).")
                 .jrbarType(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Working, idle and the rest are looks, not events — set them per provider or under Lighting.")
+            Text("Working, idle and the rest are looks, not events. Set them per provider or under Lighting.")
                 .jrbarType(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

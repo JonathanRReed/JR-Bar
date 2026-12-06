@@ -66,21 +66,13 @@ struct StatusMarkState: Equatable {
 /// the lights are playing, and one line per provider shown in the menu bar.
 /// Raw socket reasons and the daemon's `why` codes stay in the log.
 enum StatusMenuLines {
-    /// "Monitor · Connected", "Monitor · Reconnecting…", "Monitor · Not
-    /// connected. The background service is not running.", or the supervisor's own
-    /// sentence while it restarts or has given up.
+    /// "Background service · Connected", "Starting the background service…",
+    /// or, whatever stopped it, the one headline every surface uses. The cause
+    /// is in the panel and Settings; the restart is the item below this line.
     static func monitor(_ connection: CoreModel.Connection, hasState: Bool,
                         supervisor: CoreSupervisor.State? = nil) -> String {
-        switch supervisor {
-        case .crashed(let failures)?: return MonitorWords.crashed(failures: failures)
-        case .backingOff(let failures, let delay)?: return MonitorWords.restarting(failures: failures, delay: delay)
-        default: break
-        }
+        if MonitorWords.isOffline(connection, supervisor: supervisor) { return MonitorWords.label }
         let status = MonitorWords.connection(connection, hasState: hasState)
-        if case .disconnected(let reason) = connection {
-            return MonitorWords.reason(reason) == MonitorWords.notRunning
-                ? "JR-Bar's background service stopped" : "Background service unavailable"
-        }
         if case .connecting = connection { return status }
         return "Background service · \(status)"
     }

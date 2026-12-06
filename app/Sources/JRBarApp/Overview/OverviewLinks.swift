@@ -53,7 +53,7 @@ struct OverviewLink: Identifiable, Hashable, Sendable {
     /// The tooltip text: title, subtitle, then every fact on its own
     /// line — what `help()` says and VoiceOver repeats.
     var helpText: String {
-        var lines = [subtitle.map { "\(title) — \($0)" } ?? title]
+        var lines = [subtitle.map { "\(title): \($0)" } ?? title]
         lines.append(contentsOf: facts.map { "\($0.label): \($0.value)" })
         return lines.joined(separator: "\n")
     }
@@ -111,14 +111,14 @@ enum OverviewLinkage {
 
     private static func coreLink(_ s: Snapshot, now: Date) -> OverviewLink {
         var facts: [OverviewLinkFact] = []
-        facts.append(.init("Link", s.connected ? "Connected" : (s.connecting ? MonitorWords.reconnecting : "Not connected")))
+        facts.append(.init("Link", s.connected ? "Connected" : (s.connecting ? MonitorWords.reconnecting : MonitorWords.label)))
         if let version = s.coreVersion { facts.append(.init("Version", version)) }
         if let pid = s.corePID { facts.append(.init("Background service pid", "\(pid)")) }
         if s.connected, let at = s.connectedAt {
             facts.append(.init("Connected for", AgentMonitorFeed.ageText(now.timeIntervalSince(at))))
         }
         if s.connected, s.stateStale, let age = s.stateAge {
-            facts.append(.init("Last update", "\(AgentMonitorFeed.ageText(age)) ago — the background service is quiet"))
+            facts.append(.init("Last update", "\(AgentMonitorFeed.ageText(age)) ago: the background service is quiet"))
         }
         if s.inFlight > 0 { facts.append(.init("In flight", "\(s.inFlight)")) }
         if let reason = s.offlineReason, !reason.isEmpty, !s.connected {
@@ -138,7 +138,7 @@ enum OverviewLinkage {
             subtitle = s.stateStale ? "Connected · quiet" : "Connected"
         } else {
             tone = s.connecting ? .busy : .down
-            subtitle = s.connecting ? MonitorWords.reconnecting : "Not connected"
+            subtitle = s.connecting ? MonitorWords.reconnecting : MonitorWords.label
         }
         return OverviewLink(
             id: "core", group: .core,

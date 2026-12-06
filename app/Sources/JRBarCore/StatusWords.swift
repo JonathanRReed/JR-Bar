@@ -54,11 +54,91 @@ public enum MonitorWords {
         return "The background service stopped. Restarting in \(seconds) s."
     }
 
-    /// The supervisor gave up after too many exits in a short time.
+    /// The supervisor gave up after too many exits in a short time. The
+    /// restart action sits beside this sentence on every surface, so it does
+    /// not name a place to find it.
     public static func crashed(failures: Int) -> String {
         let times = failures == 1 ? "once" : "\(failures) times"
-        return "The background service crashed \(times). Restart it from the panel."
+        return "The background service crashed \(times)."
     }
+
+    // MARK: The one offline state
+
+    /// The action every surface offers while the background service is
+    /// stopped. One verb, one object, so a person who learned it on the panel
+    /// finds the same button in Settings, Usage Center, Setup and the menu.
+    public static let restartAction = "Restart background service"
+
+    /// What the person is told after pressing the action.
+    public static let restartingNow = "Restarting the \(SurfaceWords.backgroundService)…"
+
+    /// Whether the connection is a service that has stopped, as opposed to one
+    /// that is still coming up. The first couple of attempts and a connection
+    /// that is waiting for its first update are progress, not an outage;
+    /// every other state that is not live offers the restart.
+    public static func isOffline(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil) -> Bool {
+        switch supervisor {
+        case .crashed?, .backingOff?: return true
+        default: break
+        }
+        switch connection {
+        case .connected: return false
+        case .connecting(let attempt): return attempt > 2
+        case .disconnected, .idle: return true
+        }
+    }
+
+    /// Where the service is: serving, coming up, or stopped.
+    public enum Phase: Equatable, Sendable { case live, starting, offline }
+
+    public static func phase(_ connection: CoreModel.Connection, hasState: Bool,
+                             supervisor: CoreSupervisor.State? = nil) -> Phase {
+        if isOffline(connection, supervisor: supervisor) { return .offline }
+        return connection == .connected && hasState ? .live : .starting
+    }
+
+    /// The one-line cause under the headline, from what the connection and
+    /// the supervisor say. The same sentence on every surface.
+    public static func offlineCause(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil) -> String {
+        switch supervisor {
+        case .crashed(let failures)?: return crashed(failures: failures)
+        case .backingOff(let failures, let delay)?: return restarting(failures: failures, delay: delay)
+        default: break
+        }
+        switch connection {
+        case .disconnected(let reason): return self.reason(reason)
+        case .connecting: return "The connection dropped. JR-Bar is trying to reconnect."
+        case .connected, .idle: return sentence
+        }
+    }
+
+    /// What a surface says while the service is stopped: the headline, the
+    /// cause, the action. `kept` is what the surface still shows from before
+    /// ("Showing the last readings."), when it shows anything.
+    public struct OfflineNotice: Equatable, Sendable {
+        public let title: String
+        public let detail: String
+        public let actionTitle: String
+    }
+
+    public static func offlineNotice(_ connection: CoreModel.Connection = .idle, supervisor: CoreSupervisor.State? = nil,
+                                     kept: String? = nil) -> OfflineNotice {
+        let cause = offlineCause(connection, supervisor: supervisor)
+        return OfflineNotice(title: label, detail: kept.map { cause + " " + $0 } ?? cause, actionTitle: restartAction)
+    }
+
+    /// The status item's tooltip line while the service is stopped: what is
+    /// wrong, and where the action is.
+    public static let menuHint = "\(label). Choose \(restartAction) in this menu."
+
+    /// "Showing the last readings it reported." The old figures stay on the
+    /// screen, marked, rather than being erased.
+    public static func keptLine(_ what: String) -> String { "Showing the last \(what) it reported." }
+
+    /// What an empty window says while there is nothing to read: what is
+    /// missing and what brings it back. The headline and the action are the
+    /// banner's, so they are not said twice.
+    public static func waitingFor(_ what: String) -> String { "\(what) will show here once the \(SurfaceWords.backgroundService) is running." }
 
     /// Lowercased fragments of the client's reasons and strerror texts,
     /// each with its sentence. Checked in order.

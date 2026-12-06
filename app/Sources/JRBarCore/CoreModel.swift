@@ -96,6 +96,9 @@ public final class CoreModel {
     /// Called with every `settings` frame, after the model has taken it.
     @ObservationIgnored public var onSettingsFrame: (@MainActor (CoreSettings) -> Void)?
     public private(set) var connection: Connection = .idle
+    /// What the app's supervisor says about the daemon process, so every
+    /// surface tells the same cause when the service is stopped.
+    public var supervisorState: CoreSupervisor.State?
     public private(set) var hello: CoreHello?
     // Keep the stored name used by the app's unobserved snapshot reader.
     @ObservationIgnored private var _state: CoreState?
@@ -411,7 +414,7 @@ public final class CoreModel {
     /// nothing put on the socket.
     nonisolated static let demoRefusal = CoreReply(
         id: "", ok: false,
-        error: CoreReplyError(code: "demo", message: "That is the demo ask — nothing was sent to any agent"))
+        error: CoreReplyError(code: "demo", message: "That is the demo ask. Nothing was sent to any agent"))
 
     /// The `answer_ask` arguments for a decision word — pure, so what an
     /// Always allow or a picked option puts on the wire is a test.

@@ -33,7 +33,7 @@ struct OverviewGraphView: View {
             if !store.isLive, !store.roster.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "bolt.horizontal.circle").foregroundStyle(Tone.neutral.color)
-                    Text("\(MonitorWords.sentence) Showing the last roster it reported.")
+                    Text(MonitorWords.keptLine("roster"))
                         .jrbarType(.caption).foregroundStyle(.secondary)
                     Spacer()
                 }
@@ -54,8 +54,8 @@ struct OverviewGraphView: View {
     @ViewBuilder
     private var emptyState: some View {
         if !store.isLive, store.roster.isEmpty {
-            OverviewEmptyState(symbol: "bolt.horizontal.circle", title: MonitorWords.label,
-                               text: "The graph draws the background service's roster. It fills in when the background service reconnects.")
+            OverviewEmptyState(symbol: "bolt.horizontal.circle", title: "No graph to show",
+                               text: MonitorWords.waitingFor("The graph"))
         } else if store.graphScope == .active {
             OverviewEmptyState(symbol: "point.3.connected.trianglepath.dotted", title: "Nothing running",
                                text: store.search.isEmpty

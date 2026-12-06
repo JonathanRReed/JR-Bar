@@ -56,7 +56,7 @@ struct OverviewView: View {
                 } label: {
                     Image(systemName: "checkmark.circle")
                 }
-                .help("Completion actions — clear acknowledged runs, or undo the last clear")
+                .help("Completion actions: clear acknowledged runs, or undo the last clear")
                 .accessibilityLabel("Completion actions")
             }
             ToolbarItem(placement: .primaryAction) {
@@ -302,8 +302,8 @@ struct OverviewView: View {
             }
             Divider()
             if !store.isLive, store.roster.isEmpty {
-                OverviewEmptyState(symbol: "bolt.horizontal.circle", title: MonitorWords.label,
-                                   text: "The roster comes from the background service. Rows appear when the background service reconnects.",
+                OverviewEmptyState(symbol: "bolt.horizontal.circle", title: "No roster to show",
+                                   text: MonitorWords.waitingFor("The roster"),
                                    tint: Tone.neutral.color)
             } else if !store.isLive {
                 // The window is the record of what happened — a dead
@@ -311,7 +311,7 @@ struct OverviewView: View {
                 // and disclaimed, with live actions gated by `canOpen`/
                 // `askAction` which already refuse remote/dead work.
                 WindowNoticeRow(symbol: "bolt.horizontal.circle.fill", tint: Tone.neutral.color,
-                                text: "\(MonitorWords.sentence) Showing the last roster it reported.")
+                                text: MonitorWords.keptLine("roster"))
                     .padding(.horizontal, 10).padding(.vertical, 6)
                 rosterTable.opacity(0.55)
             } else if let error = store.error, store.roster.isEmpty {
@@ -387,7 +387,7 @@ struct OverviewView: View {
                                         .foregroundStyle(.secondary).jrbarType(.caption)
                                 }
                                 .buttonStyle(.plain)
-                                .help("\(entry.session.workers) workers — show only this session's workers")
+                                .help("\(entry.session.workers) workers: show only this session's workers")
                             }
                             if store.showsUnseenDot(entry) {
                                 // `state.unseen_completions`: finished
@@ -486,7 +486,7 @@ struct OverviewView: View {
                         .disabled(entry.map { !store.canOpen($0) } ?? true)
                         .help(entry.map { e in store.canOpen(e)
                             ? "Open the session's terminal"
-                            : "A remote session — open it on \(e.session.origin?.label ?? "that Mac")" } ?? "")
+                            : "A remote session. Open it on \(e.session.origin?.label ?? "that Mac")" } ?? "")
                     if let entry, !entry.session.remote, let ask = store.deskAsk(for: entry), AskVerbs.chooses(ask) {
                         // A held question: its options, through the hook.
                         Divider()
@@ -523,7 +523,7 @@ struct OverviewView: View {
                         Button("Mark reviewed") { Task { await store.markReviewed(entry: entry) } }
                             .disabled(entry.session.remote || entry.session.ask != nil)
                             .help(entry.session.ask != nil
-                                ? "A row pinned by an open ask cannot be dismissed — answer it first"
+                                ? "A row pinned by an open ask cannot be dismissed. Answer it first"
                                 : (entry.session.remote
                                     ? "A remote session is the peer's to manage"
                                     : "Acknowledge until the session next speaks"))
@@ -662,7 +662,7 @@ struct OverviewAttentionCell: View {
             }
             if entry.axes?.outcome == "failed" {
                 Image(systemName: "xmark.octagon.fill").foregroundStyle(Tone.failure.color)
-                    .help("Run failed — outcome reported by the background service")
+                    .help("Run failed: outcome reported by the background service")
             }
             if let waiting = OverviewStore.waitingText(entry, now: now) {
                 Text(waiting).jrbarType(.caption)
@@ -708,7 +708,7 @@ struct CompareRunsSheet: View {
                     .keyboardShortcut(.cancelAction)
             }
             if comparison.warnings.contains("not_a_controlled_benchmark") {
-                Label("Uncontrolled runs — not a fair model benchmark.",
+                Label("Uncontrolled runs, not a fair model benchmark.",
                       systemImage: "exclamationmark.triangle")
                     .jrbarType(.caption).foregroundStyle(Tone.neutral.color)
             }
@@ -781,7 +781,7 @@ struct CompareRunsSheet: View {
                 Text(Self.gapText(gap)).jrbarType(.caption).foregroundStyle(Tone.neutral.color)
             }
             if usage(comparison.a)?.estimatedCostUSD != nil || usage(comparison.b)?.estimatedCostUSD != nil {
-                Text("Costs are API-equivalent estimates from list prices — not invoices, and not a verdict on which model is better.")
+                Text("Costs are API-equivalent estimates from list prices, not invoices, and not a verdict on which model is better.")
                     .jrbarType(.caption).foregroundStyle(.tertiary)
             }
         }

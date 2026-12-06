@@ -40,18 +40,17 @@ final class SettingsStore {
 
         var title: String {
             switch self {
-            case .general: return "General"
-            case .agents: return SurfaceWords.agents
-            case .alerts: return "Alerts"
-            case .devices: return "Lights"
-            case .utilities: return "Notch & Tools"
-            case .toys: return SurfaceWords.toys
+            case .general: return SettingsPageNames.general
+            case .agents: return SettingsPageNames.agents
+            case .alerts: return SettingsPageNames.alerts
+            case .devices: return SettingsPageNames.lights
+            case .utilities, .notch: return SettingsPageNames.notchAndTools
+            case .toys: return SettingsPageNames.toys
             case .shortcuts: return "Shortcuts"
             case .remote: return "Remote"
-            case .notch: return "Notch & Tools"
             case .privacy: return "Privacy"
             case .integrations: return "Integrations"
-            case .advanced: return "Advanced"
+            case .advanced: return SettingsPageNames.advanced
             }
         }
 
@@ -265,6 +264,13 @@ final class SettingsStore {
     var sheet: SettingsSheet?
     var advancedGroups: Set<SettingsAdvancedGroup> = []
     var onRestartService: (@MainActor () -> Void)?
+    /// The one offline notice, with what this window still shows.
+    var offlineNotice: MonitorWords.OfflineNotice {
+        MonitorWords.offlineNotice(core.connection, supervisor: core.supervisorState, kept: "Your settings are saved.")
+    }
+
+    /// Whether the background service is stopped, rather than still coming up.
+    var serviceStopped: Bool { MonitorWords.isOffline(core.connection, supervisor: core.supervisorState) }
 
     var page: Page = .general {
         // A search hit names its row only on its own page; choosing any
@@ -1937,7 +1943,7 @@ final class SettingsStore {
                 generated: Date())
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(DiagnosticsReport.text(facts), forType: .string)
-            self.show(status: "Diagnostics copied — paste them into a report or a session")
+            self.show(status: "Diagnostics copied: paste them into a report or a session")
         }
     }
 
@@ -2083,7 +2089,7 @@ final class SettingsStore {
             if problems.isEmpty {
                 self.show(status: summary)
             } else {
-                self.report(error: summary + " — " + problems.joined(separator: "; "))
+                self.report(error: summary + ": " + problems.joined(separator: "; "))
             }
         }
     }

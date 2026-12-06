@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             NSLog("JR-Bar: %@", notice)
             lockNotice = notice
         }) else {
-            let line = "JR-Bar is already running — this instance yields."
+            let line = "JR-Bar is already running. This instance yields."
             instanceLog.notice("\(line, privacy: .public)")
             print(line)
             // Whoever opened this copy wanted JR-Bar in front of them: ask
@@ -304,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         statusItem.onTogglePanel = { [weak panel] in panel?.toggle() }
         statusItem.onUnsnoozeAll = { [weak core] in core?.snooze(session: nil, seconds: 0) }
+        statusItem.onRestartService = { [weak store] in store?.restartCore() }
         // Menu open is the reader's moment: force a usage refresh so the
         // meters answer with now, not the idle cadence's last reading.
         // The daemon admission-controls the poke, so rapid opens cost
@@ -862,6 +863,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if isolatedPreview == nil {
             let setup = SetupWindowController.shared
             setup.store.model = .live(core: core)
+            setup.store.onRestartService = { [weak self] in self?.store?.restartCore() }
             setup.store.model.permissionPlan = { [weak self, weak core] in
                 guard let self else { return SetupPermissionPlan(active: []) }
                 let toys = self.toysStore?.state ?? self.appState.toys
@@ -1220,6 +1222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         supervisor.onStateChange = { [weak self, weak core, weak store] state in
             Task { @MainActor [weak self, weak core, weak store] in
                 store?.supervisorState = state
+                core?.supervisorState = state
                 if case .running = state { core?.retryNow() }
                 self?.coreDidChange()
             }
@@ -2307,7 +2310,7 @@ extension AppDelegate {
         }
         router.menuBar = { [weak self] verb in
             guard let menuBar = self?.utilitiesStore?.menuBar, menuBar.isOn else {
-                return "The Menu Bar utility is off — turn it on in Utilities."
+                return "The Menu Bar utility is off. Turn it on in \(SettingsPageNames.path(SettingsPageNames.notchAndTools))."
             }
             switch verb {
             case .reveal: menuBar.menuBarActionsRevealHidden(menuBar.actions)

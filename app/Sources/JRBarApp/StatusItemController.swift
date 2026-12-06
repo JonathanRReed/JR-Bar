@@ -47,6 +47,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private let detailItem = NSMenuItem()
     private let feedItem = NSMenuItem()
     private let coreItem = NSMenuItem()
+    /// "Restart background service", listed only while the service is stopped.
+    private let restartItem = NSMenuItem()
+    /// The tooltip's line about a stopped service, nil while it is not.
+    private var offlineTip: String?
     /// One line per metered provider, under the lights line.
     private(set) var usageItems: [NSMenuItem] = []
     private var lastCoreDescription: String?
@@ -129,6 +133,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// its item is listed only then (`PanelStore.hasCreatorMicro`).
     var showsCreatorMicro: (@MainActor () -> Bool)?
     var onUnsnoozeAll: (@MainActor () -> Void)?
+    /// Restart the background service: the action every offline surface offers.
+    var onRestartService: (@MainActor () -> Void)?
     var isScreenBarShown = true { didSet { showBarItem.state = isScreenBarShown ? .on : .off } }
     private(set) var iconStyle: StatusIconStyle = .mark
 
@@ -208,6 +214,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         detailItem.isEnabled = false
         feedItem.isEnabled = false
         coreItem.isEnabled = false
+        restartItem.title = MonitorWords.restartAction
+        restartItem.target = self
+        restartItem.action = #selector(restartService(_:))
+        restartItem.isHidden = true
         snoozedItem.isHidden = true
         snoozedItem.target = self
         snoozedItem.action = #selector(unsnoozeAll(_:))
@@ -224,6 +234,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         menu.addItem(headerItem)
         menu.addItem(detailItem)
         menu.addItem(coreItem)
+        menu.addItem(restartItem)
         menu.addItem(feedItem)
         menu.addItem(snoozedItem)
         menu.addItem(escalationItem)
@@ -952,6 +963,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         var tip = currentSpec.map {
             StatusIconRenderer.tooltip($0, headline: stateSummary, sessionLines: sessionLines)
         } ?? stateSummary
+        if let offlineTip { tip += "\n" + offlineTip }
         if let desiredLabel { tip += "\n" + desiredLabel }
         if hiddenCount > 0 {
             tip += "\n\(hiddenCount) hidden. Hover or click the blank stretch to show."
@@ -1148,7 +1160,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         guard active else { return }
         let what = stage >= 3 ? "Chime" : "Menu bar"
         escalationItem.attributedTitle = NSAttributedString(
-            string: "Escalating: \(what.lowercased()) — an ask is unanswered", attributes: [
+            string: "Escalating: \(what.lowercased()), an ask is unanswered", attributes: [
                 .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
                 .foregroundColor: NSColor.systemOrange,
             ])
@@ -1169,6 +1181,13 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             headerItem.isHidden = hidesSummary
             detailItem.isHidden = hidesSummary
             feedItem.isHidden = hidesSummary
+        }
+        let offline = MonitorWords.isOffline(connection, supervisor: supervisor)
+        restartItem.isHidden = !offline
+        let tip = offline ? MonitorWords.menuHint : nil
+        if tip != offlineTip {
+            offlineTip = tip
+            syncTooltip()
         }
         let monitor = StatusMenuLines.monitor(connection, hasState: hasState, supervisor: supervisor)
         let description = hasState && !isLive ? "\(monitor) · Last known state" : monitor
@@ -1220,7 +1239,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         snoozedItem.isHidden = count <= 0
         guard count > 0 else { return }
         let noun = count == 1 ? "1 session snoozed" : "\(count) sessions snoozed"
-        snoozedItem.attributedTitle = NSAttributedString(string: "\(noun) — unsnooze all", attributes: [
+        snoozedItem.attributedTitle = NSAttributedString(string: "\(noun): unsnooze all", attributes: [
             .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
             .foregroundColor: NSColor.secondaryLabelColor,
         ])
@@ -1292,6 +1311,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     @objc private func unsnoozeAll(_ sender: Any?) {
         onUnsnoozeAll?()
+    }
+
+    @objc private func restartService(_ sender: Any?) {
+        onRestartService?()
     }
 
     /// One of the catalog's verbs, named by the item's `representedObject`.
