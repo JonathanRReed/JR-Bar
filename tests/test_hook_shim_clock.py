@@ -185,10 +185,10 @@ class _HoldingIngress:
                         break
                     chunks.append(chunk)
                 self.request = decode_hook_ingress_request(b"".join(chunks))
+                connection.sendall(encode_hook_ingress_response(HookIngressDisposition.ACCEPTED))
                 self.received.set()
                 if not self.release.wait(HANG_BOUND_SECONDS):
                     return
-                connection.sendall(encode_hook_ingress_response(HookIngressDisposition.ACCEPTED))
                 connection.sendall(self.VERDICT)
 
     def close(self) -> None:

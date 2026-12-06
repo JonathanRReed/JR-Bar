@@ -405,11 +405,9 @@ static int refused_for_later(const char *reply, size_t len) {
  * when the budget or an error cut the send short. A truncated frame never
  * decodes (the daemon records refused_invalid), so all three are spooled.
  *
- * With `reply` (--decide) the read runs until the daemon closes the
- * connection, the buffer is full or `decide_deadline` passes, and the bytes
- * read land in `reply`/`*reply_len`. Only the send is held to `deadline`:
- * the frame reaches the daemon inside the hook budget either way, and the
- * wait after it is the decide lane's own bound. */
+ * With `reply` (--decide), wait for admission within the short reply
+ * budget. Only an accepted frame can wait until `decide_deadline` for
+ * a human verdict. */
 static int deliver(const char *dir, const char *frame, size_t frame_len, uint64_t deadline,
                    char *reply, size_t reply_cap, size_t *reply_len, uint64_t decide_deadline) {
     struct sockaddr_un addr;
@@ -443,12 +441,20 @@ static int deliver(const char *dir, const char *frame, size_t frame_len, uint64_
     pfd.events = POLLIN;
     if (reply) {
         size_t got = 0;
+        uint64_t read_deadline = now_ms() + REPLY_TIMEOUT_MS;
+        int accepted = 0;
         while (got < reply_cap) {
-            left = (int64_t)decide_deadline - (int64_t)now_ms();
+            left = (int64_t)read_deadline - (int64_t)now_ms();
             if (left <= 0 || poll(&pfd, 1, (int)left) <= 0) break;
             ssize_t n = read(fd, reply + got, reply_cap - got);
             if (n <= 0) break;
             got += (size_t)n;
+            if (!accepted && memchr(reply, '\n', got)) {
+                static const char ack[] = "accepted\n";
+                if (got < sizeof ack - 1 || memcmp(reply, ack, sizeof ack - 1) != 0) break;
+                accepted = 1;
+                read_deadline = decide_deadline;
+            }
         }
         *reply_len = got;
         close(fd);

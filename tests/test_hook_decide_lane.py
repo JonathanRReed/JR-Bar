@@ -286,6 +286,62 @@ def _spawn(shim: Path, sock_dir: Path, provider: str, payload: dict, *extra: str
     return process
 
 
+def test_decide_steps_aside_when_ingress_never_acknowledges(shim: Path, sock_dir: Path) -> None:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind(str(sock_dir / "hook-ingress.sock"))
+        server.listen()
+        server.settimeout(5)
+        with _spawn(shim, sock_dir, "claude", PERMISSION, "--decide") as process:
+            try:
+                peer, _ = server.accept()
+                with peer:
+                    peer.settimeout(5)
+                    with peer.makefile("rb") as reader:
+                        assert decode_hook_ingress_request(reader.read()) is not None
+                    assert process.communicate(timeout=2) == (b"", b"")
+                    assert process.returncode == 0
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=5)
+    assert not (sock_dir / "claude.pending.jsonl").exists()
+
+
+def test_python_decide_uses_a_short_admission_deadline(tmp_path: Path) -> None:
+    now = 0.0
+
+    class SilentPeer:
+        def connect(self, _path):
+            pass
+
+        def sendall(self, _payload):
+            pass
+
+        def shutdown(self, _how):
+            pass
+
+        def settimeout(self, timeout):
+            self.timeout = timeout
+
+        def recv(self, _size):
+            nonlocal now
+            now += self.timeout
+            raise TimeoutError
+
+        def close(self):
+            pass
+
+    disposition = submit_hook_ingress_for_decision(
+        HookIngressRequest("claude", str(tmp_path / "events.jsonl"), "{}", decide_ms=50_000),
+        socket_path=tmp_path / "hook-ingress.sock",
+        socket_factory=lambda *_args: SilentPeer(),
+        require_socket_leaf=False,
+        monotonic=lambda: now,
+    )
+    assert disposition == (HookIngressDisposition.SUBMISSION_AMBIGUOUS, None)
+    assert now == pytest.approx(0.2)
+
+
 def test_the_shim_prints_the_verdict_a_click_sends__and_2_more(shim: Path, sock_dir: Path) -> None:
     # --- scenario: approve reaches the agent as its documented allow
     broker = _broker()

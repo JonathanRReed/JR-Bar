@@ -511,6 +511,7 @@ def submit_hook_ingress_for_decision(
             continue
         client = None
         connected = False
+        disposition = HookIngressDisposition.UNAVAILABLE
         try:
             client = socket_factory(socket.AF_UNIX, socket.SOCK_STREAM)
             client.settimeout(float(timeout_seconds))
@@ -519,8 +520,9 @@ def submit_hook_ingress_for_decision(
             client.sendall(encoded)
             client.shutdown(socket.SHUT_WR)
             received = b""
+            read_deadline = min(deadline, monotonic() + 0.2)
             while len(received) <= MAX_HOOK_INGRESS_RESPONSE_BYTES + MAX_HOOK_DECISION_BYTES:
-                remaining = deadline - monotonic()
+                remaining = read_deadline - monotonic()
                 if remaining <= 0.0:
                     break
                 client.settimeout(remaining)
@@ -528,13 +530,20 @@ def submit_hook_ingress_for_decision(
                 if not chunk:
                     break
                 received += chunk
-            head, newline, rest = received.partition(b"\n")
-            disposition = decode_hook_ingress_response(head + newline)
+                if disposition is HookIngressDisposition.UNAVAILABLE:
+                    head, newline, _ = received.partition(b"\n")
+                    if newline:
+                        disposition = decode_hook_ingress_response(head + newline)
+                        if disposition is not HookIngressDisposition.ACCEPTED:
+                            break
+                        read_deadline = deadline
             if disposition is HookIngressDisposition.UNAVAILABLE:
                 return HookIngressDisposition.SUBMISSION_AMBIGUOUS, None
-            return disposition, decode_hook_decision(rest)
+            return disposition, decode_hook_decision(received.partition(b"\n")[2])
         except Exception:
             if connected:
+                if disposition is HookIngressDisposition.ACCEPTED:
+                    return disposition, None
                 return HookIngressDisposition.SUBMISSION_AMBIGUOUS, None
             continue
         finally:
