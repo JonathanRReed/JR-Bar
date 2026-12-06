@@ -234,13 +234,21 @@ TABLE_RETRY_SECONDS = 2.0
 TABLE_FAILURE_BACKOFF_SECONDS = 10.0
 
 
-def list_processes(runner=subprocess.run, *, fresh: bool = False,
-                   required_pid: int | None = None) -> dict[int, ProcessEntry]:
+def _matches_start(entry: ProcessEntry, started: float | None) -> bool:
+    return (
+        started is None
+        or entry.started_at_epoch is None
+        or abs(entry.started_at_epoch - started) <= (0.0 if entry.start_is_exact else START_TOLERANCE_SECONDS)
+    )
+
+
+def list_processes(runner=subprocess.run, *, fresh: bool = False, required_pid: int | None = None,
+                   required_started_at: float | None = None) -> dict[int, ProcessEntry]:
     """One ``ps`` fork for the whole table; empty on any failure.
 
     ``fresh`` reads past the cache, and refreshes it for everyone: a process
     younger than the cached table -- an agent started a second ago -- is
-    not in it. ``required_pid`` bypasses a cached table missing that process.
+    not in it. A required pid and start stamp must match the cached entry.
 
     This waits on a child process, so it never runs on the daemon's run
     loop: code there reads ``cached_process_table()`` and asks a
@@ -250,7 +258,10 @@ def list_processes(runner=subprocess.run, *, fresh: bool = False,
     cached = _table_cache
     if cacheable and not fresh and cached is not None:
         at, table = cached
-        if time.monotonic() - at < TABLE_CACHE_SECONDS and (required_pid is None or required_pid in table):
+        entry = table.get(required_pid) if required_pid is not None else None
+        if time.monotonic() - at < TABLE_CACHE_SECONDS and (
+            required_pid is None or (entry is not None and _matches_start(entry, required_started_at))
+        ):
             return table
     captured_at = time.monotonic()
     table = _list_processes_uncached(runner)
@@ -625,17 +636,17 @@ def note_hook_payload(
             return
         if type(occurred) in {float, int} and occurred <= existing.ended_at_epoch:
             return
-    table = list_processes(required_pid=start_pid) if table_loader is list_processes else table_loader()
+    if table_loader is list_processes:
+        table = list_processes(required_pid=start_pid, required_started_at=start_pid_started)
+        if not table and start_pid is not None:
+            # An empty table signals a failed read. Retry once before
+            # giving up on first-hook registration.
+            table = list_processes(fresh=True)
+    else:
+        table = table_loader()
     if start_pid is not None:
         origin = table.get(start_pid)
-        if origin is None:
-            return
-        if (
-            start_pid_started is not None
-            and origin.started_at_epoch is not None
-            and abs(origin.started_at_epoch - start_pid_started)
-            > (0.0 if origin.start_is_exact else START_TOLERANCE_SECONDS)
-        ):
+        if origin is None or not _matches_start(origin, start_pid_started):
             return
     entry = discover_agent_process(provider, start_pid=start_pid, table=table)
     if entry is None:
