@@ -10,6 +10,7 @@ remove_orphaned_state_files like every other removed feature's file.
 
 from __future__ import annotations
 
+import fcntl
 import os
 import re
 import stat
@@ -17,8 +18,11 @@ import time
 from pathlib import Path
 
 from .private_io import (
+    _private_parent,
+    _require_leaf_identity,
+    _require_opened_leaf,
+    _require_private_leaf,
     atomic_private_write,
-    read_private_text,
 )
 
 # Must stay BELOW the collector's LATEST_STATE_MAX_BYTES (4 MiB): with the
@@ -270,9 +274,36 @@ def compact_jsonl_file(path: Path, *, tighten_parent: bool = True) -> bool:
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_size <= TRIM_THRESHOLD_BYTES:
         return False
-    lines = read_private_text(path, errors="replace", tighten=tighten_parent).splitlines(keepends=True)
-    atomic_private_write(path, "".join(_bounded_tail(lines)), tighten_parent=tighten_parent)
-    return True
+    with _private_parent(path, tighten=tighten_parent) as (target, parent, name):
+        expected = _require_private_leaf(target, parent, name)
+        if expected is None:
+            return False
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+        try:
+            opened = os.fstat(fd)
+            _require_opened_leaf(target, expected, opened)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            _require_leaf_identity(target, parent, name, opened)
+            size = os.fstat(fd).st_size
+            if size <= TRIM_THRESHOLD_BYTES:
+                return False
+            start = max(0, size - TRIM_TARGET_BYTES - 1)
+            payload = os.pread(fd, size - start, start)
+            if len(payload) != size - start:
+                raise OSError("log changed during compaction")
+            if start:
+                first = payload.find(b"\n")
+                if first < 0 or first == len(payload) - 1:
+                    # The newest record can exceed the budget on an
+                    # external log. Keep that record intact.
+                    return False
+                payload = payload[first + 1:]
+            lines = payload.decode("utf-8", errors="replace").splitlines(keepends=True)
+            _require_leaf_identity(target, parent, name, opened)
+            atomic_private_write(target, "".join(_bounded_tail(lines)), tighten_parent=tighten_parent)
+            return True
+        finally:
+            os.close(fd)
 
 
 def _bounded_tail(lines: list[str]) -> list[str]:

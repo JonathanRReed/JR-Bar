@@ -215,3 +215,45 @@ def test_small_process_logs_are_left_alone(tmp_path: Path) -> None:
     log.write_text("just getting started\n")
     assert trim_oversized_process_logs(tmp_path) == 0
     assert log.read_text() == "just getting started\n"
+
+
+def test_compaction_reads_a_bounded_tail_under_the_append_inode_lock(tmp_path, monkeypatch):
+    import fcntl
+    import os
+
+    from jrbar import audit
+
+    path = tmp_path / "active.jsonl"
+    path.write_bytes(b'{"value":1}\n' * 20_000)
+    inode = path.stat().st_ino
+    monkeypatch.setattr(audit, "TRIM_THRESHOLD_BYTES", 8000)
+    monkeypatch.setattr(audit, "TRIM_TARGET_BYTES", 2048)
+    read = os.read
+    pread = os.pread
+    atomic_write = audit.atomic_private_write
+    lengths = []
+    locked = []
+
+    def counted(fn, descriptor, *args):
+        result = fn(descriptor, *args)
+        if os.fstat(descriptor).st_ino == inode:
+            lengths.append(len(result))
+        return result
+
+    def publish(target, text, **kwargs):
+        with path.open("rb") as old:
+            try:
+                fcntl.flock(old, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                locked.append(True)
+            else:
+                locked.append(False)
+        return atomic_write(target, text, **kwargs)
+
+    monkeypatch.setattr(os, "read", lambda fd, *args: counted(read, fd, *args))
+    monkeypatch.setattr(os, "pread", lambda fd, *args: counted(pread, fd, *args))
+    monkeypatch.setattr(audit, "atomic_private_write", publish)
+    assert audit.compact_jsonl_file(path)
+    assert locked == [True]
+    assert sum(lengths) <= 64 * 1024
+    assert all(json.loads(row) == {"value": 1} for row in path.read_text().splitlines())

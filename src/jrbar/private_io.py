@@ -1076,6 +1076,7 @@ def append_private_text_at(
                 # Remove only the unterminated record a killed appender
                 # never finished. Completed records stay in place.
                 fcntl.flock(descriptor, fcntl.LOCK_EX)
+                _require_leaf_identity(target, parent_descriptor, name, opened)
                 size = os.fstat(descriptor).st_size
                 if size:
                     reader = descriptor
