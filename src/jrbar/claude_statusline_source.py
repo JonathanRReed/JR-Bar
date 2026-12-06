@@ -531,7 +531,7 @@ def install_statusline(
             backup = {"version": 1, "settings": str(settings_path), "previous": current, "installed_at": time.time()}
             _transactional_provider_publish(
                 config_leaf=leaf, target_log=detect_log_path("claude"),
-                writes={settings_path: _json_config_text(data), _backup_path(state_dir): json.dumps(backup, sort_keys=True)},
+                writes={settings_path: _json_config_text(data, leaf), _backup_path(state_dir): json.dumps(backup, sort_keys=True)},
                 backup_config=True,
             )
         return {"changed": True, "wrapped": previous_command is not None, "settings": str(settings_path)}
@@ -571,7 +571,7 @@ def uninstall_statusline(*, settings_path: Path, state_dir: Path, dry_run: bool 
         if not dry_run:
             from .install import _json_config_text, _publish_uninstall
 
-            _publish_uninstall(leaf, _json_config_text(data))
+            _publish_uninstall(leaf, _json_config_text(data, leaf), restore_original=False)
             try:
                 backup_file.unlink()
             except OSError:

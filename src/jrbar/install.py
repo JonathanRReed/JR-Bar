@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import base64
 import fcntl
 import glob
+import hashlib
 import json
 import os
 import queue
@@ -244,7 +246,12 @@ def _strict_json_object(text: str, *, path: Path) -> dict[str, Any]:
     return data
 
 
-def _json_config_text(data: dict[str, Any]) -> str:
+def _json_config_text(data: dict[str, Any], leaf: _ValidatedInstallLeaf) -> str:
+    original = _decode_config(leaf)
+    if original.strip():
+        from .json_config_edit import edit_json_config
+
+        return edit_json_config(original, data)
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     # An existing JSON escape may decode to an unpaired surrogate.
     return text.encode("utf-8", "backslashreplace").decode("utf-8")
@@ -294,8 +301,66 @@ def _require_original_leaf(transaction: PrivateWriteTransaction, leaf: _Validate
     )
 
 
-def _publish_uninstall(leaf: _ValidatedInstallLeaf, replacement: str | None) -> Path:
+def _config_receipt_path(path: Path) -> Path:
+    key = hashlib.sha256(os.fsencode(path.absolute())).hexdigest()
+    return default_state_dir() / "hook-originals" / f"{key}.json"
+
+
+def _read_config_receipt(path: Path) -> tuple[_ValidatedInstallLeaf, str, bytes] | None:
+    try:
+        receipt = _validate_install_leaf(_config_receipt_path(path), max_bytes=2 * MAX_CONFIG_BYTES)
+        if receipt.contents is None:
+            return None
+        data = json.loads(receipt.contents)
+        original = base64.b64decode(data["original"], validate=True)
+        if len(original) <= MAX_CONFIG_BYTES and isinstance(data["installed_hash"], str):
+            return receipt, data["installed_hash"], original
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    return None
+
+
+def _remember_config_original(
+    transaction: PrivateWriteTransaction, leaf: _ValidatedInstallLeaf, installed: bytes,
+) -> None:
+    original = leaf.contents
+    if original is None:
+        return
+    receipt = _read_config_receipt(leaf.path)
+    if receipt is not None:
+        _, previous_hash, saved = receipt
+        if hashlib.sha256(original).hexdigest() != previous_hash:
+            return
+        original = saved
+    elif any(marker in original.lower() for marker in (
+        b"jrbar-hook", b"jrbar.hook_", b"sidepulse.hook_", b"agent-monitor hook-",
+        b"hook_entry.py", b"jrbar hooks >>>", b"jrbar-status",
+    )):
+        # An install made before receipts has no original we can restore.
+        return
+    target = _config_receipt_path(leaf.path)
+    _prepare_install_parent(target)
+    record = receipt[0] if receipt is not None else _validate_install_leaf(target, max_bytes=2 * MAX_CONFIG_BYTES)
+    transaction.require_original(
+        target, record.contents, max_original_bytes=2 * MAX_CONFIG_BYTES,
+        expected_identity=record.identity, expected_parent_identity=record.parent_identity,
+    )
+    transaction.write(
+        target,
+        json.dumps({"installed_hash": hashlib.sha256(installed).hexdigest(),
+                    "original": base64.b64encode(original).decode("ascii")}),
+        max_original_bytes=2 * MAX_CONFIG_BYTES,
+        expected_identity=record.identity, expected_parent_identity=record.parent_identity,
+    )
+
+
+def _publish_uninstall(
+    leaf: _ValidatedInstallLeaf, replacement: str | bytes | None, *, restore_original: bool = True,
+) -> Path:
     backup = _backup_path(leaf.path)
+    receipt = _read_config_receipt(leaf.path) if restore_original else None
+    if receipt is not None and hashlib.sha256(leaf.contents or b"").hexdigest() == receipt[1]:
+        replacement = receipt[2]
     with PrivateWriteTransaction() as transaction:
         _require_original_leaf(transaction, leaf)
         transaction.write(backup, leaf.contents or b"", max_original_bytes=0,
@@ -306,6 +371,13 @@ def _publish_uninstall(leaf: _ValidatedInstallLeaf, replacement: str | None) -> 
             transaction.write(leaf.path, replacement, max_original_bytes=MAX_CONFIG_BYTES,
                               expected_identity=leaf.identity, expected_parent_identity=leaf.parent_identity)
             _fsync_provider_parent(transaction, leaf.path)
+        if receipt is not None:
+            record = receipt[0]
+            transaction.require_original(
+                record.path, record.contents, max_original_bytes=2 * MAX_CONFIG_BYTES,
+                expected_identity=record.identity, expected_parent_identity=record.parent_identity,
+            )
+            transaction.remove(record.path)
     _finish_backup_retention(leaf.path)
     return backup
 
@@ -317,6 +389,7 @@ def _transactional_provider_publish(
     writes: dict[Path, str | bytes],
     backup_config: bool,
     after_publish=None,
+    remember_config: bool = False,
 ) -> Path | None:
     validated: dict[Path, _ValidatedInstallLeaf] = {config_leaf.path: config_leaf}
     for path in writes:
@@ -357,6 +430,8 @@ def _transactional_provider_publish(
             )
         if after_publish is not None:
             after_publish(transaction, expected_writes)
+        if remember_config and config_leaf.path in expected_writes:
+            _remember_config_original(transaction, config_leaf, expected_writes[config_leaf.path])
         transaction.ensure_empty_file(
             target_log,
             expected_identity=log_leaf.identity,
@@ -557,6 +632,7 @@ def install_codex_hooks(
                 target_log=target_log,
                 writes={config: new_text},
                 backup_config=True,
+                remember_config=True,
                 after_publish=after_publish,
             )
         elif refresh_trust:
@@ -571,6 +647,7 @@ def install_codex_hooks(
                     target_log=target_log,
                     writes={config: trusted_text},
                     backup_config=True,
+                    remember_config=True,
                 )
             else:
                 _prepare_install_parent(target_log)
@@ -655,8 +732,9 @@ def install_claude_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: _json_config_text(data)},
+            writes={config: _json_config_text(data, config_leaf)},
             backup_config=True,
+            remember_config=True,
         )
 
     return InstallResult("claude", config, target_log, changed, backup, dry_run)
@@ -706,8 +784,9 @@ def install_grok_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: _json_config_text(data)},
+            writes={config: _json_config_text(data, config_leaf)},
             backup_config=True,
+            remember_config=True,
         )
 
     legacy = config.with_name("sidepulse.json")
@@ -749,7 +828,7 @@ def _strip_legacy_grok_hook_file(path: Path, target_log: Path, *, dry_run: bool)
         data.pop("hooks")
     if dry_run:
         return True
-    _publish_uninstall(leaf, _json_config_text(data) if data else None)
+    _publish_uninstall(leaf, _json_config_text(data, leaf) if data else None)
     return True
 
 
@@ -880,8 +959,9 @@ def install_devin_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: _json_config_text(data)},
+            writes={config: _json_config_text(data, config_leaf)},
             backup_config=True,
+            remember_config=True,
         )
 
     return InstallResult("devin", config, target_log, changed, backup, dry_run)
@@ -936,8 +1016,9 @@ def install_cursor_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: _json_config_text(data)},
+            writes={config: _json_config_text(data, config_leaf)},
             backup_config=True,
+            remember_config=True,
         )
 
     return InstallResult("cursor", config, target_log, changed, backup, dry_run)
@@ -971,7 +1052,7 @@ def uninstall_cursor_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = _publish_uninstall(config_leaf, _json_config_text(data))
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
 
     return InstallResult("cursor", config, target_log, changed, backup, dry_run)
 
@@ -1046,6 +1127,7 @@ def install_hermes_hooks(
             target_log=target_log,
             writes={config: _hermes_dump(yaml, data)},
             backup_config=True,
+            remember_config=True,
         )
 
     return InstallResult("hermes", config, target_log, changed, backup, dry_run)
@@ -1203,7 +1285,7 @@ def install_openclaw_hooks(
             writes[handler_path] = handler_source
         if current_hook_md != wanted_hook_md:
             writes[hook_md_path] = wanted_hook_md
-        config_text = _json_config_text(data)
+        config_text = _json_config_text(data, config_leaf)
         if json.dumps(data, sort_keys=True) != original:
             writes[config] = config_text
         try:
@@ -1212,6 +1294,7 @@ def install_openclaw_hooks(
                 target_log=target_log,
                 writes=writes,
                 backup_config=json.dumps(data, sort_keys=True) != original,
+                remember_config=True,
             )
         except BaseException:
             if hook_info is None:
@@ -1276,7 +1359,7 @@ def uninstall_openclaw_hooks(
     backup = None
     if changed and not dry_run:
         if json.dumps(data, sort_keys=True) != original:
-            backup = _publish_uninstall(config_leaf, _json_config_text(data))
+            backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
         if hook_info is not None:
             _remove_owned_tree(hook_dir)
         if legacy_managed is True:
@@ -1479,8 +1562,9 @@ def install_gemini_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: _json_config_text(data)},
+            writes={config: _json_config_text(data, config_leaf)},
             backup_config=True,
+            remember_config=True,
         )
     return InstallResult("gemini", config, target_log, changed, backup, dry_run)
 
@@ -1513,7 +1597,7 @@ def uninstall_gemini_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = _publish_uninstall(config_leaf, _json_config_text(data))
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
     return InstallResult("gemini", config, target_log, changed, backup, dry_run)
 
 
@@ -1995,8 +2079,9 @@ def install_antigravity_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: _json_config_text(data)},
+            writes={config: _json_config_text(data, config_leaf)},
             backup_config=True,
+            remember_config=True,
         )
 
     return InstallResult("antigravity", config, target_log, changed, backup, dry_run)
@@ -2024,7 +2109,7 @@ def uninstall_antigravity_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = _publish_uninstall(config_leaf, _json_config_text(data))
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
 
     return InstallResult("antigravity", config, target_log, changed, backup, dry_run)
 
@@ -2084,7 +2169,7 @@ def uninstall_claude_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = _publish_uninstall(config_leaf, _json_config_text(data))
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
 
     return InstallResult("claude", config, target_log, changed, backup, dry_run)
 
@@ -2119,7 +2204,7 @@ def uninstall_grok_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = _publish_uninstall(config_leaf, _json_config_text(data) if data else None)
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf) if data else None)
 
     return InstallResult("grok", config, target_log, changed, backup, dry_run)
 
@@ -2154,7 +2239,7 @@ def uninstall_devin_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = _publish_uninstall(config_leaf, _json_config_text(data))
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
 
     return InstallResult("devin", config, target_log, changed, backup, dry_run)
 
