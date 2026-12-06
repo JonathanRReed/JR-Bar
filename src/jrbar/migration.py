@@ -462,10 +462,17 @@ def _remove_foreign_hook_lines(log: Path, sessions: Collection[str]) -> None:
             row = json.loads(line)
         except ValueError:
             row = None
-        session = None
-        if isinstance(row, dict):
-            session = row.get("provider_work_id") or row.get("session_id") or row.get("sessionId")
-        if not isinstance(session, str) or session not in sessions:
+        foreign = (
+            isinstance(row, dict) and row.get("provider_id", "claude") == "claude"
+            and any(
+                isinstance(value, str) and value in sessions
+                for value in (
+                    row.get("provider_work_id"), row.get("parent_work_id"),
+                    row.get("session_id"), row.get("sessionId"),
+                )
+            )
+        )
+        if not foreign:
             kept.append(line)
     if len(kept) != len(lines):
         atomic_private_write(log, "".join(kept))
@@ -477,6 +484,24 @@ def _remove_foreign_latest_rows(path: Path, sessions: Collection[str], max_bytes
         return
     if not isinstance(document, dict) or document.get("version", 1) not in {1, 2, 3}:
         return
+    foreign_sessions = set(sessions)
+    children: dict[str, set[str]] = {}
+    works = document.get("works")
+    if isinstance(works, list):
+        for row in works:
+            if not isinstance(row, dict):
+                continue
+            key, parent = row.get("key"), row.get("parent_key")
+            if isinstance(key, dict) and isinstance(parent, dict) and key.get("provider_id") == "claude":
+                child_id, parent_id = key.get("work_id"), parent.get("work_id")
+                if isinstance(child_id, str) and isinstance(parent_id, str):
+                    children.setdefault(parent_id, set()).add(child_id)
+    pending = list(foreign_sessions)
+    while pending:
+        added = children.get(pending.pop(), set()) - foreign_sessions
+        pending.extend(added)
+        foreign_sessions.update(added)
+
     changed = False
     for name in ("works", "requests", "presentation_hints", "work_order_marks", "request_order_marks", "statuses"):
         rows = document.get(name)
@@ -491,7 +516,7 @@ def _remove_foreign_latest_rows(path: Path, sessions: Collection[str], max_bytes
             foreign = isinstance(key, dict) and (
                 key.get(provider_field) == "claude"
                 and isinstance(key.get(session_field), str)
-                and key[session_field] in sessions
+                and key[session_field] in foreign_sessions
             )
             if not foreign:
                 kept.append(row)

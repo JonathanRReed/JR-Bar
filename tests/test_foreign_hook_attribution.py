@@ -4,8 +4,9 @@ import json
 
 import pytest
 
-from jrbar import process_registry
+from jrbar import hook_ingress, process_registry, process_table
 from jrbar.collector import LiveAgentMonitor
+from jrbar.hook import hook_logged_at
 from jrbar.hook_ingress import AppOwnedHookIngressProcessor
 from jrbar.hook_ingress_protocol import HookIngressRequest
 from jrbar.operator_state import BootIdentifier, ClockSample
@@ -14,12 +15,19 @@ SESSION = "11111111-1111-4111-8111-111111111111"
 NOW = 1_800_000_000.0
 
 
+def _processes(monkeypatch, entries):
+    monkeypatch.setattr(process_registry, "list_processes", lambda **_: entries)
+    monkeypatch.setattr(process_table, "read_process_entry", entries.get)
+
+
 @pytest.mark.parametrize(("provider", "executable"), [("devin", "devin")])
 def test_native_and_foreign_hook_show_one_session(tmp_path, monkeypatch, provider, executable):
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("JRBAR_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     parent = process_registry.ProcessEntry(200, 1, NOW - 50, f"/bin/{executable}", None)
-    monkeypatch.setattr(process_registry, "list_processes", lambda **_: {200: parent})
+    _processes(monkeypatch, {200: parent})
+    monkeypatch.setattr(hook_ingress, "_native_hooks_enabled", lambda owner: owner == provider)
+    monkeypatch.setattr(hook_ingress, "_replay_arguments", lambda _: {"logged_at": hook_logged_at(NOW)})
     monitor = LiveAgentMonitor(clock_sampler=lambda: ClockSample(NOW, NOW, BootIdentifier("boot")))
     for owner in (provider, "claude"):
         log = tmp_path / f"{owner}.jsonl"
@@ -32,7 +40,9 @@ def test_native_and_foreign_hook_show_one_session(tmp_path, monkeypatch, provide
             }), ppid=200, ppid_start=NOW - 50, queued_at_epoch=NOW))
     snapshot = monitor.snapshot()
     assert [row.provider for row in (*snapshot.statuses, *snapshot.stale_statuses)] == [provider]
-    assert process_registry.load_record("claude", SESSION, state_dir=tmp_path) is None
+    assert process_registry.load_record(
+        "claude", SESSION, state_dir=tmp_path / "state" / "jrbar",
+    ) is None
 
 
 @pytest.mark.parametrize("native", tuple(process_registry.PROVIDER_PROCESS_NAMES))
@@ -43,7 +53,8 @@ def test_hook_config_matrix(tmp_path, monkeypatch, native, parent_known):
     executable = sorted(process_registry.PROVIDER_PROCESS_NAMES[native])[0]
     parent = process_registry.ProcessEntry(200, 1, NOW - 50, executable, None)
     shell = process_registry.ProcessEntry(201, 200, NOW - 1, "/bin/sh", None)
-    monkeypatch.setattr(process_registry, "list_processes", lambda **_: {200: parent, 201: shell})
+    _processes(monkeypatch, {200: parent, 201: shell})
+    monkeypatch.setattr(hook_ingress, "_native_hooks_enabled", lambda owner: owner == native)
     process = AppOwnedHookIngressProcessor(lambda hint: None, confine_to=tmp_path)
 
     for config in process_registry.PROVIDER_PROCESS_NAMES:
@@ -63,7 +74,7 @@ def test_claude_parent_is_not_relabelled(tmp_path, monkeypatch, command):
 
     outer = process_registry.ProcessEntry(199, 1, NOW - 60, "/bin/devin", None)
     parent = process_registry.ProcessEntry(200, 199, NOW - 50, command, None)
-    monkeypatch.setattr(process_registry, "list_processes", lambda **_: {199: outer, 200: parent})
+    _processes(monkeypatch, {199: outer, 200: parent})
     log = tmp_path / "claude.jsonl"
     process = AppOwnedHookIngressProcessor(lambda hint: None, confine_to=tmp_path)
     assert process(HookIngressRequest("claude", str(log), json.dumps({
@@ -73,7 +84,7 @@ def test_claude_parent_is_not_relabelled(tmp_path, monkeypatch, command):
 
 
 def test_foreign_history_stays_gone_after_restart(tmp_path, monkeypatch):
-    from jrbar.hook import hook_logged_at, process_hook_payload
+    from jrbar.hook import process_hook_payload
     from jrbar.migration import remove_foreign_claude_history
 
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -98,6 +109,14 @@ def test_foreign_history_stays_gone_after_restart(tmp_path, monkeypatch):
             logged_at=hook_logged_at(NOW),
             refresh_hint_handler=lambda hint: monitor.reconcile_refresh_hint(hint, log_path=log),
         )
+    process_hook_payload(
+        "claude", log, json.dumps({
+            "hook_event_name": "PreToolUse", "session_id": SESSION,
+            "agent_id": "foreign-worker", "tool_name": "Bash",
+        }),
+        logged_at=hook_logged_at(NOW),
+        refresh_hint_handler=lambda hint: monitor.reconcile_refresh_hint(hint, log_path=log),
+    )
     monitor.write_latest_state()
 
     remove_foreign_claude_history(state_dir)
@@ -106,6 +125,30 @@ def test_foreign_history_stays_gone_after_restart(tmp_path, monkeypatch):
     restored.load_latest_state()
     assert {row.session_id for row in restored.current_statuses_by_key().values()} == {genuine}
     assert SESSION not in log.read_text()
+    assert "foreign-worker" not in log.read_text()
     assert genuine in log.read_text()
     assert process_registry.load_record("claude", SESSION, state_dir=state_dir) is None
     assert process_registry.load_record("claude", genuine, state_dir=state_dir) is not None
+
+
+def test_known_grok_hook_delivers_when_only_the_compatible_config_is_installed(tmp_path, monkeypatch):
+    from jrbar.hook import HookProcessingOutcome
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    state_dir = tmp_path / "state" / "jrbar"
+    owner = process_registry.ProcessEntry(200, 1, NOW - 50, "/bin/grok", None)
+    _processes(monkeypatch, {200: owner})
+    monkeypatch.setattr(hook_ingress, "_replay_arguments", lambda _: {"logged_at": hook_logged_at(NOW)})
+    monitor = LiveAgentMonitor(clock_sampler=lambda: ClockSample(NOW, NOW, BootIdentifier("boot")))
+    grok_log = state_dir / "grok.jsonl"
+    process = AppOwnedHookIngressProcessor(
+        lambda hint: monitor.reconcile_refresh_hint(hint, log_path=grok_log), confine_to=state_dir,
+    )
+    request = HookIngressRequest("claude", str(state_dir / "claude.jsonl"), json.dumps({
+        "hookEventName": "SessionStart", "sessionId": SESSION,
+        "workspaceRoot": "/tmp/fixture",
+    }), ppid=200, ppid_start=NOW - 50)
+    assert process(request) is HookProcessingOutcome.WRITTEN
+    assert [status.provider for status in monitor.snapshot().statuses] == ["grok"]
+    assert not (state_dir / "claude.jsonl").exists()

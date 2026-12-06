@@ -485,18 +485,31 @@ def hook_parent_provider(
 ) -> str | None:
     """Identify the hook's owner through shell launchers only."""
     pid = os.getppid() if start_pid is None else start_pid
-    table = list_processes()
-    if pid not in table or not _matches_start(table[pid], started):
-        table = list_processes(fresh=True)
-    entry = table.get(pid)
-    if entry is None or not _matches_start(entry, started):
-        return None
-    for _ in range(12):
-        if entry.basename not in _HOOK_SHELL_NAMES:
-            return provider_for_executable(entry.command) or provider_for_executable(entry.executable or "")
-        entry = table.get(entry.ppid)
-        if entry is None:
-            break
+    if sys.platform == "darwin":
+        from .process_table import read_process_entry
+
+        lookup = read_process_entry
+    else:
+        table = list_processes()
+        if pid not in table or not _matches_start(table[pid], started):
+            table = list_processes(fresh=True)
+        lookup = table.get
+    try:
+        entry = lookup(pid)
+        if entry is None or not _matches_start(entry, started):
+            return None
+        for _ in range(12):
+            if entry.basename not in _HOOK_SHELL_NAMES:
+                return provider_for_executable(entry.executable or "") or provider_for_executable(entry.command)
+            parent = lookup(entry.ppid)
+            if parent is None or (
+                parent.started_at_epoch is not None and entry.started_at_epoch is not None
+                and parent.started_at_epoch > entry.started_at_epoch
+            ):
+                break
+            entry = parent
+    except OSError:
+        pass
     return None
 
 

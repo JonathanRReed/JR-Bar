@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -167,9 +167,10 @@ class AppOwnedHookIngressProcessor:
     def __call__(self, request: HookIngressRequest) -> object:
         from .hook import HookProcessingOutcome, process_hook_payload
 
-        owner = _shim_hook_owner(request)
-        if owner is not None and owner != request.provider:
+        owned_request, infer_provider = _route_shim_hook(request, state_dir=self.confine_to)
+        if owned_request is None:
             return HookProcessingOutcome.IGNORED
+        request = owned_request
         register_shim_process(request)
         return process_hook_payload(
             request.provider,
@@ -178,7 +179,7 @@ class AppOwnedHookIngressProcessor:
             refresh_hint_handler=self.refresh_hint_handler,
             appended_handler=self.appended_handler,
             deduplicator_for=self.deduplicator_for,
-            **({"infer_provider": False} if owner is not None else {}),
+            **({} if infer_provider else {"infer_provider": False}),
             **_replay_arguments(request),
         )
 
@@ -288,6 +289,29 @@ def _shim_hook_owner(request: HookIngressRequest) -> str | None:
     return hook_parent_provider(request.ppid, request.ppid_start)
 
 
+def _native_hooks_enabled(provider: str) -> bool:
+    from .providers import provider_spec
+
+    try:
+        return provider_spec(provider).detector(None).hooks_enabled
+    except (OSError, ValueError):
+        return False
+
+
+def _route_shim_hook(
+    request: HookIngressRequest, *, state_dir: Path | None = None,
+) -> tuple[HookIngressRequest | None, bool]:
+    owner = _shim_hook_owner(request)
+    if owner is None or owner == request.provider:
+        return request, owner is None
+    if _native_hooks_enabled(owner):
+        return None, False
+    # Some agents only load a compatible hook config. Keep that delivery,
+    # using its real provider and that provider's own managed ledger.
+    log_path = (state_dir or default_state_dir()) / f"{owner}.jsonl"
+    return replace(request, provider=owner, log_path=str(log_path)), False
+
+
 def _note_session_end_without_process(request: HookIngressRequest) -> None:
     """Let a ``SessionEnd`` that arrived with no ppid mark its record ended
     by the provider, which is what the app reads to show Done instead of a
@@ -354,15 +378,16 @@ def default_hook_ingress_rejection_path() -> Path:
 def _process_request(request: HookIngressRequest) -> object:
     from .hook import HookProcessingOutcome, process_hook_payload
 
-    owner = _shim_hook_owner(request)
-    if owner is not None and owner != request.provider:
+    owned_request, infer_provider = _route_shim_hook(request)
+    if owned_request is None:
         return HookProcessingOutcome.IGNORED
+    request = owned_request
     register_shim_process(request)
     return process_hook_payload(
         request.provider,
         Path(request.log_path),
         request.payload_text,
-        **({"infer_provider": False} if owner is not None else {}),
+        **({} if infer_provider else {"infer_provider": False}),
         **_replay_arguments(request),
     )
 
