@@ -160,8 +160,8 @@ struct SettingsProviderDetail: View {
             .onChange(of: store.isLive) { _, live in
                 if live { doctor.refresh(core: store.core) }
             }
+        UsageConsentHeldNotice(seal: store.seal)
         if let row {
-            UsageConsentHeldNotice(seal: store.seal)
             SettingGroup(ProviderPalette.displayName(for: provider)) {
                 presentationToggle(SettingsFormRows.showInMenuBar.title, enabled: store.providerList.showsInMenuBar(row.id), row: row) {
                     try await store.providerList.setMenuBarVisible(row.id, $0)

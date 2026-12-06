@@ -63,6 +63,10 @@ struct SettingsSealResultTests {
         let result = try #require(seal.result)
         #expect(SettingsSealResultBanner(result: result, dismiss: seal.dismissResult).banner.kind == .information)
         #expect(Self.text(in: UsageConsentHeldNotice(seal: seal)).contains(result.line))
+        let settings = SettingsStore(core: CoreModel(socketPath: "/nonexistent-seal-result.sock"))
+        settings.seal = seal
+        let missingProvider = SettingsProviderDetail(store: settings, provider: "codex").environment(settings)
+        #expect(Self.text(in: missingProvider).contains(result.line))
         seal.dismissResult()
         #expect(seal.result == nil)
     }
