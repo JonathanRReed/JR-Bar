@@ -46,9 +46,23 @@ An Instruments trace cannot say what state the Screen Bar was in. That is the
 gap the native exporter closes. Until it exists, a trace alone does not
 complete a row of the matrix.
 
-For a CPU diagnostic, the Activity Monitor export and its analyzer are in
-Local verification. The release gate takes its
-performance numbers from the evidence file described in the
+For a CPU diagnostic, attach Instruments' Activity Monitor template to the
+installed JR-Bar process for at least five minutes in each state you hold.
+Confirm the process path first, then export the live process table and read
+it:
+
+```sh
+xcrun xctrace export activity.trace \
+  --xpath '/trace-toc/run[@number="1"]/data/table[@schema="activity-monitor-process-live"]' \
+  --output activity-live.xml
+.venv/bin/python scripts/analyze_activity_trace.py activity-live.xml
+```
+
+The analyzer reports interval coverage, time-weighted CPU, peak physical
+memory and a hash of the export. Keep the raw `.trace` and note which state
+was held: the trace cannot tell, and it does not measure launch or
+interaction latency. The release gate takes its performance numbers from
+the evidence file described in the
 [production release gate](PRODUCTION-RELEASE.md).
 
 ## Current external gate
