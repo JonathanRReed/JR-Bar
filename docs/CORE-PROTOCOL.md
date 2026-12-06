@@ -626,7 +626,10 @@ Vocabulary:
     read. Compaction hooks preserve the current lifecycle across providers,
     including Claude's `SessionStart` with source `compact`. Closing a
     session cannot announce a new Done. A finished turn that was waiting
-    for workers can still announce Done once they finish. **A real terminal
+    for workers can still announce Done once they finish. A worker that
+    stops reporting releases its parent after five minutes. The daemon saves
+    a held completion and its event identity before a restart. It consumes
+    that receipt before delivering the alert. **A real terminal
     event wins over a dead process**: `codex exec`, `claude -p` and `pi -p`
     each send a real `Stop` and `SessionEnd` and then exit, and that is the
     normal, expected life of a one-shot run -- it reads `completed`, not

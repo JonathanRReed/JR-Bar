@@ -180,6 +180,7 @@ from .colors import (
     program_for_projection,
     program_for_snapshot,
 )
+from .completion_hold_store import CompletionHold, load_completion_holds, save_completion_holds
 from .completions import (
     COMPLETION_NOTIFY_FRESHNESS_SECONDS as COMPLETION_NOTIFY_FRESHNESS_SECONDS,
 )
@@ -200,6 +201,8 @@ from .clear_agents_store import (
 )
 from .completions import (
     _ACTIVE_MODES,
+    SUBAGENT_HOLD_SECONDS,
+    CompletionBatch,
     canonical_current_statuses,
     detect_attention_transitions,
     detect_completion_batch,
@@ -1654,6 +1657,7 @@ class StatusBarController(NSObject):
         # ledger that cannot be read is only ever an empty section.
         self.activity_ledger = ActivityLedger()
         self.activity_ledger_path = default_activity_ledger_path()
+        self.completion_hold_path = self.activity_ledger_path.with_name("completion-holds.json")
         self._activity_ledger_loaded = False
         self._activity_ledger_revision = 0
         # agent_id -> epoch this refresh loop first saw the session in a
@@ -2713,6 +2717,7 @@ class StatusBarController(NSObject):
         self.track_completions(
             (*snapshot.statuses, *snapshot.stale_statuses),
             operator_events=snapshot.operator_events,
+            now=snapshot.collected_at,
         )
         # Before set_status, so the menu bar never says "Idle" on a tick
         # where JR-Bar already knows it cannot hear anything.
@@ -4956,7 +4961,7 @@ class StatusBarController(NSObject):
                 log_status_bar(f"capacity detail refused: {exc}")
         return tuple(models)
 
-    def track_completions(self, statuses, *, operator_events=()) -> None:
+    def track_completions(self, statuses, *, operator_events=(), now: datetime | None = None) -> None:
         """Detect completion transitions once and route each channel."""
         statuses = tuple(statuses or ())
         operator_events = tuple(operator_events or ())
@@ -4973,11 +4978,53 @@ class StatusBarController(NSObject):
                 InterruptionClass.COURTESY,
             }
         }
-        previous_modes = getattr(self, "last_agent_modes", {})
+        previous_modes = dict(getattr(self, "last_agent_modes", {}) or {})
+        observed_at = now if now is not None else datetime.now(timezone.utc)
+        hold_path = getattr(self, "completion_hold_path", None)
+        pending = getattr(self, "_completion_holds", None)
+        if type(pending) is not dict:
+            pending = load_completion_holds(hold_path) if isinstance(hold_path, Path) else {}
+        held = set(pending)
         statuses_by_id = canonical_current_statuses(statuses)
-        current_modes = {
-            agent_id: status.mode for agent_id, status in statuses_by_id.items()
+        # A process can restart before its latest snapshot reaches disk.
+        # The saved stop wins over a missing or older main row.
+        recovered = []
+        for agent_id, receipt in pending.items():
+            row = statuses_by_id.get(agent_id)
+            if row is None or row.updated_at.timestamp() < receipt.stopped_at:
+                provider, _, session_id = agent_id.partition(":session:")
+                key = receipt.event_key.subject_key if receipt.event_key is not None else None
+                recovered.append(AgentStatus(
+                    provider, agent_id, provider_label(provider), AgentMode.COMPLETED,
+                    datetime.fromtimestamp(receipt.stopped_at, timezone.utc), "Stop",
+                    session_id=session_id, work_key=key,
+                ))
+        if recovered:
+            statuses = (*statuses, *recovered)
+            statuses_by_id = canonical_current_statuses(statuses)
+        for agent_id in tuple(held):
+            row = statuses_by_id.get(agent_id)
+            current_event = completion_events.get(row.work_key) if row is not None else None
+            if current_event is not None and current_event.key != pending[agent_id].event_key:
+                held.remove(agent_id)
+                previous_modes[agent_id] = AgentMode.WORKING
+        # Ingress can reduce both edges before the refresh sees either row.
+        # A matching canonical start proves the completion in that refresh.
+        active_edges = {
+            event.subject_key: event.occurred_at_epoch for event in operator_events
+            if event.kind is TransitionKind.BECAME_ACTIVE
         }
+        for agent_id, status in statuses_by_id.items():
+            completion = completion_events.get(status.work_key)
+            began = active_edges.get(status.work_key)
+            if (
+                status.mode is AgentMode.COMPLETED
+                and completion is not None and began is not None
+                and began <= completion.occurred_at_epoch
+            ):
+                previous_modes[agent_id] = AgentMode.WORKING
+                self._session_active_since.setdefault(agent_id, began)
+        current_modes = {agent_id: status.mode for agent_id, status in statuses_by_id.items()}
         # Attended-session tracking (the T3 "unseen completions" idea):
         # a prompt you JUST typed means you are at that session's
         # terminal watching it -- its turn finishing is not news worth a
@@ -4994,25 +5041,6 @@ class StatusBarController(NSObject):
             for stale_id in sorted(attended, key=attended.get)[: len(attended) - 64]:
                 del attended[stale_id]
         self.last_agent_modes = current_modes
-        observed_at = datetime.now(timezone.utc)
-        held = getattr(self, "_held_completions", None)
-        if held is None:
-            held = self._held_completions = set()
-        prior_events = getattr(self, "_notification_events_by_work_key", None) or {}
-        for agent_id in held:
-            status = statuses_by_id.get(agent_id)
-            if (
-                status is not None and status.mode == AgentMode.COMPLETED
-                and status.event_name != "SessionEnd" and status.work_key in prior_events
-            ):
-                completion_events.setdefault(status.work_key, prior_events[status.work_key])
-        self._notification_events_by_work_key = dict(
-            sorted(
-                completion_events.items(),
-                key=lambda item: item[1].occurred_at_epoch,
-                reverse=True,
-            )[:MAX_NOTIFICATION_ACTION_BINDINGS]
-        )
         # Stint tracking for ledger durations: ``_session_active_since``
         # remembers when this process first saw a session live. A session
         # already running on the FIRST tick (a daemon restart behind work
@@ -5041,11 +5069,62 @@ class StatusBarController(NSObject):
                         # and keeps its honest ``None`` duration.
                         active_since[agent_id] = observed_epoch
         self._activity_tracking_warm = True
+        prior_holds = {agent_id: pending[agent_id] for agent_id in held}
+        observed_children = {status.parent_agent_id for status in statuses if status.is_subagent}
+        still_waiting = {
+            agent_id for agent_id, receipt in prior_holds.items()
+            if isinstance(hold_path, Path) and agent_id not in observed_children
+            and 0 <= observed_epoch - receipt.stopped_at <= SUBAGENT_HOLD_SECONDS
+        }
         batch = detect_completion_batch(
-            previous_modes,
-            statuses,
-            observed_at,
-            held=held,
+            previous_modes, statuses, observed_at, held=held, still_waiting=still_waiting,
+        )
+        next_pending = {}
+        for agent_id in held:
+            if agent_id in prior_holds:
+                next_pending[agent_id] = prior_holds[agent_id]
+            else:
+                status = statuses_by_id[agent_id]
+                event = completion_events.get(status.work_key)
+                next_pending[agent_id] = CompletionHold(
+                    status.updated_at.timestamp(), active_since.get(agent_id),
+                    event.key if event is not None else None,
+                )
+        # Remove released receipts before any delivery so a restart cannot
+        # deliver them a second time. A failed write leaves them eligible for retry.
+        if isinstance(hold_path, Path) and (next_pending != pending or getattr(self, "_completion_holds_dirty", False) is True):
+            try:
+                save_completion_holds(hold_path, next_pending)
+            except (OSError, ValueError) as exc:
+                log_status_bar(f"completion holds: could not save: {exc}")
+                for status in batch.statuses:
+                    if status.agent_id in prior_holds:
+                        next_pending[status.agent_id] = prior_holds[status.agent_id]
+                batch = CompletionBatch(tuple(status for status in batch.statuses if status.agent_id not in prior_holds))
+                self._completion_holds_dirty = True
+            else:
+                self._completion_holds_dirty = False
+        self._completion_holds = next_pending
+        self._held_completions = set(next_pending)
+        held = self._held_completions
+
+        released = []
+        for status in batch.statuses:
+            receipt = prior_holds.get(status.agent_id)
+            if receipt is not None:
+                if receipt.started_at is not None:
+                    active_since[status.agent_id] = receipt.started_at
+                event = receipt.event
+                if event is not None:
+                    completion_events[event.subject_key] = event
+                    stopped_at = datetime.fromtimestamp(receipt.stopped_at, timezone.utc)
+                    status = dataclass_replace(status, updated_at=stopped_at)
+            released.append(status)
+        batch = CompletionBatch(tuple(released))
+        self._notification_events_by_work_key = dict(
+            sorted(
+                completion_events.items(), key=lambda item: item[1].occurred_at_epoch, reverse=True,
+            )[:MAX_NOTIFICATION_ACTION_BINDINGS]
         )
         # What each finishing session last said, as one scrubbed line. It
         # rides the live ``completed`` event only (the ledger row stays

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import datetime
 
@@ -99,6 +99,8 @@ def canonical_current_statuses(
 def parents_with_running_subagents(
     statuses: Sequence[AgentStatus],
     now: datetime | None = None,
+    *,
+    allow_stale_for: Set[str] = frozenset(),
 ) -> set[str]:
     """Main sessions that still have at least one sub-agent *plausibly alive*.
 
@@ -124,7 +126,8 @@ def parents_with_running_subagents(
     for status in statuses:
         if not status.is_subagent or status.mode == AgentMode.COMPLETED:
             continue
-        if getattr(status, "stale", False):
+        parent = getattr(status, "parent_agent_id", None)
+        if getattr(status, "stale", False) and parent not in allow_stale_for:
             continue
         if now is not None and not is_recent(
             now,
@@ -132,7 +135,6 @@ def parents_with_running_subagents(
             SUBAGENT_HOLD_SECONDS,
         ):
             continue
-        parent = getattr(status, "parent_agent_id", None)
         if parent:
             running.add(parent)
     return running
@@ -185,6 +187,7 @@ def detect_completion_batch(
     now: datetime,
     *,
     held: set[str] | None = None,
+    still_waiting: Set[str] = frozenset(),
 ) -> CompletionBatch:
     """Return fresh main-session active-to-completed transitions.
 
@@ -194,7 +197,7 @@ def detect_completion_batch(
     while a hundred workers keep running.
     """
     current_by_agent = canonical_current_statuses(statuses)
-    busy_parents = parents_with_running_subagents(statuses, now)
+    busy_parents = parents_with_running_subagents(statuses, now, allow_stale_for=held or frozenset()) | still_waiting
     next_held: set[str] = set()
 
     eligible_by_agent: dict[str, AgentStatus] = {}
