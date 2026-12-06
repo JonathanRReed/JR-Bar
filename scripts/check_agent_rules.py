@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""The repository rules a coding agent used to be told in prose, as checks.
+"""Repository rules a machine can check, as lexical tripwires.
 
-Each rule names the files it reads and fails with the line that breaks it:
+Each rule reads single lines of tracked text and matches literal spellings,
+so it catches the common way to break a rule, not every way. ``COVERS``
+says what each one matches; a failure prints that too. Comment-only lines
+are skipped, so a comment may name what it warns against.
 
 - ``personal-home``: a test or fixture names a home folder that is not one
-  of the synthetic names below. Tests use made-up people, never the owner's
-  real paths.
+  of the synthetic names below.
 - ``apple-prefs-write``: a script, test or build file writes the Dock, menu
   bar or Control Center preferences. The app's own Dock controls do this on
   a person's click; nothing a developer or an agent runs may.
@@ -13,11 +15,11 @@ Each rule names the files it reads and fails with the line that breaks it:
   pointer (the app's sources have the same rule in
   ``check_design_tokens.py``).
 - ``block-meter``: the daemon, the CLI, the shim or an example draws a meter
-  out of block characters. Numbers and words, never meters (the app's
-  Swift has the same rule in ``check_design_tokens.py``).
-- ``test-run-loop``: a Swift behaviour test spins the main run loop or
-  schedules a Timer. Swift Testing suites crank time by hand; render proofs,
-  which wait for real frames, are exempt.
+  out of block characters (the app's Swift has the same rule in
+  ``check_design_tokens.py``).
+- ``test-run-loop``: a Swift test spins the main run loop or puts a Timer on
+  it. Behaviour suites crank time by hand; the files in ``RUN_LOOP_REVIEWED``
+  may keep the number of occurrences reviewed there, and no more.
 
     scripts/check_agent_rules.py            report and exit 1 on a violation
     scripts/check_agent_rules.py --root DIR
@@ -26,13 +28,30 @@ Each rule names the files it reads and fails with the line that breaks it:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import subprocess
 import sys
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+#: What each rule matches, printed with its failures.
+COVERS = {
+    "personal-home": "a /Users/<name> or /home/<name> path in tests/ or app/Tests/ whose <name> is not in "
+                     "SYNTHETIC_HOMES",
+    "apple-prefs-write": "`defaults write|delete|import|rename` on com.apple.dock, MenuBar, menuextra, controlcenter "
+                         "or systemuiserver (bare, quoted, or as a subprocess argument list), CFPreferencesSet*, "
+                         "a UserDefaults suite .set/.removeObject, or set/removePersistentDomain on those names",
+    "posted-input": "a call to CGEventPost*, CGEventTapPostEvent, CGPost*Event, CGWarpMouseCursorPosition, "
+                    "CGDisplayMoveCursorToPoint, postToPid or .post(tap:; pyautogui or pynput imports; cliclick "
+                    "(command or argument list); a one-line System Events keystroke, key code or click",
+    "block-meter": "two or more block or segment glyphs in a row (U+2580-259F, U+25A0/A1/B0/B1), the same as "
+                   "\\u escapes, or one glyph repeated with *; fixtures are exempt",
+    "test-run-loop": "Timer.scheduledTimer, Timer.publish, RunLoop.main/current .run or .add, or CFRunLoopRun* "
+                     "in app/Tests Swift, beyond the counts in RUN_LOOP_REVIEWED",
+}
 
 #: Home-folder names tests may use. A new synthetic name is added here, in
 #: review; a real one never is.
@@ -43,37 +62,73 @@ SYNTHETIC_HOMES = frozenset({
 })
 _HOME = re.compile(r"/(?:Users|home)/([A-Za-z0-9._-]+|\.\.\.)")
 
-_APPLE_PREFS = r"com\.apple\.(?:dock|MenuBar|menuextra|controlcenter|systemuiserver)\b"
+_APPLE_DOMAIN = r"com\.apple\.(?:dock|MenuBar|menuextra|controlcenter|systemuiserver)\b"
+_Q = r"[\"']"
+_ARG = _Q + r"\s*,\s*" + _Q  # the gap between two items of an argument list
 APPLE_PREFS_WRITE = re.compile(
-    r"\bdefaults\s+(?:-currentHost\s+)?(?:write|delete|import|rename)\s+" + _APPLE_PREFS
-    + r"|\bCFPreferencesSet\w*\([^\n]*" + _APPLE_PREFS
-    + r"|suiteName:\s*\"" + _APPLE_PREFS[:-2] + r"\"\)?[^\n]*\.(?:set|removeObject)\("
+    r"\bdefaults\s+(?:-currentHost\s+)?(?:write|delete|import|rename)\s+" + _Q + r"?" + _APPLE_DOMAIN
+    + r"|" + _Q + r"defaults" + _ARG + r"(?:-currentHost" + _ARG + r")?(?:write|delete|import|rename)"
+    + _ARG + _APPLE_DOMAIN
+    + r"|\bCFPreferencesSet\w*\([^\n]*" + _APPLE_DOMAIN
+    + r"|suiteName:\s*\"" + _APPLE_DOMAIN + r"\"\)?[^\n]*\.(?:set|removeObject)\("
+    + r"|\b(?:setPersistentDomain|removePersistentDomain)\([^\n]*" + _APPLE_DOMAIN
 )
 POSTED_INPUT = re.compile(
-    r"\b(?:CGEventPost\w*|CGWarpMouseCursorPosition|CGDisplayMoveCursorToPoint|postToPid)\s*\("
-    r"|\b(?:import|from)\s+(?:pyautogui|pynput)\b|\bcliclick\s"
-    r"|\.post\(tap:"
+    r"\b(?:CGEventPost\w*|CGEventTapPostEvent|CGPost\w*Event|CGWarpMouseCursorPosition"
+    r"|CGDisplayMoveCursorToPoint|postToPid)\s*\("
+    r"|\b(?:import|from)\s+(?:pyautogui|pynput)\b"
+    r"|\bcliclick\s|" + _Q + r"cliclick" + _Q
+    + r"|\.post\(tap:"
     r"|System Events\"?[^\n]*\b(?:keystroke|key code|click)\b"
 )
-BLOCK_METER = re.compile(r"[\u2580-\u259f\u25a0\u25a1\u25b0\u25b1]+")
-TEST_RUN_LOOP = re.compile(r"\bTimer\.(?:scheduledTimer|publish)\b|\bRunLoop\.(?:main|current)\.run\b")
+_GLYPH = "[▀-▟■□▰▱]"
+_ESCAPE = r"\\u(?:25[89][0-9a-fA-F]|25[aA][01]|25[bB][01])"
+BLOCK_METER = re.compile(
+    _GLYPH + "{2,}" + "|" + _GLYPH + _Q + r"\s*\*|\*\s*" + _Q + _GLYPH
+    + "|(?:" + _ESCAPE + "){2,}|" + _ESCAPE + _Q + r"\s*\*|\*\s*" + _Q + _ESCAPE
+)
+TEST_RUN_LOOP = re.compile(
+    r"\bTimer\.(?:scheduledTimer|publish)\b|\bRunLoop\.(?:main|current)\.(?:run|add)\b|\bCFRunLoopRun\w*\("
+)
+_COMMENT = re.compile(r"^\s*(?:#|//|/?\*)")
 
 #: Files that define or test these patterns, so they hold them on purpose.
 _DEFINITIONS = frozenset({
     "scripts/check_agent_rules.py", "tests/test_agent_rules_guard.py",
     "scripts/check_design_tokens.py", "tests/test_design_token_guard.py",
 })
-#: Reviewed exceptions: (path, rule) and why the rule does not apply there.
-ALLOWED = {
-    ("tests/test_codex_hook_trust.py", "personal-home"):
-        "Codex-written hook digests cover this exact command string, so it cannot be made synthetic",
+#: Reviewed exceptions: (path, rule) -> the sha256 of each exact, stripped
+#: line the rule may meet there, and why. Any other line in the file is
+#: still checked. An empty dict is fine.
+ALLOWED: dict[tuple[str, str], tuple[frozenset[str], str]] = {
+    ("tests/test_codex_hook_trust.py", "personal-home"): (
+        frozenset({  # the three lines of COMMAND
+            "c009461019dc7e33ee90ede2c664dc17c24ce5936d736d3dc8db1a6e240e392a",
+            "3713d90817c7d3045094c4f959af67dd946af56870b75b7bc7220b2ad581c74c",
+            "d5f699fbb19799a3a2b2eab64430c9ad1b0eac842d67b16a51d410b3df4b1d8f",
+        }),
+        "digests Codex itself wrote cover this exact command string, home folder included",
+    ),
 }
-#: Behaviour suites that drained the run loop before this check existed.
-#: Shrink this list; do not grow it.
-RUN_LOOP_GRANDFATHERED = frozenset({
-    "app/Tests/JRBarAppTests/AgentUtilitySnapshotTests.swift",
-    "app/Tests/JRBarAppTests/UsagePolishTests.swift",
-})
+#: Swift test files that touch the run loop, and how many lines they may.
+#: Render proofs wait for real frames; the others predate this check or
+#: only register a timer they never wait on. Shrink these; do not grow them.
+RUN_LOOP_REVIEWED: dict[str, int] = {
+    "app/Tests/JRBarAppTests/AquariumMotionRenderProofTests.swift": 1,
+    "app/Tests/JRBarAppTests/AquariumRenderProofTests.swift": 1,
+    "app/Tests/JRBarAppTests/FirmwareRenderProofTests.swift": 1,
+    "app/Tests/JRBarAppTests/LEDMotionRenderProofTests.swift": 1,
+    "app/Tests/JRBarAppTests/NotchSurfaceRenderProofTests.swift": 1,
+    "app/Tests/JRBarAppTests/OverviewConsistencyRenderProofTests.swift": 1,
+    "app/Tests/JRBarAppTests/RoomElsewhereRenderProofTests.swift": 1,
+    "app/Tests/JRBarAppTests/SettingsRenderProofTests.swift": 3,
+    "app/Tests/JRBarAppTests/SignInUpdateRenderProofTests.swift": 1,
+    "app/Tests/JRBarAppTests/U5RenderProofTests.swift": 1,
+    "app/Tests/JRBarAppTests/AgentUtilitySnapshotTests.swift": 3,
+    "app/Tests/JRBarAppTests/UsagePolishTests.swift": 1,
+    "app/Tests/JRBarAppTests/FeatureLifecycleTests.swift": 1,  # adds a timer it never waits on
+    "app/Tests/JRBarAppTests/SettingsNavigationReleaseTests.swift": 1,  # flushes window updates
+}
 
 _TEST_TREES = ("tests/", "app/Tests/")
 _TOOL_TREES = ("scripts/", "tests/", "app/Tests/", "app/scripts/", "packaging/", "hook/", "Makefile")
@@ -93,7 +148,10 @@ class Violation:
 
 
 def _allowed(violation: Violation) -> bool:
-    return (violation.path, violation.rule) not in ALLOWED
+    exception = ALLOWED.get((violation.path, violation.rule))
+    if exception is None:
+        return False
+    return hashlib.sha256(violation.text.strip().encode()).hexdigest() in exception[0]
 
 
 def tracked_files(root: Path) -> list[str]:
@@ -103,9 +161,8 @@ def tracked_files(root: Path) -> list[str]:
 
 def _lines(pattern: re.Pattern[str], text: str):
     for number, line in enumerate(text.splitlines(), start=1):
-        match = pattern.search(line)
-        if match:
-            yield number, line, match
+        if not _COMMENT.match(line) and pattern.search(line):
+            yield number, line
 
 
 def check_text(path: str, text: str) -> list[Violation]:
@@ -115,24 +172,18 @@ def check_text(path: str, text: str) -> list[Violation]:
         return found
     if path.startswith(_TEST_TREES):
         for number, line in enumerate(text.splitlines(), start=1):
-            for match in _HOME.finditer(line):
-                if match.group(1) not in SYNTHETIC_HOMES:
-                    found.append(Violation("personal-home", path, number, line))
-                    break
+            if any(match.group(1) not in SYNTHETIC_HOMES for match in _HOME.finditer(line)):
+                found.append(Violation("personal-home", path, number, line))
     if path.startswith(_TOOL_TREES) or path == "Makefile":
-        for number, line, _ in _lines(APPLE_PREFS_WRITE, text):
-            found.append(Violation("apple-prefs-write", path, number, line))
-        for number, line, _ in _lines(POSTED_INPUT, text):
-            found.append(Violation("posted-input", path, number, line))
-    if path.startswith(_TEXT_TREES):
-        for number, line, _ in _lines(BLOCK_METER, text):
-            found.append(Violation("block-meter", path, number, line))
+        found += [Violation("apple-prefs-write", path, n, line) for n, line in _lines(APPLE_PREFS_WRITE, text)]
+        found += [Violation("posted-input", path, n, line) for n, line in _lines(POSTED_INPUT, text)]
+    if path.startswith(_TEXT_TREES) and "/fixtures/" not in path:
+        found += [Violation("block-meter", path, n, line) for n, line in _lines(BLOCK_METER, text)]
     if path.startswith("app/Tests/") and path.endswith(".swift"):
-        name = PurePosixPath(path).name
-        if "RenderProof" not in name and path not in RUN_LOOP_GRANDFATHERED:
-            for number, line, _ in _lines(TEST_RUN_LOOP, text):
-                found.append(Violation("test-run-loop", path, number, line))
-    return [violation for violation in found if _allowed(violation)]
+        spins = [Violation("test-run-loop", path, n, line) for n, line in _lines(TEST_RUN_LOOP, text)]
+        if len(spins) > RUN_LOOP_REVIEWED.get(path, 0):
+            found += spins
+    return [violation for violation in found if not _allowed(violation)]
 
 
 def check(root: Path) -> list[Violation]:
@@ -155,6 +206,8 @@ def main(arguments: list[str] | None = None) -> int:
     for violation in violations:
         print(violation, file=sys.stderr)
     if violations:
+        for rule in sorted({violation.rule for violation in violations}):
+            print(f"{rule} matches {COVERS[rule]}.", file=sys.stderr)
         print(f"{len(violations)} agent-rule violation(s); see scripts/check_agent_rules.py", file=sys.stderr)
         return 1
     print("agent rules: clean")
