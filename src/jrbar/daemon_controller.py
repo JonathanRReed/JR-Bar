@@ -5189,7 +5189,7 @@ class StatusBarController(NSObject):
                     completion_began_at=receipt.started_at,
                 )
             released.append(status)
-        batch = CompletionBatch(tuple(sorted(released, key=lambda status: (status.updated_at, status.agent_id))))
+        batch = CompletionBatch(tuple(sorted(released, key=lambda status: (status.agent_id, status.updated_at))))
         self._notification_events_by_work_key = dict(
             sorted(
                 completion_events.items(), key=lambda item: item[1].occurred_at_epoch, reverse=True,

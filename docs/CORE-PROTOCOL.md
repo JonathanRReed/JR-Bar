@@ -628,7 +628,10 @@ Vocabulary:
     read. Compaction hooks preserve the current lifecycle across providers,
     including Claude's `SessionStart` with source `compact`. Closing a
     session cannot announce a new Done. A Stop followed by teardown still
-    announces once. A finished turn waits for its workers to finish or go
+    announces once. Teardown preserves a failure or cancellation already
+    reported for the turn. Each completed turn queues its own report, so
+    several turns between two refreshes keep their order and timing. A
+    finished turn waits for its workers to finish or go
     silent for five minutes. The daemon saves the original Stop and retains
     its time in History. An alert is sent only within the two-minute
     freshness window of that Stop. The daemon consumes the receipt before

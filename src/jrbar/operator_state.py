@@ -2223,7 +2223,7 @@ def reduce_operator_state(
                 else request.phase
             )
         elif (
-            provider_live and request.phase is RequestPhase.STALE_HOLD
+            provider_live and request.restored_episode and request.phase is RequestPhase.STALE_HOLD
             and request._observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
         ):
             phase = RequestPhase.STALE_HOLD

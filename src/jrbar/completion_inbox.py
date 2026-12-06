@@ -90,14 +90,17 @@ class CompletionInbox:
             self._save(self.pending, self.consumed)
 
     def take(self, *, now_epoch: float) -> tuple[CanonicalOperatorEvent, ...]:
-        if not self.pending:
+        # An event ahead of a restored clock stays pending. Taking it now
+        # would use the rollback to hide or replay an outcome.
+        ready = {key: event for key, event in self.pending.items() if event.occurred_at_epoch <= now_epoch}
+        if not ready:
             return ()
+        pending = {key: event for key, event in self.pending.items() if key not in ready}
         # Record consumption before effects so replay cannot repeat a Done.
         consumed = {key: at for key, at in self.consumed.items() if now_epoch - at <= _REPLAY_WINDOW}
-        consumed.update(dict.fromkeys(self.pending, now_epoch))
+        consumed.update(dict.fromkeys(ready, now_epoch))
         consumed = dict(sorted(consumed.items(), key=lambda item: item[1])[-_MAX_ENTRIES:])
-        self._save({}, consumed)
-        events = tuple(self.pending.values())
-        self.pending = {}
+        self._save(pending, consumed)
+        self.pending = pending
         self.consumed = consumed
-        return events
+        return tuple(ready.values())
