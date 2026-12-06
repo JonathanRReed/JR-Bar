@@ -570,7 +570,7 @@ struct MenuBarUtilityControls: View {
                 HStack(spacing: 10) {
                     Slider(value: utility.bind(\.coverTintOpacity), in: 0...1)
                         .frame(width: 160)
-                    ValueText(text: "\(Int((utility.settings().coverTintOpacity * 100).rounded()))%")
+                    ValueText(text: "\(UsageNumber.roundedPercent(utility.settings().coverTintOpacity * 100))")
                 }
             } label: {
                 SettingLabel(title: "Tint strength", subtitle: "How strongly the tint shows through.")

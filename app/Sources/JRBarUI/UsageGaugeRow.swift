@@ -126,13 +126,15 @@ public struct UsageGaugeReading: Equatable, Sendable {
     public static func age(provider: CoreProviderUsage, now: Double, snapshotReceivedAt: Double) -> String {
         let seconds = provider.readingAt.map { now - $0 }
             ?? provider.lastGoodAgeSeconds.map { $0 + max(0, now - snapshotReceivedAt) }
-        return seconds.map { "Read \(UsageTime.ago($0 >= 60 ? floor($0 / 60) * 60 : $0))" } ?? "Reading age unknown"
+        guard let seconds, seconds.isFinite else { return "Reading age unknown" }
+        return "Read \(UsageTime.ago(seconds >= 60 ? floor(seconds / 60) * 60 : seconds))"
     }
 
     public static func spokenAge(provider: CoreProviderUsage, now: Double, snapshotReceivedAt: Double) -> String {
         let seconds = provider.readingAt.map { now - $0 }
             ?? provider.lastGoodAgeSeconds.map { $0 + max(0, now - snapshotReceivedAt) }
-        return seconds.map { "Read \(UsageTime.spokenAge($0)) ago" } ?? "Reading age unknown"
+        guard let seconds, seconds.isFinite else { return "Reading age unknown" }
+        return "Read \(UsageTime.spokenAge(seconds)) ago"
     }
 
     public var accessibilityLabel: String {

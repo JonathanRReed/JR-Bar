@@ -223,7 +223,7 @@ struct NotificationsAdvanced: View {
         SettingGroup("Battery") {
             SettingToggle(store, SettingsFormRows.lowBatteryAlert.title, subtitle: "Every surface switches to the slow red breathe until power returns.",
                           path: SettingsFormRows.lowBatteryAlert.path, default: true)
-            SettingSlider(store, SettingsFormRows.below.title, path: SettingsFormRows.below.path, in: 1...50, step: 1, default: 5) { "\(Int($0)) %" }
+            SettingSlider(store, SettingsFormRows.below.title, path: SettingsFormRows.below.path, in: 1...50, step: 1, default: 5) { "\(UsageNumber.roundedPercent($0, unit: " %"))" }
                 .disabled(!(store.values.bool("battery_monitoring.low_battery_alert_enabled") ?? true))
             SettingSlider(store, SettingsFormRows.orWithLessLeftThan.title,
                           subtitle: "Time left, not charge: a fast drain at 20 % can be nearer empty than a slow one at 8 %. Twice as early while agents run under a keep-awake hold; never on macOS's first guess, never plugged in.",

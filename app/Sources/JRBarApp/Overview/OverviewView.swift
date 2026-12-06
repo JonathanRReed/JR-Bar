@@ -733,7 +733,7 @@ struct CompareRunsSheet: View {
                 }
                 compareRow("Tokens") { side in
                     guard let tokens = usage(side)?.tokens, tokens.total > 0 else { return "—" }
-                    let cached = tokens.cacheShare.map { " · \(Int(($0 * 100).rounded()))% cached" } ?? ""
+                    let cached = tokens.cacheShare.map { " · \(UsageNumber.roundedPercent($0 * 100)) cached" } ?? ""
                     return UsageFormat.tokens(tokens.total) + cached
                 }
                 compareRow("Cost (est.)") { side in

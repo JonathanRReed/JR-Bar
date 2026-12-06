@@ -91,8 +91,8 @@ struct UsageOverviewTable: View {
     }
 
     var quotaTotalsLine: String? {
-        let tokens = store.providers.reduce(0) { $0 + ($1.tokens?.total ?? 0) }
-        let cost = store.providers.reduce(0.0) { $0 + ($1.estimatedCostUSD ?? 0) }
+        let tokens = store.providers.reduce(0) { $0.saturatingAdd($1.tokens?.total ?? 0) }
+        let cost = UsageNumber.sum(store.providers.compactMap { UsageNumber.nonnegative($0.estimatedCostUSD) })
         var parts: [String] = []
         if tokens > 0 { parts.append("\(UsageFormat.tokens(tokens)) tokens") }
         if showCost, let cost, cost > 0 { parts.append("≈ \(UsageFormat.cost(cost)) estimated") }
@@ -100,7 +100,8 @@ struct UsageOverviewTable: View {
     }
 
     static func costLabel(_ day: UsageHistoryDay) -> String {
-        day.totalTokens > 0 && day.costUsd <= 0 ? "No price" : UsageFormat.cost(day.costUsd, currency: "USD")
+        guard let cost = UsageNumber.nonnegative(day.costUsd) else { return "—" }
+        return day.totalTokens > 0 && cost == 0 ? "No price" : UsageFormat.cost(cost, currency: "USD")
     }
 
     private var historyStates: [String: String] {
@@ -239,7 +240,7 @@ struct UsageOverviewChart: View {
                             Text(UsageFormat.tokens(total)).font(JRBarTokens.TypeStyle.heading.font).monospacedDigit()
                         }.foregroundStyle(hidden.contains(provider) ? JRBarTokens.Ink.stale : color(provider, index: providers.firstIndex(of: provider) ?? 0))
                     }.buttonStyle(.plain)
-                    .accessibilityLabel("\(ProviderPalette.displayName(for: provider)), \(Int(total)) tokens")
+                    .accessibilityLabel("\(ProviderPalette.displayName(for: provider)), \(Int(clampingFinite: total).map(String.init) ?? "unknown") tokens")
                     .accessibilityValue(hidden.contains(provider) ? "Hidden" : "Shown")
                 }
             }

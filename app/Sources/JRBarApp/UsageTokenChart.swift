@@ -147,13 +147,15 @@ struct UsageChartAxis: Equatable {
     var ticks: [Double] { stride(from: 0, through: maximum, by: step).map { $0 } }
 
     init(maximum observed: Double, minimumStep: Double = 1) {
-        let safe = observed.isFinite ? max(minimumStep, observed) : minimumStep
-        let rough = safe / 4
+        let minimum = minimumStep.isFinite && minimumStep > 0 ? minimumStep : 1
+        let safe = observed.isFinite ? max(minimum, observed) : minimum
+        let rough = max(Double.leastNormalMagnitude, safe / 4)
         let magnitude = pow(10, floor(log10(rough)))
         let normalized = rough / magnitude
         let factor = normalized <= 1 ? 1.0 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10
-        step = max(minimumStep, factor * magnitude)
-        maximum = ceil(safe / step) * step
+        step = max(minimum, factor * magnitude)
+        let rounded = ceil(safe / step) * step
+        maximum = rounded.isFinite ? rounded : safe
     }
 
     static func tooltipCenter(x: Double, width: Double, bounds: ClosedRange<Double>) -> Double {

@@ -258,15 +258,16 @@ public enum UsageForecaster {
             den += (sample.at - meanT) * (sample.at - meanT)
         }
         guard den > 0 else { return nil }
-        return max(0, num / den * 3600)
+        let rate = num / den * 3600
+        return rate.isFinite ? max(0, rate) : nil
     }
 
     public static func forecast(window: CoreUsageWindow, daemon: CoreUsageForecast?, samples: [UsageSample], now: Double) -> UsageForecast {
-        let resetsAt = window.resetsAt
+        let resetsAt = window.resetsAt.flatMap { $0.isFinite ? $0 : nil }
         // The window exists and nobody said how full it is. There is no
         // pace to compute and no comfort to promise: reading nil as 0 is
         // what made an unmeasured window say "plenty left".
-        guard let used = window.usedPct else {
+        guard let used = window.usedPct, used.isFinite, used >= 0, now.isFinite else {
             return UsageForecast(window: window.name, usedPct: nil, resetsAt: resetsAt, verdict: .unmeasured,
                                  ratePctPerHour: nil, source: .none, pace: daemon?.pace)
         }
@@ -288,17 +289,21 @@ public enum UsageForecaster {
                                      pace: daemon.pace, guardReason: daemon.reason)
             }
             if let exhaustsAt = daemon.exhaustsAt {
+                guard exhaustsAt.isFinite, exhaustsAt > now,
+                      window.resetsAt == nil || resetsAt != nil else {
+                    return UsageForecast(window: window.name, usedPct: used, resetsAt: resetsAt,
+                                         verdict: .unknown, ratePctPerHour: nil, source: .daemon, pace: daemon.pace)
+                }
                 let hours = (exhaustsAt - now) / 3600
-                let rate = hours > 0 ? (100 - used) / hours : nil
+                let rate = (100 - used) / hours
                 let verdict: UsageForecast.Verdict
-                if exhaustsAt <= now {
-                    verdict = .exhausted
-                } else if let resetsAt, resetsAt <= exhaustsAt {
+                if let resetsAt, resetsAt <= exhaustsAt {
                     verdict = .comfortable
                 } else {
                     verdict = .runsOut(exhaustsAt: exhaustsAt)
                 }
-                return UsageForecast(window: window.name, usedPct: used, resetsAt: resetsAt, verdict: verdict, ratePctPerHour: rate, source: .daemon, pace: daemon.pace)
+                return UsageForecast(window: window.name, usedPct: used, resetsAt: resetsAt, verdict: verdict,
+                                     ratePctPerHour: rate.isFinite ? rate : nil, source: .daemon, pace: daemon.pace)
             }
             // A daemon answer with a pace but no date ("under": idle or
             // the reset wins) still counts as its verdict: the local fit
@@ -323,6 +328,10 @@ public enum UsageForecaster {
             return UsageForecast(window: window.name, usedPct: used, resetsAt: resetsAt, verdict: .comfortable, ratePctPerHour: rate, source: .local, pace: daemon?.pace)
         }
         let exhaustsAt = now + (100 - used) / rate * 3600
+        guard exhaustsAt.isFinite else {
+            return UsageForecast(window: window.name, usedPct: used, resetsAt: resetsAt,
+                                 verdict: .unknown, ratePctPerHour: nil, source: .none, pace: daemon?.pace)
+        }
         if let resetsAt, resetsAt <= exhaustsAt {
             return UsageForecast(window: window.name, usedPct: used, resetsAt: resetsAt, verdict: .comfortable, ratePctPerHour: rate, source: .local, pace: daemon?.pace)
         }

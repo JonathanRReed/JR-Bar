@@ -121,7 +121,7 @@ public enum UsageWindowLabel {
 
     /// "42 percent used" / "no reading", for VoiceOver and tooltips.
     public static func spoken(_ usedPct: Double?) -> String {
-        guard let usedPct else { return "no reading" }
+        guard let usedPct = UsageNumber.nonnegative(usedPct) else { return "no reading" }
         return "\(wholeUsed(usedPct)) percent used"
     }
 

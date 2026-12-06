@@ -143,7 +143,7 @@ public struct SessionUsage: Codable, Hashable, Sendable {
     /// "≈ $1.24" — always the estimate's own mark: a list price is still
     /// not an invoice, and a subscription is not billed per token.
     public var costText: String? {
-        guard let cost = estimatedCostUSD else { return nil }
+        guard let cost = estimatedCostUSD, cost.isFinite, cost >= 0 else { return nil }
         return "≈ " + UsageFormat.cost(cost)
     }
 
@@ -152,7 +152,7 @@ public struct SessionUsage: Codable, Hashable, Sendable {
     public var contextText: String? {
         guard let fraction = contextFraction, let window = contextWindow else { return nil }
         let approx = contextWindowSource == "inferred" ? "~" : ""
-        return "\(Int((fraction * 100).rounded()))% of \(approx)\(UsageFormat.tokens(window))"
+        return "\(UsageNumber.roundedPercent(fraction * 100)) of \(approx)\(UsageFormat.tokens(window))"
     }
 
     /// The one-line summary a tooltip or inspector carries:
@@ -162,7 +162,7 @@ public struct SessionUsage: Codable, Hashable, Sendable {
         if let modelName { parts.append(modelName) }
         if tokens.total > 0 {
             var text = "\(UsageFormat.tokens(tokens.total)) tokens"
-            if let share = tokens.cacheShare, share >= 0.01 { text += " (\(Int((share * 100).rounded()))% cached)" }
+            if let share = tokens.cacheShare, share >= 0.01 { text += " (\(UsageNumber.roundedPercent(share * 100)) cached)" }
             parts.append(text)
         }
         if let costText { parts.append(costText + (costEstimated ? " (stand-in rate)" : "")) }

@@ -115,6 +115,6 @@ struct UsageBurnersView: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(burner.label)
-        .accessibilityValue("\(Int((burner.share * 100).rounded())) percent of this Mac's tokens, \(burner.tokens) tokens in this window")
+        .accessibilityValue("\(UsageNumber.roundedPercent(burner.share * 100, unit: " percent")) of this Mac's tokens, \(burner.tokens) tokens in this window")
     }
 }

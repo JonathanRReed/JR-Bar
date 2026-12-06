@@ -101,7 +101,7 @@ struct DeviceCard: View {
 
     private var savedBrightness: String {
         let value = store.values.double(SettingsPath("\(device.prefix).brightness")) ?? 255
-        return "Brightness \(Int((value / 255 * 100).rounded()))%"
+        return "Brightness \(UsageNumber.roundedPercent(value / 255 * 100))"
     }
 
     @ViewBuilder
@@ -175,7 +175,7 @@ extension SettingsStore {
         if r == 1, g == 1, b == 1, glow == 0, brightness >= 255 { return "Uncalibrated" }
         var summary = String(format: "R %.2f · G %.2f · B %.2f · glow %d%%", r, g, b, Int(clampingFinite: (glow * 100).rounded(), to: 0...100) ?? 0)
         if brightness < 255 {
-            summary += String(format: " · %d%%", Int((brightness / 255 * 100).rounded()))
+            summary += " · " + UsageNumber.roundedPercent(brightness / 255 * 100)
         }
         return summary
     }
@@ -225,7 +225,7 @@ enum DeviceHealthLine {
             if let error = verdict.error { parts.append(error.description) }
         }
         if let drive = surface?.brightness {
-            parts.append("driven at \(Int((min(1, max(0, drive)) * 100).rounded()))%")
+            parts.append("driven at \(UsageNumber.roundedPercent(min(1, max(0, drive)) * 100))")
         }
         return parts.joined(separator: " · ")
     }
@@ -664,7 +664,7 @@ struct DeviceHardwareSettings: View {
         }
         SettingSlider(store, SettingsFormRows.adjustBrightness.title, subtitle: linkedBrightness ? "Follows the strip's brightness." : "Set how bright this device glows.",
                       path: "\(device.prefix).brightness", in: 0...255,
-                      step: 1, default: 255) { "\(Int(($0 / 255 * 100).rounded()))%" }
+                      step: 1, default: 255) { "\(UsageNumber.roundedPercent($0 / 255 * 100))" }
             .disabled(linkedBrightness || (store.values.bool(SettingsPath("\(device.prefix).auto_brightness_enabled")) ?? false))
         SettingToggle(store, SettingsFormRows.autoBrightness.title, subtitle: "Adjust brightness to match the room.", path: "\(device.prefix).auto_brightness_enabled")
             .disabled(linkedBrightness)
@@ -745,7 +745,7 @@ struct AutoDimSection: View {
                     SettingRow(SettingsFormRows.marksFromRoom.title, subtitle: "Dark below a quarter of the live lux, bright above 1.6 times it.") {
                         Button("Use current light") { useRoomLight() }
                             .disabled(roomMarks == nil)
-                            .help(roomMarks.map { "Writes “Dark below” \(Int($0.floor)) lux and “Bright above” \(Int($0.ceiling)) lux" }
+                            .help(roomMarks.map { "Writes “Dark below” \(Int(clampingFinite: $0.floor).map(String.init) ?? "unknown") lux and “Bright above” \(Int(clampingFinite: $0.ceiling).map(String.init) ?? "unknown") lux" }
                                   ?? "Needs a live ambient reading; the background service is not reporting one")
                     }
                 }
@@ -819,9 +819,9 @@ struct AutoDimLearning: Decodable, Equatable {
     var sentence: String {
         let moves = votes == 1 ? "1 slider move" : "\(votes) slider moves"
         if ready, let suggested {
-            return "From \(moves), a curve that fits you better: never below \(Int((suggested.minFraction * 100).rounded())) %, "
+            return "From \(moves), a curve that fits you better: never below \(UsageNumber.roundedPercent(suggested.minFraction * 100, unit: " %")), "
                 + "dark below \(Self.lux(suggested.luxFloor)), bright above \(Self.lux(suggested.luxCeiling)), "
-                + "at \(Int((suggested.brightness * 100).rounded())) % overall."
+                + "at \(UsageNumber.roundedPercent(suggested.brightness * 100, unit: " %")) overall."
         }
         switch reason {
         case "needs_votes":
@@ -838,7 +838,8 @@ struct AutoDimLearning: Decodable, Equatable {
     }
 
     static func lux(_ value: Double) -> String {
-        value < 10 ? String(format: "%.1f lux", value) : "\(Int(value.rounded())) lux"
+        guard let whole = Int(clampingFinite: value.rounded()), value >= 0 else { return "unknown" }
+        return value < 10 ? String(format: "%.1f lux", value) : "\(whole) lux"
     }
 }
 

@@ -69,7 +69,7 @@ struct UsageComparison: Equatable {
             let values = eligible.flatMap(usable)
             let amount: Amount
             if !values.isEmpty {
-                amount = .known(values.reduce(0, +))
+                amount = UsageNumber.sum(values).map(Amount.known) ?? .missing
             } else if graph.metric == "cost", rows.contains(where: { $0.hasPricedUsage == false }) {
                 amount = .unpriced
             } else {
@@ -78,7 +78,7 @@ struct UsageComparison: Equatable {
             return (id, amount)
         })
         let known = amounts.values.compactMap(\.value)
-        let total = known.isEmpty ? nil : known.reduce(0, +)
+        let total = known.isEmpty ? nil : UsageNumber.sum(known)
         let providers = ids.map { id in
             let amount = amounts[id] ?? .missing
             let share = amount.value.flatMap { value in
@@ -107,11 +107,15 @@ struct UsageComparison: Equatable {
                 let values = eligible.compactMap { row -> Double? in
                     guard day < row.values.count else { return nil }
                     let value = row.values[day]
-                    return value.isFinite && value >= 0 ? value : nil
+                    return UsageNumber.nonnegative(value)
                 }
                 if values.count != rows.count || rows.isEmpty { missing.append(id) }
                 guard !values.isEmpty else { continue }
-                let next = running + values.reduce(0, +)
+                guard let value = UsageNumber.sum(values),
+                      let next = UsageNumber.nonnegative(running + value) else {
+                    if !missing.contains(id) { missing.append(id) }
+                    continue
+                }
                 portions.append(Portion(provider: id, lower: running, upper: next))
                 running = next
             }

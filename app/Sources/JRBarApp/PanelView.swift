@@ -1046,7 +1046,7 @@ struct PanelDevicesRow: View {
                 .accessibilityLabel("Brightness")
                 .accessibilityValue(brightnessWords)
                 Image(systemName: "sun.max").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary)
-                Text(store.brightnessIsMixed ? "Mixed" : "\(Int((store.brightness * 100).rounded()))%")
+                Text(store.brightnessIsMixed ? "Mixed" : "\(UsageNumber.roundedPercent(store.brightness * 100))")
                     .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                     .frame(width: 38, alignment: .trailing)
                     .contentTransition(.numericText())
@@ -1069,7 +1069,7 @@ struct PanelDevicesRow: View {
     }
 
     private var brightnessWords: String {
-        store.brightnessIsMixed ? "Mixed: \(store.brightnessBreakdown)" : "\(Int((store.brightness * 100).rounded())) percent"
+        store.brightnessIsMixed ? "Mixed: \(store.brightnessBreakdown)" : "\(UsageNumber.roundedPercent(store.brightness * 100, unit: " percent"))"
     }
 }
 

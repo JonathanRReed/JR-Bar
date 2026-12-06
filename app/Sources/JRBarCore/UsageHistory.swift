@@ -31,17 +31,17 @@ public struct UsageHistoryDay: Codable, Hashable, Sendable, Identifiable {
     public var tokensIn: Int
     public var tokensOut: Int
     public var cacheRead: Int
-    public var costUsd: Double
+    public var costUsd: Double?
 
     public var id: String { date }
     public var totalTokens: Int { tokensIn.saturatingAdd(tokensOut).saturatingAdd(cacheRead) }
 
-    public init(date: String, tokensIn: Int = 0, tokensOut: Int = 0, cacheRead: Int = 0, costUsd: Double = 0) {
+    public init(date: String, tokensIn: Int = 0, tokensOut: Int = 0, cacheRead: Int = 0, costUsd: Double? = 0) {
         self.date = date
         self.tokensIn = tokensIn
         self.tokensOut = tokensOut
         self.cacheRead = cacheRead
-        self.costUsd = costUsd
+        self.costUsd = UsageNumber.nonnegative(costUsd)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -76,18 +76,18 @@ public struct UsageHistoryHour: Codable, Hashable, Sendable, Identifiable {
     public var tokensIn: Int
     public var tokensOut: Int
     public var cacheRead: Int
-    public var costUsd: Double
+    public var costUsd: Double?
 
     public var id: String { hour }
     public var totalTokens: Int { tokensIn.saturatingAdd(tokensOut).saturatingAdd(cacheRead) }
 
-    public init(hour: String, at: Double? = nil, tokensIn: Int = 0, tokensOut: Int = 0, cacheRead: Int = 0, costUsd: Double = 0) {
+    public init(hour: String, at: Double? = nil, tokensIn: Int = 0, tokensOut: Int = 0, cacheRead: Int = 0, costUsd: Double? = 0) {
         self.hour = hour
         self.at = at
         self.tokensIn = tokensIn
         self.tokensOut = tokensOut
         self.cacheRead = cacheRead
-        self.costUsd = costUsd
+        self.costUsd = UsageNumber.nonnegative(costUsd)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -261,7 +261,7 @@ public struct UsageHistoryModel: Codable, Hashable, Sendable, Identifiable {
     /// turn model (`gpt-5.6-sol`).
     public var model: String
     public var tokens: Int
-    public var costUsd: Double
+    public var costUsd: Double?
     public var records: Int
     /// False when the model has no price at all: its dollars are a real
     /// absence, not a zero.
@@ -273,10 +273,10 @@ public struct UsageHistoryModel: Codable, Hashable, Sendable, Identifiable {
     /// "Opus 4.5" — `ModelName`'s reading, the raw key when it has none.
     public var displayName: String { ModelName.display(model) ?? model }
 
-    public init(model: String, tokens: Int, costUsd: Double = 0, records: Int = 0, priced: Bool = true, estimated: Bool = false) {
+    public init(model: String, tokens: Int, costUsd: Double? = 0, records: Int = 0, priced: Bool = true, estimated: Bool = false) {
         self.model = model
         self.tokens = tokens
-        self.costUsd = costUsd
+        self.costUsd = UsageNumber.nonnegative(costUsd)
         self.records = records
         self.priced = priced
         self.estimated = estimated
@@ -390,7 +390,7 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     /// Newest day first, the days that carried anything — ccusage's daily
     /// report, for the card's "By day" table.
     public var activeDaysNewestFirst: [UsageHistoryDay] {
-        days.filter { $0.totalTokens > 0 || $0.costUsd > 0 }.reversed()
+        days.filter { $0.totalTokens > 0 || ($0.costUsd ?? 0) > 0 }.reversed()
     }
 
     /// True while the dollars are approximate: the headline quote is a
@@ -405,14 +405,16 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     /// at all, or every record unpriced. The sum is then an absence, and a
     /// "$0.00" beside millions of tokens would read as free.
     public var costIsUnpriced: Bool {
-        totalCost <= 0 && totalTokens > 0 && (pricing == nil || unpricedRecords > 0)
+        (totalCost == 0 || days.allSatisfy { $0.costUsd == nil }) && totalTokens > 0
+            && (pricing == nil || unpricedRecords > 0)
     }
 
     /// The range's dollars as the headline says them: "≈ $12.40" while
     /// approximate, and "No price" when nothing could be priced.
     public var costHeadline: String {
         if costIsUnpriced { return "No price" }
-        let amount = UsageFormat.cost(totalCost, currency: pricing?.currency ?? "USD")
+        guard let cost = totalCost else { return "—" }
+        let amount = UsageFormat.cost(cost, currency: pricing?.currency ?? "USD")
         return (costsApproximate ? "≈ " : "") + amount
     }
 
@@ -423,10 +425,14 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     /// read anything, so an all-zero month with no records is this, not a
     /// month that happened to be quiet.
     public var hasNoLocalRecords: Bool { records == 0 && !partial && !stale && (isEmpty || totalTokens == 0) }
-    public var totalCost: Double { days.reduce(0) { $0 + $1.costUsd } }
-    public var totalTokens: Int { days.reduce(0) { $0 + $1.totalTokens } }
-    public var totalCacheRead: Int { days.reduce(0) { $0 + $1.cacheRead } }
-    public var totalInput: Int { days.reduce(0) { $0 + $1.tokensIn } }
+    public var totalCost: Double? {
+        let costs = days.compactMap { UsageNumber.nonnegative($0.costUsd) }
+        guard costs.count == days.count else { return nil }
+        return UsageNumber.sum(costs)
+    }
+    public var totalTokens: Int { days.reduce(0) { $0.saturatingAdd($1.totalTokens) } }
+    public var totalCacheRead: Int { days.reduce(0) { $0.saturatingAdd($1.cacheRead) } }
+    public var totalInput: Int { days.reduce(0) { $0.saturatingAdd($1.tokensIn) } }
 
     /// What the cache reads would have cost at the input price minus what
     /// they cost at the cache price; nil without both prices.

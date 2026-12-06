@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Names shown in windows, menus, search, accessibility and documentation.
 public enum SurfaceWords {
@@ -47,15 +48,30 @@ public enum StatusMarkWords {
 }
 
 public enum UsageNumber {
+    public static func nonnegative(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, value >= 0 else { return nil }
+        return value
+    }
+
+    public static func sum<T: Sequence>(_ values: T) -> Double? where T.Element == Double {
+        nonnegative(values.reduce(0, +))
+    }
+
+    /// A whole percent for values such as brightness and cache share.
+    public static func roundedPercent(_ percent: Double, unit: String = "%") -> String {
+        guard let number = Int(clampingFinite: percent.rounded()) else { return "—" }
+        return "\(number)" + unit
+    }
+
     public static func percent(_ used: Double?, showUnit: Bool = true) -> String {
-        guard let used else { return "—" }
+        guard let used, used.isFinite else { return "—" }
         let number = String(UsageWindowLabel.wholeUsed(used))
         return number + (showUnit ? "%" : "")
     }
 
     /// Quota percentages always describe the amount used.
     public static func used(_ value: Double?) -> String {
-        guard let value, value.isFinite else { return "No reading" }
+        guard let value = nonnegative(value) else { return "No reading" }
         return percent(value) + " used"
     }
 
@@ -134,11 +150,13 @@ public enum UsageTime {
     }
 
     public static func ago(_ seconds: Double) -> String {
-        seconds < 30 ? "now" : "\(duration(seconds)) ago"
+        guard seconds.isFinite else { return "unknown" }
+        return seconds < 30 ? "now" : "\(duration(seconds)) ago"
     }
 
     public static func relative(to epoch: Double, now: Date) -> String {
         let seconds = epoch - now.timeIntervalSince1970
+        guard seconds.isFinite else { return "unknown" }
         return seconds < 30 ? "now" : "in \(duration(seconds))"
     }
 
@@ -300,6 +318,15 @@ public enum UsageTime {
 }
 
 public enum UsageFormat {
+    public static func count(_ count: Int, _ noun: String, plural: String? = nil) -> String {
+        "\(count) " + (count == 1 ? noun : (plural ?? noun + "s"))
+    }
+
+    public static func tokens(_ reading: Double) -> String {
+        guard reading >= 0, let count = Int(clampingFinite: reading) else { return "—" }
+        return tokens(count)
+    }
+
     /// 1234 → "1.2k", 4_560_000 → "4.6M".
     public static func tokens(_ count: Int) -> String {
         let value = Double(count)
@@ -311,7 +338,8 @@ public enum UsageFormat {
         return "\(count)"
     }
 
-    public static func cost(_ usd: Double, currency: String = "USD") -> String {
+    public static func cost(_ usd: Double?, currency: String = "USD") -> String {
+        guard let usd = UsageNumber.nonnegative(usd) else { return "—" }
         let symbol = currencySymbol(currency)
         if usd < 0.01, usd > 0 { return "<\(symbol)0.01" }
         // Past a thousand the cents are noise and the digits run together:
@@ -335,15 +363,18 @@ public enum UsageFormat {
     }
 
     /// 253305 → "253,305", in the reader's own locale.
-    static let groupingFormatter: NumberFormatter = {
+    private static let groupingFormatter: Mutex<NumberFormatter> = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.maximumFractionDigits = 0
-        return formatter
+        return Mutex(formatter)
     }()
 
     public static func grouped(_ value: Double) -> String {
-        groupingFormatter.string(from: NSNumber(value: value)) ?? String(format: "%.0f", value)
+        guard value.isFinite else { return "—" }
+        return groupingFormatter.withLock {
+            $0.string(from: NSNumber(value: value)) ?? String(format: "%.0f", value)
+        }
     }
 }
 

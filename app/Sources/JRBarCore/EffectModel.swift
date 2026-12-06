@@ -223,12 +223,21 @@ public struct BlinkCadence: Codable, Hashable, Sendable, Identifiable {
         restMs = try c.decodeIfPresent(Int.self, forKey: .restMs) ?? 0
     }
 
-    public var peakHz: Double { 1000 / Double(onMs + offMs) }
-    public var durationMs: Int { pulses * (onMs + offMs) + restMs }
+    public var peakHz: Double? {
+        let period = Double(onMs) + Double(offMs)
+        guard onMs >= 0, offMs >= 0, period > 0 else { return nil }
+        return 1000 / period
+    }
+
+    public var durationMs: Int {
+        let period = Double(onMs) + Double(offMs)
+        return Int(clampingFinite: Double(pulses) * period + Double(restMs), to: 0...Int.max) ?? 0
+    }
 
     /// "1.0 Hz · 500 ms on / 500 ms off" for the safety caption.
     public var summary: String {
-        var text = String(format: "%.1f Hz · %d ms on / %d ms off", peakHz, onMs, offMs)
+        guard let peakHz else { return "Unknown cadence" }
+        var text = String(format: "%.1f Hz · %ld ms on / %ld ms off", peakHz, onMs, offMs)
         if pulses > 1 { text += " × \(pulses)" }
         if restMs > 0 { text += ", \(restMs) ms rest" }
         return text

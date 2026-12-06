@@ -1316,7 +1316,9 @@ public struct CoreUsageTokens: Codable, Hashable, Sendable {
         // loses nothing by having it truncated.
         func counter(_ key: CodingKeys) -> Int {
             if let value = try? c.decodeIfPresent(Int.self, forKey: key) { return max(0, value) }
-            if let value = try? c.decodeIfPresent(Double.self, forKey: key), value.isFinite { return max(0, Int(value)) }
+            if let number = try? c.decodeIfPresent(Double.self, forKey: key) {
+                return Int(clampingFinite: number, to: 0...Int.max) ?? 0
+            }
             return 0
         }
         input = counter(.input)

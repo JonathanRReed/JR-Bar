@@ -934,8 +934,9 @@ final class PanelStore {
         /// An ask's age: `openedAt` when the daemon sent one, the row's
         /// `since` otherwise, and the far future when neither exists so an
         /// undated ask does not pretend to be the oldest.
-        func askAge(_ row: SessionRow) -> Double {
-            row.ask?.openedAt ?? row.since?.timeIntervalSince1970 ?? .greatestFiniteMagnitude
+        func askAge(_ row: SessionRow) -> Double? {
+            if let openedAt = row.ask?.openedAt, openedAt.isFinite { return openedAt }
+            return row.since?.timeIntervalSince1970
         }
         let sorted = rows.sorted { a, b in
             let ra = rank(a), rb = rank(b)
@@ -1841,7 +1842,7 @@ final class PanelStore {
 
     /// "Pro 80% · Dot 40% · Screen Bar 100%".
     var brightnessBreakdown: String {
-        brightnessReadings.map { "\($0.name) \(Int(($0.fraction * 100).rounded()))%" }.joined(separator: " · ")
+        brightnessReadings.map { "\($0.name) \(UsageNumber.roundedPercent($0.fraction * 100))" }.joined(separator: " · ")
     }
 
     nonisolated static func deviceWord(_ kind: String) -> String {

@@ -158,7 +158,7 @@ import JRBarCore
         // remaining-quota reading, zeros included.
         #expect(UsageGraphView.legendFigure(row, metric: "percent") == 74.25)
         #expect(UsageGraphView.legendFigure(series("x", values: [-1, -1]),
-                                          metric: "percent") == 0)
+                                          metric: "percent") == nil)
     }
 
     @Test func countableMetricsSumTheRange() {

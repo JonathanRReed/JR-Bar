@@ -20,7 +20,7 @@ struct UsageHistoryTests {
         #expect(last.date.count == 10)
         #expect(last.day != nil)
         #expect(last.totalTokens == last.tokensIn + last.tokensOut + last.cacheRead)
-        #expect(last.costUsd > 0)
+        #expect(try #require(last.costUsd) > 0)
         let hour = try #require(history.hours.first)
         #expect(hour.at != nil)
         #expect(hour.date != nil)
@@ -59,7 +59,9 @@ struct UsageHistoryTests {
     func totals() throws {
         let history = try Self.fixture()
         #expect(history.totalTokens == history.days.reduce(0) { $0 + $1.totalTokens })
-        #expect(abs(history.totalCost - history.days.reduce(0) { $0 + $1.costUsd }) < 0.0001)
+        let total = try #require(history.totalCost)
+        let expectedCosts = try history.days.map { try #require($0.costUsd) }
+        #expect(abs(total - expectedCosts.reduce(0, +)) < 0.0001)
         let share = try #require(history.cacheShare)
         #expect(share > 0 && share < 1)
         let savings = try #require(history.cacheSavings)

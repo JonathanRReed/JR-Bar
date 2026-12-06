@@ -310,8 +310,8 @@ struct UsageGraphView: View {
             if graph.metric == "cost", series.hasPricedUsage == false { continue }
             var run = 0
             var open = false
-            for (index, value) in series.values.enumerated() where index < graph.days {
-                if value < 0 {
+            for (index, value) in series.values.prefix(max(0, graph.days)).enumerated() {
+                if UsageNumber.nonnegative(value) == nil {
                     if open { run += 1; open = false }
                     continue
                 }
@@ -627,23 +627,25 @@ struct UsageGraphView: View {
     /// total for the countable metrics, the freshest used-quota
     /// reading for percent — summing daily percents would claim
     /// thousands of percent, not a figure anyone can read.
-    nonisolated static func legendFigure(_ series: CoreUsageGraph.Series, metric: String) -> Double {
+    nonisolated static func legendFigure(_ series: CoreUsageGraph.Series, metric: String) -> Double? {
         if metric == "percent" {
-            return series.values.last(where: { $0 >= 0 }) ?? 0
+            return series.values.last { UsageNumber.nonnegative($0) != nil }
         }
-        return series.values.filter { $0 > 0 }.reduce(0, +)
+        let values = series.values.lazy.compactMap { UsageNumber.nonnegative($0) }
+        guard !values.isEmpty else { return nil }
+        return UsageNumber.sum(values)
     }
 
     nonisolated static func legendValueLabel(_ series: CoreUsageGraph.Series, metric: String) -> String {
-        if metric == "cost" {
-            if series.hasPricedUsage == false { return "Unpriced" }
-            if !series.values.contains(where: { $0 >= 0 }) { return "No estimate" }
+        if metric == "cost", series.hasPricedUsage == false { return "Unpriced" }
+        guard let figure = legendFigure(series, metric: metric) else {
+            return metric == "cost" ? "No estimate" : "No reading"
         }
-        return valueLabel(legendFigure(series, metric: metric), metric: metric)
+        return valueLabel(figure, metric: metric)
     }
 
     nonisolated static func readoutValueLabel(_ series: CoreUsageGraph.Series, day: Int, metric: String) -> String? {
-        guard series.values.indices.contains(day), series.values[day] >= 0 else { return nil }
+        guard series.values.indices.contains(day), UsageNumber.nonnegative(series.values[day]) != nil else { return nil }
         if metric == "cost", series.hasPricedUsage == false { return "Unpriced" }
         return valueLabel(series.values[day], metric: metric)
     }
@@ -653,6 +655,7 @@ struct UsageGraphView: View {
     /// tokens has no honest label (it would round into its neighbour), so
     /// it has none.
     nonisolated static func axisLabel(_ value: Double, metric: String) -> String? {
+        guard UsageNumber.nonnegative(value) != nil else { return nil }
         switch metric {
         case "cost": return UsageFormat.cost(value)
         case "sessions":
@@ -811,7 +814,7 @@ struct UsageGraphFacts: View {
                     if !document.summary.isEmpty {
                         fact("Summary", document.summary)
                     }
-                    fact("Range", graph.periodLabel.isEmpty ? "\(graph.days) days" : graph.periodLabel)
+                    fact("Range", graph.periodLabel.isEmpty ? UsageFormat.count(graph.days, "day") : graph.periodLabel)
                     fact("Metric", metricName(graph.metric))
                     if !graph.providers.isEmpty {
                         fact("Providers", graph.providers
@@ -824,7 +827,7 @@ struct UsageGraphFacts: View {
                                 GridRow {
                                     Text(ProviderStyle.style(for: id).name)
                                         .frame(width: 70, alignment: .trailing)
-                                    Text("\(UsageFormat.tokens(provider.totals.tokens)) tokens · \(provider.totals.sessions) sessions")
+                                    Text("\(UsageFormat.tokens(provider.totals.tokens)) tokens · \(UsageFormat.count(provider.totals.sessions, "session"))")
                                         .foregroundStyle(.secondary)
                                         .lineLimit(2)
                                 }
@@ -833,7 +836,7 @@ struct UsageGraphFacts: View {
                                 Text("All")
                                     .frame(width: 70, alignment: .trailing)
                                     .fontWeight(.medium)
-                                Text("\(UsageFormat.tokens(heatmap.aggregate.totals.tokens)) tokens · \(heatmap.aggregate.totals.sessions) sessions")
+                                Text("\(UsageFormat.tokens(heatmap.aggregate.totals.tokens)) tokens · \(UsageFormat.count(heatmap.aggregate.totals.sessions, "session"))")
                                     .fontWeight(.medium)
                             }
                         }

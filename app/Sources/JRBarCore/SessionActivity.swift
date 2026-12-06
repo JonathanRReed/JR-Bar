@@ -243,8 +243,8 @@ public enum AgentMonitorFeed {
         if failed > 0 { parts.append("\(failed) failed") }
         if active > 0 { parts.append("\(active) working") }
         if recentlyCompleted > 0 { parts.append("\(recentlyCompleted) just finished") }
-        let total = lifecycle.values.reduce(0, +)
-        let detail = parts.isEmpty ? (total > 0 ? "\(total) sessions, nothing live" : "No sessions") : parts.joined(separator: " · ")
+        let total = lifecycle.values.reduce(0) { $0.saturatingAdd(max(0, $1)) }
+        let detail = parts.isEmpty ? (total > 0 ? UsageFormat.count(total, "session") + ", nothing live" : "No sessions") : parts.joined(separator: " · ")
         return (state, detail)
     }
 

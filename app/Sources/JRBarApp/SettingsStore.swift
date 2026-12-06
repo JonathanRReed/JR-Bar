@@ -1361,7 +1361,9 @@ final class SettingsStore {
     static func describeValue(_ value: JSONValue) -> String {
         switch value {
         case .bool(let on): return on ? "on" : "off"
-        case .number(let number): return number == number.rounded() ? "\(Int(number))" : "\(number)"
+        case .number(let number):
+            guard let whole = Int(clampingFinite: number) else { return "—" }
+            return number == number.rounded() ? "\(whole)" : "\(number)"
         case .string(let text): return "“\(text)”"
         case .null: return "nothing"
         default: return "a different value"
