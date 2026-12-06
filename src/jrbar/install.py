@@ -17,6 +17,7 @@ import threading
 import time
 import tomllib
 import uuid
+from collections import defaultdict, deque
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -580,7 +581,8 @@ def install_codex_hooks(
         new_text = original
     else:
         text = strip_managed_block(original)
-        text = remove_codex_hook_blocks_for_log(text, target_log)
+        cleaned = remove_codex_hook_blocks_for_log(text, target_log)
+        text = _edit_codex_hook_state(text, cleaned, config)
         if not preserve_activation:
             text = ensure_codex_hooks_feature(text)
         new_text = _ensure_trailing_newline(text) + "\n" + block
@@ -615,6 +617,7 @@ def install_codex_hooks(
             trusted_text = update_codex_trusted_hashes(current, trusted_hashes)
             if trusted_text == current:
                 return
+            tomllib.loads(trusted_text)
             payload = trusted_text.encode("utf-8")
             transaction.write(
                 config,
@@ -641,6 +644,7 @@ def install_codex_hooks(
             trusted_hashes = trust.hashes
             trusted_text = update_codex_trusted_hashes(original, trusted_hashes)
             if trusted_text != original:
+                tomllib.loads(trusted_text)
                 changed = True
                 backup = _transactional_provider_publish(
                     config_leaf=config_leaf,
@@ -2125,8 +2129,8 @@ def uninstall_codex_hooks(
     original = _decode_config(config_leaf)
 
     text = strip_managed_block(original)
-    text = _remove_codex_hook_state(text, config)
     new_text = remove_codex_hook_blocks_for_log(text, target_log)
+    new_text = _edit_codex_hook_state(text, new_text, config)
     if new_text != original:
         tomllib.loads(new_text)
     changed = new_text != original
@@ -2688,7 +2692,7 @@ def update_codex_trusted_hashes(text: str, trusted_hashes: dict[str, str]) -> st
 
 
 def _ensure_hooks_state_table(text: str) -> str:
-    if re.search(r"^\s*\[hooks\.state\]\s*$", text, re.MULTILINE):
+    if re.search(r"^[ \t]*\[hooks\.state\][ \t]*(?:#[^\n]*)?\r?$", text, re.MULTILINE):
         return text
     return _ensure_trailing_newline(text) + "\n[hooks.state]\n"
 
@@ -2698,7 +2702,9 @@ def _set_codex_trusted_hash(text: str, key: str, trusted_hash: str) -> str:
     lines = text.splitlines(keepends=True)
     header_index = None
     for index, line in enumerate(lines):
-        if line.strip() == header:
+        stripped = line.strip()
+        if stripped.startswith(header) and (not stripped[len(header):].strip()
+                                           or stripped[len(header):].lstrip().startswith("#")):
             header_index = index
             break
 
@@ -2718,6 +2724,7 @@ def _set_codex_trusted_hash(text: str, key: str, trusted_hash: str) -> str:
             lines[index] = trusted_line
             return "".join(lines)
 
+    lines[header_index] = _ensure_trailing_newline(lines[header_index])
     lines.insert(header_index + 1, trusted_line)
     return "".join(lines)
 
@@ -2808,34 +2815,54 @@ def remove_codex_hook_blocks_for_log(text: str, _log_path: Path) -> str:
     return "".join(out)
 
 
-def _remove_codex_hook_state(text: str, config: Path) -> str:
+def _edit_codex_hook_state(original: str, text: str, config: Path) -> str:
     from .codex_hook_trust import trusted_hashes_for_config
 
-    owned = trusted_hashes_for_config(text, config, is_ours=_is_codex_hook_command)
+    owned = trusted_hashes_for_config(original, config, is_ours=_is_codex_hook_command)
     if not owned:
         return text
-    document = tomllib.loads(text)
+    document = tomllib.loads(original)
     state = document.get("hooks", {}).get("state")
     if not isinstance(state, dict):
         return text
     keys = {key for key, digest in owned.items()
             if isinstance(state.get(key), dict) and state[key].get("trusted_hash") == digest}
-    if not keys:
-        return text
-    headers = {f'[hooks.state."{toml_basic_string_escape(key)}"]' for key in keys}
+    def state_header(key: str) -> str:
+        return f'[hooks.state."{toml_basic_string_escape(key)}"]'
+
+    headers = {state_header(key) for key in keys}
+    # The indexes are part of Codex's trust key. Removing a preceding
+    # JR-Bar command must not strand a surviving command's approval.
+    previous = defaultdict(deque)
+    for key, digest in trusted_hashes_for_config(original, config, is_ours=lambda _command: True).items():
+        if key not in owned:
+            previous[(key.rsplit(":", 3)[1], digest)].append(key)
+    moves = {}
+    for key, digest in trusted_hashes_for_config(text, config, is_ours=lambda _command: True).items():
+        candidates = previous[(key.rsplit(":", 3)[1], digest)]
+        if candidates:
+            old = candidates.popleft()
+            if old != key and isinstance(state.get(old), dict) and state[old].get("trusted_hash") == digest:
+                moves[old] = key
+    renamed = {
+        state_header(old): state_header(key)
+        for old, key in moves.items()
+        if key not in state or key in keys or key in moves
+    }
     if keys == state.keys():
         headers.add("[hooks.state]")
     lines = text.splitlines(keepends=True)
     out = []
     index = 0
     while index < len(lines):
-        if lines[index].strip() in headers:
+        header = lines[index].strip()
+        if header in headers:
             end = _codex_table_end(lines, index)
             _, tail = _codex_chunk(lines, index, end)
             out.append(tail)
             index = end
         else:
-            out.append(lines[index])
+            out.append(lines[index].replace(header, renamed[header], 1) if header in renamed else lines[index])
             index += 1
     return "".join(out)
 
