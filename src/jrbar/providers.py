@@ -811,6 +811,10 @@ def opencode_plugin_source_for_arguments(hook_arguments: list[str] | tuple[str, 
     if (name === "MessageAbortedError") payload.hook_event_name = "Interrupt";
     else if (status === 429) payload.error = "rate_limit";
     else if (name) payload.error = name;
+    else if ([error, error?.name, error?.message, error?.data?.message]
+      .some(value => typeof value === "string" && value.trim())) {
+      payload.error = "UnclassifiedError";
+    }
   }
   const ask = isAsk(event);""",
         1,

@@ -348,6 +348,10 @@ _BRIDGE_CASES = (
     (_SESSION_IDLE, {"hook_event_name": "Stop", "session_id": _SESSION}),
     (_SESSION_ERROR, {"hook_event_name": "StopFailure", "session_id": _SESSION, "error": "UnknownError"}),
     (
+        {"type": "session.error", "properties": {"sessionID": _SESSION, "error": "Connection reset by peer"}},
+        {"hook_event_name": "StopFailure", "session_id": _SESSION, "error": "UnclassifiedError"},
+    ),
+    (
         {"type": "session.error", "properties": {"sessionID": _SESSION, "error": {"name": "MessageAbortedError"}}},
         {"hook_event_name": "Interrupt", "session_id": _SESSION},
     ),
