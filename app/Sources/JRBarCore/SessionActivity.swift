@@ -184,8 +184,14 @@ public enum AgentMonitorFeed {
     public static let staleAfter: TimeInterval = 5 * 60
 
     public static func reduce(_ data: Data?, now: Date = Date(), fileModifiedAt: Date? = nil) -> (state: AgentAggregateState, detail: String) {
+        let reading = readSnapshot(data, now: now, fileModifiedAt: fileModifiedAt)
+        return (reading.state, reading.detail)
+    }
+
+    public static func readSnapshot(_ data: Data?, now: Date = Date(), fileModifiedAt: Date? = nil)
+        -> (state: AgentAggregateState, detail: String, expiresAt: Date?) {
         guard let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return (.idle, noStateDetail)
+            return (.idle, noStateDetail, nil)
         }
         // When the file was last written: the v2 document's own clock
         // stamp first (robust to the file being copied), then the caller's
@@ -220,15 +226,13 @@ public enum AgentMonitorFeed {
                 }
             }
         } else {
-            return (.idle, "Unrecognised latest.json")
+            return (.idle, "Unrecognised latest.json", nil)
         }
         // A recognised document older than `staleAfter` collapsed to idle:
         // "the file stopped moving" is the only claim left standing.
-        if let writtenAt {
-            let age = now.timeIntervalSince1970 - writtenAt
-            if age > staleAfter {
-                return (.idle, "Background service quiet — last update \(ageText(age)) ago")
-            }
+        let expiresAt = writtenAt.map { Date(timeIntervalSince1970: $0 + staleAfter) }
+        if let expiresAt, now >= expiresAt {
+            return (.idle, staleDetail(expiredAt: expiresAt, now: now), nil)
         }
         let active = (lifecycle["active"] ?? 0)
         let failed = lifecycle["failed"] ?? 0
@@ -245,7 +249,12 @@ public enum AgentMonitorFeed {
         if recentlyCompleted > 0 { parts.append("\(recentlyCompleted) just finished") }
         let total = lifecycle.values.reduce(0, +)
         let detail = parts.isEmpty ? (total > 0 ? "\(total) sessions, nothing live" : "No sessions") : parts.joined(separator: " · ")
-        return (state, detail)
+        return (state, detail, expiresAt)
+    }
+
+    public static func staleDetail(expiredAt: Date, now: Date) -> String {
+        let age = now.timeIntervalSince(expiredAt) + staleAfter
+        return "Background service quiet — last update \(ageText(age)) ago"
     }
 
     /// A `works` entry is a sub-agent when it names a parent. The daemon
