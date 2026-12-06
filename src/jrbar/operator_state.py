@@ -1993,10 +1993,13 @@ def reduce_operator_state(
                 and _replay.failed_live_write
                 and fact.state is ProviderRequestState.LIVE
                 and owner is not None
+                and owner.lifecycle in _TERMINAL_WORK_LIFECYCLES
                 and compare_watermarks(fact.watermark, owner.watermark) is WatermarkOrder.OLDER
             ):
-                # This session progressed while its ask was on disk for
-                # retry. It cannot open a prompt for the earlier turn.
+                # This session's turn ended while its ask was on disk for
+                # retry, so the ask cannot open a prompt for that turn. A
+                # later event that leaves the turn running does not close
+                # the ask: the person still has to answer it.
                 continue
             if (
                 (

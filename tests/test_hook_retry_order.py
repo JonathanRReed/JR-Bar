@@ -100,3 +100,87 @@ def test_failed_live_hook_retries_with_its_admission_timestamp(tmp_path, monkeyp
         hold.set()
         service.close(timeout_seconds=5)
         resident.close()
+
+
+def _open_asks_after(tmp_path, monkeypatch, follow, extra, *, fail):
+    """Open request ids after prompt, ask, one later event, and the ask's retry if its write failed."""
+    tmp_path.mkdir()
+    path = tmp_path / "claude.jsonl"
+    clock = [1796572800.123456]
+    logged_at = hook.hook_logged_at
+    monkeypatch.setattr(hook, "hook_logged_at", lambda epoch=None: logged_at(clock[0] if epoch is None else epoch))
+    monkeypatch.setattr("time.time", lambda: clock[0])
+    hold = threading.Event()
+    resident = ResidentDeduplicators()
+    monitor = LiveAgentMonitor(clock_sampler=lambda: ClockSample(clock[0], 100, BootIdentifier("fixture-boot")))
+    write = os.write
+    failing = [fail]
+
+    def refuse_the_ask(fd, data):
+        if failing[0] and path.exists() and os.fstat(fd).st_ino == path.stat().st_ino:
+            if b"ask-token" in bytes(data) or bytes(data).count(b"\n") > 1:
+                raise OSError("fixture append failed")
+        return write(fd, data)
+
+    processor = AppOwnedHookIngressProcessor(
+        lambda hint: monitor.reconcile_refresh_hint(hint, log_path=path),
+        lambda hint, appended: monitor.reconcile_appended_line(hint, appended, log_path=path),
+        resident, tmp_path,
+    )
+    monkeypatch.setattr(os, "write", refuse_the_ask)
+    service = HookIngressService(
+        process=processor, receipt_handler=lambda receipt: None, hold_until=hold, epoch=lambda: clock[0],
+    )
+    path.touch(mode=0o600)
+    try:
+        def submit(name, token, data):
+            request = HookIngressRequest("claude", str(path), json.dumps({
+                "hook_event_name": name, "session_id": "fixture-session", "event_id": token,
+                "cwd": "/tmp/fixture", "transcript_path": "/tmp/fixture.jsonl", **data,
+            }))
+            assert service.submit(request).value == "accepted"
+
+        submit("UserPromptSubmit", "prompt-token", {"prompt": "fixture"})
+        clock[0] += 1
+        submit("PermissionRequest", "ask-token", {
+            "tool_name": "Bash", "tool_use_id": "ask-tool", "tool_input": {"command": "ls"},
+        })
+        clock[0] += 1
+        submit(follow, "follow-token", extra)
+        clock[0] += 1
+        hold.set()
+        assert service.close(timeout_seconds=5)
+        if fail:
+            retry, = orphaned_drain_files(tmp_path)
+            record = request_from_pending_line(retry.read_text(), log_path_for=lambda _: str(path))
+            assert record is not None
+            failing[0] = False
+            clock[0] += 10
+            processor(record)
+        return sorted(
+            str(request.key.request_id.value)
+            for request in monitor.operator_state.requests
+            if request.phase is not RequestPhase.RESOLVED
+        )
+    finally:
+        hold.set()
+        service.close(timeout_seconds=5)
+        resident.close()
+
+
+@pytest.mark.parametrize(("follow", "extra"), [
+    ("PreToolUse", {"tool_name": "Read", "tool_use_id": "other-tool"}),
+    ("PostToolUse", {"tool_name": "Read", "tool_use_id": "other-tool"}),
+    ("Notification", {"notification_type": "permission_prompt", "message": "fixture needs permission"}),
+    ("Notification", {"notification_type": "idle_prompt"}),
+    ("SubagentStop", {"agent_id": "sub-1"}),
+    ("PreToolUse", {
+        "tool_name": "Read", "tool_use_id": "sub-tool", "agent_id": "sub-1", "agent_type": "general-purpose",
+    }),
+])
+def test_a_retried_ask_stays_open_while_its_turn_is_still_running(tmp_path, monkeypatch, follow, extra):
+    """A later event that does not end the turn must not hide an ask whose write was retried."""
+    written = _open_asks_after(tmp_path / "written", monkeypatch, follow, extra, fail=False)
+    retried = _open_asks_after(tmp_path / "retried", monkeypatch, follow, extra, fail=True)
+    assert written, "the fixture ask should be open when its write succeeds"
+    assert retried == written
