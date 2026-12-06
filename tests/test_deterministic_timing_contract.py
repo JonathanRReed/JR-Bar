@@ -97,8 +97,11 @@ def test_join_detector_rejects_every_unbounded_form__and_2_more(timing_violation
         assert _is_unbounded_join(_call(source)) is False
 
     # --- scenario: tests_do_not_sleep_or_join_without_a_bound
-    assert timing_violations[0] == []
+    assert timing_violations[0] == [], (
+        "tests never sleep on the wall clock or join without a bound: wait on an event "
+        "or a condition with a timeout, and pass clocks in as arguments"
+    )
 
 
 def test_test_random_generators_always_have_an_explicit_seed(timing_violations) -> None:
-    assert timing_violations[1] == []
+    assert timing_violations[1] == [], "a test's Random takes an explicit seed so a failure replays"
