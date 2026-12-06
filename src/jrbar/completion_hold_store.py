@@ -37,6 +37,7 @@ class CompletionHold:
             key, key.subject_key, key.transition_kind,
             classify_operator_event(key.transition_kind),
             key.provider_watermark.occurred_at_epoch, SourceFreshness.FRESH,
+            began_at_epoch=self.started_at,
         )
 
 

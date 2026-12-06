@@ -363,6 +363,7 @@ class CanonicalWorkTruth:
     terminal_cause: ProviderTerminalCause = ProviderTerminalCause.NONE
     observed_at_epoch: float | None = None
     teardown_after: ProviderWatermark | None = None
+    turn_started_at_epoch: float | None = None
 
     def __post_init__(self) -> None:
         if type(self.watermark) is not ProviderWatermark:
@@ -472,6 +473,7 @@ class CanonicalOperatorEvent:
     occurred_at_epoch: float
     source_freshness: SourceFreshness
     terminal_cause: ProviderTerminalCause = ProviderTerminalCause.NONE
+    began_at_epoch: float | None = None
 
     def __post_init__(self) -> None:
         if not (
@@ -1463,6 +1465,7 @@ def _event(
     freshness: SourceFreshness,
     *,
     terminal_cause: ProviderTerminalCause = ProviderTerminalCause.NONE,
+    began_at_epoch: float | None = None,
 ) -> CanonicalOperatorEvent:
     key = SemanticEventKey(subject, kind, watermark)
     return CanonicalOperatorEvent(
@@ -1473,6 +1476,7 @@ def _event(
         watermark.occurred_at_epoch,
         freshness,
         terminal_cause,
+        began_at_epoch,
     )
 
 
@@ -1865,6 +1869,7 @@ def reduce_operator_state(
                 reconciled_stops.add(fact.key)
                 work_events[fact.key] = _event(
                     fact.key, TransitionKind.COMPLETED, fact.watermark, batch.source_freshness,
+                    began_at_epoch=existing.turn_started_at_epoch,
                 )
 
     superseded_requests: list[ProviderRequestFact] = []
@@ -1907,9 +1912,21 @@ def reduce_operator_state(
                     diagnostics.get("lower_authority_fact_ignored", 0) + 1
                 )
                 continue
+            teardown = fact.terminal_event == _SESSION_END_EVENT
+            keep_outcome = teardown and existing is not None and (
+                existing.lifecycle is WorkLifecycle.FAILED
+                or (existing.lifecycle is WorkLifecycle.UNKNOWN and existing.next_actor is NextActor.NONE)
+            )
+            lifecycle = existing.lifecycle if keep_outcome else fact.lifecycle
+            began_at = existing.turn_started_at_epoch if existing is not None else None
+            if fact.starts_turn or (
+                lifecycle in {WorkLifecycle.ACTIVE, WorkLifecycle.WAITING}
+                and (existing is None or existing.lifecycle not in {WorkLifecycle.ACTIVE, WorkLifecycle.WAITING})
+            ):
+                began_at = fact.watermark.occurred_at_epoch if replay_observed is None else replay_observed
             edit_works()[fact.key] = CanonicalWorkTruth(
                 key=fact.key,
-                lifecycle=fact.lifecycle,
+                lifecycle=lifecycle,
                 watermark=fact.watermark,
                 observation_authority=batch.observation_authority,
                 source_health=batch.source_health,
@@ -1938,8 +1955,9 @@ def reduce_operator_state(
                 parent_key=fact.parent_key,
                 request_keys=existing.request_keys if existing is not None else (),
                 timing_uncertain=fact.key.source_key in decision.uncertain_sources,
-                terminal_cause=fact.terminal_cause,
-                observed_at_epoch=replay_observed,
+                terminal_cause=existing.terminal_cause if keep_outcome else fact.terminal_cause,
+                observed_at_epoch=existing.observed_at_epoch if keep_outcome else replay_observed,
+                turn_started_at_epoch=began_at,
                 teardown_after=(
                     existing.watermark
                     if fact.terminal_event == _SESSION_END_EVENT
@@ -1972,8 +1990,8 @@ def reduce_operator_state(
                                 fact.watermark,
                             )
                         )
-            transition = _work_transition(existing, fact.lifecycle)
-            if transition is not None and not restored_batch:
+            transition = _work_transition(existing, lifecycle)
+            if transition is not None and not restored_batch and not teardown:
                 work_events[fact.key] = _event(
                     fact.key,
                     transition,
@@ -1981,6 +1999,7 @@ def reduce_operator_state(
                     batch.source_freshness,
                     terminal_cause=(fact.terminal_cause if transition is TransitionKind.FAILED
                                     else ProviderTerminalCause.NONE),
+                    began_at_epoch=began_at if transition is TransitionKind.COMPLETED else None,
                 )
             if (
                 fact.lifecycle in _TERMINAL_WORK_LIFECYCLES
@@ -2002,9 +2021,6 @@ def reduce_operator_state(
                         )
                         and child.lifecycle not in _TERMINAL_WORK_LIFECYCLES
                     ):
-                        child_transition = _work_transition(
-                            child, WorkLifecycle.COMPLETED
-                        )
                         child_watermark = (
                             fact.watermark
                             if compare_watermarks(fact.watermark, child.watermark)
@@ -2021,14 +2037,6 @@ def reduce_operator_state(
                             next_actor=NextActor.NONE,
                             observation_authority=batch.observation_authority,
                         )
-                        if child_transition is not None and not restored_batch:
-                            work_events[child_key] = _event(
-                                child_key,
-                                child_transition,
-                                child_watermark,
-                                batch.source_freshness,
-                            )
-
     request_events: dict[RequestKey, CanonicalOperatorEvent] = {}
     if semantic_allowed:
         for fact in (*batch.request_facts, *superseded_requests):

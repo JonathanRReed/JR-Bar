@@ -30,6 +30,7 @@ from typing import Any, Protocol
 from .ask_lifetime import ask_dismissal_key
 from .boot_identity import boot_identifier_basis
 from .capacity_types import SourceKey
+from .completion_inbox import CompletionInbox
 from .completion_visibility import (
     COMPLETED_VISIBLE_SECONDS as _COMPLETED_VISIBLE_SECONDS,
 )
@@ -70,6 +71,7 @@ from .operator_state import (
     RequestPhase,
     RetainedOrderMark,
     SemanticEventKey,
+    TransitionKind,
     _clock_discontinuous,
     apply_acknowledgements,
     apply_ask_dismissals,
@@ -562,6 +564,10 @@ def agent_status_from_canonical_work(
         or overlay.status.updated_at
         >= _canonical_datetime(work.observed_at_epoch)
     )
+    session_ended = hook_watermark_ends_session(work.watermark)
+    ended_with_outcome = session_ended and work.lifecycle in {WorkLifecycle.FAILED, WorkLifecycle.UNKNOWN}
+    if ended_with_outcome:
+        matching_overlay = False
     projected_mode = (
         AgentMode.WAITING_FOR_INPUT
         if open_request
@@ -618,7 +624,7 @@ def agent_status_from_canonical_work(
         request_key=request_key,
         terminal_cause=(work.terminal_cause if projected_mode is AgentMode.BLOCKED_ERROR
                         else ProviderTerminalCause.NONE),
-        session_ended=work.lifecycle is WorkLifecycle.COMPLETED and hook_watermark_ends_session(work.watermark),
+        session_ended=session_ended,
         restored_ask=projected_mode is AgentMode.WAITING_FOR_INPUT and (
             request._observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
             if request is not None
@@ -1684,6 +1690,17 @@ class AgentMonitor(LiveSessionMemory):
         )
 
 
+def _main_completion(event: CanonicalOperatorEvent, state: CanonicalOperatorState) -> bool:
+    if event.kind is not TransitionKind.COMPLETED or type(event.subject_key) is not WorkKey or event.began_at_epoch is None:
+        return False
+    key = event.subject_key
+    work = state.works_by_key.get(key)
+    return (
+        work is not None and work.parent_key is None
+        and not (key.source_key.provider_id == "openclaw" and ":subagent:" in key.work_id.value)
+    )
+
+
 class LiveAgentMonitor(LiveSessionMemory):
     """Own the sole mutable canonical reducer state for live production flow."""
 
@@ -1712,6 +1729,7 @@ class LiveAgentMonitor(LiveSessionMemory):
         self.idle_visible_seconds = idle_visible_seconds
         self.post_tool_working_visible_seconds = post_tool_working_visible_seconds
         self.latest_state_path = latest_state_path
+        self._completion_inbox = CompletionInbox(latest_state_path) if latest_state_path is not None else None
         self.restore_work_keys = restore_work_keys
         self._clock_sampler = clock_sampler
         self.lock = threading.RLock()
@@ -1876,6 +1894,17 @@ class LiveAgentMonitor(LiveSessionMemory):
             self._canonical_projection.advance(self.operator_state, reduced.state, reduced.changed_works)
             self.operator_state = reduced.state
             self._acknowledged_applied = acknowledged
+            if self._completion_inbox is not None:
+                completed = tuple(
+                    event for event in reduced.events
+                    if _main_completion(event, reduced.state)
+                )
+                try:
+                    self._completion_inbox.remember(completed)
+                except (OSError, ValueError):
+                    # The event stays queued in memory. A later snapshot
+                    # can consume it once the private store is writable.
+                    pass
             events = {
                 event.key: event
                 for event in (*self._pending_operator_events, *reduced.events)
@@ -2174,6 +2203,14 @@ class LiveAgentMonitor(LiveSessionMemory):
             state = self.operator_state
             events = self._pending_operator_events
             self._pending_operator_events = ()
+            if self._completion_inbox is not None:
+                events = tuple(event for event in events if not _main_completion(event, state))
+                try:
+                    events += self._completion_inbox.take(now_epoch=now.timestamp())
+                except (OSError, ValueError):
+                    # A durable receipt might still be delivered on restart.
+                    # Leave it queued until it can be consumed safely.
+                    pass
             unusable_hooks = tuple(sorted(self._unusable_hooks.items()))
             health = self.restore_health
             supplemental, project_works = self._snapshot_inputs_locked(state, now)
@@ -2589,6 +2626,7 @@ def _work_to_payload(work: CanonicalWorkTruth) -> dict[str, object]:
         ),
         "request_keys": [request_key_to_payload(key) for key in work.request_keys],
         "timing_uncertain": work.timing_uncertain,
+        **({"turn_started_at_epoch": work.turn_started_at_epoch} if work.turn_started_at_epoch is not None else {}),
         **({"terminal_cause": work.terminal_cause.value}
            if work.terminal_cause is not ProviderTerminalCause.NONE else {}),
     }
@@ -2738,10 +2776,21 @@ def _safe_label_for_key(key: WorkKey) -> str:
     return f"{label} {key.work_id.value}"
 
 
+def _read_turn_time(value: object) -> float | None:
+    from .reset_policy import _finite_number
+
+    number = _finite_number(value)
+    return number if number is not None and number >= 0.0 else None
+
+
 def _work_from_payload(payload: object) -> CanonicalWorkTruth:
     expected_fields = _WORK_FIELDS | {"terminal_cause"} if type(payload) is dict and "terminal_cause" in payload else _WORK_FIELDS
     if type(payload) is dict and "observed_at_epoch" in payload:
         expected_fields = expected_fields | {"observed_at_epoch"}
+    if type(payload) is dict and "turn_started_at_epoch" in payload:
+        expected_fields = expected_fields | {"turn_started_at_epoch"}
+        if _read_turn_time(payload["turn_started_at_epoch"]) is None:
+            raise ValueError("invalid work turn time")
     if not _has_exact_fields(payload, expected_fields):
         raise ValueError("invalid work restore row")
     key = work_key_from_payload(payload["key"])
@@ -2784,6 +2833,7 @@ def _work_from_payload(payload: object) -> CanonicalWorkTruth:
         timing_uncertain=payload["timing_uncertain"],
         terminal_cause=ProviderTerminalCause(payload.get("terminal_cause", "none")),
         observed_at_epoch=payload.get("observed_at_epoch"),
+        turn_started_at_epoch=payload.get("turn_started_at_epoch"),
     )
 
 

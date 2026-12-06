@@ -146,6 +146,7 @@ class ActivityEntry:
     duration_seconds: float | None = None
     source_instance_id: str | None = None
     instance_label: str | None = None
+    completion_id: str | None = None
 
     def __post_init__(self) -> None:
         if not (
@@ -167,6 +168,9 @@ class ActivityEntry:
             )
             and (self.source_instance_id is None
                  or _bounded_text(self.source_instance_id, MAX_ACTIVITY_SUBJECT_LENGTH))
+            and (self.completion_id is None or (
+                self.kind is ActivityKind.COMPLETED and _bounded_text(self.completion_id, 64)
+            ))
             and (self.instance_label is None
                  or _bounded_text(self.instance_label, MAX_ACTIVITY_LABEL_LENGTH))
         ):
@@ -180,6 +184,8 @@ class ActivityEntry:
     @property
     def identity(self) -> tuple[object, ...]:
         """What makes two rows the same event rather than two events."""
+        if self.completion_id is not None:
+            return (self.kind.value, self.completion_id)
         key = (
             self.kind.value,
             self.occurred_at_epoch,
@@ -234,7 +240,7 @@ def _entry_sort_key(entry: ActivityEntry) -> tuple[object, ...]:
     )
 
 
-def activity_entry_to_payload(entry: ActivityEntry) -> dict[str, object]:
+def activity_entry_to_payload(entry: ActivityEntry, *, include_private_identity: bool = False) -> dict[str, object]:
     if type(entry) is not ActivityEntry:
         raise ActivityValidationError("invalid activity entry")
     return {
@@ -247,6 +253,7 @@ def activity_entry_to_payload(entry: ActivityEntry) -> dict[str, object]:
         "duration_seconds": entry.duration_seconds,
         **({"source_instance_id": entry.source_instance_id} if entry.source_instance_id is not None else {}),
         **({"instance_label": entry.instance_label} if entry.instance_label is not None else {}),
+        **({"completion_id": entry.completion_id} if include_private_identity and entry.completion_id is not None else {}),
     }
 
 
@@ -254,7 +261,7 @@ def entry_encoded_bytes(entry: ActivityEntry) -> int:
     """Exact serialized cost of one entry, in the store's own encoding."""
     return len(
         json.dumps(
-            activity_entry_to_payload(entry),
+            activity_entry_to_payload(entry, include_private_identity=True),
             allow_nan=False,
             separators=(",", ":"),
             sort_keys=True,

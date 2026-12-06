@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from .provider_facts import (
     _CODEX_TRANSCRIPT_USAGE_LIMIT_PROVENANCE as _CODEX_TRANSCRIPT_USAGE_LIMIT_PROVENANCE,
@@ -16,6 +16,9 @@ from .provider_facts import (
     work_key_to_payload,
 )
 from .provider_ids import canonical_provider_id, canonical_work_id
+
+if TYPE_CHECKING:
+    from .operator_state import SemanticEventKey
 
 
 class AgentMode(str, Enum):
@@ -181,6 +184,8 @@ class AgentStatus:
     delegated_completion_at: datetime | None = None
     session_ended: bool = False
     restored_ask: bool = False
+    completion_began_at: float | None = field(default=None, compare=False)
+    completion_event_key: SemanticEventKey | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if isinstance(self.provider, str):
