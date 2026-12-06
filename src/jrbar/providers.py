@@ -312,7 +312,8 @@ ANTIGRAVITY_ENVELOPE_KEY = "antigravity"
 # comparison against the text of the generation the file's marker names,
 # never marker plus arguments: an edited or forged file is still refused.
 # Earlier generators stay frozen for the ownership check.
-OPENCODE_PLUGIN_MARKER = "jrbar-opencode-plugin-v3"
+OPENCODE_PLUGIN_MARKER = "jrbar-opencode-plugin-v4"
+_OPENCODE_PLUGIN_V3_MARKER = "jrbar-opencode-plugin-v3"
 _OPENCODE_PLUGIN_V2_MARKER = "jrbar-opencode-plugin-v2"
 _OPENCODE_PLUGIN_V1_MARKER = "jrbar-opencode-plugin-v1"
 LEGACY_OPENCODE_PLUGIN_MARKER = "sidepulse-opencode-plugin-v1"
@@ -643,11 +644,11 @@ export default JRBarPlugin;
 '''
 
 
-def opencode_plugin_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
+def _opencode_plugin_v3_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
     """Build one local plugin with the V1 server and V2 setup entry points."""
     source = _opencode_plugin_v2_source_for_arguments(hook_arguments)
     bridge = source.removesuffix("export default JRBarPlugin;\n")
-    bridge = bridge.replace(_OPENCODE_PLUGIN_V2_MARKER, OPENCODE_PLUGIN_MARKER, 1)
+    bridge = bridge.replace(_OPENCODE_PLUGIN_V2_MARKER, _OPENCODE_PLUGIN_V3_MARKER, 1)
     return bridge + r'''
 const V2_EVENTS = [
   "session.created", "session.deleted",
@@ -797,6 +798,31 @@ export default {
 '''
 
 
+def opencode_plugin_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
+    source = _opencode_plugin_v3_source_for_arguments(hook_arguments)
+    source = source.replace(_OPENCODE_PLUGIN_V3_MARKER, OPENCODE_PLUGIN_MARKER, 1)
+    source = source.replace(
+        '  const ask = isAsk(event);',
+        """  if (hookEventName === "StopFailure") {
+    const error = properties.error;
+    const name = typeof error?.name === "string" && error.name.length <= 64
+      ? opaqueIdentifier(error.name) : undefined;
+    const status = error?.data?.statusCode ?? error?.statusCode;
+    if (name === "MessageAbortedError") payload.hook_event_name = "Interrupt";
+    else if (status === 429) payload.error = "rate_limit";
+    else if (name) payload.error = name;
+  }
+  const ask = isAsk(event);""",
+        1,
+    )
+    return source.replace(
+        '  if (type === "session.status") properties.status = { type: "busy" };',
+        '  if (type === "session.status") properties.status = { type: "busy" };\n'
+        '  if (type === "session.error") properties.error = data.error;',
+        1,
+    )
+
+
 def _opencode_plugin_v1_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
     """The generation-1 OpenCode plugin exactly as it shipped, frozen.
 
@@ -926,6 +952,10 @@ def _opencode_plugin_generations() -> tuple[tuple[str, Callable[[tuple[str, ...]
         (
             f"// {OPENCODE_PLUGIN_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
             opencode_plugin_source_for_arguments,
+        ),
+        (
+            f"// {_OPENCODE_PLUGIN_V3_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
+            _opencode_plugin_v3_source_for_arguments,
         ),
         (
             f"// {_OPENCODE_PLUGIN_V2_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",

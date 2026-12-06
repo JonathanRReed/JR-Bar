@@ -377,6 +377,8 @@ class ProviderTerminalCause(str, Enum):
     NONE = "none"
     CODEX_USAGE_LIMIT = "codex_usage_limit"
     CLAUDE_RATE_LIMIT = "claude_rate_limit"
+    CAPACITY_LIMIT = "capacity_limit"
+    INTERRUPTED = "interrupted"
     # The app observed the agent's OS process disappear and ended the
     # session itself. Nobody confirmed a result; the row is "ended", not
     # "completed".
@@ -527,6 +529,10 @@ class ProviderWorkFact:
             self.key.source_key.provider_id == "claude"
             and self.lifecycle is WorkLifecycle.FAILED
             and self.next_actor is NextActor.NONE
+        ):
+            raise ProviderFactValidationError("invalid terminal cause")
+        if self.terminal_cause is ProviderTerminalCause.CAPACITY_LIMIT and (
+            self.lifecycle is not WorkLifecycle.FAILED or self.next_actor is not NextActor.NONE
         ):
             raise ProviderFactValidationError("invalid terminal cause")
 

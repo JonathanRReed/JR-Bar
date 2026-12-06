@@ -272,6 +272,12 @@ class NormalizedProviderRecord:
             and self.event_name is ProviderEventName.STOP_FAILURE
         ):
             raise ProviderAdapterValidationError("invalid normalized terminal cause")
+        if self.terminal_cause is ProviderTerminalCause.INTERRUPTED and self.event_name not in {
+            ProviderEventName.INTERRUPT, ProviderEventName.STOP_INTERRUPTED,
+        }:
+            raise ProviderAdapterValidationError("invalid normalized terminal cause")
+        if self.terminal_cause is ProviderTerminalCause.CAPACITY_LIMIT and self.event_name is not ProviderEventName.STOP_FAILURE:
+            raise ProviderAdapterValidationError("invalid normalized terminal cause")
         object.__setattr__(self, "occurred_at_epoch", float(self.occurred_at_epoch))
 
 
@@ -739,6 +745,7 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "PreToolUse": _PRE_TOOL,
         "PostToolUse": _POST_TOOL,
         "Stop": _STOP,
+        "StopFailure": _STOP_FAILURE,
     },
     # The pi extension translates pi's own events to these canonical names;
     # pi has no human tool-permission event (its `tool_call` gate asks an
@@ -764,9 +771,16 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "PermissionRequest": _PERMISSION_REQUEST,
         "Notification": _NOTIFICATION,
         "Stop": _STOP,
+        "StopFailure": _STOP_FAILURE,
         "SessionEnd": _SESSION_END,
     },
 }
+
+# A failure callback can also report a cancellation or omit the outcome.
+for _rules in _PROVIDER_EVENT_RULES.values():
+    if "StopFailure" in _rules:
+        _rules.setdefault("StopInterrupted", _STOP_INTERRUPTED)
+        _rules.setdefault("StopIncomplete", _STOP_INCOMPLETE)
 
 # An unmapped notification type is safe by default: it stays inert and never
 # degrades the source (provider_facts_for_record). Map a type only when it
@@ -1578,6 +1592,61 @@ def running_background_tasks(raw: object) -> int:
     return running
 
 
+_CAPACITY_ERRORS = frozenset({
+    "429", "ratelimit", "ratelimiterror", "toomanyrequests", "resourceexhausted",
+    "usagelimitexceeded", "quotaexceeded", "quotaexhausted", "insufficientquota",
+    "billingerror", "spendcap", "spendcapexceeded", "insufficientcredits",
+    "overloaded", "overloadederror", "serveroverloaded",
+})
+_CANCEL_ERRORS = frozenset({
+    "aborterror", "messageabortederror", "aborted", "cancelled", "canceled",
+    "cancellederror", "cancelederror", "interrupted", "usercancelled", "usercanceled",
+})
+_ERROR_IDENTIFIER = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+
+
+def _stop_failure_outcome(record: HookEvent) -> tuple[_EventRule, ProviderTerminalCause]:
+    if record._terminal_provenance is _CODEX_TRANSCRIPT_USAGE_LIMIT_PROVENANCE:
+        return _STOP_FAILURE, ProviderTerminalCause.CODEX_USAGE_LIMIT
+    raw = record.raw
+    error = raw.get("error")
+    envelope = _antigravity_envelope(record) if record.provider == "antigravity" else None
+    if envelope is not None and error is None:
+        error = envelope.get("error")
+    values = [raw.get("error_name"), raw.get("error_code"), raw.get("status_code"), raw.get("statusCode")]
+    if isinstance(error, dict):
+        values.extend(error.get(field) for field in ("name", "code", "type", "status", "statusCode"))
+        data = error.get("data")
+        if isinstance(data, dict):
+            values.extend(data.get(field) for field in ("code", "status", "statusCode"))
+    else:
+        values.append(error)
+    identifiers = {
+        re.sub(r"[^a-z0-9]", "", str(value).lower())
+        for value in values
+        if type(value) in {str, int} and _ERROR_IDENTIFIER.fullmatch(str(value))
+    }
+    if identifiers & _CANCEL_ERRORS:
+        return _STOP_INTERRUPTED, ProviderTerminalCause.NONE
+    if identifiers & _CAPACITY_ERRORS:
+        cause = (
+            ProviderTerminalCause.CLAUDE_RATE_LIMIT
+            if record.provider == "claude" and error == "rate_limit"
+            else ProviderTerminalCause.CAPACITY_LIMIT
+        )
+        return _STOP_FAILURE, cause
+    if (
+        identifiers
+        or (record.provider == "cursor" and (raw.get("status") == "error" or record.event_name == "stop:error"))
+        or (record.provider == "hermes" and (_hermes_outcome_value(raw, "failed")[2] is True
+                                            or record.event_name == "on_session_end:failed"))
+        or (envelope is not None and (envelope.get("terminationReason") == "error" or error))
+        or record._terminal_provenance is not None
+    ):
+        return _STOP_FAILURE, ProviderTerminalCause.NONE
+    return _STOP_INCOMPLETE, ProviderTerminalCause.NONE
+
+
 def minimize_hook_event(
     record: HookEvent,
     *,
@@ -1615,6 +1684,12 @@ def minimize_hook_event(
         return _inert(source_key, occurred_at, outcome_diagnostic)
     if rule is None:
         return _inert(source_key, occurred_at, "unknown_provider_event")
+
+    terminal_cause = ProviderTerminalCause.NONE
+    if rule.event_name is ProviderEventName.STOP_FAILURE:
+        rule, terminal_cause = _stop_failure_outcome(record)
+    if rule.event_name in {ProviderEventName.INTERRUPT, ProviderEventName.STOP_INTERRUPTED}:
+        terminal_cause = ProviderTerminalCause.INTERRUPTED
 
     identity_valid, work_id = _provider_work_identity(source_key.provider_id, record)
     if not identity_valid:
@@ -1685,21 +1760,7 @@ def minimize_hook_event(
         _terminal_provenance=record._terminal_provenance,
         parent_links=hook_parent_links(record),
         identity_aliases=hermes_identity_aliases(record.raw) if record.provider == "hermes" else (),
-        terminal_cause=(
-            ProviderTerminalCause.CODEX_USAGE_LIMIT
-            if (
-                source_key.provider_id == "codex"
-                and rule.event_name is ProviderEventName.STOP_FAILURE
-                and record._terminal_provenance
-                is _CODEX_TRANSCRIPT_USAGE_LIMIT_PROVENANCE
-            )
-            else ProviderTerminalCause.CLAUDE_RATE_LIMIT
-            if (source_key.provider_id == "claude"
-                and rule.event_name is ProviderEventName.STOP_FAILURE
-                and record.raw.get("error") == "rate_limit"
-                and type(record.raw.get("error")) is str)
-            else ProviderTerminalCause.NONE
-        ),
+        terminal_cause=terminal_cause,
     )
 
 

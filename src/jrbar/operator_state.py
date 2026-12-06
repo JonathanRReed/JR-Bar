@@ -398,6 +398,10 @@ class CanonicalWorkTruth:
             expected_provider = "codex" if self.terminal_cause is ProviderTerminalCause.CODEX_USAGE_LIMIT else "claude"
             if self.key.source_key.provider_id != expected_provider or self.lifecycle is not WorkLifecycle.FAILED or self.next_actor is not NextActor.NONE:
                 raise OperatorStateValidationError("invalid canonical terminal cause")
+        if self.terminal_cause is ProviderTerminalCause.CAPACITY_LIMIT and (
+            self.lifecycle is not WorkLifecycle.FAILED or self.next_actor is not NextActor.NONE
+        ):
+            raise OperatorStateValidationError("invalid canonical terminal cause")
         request_keys = tuple(sorted(self.request_keys, key=_request_sort_key))
         if len(request_keys) != len(set(request_keys)):
             raise OperatorStateValidationError("invalid canonical work truth")
@@ -1061,13 +1065,16 @@ def _codex_usage_limit_can_close_direct_work(
     )
 
 
-def _activity_can_resume_failed_work(
+def _activity_can_resume_ended_work(
     existing: CanonicalWorkTruth | None, batch: ProviderFactBatch, fact: ProviderWorkFact,
 ) -> bool:
-    """New provider activity ends failure, including a newer transcript turn."""
+    """A newer transcript turn can resume a failed or interrupted session."""
     return (
         existing is not None
-        and existing.lifecycle is WorkLifecycle.FAILED
+        and (
+            existing.lifecycle is WorkLifecycle.FAILED
+            or (existing.lifecycle is WorkLifecycle.UNKNOWN and existing.next_actor is NextActor.NONE)
+        )
         and fact.lifecycle is WorkLifecycle.ACTIVE
         and fact.next_actor is NextActor.PROVIDER
         and batch.observation_authority is ObservationAuthority.FALLBACK_OBSERVATION
@@ -1737,7 +1744,7 @@ def reduce_operator_state(
         and batch.observation_authority < current_source_authority
     )
     typed_terminal_exception = any(
-        _activity_can_resume_failed_work(previous_works.get(fact.key), batch, fact)
+        _activity_can_resume_ended_work(previous_works.get(fact.key), batch, fact)
         or _codex_usage_limit_can_close_direct_work(
             previous_works.get(fact.key),
             batch,
@@ -1827,7 +1834,7 @@ def reduce_operator_state(
                 compare_watermarks(fact.watermark, coverage.watermark) is not WatermarkOrder.NEWER
                 or (batch.observation_authority < coverage.authority
                     and not _codex_usage_limit_can_close_direct_work(existing, batch, fact)
-                    and not _activity_can_resume_failed_work(existing, batch, fact))
+                    and not _activity_can_resume_ended_work(existing, batch, fact))
             ):
                 continue
             order = (
@@ -1844,7 +1851,7 @@ def reduce_operator_state(
                 and existing.source_freshness is SourceFreshness.FRESH
                 and not existing.timing_uncertain
                 and batch.observation_authority < existing.observation_authority
-                and not _activity_can_resume_failed_work(existing, batch, fact)
+                and not _activity_can_resume_ended_work(existing, batch, fact)
                 and not _codex_usage_limit_can_close_direct_work(
                     existing,
                     batch,
@@ -1854,6 +1861,16 @@ def reduce_operator_state(
                 diagnostics["lower_authority_fact_ignored"] = (
                     diagnostics.get("lower_authority_fact_ignored", 0) + 1
                 )
+                continue
+            # Some hooks report the same cancel again as a terminal error.
+            if (
+                existing is not None
+                and existing.terminal_cause is ProviderTerminalCause.INTERRUPTED
+                and fact.lifecycle is WorkLifecycle.FAILED
+                and fact.terminal_cause is ProviderTerminalCause.NONE
+                and fact.key.source_key.adapter_id == "hooks"
+                and 0 <= fact.watermark.occurred_at_epoch - existing.watermark.occurred_at_epoch <= 3
+            ):
                 continue
             edit_works()[fact.key] = CanonicalWorkTruth(
                 key=fact.key,

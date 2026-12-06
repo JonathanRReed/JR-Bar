@@ -190,6 +190,7 @@ class AgentStatus:
         return type(self.terminal_cause) is ProviderTerminalCause and self.terminal_cause in {
             ProviderTerminalCause.CODEX_USAGE_LIMIT,
             ProviderTerminalCause.CLAUDE_RATE_LIMIT,
+            ProviderTerminalCause.CAPACITY_LIMIT,
         }
 
     @property

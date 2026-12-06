@@ -568,7 +568,7 @@ _CONFORMANCE = (
     ("grok", "SubagentStart", "subagent_start", WorkLifecycle.ACTIVE, False),
     ("grok", "SubagentStop", "subagent_stop", WorkLifecycle.COMPLETED, False),
     ("grok", "Stop", "stop", WorkLifecycle.COMPLETED, False),
-    ("grok", "StopFailure", "stop_failure", WorkLifecycle.FAILED, False),
+    ("grok", "StopFailure", "stop_incomplete", WorkLifecycle.UNKNOWN, False),
     # A turn that ended unfinished (Ctrl+C, a declined prompt, the turn limit).
     ("grok", "StopCancelled", "interrupt", WorkLifecycle.UNKNOWN, False),
     # The persisted normalized record's spelling, which a replay re-reads.
@@ -613,7 +613,7 @@ _CONFORMANCE = (
     ("opencode", "PreCompact", "pre_compact", WorkLifecycle.ACTIVE, False),
     ("opencode", "PostCompact", "post_compact", WorkLifecycle.ACTIVE, False),
     ("opencode", "Stop", "stop", WorkLifecycle.COMPLETED, False),
-    ("opencode", "StopFailure", "stop_failure", WorkLifecycle.FAILED, False),
+    ("opencode", "StopFailure", "stop_incomplete", WorkLifecycle.UNKNOWN, False),
     ("opencode", "SessionEnd", "session_end", WorkLifecycle.COMPLETED, False),
 )
 

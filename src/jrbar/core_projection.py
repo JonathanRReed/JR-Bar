@@ -1283,7 +1283,7 @@ def session_document(
         # it out so the app shows nothing rather than a false zero.
         document["workers_waiting"] = max(0, int(workers_waiting))
     cause = getattr(getattr(status, "terminal_cause", None), "value", None)
-    if cause in {"claude_rate_limit", "codex_usage_limit"}:
+    if cause in {"claude_rate_limit", "codex_usage_limit", "capacity_limit"}:
         document["terminal_cause"] = cause
 
     return document

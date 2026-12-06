@@ -190,6 +190,8 @@ five seconds. Asks still take priority. Replayed expired failures stay quiet.
 T3 uses the failed run's own timestamp. Thread edits, settlement and held
 follow-ups cannot renew its signal. Cancellation, interruption and a delegated task stopped by capacity or
 transport errors read as `ended`, without a failure signal.
+Hook cancellations and stops with no reported error read as `ended`.
+Provider rate limits, spending caps and overloads never signal failure.
 
 T3 children without a native provider binding keep a stable T3-qualified
 identity and their explicit parent link. An absent binding is not an
@@ -647,7 +649,7 @@ Vocabulary:
 
   A typed usage-limit terminal retains `lifecycle: "failed"` in retained
   roster and history records, with optional `terminal_cause` set to
-  `claude_rate_limit` or `codex_usage_limit`. The raw error text is not
+  `claude_rate_limit`, `codex_usage_limit` or `capacity_limit`. The raw error text is not
   carried. These rows do not claim persistent failure attention and are
   absent from `state.sessions` unless a genuine open ask pins the row.
   A fresh limit episode may give one four-second capacity notice, then
