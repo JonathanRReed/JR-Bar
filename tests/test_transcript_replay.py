@@ -1,4 +1,5 @@
 import json
+import os
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -125,8 +126,8 @@ def test_replay_skips_unchanged_evicted_files_after_discovery(tmp_path, monkeypa
     assert len(tuple(monitor.iter_transcript_replay_records(monitor.input_signature(), None, 10))) == 2
     assert not monitor._transcript_records_cache
     write(right, newer, "a")
-    # The writer metadata is already in the discovery signature. Replay
-    # should not touch the unchanged file even though its tail was evicted.
+    # Discovery can race a write. Replay should verify the old file's
+    # signature and leave its bytes on disk even when its tail was evicted.
     signature = monitor.input_signature()
     expected = tuple(row for row in AgentMonitor(sources=sources).iter_records() if row.logged_at > old)
     stats = []
@@ -147,7 +148,7 @@ def test_replay_skips_unchanged_evicted_files_after_discovery(tmp_path, monkeypa
     records = tuple(monitor.iter_transcript_replay_records(signature, old, 10))
     assert records == expected
     assert reads == [right]
-    assert left not in stats
+    assert stats.count(left) == 1
     with pytest.raises(OverflowError):
         tuple(monitor.iter_transcript_replay_records(signature, newer, 2))
 
@@ -163,6 +164,53 @@ def test_empty_transcript_batch_skips_projection_and_publication(replay_rig, mon
     assert not projections
     assert not queued
     assert not refreshes
+
+
+@pytest.mark.parametrize("cache_bytes", [1, 128 * 1024])
+def test_replay_detects_an_in_place_rewrite_with_preserved_size_and_mtime(tmp_path, cache_bytes):
+    path = tmp_path / "00000000-0000-4000-8000-000000000001.jsonl"
+    path.write_text('{"type":"user","timestamp":"2026-10-01T00:00:00Z","message":{"content":"first"}}\n')
+    stamp = datetime(2026, 10, 1, tzinfo=timezone.utc).timestamp()
+    os.utime(path, (stamp, stamp))
+    monitor = AgentMonitor(sources=(SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, tmp_path),),
+                           transcript_records_cache_max_bytes=cache_bytes)
+    first_signature = monitor.input_signature()
+    first, = monitor.iter_transcript_replay_records(first_signature, None, 10)
+    before = path.stat()
+    path.write_text('{"type":"user","timestamp":"2026-10-02T00:00:00Z","message":{"content":"other"}}\n')
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = path.stat()
+    assert (after.st_ino, after.st_size, after.st_mtime_ns) == (
+        before.st_ino, before.st_size, before.st_mtime_ns,
+    )
+    signature = monitor.input_signature()
+    assert signature != first_signature
+    record, = monitor.iter_transcript_replay_records(signature, first.logged_at, 10)
+    assert record.message == "other"
+
+
+def test_replay_rechecks_a_file_that_grew_after_discovery(tmp_path):
+    first = tmp_path / "00000000-0000-4000-8000-000000000001.jsonl"
+    second = tmp_path / "00000000-0000-4000-8000-000000000002.jsonl"
+
+    def append(path, second, text, mode="a"):
+        row = {"type": "user", "timestamp": f"2026-10-01T00:00:{second:02d}Z", "message": {"content": text}}
+        with path.open(mode) as stream:
+            stream.write(json.dumps(row) + "\n")
+        stamp = datetime(2026, 10, 1, 0, 0, second, tzinfo=timezone.utc).timestamp()
+        os.utime(path, (stamp, stamp))
+
+    append(first, 0, "first", "w")
+    append(second, 1, "second", "w")
+    monitor = AgentMonitor(sources=(SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, tmp_path),),
+                           transcript_records_cache_max_bytes=1)
+    old = tuple(monitor.iter_transcript_replay_records(monitor.input_signature(), None, 10))
+    cutoff = max(row.logged_at for row in old)
+    append(second, 3, "later")
+    discovered = monitor.input_signature()
+    append(first, 2, "earlier")
+    new = sorted(monitor.iter_transcript_replay_records(discovered, cutoff, 10), key=lambda row: row.logged_at)
+    assert [row.message for row in new] == ["earlier", "later"]
 
 
 @pytest.mark.parametrize("failure", ["snapshot", "queue-refresh"])

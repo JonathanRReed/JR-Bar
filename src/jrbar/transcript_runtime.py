@@ -11,6 +11,7 @@ from datetime import datetime
 MAX_TRANSCRIPT_BATCH_RECORDS = 4_000
 MAX_TRANSCRIPT_SCAN_RECORDS = 100_000
 MAX_TRANSCRIPT_CALLBACKS = 16
+MAX_TRANSCRIPT_SCAN_ATTEMPTS = 3
 TRANSCRIPT_REASON_SCAN_FAILED = "transcript_scan_failed"
 TRANSCRIPT_REASON_INVALID_MONITOR = "transcript_monitor_invalid"
 TRANSCRIPT_REASON_SCAN_BUDGET = "transcript_scan_budget_exceeded"
@@ -140,14 +141,24 @@ class TranscriptFallbackService:
         self._condition.notify()
 
     def _work(self) -> None:
-        while True:
+        try:
+            while True:
+                with self._condition:
+                    self._condition.wait_for(lambda: self._closed or self._in_flight is not None)
+                    if self._closed:
+                        return
+                    request = self._in_flight
+                try:
+                    self._run(request)
+                finally:
+                    del request
+        finally:
             with self._condition:
-                self._condition.wait_for(lambda: self._closed or self._in_flight is not None)
+                self._worker = None
                 if self._closed:
                     self._in_flight = None
-                    return
-                request = self._in_flight
-            self._run(request)
+                elif self._in_flight is not None:
+                    self._start_locked(self._in_flight)
 
     def _latest_records(self, records, cutoff: datetime | None) -> tuple[object, ...]:
         scanned = 0
@@ -190,7 +201,18 @@ class TranscriptFallbackService:
             if not request.force and signature == request.known_signature:
                 records = ()
             elif callable(replay_reader):
-                records = self._ordered_batch(replay_reader(signature, request.cutoff, self._maximum_scanned_records))
+                for _ in range(MAX_TRANSCRIPT_SCAN_ATTEMPTS):
+                    records = self._ordered_batch(
+                        replay_reader(signature, request.cutoff, self._maximum_scanned_records)
+                    )
+                    confirmed = signature_reader()
+                    if confirmed == signature:
+                        break
+                    # Publish only a stable scan. A later file could
+                    # otherwise advance the watermark past an earlier edit.
+                    signature = confirmed
+                else:
+                    raise OSError("transcript files changed throughout the scan")
             else:
                 records = self._latest_records(record_reader(), request.cutoff)
         except OverflowError:
@@ -217,7 +239,14 @@ class TranscriptFallbackService:
         )
 
     def _run(self, request: _Request) -> None:
-        batch = self._scan(request)
+        try:
+            batch = self._scan(request)
+        except BaseException:
+            # A scanner abort must release the job and leave its caller
+            # free to request another scan.
+            batch = TranscriptFallbackBatch(
+                request.generation, id(request.monitor), None, (), TRANSCRIPT_REASON_SCAN_FAILED,
+            )
         callbacks: tuple[Callable[[TranscriptFallbackBatch], None], ...] = ()
         with self._condition:
             current = self._in_flight

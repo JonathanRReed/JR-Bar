@@ -6072,9 +6072,6 @@ class StatusBarController(NSObject):
         return AgentMonitor(
             sources=sources,
             acknowledged_requests_supplier=self._acknowledged_request_keys,
-            # Keep the append context for several busy files. Raw tails
-            # still have individual limits and share this memory budget.
-            transcript_records_cache_max_bytes=32 * 1024 * 1024,
         )
 
     def ingest_transcript_fallback(self) -> None:

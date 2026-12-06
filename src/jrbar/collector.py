@@ -147,6 +147,12 @@ CODEX_TRANSCRIPT_MAX_FILES = 12
 CODEX_TRANSCRIPT_MAX_LINES = 500
 CLAUDE_TRANSCRIPT_MAX_FILES = 24
 CLAUDE_TRANSCRIPT_MAX_LINES = 500
+_TRANSCRIPT_FILE_LIMITS = {
+    CODEX_TRANSCRIPT_PROVIDER: CODEX_TRANSCRIPT_MAX_FILES,
+    CLAUDE_TRANSCRIPT_PROVIDER: CLAUDE_TRANSCRIPT_MAX_FILES,
+    PI_TRANSCRIPT_PROVIDER: PI_TRANSCRIPT_MAX_FILES,
+    GEMINI_TRANSCRIPT_PROVIDER: GEMINI_TRANSCRIPT_MAX_FILES,
+}
 RECENT_LINES_MAX_BYTES = 8 * 1024 * 1024
 # 45s: the rglob walked 2,445 files on the main thread every refresh.
 # New FILES appear rarely; new LINES are caught by per-file signatures.
@@ -313,6 +319,7 @@ class CachedTranscriptRecords:
     tail: TranscriptTail | None = None
     identity: tuple[int, int] | None = None
     mtime_ns: int = 0
+    ctime_ns: int = 0
     record_bytes: dict[int, tuple[HookEvent, int]] | None = None
 
 
@@ -1122,7 +1129,7 @@ class AgentMonitor(LiveSessionMemory):
         self._log_records_cache: dict[tuple[str, str, int], CachedTranscriptRecords] = {}
         self._transcript_records_cache: dict[tuple[str, str], CachedTranscriptRecords] = {}
         self._transcript_replay_files: dict[
-            tuple[str, str], tuple[tuple[int, int, int, int], datetime, int]
+            tuple[str, str], tuple[tuple[int, int, int, int, int], datetime, int]
         ] = {}
         self._transcript_file_list_cache: dict[
             tuple[str, str, int], CachedTranscriptFileList
@@ -1396,27 +1403,15 @@ class AgentMonitor(LiveSessionMemory):
     def _input_signature(self) -> tuple[Any, ...]:
         parts: list[Any] = []
         for source in self.sources:
-            if source.provider == CODEX_TRANSCRIPT_PROVIDER:
+            limit = _TRANSCRIPT_FILE_LIMITS.get(source.provider)
+            if limit is not None:
                 parts.append(
                     (
                         source.provider,
                         str(source.path),
                         self._transcript_source_signature(
                             source.path,
-                            limit=CODEX_TRANSCRIPT_MAX_FILES,
-                            provider=source.provider,
-                        ),
-                    )
-                )
-                continue
-            if source.provider == CLAUDE_TRANSCRIPT_PROVIDER:
-                parts.append(
-                    (
-                        source.provider,
-                        str(source.path),
-                        self._transcript_source_signature(
-                            source.path,
-                            limit=CLAUDE_TRANSCRIPT_MAX_FILES,
+                            limit=limit,
                             provider=source.provider,
                         ),
                     )
@@ -1432,7 +1427,7 @@ class AgentMonitor(LiveSessionMemory):
         *,
         limit: int,
         provider: str,
-    ) -> tuple[tuple[str, tuple[int, int, int, int] | None], ...]:
+    ) -> tuple[tuple[str, tuple[int, int, int, int, int] | None], ...]:
         return tuple(
             (str(path), file_signature(path))
             for path in self._recent_transcript_files(
@@ -1453,20 +1448,24 @@ class AgentMonitor(LiveSessionMemory):
         files = {}
         scanned = 0
         for source, (_, _, observed) in zip(self.sources, signature, strict=True):
-            if source.provider in {CODEX_TRANSCRIPT_PROVIDER, CLAUDE_TRANSCRIPT_PROVIDER}:
-                parser = (iter_codex_transcript_file if source.provider == CODEX_TRANSCRIPT_PROVIDER
-                          else iter_claude_transcript_file)
+            parser = _transcript_parser(source.provider)
+            if parser is not None:
                 for path, stamp in observed:
                     key = source.provider, path
                     previous = self._transcript_replay_files.get(key)
+                    file = Path(path)
                     if (cutoff is not None and previous is not None and previous[0] == stamp
                             and previous[1] <= cutoff):
-                        files[key] = previous
-                        scanned += previous[2]
-                        if scanned > maximum_scanned:
-                            raise OverflowError
-                        continue
-                    records = self._cached_transcript_records(source.provider, Path(path), parser)
+                        # Another file can advance the replay watermark. Check
+                        # this file at the point the old scanner would read it.
+                        stamp = file_signature(file)
+                        if stamp == previous[0]:
+                            files[key] = previous
+                            scanned += previous[2]
+                            if scanned > maximum_scanned:
+                                raise OverflowError
+                            continue
+                    records = self._cached_transcript_records(source.provider, file, parser)
                     scanned += len(records)
                     if scanned > maximum_scanned:
                         raise OverflowError
@@ -1489,18 +1488,14 @@ class AgentMonitor(LiveSessionMemory):
     def _iter_source_records(self, source: SourceSpec) -> Iterable[HookEvent]:
         if not source.path.exists():
             return
-        if source.provider == CODEX_TRANSCRIPT_PROVIDER:
-            yield from self._iter_codex_transcript_records(source.path)
-        elif source.provider == CLAUDE_TRANSCRIPT_PROVIDER:
-            yield from self._iter_claude_transcript_records(source.path)
-        elif source.provider == PI_TRANSCRIPT_PROVIDER:
-            for path in self._recent_transcript_files(source.path, limit=PI_TRANSCRIPT_MAX_FILES, provider=PI_TRANSCRIPT_PROVIDER):
-                yield from self._cached_transcript_records(PI_TRANSCRIPT_PROVIDER, path, iter_pi_transcript_file)
-        elif source.provider == GEMINI_TRANSCRIPT_PROVIDER:
-            for path in self._recent_transcript_files(source.path, limit=GEMINI_TRANSCRIPT_MAX_FILES, provider=GEMINI_TRANSCRIPT_PROVIDER):
-                yield from self._cached_transcript_records(GEMINI_TRANSCRIPT_PROVIDER, path, iter_gemini_transcript_file)
-        else:
+        parser = _transcript_parser(source.provider)
+        if parser is None:
             yield from self._cached_log_records(source)
+            return
+        for path in self._recent_transcript_files(
+            source.path, limit=_TRANSCRIPT_FILE_LIMITS[source.provider], provider=source.provider,
+        ):
+            yield from self._cached_transcript_records(source.provider, path, parser)
 
     def _cached_log_records(self, source: SourceSpec) -> tuple[HookEvent, ...]:
         try:
@@ -1532,30 +1527,6 @@ class AgentMonitor(LiveSessionMemory):
         )
         self._bound_record_caches()
         return cached_records
-
-    def _iter_codex_transcript_records(self, root: Path) -> Iterable[HookEvent]:
-        for path in self._recent_transcript_files(
-            root,
-            limit=CODEX_TRANSCRIPT_MAX_FILES,
-            provider=CODEX_TRANSCRIPT_PROVIDER,
-        ):
-            yield from self._cached_transcript_records(
-                CODEX_TRANSCRIPT_PROVIDER,
-                path,
-                iter_codex_transcript_file,
-            )
-
-    def _iter_claude_transcript_records(self, root: Path) -> Iterable[HookEvent]:
-        for path in self._recent_transcript_files(
-            root,
-            limit=CLAUDE_TRANSCRIPT_MAX_FILES,
-            provider=CLAUDE_TRANSCRIPT_PROVIDER,
-        ):
-            yield from self._cached_transcript_records(
-                CLAUDE_TRANSCRIPT_PROVIDER,
-                path,
-                iter_claude_transcript_file,
-            )
 
     def _recent_transcript_files(
         self,
@@ -1610,7 +1581,8 @@ class AgentMonitor(LiveSessionMemory):
         cached = self._transcript_records_cache.get(key)
         identity = (stat.st_dev, stat.st_ino)
         if (cached is not None and cached.identity == identity
-                and cached.mtime_ns == stat.st_mtime_ns and cached.size == stat.st_size):
+                and cached.mtime_ns == stat.st_mtime_ns and cached.ctime_ns == stat.st_ctime_ns
+                and cached.size == stat.st_size):
             return cached.records
 
         incremental = parser in {
@@ -1639,7 +1611,7 @@ class AgentMonitor(LiveSessionMemory):
             for row in tail.rows.values():
                 if row.retained_bytes is None:
                     row.retained_bytes = (
-                        # The tail's row dictionary already counts its text key.
+                        # The tail owns the raw bytes and the row's byte position.
                         sys.getsizeof(vars(row))
                         + _transcript_object_bytes((row.decoded, row.context), {})
                         + _transcript_context_bytes(row.result)
@@ -1653,6 +1625,7 @@ class AgentMonitor(LiveSessionMemory):
             tail=tail,
             identity=identity,
             mtime_ns=stat.st_mtime_ns,
+            ctime_ns=stat.st_ctime_ns,
             record_bytes=record_bytes,
         )
         self._bound_record_caches()
@@ -3264,12 +3237,21 @@ def safe_mtime(path: Path) -> float:
         return 0.0
 
 
-def file_signature(path: Path) -> tuple[int, int, int, int] | None:
+def _transcript_parser(provider: str):
+    return {
+        CODEX_TRANSCRIPT_PROVIDER: iter_codex_transcript_file,
+        CLAUDE_TRANSCRIPT_PROVIDER: iter_claude_transcript_file,
+        PI_TRANSCRIPT_PROVIDER: iter_pi_transcript_file,
+        GEMINI_TRANSCRIPT_PROVIDER: iter_gemini_transcript_file,
+    }.get(provider)
+
+
+def file_signature(path: Path) -> tuple[int, int, int, int, int] | None:
     try:
         stat = path.stat()
     except OSError:
         return None
-    return (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    return (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size, stat.st_ctime_ns)
 
 
 def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
