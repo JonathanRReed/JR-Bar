@@ -144,7 +144,6 @@ class AttentionProjection:
 # already governs mode mapping in the collector.
 _FAILURE_EVENTS = {
     "StopFailure",
-    "PermissionDenied",
 }
 
 

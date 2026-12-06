@@ -382,8 +382,8 @@ _PERMISSION_REQUEST = _rule(
 )
 _PERMISSION_DENIED = _rule(
     ProviderEventName.PERMISSION_DENIED,
-    WorkLifecycle.FAILED,
-    NextActor.NONE,
+    None,
+    NextActor.UNKNOWN,
     91,
     request_state=ProviderRequestState.RESOLVED,
     request_kind=RequestKind.PERMISSION,

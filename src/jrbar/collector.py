@@ -3874,8 +3874,6 @@ def mode_for_event(record: HookEvent) -> AgentMode | None:
     if event == "StopFailure":
         lifecycle, _cause = hook_stop_failure_outcome(record)
         return AgentMode.BLOCKED_ERROR if lifecycle is WorkLifecycle.FAILED else AgentMode.ENDED_UNCONFIRMED
-    if event == "PermissionDenied":
-        return AgentMode.BLOCKED_ERROR
     if event == "PostToolUseFailure":
         # A tool failure the agent moved past.
         return AgentMode.WORKING

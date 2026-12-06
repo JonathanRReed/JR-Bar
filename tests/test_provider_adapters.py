@@ -561,7 +561,7 @@ _CONFORMANCE = (
     ("grok", "PreToolUse", "pre_tool_use", WorkLifecycle.ACTIVE, False),
     ("grok", "PostToolUse", "post_tool_use", WorkLifecycle.ACTIVE, False),
     ("grok", "PostToolUseFailure", "post_tool_use_failure", WorkLifecycle.ACTIVE, False),
-    ("grok", "PermissionDenied", "permission_denied", WorkLifecycle.FAILED, False),
+    ("grok", "PermissionDenied", "permission_denied", None, False),
     ("grok", "Notification", "notification", None, False),
     ("grok", "PreCompact", "pre_compact", None, False),
     ("grok", "PostCompact", "post_compact", None, False),
