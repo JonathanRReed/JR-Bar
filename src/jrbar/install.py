@@ -18,6 +18,7 @@ import threading
 import time
 import tomllib
 import uuid
+from bisect import bisect_right
 from collections import defaultdict, deque
 from collections.abc import Mapping
 from contextlib import contextmanager
@@ -324,6 +325,7 @@ def _read_config_receipt(path: Path) -> tuple[_ValidatedInstallLeaf, str, bytes]
 
 def _remember_config_original(
     transaction: PrivateWriteTransaction, leaf: _ValidatedInstallLeaf, installed: bytes,
+    managed_original: bool | None,
 ) -> None:
     original = leaf.contents
     if original is None:
@@ -334,7 +336,7 @@ def _remember_config_original(
         if hashlib.sha256(original).hexdigest() != previous_hash:
             return
         original = saved
-    elif any(marker in original.lower() for marker in (
+    elif managed_original is True or managed_original is None and any(marker in original.lower() for marker in (
         b"jrbar-hook", b"jrbar.hook_", b"sidepulse.hook_", b"agent-monitor hook-",
         b"hook_entry.py", b"jrbar hooks >>>", b"jrbar-status",
     )):
@@ -392,6 +394,7 @@ def _transactional_provider_publish(
     backup_config: bool,
     after_publish=None,
     remember_config: bool = False,
+    managed_original: bool | None = None,
 ) -> Path | None:
     validated: dict[Path, _ValidatedInstallLeaf] = {config_leaf.path: config_leaf}
     for path in writes:
@@ -433,7 +436,7 @@ def _transactional_provider_publish(
         if after_publish is not None:
             after_publish(transaction, expected_writes)
         if remember_config and config_leaf.path in expected_writes:
-            _remember_config_original(transaction, config_leaf, expected_writes[config_leaf.path])
+            _remember_config_original(transaction, config_leaf, expected_writes[config_leaf.path], managed_original)
         transaction.ensure_empty_file(
             target_log,
             expected_identity=log_leaf.identity,
@@ -578,12 +581,13 @@ def install_codex_hooks(
         tomllib.loads(original)
 
     block = codex_hook_block(target_log, python_executable)
+    without_markers = strip_managed_block(original)
+    cleaned = remove_codex_hook_blocks_for_log(without_markers, target_log)
+    managed_original = cleaned != original
     if is_pristine_codex_hook_install(original, block, target_log):
         new_text = original
     else:
-        text = strip_managed_block(original)
-        cleaned = remove_codex_hook_blocks_for_log(text, target_log)
-        text = _edit_codex_hook_state(text, cleaned, config)
+        text = _edit_codex_hook_state(without_markers, cleaned, config)
         if not preserve_activation:
             text = ensure_codex_hooks_feature(text)
         new_text = _ensure_trailing_newline(text) + "\n" + block
@@ -637,6 +641,7 @@ def install_codex_hooks(
                 writes={config: new_text},
                 backup_config=True,
                 remember_config=True,
+                managed_original=managed_original,
                 after_publish=after_publish,
             )
         elif refresh_trust:
@@ -653,6 +658,7 @@ def install_codex_hooks(
                     writes={config: trusted_text},
                     backup_config=True,
                     remember_config=True,
+                    managed_original=managed_original,
                 )
             else:
                 _prepare_install_parent(target_log)
@@ -2695,7 +2701,9 @@ def update_codex_trusted_hashes(text: str, trusted_hashes: dict[str, str]) -> st
 
 
 def _ensure_hooks_state_table(text: str) -> str:
-    if re.search(r"^[ \t]*\[hooks\.state\][ \t]*(?:#[^\n]*)?\r?$", text, re.MULTILINE):
+    lines = text.splitlines(keepends=True)
+    if any(re.fullmatch(r"\[hooks\.state\][ \t]*(?:#.*)?", lines[index].strip())
+           for index in _toml_top_level_lines(lines)):
         return text
     return _ensure_trailing_newline(text) + "\n[hooks.state]\n"
 
@@ -2703,9 +2711,10 @@ def _ensure_hooks_state_table(text: str) -> str:
 def _set_codex_trusted_hash(text: str, key: str, trusted_hash: str) -> str:
     header = f'[hooks.state."{toml_basic_string_escape(key)}"]'
     lines = text.splitlines(keepends=True)
+    top_level = _toml_top_level_lines(lines)
     header_index = None
-    for index, line in enumerate(lines):
-        stripped = line.strip()
+    for index in sorted(top_level):
+        stripped = lines[index].strip()
         if stripped.startswith(header) and (not stripped[len(header):].strip()
                                            or stripped[len(header):].lstrip().startswith("#")):
             header_index = index
@@ -2715,15 +2724,11 @@ def _set_codex_trusted_hash(text: str, key: str, trusted_hash: str) -> str:
         block = f'\n{header}\ntrusted_hash = "{toml_basic_string_escape(trusted_hash)}"\n'
         return _ensure_trailing_newline(text) + block
 
-    end = len(lines)
-    for index in range(header_index + 1, len(lines)):
-        if re.match(r"\s*\[.*\]\s*$", lines[index]):
-            end = index
-            break
+    end = _codex_table_end(header_index, _toml_tables(lines, top_level), len(lines))
 
     trusted_line = f'trusted_hash = "{toml_basic_string_escape(trusted_hash)}"\n'
     for index in range(header_index + 1, end):
-        if re.match(r"\s*trusted_hash\s*=", lines[index]):
+        if index in top_level and re.match(r"\s*trusted_hash\s*=", lines[index]):
             lines[index] = trusted_line
             return "".join(lines)
 
@@ -2739,11 +2744,14 @@ def toml_basic_string_escape(value: str) -> str:
 def strip_managed_block(text: str) -> str:
     # Codex can write other tables between the markers. Only remove our markers here.
     lines = text.splitlines(keepends=True)
+    top_level = _toml_top_level_lines(lines)
     kept = []
     for index, line in enumerate(lines):
-        if line.strip() in MANAGED_MARKERS:
+        if index in top_level and line.strip() in MANAGED_MARKERS:
             continue
-        if index and lines[index - 1].strip() in {MANAGED_START, LEGACY_MANAGED_START}:
+        if index in top_level and index - 1 in top_level and lines[index - 1].strip() in {
+            MANAGED_START, LEGACY_MANAGED_START,
+        }:
             if line.strip() == "# Provider-neutral status collection. Do not edit inside this block.":
                 continue
         kept.append(line)
@@ -2753,11 +2761,49 @@ def strip_managed_block(text: str) -> str:
 _CODEX_TABLE_LINE = re.compile(r"^[ \t]*\[.*\][ \t]*(?:#.*)?$")
 
 
-def _codex_table_end(lines: list[str], begin: int) -> int:
-    return next(
-        (index for index in range(begin + 1, len(lines)) if _CODEX_TABLE_LINE.fullmatch(lines[index].rstrip("\r\n"))),
-        len(lines),
-    )
+def _toml_top_level_lines(lines: list[str]) -> set[int]:
+    """Find lines where a table or comment can start outside a value."""
+    top_level = set()
+    quote = ""
+    depth = 0
+    for index, line in enumerate(lines):
+        if not quote and not depth:
+            top_level.add(index)
+        offset = 0
+        while offset < len(line):
+            char = line[offset]
+            if quote:
+                if quote[0] == '"' and char == "\\":
+                    offset += 2
+                    continue
+                if line.startswith(quote, offset):
+                    offset += len(quote)
+                    if len(quote) == 3:
+                        while offset < len(line) and line[offset] == quote[0]:
+                            offset += 1
+                    quote = ""
+                    continue
+            elif char == "#":
+                break
+            elif char in ('"', "'"):
+                quote = char * 3 if line.startswith(char * 3, offset) else char
+                offset += len(quote)
+                continue
+            elif char in "[{":
+                depth += 1
+            elif char in "]}":
+                depth -= 1
+            offset += 1
+    return top_level
+
+
+def _toml_tables(lines: list[str], top_level: set[int]) -> list[int]:
+    return [index for index in sorted(top_level) if _CODEX_TABLE_LINE.fullmatch(lines[index].rstrip("\r\n"))]
+
+
+def _codex_table_end(begin: int, tables: list[int], length: int) -> int:
+    next_table = bisect_right(tables, begin)
+    return tables[next_table] if next_table < len(tables) else length
 
 
 def _is_codex_hook_command(command: object) -> bool:
@@ -2777,33 +2823,39 @@ def _is_codex_hook_command(command: object) -> bool:
     )
 
 
-def _codex_chunk(lines: list[str], first: int, end: int) -> tuple[str, str]:
+def _codex_chunk(lines: list[str], first: int, end: int, top_level: set[int]) -> tuple[str, str]:
     # Standalone comments and blank lines at the end can describe the next table.
     last = end
-    while last > first + 1 and (not lines[last - 1].strip() or lines[last - 1].lstrip().startswith("#")):
+    while (
+        last > first + 1 and last - 1 in top_level
+        and (not lines[last - 1].strip() or lines[last - 1].lstrip().startswith("#"))
+    ):
         last -= 1
     return "".join(lines[first:last]), "".join(lines[last:end])
 
 
 def remove_codex_hook_blocks_for_log(text: str, _log_path: Path) -> str:
     lines = text.splitlines(keepends=True)
+    top_level = _toml_top_level_lines(lines)
+    tables = _toml_tables(lines, top_level)
     out = []
     index = 0
     while index < len(lines):
         match = re.fullmatch(r"\s*\[\[hooks\.([A-Za-z0-9_]+)\]\][ \t]*(?:#.*)?", lines[index].rstrip("\r\n"))
-        if match is None or match[1] not in CODEX_EVENTS:
+        if index not in top_level or match is None or match[1] not in CODEX_EVENTS:
             out.append(lines[index])
             index += 1
             continue
         event = match[1]
-        group, after_group = _codex_chunk(lines, index, _codex_table_end(lines, index))
-        index = _codex_table_end(lines, index)
+        end = _codex_table_end(index, tables, len(lines))
+        group, after_group = _codex_chunk(lines, index, end, top_level)
+        index = end
         kept = []
         removed = False
         nested = re.compile(rf"\s*\[\[hooks\.{re.escape(event)}\.hooks\]\][ \t]*(?:#.*)?")
         while index < len(lines) and nested.fullmatch(lines[index].rstrip("\r\n")):
-            end = _codex_table_end(lines, index)
-            handler, tail = _codex_chunk(lines, index, end)
+            end = _codex_table_end(index, tables, len(lines))
+            handler, tail = _codex_chunk(lines, index, end, top_level)
             record = tomllib.loads(handler)["hooks"][event]["hooks"][0]
             if _is_codex_hook_command(record.get("command")):
                 removed = True
@@ -2855,17 +2907,22 @@ def _edit_codex_hook_state(original: str, text: str, config: Path) -> str:
     if keys == state.keys():
         headers.add("[hooks.state]")
     lines = text.splitlines(keepends=True)
+    top_level = _toml_top_level_lines(lines)
+    tables = _toml_tables(lines, top_level)
     out = []
     index = 0
     while index < len(lines):
         header = lines[index].strip()
-        if header in headers:
-            end = _codex_table_end(lines, index)
-            _, tail = _codex_chunk(lines, index, end)
+        if index in top_level and header in headers:
+            end = _codex_table_end(index, tables, len(lines))
+            _, tail = _codex_chunk(lines, index, end, top_level)
             out.append(tail)
             index = end
         else:
-            out.append(lines[index].replace(header, renamed[header], 1) if header in renamed else lines[index])
+            if index in top_level and header in renamed:
+                out.append(lines[index].replace(header, renamed[header], 1))
+            else:
+                out.append(lines[index])
             index += 1
     return "".join(out)
 
@@ -2965,23 +3022,20 @@ def _command_option(arguments: list[str], option: str) -> str | None:
 
 def ensure_codex_hooks_feature(text: str) -> str:
     lines = text.splitlines(keepends=True)
+    top_level = _toml_top_level_lines(lines)
     features_index = None
-    for index, line in enumerate(lines):
-        if re.match(r"\s*\[features\]\s*$", line):
+    for index in sorted(top_level):
+        if re.fullmatch(r"\[features\][ \t]*(?:#.*)?", lines[index].strip()):
             features_index = index
             break
 
     if features_index is None:
         return _ensure_trailing_newline(text) + "\n[features]\nhooks = true\n"
 
-    end = len(lines)
-    for index in range(features_index + 1, len(lines)):
-        if re.match(r"\s*\[.*\]\s*$", lines[index]):
-            end = index
-            break
+    end = _codex_table_end(features_index, _toml_tables(lines, top_level), len(lines))
 
     for index in range(features_index + 1, end):
-        if re.match(r"\s*hooks\s*=", lines[index]):
+        if index in top_level and re.match(r"\s*hooks\s*=", lines[index]):
             lines[index] = "hooks = true\n"
             return "".join(lines)
 

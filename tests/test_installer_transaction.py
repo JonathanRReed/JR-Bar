@@ -104,6 +104,32 @@ def test_updating_codex_trust_keeps_an_unterminated_state_table_valid() -> None:
     assert tomllib.loads(updated)["hooks"]["state"]["fixture:stop:0:0"]["trusted_hash"] == "sha256:fixture"
 
 
+def test_codex_edits_tables_without_changing_markers_inside_user_text(tmp_path: Path) -> None:
+    config = tmp_path / "codex/config.toml"
+    log = tmp_path / "state/codex.jsonl"
+    original = (
+        "instructions = '''\n"
+        "# >>> jrbar hooks >>>\n"
+        "[[hooks.Stop]]\n[[hooks.Stop.hooks]]\n"
+        'command = "/fixture/jrbar-hook --provider codex"\n'
+        "[features]\n"
+        "# <<< jrbar hooks <<<\n"
+        "'''\n\n"
+        "[features] # my flags\n"
+        "sample = true\n"
+    )
+    _private_file(config, original)
+    expected = tomllib.loads(original)
+
+    assert install_codex_hooks(log, config).changed
+    installed = tomllib.loads(config.read_text())
+    assert installed["instructions"] == expected["instructions"]
+    assert installed["features"] == {"sample": True, "hooks": True}
+
+    assert uninstall_provider_hooks("codex", config_path=config, log_path=log).changed
+    assert config.read_bytes() == original.encode()
+
+
 @pytest.mark.parametrize("value", ["enabled", "{command: 'echo keep me'}", "true"])
 def test_hermes_install_refuses_to_replace_an_unknown_event_value(tmp_path: Path, value: str) -> None:
     from jrbar.install import install_hermes_hooks
