@@ -110,11 +110,11 @@ def test_every_name_the_sidebar_dropped_is_retired_and_every_name_it_shows_is_no
     stay legal; the names the pages had before are not."""
     script = _script()
     (tmp_path / "docs" / "user").mkdir(parents=True)
-    legal = ["Settings › General", "Settings > Agents", "Settings › Alerts", "Settings > Lights",
-             "Settings › Notch & Tools", "Settings > Toys", "Settings › Advanced",
-             "System Settings › Sound", "System Settings > General"]
-    retired = ["Settings > Providers", "Settings › Devices", "Settings > Shortcuts", "Settings › Remote",
-               "Settings > Screen Bar", "Settings › Usage", "Settings > Menu Bar", "Settings › Utilities",
+    legal = ["Settings \u203a General", "Settings > Agents", "Settings \u203a Alerts", "Settings > Lights",
+             "Settings \u203a Notch & Tools", "Settings > Toys", "Settings \u203a Advanced",
+             "System Settings \u203a Sound", "System Settings > General"]
+    retired = ["Settings > Providers", "Settings \u203a Devices", "Settings > Shortcuts", "Settings \u203a Remote",
+               "Settings > Screen Bar", "Settings \u203a Usage", "Settings > Menu Bar", "Settings \u203a Utilities",
                "Alerts & Sounds", "Utilities & Toys"]
     (tmp_path / "docs" / "user" / "guide.md").write_text("\n\n".join(legal + retired) + "\n")
     found = {" ".join(name.split()) for _, name in script.retired_page_names(tmp_path)}
