@@ -34,6 +34,8 @@ COUNTED_DAEMON_LIMITS = {
     "refreshes": 6,
     "process_table_reads": 1,
 }
+COUNTED_DAEMON_EXPECTED = {"state_builds": 6, "full_encodes": 6, "refreshes": 6, "process_table_reads": 1}
+COUNTED_TRANSCRIPT_DIGEST = "d75c66e6bc0a3d33f0521a5f71b265f341b48b0e92014e9df1a0775071e1b077"
 
 
 def validate_daemon_probe(document: Mapping[str, object]) -> tuple[str, ...]:
@@ -51,11 +53,16 @@ def validate_daemon_probe(document: Mapping[str, object]) -> tuple[str, ...]:
             raise ValueError("missing counted daemon work")
         if _number(work, "transcript_updates") != 12:
             failures.append("the counted workload must replay all 12 transcript updates")
+        if work.get("record_digest") != COUNTED_TRANSCRIPT_DIGEST:
+            failures.append("the counted workload must replay the expected transcript records")
         if _number(work, "transcript_opens") < 1 or _number(work, "transcript_bytes_read") < 1:
             failures.append("the counted workload must read transcript bytes")
         for key, limit in COUNTED_DAEMON_LIMITS.items():
             measured = _number(work, key)
-            if measured > limit:
+            minimum = COUNTED_DAEMON_EXPECTED.get(key, 0)
+            if measured < minimum:
+                failures.append(f"{key}: counted {measured:g}, minimum {minimum:g}")
+            elif measured > limit:
                 failures.append(f"{key}: counted {measured:g}, limit {limit:g}")
         return tuple(failures)
     if _number(document, "duration_seconds") < 60:

@@ -77,10 +77,17 @@ def measure_transcripts(root, cache_bytes):
         return sum(entry.retained_bytes for entry in monitor._transcript_records_cache.values())
 
     observed = []
+
+    def applied(batch):
+        for key in getattr(batch, "progress", None) or ():
+            if key is not None:
+                monitor.acknowledge_transcript_record(key)
+
     with patch.object(collector, "time", SimpleNamespace(monotonic=lambda: clock[0])):
         cold = service._scan(request)
         if not cold.accepted or not cold.records:
             raise RuntimeError(f"transcript warmup failed: {cold.reason}")
+        applied(cold)
         request.cutoff = cold.records[-1].logged_at
         request.known_signature = cold.signature
         peak_held = held()
@@ -98,9 +105,13 @@ def measure_transcripts(root, cache_bytes):
                 batch = service._scan(request)
                 if not batch.accepted:
                     raise RuntimeError(f"transcript replay failed: {batch.reason}")
-                fresh = tuple(row for row in batch.records if row.logged_at > request.cutoff)
+                if getattr(batch, "progress", None) is not None:
+                    fresh = batch.records
+                else:
+                    fresh = tuple(row for row in batch.records if row.logged_at > request.cutoff)
                 if len(fresh) != 1 or fresh[0].logged_at != stamp:
                     raise RuntimeError(f"transcript edit {step} did not reach replay")
+                applied(batch)
                 row = fresh[0]
                 observed.append((row.provider, row.session_id, row.event_name, row.logged_at.isoformat()))
                 request.cutoff = row.logged_at
