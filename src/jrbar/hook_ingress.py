@@ -303,9 +303,10 @@ def _native_hook_covers(provider: str, payload_text: str) -> bool:
         if event is None:
             return False
         config = provider_spec(provider).detector(None)
+        active_events = getattr(config, "active_hook_events", None)
         return config.hooks_enabled and any(
             canonical_event_name(installed) == event
-            for installed in config.hook_events
+            for installed in (config.hook_events if active_events is None else active_events)
             if installed not in {"beforeShellExecution", "afterShellExecution", "beforeMCPExecution", "afterMCPExecution"}
         )
     except (OSError, ValueError, RecursionError):

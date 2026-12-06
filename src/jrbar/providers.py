@@ -1225,6 +1225,7 @@ class ProviderConfig:
     hook_events: tuple[str, ...]
     log_paths: tuple[Path, ...]
     managed: bool = False
+    active_hook_events: tuple[str, ...] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -1458,7 +1459,7 @@ def detect_json_hook_config(
     hooks = data.get("hooks") or {}
     hook_events: list[str] = []
     paths: list[Path] = []
-    active = False
+    active_events: list[str] = []
 
     if isinstance(hooks, dict):
         for event_name, entries in hooks.items():
@@ -1473,19 +1474,20 @@ def detect_json_hook_config(
                 continue
             hook_events.append(canonical)
             paths.extend(event_paths)
-            active = active or (
-                provider != "gemini"
-                or _gemini_hook_entries_enabled(data, entries, command_filter)
-            )
+            if provider != "gemini" or _gemini_hook_entries_enabled(data, entries, command_filter):
+                active_events.append(canonical)
 
+    if provider == "claude" and data.get("disableAllHooks") is True:
+        active_events.clear()
     return ProviderConfig(
         provider,
         config_path,
         True,
-        active and not (provider == "claude" and data.get("disableAllHooks") is True),
+        bool(active_events),
         tuple(sorted(set(hook_events))),
         _dedupe_paths(paths),
         bool(hook_events),
+        active_hook_events=tuple(sorted(set(active_events))),
     )
 
 

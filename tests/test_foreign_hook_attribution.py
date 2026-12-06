@@ -220,3 +220,67 @@ def test_foreign_permission_hook_cannot_reserve_a_decision_slot(tmp_path, monkey
         broker.park.assert_called_once()
     finally:
         service.close(timeout_seconds=5)
+
+
+def test_devin_with_only_a_managed_prompt_hook_keeps_its_compatible_stop(tmp_path, monkeypatch):
+    from jrbar.hook import HookProcessingOutcome
+    from jrbar.models import AgentMode
+    from jrbar.providers import default_devin_config_path, detect_devin_config
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    state = tmp_path / "state"
+    native_log = state / "devin.jsonl"
+    config = default_devin_config_path()
+    config.parent.mkdir(parents=True)
+    command = f"python3 -m jrbar.hook_client --provider devin --log {native_log}"
+    config.write_text(json.dumps({
+        "hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": command}]}]},
+    }))
+    assert detect_devin_config().hook_events == ("UserPromptSubmit",)
+    owner = process_registry.ProcessEntry(200, 1, NOW - 50, "/bin/devin", None)
+    _processes(monkeypatch, {200: owner})
+    stamp = [NOW - 2]
+    monkeypatch.setattr(hook_ingress, "_replay_arguments", lambda _: {"logged_at": hook_logged_at(stamp[0])})
+    monitor = LiveAgentMonitor(clock_sampler=lambda: ClockSample(NOW, NOW, BootIdentifier("boot")))
+    process = AppOwnedHookIngressProcessor(
+        lambda hint: monitor.reconcile_refresh_hint(hint, log_path=native_log), confine_to=state,
+    )
+
+    def request(provider, event):
+        return HookIngressRequest(
+            provider, str(state / f"{provider}.jsonl"),
+            json.dumps({"hook_event_name": event, "session_id": SESSION}), ppid=200, ppid_start=NOW - 50,
+        )
+
+    assert process(request("devin", "UserPromptSubmit")) is HookProcessingOutcome.WRITTEN
+    assert process(request("claude", "UserPromptSubmit")) is HookProcessingOutcome.IGNORED
+    stamp[0] = NOW
+    assert process(request("claude", "Stop")) is HookProcessingOutcome.WRITTEN
+    (row,) = monitor.snapshot().statuses
+    assert (row.provider, row.mode) == ("devin", AgentMode.COMPLETED)
+    assert not (state / "claude.jsonl").exists()
+
+
+def test_disabled_gemini_stop_hook_does_not_drop_the_compatible_stop(tmp_path, monkeypatch):
+    from jrbar.providers import default_gemini_config_path
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config = default_gemini_config_path()
+    config.parent.mkdir(parents=True)
+    command = f"python3 -m jrbar.hook_client --provider gemini --log {tmp_path / 'gemini.jsonl'}"
+
+    def group(name):
+        return [{"hooks": [{"name": name, "type": "command", "command": command}]}]
+
+    config.write_text(json.dumps({
+        "hooksConfig": {"disabled": ["only-stop"]},
+        "hooks": {"BeforeAgent": group("prompt"), "AfterAgent": group("only-stop")},
+    }))
+    owner = process_registry.ProcessEntry(200, 1, NOW - 50, "/bin/gemini", None)
+    _processes(monkeypatch, {200: owner})
+    request = HookIngressRequest(
+        "claude", str(tmp_path / "claude.jsonl"),
+        json.dumps({"hook_event_name": "Stop", "session_id": SESSION}), ppid=200, ppid_start=NOW - 50,
+    )
+    routed, _ = hook_ingress._route_shim_hook(request, state_dir=tmp_path)
+    assert routed is not None and routed.provider == "gemini"
