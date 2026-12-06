@@ -65,3 +65,29 @@ def test_the_state_section_names_the_fields_the_daemon_sends(protocol_doc) -> No
     fields = ("incident", "ownership", "layer_owners", "owner", "axes")
     missing = [token for token in fields if not _names_field(state, token)]
     assert missing == [], f"the state section does not name: {missing}"
+
+
+def _session_row(**overrides) -> dict:
+    from datetime import datetime, timezone
+
+    from jrbar.core_projection import session_document
+    from jrbar.models import AgentMode, AgentStatus
+
+    fields = dict(
+        provider="claude", agent_id="claude:session:fixture", display_name="fixture",
+        mode=AgentMode.WAITING_FOR_INPUT, event_name="PermissionRequest", session_id="fixture",
+        updated_at=datetime.fromtimestamp(1_800_000_000, tz=timezone.utc), cwd="/Users/someone/project",
+        tool_name="Bash", origin="Claude App", work_key="wk-fixture", t3_thread_id="fixture-thread",
+        started_at=1_799_999_000,
+    )
+    fields.update(overrides)
+    status = AgentStatus(**fields)
+    return session_document(status, operator_state=None, ask_ids=frozenset({status.agent_id}), extras=None, workers=0)
+
+
+def test_every_field_of_a_session_row_is_named_in_the_protocol_doc(protocol_doc) -> None:
+    """A field the daemon adds to session rows is documented with it: the app,
+    and every agent changing it, read the contract rather than the code."""
+    row = _session_row()
+    missing = sorted(key for key in row if not _names_field(protocol_doc, key))
+    assert missing == [], f"session row fields CORE-PROTOCOL.md never names: {missing}"

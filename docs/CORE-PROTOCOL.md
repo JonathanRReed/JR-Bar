@@ -547,6 +547,8 @@ its deduplicated state.
 
 Vocabulary:
 
+- Each session's `since` and `updated_at` are the Unix time of its newest
+  event; they are equal, and `updated_at` is the name new readers use.
 - Additive, 2026-12-03. Each session has `started_at` (number or null),
   `last_activity_at` (number or null), `phase` (`thinking`, `tool`,
   `waiting`, `idle`, or `unknown`), and `ask_kind` (`permission`,
