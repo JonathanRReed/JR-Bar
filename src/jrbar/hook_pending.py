@@ -48,6 +48,7 @@ from typing import Final
 from .hook_ingress_protocol import (
     MAX_HOOK_INGRESS_PAYLOAD_BYTES,
     HookIngressRequest,
+    finite_hook_number,
 )
 from .state_paths import default_state_dir
 
@@ -173,7 +174,7 @@ def request_from_pending_line(
 ) -> HookIngressRequest | None:
     try:
         row = json.loads(line)
-    except ValueError:
+    except (RecursionError, ValueError):
         return None
     if not isinstance(row, dict):
         return None
@@ -190,13 +191,11 @@ def request_from_pending_line(
     # means the parent was already gone. The start is what stops a replay
     # hours later from registering whatever process reused the pid, so a
     # spooled line without one replays without its ppid too.
-    started = (
-        float(ppid_start)
-        if isinstance(ppid_start, (int, float))
-        and not isinstance(ppid_start, bool)
-        and ppid_start >= 0
-        else None
-    )
+    started = finite_hook_number(ppid_start)
+    if type(ppid_start) in (int, float) and started is None:
+        return None
+    if started is not None and started < 0.0:
+        started = None
     # Lines from a shim older than the stamp replay at drain time. A stamp
     # from the future (a clock stepped back, or a corrupt line) is capped
     # at the drain time: past year 9999 the stamp cannot be formatted, and
