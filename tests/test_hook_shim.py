@@ -102,6 +102,23 @@ def _run(shim: Path, state_dir: Path, provider: str, payload: str, *extra: str) 
     )
 
 
+def test_shim_spools_when_a_parent_of_xdg_state_home_is_missing(shim: Path, sock_dir: Path) -> None:
+    state_home = sock_dir / "new" / "tree" / "state"
+    payload = '{"hook_event_name":"Stop","session_id":"new-state"}'
+    env = {**os.environ, "HOME": str(sock_dir), "XDG_STATE_HOME": str(state_home)}
+    env.pop("JRBAR_STATE_DIR", None)
+    result = subprocess.run(
+        [str(shim), "--provider", "claude"], input=payload.encode(), env=env,
+        capture_output=True, timeout=5,
+    )
+
+    assert result.returncode == 0
+    spool = state_home / "jrbar" / "claude.pending.jsonl"
+    assert json.loads(spool.read_text())["payload"] == payload
+    for directory in [sock_dir / "new", state_home.parent, state_home, spool.parent]:
+        assert directory.stat().st_mode & 0o777 == 0o700
+
+
 def test_shim_sends_the_ingress_frame_with_its_parent_pid(shim: Path, sock_dir: Path) -> None:
     ingress = _FakeIngress(sock_dir)
     try:

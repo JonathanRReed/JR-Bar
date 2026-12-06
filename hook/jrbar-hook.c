@@ -140,7 +140,8 @@ static void state_dir(char *out, size_t cap) {
     const char *home = getenv("HOME");
     if (explicit && *explicit) snprintf(out, cap, "%s", explicit);
     else if (xdg && *xdg) snprintf(out, cap, "%s/jrbar", xdg);
-    else snprintf(out, cap, "%s/.local/state/jrbar", home ? home : "");
+    else if (home && *home) snprintf(out, cap, "%s/.local/state/jrbar", home);
+    else out[0] = '\0';
 }
 
 static double parent_start_time(pid_t ppid) {
@@ -624,12 +625,31 @@ static void write_private_pending(const char *dir, const char *provider,
     if (identified && spool_still_at(staging, &st)) (void)unlink(staging);
 }
 
+static int ensure_spool_directory(char *path) {
+    if (mkdir(path, 0700) == 0) return 1;
+    if (errno == EEXIST) {
+        struct stat st;
+        return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+    }
+    if (errno != ENOENT) return 0;
+    char *slash = strrchr(path, '/');
+    if (!slash || slash == path) return 0;
+    *slash = '\0';
+    int parent_ready = ensure_spool_directory(path);
+    *slash = '/';
+    if (!parent_ready) return 0;
+    if (mkdir(path, 0700) == 0) return 1;
+    struct stat st;
+    return errno == EEXIST && stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
 static void queue_pending(const char *dir, const char *provider, pid_t ppid, double ppid_start,
                           uint64_t queued_at_ms, const char *payload, size_t payload_len, uint64_t deadline) {
-    char path[4096], overflow[4096];
+    char path[4096], overflow[4096], directory[2048];
+    if (!*dir || (size_t)snprintf(directory, sizeof directory, "%s", dir) >= sizeof directory
+        || !ensure_spool_directory(directory)) return;
     if ((size_t)snprintf(path, sizeof path, "%s/%s.pending.jsonl", dir, provider) >= sizeof path) return;
     if ((size_t)snprintf(overflow, sizeof overflow, "%s/%s.overflow.jsonl", dir, provider) >= sizeof overflow) return;
-    mkdir(dir, 0700);
     char *escaped = malloc(payload_len * 6 + 1);
     if (!escaped) return;
     json_escape(escaped, payload, payload_len);
