@@ -65,6 +65,14 @@ class ProviderDescriptor:
     supports_browser_sources: bool
     supports_local_tokens: bool
     supports_quota: bool
+    #: True when every reading this provider's collector makes names the
+    #: account it was read for (a private ``account_discriminator``). For
+    #: such a provider a reading WITHOUT one proves nothing about the
+    #: account, so it is never compared with, kept for or restored over any
+    #: other reading (``same_account``). False for a provider that names its
+    #: account only sometimes or never; its readings follow the same rule by
+    #: whatever they do name.
+    names_account: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -83,6 +91,7 @@ class ProviderDescriptor:
             or type(self.supports_browser_sources) is not bool
             or type(self.supports_local_tokens) is not bool
             or type(self.supports_quota) is not bool
+            or type(self.names_account) is not bool
         ):
             raise ValueError("invalid provider descriptor")
 
@@ -103,6 +112,8 @@ _PROVIDER_DESCRIPTORS: Final = (
         True,
         True,
         True,
+        # The account is the email in ~/.claude.json, salted and hashed.
+        names_account=True,
     ),
     ProviderDescriptor(
         "cursor",
@@ -127,6 +138,8 @@ _PROVIDER_DESCRIPTORS: Final = (
         True,
         True,
         True,
+        # The account is the email on the CLI sign-in, salted and hashed.
+        names_account=True,
     ),
     ProviderDescriptor(
         "gemini",
@@ -161,6 +174,8 @@ _PROVIDER_DESCRIPTORS: Final = (
         False,
         False,
         True,
+        # The account is the user and organization ids on the sign-in.
+        names_account=True,
     ),
     ProviderDescriptor(
         "openai-api",
@@ -172,14 +187,20 @@ _PROVIDER_DESCRIPTORS: Final = (
         # window, so the card says "no quota source" rather than an empty meter.
         False,
     ),
+    # Kimi, Kilo and Kiro name the sign-in each reading was made with (the
+    # key or CLI session, hashed), on every reading and every failure that
+    # kept its sign-in.
     ProviderDescriptor(
         "kimi", "Kimi Code", ("kimi-code-api", "kimi-web", "kimi-cli"), False, False, True,
+        names_account=True,
     ),
     ProviderDescriptor(
         "kilo", "Kilo", ("kilo-cli", "kilo-api"), False, False, True,
+        names_account=True,
     ),
     ProviderDescriptor(
         "kiro", "Kiro", ("kiro-cli-api",), False, False, True,
+        names_account=True,
     ),
 )
 
@@ -271,6 +292,76 @@ class UsageLane:
             "window_minutes",
             None if self.window_minutes is None else float(self.window_minutes),
         )
+
+
+def same_account(before: ProviderUsageSnapshot, after: ProviderUsageSnapshot) -> bool:
+    """Whether two readings of one provider were read for the same account.
+
+    The one rule every usage consumer applies before it compares, keeps or
+    restores a reading against another: threshold crossings, reset detection
+    and confirmation, the edge baseline, the last good reading and saved
+    state. A reading from a different account never alerts against, merges
+    with or restores over another account's reading.
+
+    - The private account names (``account_discriminator``) must be equal:
+      two different ones are two accounts, and a named reading cannot be
+      tied to an unnamed one.
+    - The display labels (``account_label``) must be equal too: a reading
+      that says it is for another email is for another account.
+    - A provider whose descriptor says it names its account on every reading
+      (``names_account``) proves nothing with an unnamed reading, so such a
+      reading matches nothing.
+
+    A provider that names no account at all (no discriminator, no label) is
+    therefore one account per source instance, which is all it can show.
+    """
+    if before.identity != after.identity:
+        return False
+    return accounts_match(
+        after.provider_id,
+        before.account_discriminator,
+        before.account_label,
+        after.account_discriminator,
+        after.account_label,
+    )
+
+
+def accounts_match(
+    provider_id: str,
+    before_discriminator: str | None,
+    before_label: str | None,
+    after_discriminator: str | None,
+    after_label: str | None,
+) -> bool:
+    """``same_account`` on the account fields alone, for records (a saved
+    reset candidate) that carry the fields but not a whole snapshot."""
+    if before_discriminator != after_discriminator or before_label != after_label:
+        return False
+    return after_discriminator is not None or not provider_descriptor(provider_id).names_account
+
+
+def may_carry_forward(previous: ProviderUsageSnapshot, failure: ProviderUsageSnapshot) -> bool:
+    """Whether a failed read may show ``previous`` as its last good reading,
+    marked stale.
+
+    ``same_account`` for a read that failed: the private account names must
+    be equal, and a provider that always names its account carries nothing
+    for a failure that names none. A failure seldom learns the account's
+    display name, so a missing label says nothing; a label that differs
+    names another account, and that account never shows these numbers.
+    """
+    if previous.identity != failure.identity:
+        return False
+    if previous.account_discriminator != failure.account_discriminator:
+        return False
+    if failure.account_discriminator is None and provider_descriptor(failure.provider_id).names_account:
+        return False
+    return failure.account_label is None or failure.account_label == previous.account_label
+
+
+def names_an_account(snapshot: ProviderUsageSnapshot) -> bool:
+    """Whether a reading says which account it is for at all."""
+    return snapshot.account_discriminator is not None or snapshot.account_label is not None
 
 
 def account_display_label(value: object) -> str | None:
@@ -701,5 +792,9 @@ __all__ = [
     "provider_descriptors",
     "provider_status_line",
     "provider_usage_identity",
+    "accounts_match",
+    "may_carry_forward",
+    "names_an_account",
+    "same_account",
     "select_authoritative_snapshot",
 ]

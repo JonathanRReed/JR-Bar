@@ -47,6 +47,7 @@ def _lane(provider_id: str, lane_id: str, remaining: float | None, reset_at: flo
 def _snapshot(provider_id: str, lanes: tuple[UsageLane, ...], observed_at: float) -> ProviderUsageSnapshot:
     return ProviderUsageSnapshot(
         provider_id=provider_id, account_label=None, observed_at=observed_at,
+        account_discriminator="synthetic-account-a",
         state=ProviderSourceState.READY, reason_code=None, action_label=None, lanes=lanes,
         input_tokens=0, cached_input_tokens=0, output_tokens=0, model_count=0,
         estimated_cost_usd=None, cache_savings_usd=None, credits_remaining=None, incident=None,

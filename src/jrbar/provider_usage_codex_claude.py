@@ -444,8 +444,14 @@ def collect_codex(
         if isinstance(credits, int) and not isinstance(credits, bool):
             # A count only: JR-Bar never redeems a reset credit.
             snapshot = replace(snapshot, reset_credits=credits)
+        # The account the sign-in names, so a switched account is never
+        # compared with, or kept as, the previous account's reading.
+        from .provider_account_identity import codex_account_discriminator
+
         snapshot = replace(snapshot, token_history_state=local_facts.get("history_state"),
-                           account_id=local_facts.get("account_id"))
+                           account_id=local_facts.get("account_id"),
+                           account_discriminator=codex_account_discriminator(
+                               Path(home), local_facts.get("account_id")))
         return _codex_reading_freshness(
             snapshot, observed_evidence_at, observed_at=observed_at
         )

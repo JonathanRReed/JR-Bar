@@ -11,7 +11,10 @@ from .provider_usage_platform import (
     ProviderSourceState,
     ProviderUsageSnapshot,
     UsageLane,
+    accounts_match,
     is_weekly_window,
+    names_an_account,
+    same_account,
 )
 
 #: A TIMING reset: the old window's boundary passed between two reads and
@@ -244,13 +247,14 @@ def merged_edge_baseline(previous, current):
     kept = []
     for snapshot in current.snapshots:
         held = before.get(snapshot.identity)
+        # A degraded reading that names another account ends the old
+        # account's baseline. One that names no account says nothing about
+        # it, so the baseline stays; the edge detectors still compare only
+        # readings of the same account (``same_account``).
         account_changed = (
-            snapshot.provider_id in {"claude", "grok"}
-            and (
-                snapshot.account_discriminator is None
-                or held is None
-                or held.account_discriminator != snapshot.account_discriminator
-            )
+            held is not None
+            and names_an_account(snapshot)
+            and not same_account(held, snapshot)
         )
         if snapshot.state in comparable or held is None or account_changed:
             kept.append(snapshot)
@@ -280,11 +284,7 @@ def detect_reset_events(
         if before is None or before.state not in {
             ProviderSourceState.READY,
             ProviderSourceState.STALE,
-        } or before.account_label != after.account_label:
-            continue
-        if before.account_discriminator != after.account_discriminator:
-            continue
-        if after.provider_id in {"claude", "grok"} and after.account_discriminator is None:
+        } or not same_account(before, after):
             continue
         before_lanes = _lane_map(before)
         for lane_after in after.lanes:
@@ -418,14 +418,16 @@ def _judge_candidate(
     """``keep``, ``confirm`` or ``discard`` for one waiting jump."""
     if snapshot is None:
         return "keep"
-    if snapshot.account_discriminator != candidate.account_discriminator:
-        return "discard"
-    if snapshot.account_label != candidate.account_label:
+    if not accounts_match(
+        snapshot.provider_id,
+        candidate.account_discriminator,
+        candidate.account_label,
+        snapshot.account_discriminator,
+        snapshot.account_label,
+    ):
         return "discard"
     if snapshot.state is not ProviderSourceState.READY:
         return "keep"
-    if snapshot.provider_id in {"claude", "grok"} and snapshot.account_discriminator is None:
-        return "discard"
     lane = _lane_map(snapshot).get(candidate.lane_id)
     if (lane is None or lane.source_id != candidate.source_id
             or lane.remaining_percent is None or lane.reset_at is None):
@@ -561,7 +563,9 @@ def threshold_crossings(
         ):
             continue
         before = before_by_provider.get(after.identity)
-        if before is None:
+        # Another account's reading is not this one's "before": switching
+        # from an account at 80% to one at 10% crosses nothing.
+        if before is None or not same_account(before, after):
             continue
         before_lanes = _lane_map(before)
         for lane_after in after.lanes:
