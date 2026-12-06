@@ -32,11 +32,11 @@ import shutil
 import stat
 import tempfile
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .private_io import atomic_private_write, ensure_private_directory
+from .private_io import atomic_private_write, ensure_private_directory, read_private_text
 from .sd_eject_guard_launch import default_user_data_dir
 from .settings import default_config_dir, legacy_config_dirs
 from .state_paths import default_state_dir, legacy_state_dirs
@@ -364,7 +364,117 @@ def run_startup_migration() -> MigrationReport | None:
         return None
     for line in report.summary_lines():
         print(line, flush=True)
+    try:
+        remove_foreign_claude_history(default_state_dir())
+    except (OSError, ValueError) as exc:
+        _log.warning("migration: foreign Claude hooks not removed (%s)", type(exc).__name__)
     return report
+
+
+def remove_foreign_claude_history(state_dir: Path) -> None:
+    """Remove old foreign Claude hooks while their process evidence is on disk."""
+    from .activity_ledger_store import ACTIVITY_LEDGER_NAME, load_activity_ledger, save_activity_ledger
+    from .collector import LATEST_STATE_MAX_BYTES
+    from .hook import hook_dedupe_path
+    from .hook_dedupe import HookEventDeduplicator
+    from .process_registry import (
+        MAX_RECORD_BYTES,
+        AgentProcessRecord,
+        claude_session_index,
+        provider_for_executable,
+        registry_dir,
+    )
+
+    registry = registry_dir(state_dir) / "claude"
+    foreign = {}
+    for path in registry.glob("*.json"):
+        try:
+            record = AgentProcessRecord.from_payload(json.loads(
+                read_private_text(path, max_bytes=MAX_RECORD_BYTES, tighten=False)
+            ))
+        except (OSError, TypeError, ValueError):
+            continue
+        if record is not None and record.provider == "claude":
+            owner = provider_for_executable(record.command)
+            if owner is not None and owner != "claude":
+                foreign[record.session_id] = path
+    if not foreign:
+        return
+    for session in claude_session_index():
+        foreign.pop(session, None)
+    if not foreign:
+        return
+
+    log = state_dir / "claude.jsonl"
+    with HookEventDeduplicator(hook_dedupe_path(log)).write_lock():
+        _remove_foreign_hook_lines(log, foreign.keys())
+
+    latest = state_dir / "latest.json"
+    _remove_foreign_latest_rows(latest, foreign.keys(), LATEST_STATE_MAX_BYTES)
+
+    path = state_dir / ACTIVITY_LEDGER_NAME
+    ledger = load_activity_ledger(path).ledger
+    agent_ids = {f"claude:session:{session}" for session in foreign}
+    entries = tuple(
+        entry for entry in ledger.entries
+        if entry.provider != "claude" or entry.subject_id not in agent_ids
+    )
+    if entries != ledger.entries:
+        save_activity_ledger(path, replace(ledger, entries=entries))
+
+    # Remove the attribution evidence last, so an interrupted migration can
+    # resume before the monitor restores or replays any of these files.
+    for path in foreign.values():
+        path.unlink(missing_ok=True)
+
+
+def _remove_foreign_hook_lines(log: Path, sessions: Collection[str]) -> None:
+    try:
+        lines = read_private_text(log, max_bytes=32 * 1024 * 1024).splitlines(keepends=True)
+    except FileNotFoundError:
+        lines = []
+    kept = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            row = None
+        session = None
+        if isinstance(row, dict):
+            session = row.get("provider_work_id") or row.get("session_id") or row.get("sessionId")
+        if not isinstance(session, str) or session not in sessions:
+            kept.append(line)
+    if len(kept) != len(lines):
+        atomic_private_write(log, "".join(kept))
+
+def _remove_foreign_latest_rows(path: Path, sessions: Collection[str], max_bytes: int) -> None:
+    try:
+        document = json.loads(read_private_text(path, max_bytes=max_bytes))
+    except (FileNotFoundError, ValueError):
+        return
+    if not isinstance(document, dict) or document.get("version", 1) not in {1, 2, 3}:
+        return
+    changed = False
+    for name in ("works", "requests", "presentation_hints", "work_order_marks", "request_order_marks", "statuses"):
+        rows = document.get(name)
+        if not isinstance(rows, list):
+            continue
+        kept = []
+        for row in rows:
+            key = row.get("key", row) if isinstance(row, dict) else None
+            foreign = isinstance(key, dict) and (
+                key.get("provider_id") == "claude" and isinstance(key.get("work_id"), str)
+                and key["work_id"] in sessions
+                or key.get("provider") == "claude" and isinstance(key.get("session_id"), str)
+                and key["session_id"] in sessions
+            )
+            if not foreign:
+                kept.append(row)
+        if len(kept) != len(rows):
+            document[name] = kept
+            changed = True
+    if changed:
+        atomic_private_write(path, json.dumps(document, separators=(",", ":")) + "\n")
 
 
 __all__ = [

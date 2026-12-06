@@ -88,9 +88,10 @@ def routed_hook_payload(
     logged_at: str | None = None,
     child_links: GrokChildLinks = GROK_CHILD_LINKS,
     clock: Callable[[], float] | None = None,
+    infer_provider: bool = True,
 ) -> tuple[str, Path, dict[str, Any]]:
     line = format_hook_payload(provider, payload_text, logged_at=logged_at, include_origin=False)
-    actual_provider = infer_provider_from_hook_line(provider, line)
+    actual_provider = infer_provider_from_hook_line(provider, line) if infer_provider else provider
     line = annotate_hook_line(actual_provider, line)
     actual_log_path = log_path if actual_provider == provider else detect_log_path(actual_provider)
     if actual_provider == "grok":
@@ -144,6 +145,7 @@ def _normalized_hook_record(
     parsed = parse_log_line(
         provider,
         json.dumps(line, separators=(",", ":"), ensure_ascii=False),
+        infer_provider=False,
     )
     if parsed is None:
         return None
@@ -237,6 +239,7 @@ def process_hook_payload(
     refresh: bool = True,
     appended_handler: Callable[[ProviderRefreshHint, AppendedLine | None], object] | None = None,
     deduplicator_for: Callable[[Path], object] | None = None,
+    infer_provider: bool = True,
     _recent_replay: bool = False,
 ) -> HookProcessingOutcome:
     """Normalize and persist one payload without owning process stdio.
@@ -256,6 +259,7 @@ def process_hook_payload(
         log_path,
         payload_text,
         logged_at=logged_at,
+        infer_provider=infer_provider,
     )
     record = _normalized_hook_record(actual_provider, line)
     if record is None:

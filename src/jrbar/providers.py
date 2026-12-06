@@ -2369,7 +2369,7 @@ def detect_log_path(provider: str, home: Path | None = None) -> Path:
     return default_log_path(provider, home)
 
 
-def parse_log_line(provider: str, line: str) -> HookEvent | None:
+def parse_log_line(provider: str, line: str, *, infer_provider: bool = True) -> HookEvent | None:
     from .provider_ids import canonical_provider_id
 
     provider = canonical_provider_id(provider)
@@ -2416,7 +2416,8 @@ def parse_log_line(provider: str, line: str) -> HookEvent | None:
                 logged_at = datetime.fromtimestamp(float(epoch), timezone.utc)
             except (OverflowError, OSError, ValueError):
                 logged_at = None
-    provider = infer_provider_from_payload(provider, raw)
+    if infer_provider:
+        provider = infer_provider_from_payload(provider, raw)
 
     event_name = canonical_event_name(
         raw.get("hook_event_name")

@@ -165,8 +165,11 @@ class AppOwnedHookIngressProcessor:
             raise ValueError("invalid hook ingress refresh handler")
 
     def __call__(self, request: HookIngressRequest) -> object:
-        from .hook import process_hook_payload
+        from .hook import HookProcessingOutcome, process_hook_payload
 
+        owner = _shim_hook_owner(request)
+        if owner is not None and owner != request.provider:
+            return HookProcessingOutcome.IGNORED
         register_shim_process(request)
         return process_hook_payload(
             request.provider,
@@ -175,6 +178,7 @@ class AppOwnedHookIngressProcessor:
             refresh_hint_handler=self.refresh_hint_handler,
             appended_handler=self.appended_handler,
             deduplicator_for=self.deduplicator_for,
+            infer_provider=owner is None,
             **_replay_arguments(request),
         )
 
@@ -276,6 +280,14 @@ def register_shim_process(request: HookIngressRequest) -> None:
         pass
 
 
+def _shim_hook_owner(request: HookIngressRequest) -> str | None:
+    if request.ppid is None:
+        return None
+    from .process_registry import hook_parent_provider
+
+    return hook_parent_provider(request.ppid, request.ppid_start)
+
+
 def _note_session_end_without_process(request: HookIngressRequest) -> None:
     """Let a ``SessionEnd`` that arrived with no ppid mark its record ended
     by the provider, which is what the app reads to show Done instead of a
@@ -340,13 +352,17 @@ def default_hook_ingress_rejection_path() -> Path:
 
 
 def _process_request(request: HookIngressRequest) -> object:
-    from .hook import process_hook_payload
+    from .hook import HookProcessingOutcome, process_hook_payload
 
+    owner = _shim_hook_owner(request)
+    if owner is not None and owner != request.provider:
+        return HookProcessingOutcome.IGNORED
     register_shim_process(request)
     return process_hook_payload(
         request.provider,
         Path(request.log_path),
         request.payload_text,
+        infer_provider=owner is None,
         **_replay_arguments(request),
     )
 
@@ -1031,6 +1047,9 @@ class HookIngressService:
         try:
             from .answer_decisions import permission_facts
 
+            owner = _shim_hook_owner(request)
+            if owner is not None and owner != request.provider:
+                return None
             facts = permission_facts(request.provider, request.payload_text)
             if facts is None:
                 return None
