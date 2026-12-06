@@ -1,0 +1,288 @@
+import Foundation
+import Testing
+@testable import JRBarApp
+@testable import JRBarCore
+@testable import JRBarUI
+
+/// What a person reads and is told to do, pinned across every surface that says it:
+/// Settings page names, the one stopped-service state, stale rows, toasts, which
+/// ask a key answers and what the hold ring is. Synthetic data only; nothing
+/// here waits on a clock or reaches the daemon.
+@Suite("Words and states, app surfaces")
+@MainActor
+struct WordsAndStatesAppTests {
+    // MARK: UX-1 Settings page names
+
+    @Test("the sidebar reads its titles from the one list of page names")
+    func sidebarReadsTheList() {
+        #expect(SettingsStore.Page.sidebarPages.map(\.title) == SettingsPageNames.sidebar)
+        #expect(SettingsStore.Page.advanced.title == SettingsPageNames.advanced)
+    }
+
+    private static let sources: URL = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Sources")
+
+    /// Notch-owned captions keep the words they had: the notch is hands-off, so this file's
+    /// one stale page name is reported rather than fixed.
+    private static let notchOwned: Set<String> = ["SystemTogglesStore.swift"]
+
+    private static let nameAfterSettings = try! NSRegularExpression(
+        pattern: #"(?<!System )Settings\s*[›>]\s*([A-Z][A-Za-z]*(?: & [A-Z][A-Za-z]*)?)"#)
+    private static let retiredNames = try! NSRegularExpression(
+        pattern: #"Agents & Usage|Devices & Lighting|Alerts & Sounds|Utilities & Toys|Effect Studio"#)
+
+    private static func swiftFiles() -> [URL] {
+        let walker = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)
+        return (walker?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "swift" }
+    }
+
+    /// Source lines with comments dropped: a doc comment may keep history, a string may not.
+    private static func codeLines(_ url: URL) -> [(Int, String)] {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return text.components(separatedBy: "\n").enumerated().compactMap { index, line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("//") || trimmed.hasPrefix("*") || trimmed.hasPrefix("/*") { return nil }
+            let code = line.range(of: " // ").map { String(line[..<$0.lowerBound]) } ?? line
+            return (index + 1, code)
+        }
+    }
+
+    @Test("no string points at a Settings page the sidebar does not show")
+    func stringsNameOnlyReachablePages() {
+        var offenders: [String] = []
+        for url in Self.swiftFiles() where !Self.notchOwned.contains(url.lastPathComponent) {
+            for (number, line) in Self.codeLines(url) {
+                let range = NSRange(line.startIndex..., in: line)
+                for match in Self.nameAfterSettings.matches(in: line, range: range) {
+                    guard let name = Range(match.range(at: 1), in: line).map({ String(line[$0]) }) else { continue }
+                    if !SettingsPageNames.reachable.contains(name) {
+                        offenders.append("\(url.lastPathComponent):\(number) names “\(name)”")
+                    }
+                }
+                for match in Self.retiredNames.matches(in: line, range: range) {
+                    offenders.append("\(url.lastPathComponent):\(number) says “\((line as NSString).substring(with: match.range))”")
+                }
+            }
+        }
+        #expect(offenders.isEmpty, "\(offenders.joined(separator: "\n"))")
+    }
+
+    @Test("the source scan sees the sources it guards")
+    func scanFindsTheSources() {
+        #expect(Self.swiftFiles().count > 200)
+        #expect(Self.swiftFiles().contains { $0.lastPathComponent == "SettingsStore.swift" })
+    }
+
+    // MARK: UX-2, UX-4, UX-10 the one stopped-service state
+
+    private struct Stopped { let name: String; let connection: CoreClient.Event; let supervisor: CoreSupervisor.State? }
+
+    private static let stoppedStates: [Stopped] = [
+        Stopped(name: "refused", connection: .disconnected(reason: "connection refused"), supervisor: nil),
+        Stopped(name: "closed", connection: .disconnected(reason: "core closed the socket"), supervisor: nil),
+        Stopped(name: "retrying", connection: .connecting(attempt: 4), supervisor: nil),
+        Stopped(name: "backing off", connection: .disconnected(reason: "stopped"), supervisor: .backingOff(failures: 2, delay: 5)),
+        Stopped(name: "crashed", connection: .disconnected(reason: "stopped"), supervisor: .crashed(failures: 5)),
+    ]
+
+    private static func core(_ state: Stopped) -> CoreModel {
+        let core = CoreModel()
+        core.handle(state.connection)
+        core.supervisorState = state.supervisor
+        return core
+    }
+
+    @Test("every surface says one headline, one cause and one action while the service is stopped",
+          arguments: ["refused", "closed", "retrying", "backing off", "crashed"])
+    func everySurfaceAgrees(_ name: String) throws {
+        let state = try #require(Self.stoppedStates.first { $0.name == name })
+        let core = Self.core(state)
+        let expected = MonitorWords.offlineNotice(core.connection, supervisor: state.supervisor)
+        #expect(expected.title == MonitorWords.headline(core.connection, supervisor: state.supervisor))
+        #expect(expected.actionTitle == MonitorWords.restartAction)
+
+        // The panel.
+        let panel = PanelStore(core: core, draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.tests"))!,
+                               screenBarShown: false)
+        panel.supervisorState = state.supervisor
+        #expect(panel.offlineNotice == expected)
+
+        // Settings, which keeps its own reassurance after the cause.
+        let settings = SettingsStore(core: core)
+        #expect(settings.serviceStopped)
+        #expect(settings.offlineNotice.title == expected.title)
+        #expect(settings.offlineNotice.actionTitle == expected.actionTitle)
+        #expect(settings.offlineNotice.detail.hasPrefix(expected.detail))
+
+        // Usage Center, empty because nothing was ever read.
+        let usage = UsageCenterStore(core: core)
+        let empty = try #require(usage.emptyState)
+        #expect(empty.title == expected.title)
+        #expect(empty.actionTitle == expected.actionTitle)
+        #expect(empty.text.hasPrefix(expected.detail))
+
+        // Setup: the Agents step reads the same notice, not "No providers found".
+        var model = SetupModel()
+        model.connection = { core.connection }
+        model.supervisor = { core.supervisorState }
+        let setup = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
+        #expect(!setup.monitorLive)
+        #expect(setup.offlineNotice == expected)
+
+        // The status item: the menu line is the headline, the tooltip names the action.
+        #expect(StatusMenuLines.monitor(core.connection, hasState: false, supervisor: state.supervisor) == expected.title)
+        let hint = MonitorWords.menuHint(core.connection, supervisor: state.supervisor)
+        #expect(hint.hasPrefix(expected.title))
+        #expect(hint.contains(expected.actionTitle))
+    }
+
+    @Test("a service that is only starting is not called stopped anywhere")
+    func startingIsProgress() throws {
+        let core = CoreModel()
+        core.handle(.connecting(attempt: 1))
+        let panel = PanelStore(core: core, draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.tests"))!,
+                               screenBarShown: false)
+        #expect(panel.offlineNotice == nil)
+        #expect(SettingsStore(core: core).serviceStopped == false)
+        var model = SetupModel()
+        model.connection = { core.connection }
+        let setup = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
+        #expect(setup.offlineNotice == nil)
+        #expect(StatusMenuLines.monitor(core.connection, hasState: false) == MonitorWords.starting)
+    }
+
+    @Test("the Usage Center's empty button is the restart while the service is stopped, the Agents page while it is live")
+    func usageCenterEmptyAction() throws {
+        let stopped = UsageCenterStore(core: Self.core(Self.stoppedStates[0]))
+        var restarted = 0
+        stopped.restartService = { restarted += 1 }
+        stopped.performEmptyAction()
+        #expect(restarted == 1)
+        #expect(stopped.emptyState?.actionTitle == "Restart background service")
+
+        let live = WindowsRenderProofTests.liveCore(CoreState(usage: CoreUsage(providers: [])))
+        let liveStore = UsageCenterStore(core: live)
+        #expect(liveStore.emptyState?.actionTitle == "Choose agents")
+        #expect(liveStore.emptyState?.title == "No usage yet")
+    }
+
+    @Test("a stopped service never says nothing was found")
+    func neverNothingFound() {
+        for state in Self.stoppedStates {
+            let notice = MonitorWords.offlineNotice(Self.core(state).connection, supervisor: state.supervisor)
+            for words in [notice.title, notice.detail, notice.actionTitle] {
+                #expect(!words.localizedCaseInsensitiveContains("no providers"), "\(words)")
+                #expect(!words.localizedCaseInsensitiveContains("open providers"), "\(words)")
+            }
+        }
+    }
+
+    // MARK: UX-12 a stale row keeps its reset time and says it is stale
+
+    @Test("a stale row names the reading as stale in words and keeps the age and the reset time")
+    func staleRow() {
+        let now = 1_800_000_000.0
+        let window = CoreUsageWindow(name: "5h", usedPct: 42, resetsAt: now + 2520)
+        var provider = CoreProviderUsage(id: "claude", windows: [window], state: "ready", readAt: now - 60)
+        provider.availability = "source_idle"
+        let reading = UsageGaugeReading(window: window, provider: provider, now: now)
+        #expect(reading.stale)
+        #expect(reading.percentUsed == 42)
+        #expect(reading.footnote == "Resets in 42m")
+        #expect(reading.captionIsReset, "the reset time stays where the reset time belongs")
+        #expect(reading.captionForms(compact: false).first == "Resets in 42m")
+        #expect(!reading.captionForms(compact: false).contains { $0.hasPrefix("Read ") })
+
+        #expect(UsageGaugeReading.staleLine(provider: provider, now: now, snapshotReceivedAt: now) == "Stale · read 1m ago")
+        #expect(UsageGaugeReading.staleShortLine(provider: provider, now: now, snapshotReceivedAt: now) == "Stale · 1m ago")
+
+        provider.readAt = nil
+        provider.lastGoodAgeSeconds = nil
+        #expect(UsageGaugeReading.staleLine(provider: provider, now: now, snapshotReceivedAt: now) == "Stale · reading age unknown")
+        #expect(UsageGaugeReading.staleShortLine(provider: provider, now: now, snapshotReceivedAt: now) == "Stale")
+    }
+
+    // MARK: UX-6 toasts
+
+    private func panel() -> PanelStore {
+        PanelStore(core: CoreModel(), draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.tests"))!,
+                   screenBarShown: false)
+    }
+
+    @Test("a confirmation is brief and a sentence to read stays long enough to read")
+    func toastDurations() {
+        let store = panel()
+        store.show(toast: "Copied", kind: .confirmation)
+        #expect(store.toastLifeSeconds == ToastLife.floor)
+        #expect(!store.toastWaitsForReader)
+
+        let sentence = "More than one ask is open. Move to one with ↑ ↓ first, then answer it with the keyboard."
+        store.show(toast: sentence, kind: .refusal)
+        #expect(store.toastLifeSeconds == ToastLife.seconds(sentence, kind: .refusal))
+        #expect(store.toastLifeSeconds > 5)
+        #expect(store.toastWaitsForReader)
+
+        store.show(toast: "Nothing was sent", actionTitle: "Open session") {}
+        #expect(store.toastLifeSeconds >= ToastLife.actionFloor)
+    }
+
+    @Test("a toast stays while the pointer or focus is on it and a click puts it away")
+    func toastHoldAndDismiss() {
+        let store = panel()
+        store.show(toast: "The agent already moved on. Open the session to see what it needs.", kind: .message)
+        #expect(store.toast != nil)
+        store.toastHold(true)
+        #expect(store.toastHeld)
+        #expect(store.toast != nil)
+        store.toastHold(false)
+        #expect(!store.toastHeld)
+        #expect(store.toast != nil, "it lingers a moment after the pointer leaves")
+        store.dismissToast()
+        #expect(store.toast == nil)
+    }
+
+    // MARK: UX-3 one ask owns the chord, and only that card shows it
+
+    private func ask(_ id: String, kind: String = "permission") -> SessionRow {
+        SessionRow(session: CoreSession(id: id, provider: "claude", mode: "waiting", lifecycle: "active",
+                                        ask: CoreAsk(session: id, kind: kind, summary: "Run a command", answerable: true,
+                                                     replyable: kind == "input")),
+                   pinnedAsk: nil)
+    }
+
+    @Test("with two asks open and none selected, no card owns the chord; selecting one makes it the only owner")
+    func chordOwnerIsOneCard() {
+        let rows = [ask("claude:one"), ask("claude:two")]
+        for chord in [PanelStore.AskChord.approve, .deny] {
+            #expect(PanelStore.chordOwner(chord, selectedID: nil, askRows: rows) == nil)
+            #expect(PanelStore.chordOwner(chord, selectedID: "claude:two", askRows: rows) == "claude:two")
+            let owners = rows.filter { PanelStore.chordOwner(chord, selectedID: "claude:two", askRows: rows) == $0.id }
+            #expect(owners.map(\.id) == ["claude:two"])
+        }
+    }
+
+    @Test("a lone ask owns the chord by default and a typed reply is never approved by it")
+    func loneAskOwns() {
+        let lone = [ask("claude:one")]
+        #expect(PanelStore.chordOwner(.approve, selectedID: nil, askRows: lone) == "claude:one")
+        let reply = [ask("claude:reply", kind: "input")]
+        #expect(PanelStore.chordOwner(.approve, selectedID: nil, askRows: reply) == nil)
+    }
+
+    // MARK: UX-13 the ring says what it is
+
+    @Test("the hold ring has words beside it and the same sentence for VoiceOver")
+    func holdRingWords() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let held = CoreAsk(session: "claude:one", kind: "permission", summary: "Run a command", answerable: true,
+                           decision: CoreAskDecision(holdUntil: now.timeIntervalSince1970 + 40, always: false))
+        #expect(AskHold.words(held, at: now) == "40s left")
+        #expect(AskHold.help(held, at: now) == "JR-Bar is holding this ask for 40 more seconds. Then the agent's own prompt takes over.")
+        let last = CoreAsk(session: "claude:one", kind: "permission", summary: "Run a command", answerable: true,
+                           decision: CoreAskDecision(holdUntil: now.timeIntervalSince1970 + 0.4, always: false))
+        #expect(AskHold.help(last, at: now)?.contains("1 more second.") == true)
+        let free = CoreAsk(session: "claude:one", kind: "permission", summary: "Run a command", answerable: true)
+        #expect(AskHold.words(free, at: now) == nil)
+    }
+}

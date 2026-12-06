@@ -17,7 +17,7 @@ struct ScreenBarSourceLineTests {
 
     @Test func namesTheSourceTheBandPlays() {
         #expect(line() == "Mirroring the strip, phase-locked")
-        #expect(line(strip: false) == "Its own display — no strip to mirror")
+        #expect(line(strip: false) == "Its own display. No strip to mirror")
         #expect(line(mirror: false) == "Its own display")
         #expect(line(live: false).hasPrefix(MonitorWords.label))
     }

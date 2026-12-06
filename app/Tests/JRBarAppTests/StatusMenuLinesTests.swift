@@ -65,7 +65,7 @@ struct StatusMenuLinesTests {
 
         controller.setCore(connection: .disconnected(reason: "synthetic disconnect"), hasState: false, isLive: false)
         #expect(summaryVisibility() == [true, true, true])
-        #expect(monitor.attributedTitle?.string == "Background service unavailable")
+        #expect(monitor.attributedTitle?.string == MonitorWords.label)
     }
 
     @Test func monitorLinesUseTheSharedWords() {
@@ -74,13 +74,15 @@ struct StatusMenuLinesTests {
         #expect(StatusMenuLines.monitor(.connecting(attempt: 1), hasState: false) == MonitorWords.starting)
         #expect(StatusMenuLines.monitor(.connecting(attempt: 3), hasState: false) == MonitorWords.reconnecting)
         #expect(StatusMenuLines.monitor(.disconnected(reason: "connect: Connection refused"), hasState: false)
-                == "JR-Bar's background service stopped")
-        #expect(StatusMenuLines.monitor(.idle, hasState: false) == "Background service · \(MonitorWords.notStarted)")
+                == MonitorWords.label)
+        #expect(StatusMenuLines.monitor(.idle, hasState: false) == MonitorWords.label)
         #expect(StatusMenuLines.monitor(.disconnected(reason: "x"), hasState: false, supervisor: .crashed(failures: 10))
-                == "The background service crashed 10 times. Restart it from the panel.")
+                == MonitorWords.label)
         #expect(StatusMenuLines.monitor(.disconnected(reason: "x"), hasState: false,
                                         supervisor: .backingOff(failures: 2, delay: 1.5))
-                == "The background service stopped. Restarting in 2 s.")
+                == MonitorWords.label)
+        #expect(MonitorWords.menuHint(.disconnected(reason: "x"), supervisor: .backingOff(failures: 2, delay: 1.5))
+                .contains("Restarting in 2 s."))
     }
 
     @Test func aConnectionProblemDoesNotClaimTheServiceStopped() {

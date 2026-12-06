@@ -93,7 +93,7 @@ struct PanelCompositionTests {
         #expect(store.connectionTitle == MonitorWords.reconnecting)
         #expect(store.connectionDescription == "The background service stopped. Restarting in 3 s.")
         store.supervisorState = .crashed(failures: 10)
-        #expect(store.coreCrashDetail == "The background service crashed 10 times. Restart it from the panel.")
+        #expect(store.coreCrashDetail == "The background service crashed 10 times.")
         #expect(ConnectionDot.spokenLabel(.fileFeeds) == MonitorWords.label)
     }
 

@@ -321,7 +321,7 @@ struct MenuBarSurfacesTests {
         #expect(entries[2].kind == .separator)
         #expect(entries[3].kind == .item(id: "H1", section: .hidden))
         #expect(entries[5].kind == .item(id: "D", section: .alwaysHidden))
-        #expect(entries[5].title.hasSuffix("— always hidden"))
+        #expect(entries[5].title.hasSuffix(": always hidden"))
 
         // Revealed state flips the toggle's title; an empty plan drops
         // the separator and the list entirely.

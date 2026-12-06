@@ -63,8 +63,10 @@ struct WindowsRenderProofTests {
     // MARK: Fixtures
 
     /// A fixed clock, so a picture made before a change and one made after it
-    /// differ only where the change is.
-    static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    /// differ only where the change is. It is a day before the proofs were
+    /// first made: a clock ahead of the wall clock would make every frame the
+    /// store received look old, and the panel would say so in its header.
+    static let now = Date(timeIntervalSince1970: 1_796_472_000)
     static var t: Double { now.timeIntervalSince1970 }
 
     static func liveCore(_ state: CoreState) -> CoreModel {

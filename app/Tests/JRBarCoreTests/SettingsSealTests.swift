@@ -234,7 +234,7 @@ struct SettingsSealTests {
         seal.settingsArrived(frame(["state": "not_sealed"]), authenticated: true)
         await seal.pendingAdoption?.value
         #expect(daemon.sent == ["adopt_seal"])
-        #expect(seal.notice == .notSealed(reason: "could not write"))
+        #expect(seal.notice == .notSealed(reason: "JR-Bar could not save the settings, so nothing was changed."))
         #expect(store.stored?.sealedBefore == false, "a refusal records nothing")
 
         seal.settingsArrived(frame(["state": "not_sealed"]), authenticated: false)
@@ -283,7 +283,7 @@ struct SettingsSealTests {
         #expect(seal.resultLine == "The change was kept and protected.")
         daemon.reply = CoreReply(id: "x", ok: false, error: CoreReplyError(code: "nothing_to_keep", message: "there is no ignored change to keep"))
         await seal.keepChange()
-        #expect(seal.resultLine == "there is no ignored change to keep")
+        #expect(seal.resultLine == "There is no ignored change to keep.")
         daemon.throwing = true
         await seal.keepChange()
         #expect(seal.resultLine == "The background service did not answer.")

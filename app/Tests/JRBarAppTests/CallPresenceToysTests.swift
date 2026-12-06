@@ -38,7 +38,7 @@ struct CallPresenceToysTests {
         #expect(store.hushReason() == .call)
         #expect(store.confetti.fire(reason: .trigger, provider: "claude", at: Date()))
         #expect(bursts.fired.isEmpty, "held while on a call")
-        #expect(store.confetti.status == .paused("Holding a burst — on a call"))
+        #expect(store.confetti.status == .paused("Holding a burst: on a call"))
         reporter.noteSensors(NotchSensorState())
         #expect(!store.onCall)
         #expect(bursts.fired == [ConfettiRoom.replayDensity])

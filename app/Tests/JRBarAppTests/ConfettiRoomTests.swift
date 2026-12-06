@@ -134,7 +134,7 @@ struct ConfettiRoomTests {
         #expect(toy.fire(reason: .trigger, provider: "claude", at: Date()))
         #expect(bursts.fired.isEmpty, "held, not fired")
         #expect(toy.held?.why == .call)
-        #expect(toy.status == .paused("Holding a burst — on a call"))
+        #expect(toy.status == .paused("Holding a burst: on a call"))
         store.noteCallPresence(false)
         #expect(toy.held == nil)
         #expect(bursts.fired.count == 1)

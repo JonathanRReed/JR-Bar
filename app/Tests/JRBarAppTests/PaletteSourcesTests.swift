@@ -858,7 +858,7 @@ struct PaletteSourcesTests {
         #expect(line.hasSuffix("-exec rm -rf {} +"))
         #expect(line.contains("…"))
         #expect(line.count < 130)
-        #expect(AgentPaletteRows.askSubtitle(summary: "Run it", preview: "ls") == "Run it — ls")
+        #expect(AgentPaletteRows.askSubtitle(summary: "Run it", preview: "ls") == "Run it: ls")
         #expect(AgentPaletteRows.askSubtitle(summary: "Needs your answer", preview: nil) == "Needs your answer")
     }
 }

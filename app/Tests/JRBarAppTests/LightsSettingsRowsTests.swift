@@ -105,7 +105,7 @@ struct LightsSettingsRowsTests {
         // The state note: its own pairs and the cross pair, named once.
         let stateRows = PaletteCheck.rows(reply.pairs, own: states, others: providers)
         #expect(stateRows.map(\.text) == [
-            "Done and Working look alike with tritanopia (blue-blind) — both as shipped.",
+            "Done and Working look alike with tritanopia (blue-blind): both as shipped.",
             "Codex and Working look alike with deuteranopia (green-blind).",
         ])
         #expect(stateRows[0].nudge?.entry.path == "colors.mode_colors.working" && stateRows[0].nudge?.color == "#00A3B8")

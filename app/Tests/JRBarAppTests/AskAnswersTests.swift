@@ -91,7 +91,7 @@ struct AskAnswersTests {
         #expect(AskHold.remaining(ask, at: Date(timeIntervalSince1970: 1_000)) == nil, "lapsed: no ring")
         #expect(AskHold.remaining(ask, at: Date(timeIntervalSince1970: 900)) == 1, "more than a hold left is full")
         #expect(AskHold.end(ask, at: Date(timeIntervalSince1970: 990)) == Date(timeIntervalSince1970: 1_000))
-        #expect(AskHold.help(ask, at: Date(timeIntervalSince1970: 967.5))?.contains("33 s more") == true)
+        #expect(AskHold.help(ask, at: Date(timeIntervalSince1970: 967.5))?.contains("33 more seconds") == true)
         let unheld = CoreAsk(session: Self.session, summary: "Bash", answerable: true)
         #expect(AskHold.remaining(unheld, at: Date()) == nil)
         let endless = CoreAsk(session: Self.session, summary: "Bash", decision: CoreAskDecision(always: true))
