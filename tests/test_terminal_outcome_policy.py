@@ -49,6 +49,7 @@ def test_opencode_bare_session_error_does_not_flash_failure(tmp_path, interrupte
 @pytest.mark.parametrize(("cause", "expected"), [
     ("MessageAbortedError", "ended"),
     ("rate_limit", "capacity"),
+    (429, "capacity"),
     ("billing_error", "capacity"),
     ("overloaded", "capacity"),
     ("service_error", "failed"),

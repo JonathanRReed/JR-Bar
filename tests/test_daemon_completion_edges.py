@@ -46,7 +46,7 @@ def _status(provider, mode, event, at=NOW, *, worker=False):
     )
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex", "devin", "grok", "opencode"])
+@pytest.mark.parametrize("provider", ["claude", "codex", "cursor", "devin", "grok", "hermes", "opencode"])
 @pytest.mark.parametrize("release", ["finish", "silence", "next_turn"])
 def test_parent_completion_waits_for_workers_and_alerts_once(controller_clock, provider, release):
     controller = _controller()
