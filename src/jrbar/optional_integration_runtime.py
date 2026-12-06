@@ -310,7 +310,6 @@ class CreatorMicroOutputService:
         conflict_published = False
         try:
             while True:
-                candidate = pending = frame = output = result = inputs = None
                 with self._condition:
                     if self._closed:
                         return

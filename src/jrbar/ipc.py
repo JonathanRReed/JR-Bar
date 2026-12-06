@@ -937,7 +937,6 @@ class HookEventServer:
 
     def _serve(self) -> None:
         while True:
-            connection = worker = None
             with self._lifecycle_lock:
                 server = self.socket
                 wakeup = self._accept_wakeup

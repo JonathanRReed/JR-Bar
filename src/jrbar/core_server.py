@@ -902,7 +902,6 @@ class CoreServer:
 
     def _accept_loop(self) -> None:
         while True:
-            client = connection = None
             with self._lock:
                 server = self._server
                 wakeup = self._accept_wakeup
@@ -1047,7 +1046,6 @@ class CoreServer:
         buffer = bytearray()
         connection = client.connection
         while client.alive and self._running:
-            chunk = line = None
             try:
                 chunk = connection.recv(65536)
             except OSError:
