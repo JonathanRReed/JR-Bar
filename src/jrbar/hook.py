@@ -372,12 +372,13 @@ def process_hook_payload(
     log; ``deduplicator_for`` hands out the daemon's resident deduplicator
     for a dedupe file. Both default to the standalone hook's behaviour.
     """
+    admission = {} if admitted_at is None else {"admitted_at": admitted_at}
     actual_provider, actual_log_path, line = routed_hook_payload(
         provider,
         log_path,
         payload_text,
         logged_at=logged_at,
-        admitted_at=admitted_at,
+        **admission,
     )
     record = _normalized_hook_record(actual_provider, line)
     if record is None:
