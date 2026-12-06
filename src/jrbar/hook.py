@@ -304,8 +304,14 @@ def process_live_hook_batch(
             # The monitor may need to read through a specific offset in
             # this inode. Finish applying the group before rotating it.
             if lines:
-                managed = log_path.expanduser() == default_log_path(provider).expanduser()
-                _compact_hook_log(log_path.expanduser(), managed=managed)
+                target = log_path.expanduser()
+                try:
+                    if target.lstat().st_size > audit.TRIM_THRESHOLD_BYTES:
+                        managed = target == default_log_path(provider).expanduser()
+                        with deduplicator._locked():
+                            _compact_hook_log(target, managed=managed)
+                except OSError:
+                    pass
         pending.clear()
 
     for position, payload in enumerate(payloads):

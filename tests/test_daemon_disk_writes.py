@@ -550,3 +550,34 @@ def test_synced_hook_is_delivered_if_derived_checkpoint_fails(tmp_path, monkeypa
         assert len(path.read_bytes().splitlines()) == 2
     finally:
         resident.close()
+
+
+def test_hook_group_compaction_holds_the_stable_append_lock(tmp_path, monkeypatch):
+    import fcntl
+
+    from jrbar import hook
+    from jrbar.hook import process_live_hook_batch
+
+    path = tmp_path / "claude.jsonl"
+    lock_path = tmp_path / "claude.jsonl.dedupe.json.lock"
+    compacted_with_lock = []
+
+    def check_lock(_path, **_kwargs):
+        with lock_path.open("rb") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                compacted_with_lock.append(True)
+            else:
+                compacted_with_lock.append(False)
+        return False
+
+    monkeypatch.setattr(hook.audit, "compact_jsonl_file", check_lock)
+    monkeypatch.setattr(hook.audit, "TRIM_THRESHOLD_BYTES", 1)
+    resident = ResidentDeduplicators()
+    try:
+        process_live_hook_batch("claude", path, (_hook_payload(1), _hook_payload(2)),
+                                deduplicator_for=resident, publish=lambda *_: None)
+        assert compacted_with_lock == [True]
+    finally:
+        resident.close()
