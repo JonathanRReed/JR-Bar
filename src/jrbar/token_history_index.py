@@ -403,6 +403,9 @@ class TokenHistoryIndex:
                 db.execute(f"PRAGMA temp.cache_size=-{TEMP_CACHE_KIB}")
                 db.execute("PRAGMA wal_autocheckpoint=10000" if self.builder else "PRAGMA wal_autocheckpoint=1000")
                 page_size = db.execute("PRAGMA page_size").fetchone()[0]
+                # Keep a bulk write's dirty working set until commit. The
+                # small reader and normal writer caches still evict clean pages.
+                db.execute(f"PRAGMA main.cache_spill={BUILDER_CACHE_KIB * 1024 // page_size}")
                 db.execute(f"PRAGMA max_page_count={MAX_DATABASE_BYTES // page_size}")
                 if version != (encoded,):
                     self._clear_views()
