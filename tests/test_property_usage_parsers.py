@@ -21,6 +21,10 @@ def generated_row(randomizer, fields):
     return {field: randomizer.choice(VALUES) for field in fields if randomizer.random() < 0.7}
 
 
+def parse_claude_windows(payload, *, observed_at):
+    return usage.parse_claude_usage(windows=windows_from_payload(payload), observed_at=observed_at)
+
+
 def snapshot_is_safe(snapshot):
     for lane in snapshot.lanes:
         remaining = lane.remaining_percent
@@ -44,7 +48,7 @@ def test_usage_parsers_keep_generated_values_in_range(seed):
         )
         parsers = (
             (usage.parse_codex_usage, (), {"windows": windows}),
-            (usage.parse_claude_usage, (), {"windows": windows_from_payload({"five_hour": row, "limits": windows})}),
+            (parse_claude_windows, ({"five_hour": row, "limits": windows},), {}),
             (usage.parse_cursor_usage, (payload,), {}),
             (usage.parse_devin_usage, (payload,), {}),
             (usage.parse_grok_usage, (payload,), {}),
