@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,6 +17,25 @@ from jrbar.providers import parse_log_line
 
 NOW = 1_790_000_000.0
 FIXTURES = Path(__file__).parent / 'fixtures' / 'lineage' / 'v1'
+
+
+def test_missing_sqlite_leaves_native_lineage_unavailable(tmp_path):
+    database = tmp_path / "lineage.db"
+    database.touch()
+    result = subprocess.run(
+        [sys.executable, "-c", """
+import sys
+from pathlib import Path
+
+sys.modules["_sqlite3"] = None
+from jrbar.lineage_adapters import read_devin_links, read_hermes_links, read_opencode_links
+
+for reader in (read_devin_links, read_hermes_links, read_opencode_links):
+    assert reader(Path(sys.argv[1]), observed_at=1790000000.0) == ()
+""", str(database)],
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def fixture(name):
