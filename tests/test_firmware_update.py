@@ -326,6 +326,29 @@ def test_a_sync_failure_reports_an_unconfirmed_firmware_update(pro: Rig) -> None
     assert (pro.root / "FIRMWARE.BIN").read_bytes() == make_image("pro")
 
 
+def test_app_upgrade_waits_for_a_firmware_copy_to_finish(pro: Rig, monkeypatch) -> None:
+    from jrbar.device_writer import write_led_program
+
+    monkeypatch.setattr(firmware_hold, "_PACKAGE_UPGRADE_READY", False)
+    during_copy = []
+
+    class UpgradeDuringCopy(AssertingFat):
+        def write_file(self, root, name, data, *, replace):
+            during_copy.append(firmware_hold.prepare_package_upgrade())
+            super().write_file(root, name, data, replace=replace)
+
+    pro.ops = UpgradeDuringCopy()
+    pro.service = pro.make_service(ops=pro.ops)
+    assert pro.run().outcome == "updated"
+    assert during_copy and during_copy == [False] * len(during_copy)
+    assert firmware_hold.prepare_package_upgrade()
+    program = pro.root / "LEDS.LED"
+    original = program.read_bytes()
+    with pytest.raises(firmware_hold.DeviceHeldError, match="app update"):
+        write_led_program("off", device_path=pro.root)
+    assert program.read_bytes() == original
+
+
 def test_the_hold_is_released_when_something_unexpected_goes_wrong(pro: Rig) -> None:
     calls = {"count": 0}
 

@@ -17,7 +17,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Iterable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -904,14 +904,15 @@ def write_led_program(
         file_name=file_name,
     )
     try:
-        return _checked_write(
-            normalized,
-            target,
-            file_name=file_name,
-            dry_run=dry_run,
-            preserve_existing_inode=preserve_existing_inode,
-            timing=timing,
-        )
+        with nullcontext() if dry_run else firmware_hold.device_write():
+            return _checked_write(
+                normalized,
+                target,
+                file_name=file_name,
+                dry_run=dry_run,
+                preserve_existing_inode=preserve_existing_inode,
+                timing=timing,
+            )
     except DeviceWriteError as exc:
         if not dry_run:
             _note_health(target, refusal=str(exc))

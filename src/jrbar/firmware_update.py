@@ -537,7 +537,11 @@ class FirmwareService:
         happened. The write hold is always released."""
         held: list[Path] = []
         try:
-            self._execute(job, held)
+            with firmware_hold.device_write():
+                self._execute(job, held)
+        except firmware_hold.DeviceHeldError as error:
+            self._finish(job, "failed", code="app_updating", message=str(error),
+                         what_to_do="Wait for JR-Bar to reopen, then try again.")
         except PackageError as error:
             self._finish(
                 job, "failed", code=error.code, message=error.message,

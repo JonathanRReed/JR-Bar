@@ -3478,6 +3478,13 @@ def _cmd_firmware_status(self, args):
     return _firmware_service_of(self).status_document()
 
 
+@command("prepare_package_upgrade", main_thread=False)
+def _cmd_prepare_package_upgrade(_self, _args):
+    from .firmware_hold import prepare_package_upgrade
+
+    return {"ready": prepare_package_upgrade()}
+
+
 @command("firmware_update", main_thread=False)
 def _cmd_firmware_update(self, args):
     """Update one device's firmware: a click on "Download and update" after

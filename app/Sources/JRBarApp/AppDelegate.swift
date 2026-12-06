@@ -74,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private static let loginItemRegisteredKey = "loginItemRegisteredOnFirstRun"
 
     private var terminationSignal: DispatchSourceSignal?
+    private var packageUpgradeSignal: DispatchSourceSignal?
     /// The `flock` fd holding `SingleInstanceLock` for this process's
     /// life — never closed, so the lock outlives every surface.
     private var instanceLockFD: Int32 = -1
@@ -170,6 +171,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         source.resume()
         terminationSignal = source
+
+        signal(SIGUSR2, SIG_IGN)
+        let upgrade = DispatchSource.makeSignalSource(signal: SIGUSR2, queue: .main)
+        upgrade.setEventHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isQuitting, let core = self.core,
+                      let reply = try? await core.send("prepare_package_upgrade", timeout: 2),
+                      reply.ok, reply.result?.objectValue?["ready"]?.boolValue == true else { return }
+                RunLoop.main.perform(inModes: Self.quitModes) { NSApp.terminate(nil) }
+            }
+        }
+        upgrade.resume()
+        packageUpgradeSignal = upgrade
 
         let core = CoreModel()
         if let lockNotice { core.appendLocalLog(level: "supervisor", lockNotice) }

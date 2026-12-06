@@ -18,7 +18,8 @@ def test_package_installs_payload_without_mutating_external_integrations__and_2_
     assert "status-bar install-sleep-helper" not in text
     assert "agent-monitor" not in text
     assert "sdejectguard" not in text
-    assert "launchctl" not in text
+    assert "launchctl bootstrap" not in text
+    assert "launchctl bootout" not in text
     assert "Library/LaunchAgents" not in text
     assert "/var/db" not in text
     assert "no LaunchAgents, no /usr/local links, no hooks, no receipts" in text
@@ -88,7 +89,11 @@ def test_package_quits_the_exact_app_before_an_upgrade(tmp_path: Path, stubborn:
         path.chmod(0o700)
         return str(path)
 
-    process_lines = f" 321 {executable}\n 654 {tmp_path}/Other/JR-Bar.app/Contents/MacOS/JR-Bar"
+    process_lines = (
+        f"501 321 {executable}\n"
+        f"502 322 {executable}\n"
+        f"501 654 {tmp_path}/Other/JR-Bar.app/Contents/MacOS/JR-Bar"
+    )
     fake_ps = tool("ps", (
         f"if [ ! -f {shlex.quote(str(command_log))} ] || [ \"$STUBBORN\" = yes ]; then\n"
         f"    printf '%s\\n' {shlex.quote(process_lines)}\n"
@@ -96,15 +101,39 @@ def test_package_quits_the_exact_app_before_an_upgrade(tmp_path: Path, stubborn:
     ))
     fake_kill = tool("kill", f"""printf '%s\\n' "$*" > {shlex.quote(str(command_log))}\n""")
     fake_sleep = tool("sleep", "exit 0\n")
+    fake_stat = tool("stat", "echo 501\n")
+    fake_plist = tool("plist", "echo true\n")
     preinstall = ROOT / "packaging/scripts/preinstall"
     assert preinstall.is_file() and os.access(preinstall, os.X_OK)
-    script = preinstall.read_text().replace("/bin/ps", fake_ps).replace("/bin/kill", fake_kill).replace("/bin/sleep", fake_sleep)
+    script = preinstall.read_text()
+    for command, fake in (("/bin/ps", fake_ps), ("/bin/kill", fake_kill), ("/bin/sleep", fake_sleep),
+                          ("/usr/bin/stat", fake_stat), ("/usr/libexec/PlistBuddy", fake_plist)):
+        script = script.replace(command, fake)
+    (tmp_path / "preinstall").write_text(script)
     result = subprocess.run(
-        ["/bin/sh", "-c", script, "preinstall", "fixture.pkg", str(location)],
+        ["/bin/sh", str(tmp_path / "preinstall"), "fixture.pkg", str(location)],
         env={**os.environ, "STUBBORN": "yes" if stubborn else "no"},
         capture_output=True, text=True, timeout=5,
     )
-    assert command_log.read_text() == "-TERM 321\n"
+    assert command_log.read_text() == "-USR2 321\n"
     assert result.returncode == int(stubborn)
     if stubborn:
-        assert "Quit JR-Bar" in result.stderr
+        assert "device write" in result.stderr
+        assert not (tmp_path / ".restart-jrbar").exists()
+    else:
+        assert (tmp_path / ".restart-jrbar").read_text() == "501\n"
+        for leaf in (executable, app / "Contents/Helpers/jrbar-hook",
+                     app / "Contents/Helpers/jrbar-core.app/Contents/MacOS/jrbar-core"):
+            leaf.parent.mkdir(parents=True, exist_ok=True)
+            leaf.touch(mode=0o700)
+        launch_log = tmp_path / "launched"
+        fake_launch = tool("launchctl", f"printf '%s\\n' \"$*\" > '{launch_log}'")
+        post = (ROOT / "packaging/scripts/postinstall").read_text()
+        post = post.replace("/usr/bin/stat", fake_stat).replace("/bin/launchctl", fake_launch)
+        (tmp_path / "postinstall").write_text(post)
+        subprocess.run(
+            ["/bin/sh", str(tmp_path / "postinstall"), "fixture.pkg", str(location)],
+            check=True, capture_output=True, timeout=5,
+        )
+        assert launch_log.read_text().strip() == f"asuser 501 /usr/bin/sudo -H -u #501 /usr/bin/open {app}"
+        assert not (tmp_path / ".restart-jrbar").exists()

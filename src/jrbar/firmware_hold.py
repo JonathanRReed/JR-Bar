@@ -48,6 +48,33 @@ class Hold:
 
 _LOCK = threading.Lock()
 _HOLDS: dict[str, Hold] = {}
+_ACTIVE_WRITES = 0
+_PACKAGE_UPGRADE_READY = False
+
+
+@contextmanager
+def device_write():
+    """Register a write before it can open or change any device files."""
+    global _ACTIVE_WRITES
+    with _LOCK:
+        if _PACKAGE_UPGRADE_READY:
+            raise DeviceHeldError("JR-Bar is getting ready for an app update.")
+        _ACTIVE_WRITES += 1
+    try:
+        yield
+    finally:
+        with _LOCK:
+            _ACTIVE_WRITES -= 1
+
+
+def prepare_package_upgrade() -> bool:
+    """Close write admission only when every device operation has finished."""
+    global _PACKAGE_UPGRADE_READY
+    with _LOCK:
+        if _ACTIVE_WRITES:
+            return False
+        _PACKAGE_UPGRADE_READY = True
+        return True
 
 
 def _key(root: Path | str) -> str:

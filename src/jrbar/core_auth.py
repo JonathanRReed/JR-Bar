@@ -166,6 +166,7 @@ _PRIVILEGED_COMMANDS: Final = (
     "reset_status",
     "audit_export",
     "quit",
+    "prepare_package_upgrade",
     # LED, calibration, effect, scene-pack and cue writers.
     "set_device_display",
     "apply_calibration",
