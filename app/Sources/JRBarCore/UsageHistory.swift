@@ -55,10 +55,10 @@ public struct UsageHistoryDay: Codable, Hashable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         date = try c.decodeIfPresent(String.self, forKey: .date) ?? ""
-        tokensIn = try c.decodeIfPresent(Int.self, forKey: .tokensIn) ?? 0
-        tokensOut = try c.decodeIfPresent(Int.self, forKey: .tokensOut) ?? 0
-        cacheRead = try c.decodeIfPresent(Int.self, forKey: .cacheRead) ?? 0
-        costUsd = try c.decodeIfPresent(Double.self, forKey: .costUsd) ?? 0
+        tokensIn = c.optional(Int.self, forKey: .tokensIn) ?? 0
+        tokensOut = c.optional(Int.self, forKey: .tokensOut) ?? 0
+        cacheRead = c.optional(Int.self, forKey: .cacheRead) ?? 0
+        costUsd = c.amount(forKey: .costUsd)
     }
 
     /// The date as a `Date` at local midnight, for the chart's axis.
@@ -101,11 +101,11 @@ public struct UsageHistoryHour: Codable, Hashable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         hour = try c.decodeIfPresent(String.self, forKey: .hour) ?? ""
-        at = try c.decodeIfPresent(Double.self, forKey: .at)
-        tokensIn = try c.decodeIfPresent(Int.self, forKey: .tokensIn) ?? 0
-        tokensOut = try c.decodeIfPresent(Int.self, forKey: .tokensOut) ?? 0
-        cacheRead = try c.decodeIfPresent(Int.self, forKey: .cacheRead) ?? 0
-        costUsd = try c.decodeIfPresent(Double.self, forKey: .costUsd) ?? 0
+        at = c.optional(Double.self, forKey: .at)
+        tokensIn = c.optional(Int.self, forKey: .tokensIn) ?? 0
+        tokensOut = c.optional(Int.self, forKey: .tokensOut) ?? 0
+        cacheRead = c.optional(Int.self, forKey: .cacheRead) ?? 0
+        costUsd = c.amount(forKey: .costUsd)
     }
 
     public var date: Date? {
@@ -291,7 +291,7 @@ public struct UsageHistoryModel: Codable, Hashable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? "unknown"
         tokens = (try? c.decodeIfPresent(Int.self, forKey: .tokens)) ?? 0
-        costUsd = (try? c.decodeIfPresent(Double.self, forKey: .costUsd)) ?? 0
+        costUsd = c.amount(forKey: .costUsd)
         records = (try? c.decodeIfPresent(Int.self, forKey: .records)) ?? 0
         priced = (try? c.decodeIfPresent(Bool.self, forKey: .priced)) ?? true
         estimated = (try? c.decodeIfPresent(Bool.self, forKey: .estimated)) ?? false
@@ -373,18 +373,18 @@ public struct UsageHistory: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? ""
         range = try c.decodeIfPresent(String.self, forKey: .range) ?? ""
-        days = try c.decodeIfPresent([UsageHistoryDay].self, forKey: .days) ?? []
-        hours = try c.decodeIfPresent([UsageHistoryHour].self, forKey: .hours) ?? []
-        pricing = try c.decodeIfPresent(UsagePricing.self, forKey: .pricing)
-        account = try c.decodeIfPresent(UsageAccount.self, forKey: .account)
+        days = c.rows(UsageHistoryDay.self, forKey: .days)
+        hours = c.rows(UsageHistoryHour.self, forKey: .hours)
+        pricing = c.optional(UsagePricing.self, forKey: .pricing)
+        account = c.optional(UsageAccount.self, forKey: .account)
         records = try? c.decodeIfPresent(Int.self, forKey: .records)
         partial = (try? c.decodeIfPresent(Bool.self, forKey: .partial)) ?? false
         stale = try c.decodeIfPresent(Bool.self, forKey: .stale) ?? false
         readingFiles = max(0, (try? c.decodeIfPresent(Int.self, forKey: .readingFiles)) ?? 0)
         estimatedRecords = (try? c.decodeIfPresent(Int.self, forKey: .estimatedRecords)) ?? 0
         unpricedRecords = (try? c.decodeIfPresent(Int.self, forKey: .unpricedRecords)) ?? 0
-        unpricedModels = (try? c.decodeIfPresent([String].self, forKey: .unpricedModels)) ?? []
-        models = (try? c.decodeIfPresent([UsageHistoryModel].self, forKey: .models)) ?? []
+        unpricedModels = c.rows(String.self, forKey: .unpricedModels)
+        models = c.rows(UsageHistoryModel.self, forKey: .models)
     }
 
     /// Newest day first, the days that carried anything — ccusage's daily

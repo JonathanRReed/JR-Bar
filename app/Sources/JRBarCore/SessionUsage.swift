@@ -187,8 +187,8 @@ public struct SessionUsageDocument: Decodable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        sessions = (try? c.decodeIfPresent([String: SessionUsage].self, forKey: .sessions)) ?? [:]
-        gaps = (try? c.decodeIfPresent([String: String].self, forKey: .gaps)) ?? [:]
+        sessions = c.entries(SessionUsage.self, forKey: .sessions)
+        gaps = c.entries(String.self, forKey: .gaps)
         since = try? c.decodeIfPresent(Double.self, forKey: .since)
     }
 

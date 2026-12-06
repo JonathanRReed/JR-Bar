@@ -81,14 +81,14 @@ public struct CoreHistoryRow: Codable, Hashable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         at = try c.decodeIfPresent(Double.self, forKey: .at) ?? 0
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "event"
-        provider = try c.decodeIfPresent(String.self, forKey: .provider)
-        instance = try? c.decodeIfPresent(String.self, forKey: .instance)
-        instanceLabel = try? c.decodeIfPresent(String.self, forKey: .instanceLabel)
-        session = try c.decodeIfPresent(String.self, forKey: .session)
-        label = try c.decodeIfPresent(String.self, forKey: .label)
-        detail = try c.decodeIfPresent(String.self, forKey: .detail)
-        duration = try c.decodeIfPresent(Double.self, forKey: .duration)
-        unseen = try c.decodeIfPresent(Bool.self, forKey: .unseen) ?? false
+        provider = c.optional(String.self, forKey: .provider)
+        instance = c.optional(String.self, forKey: .instance)
+        instanceLabel = c.optional(String.self, forKey: .instanceLabel)
+        session = c.optional(String.self, forKey: .session)
+        label = c.optional(String.self, forKey: .label)
+        detail = c.optional(String.self, forKey: .detail)
+        duration = c.optional(Double.self, forKey: .duration)
+        unseen = c.optional(Bool.self, forKey: .unseen) ?? false
     }
 
     public func displayTitle(privacyMode: Bool?) -> String {

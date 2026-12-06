@@ -17,10 +17,15 @@ struct CoreStateAccumulator {
     private var generations: [CoreState.CodingKeys: Int] = [:]
     private var rejected = false
 
-    mutating func replace(_ state: CoreState, frame: Data? = nil) {
+    @discardableResult
+    mutating func replace(_ incoming: CoreState, frame: Data? = nil, preserving previous: CoreState? = nil) -> CoreState {
+        var accepted = incoming
+        accepted.sessions = accepted.sessions.firstRows(by: \.id)
+        if let previous = previous ?? state { accepted.keepLastGoodSlices(from: previous) }
         self = Self()
-        self.state = state
+        state = accepted
         baselineFrame = frame
+        return accepted
     }
 
     mutating func reject() {
@@ -38,9 +43,11 @@ struct CoreStateAccumulator {
             let fields = try CoreCodec.stateFields(frame: baselineFrame)
             for (key, value) in fields {
                 guard let slice = CoreState.CodingKeys(rawValue: key), Self.patchable.contains(slice) else { continue }
-                rawSlices[slice] = value
+                if !next.malformedSlices.contains(slice) { rawSlices[slice] = value }
             }
-            rawSessions = Self.sessionFields(fields["sessions"])
+            if !next.malformedSlices.contains(.sessions) {
+                rawSessions = Self.sessionFields(fields["sessions"])
+            }
             self.baselineFrame = nil
         }
 
@@ -64,6 +71,16 @@ struct CoreStateAccumulator {
                     raw = slice.value
                 }
                 let value = try ReplyDecoding.decode(CoreState.self, from: .object([name: raw]))
+                // An unreadable slice keeps the last good value. Usage that
+                // is kept says so: its readings are marked stale.
+                if value.malformedSlices.contains(key) {
+                    next.malformedSlices.insert(key)
+                    if key == .usage, next.usage != nil {
+                        next.markUsageStale()
+                        changed.insert(key)
+                    }
+                    continue
+                }
                 if Self.patchable.contains(key) { slices[key] = raw }
                 if key == .sessions { sessions = Self.sessionFields(raw) }
                 switch key {
@@ -89,6 +106,7 @@ struct CoreStateAccumulator {
                 case .generation, .now: continue
                 }
             }
+            next.malformedSlices.remove(key)
             changed.insert(key)
             accepted[key] = slice.generation
         }

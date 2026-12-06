@@ -309,7 +309,7 @@ struct CodecTests {
         #expect(throws: CoreCodecError.missingType) { try CoreCodec.decode(line: #"{"v":1}"#) }
         #expect(throws: CoreCodecError.notAnObject) { try CoreCodec.decode(line: "[1,2]") }
         #expect(throws: CoreCodecError.self) { try CoreCodec.decode(line: "{not json") }
-        #expect(throws: CoreCodecError.self) { try CoreCodec.decode(line: #"{"t":"state","v":1,"sessions":"nope"}"#) }
+        #expect(throws: CoreCodecError.self) { try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":"nope"}"#) }
         let big = Data(repeating: 0x20, count: CoreCodec.maxFrameBytes + 1)
         #expect(throws: CoreCodecError.frameTooLarge(big.count)) { try CoreCodec.decode(frame: big) }
     }
@@ -317,7 +317,7 @@ struct CodecTests {
     @Test("a malformed payload for a known type throws .malformed naming it")
     func malformedKnownType() {
         do {
-            _ = try CoreCodec.decode(line: #"{"t":"state","v":1,"sessions":"nope"}"#)
+            _ = try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":"nope"}"#)
             Issue.record("malformed state frame decoded")
         } catch let error as CoreCodecError {
             guard case .malformed(let why) = error else {

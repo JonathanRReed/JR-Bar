@@ -488,7 +488,7 @@ public final class CoreModel {
     @concurrent
     nonisolated private static func decodeHistoryRows(_ rows: [JSONValue]) async throws -> [CoreHistoryRow] {
         try Task.checkCancellation()
-        let decoded = try ReplyDecoding.decode([CoreHistoryRow].self, from: .array(rows))
+        let decoded = try ReplyDecoding.decode(LenientRows<CoreHistoryRow>.self, from: .array(rows)).values
         try Task.checkCancellation()
         return decoded.firstRows(by: \.id).sorted { TimestampOrder.newest($0.at, $1.at) }
     }
@@ -812,7 +812,9 @@ public final class CoreModel {
         guard reply.ok else {
             throw reply.error ?? CoreReplyError(code: "error", message: "list_providers failed")
         }
-        return try ReplyDecoding.decode([ProviderRow].self, from: reply.result?["providers"])
+        return try await ReplyDecoding.decodeOffMain(
+            LenientRows<ProviderRow>.self, from: reply.result?["providers"]
+        ).values.firstRows(by: \.identity)
     }
 
     /// Store a key without changing consent or requesting usage.
@@ -1356,16 +1358,18 @@ public final class CoreModel {
         case .hello(let hello):
             settingsConnectionRevision &+= 1
             self.hello = hello
-        case .state(let state):
+        case .state(let incoming):
             stateRejected = nil
+            let state = stateAccumulator.replace(incoming, preserving: _state)
             _state = state
-            stateAccumulator.replace(state)
             stateRevision &+= 1
             applySlices(state)
             hasStateForConnection = connection.isConnected
             refreshLive()
             lastStateAt = Date()
-            usageSamples.record(state.usage, now: state.now ?? Date().timeIntervalSince1970)
+            if !state.malformedSlices.contains(.usage) {
+                usageSamples.record(state.usage, now: state.now ?? Date().timeIntervalSince1970)
+            }
         case .stateDelta(let delta):
             applyDelta(delta)
         case .lights(let lights):
@@ -1422,7 +1426,7 @@ public final class CoreModel {
         applySlices(update.state, changed: update.changed)
         stateRevision &+= 1
         lastStateAt = Date()
-        if update.changed.contains(.usage) {
+        if update.changed.contains(.usage), !update.state.malformedSlices.contains(.usage) {
             usageSamples.record(update.state.usage, now: update.state.now ?? Date().timeIntervalSince1970)
         }
     }

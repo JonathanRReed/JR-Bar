@@ -485,9 +485,38 @@ there is no state heartbeat. A client that connects is handed the last
 frame that was sent. `now` is the stamp of that last broadcast, not the
 current time, and `generation` counts builds, not frames, so gaps in it are
 normal. A client that wants the age of what it holds stamps its own arrival
-time, as the app's `CoreModel.lastStateAt` does. The app replaces its model
-wholesale; there is no partial state message in protocol 1. Timestamps are
-Unix epoch seconds.
+time, as the app's `CoreModel.lastStateAt` does. Timestamps are Unix epoch
+seconds.
+
+How the app reads a state frame or a delta slice whose contents it cannot
+read:
+
+- A malformed top-level slice (a wrong type, such as `"sessions": "nope"`
+  or a `power` it cannot read) does not reject the frame. The app keeps
+  that slice's last good value and accepts every other slice. Kept `usage`
+  is marked stale, and no usage sample is taken from it.
+- A frame that is not a JSON object, or whose `generation` is not a
+  number, is still rejected whole.
+- Within a list (`sessions`, `asks`, `devices`, `agent_groups`,
+  `usage.providers`, `peers`, and the rows of `history`, `list_providers`,
+  `usage_history`, `usage_graph`, `session_usage` and `effect_catalog`
+  replies), a malformed row is skipped and the rest are kept. A row still
+  needs its required fields: a session or a usage provider without an
+  `id`, or a peer without a `machine`, is skipped. One malformed optional field inside a row reads as
+  absent and keeps the row. A `stale` flag that is not true or false
+  is never read as fresh: it skips the session row, and it fails a
+  `usage_history` reply. A `usage_graph` series value that is not a
+  number is a gap (`-1`), so the other days keep their positions.
+- Two rows with one id (`sessions` by `id`, `usage.providers` by
+  provider and instance) keep the first.
+- Numbers outside what the app can show (larger than a whole number can
+  hold, `nan`, `inf`) are clamped or read as not known, never a crash.
+- An omitted or null `peers` means remote peers are off or the daemon
+  predates that field. An empty `peers` array means remote peers are on
+  and the daemon discovered none.
+
+Each skipped value is logged under the `data-decoding` category, with
+its type and path.
 
 The app checks an otherwise idle connection with the open `ping` command
 every 30 seconds after hello and authentication have settled. It skips
