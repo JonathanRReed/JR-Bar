@@ -686,17 +686,12 @@ _ANTIGRAVITY_STABLE_IDENTITY = (
 )
 
 
-def _duplicate_lane_payload() -> dict:
-    """Two Gemini groups that each carry a weekly bucket: the same lane id twice."""
-    bucket = {"bucketId": "weekly", "remaining": {"remainingFraction": 0.5}}
-    return {
-        "response": {
-            "groups": [
-                {"displayName": "Gemini Pro", "buckets": [dict(bucket)]},
-                {"displayName": "Gemini Flash", "buckets": [dict(bucket)]},
-            ]
-        }
-    }
+def _unreadable_payload() -> dict:
+    """A server that answered, with quota groups the parser cannot read.
+
+    (Two groups that clash on one lane id used to be the example; the parser
+    now keeps both as separate lanes, see test_usage_parser_resilience.)"""
+    return {"response": {"groups": "not a list of groups"}}
 
 
 def test_antigravity_without_a_running_server_invents_no_lane__and_1_more(tmp_path: Path) -> None:
@@ -787,7 +782,7 @@ def test_antigravity_answer_the_parser_rejects_is_an_error_not_a_fake_lane(
     tmp_path: Path,
 ) -> None:
     _write_gemini_home(tmp_path, steps=10)
-    for payload in (_duplicate_lane_payload(), {"unexpected": 1}):
+    for payload in (_unreadable_payload(), {"unexpected": 1}):
         http = FixtureHttp([payload])
         result = collect_antigravity(
             preference("antigravity", options={"endpoint": "http://127.0.0.1:54321"}),
@@ -820,7 +815,7 @@ def test_antigravity_odd_answer_outranks_a_sibling_port_http_error(tmp_path: Pat
 
     def http(method, url, **kwargs):
         if "59237" in url:
-            return _duplicate_lane_payload()
+            return _unreadable_payload()
         raise ProviderHttpError(400, "Bad Request")
 
     result = collect_antigravity(

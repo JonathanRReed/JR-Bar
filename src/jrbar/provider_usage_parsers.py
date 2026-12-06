@@ -131,7 +131,9 @@ def _snapshot(
         state=ProviderSourceState.READY,
         reason_code=None,
         action_label=None,
-        lanes=lanes,
+        # Every parser builds its reading here, so one window a provider
+        # names twice can never refuse the whole reading.
+        lanes=_distinct_lanes(list(lanes)),
         input_tokens=input_tokens,
         cached_input_tokens=cached_input_tokens,
         output_tokens=output_tokens,
@@ -167,6 +169,13 @@ def _window_minutes(stated: float | None, period: str | None) -> float | None:
     if stated is not None and 0.0 < stated <= MAX_WINDOW_MINUTES:
         return float(stated)
     return None if period is None else PERIOD_MINUTES.get(period)
+
+
+def _ascii_slug(value: str, fallback: str) -> str:
+    """Lowercase letters, digits and single hyphens, at most 48 characters:
+    always a valid piece of a lane id, whatever a provider names a group."""
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower())[:48].strip("-")
+    return slug or fallback
 
 
 def _slug(value: str, fallback: str) -> str:
@@ -654,10 +663,15 @@ def parse_antigravity_usage(
     if not isinstance(groups, list):
         raise ValueError("Antigravity payload has no quota groups")
     lanes: list[UsageLane] = []
+    #: Which group first claimed each pool. A second group that maps to the
+    #: same pool ("Gemini Pro" and "Gemini Flash") is a different limit, so
+    #: it keeps its own lanes under its own name instead of clashing.
+    pool_owner: dict[str, str] = {}
     for group in groups[:16]:
         if not isinstance(group, dict):
             continue
-        group_name = str(group.get("displayName") or "").lower()
+        display_name = str(group.get("displayName") or "").strip()[:64]
+        group_name = display_name.lower()
         buckets = group.get("buckets")
         if not isinstance(buckets, list):
             continue
@@ -667,6 +681,7 @@ def parse_antigravity_usage(
             bucket_id = str(bucket.get("bucketId") or bucket.get("displayName") or "")
             bucket_text = f"{bucket_id} {bucket.get('displayName') or ''}".lower()
             pool_text = f"{group_name} {bucket_text}"
+            bindable = True
             if re.search(r"(?<![a-z0-9])argon(?![a-z0-9])", pool_text):
                 prefix, scope, model = "Gemini 4 Argon", "gemini-argon", "gemini-4-argon"
             elif "gemini" in group_name:
@@ -674,7 +689,16 @@ def parse_antigravity_usage(
             elif "claude" in group_name or "gpt" in group_name:
                 prefix, scope, model = "Claude + GPT", "claude-gpt", None
             else:
-                continue
+                # A group this parser does not know is still a real limit:
+                # shown under its own name, never driving the lights.
+                prefix = display_name or "Other models"
+                scope = "other-" + _ascii_slug(group_name, "models")
+                model, bindable = None, False
+            owner = pool_owner.setdefault(scope, group_name)
+            if owner != group_name and display_name:
+                prefix = display_name
+                scope = f"{scope}-{_ascii_slug(group_name, 'group')}"
+                bindable = False
             # The bucket's own `window` field is the cadence when it states one;
             # a name like "Limit Remaining" says nothing about length.
             stated = _antigravity_stated_cadence(bucket.get("window"))
@@ -718,7 +742,7 @@ def parse_antigravity_usage(
                     scope=scope,
                     model=model,
                     feature=None,
-                    bindable=True,
+                    bindable=bindable,
                     source_id="antigravity-app",
                     window_minutes=_window_minutes(None, window),
                 )

@@ -519,13 +519,19 @@ def test_argon_bucket_identity_can_report_a_separate_pool(group, bucket_id, buck
     ]
 
 
-def test_unknown_quota_names_do_not_create_argon_and_duplicate_pools_fail_closed():
+def test_unknown_quota_names_do_not_create_argon_and_repeated_pools_keep_the_card():
     bucket = {"bucketId": "weekly", "window": "weekly", "remainingFraction": 0.4}
     unknown = {"displayName": "Argonaut models", "buckets": [bucket]}
-    assert parse_antigravity_usage({"groups": [unknown]}, observed_at=1000).lanes == ()
+    # An unknown group is shown under its own name, never as Argon and never
+    # driving the lights; it is no longer dropped without a word.
+    lanes = parse_antigravity_usage({"groups": [unknown]}, observed_at=1000).lanes
+    assert [(lane.lane_id, lane.bindable, lane.model) for lane in lanes] == [
+        ("other-argonaut-models-weekly", False, None)
+    ]
+    # The same pool named twice is one reading, not an error card.
     argon = {"displayName": "Argon", "buckets": [bucket]}
-    with pytest.raises(ValueError, match="duplicate usage lane"):
-        parse_antigravity_usage({"groups": [argon, argon]}, observed_at=1000)
+    reading = parse_antigravity_usage({"groups": [argon, argon]}, observed_at=1000)
+    assert [lane.lane_id for lane in reading.lanes] == ["gemini-argon-weekly"]
 
 
 @pytest.mark.parametrize("bucket", [
