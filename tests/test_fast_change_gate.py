@@ -28,6 +28,8 @@ def test_fast_gate_has_explicit_ordered_evidence_layers__and_2_more() -> None:
         "Contract tests",
         "Tracked secret scan",
         "Doc links",
+        "Agent rules",
+        "Commit subjects",
         "Fixture validation",
         "Focused tests",
         "Bytecode compilation",

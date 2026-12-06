@@ -48,6 +48,8 @@ CONTRACT_TESTS: Final = (
     # The protocol doc names every command the daemon answers.
     "tests/test_core_protocol_doc_contract.py",
     "tests/test_design_token_guard.py",
+    # The agent rules in AGENTS.md that a machine can check.
+    "tests/test_agent_rules_guard.py",
 )
 FIXTURE_TESTS: Final = (
     "tests/test_provider_adapters.py",
@@ -129,6 +131,14 @@ def build_steps(*, python: str, root: Path, fix: bool) -> tuple[GateStep, ...]:
         GateStep(
             "Doc links",
             (python, str(root / "scripts" / "check_doc_links.py"), "--root", str(root)),
+        ),
+        GateStep(
+            "Agent rules",
+            (python, str(root / "scripts" / "check_agent_rules.py"), "--root", str(root)),
+        ),
+        GateStep(
+            "Commit subjects",
+            (python, str(root / "scripts" / "check_commit_messages.py"), "--root", str(root)),
         ),
         _pytest_step(python, "Fixture validation", FIXTURE_TESTS),
         _pytest_step(python, "Focused tests", FOCUSED_TESTS),
