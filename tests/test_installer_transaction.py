@@ -4,6 +4,7 @@ import json
 import os
 import stat
 import sys
+import tomllib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,6 +36,18 @@ def _private_log(path: Path) -> None:
 
 def _assert_no_installer_scratch(root: Path) -> None:
     assert list(root.rglob("*.tmp")) == []
+
+
+@pytest.mark.parametrize("original", ["[features]", "[features]\nfoo = true"])
+def test_codex_install_keeps_unterminated_features_table_valid(tmp_path: Path, original: str) -> None:
+    config = tmp_path / "codex" / "config.toml"
+    log = tmp_path / "state" / "codex.jsonl"
+    _private_file(config, original)
+
+    assert install_codex_hooks(log, config).changed
+
+    installed = tomllib.loads(config.read_text())
+    assert installed["features"] == {**tomllib.loads(original)["features"], "hooks": True}
 
 
 @pytest.mark.parametrize(

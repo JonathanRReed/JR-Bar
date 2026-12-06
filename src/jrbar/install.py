@@ -486,6 +486,7 @@ def install_codex_hooks(
         if not preserve_activation:
             text = ensure_codex_hooks_feature(text)
         new_text = _ensure_trailing_newline(text) + "\n" + block
+        tomllib.loads(new_text)
     changed = new_text != original
 
     backup = None
@@ -2807,6 +2808,8 @@ def ensure_codex_hooks_feature(text: str) -> str:
             lines[index] = "hooks = true\n"
             return "".join(lines)
 
+    if not lines[end - 1].endswith("\n"):
+        lines[end - 1] += "\n"
     lines.insert(end, "hooks = true\n")
     return "".join(lines)
 
