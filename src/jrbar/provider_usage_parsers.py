@@ -2,26 +2,18 @@
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import replace
-from datetime import datetime
 from typing import Any
 
+from .models import parse_utc_datetime
 from .provider_usage_platform import (
     ProviderSourceState,
     ProviderUsageSnapshot,
     UsageLane,
     normalize_dynamic_lane,
 )
-
-
-def _number(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
-
+from .reset_policy import _finite_number as _number
 
 _MILLISECONDS_EPOCH_THRESHOLD = 100_000_000_000.0
 
@@ -35,10 +27,11 @@ def _reset_epoch(value: object) -> float | None:
         return number / 1000.0 if number >= _MILLISECONDS_EPOCH_THRESHOLD else number
     if not isinstance(value, str) or len(value) > 128:
         return None
-    try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-    except ValueError:
+    parsed = parse_utc_datetime(value)
+    if parsed is None:
         return None
+    epoch = parsed.timestamp()
+    return epoch if epoch >= 0.0 else None
 
 
 def _used_percent(value: object) -> float | None:
