@@ -227,6 +227,7 @@ quit_process "jrbar-core"
 # removed is. Report unfinished hook cleanup after the other integrations
 # are removed.
 FAILED_HOOK_STEPS=""
+BACKUPS_LEFT=0
 if [ ! -x "$CORE_BINARY" ]; then
     echo "JR-Bar's bundled daemon is missing. Skipping provider hook cleanup and continuing the uninstall." >&2
     FAILED_HOOK_STEPS="provider hook cleanup"
@@ -237,7 +238,13 @@ else
     fi
     HOOK_PURGE=()
     if [ "$PURGE_STATE" -eq 1 ]; then
-        HOOK_PURGE=(--purge-backups)
+        if [ "$DRY_RUN" -eq 1 ] || run_as_user "$CORE_BINARY" agent-monitor uninstall --help 2>/dev/null \
+            | /usr/bin/grep -q -- '--purge-backups'; then
+            HOOK_PURGE=(--purge-backups)
+        else
+            BACKUPS_LEFT=1
+            echo "This JR-Bar helper cannot purge config backups. Continuing provider hook cleanup." >&2
+        fi
     fi
     if ! run_as_user "$CORE_BINARY" agent-monitor uninstall all ${HOOK_PURGE[@]+"${HOOK_PURGE[@]}"}; then
         FAILED_HOOK_STEPS="$FAILED_HOOK_STEPS
@@ -419,6 +426,9 @@ elif [ -n "$FAILED_HOOK_STEPS" ]; then
         echo "JR-Bar removed its other integrations for $TARGET_USER. Failed steps:$FAILED_HOOK_STEPS"
         echo "See the errors above. Remove any remaining JR-Bar entries from the affected configs by hand."
     } >&2
+    exit 1
+elif [ "$BACKUPS_LEFT" -eq 1 ]; then
+    echo "JR-Bar integrations removed for $TARGET_USER. Config backups may remain." >&2
     exit 1
 else
     printf '%s\n' "JR-Bar integrations removed for $TARGET_USER."

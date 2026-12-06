@@ -444,6 +444,17 @@ def test_uninstall_cleans_agents_links_and_state_after_app_was_trashed(tmp_path:
         assert str(home / "Library" / path) in commands
 
 
+def test_purging_state_still_removes_hooks_with_an_older_helper(tmp_path: Path) -> None:
+    flow = _real_flow(
+        tmp_path, args=("--purge-state",), fail_on=("agent-monitor uninstall all --purge-backups",),
+    )
+    calls = flow.helper_log.read_text().splitlines()
+    assert "fixture:agent-monitor uninstall all" in calls
+    assert "fixture:agent-monitor uninstall all --purge-backups" not in calls
+    assert "config backups" in flow.result.stderr
+    assert flow.result.returncode == 1
+
+
 def _command_log_text(flow: _RealFlow) -> str:
     return flow.command_log.read_text(encoding="utf-8") if flow.command_log.exists() else ""
 
