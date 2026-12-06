@@ -73,7 +73,10 @@ def test_parent_completion_waits_for_workers_and_alerts_once(controller_clock, p
 
     tick(controller, [finished, worker])
     tick(controller, [finished, worker])
-    controller.post_completion_notification.assert_called_once_with(finished)
+    if release == "silence":
+        controller.post_completion_notification.assert_not_called()
+    else:
+        controller.post_completion_notification.assert_called_once_with(finished)
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex", "gemini", "opencode"])
@@ -110,11 +113,12 @@ def test_repeated_stop_does_not_discard_a_completion_held_for_a_worker(controlle
     working = _status("claude", AgentMode.WORKING, "UserPromptSubmit")
     worker = _status("claude", AgentMode.TOOL_RUNNING, "PreToolUse", worker=True)
     tick(controller, [working, worker])
-    tick(controller, [_status("claude", AgentMode.COMPLETED, "Stop"), worker])
+    original_stop = _status("claude", AgentMode.COMPLETED, "Stop")
+    tick(controller, [original_stop, worker])
     controller_clock[0] += timedelta(seconds=1)
     finished = _status("claude", AgentMode.COMPLETED, "Stop", controller_clock[0])
     tick(controller, [finished, worker])
     controller.post_completion_notification.assert_not_called()
     tick(controller, [finished, _status("claude", AgentMode.COMPLETED, "Stop", worker=True)])
     tick(controller, [finished])
-    controller.post_completion_notification.assert_called_once_with(finished)
+    controller.post_completion_notification.assert_called_once_with(original_stop)

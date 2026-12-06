@@ -78,12 +78,17 @@ def test_collected_completion_survives_restart_and_releases_once(tmp_path, contr
     step(controller)
     step(controller)
 
-    controller.post_completion_notification.assert_called_once()
-    controller.post_phone_alert.assert_called_once()
-    controller.post_webhook.assert_called_once()
-    controller._deliver_semantic_notification.assert_called_once_with(
-        event.key, event.interruption_class, prefix="completion", banner_allowed=True,
-    )
+    if delay <= 120:
+        controller.post_completion_notification.assert_called_once()
+        controller.post_phone_alert.assert_called_once()
+        controller.post_webhook.assert_called_once()
+        controller._deliver_semantic_notification.assert_called_once_with(
+            event.key, event.interruption_class, prefix="completion", banner_allowed=True,
+        )
+    else:
+        controller.post_completion_notification.assert_not_called()
+        controller.post_phone_alert.assert_not_called()
+        controller.post_webhook.assert_not_called()
     entries = [
         entry for call in controller.record_activity_entries.call_args_list
         for entry in call.args[0] if entry.kind is ActivityKind.COMPLETED
@@ -128,8 +133,63 @@ def test_coalesced_prompt_and_stop_still_hold_the_canonical_completion(tmp_path)
     step()
     controller.post_completion_notification.assert_not_called()
     assert controller._held_completions == {"claude:session:s1"}
-    run.tick(180)
+    run.tick(30)
     run.event("claude", "SubagentStop", agent_id="child")
     step()
     step()
     controller.post_completion_notification.assert_called_once()
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("removed", [False, True])
+def test_overnight_hold_records_the_stop_without_alerting(tmp_path, restart, removed):
+    run = HookSequence(tmp_path)
+    latest = tmp_path / "latest.json"
+    pending = tmp_path / "completion-holds.json"
+
+    def controller_for():
+        controller = _controller()
+        controller.completion_hold_path = pending
+        controller.settings.ntfy_enabled = True
+        controller.webhook_event_enabled.return_value = True
+        controller.activity_entries_for_statuses.side_effect = lambda statuses, kind: (
+            daemon_controller.StatusBarController.activity_entries_for_statuses(controller, statuses, kind)
+        )
+        return controller
+
+    def step(controller):
+        snapshot = run.monitor.snapshot()
+        controller.current_operator_state = snapshot.operator_state
+        daemon_controller.StatusBarController.track_completions(
+            controller, (*snapshot.statuses, *snapshot.stale_statuses),
+            operator_events=snapshot.operator_events, now=run.now,
+        )
+
+    controller = controller_for()
+    run.event("claude", "UserPromptSubmit")
+    step(controller)
+    run.event("claude", "SubagentStart", agent_id="child")
+    run.event("claude", "Stop")
+    stopped = run.wall
+    step(controller)
+    if not removed:
+        run.monitor.latest_state_path = latest
+        run.monitor.write_latest_state()
+    run.tick(10 * 3600)
+    if restart or removed:
+        run.monitor = LiveAgentMonitor(latest_state_path=latest, clock_sampler=run.clock)
+        run.monitor.latest_state_path = None
+    if restart:
+        controller = controller_for()
+    step(controller)
+    step(controller)
+    controller.post_completion_notification.assert_not_called()
+    controller.post_phone_alert.assert_not_called()
+    controller.post_webhook.assert_not_called()
+    assert controller.completion_sweep_until is None
+    entries = [
+        entry for call in controller.record_activity_entries.call_args_list
+        for entry in call.args[0] if entry.kind is ActivityKind.COMPLETED
+    ]
+    assert [entry.occurred_at_epoch for entry in entries] == ([] if removed else [stopped])
+    assert controller._completion_holds == {}

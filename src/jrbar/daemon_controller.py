@@ -4989,14 +4989,20 @@ class StatusBarController(NSObject):
             pending = load_completion_holds(hold_path) if isinstance(hold_path, Path) else {}
         held = set(pending)
         statuses_by_id = canonical_current_statuses(statuses)
-        # A process can restart before its latest snapshot reaches disk.
-        # The saved stop wins over a missing or older main row.
+        # A persisted stop can be newer than the latest snapshot. A
+        # session that is absent from both the roster and canonical state
+        # has no work left to announce.
+        state = getattr(self, "current_operator_state", None)
+        works = state.works_by_key if type(state) is CanonicalOperatorState else {}
         recovered = []
         for agent_id, receipt in pending.items():
             row = statuses_by_id.get(agent_id)
+            key = receipt.event_key.subject_key if receipt.event_key is not None else None
+            if row is None and key not in works:
+                held.discard(agent_id)
+                continue
             if row is None or row.updated_at.timestamp() < receipt.stopped_at:
                 provider, _, session_id = agent_id.partition(":session:")
-                key = receipt.event_key.subject_key if receipt.event_key is not None else None
                 recovered.append(AgentStatus(
                     provider, agent_id, provider_label(provider), AgentMode.COMPLETED,
                     datetime.fromtimestamp(receipt.stopped_at, timezone.utc), "Stop",
@@ -5114,11 +5120,13 @@ class StatusBarController(NSObject):
             try:
                 save_completion_holds(hold_path, next_pending)
             except (OSError, ValueError) as exc:
-                log_status_bar(f"completion holds: could not save: {exc}")
+                if getattr(self, "_completion_holds_dirty", False) is not True:
+                    log_status_bar(f"completion holds: could not save: {exc}")
                 for status in batch.statuses:
-                    if status.agent_id in prior_holds:
-                        next_pending[status.agent_id] = prior_holds[status.agent_id]
-                batch = CompletionBatch(tuple(status for status in batch.statuses if status.agent_id not in prior_holds))
+                    receipt = prior_holds.get(status.agent_id)
+                    if receipt is not None and observed_epoch - receipt.stopped_at <= COMPLETION_NOTIFY_FRESHNESS_SECONDS:
+                        next_pending[status.agent_id] = receipt
+                batch = CompletionBatch(tuple(status for status in batch.statuses if status.agent_id not in next_pending))
                 self._completion_holds_dirty = True
             else:
                 self._completion_holds_dirty = False
@@ -5135,8 +5143,8 @@ class StatusBarController(NSObject):
                 event = receipt.event
                 if event is not None:
                     completion_events[event.subject_key] = event
-                    stopped_at = datetime.fromtimestamp(receipt.stopped_at, timezone.utc)
-                    status = dataclass_replace(status, updated_at=stopped_at)
+                stopped_at = datetime.fromtimestamp(receipt.stopped_at, timezone.utc)
+                status = dataclass_replace(status, updated_at=stopped_at)
             released.append(status)
         batch = CompletionBatch(tuple(released))
         self._notification_events_by_work_key = dict(
@@ -5147,7 +5155,11 @@ class StatusBarController(NSObject):
         # What each finishing session last said, as one scrubbed line. It
         # rides the live ``completed`` event only (the ledger row stays
         # metadata) and is replaced by the next tick's batch.
-        self._completion_summaries = summaries_for_finished(batch.statuses)
+        fresh = CompletionBatch(tuple(
+            status for status in batch.statuses
+            if is_recent(observed_at, status.updated_at, COMPLETION_NOTIFY_FRESHNESS_SECONDS)
+        ))
+        self._completion_summaries = summaries_for_finished(fresh.statuses)
         # The ledger records BEFORE the early return below: an ask and an
         # error are news whether or not anything completed on the same tick,
         # and this is the one place that still holds the previous modes.
@@ -5184,6 +5196,7 @@ class StatusBarController(NSObject):
                 del active_since[agent_id]
         for gone in [key for key in active_since if key not in statuses_by_id]:
             del active_since[gone]
+        batch = fresh
         if not batch:
             return
         log_status_bar(

@@ -625,11 +625,12 @@ Vocabulary:
     `Stop` with nothing in flight. Only the count of in-flight tasks is
     read. Compaction hooks preserve the current lifecycle across providers,
     including Claude's `SessionStart` with source `compact`. Closing a
-    session cannot announce a new Done. A finished turn that was waiting
-    for workers can still announce Done once they finish. A worker that
-    stops reporting releases its parent after five minutes. The daemon saves
-    a held completion and its event identity before a restart. It consumes
-    that receipt before delivering the alert. **A real terminal
+    session cannot announce a new Done. A Stop followed by teardown still
+    announces once. A finished turn waits for its workers to finish or go
+    silent for five minutes. The daemon saves the original Stop and retains
+    its time in History. An alert is sent only within the two-minute
+    freshness window of that Stop. The daemon consumes the receipt before
+    delivering the alert. **A real terminal
     event wins over a dead process**: `codex exec`, `claude -p` and `pi -p`
     each send a real `Stop` and `SessionEnd` and then exit, and that is the
     normal, expected life of a one-shot run -- it reads `completed`, not
