@@ -336,6 +336,11 @@ final class LyricsDiskCache {
         /// nil: LRCLIB had nothing synced for this track.
         var lines: [Line]?
         var at: Date
+
+        var isValid: Bool {
+            at.timeIntervalSince1970.isFinite
+                && (lines?.allSatisfy { $0.t.isFinite && $0.t >= 0 } ?? true)
+        }
     }
 
     static let cap = 400
@@ -372,14 +377,16 @@ final class LyricsDiskCache {
     }
 
     func store(_ lyrics: SyncedLyrics?, for key: String, now: Date = Date()) {
+        let stored = Stored(lines: lyrics?.lines.map { Stored.Line(t: $0.time, s: $0.text) }, at: now)
+        guard stored.isValid else { return }
         var all = load()
-        all[key] = Stored(lines: lyrics?.lines.map { Stored.Line(t: $0.time, s: $0.text) }, at: now)
+        all[key] = stored
         if all.count > Self.cap {
             let oldest = all.sorted { $0.value.at < $1.value.at }.prefix(all.count - Self.cap)
             for (stale, _) in oldest { all.removeValue(forKey: stale) }
         }
-        entries = all
         guard let data = try? JSONEncoder().encode(all) else { return }
+        entries = all
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
@@ -388,7 +395,8 @@ final class LyricsDiskCache {
     private func load() -> [String: Stored] {
         if let entries { return entries }
         let read = (try? Data(contentsOf: url))
-            .flatMap { try? JSONDecoder().decode([String: Stored].self, from: $0) } ?? [:]
+            .flatMap { try? JSONDecoder().decode(LenientEntries<Stored>.self, from: $0) }
+            .map { $0.values.filter { $0.value.isValid } } ?? [:]
         entries = read
         return read
     }

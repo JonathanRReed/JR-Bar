@@ -64,7 +64,8 @@ public struct SyncedLyrics: Equatable, Sendable {
               let minutes = Double(parts[0]),
               let seconds = Double(parts[1]),
               minutes >= 0, seconds >= 0, seconds < 60 else { return nil }
-        return minutes * 60 + seconds
+        let total = minutes * 60 + seconds
+        return total.isFinite ? total : nil
     }
 
     /// The lyric at `seconds`: the last line stamped at or before it.

@@ -240,7 +240,7 @@ final class MenuBarGlyphCache {
 
     /// Whether a photograph `width` points wide may be written to disk.
     nonisolated static func persists(width: Double) -> Bool {
-        width <= persistMaxWidth
+        width.isFinite && width > 0 && width <= persistMaxWidth
     }
 
     /// Whether a photograph taken at `capturedAt` is past `pruneAge` at
@@ -266,18 +266,21 @@ final class MenuBarGlyphCache {
 
     init(directory: URL = MenuBarGlyphCache.defaultDirectory()) {
         self.directory = directory
+        var ignored = false
         if let data = try? Data(contentsOf: directory.appendingPathComponent("index.json")),
            let decoded = try? JSONDecoder().decode([String: Entry].self, from: data) {
-            index = decoded
+            index = decoded.filter { _, entry in
+                Self.validDimensions(width: entry.width, height: entry.height)
+                    && entry.capturedAt.isFinite && glyphFile(entry.file) != nil
+            }
+            ignored = decoded.count != index.count
         }
         // A cache from before the width cap may hold text on disk: those
         // photographs go, file and all, the first time this build opens
         // it.
         let wide = index.filter { !Self.persists(width: $0.value.width) }
-        if !wide.isEmpty {
-            for key in wide.keys { drop(key) }
-            writeIndex()
-        }
+        for key in wide.keys { drop(key) }
+        if ignored || !wide.isEmpty { writeIndex() }
     }
 
     /// The glyph for `item` in the bar's current appearance — the other
@@ -308,6 +311,8 @@ final class MenuBarGlyphCache {
     @discardableResult
     func store(_ glyph: MenuBarGlyphProcessing.Glyph, for item: MenuBarItem, dark: Bool,
                pointSize: CGSize, now: Date = Date()) -> Bool {
+        guard Self.validDimensions(width: pointSize.width, height: pointSize.height),
+              now.timeIntervalSince1970.isFinite else { return false }
         let key = Key(item: item, dark: dark)
         let fingerprint = MenuBarGlyphProcessing.fingerprint(glyph)
         let previous = index[key.storageKey]
@@ -326,8 +331,8 @@ final class MenuBarGlyphCache {
             // The item grew text since its last photograph: the icon on
             // disk is not what it shows any more, and the new face is
             // not for disk at all.
-            if let previous, Self.persists(width: previous.width) {
-                try? FileManager.default.removeItem(at: directory.appendingPathComponent(previous.file))
+            if let previous, Self.persists(width: previous.width), let file = glyphFile(previous.file) {
+                try? FileManager.default.removeItem(at: file)
             }
             writeIndex()
         }
@@ -376,7 +381,7 @@ final class MenuBarGlyphCache {
         // the key), but a collision must not delete the survivor's PNG.
         guard !index.values.contains(where: { $0.file == entry.file && Self.persists(width: $0.width) })
         else { return }
-        try? FileManager.default.removeItem(at: directory.appendingPathComponent(entry.file))
+        if let file = glyphFile(entry.file) { try? FileManager.default.removeItem(at: file) }
     }
 
     /// The part of the index that is written down: the icon-sized
@@ -386,6 +391,22 @@ final class MenuBarGlyphCache {
     }
 
     // MARK: Files
+
+    private static func validDimensions(width: Double, height: Double) -> Bool {
+        width.isFinite && height.isFinite && width > 0 && height > 0
+    }
+
+    /// A photograph's file: a flat PNG name inside the cache folder, or
+    /// nil. The index is a file on disk, and a name that climbs out of the
+    /// folder is never read, written or removed.
+    private func glyphFile(_ name: String) -> URL? {
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\0") else { return nil }
+        let file = directory.appendingPathComponent(name, isDirectory: false)
+        guard file.pathExtension == "png",
+              file.deletingLastPathComponent().standardizedFileURL.path == directory.standardizedFileURL.path
+        else { return nil }
+        return file
+    }
 
     nonisolated static func fileName(for key: Key) -> String {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
@@ -398,7 +419,7 @@ final class MenuBarGlyphCache {
 
     private func load(_ key: Key, _ entry: Entry) -> NSImage? {
         if let image = images[key.storageKey] { return image }
-        guard let image = NSImage(contentsOf: directory.appendingPathComponent(entry.file)) else {
+        guard let file = glyphFile(entry.file), let image = NSImage(contentsOf: file) else {
             return nil
         }
         image.size = NSSize(width: entry.width, height: entry.height)
@@ -410,8 +431,8 @@ final class MenuBarGlyphCache {
     private func persist(_ glyph: MenuBarGlyphProcessing.Glyph, file: String) {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            if let png = Self.png(glyph.raster) {
-                try png.write(to: directory.appendingPathComponent(file), options: .atomic)
+            if let url = glyphFile(file), let png = Self.png(glyph.raster) {
+                try png.write(to: url, options: .atomic)
             }
             writeIndex()
         } catch {
