@@ -165,6 +165,23 @@ def test_roster_changes_send_only_changed_fields_and_explicit_order():
         "generation": 2, "changes": {"b": {"mode": "idle"}}, "removed": [], "order": ["b", "a"]}
 
 
+def test_roster_delta_only_enumerates_fields_of_changed_rows():
+    class CountedRow(dict):
+        def keys(self):
+            field_walks.append(self["id"])
+            return super().keys()
+
+    field_walks = []
+    rows = [CountedRow(id=str(index), mode="working") for index in range(64)]
+    slices = StateSlices()
+    slices.delta({"sessions": rows})
+    next_rows = [CountedRow(id=str(index), mode="working" if index else "idle") for index in range(64)]
+    delta = slices.delta({"sessions": next_rows})
+
+    assert delta["slices"]["sessions"]["changes"] == {"0": {"mode": "idle"}}
+    assert set(field_walks) == {"0"}
+
+
 def test_reordered_and_skipped_states_keep_the_last_transmitted_baseline():
     frames = []
     client = _Client(SimpleNamespace(sendall=lambda value: frames.append(json.loads(value))), 1)

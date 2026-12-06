@@ -623,9 +623,12 @@ def note_hook_payload(
             return
         if type(occurred) in {float, int} and occurred <= existing.ended_at_epoch:
             return
+    warm_table = cached_process_table() if table_loader is list_processes else None
     table = table_loader()
     if start_pid is not None:
-        if start_pid not in table and table_loader is list_processes:
+        if start_pid not in table and warm_table is not None and table is warm_table[1]:
+            # A hook can start after the cached table was captured. A
+            # cache miss already read the live table and needs no retry.
             table = list_processes(fresh=True)
         origin = table.get(start_pid)
         if origin is None:

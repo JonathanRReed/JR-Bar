@@ -18,6 +18,23 @@ def _table(*rows):
     return {pid: pr.ProcessEntry(pid, ppid, started, command) for pid, ppid, started, command in rows}
 
 
+@pytest.mark.parametrize("warm_miss", [False, True])
+def test_a_missing_hook_parent_reads_the_process_table_once(tmp_path, monkeypatch, warm_miss):
+    reads = []
+    monkeypatch.setattr(pr.time, "monotonic", lambda: 10.0)
+    old_table = _table((400, 1, 1.0, "other"))
+    monkeypatch.setattr(pr, "_table_cache", (9.0, old_table) if warm_miss else None)
+    monkeypatch.setattr(pr, "_list_processes_uncached", lambda runner: reads.append(runner) or {})
+
+    pr.note_hook_payload(
+        "claude", '{"session_id":"synthetic","hook_event_name":"SessionStart"}',
+        state_dir=tmp_path, start_pid=401, start_pid_started=2.0,
+    )
+
+    assert len(reads) == 1
+    assert pr.load_record("claude", "synthetic", state_dir=tmp_path) is None
+
+
 def test_claude_late_hooks_do_not_reopen_an_ended_session(tmp_path):
     key = ("claude", "resumed")
     first = pr.ProcessEntry(100, 1, 5.0, "claude")
