@@ -602,12 +602,7 @@ struct AskRow: View {
                               onOpenSession: row.isRemote || ask.session == nil ? nil : { store.open(row) },
                               includingPreview: true)
             }
-            if quieted {
-                Text(quietedLine)
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary).lineLimit(1)
-                    .accessibilityHidden(true)
-            }
-            verbRow
+            actionRows
         }
         .opacity(snoozed ? 0.55 : 1)
         .padding(.horizontal, 8)
@@ -711,14 +706,30 @@ struct AskRow: View {
         return row.ask.flatMap { AskHold.end($0, at: store.now) }
     }
 
-    /// The card's verbs, re-drawn once more at the hold's end. A render
+    /// The card's status and verbs, re-drawn at the hold's end. A render
     /// proof's still is taken at the store's clock, not the timeline's.
     /// The schedule is framed (`ExplicitTimeline`): a lone future date
     /// drew the verbs as of the hold's end from the first frame, and
     /// never fired.
-    private var verbRow: some View {
+    private var actionRows: some View {
         TimelineView(.explicit(ExplicitTimeline.moments(holdEnd.map { [$0] } ?? []))) { context in
-            verbs(now: snapshot || !store.isOpen ? store.now : max(store.now, context.date))
+            let now = snapshot || !store.isOpen ? store.now : max(store.now, context.date)
+            VStack(alignment: .leading, spacing: 6) {
+                if quieted {
+                    HStack(spacing: 6) {
+                        Text(quietedLine)
+                            .font(JRBarTokens.TypeStyle.caption.font)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
+                            .lineLimit(1)
+                            .accessibilityHidden(true)
+                        Spacer(minLength: 6)
+                        if let ask = row.ask, !row.isRemote, ask.isHeld(at: now) {
+                            AskHoldReadout(ask: ask, store: store, now: now)
+                        }
+                    }
+                }
+                verbs(now: now)
+            }
         }
     }
 
@@ -732,7 +743,7 @@ struct AskRow: View {
         HStack(spacing: 6) {
             Spacer()
             staleDismiss
-            if let ask = row.ask, !row.isRemote, ask.isHeld(at: now) {
+            if let ask = row.ask, !quieted, !row.isRemote, ask.isHeld(at: now) {
                 AskHoldReadout(ask: ask, store: store, now: now)
             }
             if let ask = row.ask, ask.session != nil, !row.isRemote, let line = ask.decidedLine {

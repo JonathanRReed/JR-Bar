@@ -339,7 +339,7 @@ struct OverviewSessionInspector: View {
     @ViewBuilder
     private func waitingSection(ask: CoreAsk) -> some View {
         let answered = ask.isDecided
-        let tint = answered ? Color.secondary : SessionActivity.waiting.tint
+        let tint = answered ? JRBarTokens.Ink.secondary : SessionActivity.waiting.textTint
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: answered ? "checkmark.circle" : "hand.raised.fill")
