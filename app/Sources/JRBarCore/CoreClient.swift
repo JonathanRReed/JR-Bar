@@ -645,6 +645,7 @@ public final class CoreClient: @unchecked Sendable {
     private func readLoop(_ socket: Int32) -> (String, Bool) {
         var splitter = NDJSONSplitter()
         var sawHello = false
+        var replayLiveCursor: String?
         var idleProbes: Task<Void, Never>?
         defer { idleProbes?.cancel() }
         // A daemon that accepts but never speaks must not park the app at
@@ -703,7 +704,9 @@ public final class CoreClient: @unchecked Sendable {
                     if case .hello(let hello) = message {
                         sawHello = true
                         beginAuthentication(hello: hello, socket: socket)
-                        beginResumableStream(hello: hello, socket: socket)
+                        if let error = beginResumableStream(hello: hello, socket: socket) {
+                            return (String(cString: strerror(error)), sawHello)
+                        }
                         if hello.capabilities.contains("state_slices") {
                             let subscription = CoreCommand(id: nextCommandID(), name: "subscribe",
                                                            args: ["state_slices": .bool(true)])
@@ -724,7 +727,14 @@ public final class CoreClient: @unchecked Sendable {
                         if isAuth { authReplyID = nil }
                         lock.unlock()
                         if isReplay {
-                            deliverReplayedEvents(reply)
+                            if let next = deliverReplayedEvents(reply) {
+                                if let error = requestReplay(after: next, socket: socket) {
+                                    return (String(cString: strerror(error)), sawHello)
+                                }
+                            } else {
+                                noteEventCursor(replayLiveCursor)
+                                replayLiveCursor = nil
+                            }
                             continue
                         }
                         if isAuth {
@@ -737,7 +747,13 @@ public final class CoreClient: @unchecked Sendable {
                     }
                     if case .event(let event) = message {
                         if markEventDelivered(event.id), !event.isDurableResetReplay { continue }
-                        noteEventCursor(event.cursor)
+                        // Keep the last completed page as the resume point if
+                        // the socket drops before the remaining pages arrive.
+                        if pendingReplayCommandID != nil {
+                            replayLiveCursor = event.cursor ?? replayLiveCursor
+                        } else {
+                            noteEventCursor(event.cursor)
+                        }
                     }
                     if case .state = message {
                         handler(.message(message), stateFrame: frame)
@@ -888,31 +904,14 @@ public final class CoreClient: @unchecked Sendable {
     /// replay on that stream has no `after` cursor. A new stream anchors
     /// at the tail instead — replaying a restarted journal would surface
     /// events this client never subscribed to.
-    private func beginResumableStream(hello: CoreHello, socket: Int32) {
-        guard let stream = hello.stream else { return }
+    private func beginResumableStream(hello: CoreHello, socket: Int32) -> Int32? {
+        guard let stream = hello.stream else { return nil }
         lock.lock()
         let sameStream = stream == lastStream
         let resumeFrom = lastEventCursor
         lock.unlock()
         if sameStream, resumeFrom != hello.cursor {
-            let args: [String: JSONValue] = resumeFrom.map { ["after": .string($0)] } ?? [:]
-            let command = CoreCommand(id: nextCommandID(), name: "replay_events",
-                                      args: args)
-            guard let bytes = try? CoreCodec.encode(command: command) else { return }
-            lock.lock()
-            replayReplyID = command.id
-            replayBusyUntil = ContinuousClock.now.advanced(by: .seconds(replyTimeout))
-            lock.unlock()
-            // A failed write leaves the socket half-dead; the read below
-            // fails, the loop reconnects, and the next hello retries the
-            // replay — resumeFrom still points where it did.
-            if writeAll(socket, bytes) != nil {
-                lock.lock()
-                replayReplyID = nil
-                replayBusyUntil = nil
-                lock.unlock()
-            }
-            return
+            return requestReplay(after: resumeFrom, socket: socket)
         }
         lock.lock()
         lastStream = stream
@@ -927,19 +926,33 @@ public final class CoreClient: @unchecked Sendable {
         replayReplyID = nil
         replayBusyUntil = nil
         lock.unlock()
+        return nil
+    }
+
+    private func requestReplay(after cursor: String?, socket: Int32) -> Int32? {
+        let args: [String: JSONValue] = cursor.map { ["after": .string($0)] } ?? [:]
+        let command = CoreCommand(id: nextCommandID(), name: "replay_events", args: args)
+        guard let bytes = try? CoreCodec.encode(command: command) else { return nil }
+        lock.lock()
+        replayReplyID = command.id
+        replayBusyUntil = ContinuousClock.now.advanced(by: .seconds(replyTimeout))
+        lock.unlock()
+        return writeAll(socket, bytes)
     }
 
     /// Advances the resume point, never backwards: a replayed cursor is
     /// older than live frames that raced past the reply, so a stale
     /// sequence must not pull `lastEventCursor` back.
-    private func noteEventCursor(_ cursor: String?) {
-        guard let cursor, let (stream, seq) = Self.splitCursor(cursor) else { return }
+    @discardableResult
+    private func noteEventCursor(_ cursor: String?) -> Bool {
+        guard let cursor, let (stream, seq) = Self.splitCursor(cursor) else { return false }
         lock.lock()
         defer { lock.unlock() }
-        guard stream == lastStream else { return }
-        if let seq, let last = lastEventSeq, seq <= last { return }
+        guard stream == lastStream, cursor != lastEventCursor else { return false }
+        if let seq, let last = lastEventSeq, seq <= last { return false }
         if seq != nil { lastEventSeq = seq }
         lastEventCursor = cursor
+        return true
     }
 
     /// True when this event id already reached the handler — the frame
@@ -962,26 +975,22 @@ public final class CoreClient: @unchecked Sendable {
     /// fanned some of it out. `resync_required` re-anchors at the live
     /// tail the daemon returned — the gap stays honest (state snapshots
     /// resync the UI; nothing here fabricates events).
-    private func deliverReplayedEvents(_ reply: CoreReply) {
-        guard reply.ok, let result = reply.result else { return }
+    private func deliverReplayedEvents(_ reply: CoreReply) -> String? {
+        guard reply.ok, let result = reply.result else { return nil }
         if result["resync_required"]?.boolValue == true {
-            if let cursor = result["cursor"]?.stringValue {
-                noteEventCursor(cursor)
-            }
-            return
+            noteEventCursor(result["cursor"]?.stringValue)
+            return nil
         }
-        guard let events = result["events"]?.arrayValue else { return }
+        guard let events = result["events"]?.arrayValue else { return nil }
         for value in events {
             guard let data = try? JSONEncoder().encode(value),
                   let event = try? JSONDecoder().decode(CoreEvent.self, from: data) else { continue }
             if markEventDelivered(event.id), !event.isDurableResetReplay { continue }
             handler(.message(.event(event)))
         }
-        // The reply's cursor is the last RETURNED event's position —
-        // advancing to it once keeps a live frame that raced past the
-        // reply from being pulled backwards by a replayed one.
-        if let cursor = result["cursor"]?.stringValue {
-            noteEventCursor(cursor)
-        }
+        let cursor = result["cursor"]?.stringValue
+        let advanced = noteEventCursor(cursor)
+        if advanced, !events.isEmpty, result["has_more"]?.boolValue == true { return cursor }
+        return nil
     }
 }
