@@ -56,10 +56,40 @@ struct AskHoldRing: View {
 /// runs rather than more of the sentence.
 struct AskPreviewLine: View {
     let text: String
+    let ask: CoreAsk
     var size: CGFloat = 11
     var well = false
+    var showsDetailBelow = true
+    var onDetailChange: (@MainActor () -> Void)?
+    @ViewState private var localExpansion = AskExpansion()
 
     var body: some View {
+        let expansion = showsDetailBelow ? localExpansion : AskExpansion.shared
+        let open = expansion.isShowing(ask, includingPreview: true)
+        VStack(alignment: .leading, spacing: 4) {
+            if ask.hasDetail || open {
+                disclosedLine(expansion)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    preview.fixedSize(horizontal: true, vertical: false)
+                    disclosedLine(expansion)
+                }
+            }
+            if showsDetailBelow && open {
+                AskDetailView(ask: ask, height: CGFloat(PanelLayout.askDetailHeight), includingPreview: true)
+            }
+        }
+        .onChange(of: open) { _, _ in onDetailChange?() }
+    }
+
+    private func disclosedLine(_ expansion: AskExpansion) -> some View {
+        HStack(spacing: 2) {
+            preview
+            AskDetailToggle(ask: ask, expansion: expansion, includingPreview: true)
+        }
+    }
+
+    private var preview: some View {
         Text(text)
             .font(.system(size: size, design: .monospaced))
             .foregroundStyle(JRBarTokens.Ink.label)

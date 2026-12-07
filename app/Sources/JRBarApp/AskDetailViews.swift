@@ -24,8 +24,8 @@ final class AskExpansion {
     static func key(_ ask: CoreAsk) -> String { ask.request ?? ask.id }
 
     /// Open now: the ask has something to show and the person asked for it.
-    func isShowing(_ ask: CoreAsk?) -> Bool {
-        guard let ask, ask.hasDetail else { return false }
+    func isShowing(_ ask: CoreAsk?, includingPreview: Bool = false) -> Bool {
+        guard let ask, ask.hasDetail || (includingPreview && ask.previewLine != nil) else { return false }
         return expanded.contains(Self.key(ask))
     }
 
@@ -38,6 +38,16 @@ final class AskExpansion {
     }
 
     func collapse(_ ask: CoreAsk) { expanded.remove(Self.key(ask)) }
+}
+
+private extension CoreAsk {
+    var reviewDetail: CoreAskDetail? {
+        detail ?? previewLine.map { preview in
+            // Older daemons could send only the 200-character preview.
+            let clippedByDaemon = preview.unicodeScalars.count == 200 && preview.hasSuffix("…")
+            return CoreAskDetail(command: preview, truncated: clippedByDaemon)
+        }
+    }
 }
 
 /// The colours an expanded body is drawn in: the panel's semantic ones,
@@ -66,18 +76,20 @@ struct AskDetailToggle: View {
     var size: CGFloat = 9
     var tint: Color = JRBarTokens.Ink.secondary
     var expansion: AskExpansion = .shared
+    var includingPreview = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let detail = ask.detail {
-            let open = expansion.isShowing(ask)
-            let title = AskDetailCopy.toggleTitle(detail, expanded: open)
+        if let detail = includingPreview ? ask.reviewDetail : ask.detail {
+            let open = expansion.isShowing(ask, includingPreview: includingPreview)
+            let noun = disclosureNoun(detail)
+            let title = "\(open ? "Hide" : "Show") \(noun)"
             Button {
                 withAnimation(reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation) { expansion.toggle(ask) }
             } label: {
                 HStack(spacing: 3) {
                     if labelled {
-                        Text(AskDetailCopy.noun(detail).capitalizedFirst)
+                        Text(noun.capitalizedFirst)
                             .font(JRBarTokens.TypeStyle.caption.font)
                     }
                     Image(systemName: "chevron.right")
@@ -96,6 +108,14 @@ struct AskDetailToggle: View {
             .accessibilityHint(AskDetailCopy.toggleHint(expanded: open))
         }
     }
+
+    private func disclosureNoun(_ detail: CoreAskDetail) -> String {
+        if includingPreview, detail.command != nil {
+            if detail.truncated { return "command details" }
+            if ask.detail == nil, !ask.isDestructive { return "full preview" }
+        }
+        return AskDetailCopy.noun(detail)
+    }
 }
 
 private extension String {
@@ -112,9 +132,11 @@ struct AskDetailView: View {
     var height: CGFloat
     /// "Answer in the session" for a plan; nil draws no action.
     var onOpenSession: (() -> Void)?
+    var includingPreview = false
 
     var body: some View {
-        if let detail = ask.detail {
+        if let detail = includingPreview ? ask.reviewDetail : ask.detail {
+            let commandExcerpt = includingPreview && detail.truncated && detail.command != nil
             VStack(alignment: .leading, spacing: 4) {
                 if let edit = detail.edit {
                     editBlock(edit)
@@ -122,11 +144,12 @@ struct AskDetailView: View {
                 if let text = AskDetailCopy.body(detail) {
                     bodyWell(text, detail: detail)
                 }
-                if let note = AskDetailCopy.footnote(detail) {
+                let note = commandExcerpt ? "Review the full command in the originating session." : AskDetailCopy.footnote(detail)
+                if let note {
                     Text(note)
                         .jrbarType(.caption)
                         .foregroundStyle(palette.secondary)
-                        .lineLimit(1)
+                        .lineLimit(commandExcerpt ? 2 : 1)
                 }
                 if detail.plan != nil {
                     planAction
@@ -159,7 +182,14 @@ struct AskDetailView: View {
     }
 
     private func bodyWell(_ text: String, detail: CoreAskDetail) -> some View {
-        SnapshotScrollView {
+        let label = if includingPreview, detail.truncated, detail.command != nil {
+            "Command excerpt. \(text)"
+        } else if includingPreview, ask.detail == nil, !ask.isDestructive {
+            "Full preview. \(text)"
+        } else {
+            AskDetailCopy.bodyLabel(detail)
+        }
+        return SnapshotScrollView {
             Text(text)
                 .jrbarType(.caption).fontDesign(.monospaced)
                 .foregroundStyle(palette.text)
@@ -176,7 +206,7 @@ struct AskDetailView: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(AskDetailCopy.bodyLabel(detail))
+        .accessibilityLabel(label)
     }
 
     private var planAction: some View {

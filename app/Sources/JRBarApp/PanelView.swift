@@ -549,7 +549,7 @@ struct AskRow: View {
     /// The person opened this ask's chevron: its command, plan or edit
     /// summary sits under the question, and the card is that much taller
     /// (`PanelLayout.askDetailHeight`).
-    private var showsDetail: Bool { AskExpansion.shared.isShowing(row.ask) }
+    private var showsDetail: Bool { row.showsAskDetailInPanel }
 
     /// The Try it ask: violet, labelled "Demo", answering nothing.
     private var isDemo: Bool { row.ask?.isDemo == true }
@@ -575,7 +575,8 @@ struct AskRow: View {
             }
             if showsDetail, let ask = row.ask {
                 AskDetailView(ask: ask, height: detailHeight - 6,
-                              onOpenSession: row.isRemote || ask.session == nil ? nil : { store.open(row) })
+                              onOpenSession: row.isRemote || ask.session == nil ? nil : { store.open(row) },
+                              includingPreview: true)
             }
             verbRow
         }
@@ -663,12 +664,9 @@ struct AskRow: View {
                 .foregroundStyle(JRBarTokens.Ink.secondary)
                 .lineLimit(row.ask?.previewLine == nil && row.ask?.hasDetail != true ? 2 : 1)
             if let preview = row.ask?.previewLine, let ask = row.ask {
-                HStack(spacing: 2) {
-                    AskPreviewLine(text: preview, size: 11, well: true)
-                    AskDetailToggle(ask: ask)
-                }
+                AskPreviewLine(text: preview, ask: ask, well: true, showsDetailBelow: false)
             } else if let ask = row.ask, ask.hasDetail {
-                AskDetailToggle(ask: ask, labelled: true)
+                AskDetailToggle(ask: ask, labelled: true, includingPreview: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

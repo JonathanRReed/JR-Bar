@@ -18,8 +18,8 @@ extension PanelStore {
 
     /// How many of them the person has opened.
     var expandedAskCount: Int {
-        let real = visibleAskRows.filter { AskExpansion.shared.isShowing($0.ask) }.count
-        return real + (AskExpansion.shared.isShowing(demoRow?.ask) ? 1 : 0)
+        let real = visibleAskRows.filter(\.showsAskDetailInPanel).count
+        return real + (demoRow?.showsAskDetailInPanel == true ? 1 : 0)
     }
 
     /// "Put away" on the demo card.

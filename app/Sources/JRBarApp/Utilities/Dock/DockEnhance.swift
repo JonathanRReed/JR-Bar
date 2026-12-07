@@ -1743,6 +1743,7 @@ final class DockEnhanceController {
         }
         panel.actions.onDocumentDrop = { [weak self] url in self?.openDocumentInPreview(url) ?? false }
         panel.actions.onAnswered = { [weak self] in self?.reframe(onlyIfResized: true) }
+        panel.actions.onAskDetailChanged = { [weak self] in self?.reframe(onlyIfResized: true) }
         panel.actions.onMoveToDisplay = { [weak self] window, display in
             self?.move(window, toDisplay: display)
         }

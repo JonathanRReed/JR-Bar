@@ -124,6 +124,7 @@ final class DockPreviewActions {
     /// An ask row's answer came back from the shared desk — the panel
     /// refits around the line that now stands where its buttons were.
     var onAnswered: (@MainActor () -> Void)?
+    var onAskDetailChanged: (@MainActor () -> Void)?
     /// The context menu's Move To — the window to another display.
     var onMoveToDisplay: (@MainActor (DockPreviewWindow, CGDirectDisplayID) -> Void)?
     /// The pointer landed on a card — the controller re-takes its still
@@ -1774,8 +1775,8 @@ private struct DockAskRow: View {
                     .font(.system(size: 11))
                     .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
-                if let preview = ask?.previewLine {
-                    AskPreviewLine(text: preview, size: 11)
+                if let ask, let preview = ask.previewLine {
+                    AskPreviewLine(text: preview, ask: ask, onDetailChange: actions.onAskDetailChanged)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
