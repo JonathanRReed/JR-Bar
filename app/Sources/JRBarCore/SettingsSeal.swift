@@ -643,7 +643,9 @@ public final class SettingsSealCoordinator {
         case "seal_unavailable": return "JR-Bar could not use its Keychain item, so the settings cannot be protected."
         case "changed": return "More than this change is waiting. Review every ignored change in the banner at the top of Settings."
         case "nothing_to_keep": return "There is no ignored change to keep."
-        case "refused": return "JR-Bar could not save the settings, so nothing was changed."
+        // A refusal can follow a change that was already written, so this
+        // says only what is known.
+        case "refused": return "JR-Bar could not finish protecting the settings."
         default: return nil
         }
     }
