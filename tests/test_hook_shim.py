@@ -715,9 +715,10 @@ def test_shim_does_not_hang_on_a_fifo_planted_where_it_reads_or_spools(shim: Pat
 
 
 def test_cut_short_send_publishes_the_spool_before_the_reader_gets_eof(shim, sock_dir, tmp_path):
+    source = Path(__file__).parent / "fixtures" / "hook_cut_short_interpose.c"
     interposer = tmp_path / "hook-cut-short.dylib"
     subprocess.run([
-        "/usr/bin/clang", "-dynamiclib", str(ROOT / "tests" / "fixtures" / "hook_cut_short_interpose.c"),
+        "/usr/bin/clang", "-dynamiclib", str(source),
         "-o", str(interposer),
     ], check=True, capture_output=True, timeout=30)
     payload = '{"hook_event_name":"PostToolUse","session_id":"synthetic"}'
