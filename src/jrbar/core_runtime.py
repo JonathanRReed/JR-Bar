@@ -5434,6 +5434,9 @@ def build_headless_controller_class() -> type:
             self._core_prev_asks: dict[str, Any] | None = None
             self._core_prev_devices: dict[str, bool] | None = None
             self._core_device_inventory_known = False
+            self._core_inventory_error: str | None = None
+            self._core_inventory_timer = None
+            self._core_inventory_start_mounts: dict[Path, str] | None = None
             self._core_extras: dict[str, tuple[float, SessionExtras]] = {}
             self._core_process_records_seen: dict[str, tuple[object, float]] = {}
             # Rows whose last lookup found a live pid the process table had
@@ -5988,7 +5991,8 @@ def build_headless_controller_class() -> type:
             return watch
 
         def _set_device_inventory_active(self, active, *, now=None) -> None:
-            if active != self._device_inventory_active:
+            changed = active != self._device_inventory_active
+            if changed:
                 with self._core_liveness_watch_lock:
                     watch = self._core_liveness_watch
                     if watch is None and active:
@@ -5996,6 +6000,34 @@ def build_headless_controller_class() -> type:
                     if watch is not None:
                         watch.watch_mounts(self._core_mount_changed if active else None)
             super()._set_device_inventory_active(active, now=now)
+            if changed and active and self._core_devices_loading():
+                wait = legacy.STATUS_BAR_DEVICE_POLL_SECONDS + legacy.DEVICE_INVENTORY_SCAN_TIMEOUT
+                self._core_inventory_timer = _schedule_timer(wait, self, "coreInventoryDeadline:", False)
+            elif changed and not active:
+                self._core_cancel_inventory_deadline()
+
+        def _core_cancel_inventory_deadline(self) -> None:
+            if self._core_inventory_timer is not None:
+                self._core_inventory_timer.invalidate()
+                self._core_inventory_timer = None
+
+        def coreInventoryDeadline_(self, timer) -> None:
+            if timer is self._core_inventory_timer and self._core_devices_loading():
+                self._apply_device_inventory_result(legacy.DeviceInventoryResult((), "Device check timed out."))
+
+        def _execute_os_poll_command(self, command):
+            if (command.key == "device-inventory" and not self._core_device_inventory_known
+                    and self._core_inventory_start_mounts is None):
+                from .device_writer import iter_mounts
+
+                # The worker keeps the baseline even if its first result expires.
+                try:
+                    self._core_inventory_start_mounts = {
+                        root: legacy.device_mount_key(root) for root in iter_mounts(legacy.MOUNT_ROOT)
+                    }
+                except OSError as exc:
+                    return legacy.DeviceInventoryResult((), f"Device check failed: {exc}"[:256])
+            return super()._execute_os_poll_command(command)
 
         def _device_inventory_interval(self) -> float:
             watch = self._core_liveness_watch
@@ -8229,13 +8261,18 @@ def build_headless_controller_class() -> type:
             needs_inventory = name in {"firmware_status", "firmware_update", "burn_init", "linked_sync_check"}
             if name in {
                 "set_brightness", "set_device_display", "apply_calibration", "preview_calibration",
-                "what_plays",
             }:
                 needs_inventory = args.get("device") != legacy.VIRTUAL_DEVICE_ID
+            if name == "what_plays":
+                device = args.get("device")
+                needs_inventory = isinstance(device, str) and bool(device) and device != legacy.VIRTUAL_DEVICE_ID
             if name == "preview_program":
                 needs_inventory = (args.get("surface") or "screen_bar") != "screen_bar"
-            if needs_inventory and self._core_devices_loading():
-                raise CommandError("checking_devices", "Still checking for devices. Try again when the check finishes.")
+            if needs_inventory:
+                if self._core_devices_loading():
+                    raise CommandError("checking_devices", "Still checking for devices. Try again when the check finishes.")
+                if self._core_inventory_error is not None:
+                    raise CommandError("devices_unavailable", self._core_inventory_error)
             if not spec.main_thread:
                 return spec.handler(self, args)
             box = CoreCommandBox(name, args)
@@ -9002,25 +9039,38 @@ def build_headless_controller_class() -> type:
 
         def _core_devices_loading(self) -> bool:
             return (self._runtime_started and not self._core_device_inventory_known
-                    and self._device_discovery_cache is None and self.leds_enabled and self._physical_device_demand())
+                    and self._core_inventory_error is None and self._device_discovery_cache is None
+                    and self.leds_enabled and self._physical_device_demand())
 
         def _apply_device_inventory_result(self, result) -> None:
-            first_inventory = result.error is None and self._core_devices_loading()
-            if result.error is None:
-                self._core_device_inventory_known = True
+            first_inventory = not self._core_device_inventory_known
             if first_inventory:
-                self._core_prev_devices = None
+                self._core_cancel_inventory_deadline()
+                if result.error is None:
+                    self._core_device_inventory_known = True
+                    self._core_prev_devices = None
+                self._core_inventory_error = result.error
             super()._apply_device_inventory_result(result)
-            if first_inventory:
-                if self._core_prev_devices is None:
-                    physical = [
-                        d for d in self.status_bar_devices(remember=False)
-                        if d.device_id != legacy.VIRTUAL_DEVICE_ID
-                    ]
-                    self._core_prev_devices, _ = device_transitions(None, physical)
-                self._core_publish_state()
+            if not first_inventory:
+                return
+            if result.error is None:
+                physical = [
+                    d for d in self.status_bar_devices(remember=False)
+                    if d.device_id != legacy.VIRTUAL_DEVICE_ID
+                ]
+                mounts = self._core_inventory_start_mounts
+                identities = {key: identity for key, _, identity in self.last_connected_device_signature or ()}
+                baseline = None if mounts is None else {
+                    d.name: True for d in physical if d.connected and d.root in mounts
+                    and mounts[d.root] == identities.get(d.device_id)
+                }
+                self._core_prev_devices, transitions = device_transitions(baseline, physical)
+                self._core_inventory_start_mounts = None
+                for kind, name, device_id in transitions:
+                    self._core_publish_event(kind, label=name, detail=device_id)
+            self._core_publish_state()
 
-        def _core_device_facts(self, *, devices_loading: bool = False) -> tuple[DeviceFacts, ...]:
+        def _core_device_facts(self, *, hide_physical: bool = False) -> tuple[DeviceFacts, ...]:
             from .led_status import led_count_for_target
 
             facts: list[DeviceFacts] = []
@@ -9033,7 +9083,7 @@ def build_headless_controller_class() -> type:
             # Screen Bar follows the strip", a fact about a different device.
             bar_linked = bool(getattr(self.settings, "link_screen_bar_to_hardware", True))
             devices = self.status_bar_devices(remember=False)
-            if devices_loading:
+            if hide_physical:
                 devices = [device for device in devices if device.device_id == legacy.VIRTUAL_DEVICE_ID]
             strip_connected = dot_connected = False
             for device in devices:
@@ -9333,6 +9383,7 @@ def build_headless_controller_class() -> type:
                 if preference.option("panel_hidden") == "true"
             )
             devices_loading = self._core_devices_loading()
+            devices_error = self._core_inventory_error if self.leds_enabled and self._physical_device_demand() else None
             document = build_state_document(
                 now=wall_now,
                 generation=self._core_state_generation,
@@ -9340,7 +9391,7 @@ def build_headless_controller_class() -> type:
                 ask_statuses=ask_statuses,
                 unseen_completion_ids=unseen,
                 operator_state=getattr(self, "current_operator_state", None),
-                devices=self._core_device_facts(devices_loading=devices_loading),
+                devices=self._core_device_facts(hide_physical=devices_loading or devices_error is not None),
                 usage_state=usage_state,
                 usage_samples=samples,
                 usage_privacy_mode=getattr(getattr(self, "_jrbar_provider_presentation_settings", None),
@@ -9379,6 +9430,8 @@ def build_headless_controller_class() -> type:
             )
             if devices_loading:
                 document["devices_loading"] = True
+            elif devices_error is not None:
+                document["devices_error"] = devices_error
             firmware = getattr(self, "_jrbar_firmware", None)
             if firmware is not None:
                 # The update job, while one exists (firmware_update.py).

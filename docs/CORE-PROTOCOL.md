@@ -501,11 +501,15 @@ its deduplicated state.
 
 When `devices_loading` is true, the daemon is still checking for physical
 devices. The Screen Bar can already appear in `devices`. The daemon
-continues to publish agents, asks and usage. The first inventory clears
-the flag, even if it finds nothing, and sets the baseline for arrival events.
-A full state without the flag or a delta with a null `devices_loading`
-slice clears the pending state. Device commands that depend on the
-inventory return `checking_devices` until the check finishes.
+continues to publish agents, asks and usage. The check clears the flag on
+success, failure or timeout. If it fails or times out, `devices_error`
+contains the reason. The daemon retries and clears the error on success.
+Both fields are optional. A full state without a field or a delta with a
+null slice clears it. Commands that depend on the physical inventory return
+`checking_devices` while the check runs and `devices_unavailable` while
+the error is present. `what_plays` can return the mix catalog throughout.
+Mounts already present when the first scan starts stay quiet. Devices
+that arrive after the scan starts can produce a `device_connected` event.
 
 ```json
 {"t":"state","v":1,"generation":4812,"now":1788982892.4,

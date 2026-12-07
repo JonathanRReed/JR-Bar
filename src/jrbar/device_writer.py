@@ -687,9 +687,6 @@ def discover_devices(
     excluded_roots: tuple[str, ...] = (),
 ) -> list[DeviceCandidate]:
     file_name = _validated_file_name(file_name)
-    if not _is_unlinked_directory(mount_root):
-        return []
-
     candidates: list[DeviceCandidate] = []
     excluded = frozenset(excluded_roots)
     for volume in sorted(iter_mounts(mount_root), key=lambda path: path.name.lower()):
@@ -743,12 +740,10 @@ def _is_unlinked_directory(path: Path) -> bool:
 
 
 def iter_mounts(mount_root: Path) -> Iterable[Path]:
-    if not _is_unlinked_directory(mount_root):
+    mode = mount_root.lstat().st_mode
+    if not stat.S_ISDIR(mode):
         return ()
-    try:
-        children = list(mount_root.iterdir())
-    except OSError:
-        return ()
+    children = list(mount_root.iterdir())
 
     mounts: list[Path] = []
     for child in children:
