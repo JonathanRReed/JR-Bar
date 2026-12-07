@@ -43,7 +43,7 @@ struct MonitorWordsTests {
     }
 
     @Test func supervisorStatesAreSentences() {
-        #expect(MonitorWords.restarting(failures: 2, delay: 1.6) == "The background service stopped. Restarting in 2 s.")
+        #expect(MonitorWords.restarting(failures: 2, delay: 1.6) == "The background service stopped. A restart is scheduled.")
         #expect(MonitorWords.crashed(failures: 10) == "The background service crashed 10 times.")
         #expect(MonitorWords.crashed(failures: 1) == "The background service crashed once.")
     }

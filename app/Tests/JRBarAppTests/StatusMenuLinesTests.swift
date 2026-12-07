@@ -82,7 +82,7 @@ struct StatusMenuLinesTests {
                                         supervisor: .backingOff(failures: 2, delay: 1.5))
                 == MonitorWords.label)
         #expect(MonitorWords.menuHint(.disconnected(reason: "x"), supervisor: .backingOff(failures: 2, delay: 1.5))
-                .contains("Restarting in 2 s."))
+                .contains("A restart is scheduled."))
     }
 
     @Test func aConnectionProblemDoesNotClaimTheServiceStopped() {

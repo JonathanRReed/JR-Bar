@@ -1,5 +1,7 @@
 import Foundation
+import Observation
 import SwiftUI
+import Synchronization
 import Testing
 @testable import JRBarApp
 @testable import JRBarCore
@@ -87,7 +89,7 @@ struct WordsAndStatesAppTests {
         Stopped(name: "crashed", connection: .disconnected(reason: "stopped"), supervisor: .crashed(failures: 5)),
     ]
 
-    private static func core(_ state: Stopped) -> CoreModel {
+    private static func makeCore(_ state: Stopped) -> CoreModel {
         let core = CoreModel()
         core.handle(state.connection)
         core.supervisorState = state.supervisor
@@ -98,7 +100,7 @@ struct WordsAndStatesAppTests {
           arguments: ["refused", "closed", "retrying", "backing off", "crashed"])
     func everySurfaceAgrees(_ name: String) throws {
         let state = try #require(Self.stoppedStates.first { $0.name == name })
-        let core = Self.core(state)
+        let core = Self.makeCore(state)
         let expected = MonitorWords.offlineNotice(core.connection, supervisor: state.supervisor)
         #expect(expected.title == MonitorWords.headline(core.connection, supervisor: state.supervisor))
         #expect(expected.actionTitle == MonitorWords.restartAction)
@@ -118,6 +120,7 @@ struct WordsAndStatesAppTests {
 
         // Usage Center, empty because nothing was ever read.
         let usage = UsageCenterStore(core: core)
+        usage.restartService = {}
         let empty = try #require(usage.emptyState)
         #expect(empty.title == expected.title)
         #expect(empty.actionTitle == expected.actionTitle)
@@ -185,7 +188,7 @@ struct WordsAndStatesAppTests {
 
     @Test("the Usage Center's empty button is the restart while the service is stopped, the Agents page while it is live")
     func usageCenterEmptyAction() throws {
-        let stopped = UsageCenterStore(core: Self.core(Self.stoppedStates[0]))
+        let stopped = UsageCenterStore(core: Self.makeCore(Self.stoppedStates[0]))
         var restarted = 0
         stopped.restartService = { restarted += 1 }
         stopped.performEmptyAction()
@@ -198,10 +201,105 @@ struct WordsAndStatesAppTests {
         #expect(liveStore.emptyState?.title == "No usage yet")
     }
 
+    @Test("with nothing to restart, no restart is offered and none is announced")
+    func noSupervisorNoRestart() throws {
+        let usage = UsageCenterStore(core: Self.makeCore(Self.stoppedStates[0]))
+        #expect(usage.restartService == nil)
+        #expect(usage.emptyState?.actionTitle == nil)
+        let store = makePanel()
+        store.restartCore()
+        #expect(store.toast == nil, "nothing is restarting, so nothing says it is")
+    }
+
+    @Test("a first update still pending is not an outage in the Usage Center")
+    func usageCenterWaiting() throws {
+        let core = CoreModel()
+        core.handle(.connected)
+        let empty = try #require(UsageCenterStore(core: core).emptyState)
+        #expect(empty.title == MonitorWords.waiting)
+        #expect(empty.actionTitle == nil)
+    }
+
+    @Test("the Overview says starting on the first try and unavailable when it may not connect")
+    func overviewServiceWords() {
+        var starting = OverviewLinkage.Snapshot()
+        starting.connecting = true
+        starting.service = MonitorWords.headline(.connecting(attempt: 1))
+        #expect(OverviewLinkage.links(starting).first { $0.group == .core }?.subtitle == MonitorWords.starting)
+        var refused = OverviewLinkage.Snapshot()
+        refused.service = MonitorWords.headline(.disconnected(reason: "permission denied"))
+        #expect(OverviewLinkage.links(refused).first { $0.group == .core }?.subtitle == "Background service unavailable")
+    }
+
+    @Test("an Integrations row keeps its own status while live and drops the repeated headline when not")
+    func integrationRowStatus() {
+        let live = IntegrationStatus.subtitle("Connected", live: true, service: MonitorWords.connected)
+        #expect(live == "Connected")
+        let offline = IntegrationStatus.subtitle(MonitorWords.label, live: false, service: MonitorWords.label)
+        #expect(offline == nil)
+    }
+
+    /// Moments where nothing shows the process stopped, so no surface may say it did.
+    private static let unproven: [Stopped] = [
+        Stopped(name: "first attempt", connection: .connecting(attempt: 1), supervisor: nil),
+        Stopped(name: "waiting for the first update", connection: .connected, supervisor: nil),
+        Stopped(name: "refused entry", connection: .disconnected(reason: "permission denied"), supervisor: nil),
+        Stopped(name: "closed while running", connection: .disconnected(reason: "core closed the socket"),
+                supervisor: .running(pid: 42)),
+    ]
+
+    @Test("without evidence that it stopped, no surface says stopped",
+          arguments: ["first attempt", "waiting for the first update", "refused entry", "closed while running"])
+    func noSurfaceSaysStopped(_ name: String) throws {
+        let state = try #require(Self.unproven.first { $0.name == name })
+        let core = Self.makeCore(state)
+        let headline = core.serviceHeadline
+        #expect(headline != MonitorWords.label)
+        let settings = SettingsStore(core: core)
+        let overview = OverviewStore(core: core)
+        let utility = AgentUtility.snapshot(of: core)
+        let dot = DotRoleReadout.make(chosen: .extend, includeCompletions: false, live: false,
+                                      service: headline, dot: nil)
+        let bar = ScreenBarSourceLine.describe(live: false, mirrorSetting: false, stripPresent: false, phaseOffsetMs: nil,
+                                               why: nil, rejection: nil, motionNote: nil, followingAlcove: false,
+                                               service: headline)
+        let agent = SetupAgent(id: "claude", name: "Claude", hookStatus: nil)
+        var words: [String] = [headline, dot.headline, bar, utility.service,
+                               agent.statusWord(monitorLive: false, service: headline),
+                               SettingsConnectionWords.line(core, live: false),
+                               StatusMenuLines.monitor(core.connection, hasState: false, supervisor: state.supervisor)]
+        words.append(UsageCenterStore(core: core).emptyState?.title ?? "")
+        words.append(overview.links.first { $0.group == .core }?.subtitle ?? "")
+        if settings.serviceStopped { words.append(settings.offlineNotice.title) }
+        for line in words {
+            #expect(!line.localizedCaseInsensitiveContains("service stopped"), "\(name): \(line)")
+        }
+        #expect(utility.service == headline)
+        #expect(UsageCenterStore(core: core).emptyState?.title == headline)
+    }
+
+    @Test("surfaces take the headline from one place instead of writing stopped themselves")
+    func surfacesAskForTheHeadline() throws {
+        var offenders: [String] = []
+        for file in Self.swiftFiles() where !file.path.contains("/JRBarCore/") {
+            let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+            for line in lines where line.contains("MonitorWords.label") {
+                let code = line.trimmingCharacters(in: .whitespaces)
+                // A default value for a view or a closure no live app leaves unset.
+                let isDefault = code.contains("= MonitorWords.label") || code.contains("= { MonitorWords.label }")
+                    || code.contains("SetupNote(MonitorWords.label") || code.contains("?? MonitorWords.label")
+                    || code.hasPrefix("case .fileFeeds") || code.hasPrefix("id: \"agents.offline\"")
+                    || code.hasPrefix("//")
+                if !isDefault { offenders.append("\(file.lastPathComponent): \(code)") }
+            }
+        }
+        #expect(offenders.isEmpty, "\(offenders.joined(separator: "\n"))")
+    }
+
     @Test("a stopped service never says nothing was found")
     func neverNothingFound() {
         for state in Self.stoppedStates {
-            let notice = MonitorWords.offlineNotice(Self.core(state).connection, supervisor: state.supervisor)
+            let notice = MonitorWords.offlineNotice(Self.makeCore(state).connection, supervisor: state.supervisor)
             for words in [notice.title, notice.detail, notice.actionTitle] {
                 #expect(!words.localizedCaseInsensitiveContains("no providers"), "\(words)")
                 #expect(!words.localizedCaseInsensitiveContains("open providers"), "\(words)")
@@ -236,14 +334,14 @@ struct WordsAndStatesAppTests {
 
     // MARK: UX-6 toasts
 
-    private func panel() -> PanelStore {
+    private func makePanel() -> PanelStore {
         PanelStore(core: CoreModel(), draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.tests"))!,
                    screenBarShown: false)
     }
 
     @Test("a confirmation is brief and a sentence to read stays long enough to read")
     func toastDurations() {
-        let store = panel()
+        let store = makePanel()
         store.show(toast: "Copied", kind: .confirmation)
         #expect(store.toastLifeSeconds == ToastLife.floor)
         #expect(!store.toastWaitsForReader)
@@ -260,7 +358,7 @@ struct WordsAndStatesAppTests {
 
     @Test("a toast stays while the pointer or focus is on it and a click puts it away")
     func toastHoldAndDismiss() {
-        let store = panel()
+        let store = makePanel()
         store.show(toast: "The agent already moved on. Open the session to see what it needs.", kind: .message)
         #expect(store.toast != nil)
         store.toastHold(true)
@@ -334,5 +432,114 @@ struct WordsAndStatesAppTests {
         #expect(AskHold.help(last, at: now)?.contains("1 more second.") == true)
         let free = CoreAsk(session: "claude:one", kind: "permission", summary: "Run a command", answerable: true)
         #expect(AskHold.words(free, at: now) == nil)
+    }
+
+    @Test("a quiet hold's countdown is redrawn by the panel's one-second clock")
+    func holdCountdownTicks() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let held = CoreAsk(session: "claude:one", kind: "permission", summary: "Run a command", answerable: true,
+                           decision: CoreAskDecision(holdUntil: now.timeIntervalSince1970 + 40, always: false))
+        let store = makePanel()
+        store.now = now
+        let view = AskHoldReadout(ask: held, store: store, now: now)
+        let redraws = Mutex(0)
+        withObservationTracking {
+            _ = view.body.body
+        } onChange: {
+            redraws.withLock { $0 += 1 }
+        }
+        store.now = now.addingTimeInterval(1)
+        #expect(redraws.withLock { $0 } == 1)
+    }
+
+    // MARK: Which keys a card claims
+
+    private func question(_ id: String) -> SessionRow {
+        let choice = CoreAskChoice(question: "Which one?", options: ["Alpha", "Beta"])
+        let decision = CoreAskDecision(holdUntil: Date().timeIntervalSince1970 + 600, always: false, choices: [choice])
+        return SessionRow(session: CoreSession(id: id, provider: "claude", mode: "waiting", lifecycle: "active",
+                                               ask: CoreAsk(session: id, kind: "input", summary: "Which one?",
+                                                            answerable: true, decision: decision)),
+                          pinnedAsk: nil)
+    }
+
+    @Test("a card only names the keys that would answer it, with mixed and several held questions")
+    func hintsMatchTheKeys() {
+        let mixed = [ask("claude:run"), question("claude:pick")]
+        #expect(PanelStore.chordOwner(.approve, selectedID: nil, askRows: mixed) == "claude:run")
+        #expect(PanelStore.chordOwner(.option(0), selectedID: nil, askRows: mixed) == "claude:pick")
+        #expect(PanelStore.chordOwner(.deny, selectedID: nil, askRows: mixed) == nil)
+        #expect(!AskKeyHints.verdict(ownsApprove: true, ownsDeny: false).contains("⌘D"))
+        #expect(AskKeyHints.verdict(ownsApprove: true, ownsDeny: false).contains("⌘Return"))
+        #expect(AskKeyHints.verdict(ownsApprove: false, ownsDeny: true).contains("⌘D"))
+
+        let two = [question("claude:a"), question("claude:b")]
+        #expect(PanelStore.chordOwner(.option(0), selectedID: nil, askRows: two) == nil)
+        #expect(!AskKeyHints.option("Alpha", index: 0, owns: false).contains("⌘"))
+        #expect(AskKeyHints.option("Alpha", index: 0, owns: true).contains("(⌘1)"))
+        #expect(!AskKeyHints.choosing(ownsOption: false, ownsDeny: false).contains("⌘"))
+        #expect(AskKeyHints.choosing(ownsOption: false, ownsDeny: true).contains("⌘D"))
+    }
+
+    private func panelWithAsks(_ ids: [String]) -> PanelStore {
+        let asks = ids.map { CoreAsk(session: $0, kind: "permission", summary: "Run a command", answerable: true) }
+        let sessions = zip(ids, asks).map { CoreSession(id: $0, provider: "claude", mode: "waiting", lifecycle: "active", ask: $1) }
+        let core = WindowsRenderProofTests.liveCore(CoreState(sessions: sessions, asks: asks))
+        let store = PanelStore(core: core, draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.tests"))!,
+                               screenBarShown: false)
+        store.screenHeight = 700
+        return store
+    }
+
+    @Test("with several asks the heading says how to choose one")
+    func askHeadingCue() {
+        #expect(panelWithAsks(["claude:one"]).askKeyCue == nil)
+        #expect(panelWithAsks(["claude:one", "claude:two"]).askKeyCue == "↑ ↓ to choose")
+    }
+
+    // MARK: A toast in its own row
+
+    @Test("a message to read takes a row of its own and a brief confirmation does not")
+    func readerToastHasItsOwnRow() {
+        let store = panelWithAsks(["claude:one"])
+        let bare = PanelComposition(store: store).totalHeight
+        store.show(toast: "Copied", kind: .confirmation)
+        #expect(PanelComposition(store: store).totalHeight == bare)
+        store.show(toast: PanelStore.chordAmbiguousLine, kind: .refusal)
+        #expect(PanelComposition(store: store).totalHeight > bare)
+        store.dismissToast()
+        #expect(PanelComposition(store: store).totalHeight == bare)
+    }
+
+    @Test("the row a message takes holds all of it at every panel width", arguments: [CGFloat(320), 360, 372])
+    func toastRowFits(_ width: CGFloat) {
+        let messages = [PanelStore.chordAmbiguousLine,
+                        "The agent already moved on. Open the session to see what it needs.",
+                        "That ask needs Accessibility to answer from here.",
+                        "Clear failed: The background service did not answer in time. Try again."]
+        for message in messages {
+            for actionTitle in [nil, "Open Settings"] {
+                let action = actionTitle.map { title in (title: title, run: {}) }
+                let toast = ToastView(text: message, action: action, reduced: true, waitsForReader: true, bottomInset: 0)
+                let needed = NSHostingView(rootView: toast.frame(width: width)).fittingSize.height
+                let room = ToastView.rowHeight(message, actionTitle: actionTitle, width: 320)
+                #expect(needed <= room, "\(message) needs \(needed), has \(room)")
+            }
+        }
+    }
+
+    @Test("a toast to read, with or without a button, can be dismissed where it is", arguments: [false, true])
+    func toastDismissControl(_ hasAction: Bool) throws {
+        var dismissed = 0
+        let action: (title: String, run: () -> Void)? = hasAction ? (title: "Open Settings", run: {}) : nil
+        let toast = ToastView(text: "That ask needs Accessibility to answer from here.", action: action,
+                              reduced: true, waitsForReader: true, onDismiss: { dismissed += 1 })
+        let host = NSHostingView(rootView: toast.frame(width: 320))
+        host.frame.size = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        #expect(PolishRound2Tests.buttonLabels(host).contains("Dismiss message"))
+        let button = PolishRound2Tests.element(host, labelled: "Dismiss message")
+        _ = button?.perform(NSSelectorFromString("accessibilityPerformPress"))
+        #expect(dismissed == 1)
     }
 }

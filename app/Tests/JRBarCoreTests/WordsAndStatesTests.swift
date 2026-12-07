@@ -70,13 +70,41 @@ struct WordsAndStatesTests {
         #expect(MonitorWords.phase(.idle, hasState: false) == .offline)
     }
 
+    @Test("nothing is called stopped without evidence that it stopped")
+    func stoppedNeedsEvidence() {
+        #expect(MonitorWords.headline(.connecting(attempt: 1)) == MonitorWords.starting)
+        for raw in ["core closed the socket", "connection refused", "something new"] {
+            #expect(MonitorWords.headline(.disconnected(reason: raw), supervisor: .running(pid: 7))
+                    == "Background service unavailable", "its process is running: \(raw)")
+        }
+    }
+
+    @Test("a socket JR-Bar may not open says so instead of only retrying", .timeLimit(.minutes(1)))
+    func permissionRefusalReachesTheApp() async throws {
+        let folder = (NSTemporaryDirectory() as NSString).appendingPathComponent("jr-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o000])
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+            try? FileManager.default.removeItem(atPath: folder)
+        }
+        let log = CoreClientTests.EventLog()
+        let client = CoreClient(socketPath: folder + "/c.sock") { log.add($0) }
+        client.start()
+        defer { client.stop() }
+        let heard = await CoreClientTests.wait { !log.disconnectReasons.isEmpty || log.connectAttempts > 2 }
+        #expect(heard)
+        let reason = try #require(log.disconnectReasons.first, "the refusal never reached the app")
+        #expect(MonitorWords.headline(.disconnected(reason: reason)) == "Background service unavailable")
+    }
+
     @Test("the cause line says why the service stopped, from the supervisor first")
     func causeLine() {
         #expect(MonitorWords.offlineCause(.disconnected(reason: "connection refused")) == "The background service is not running.")
         #expect(MonitorWords.offlineCause(.connected, supervisor: .crashed(failures: 5)) == "The background service crashed 5 times.")
         #expect(MonitorWords.offlineCause(.connected, supervisor: .crashed(failures: 1)) == "The background service crashed once.")
         #expect(MonitorWords.offlineCause(.idle, supervisor: .backingOff(failures: 1, delay: 4))
-                == "The background service stopped. Restarting in 4 s.")
+                == "The background service stopped. A restart is scheduled.")
     }
 
     @Test("what a surface still shows is said once, after the cause")

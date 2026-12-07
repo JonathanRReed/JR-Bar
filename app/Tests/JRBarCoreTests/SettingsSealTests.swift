@@ -234,7 +234,7 @@ struct SettingsSealTests {
         seal.settingsArrived(frame(["state": "not_sealed"]), authenticated: true)
         await seal.pendingAdoption?.value
         #expect(daemon.sent == ["adopt_seal"])
-        #expect(seal.notice == .notSealed(reason: "JR-Bar could not save the settings, so nothing was changed."))
+        #expect(seal.notice == .notSealed(reason: "JR-Bar could not finish protecting the settings."))
         #expect(store.stored?.sealedBefore == false, "a refusal records nothing")
 
         seal.settingsArrived(frame(["state": "not_sealed"]), authenticated: false)
