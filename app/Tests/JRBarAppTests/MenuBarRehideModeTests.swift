@@ -106,4 +106,24 @@ struct MenuBarRehideModeRegressionTests {
         }
         #expect(fixture.hides == 1)
     }
+
+    @Test func changingTimedDurationKeepsTheItemBarCloseClock() throws {
+        let fixture = Fixture(.timed)
+        defer { fixture.reveal.stop() }
+        fixture.settings.rehideSeconds = 3
+        fixture.reveal.rearm()
+        fixture.reveal.noteBarClosed()
+        let closeClock = try #require(fixture.clocks.last)
+        #expect(closeClock.seconds == 0.6)
+        let clockCount = fixture.clocks.count
+        let cancellationCount = fixture.cancellations
+
+        fixture.settings.rehideSeconds = 10
+        fixture.reveal.noteRehideSettings()
+        #expect(fixture.clocks.count == clockCount)
+        #expect(fixture.cancellations == cancellationCount)
+        closeClock.fire()
+        #expect(!fixture.reveal.revealed)
+        #expect(fixture.hides == 1)
+    }
 }

@@ -120,7 +120,7 @@ final class MenuBarReveal {
     /// The armed rehide's cancel token, whatever clock supplied it.
     private var cancelPendingRehide: (() -> Void)?
     private var rehideRevision = 0
-    private enum RehideReason { case gesture, rule, focusChange }
+    private enum RehideReason { case gesture, barClose, rule, focusChange }
     private var rehideReason: RehideReason?
     private var revealMode: MenuBarSettings.RehideMode?
     private var revealSeconds: TimeInterval?
@@ -682,7 +682,7 @@ final class MenuBarReveal {
     /// Apply a changed rehide setting to the items already revealed.
     func noteRehideSettings() {
         let current = settings()
-        let durationChanged = current.rehideMode == .timed && !revealedByHover
+        let durationChanged = current.rehideMode == .timed && rehideReason == .gesture && !revealedByHover
             && current.rehideSeconds != revealSeconds
         guard current.rehideMode != revealMode || durationChanged else { return }
         revealMode = current.rehideMode
@@ -702,7 +702,7 @@ final class MenuBarReveal {
     func noteBarClosed() {
         guard revealed else { return }
         if settings().rehideMode == .timed {
-            armRehide(0.6)
+            armRehide(0.6, reason: .barClose)
         } else {
             cancelReveal()
             onHide()
@@ -711,7 +711,7 @@ final class MenuBarReveal {
 
     /// The settings-driven clock. Click-scoped mode arms none — a
     /// click off the row (`outsideDown`) is the only fold it knows.
-    private func armRehide(_ seconds: TimeInterval) {
+    private func armRehide(_ seconds: TimeInterval, reason: RehideReason = .gesture) {
         let current = settings()
         revealMode = current.rehideMode
         revealSeconds = current.rehideSeconds
@@ -719,7 +719,7 @@ final class MenuBarReveal {
             if rehideReason == .gesture { cancelRehideClock() }
             return
         }
-        armClock(seconds, reason: .gesture)
+        armClock(seconds, reason: reason)
     }
 
     /// The clock itself — the explicit `rearm(for:)` seconds and the
@@ -747,7 +747,7 @@ final class MenuBarReveal {
     private func rehideTimerFired(_ reason: RehideReason) {
         // A cancelled reveal owes no hide — the covers already stand.
         guard revealed else { return }
-        if reason == .gesture, settings().rehideMode != .timed { return }
+        if (reason == .gesture || reason == .barClose), settings().rehideMode != .timed { return }
         if reason == .focusChange {
             guard settings().rehideMode == .focusChange else { return }
             if itemMenuOpen() || suppressed() || holdOpen {
