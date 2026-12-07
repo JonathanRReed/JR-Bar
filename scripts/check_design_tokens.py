@@ -75,6 +75,9 @@ ICON_BUTTON_KEY = "icon-label: icon-only button without accessibilityLabel"
 _BUTTON_HEAD = re.compile(r"(?<![\w.])Button\b(?!\s*[:,)])")
 _CLOSURE_HEAD = re.compile(r"\s*(?:(\w+)\s*:\s*)?\{")
 _MODIFIER = re.compile(r"\s*\.\w+")
+_TOKEN_TYPE = re.compile(r"\.jrbarType\s*\(")
+_VIEW_ARGUMENT = re.compile(r"\s*([({])")
+FOREGROUND_ORDER_KEY = "foreground-after-type: .foregroundStyle after .jrbarType"
 
 
 def _balanced(code: str, start: int, opener: str, closer: str) -> int:
@@ -88,6 +91,23 @@ def _balanced(code: str, start: int, opener: str, closer: str) -> int:
             if depth == 0:
                 return index
     return len(code) - 1
+
+
+def foreground_after_type(code: str):
+    """Yield the type and foreground offsets on a single view chain."""
+    for token in _TOKEN_TYPE.finditer(code):
+        cursor = _balanced(code, token.end() - 1, "(", ")") + 1
+        while modifier := _MODIFIER.match(code, cursor):
+            argument = _VIEW_ARGUMENT.match(code, modifier.end())
+            if argument is None:
+                break
+            name = modifier.group().lstrip()
+            if name == ".foregroundStyle":
+                yield token.start(), modifier.end() - len(name)
+            opener = argument[1]
+            cursor = _balanced(code, argument.end() - 1, opener, ")" if opener == "(" else "}") + 1
+            while closure := _CLOSURE_HEAD.match(code, cursor):
+                cursor = _balanced(code, closure.end() - 1, "{", "}") + 1
 
 
 def icon_buttons_without_label(text: str, code: str):
@@ -249,6 +269,9 @@ def offenders(source: str, path: str = "") -> Counter[str]:
     for offset in icon_buttons_without_label(text, code):
         if source.count("\n", 0, offset) not in exception_lines:
             found[ICON_BUTTON_KEY] += 1
+    late_styles = {offset for _, offset in foreground_after_type(code)}
+    if late_styles:
+        found[FOREGROUND_ORDER_KEY] = len(late_styles)
     for kind, pattern in PATTERNS.items():
         if kind in {"semantic-font", "semantic-small", "font-floor", "font-floor-arg", "raw-tertiary", "status-colour", "elapsed-unit"} and "/Notch/" in path:
             continue

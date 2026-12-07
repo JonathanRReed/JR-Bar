@@ -343,11 +343,11 @@ struct OverviewSessionInspector: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: answered ? "checkmark.circle" : "hand.raised.fill")
-                    .jrbarType(.caption).fontWeight(.semibold)
                     .foregroundStyle(tint)
+                    .jrbarType(.caption).fontWeight(.semibold)
                 Text(Self.askHeading(ask))
-                    .jrbarType(.caption).fontWeight(.semibold)
                     .foregroundStyle(tint)
+                    .jrbarType(.caption).fontWeight(.semibold)
                 Spacer(minLength: 4)
                 OverviewWaitingText(entry: entry, store: store)
             }
@@ -581,10 +581,10 @@ struct OverviewSessionInspector: View {
             OverviewInspectorSection(title: "Tools used") {
                 HStack(spacing: 6) {
                     Text("observed")
+                        .foregroundStyle(Color.accentColor)
                         .jrbarType(.caption).fontWeight(.semibold)
                         .padding(.horizontal, 5).padding(.vertical, 1.5)
                         .background(Color.accentColor.opacity(0.14), in: .capsule)
-                        .foregroundStyle(Color.accentColor)
                     Text("\(map.totalCalls) calls in the loaded transcript")
                         .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }

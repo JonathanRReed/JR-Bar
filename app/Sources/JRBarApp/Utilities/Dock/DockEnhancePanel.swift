@@ -502,7 +502,7 @@ struct DockPreviewView: View {
             if let failure = content.actionFailure {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .font(.system(size: 11))
-                    .foregroundStyle(DockChrome.caution)
+                    .foregroundStyle(Tone.ask.textColor)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, content.hasNativeCard ? content.previewSize.widgetPadding : 2)
@@ -1231,7 +1231,7 @@ struct DockPreviewCard: View {
                     // What the agent in this window is doing — the fact the
                     // panel's row would show, one quiet line.
                     Text(agent.statusLine)
-                        .foregroundStyle(agent.isWaiting ? AnyShapeStyle(agent.accent) : AnyShapeStyle(JRBarTokens.Ink.secondary))
+                        .foregroundStyle(agent.isWaiting ? Tone.ask.textColor : JRBarTokens.Ink.secondary)
                         .jrbarType(.caption).fontWeight(agent.isWaiting ? .semibold : .regular)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -1665,7 +1665,7 @@ private struct DockPreviewCompactRow: View {
                     // verbs stand on hover.
                     Text(agent.statusLine)
                         .font(.system(size: 11, weight: agent.isWaiting ? .semibold : .regular))
-                        .foregroundStyle(agent.isWaiting ? AnyShapeStyle(agent.accent) : AnyShapeStyle(JRBarTokens.Ink.secondary))
+                        .foregroundStyle(agent.isWaiting ? Tone.ask.textColor : JRBarTokens.Ink.secondary)
                         .lineLimit(1)
                         .frame(maxWidth: 130, alignment: .trailing)
                 }

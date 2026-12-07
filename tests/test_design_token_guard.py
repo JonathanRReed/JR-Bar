@@ -157,9 +157,24 @@ def test_typography_migration_cannot_be_reopened_with_an_allowance():
     ('Text("x").foregroundStyle(AnyShapeStyle(.tertiary))', "raw-tertiary"),
     ('AskPreviewLine(text: preview, size: 10.5, tint: .secondary)', "font-floor-arg"),
     ('AskRiskMark(size: 10)', "font-floor-arg"),
+    ('Text("Age").jrbarType(.caption).foregroundStyle(ink)', "foreground-after-type"),
+    ('Text("Age").jrbarType(.caption)\n// Explain the ink\n.padding(edge(1))\n.foregroundStyle(ink)', "foreground-after-type"),
+    ('Text("Age").jrbarType(.caption).background { Color.clear }.foregroundStyle(ink)', "foreground-after-type"),
+    ('Text("Age").jrbarType(.caption).confirmationDialog(title, isPresented: shown) { actions } message: { note }.foregroundStyle(ink)',
+     "foreground-after-type"),
 ])
 def test_rejects_ui_drift(source, kind):
     assert any(hit.startswith(kind + ":") for hit in offenders(source))
+
+
+@pytest.mark.parametrize("source", [
+    'Text("Age").foregroundStyle(ink).jrbarType(.caption)',
+    'VStack { Text("Age").jrbarType(.caption) }.foregroundStyle(ink)',
+    'Text(".jrbarType(.caption).foregroundStyle(ink)")',
+    'Text("Age").jrbarType(.caption)\nText("Status").foregroundStyle(ink)',
+])
+def test_foreground_guard_only_checks_the_same_view_chain(source):
+    assert not any(hit.startswith("foreground-after-type:") for hit in offenders(source))
 
 
 @pytest.mark.parametrize("source", [

@@ -58,12 +58,13 @@ struct AskDetailPalette {
     var well: Color
     var edge: Color
 
-    static let panel = AskDetailPalette(text: Color.primary.opacity(0.85), secondary: .secondary,
+    static let panel = AskDetailPalette(text: JRBarTokens.Ink.label, secondary: JRBarTokens.Ink.secondary,
                                         well: Color.primary.opacity(0.06), edge: Color.primary.opacity(0.07))
 
     static func notch(_ style: NotchCardStyle) -> AskDetailPalette {
-        AskDetailPalette(text: style == .island ? Color.white.opacity(0.85) : Color.primary.opacity(0.85),
-                         secondary: style.subColor, well: style.chipFaint, edge: style.hairline)
+        // The type modifier supplied label ink to both before the styles moved.
+        AskDetailPalette(text: JRBarTokens.Ink.label, secondary: JRBarTokens.Ink.label,
+                         well: style.chipFaint, edge: style.hairline)
     }
 }
 
@@ -147,8 +148,8 @@ struct AskDetailView: View {
                 let note = commandExcerpt ? "Review the full command in the originating session." : AskDetailCopy.footnote(detail)
                 if let note {
                     Text(note)
-                        .jrbarType(.caption)
                         .foregroundStyle(palette.secondary)
+                        .jrbarType(.caption)
                         .lineLimit(commandExcerpt ? 2 : 1)
                 }
                 if detail.plan != nil {
@@ -170,8 +171,8 @@ struct AskDetailView: View {
                 .lineLimit(1)
             ForEach(Array(AskDetailCopy.pathLines(edit).enumerated()), id: \.offset) { _, path in
                 Text(path)
-                    .jrbarType(.caption).fontDesign(.monospaced)
                     .foregroundStyle(palette.secondary)
+                    .jrbarType(.caption).fontDesign(.monospaced)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -191,8 +192,8 @@ struct AskDetailView: View {
         }
         return SnapshotScrollView {
             Text(text)
-                .jrbarType(.caption).fontDesign(.monospaced)
                 .foregroundStyle(palette.text)
+                .jrbarType(.caption).fontDesign(.monospaced)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .padding(6)
@@ -212,8 +213,8 @@ struct AskDetailView: View {
     private var planAction: some View {
         HStack(spacing: 8) {
             Text(AskDetailCopy.planNote)
-                .jrbarType(.caption)
                 .foregroundStyle(palette.secondary)
+                .jrbarType(.caption)
                 .lineLimit(1)
                 .layoutPriority(-1)
             Spacer(minLength: 4)

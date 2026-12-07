@@ -8,7 +8,7 @@ public struct SectionHeader: View {
     public init(_ title: String) { self.title = title }
 
     public var body: some View {
-        Text(title).jrbarType(.section).foregroundStyle(neutralInk.secondary)
+        Text(title).foregroundStyle(neutralInk.secondary).jrbarType(.section)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -103,7 +103,7 @@ public struct StatusBanner<Action: View>: View {
                 .foregroundStyle(tint).padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
                 if !message.isEmpty { Text(message).jrbarType(.headline) }
-                if let detail { Text(detail).jrbarType(.caption).foregroundStyle(neutralInk.secondary) }
+                if let detail { Text(detail).foregroundStyle(neutralInk.secondary).jrbarType(.caption) }
                 if actionBelow { action.buttonStyle(.bordered).controlSize(.small).padding(.top, JRBarTokens.Space.xs) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -185,7 +185,7 @@ public struct SettingsRow<Control: View>: View {
         SettingsControlLayout {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).jrbarType(.body)
-                if let subtitle { Text(subtitle).jrbarType(.caption).foregroundStyle(neutralInk.secondary) }
+                if let subtitle { Text(subtitle).foregroundStyle(neutralInk.secondary).jrbarType(.caption) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: JRBarTokens.Space.sm) { control }.controlSize(.small)
@@ -213,7 +213,7 @@ public struct SettingsNavigationRow: View {
     public var body: some View {
         Button(action: action) {
             SettingsRow(title, subtitle: subtitle) {
-                Image(systemName: "chevron.right").jrbarType(.caption).foregroundStyle(neutralInk.tertiary)
+                Image(systemName: "chevron.right").foregroundStyle(neutralInk.tertiary).jrbarType(.caption)
             }
             .background(hovering ? neutralInk.hover : .clear)
             .contentShape(Rectangle())
@@ -245,8 +245,8 @@ public struct SettingsExpansionRow<Content: View>: View {
             Button { expanded.toggle() } label: {
                 SettingsRow(title, subtitle: subtitle) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .jrbarType(.caption)
                         .foregroundStyle(neutralInk.tertiary)
+                        .jrbarType(.caption)
                 }
                 .background(hovering ? neutralInk.hover : .clear)
                 .contentShape(Rectangle())

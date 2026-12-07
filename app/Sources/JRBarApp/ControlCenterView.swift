@@ -531,8 +531,8 @@ struct KeyCap: View {
                     store.togglePin(index: slot.index)
                 } label: {
                     Image(systemName: slot.pinned ? "pin.fill" : "pin")
-                        .jrbarType(.caption).fontWeight(.semibold)
                         .foregroundStyle(slot.pinned ? Color.white : Color.white.opacity(0.7))
+                        .jrbarType(.caption).fontWeight(.semibold)
                         .frame(width: 18, height: 18)
                         .background(Color.white.opacity(slot.pinned ? 0.18 : 0.1), in: Circle())
                 }
@@ -624,7 +624,7 @@ struct DialControl: View {
 
     private func inputInk(_ input: DeckAuxControl) -> Color {
         if store.isLit(input.index) { return Color.white }
-        let resting: Double = input.mapping == nil ? 0.35 : 0.65
+        let resting: Double = input.mapping == nil ? 0.55 : 0.65
         return Color.white.opacity(resting)
     }
 
@@ -645,7 +645,7 @@ struct DialControl: View {
                 ForEach(inputs) { input in
                     HStack(spacing: 4) {
                         Image(systemName: dialSymbol(input))
-                            .jrbarType(.caption).fontWeight(.bold)
+                            .font(JRBarTokens.TypeStyle.caption.font.weight(.bold))
                             .frame(width: 10)
                         Text(input.mappingLabel ?? "Not configured")
                             .lineLimit(1)
@@ -692,8 +692,8 @@ struct JoystickControl: View {
                 let control = sector(n)
                 let on = control.map { store.isLit($0.index) } ?? false
                 Image(systemName: ["chevron.up", "chevron.right", "chevron.down", "chevron.left"][n])
-                    .jrbarType(.caption).fontWeight(.bold)
                     .foregroundStyle(on ? Color.white : Color.white.opacity(control?.mapping == nil ? 0.2 : 0.5))
+                    .jrbarType(.caption).fontWeight(.bold)
                     .offset(x: [0, 30, 0, -30][n], y: [-28, 0, 28, 0][n])
                     .help(control.map { "\($0.label): \($0.mappingLabel ?? "Choose its action in the pickers below the pad.")" } ?? "")
             }
@@ -703,8 +703,8 @@ struct JoystickControl: View {
                 .frame(width: 34, height: 34)
                 .shadow(color: lit ? .white.opacity(0.5) : .black.opacity(0.4), radius: lit ? 8 : 3, y: 2)
             Text("Joystick")
+                .foregroundStyle(Color.white.opacity(0.6))
                 .jrbarType(.caption).fontWeight(.semibold)
-                .foregroundStyle(Color.white.opacity(0.4))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(8)
         }
@@ -896,10 +896,10 @@ struct SessionDragRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text(activity.word)
-                    .jrbarType(.caption)
                     // Not .secondary: a broken session read exactly like an
                     // idle one here, and a waiting one like both.
                     .foregroundStyle(activity.wordTextColor)
+                    .jrbarType(.caption)
             }
             Spacer()
             if pinned {

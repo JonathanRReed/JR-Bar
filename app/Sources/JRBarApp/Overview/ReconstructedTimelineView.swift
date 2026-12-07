@@ -319,8 +319,8 @@ struct ReconstructedTimelineView: View {
     /// A node: the row's glyph on a disc of its own tint.
     private func node(_ symbol: String, tint: Color) -> some View {
         Image(systemName: symbol)
-            .jrbarType(.caption).fontWeight(.bold)
             .foregroundStyle(tint)
+            .jrbarType(.caption).fontWeight(.bold)
             .frame(width: Self.nodeSize, height: Self.nodeSize)
             .background(Circle().fill(tint.opacity(0.16)))
             .overlay(Circle().strokeBorder(tint.opacity(0.3), lineWidth: 0.5))
@@ -350,11 +350,11 @@ struct ReconstructedTimelineView: View {
 
     private func tag(_ text: String, tint: Color) -> some View {
         Text(text)
+            .foregroundStyle(tint)
             .jrbarType(.caption).fontWeight(.semibold)
             .padding(.horizontal, 5)
             .padding(.vertical, 1.5)
             .background(tint.opacity(0.14), in: .capsule)
-            .foregroundStyle(tint)
     }
 
     // MARK: Rows
@@ -397,8 +397,8 @@ struct ReconstructedTimelineView: View {
                 HStack(spacing: 5) {
                     if let role = item.role {
                         Text(Self.roleName(role))
-                            .jrbarType(.caption).fontWeight(.semibold)
                             .foregroundStyle(Self.roleTint(role))
+                            .jrbarType(.caption).fontWeight(.semibold)
                     }
                     if let model = item.model {
                         Text(model)

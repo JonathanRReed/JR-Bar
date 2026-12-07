@@ -812,8 +812,8 @@ struct EventLogRow: View {
                 .lineLimit(1)
                 .fixedSize()
             Image(systemName: EventLogStyle.symbol(category))
-                .jrbarType(.caption)
                 .foregroundStyle(EventLogStyle.color(category))
+                .jrbarType(.caption)
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 1) {
                 Text(headline)

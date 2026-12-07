@@ -72,8 +72,8 @@ struct SetupView: View {
                     Image(systemName: "exclamationmark.triangle")
                         .foregroundStyle(Tone.failure.textColor)
                 }
-                    .jrbarType(.caption)
                     .foregroundStyle(.primary)
+                    .jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 24)

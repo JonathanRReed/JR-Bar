@@ -245,8 +245,8 @@ struct ScreenBarPeekView: View {
             if let awake = model.awake {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: awake.symbol)
-                        .jrbarType(.caption).fontWeight(.semibold)
                         .foregroundStyle(ScreenBarWingSlot(text: "", tone: awake.tone).textColor)
+                        .jrbarType(.caption).fontWeight(.semibold)
                         .accessibilityHidden(true)
                     Text(awake.text)
                         .font(.system(size: 11))

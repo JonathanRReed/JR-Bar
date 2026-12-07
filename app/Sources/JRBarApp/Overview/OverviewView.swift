@@ -261,7 +261,7 @@ struct OverviewView: View {
                 WindowNoticeRow(symbol: store.actionIsError ? "xmark.octagon.fill" : "checkmark.circle.fill",
                                 tint: store.actionIsError ? Tone.failure.color : Tone.done.color, text: status) {
                     Button { store.actionStatus = nil } label: {
-                        Image(systemName: "xmark").jrbarType(.caption).fontWeight(.semibold)
+                        Image(systemName: "xmark").font(JRBarTokens.TypeStyle.caption.font.weight(.semibold))
                     }
                     .buttonStyle(.plain).foregroundStyle(JRBarTokens.Ink.decorative)
                     .accessibilityLabel("Dismiss status")

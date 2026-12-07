@@ -168,8 +168,8 @@ struct ShortcutRecorderField: View {
     private var label: some View {
         if recording {
             Text(held.isEmpty ? "Type shortcut…" : held + "…")
-                .jrbarType(.callout)
                 .foregroundStyle(Color.accentColor)
+                .jrbarType(.callout)
         } else if let chord {
             Keycaps(display: chord.displayString)
         } else {
