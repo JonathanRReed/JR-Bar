@@ -174,12 +174,31 @@ extension SessionActivity {
         }
     }
 
+    /// `tint` as words or a glyph on a plate. `tint` stays the bright hue for
+    /// dots, rings and fills (and the notch card, which draws on black).
+    var textTint: Color {
+        switch self {
+        case .working: return JRBarTokens.Ink.workingText
+        case .waiting: return Tone.ask.textColor
+        case .done: return Tone.done.textColor
+        case .failed: return Tone.failure.textColor
+        case .ended, .idle: return JRBarTokens.Ink.secondary
+        }
+    }
+
     /// Whether the state word is worth shouting. Waiting shouts because it
     /// is costing you time; failed shouts because it is over and you do not
     /// know it. Everything else is quiet.
     var wordIsLoud: Bool { self == .waiting || self == .failed }
 
-    /// The colour the state WORD takes in a row.
+    /// The colour the state WORD takes in a row, on a plate that follows
+    /// the window's look. The notch card draws `wordColor` on black.
+    var wordTextColor: Color {
+        if wordIsLoud { return textTint }
+        return self == .ended ? JRBarTokens.Ink.tertiary : JRBarTokens.Ink.secondary
+    }
+
+    /// The state word on the notch card's black plate.
     var wordColor: Color {
         if wordIsLoud { return tint }
         return self == .ended ? Color.secondary.opacity(0.65) : .secondary

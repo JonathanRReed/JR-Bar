@@ -1,0 +1,160 @@
+import AppKit
+import Foundation
+import JRBarTestSupport
+import SwiftUI
+import Testing
+@testable import JRBarApp
+@testable import JRBarCore
+@testable import JRBarUI
+
+@MainActor
+@Suite("Approval and quota legibility", .serialized, .renderProofAppearance)
+struct LegibilityRound2Tests {
+    private static let command = #"printf "Starting fixture cleanup" && git reset --hard && printf "Fixture complete""#
+
+    private func ask(preview: String = Self.command, detail: CoreAskDetail? = nil) -> CoreAsk {
+        var ask = AskDetailSurfaceTests.command
+        ask.preview = preview
+        ask.detail = detail
+        return ask
+    }
+
+    @Test func clippedPreviewOffersDisclosureAndCanExpandThePanel() throws {
+        let request = ask()
+        let store = WindowsRenderProofTests.panelStore(AskDetailSurfaceTests.state([request]))
+        let panel = NSHostingView(rootView: WindowsRenderProofTests.panel(store).frame(width: 372))
+        panel.frame.size = panel.fittingSize
+        panel.layoutSubtreeIfNeeded()
+        #expect(PolishRound2Tests.buttonLabels(panel).contains("Show full command"))
+
+        let closedHeight = store.layout.totalHeight
+        let expansion = AskExpansion.shared
+        defer { expansion.collapse(request) }
+        expansion.toggle(request)
+        #expect(store.layoutContent.expandedAsks == 1)
+        #expect(store.layout.totalHeight == closedHeight + PanelLayout.askDetailHeight)
+        #expect(!expansion.isShowing(request), "The raw ask still has no notch detail")
+        if WindowsRenderProofTests.enabled {
+            try save(commandBitmap(store, dark: false, increased: false), name: "round-2-command-expanded-light")
+        }
+
+        let rail = NSHostingView(rootView: RailLabelView(title: "Fixture", subtitle: "Needs you",
+                                                         provider: nil, number: "1", ask: request))
+        rail.frame.size = rail.fittingSize
+        rail.layoutSubtreeIfNeeded()
+        #expect(PolishRound2Tests.buttonLabels(rail).contains("Show full command"))
+
+        let content = DockPreviewContent()
+        content.appName = "Fixture Terminal"
+        content.appAgents = [DockPreviewSamples.mark("claude:fix", provider: "claude", name: "Claude",
+                                                    label: "Fixture cleanup", activity: .waiting, ask: request)]
+        let dock = NSHostingView(rootView: DockPreviewView(content: content, actions: DockPreviewActions(content: content)))
+        dock.frame.size = dock.fittingSize
+        dock.layoutSubtreeIfNeeded()
+        #expect(PolishRound2Tests.buttonLabels(dock).contains("Show full command"))
+    }
+
+    @Test func fittingPreviewNeedsNoDisclosure() {
+        let request = ask(preview: "printf …")
+        let store = WindowsRenderProofTests.panelStore(AskDetailSurfaceTests.state([request]))
+        let panel = NSHostingView(rootView: WindowsRenderProofTests.panel(store).frame(width: 372))
+        panel.frame.size = panel.fittingSize
+        panel.layoutSubtreeIfNeeded()
+        #expect(!PolishRound2Tests.buttonLabels(panel).contains("Show full command"))
+    }
+
+    @Test func truncatedCommandOffersAnExcerpt() throws {
+        let request = ask(detail: CoreAskDetail(command: Self.command, truncated: true))
+        let store = WindowsRenderProofTests.panelStore(AskDetailSurfaceTests.state([request]))
+        let panel = NSHostingView(rootView: WindowsRenderProofTests.panel(store).frame(width: 372))
+        panel.frame.size = panel.fittingSize
+        panel.layoutSubtreeIfNeeded()
+        #expect(PolishRound2Tests.buttonLabels(panel).contains("Show command details"))
+        if WindowsRenderProofTests.enabled {
+            let expansion = AskExpansion.shared
+            expansion.toggle(request)
+            defer { expansion.collapse(request) }
+            try save(commandBitmap(store, dark: false, increased: false), name: "round-2-command-excerpt-light")
+        }
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func previewAndQuotaCaptionsReachBodyContrast(dark: Bool, increased: Bool) throws {
+        let store = WindowsRenderProofTests.panelStore(AskDetailSurfaceTests.state([ask()]))
+        let look = "\(increased ? "increased" : "default")-\(dark ? "dark" : "light")"
+        try JRBarTokens.Ink.withIncreasedContrast(increased) {
+            let panel = try commandBitmap(store, dark: dark, increased: increased)
+            try save(panel, name: "round-2-command-\(look)")
+            let quotas = try SettingsRenderProofTests.snapshot(quotaSheet(dark: dark, increased: increased),
+                                                               size: CGSize(width: 280, height: 140), dark: dark)
+            try save(quotas, name: "round-2-quota-\(look)")
+
+            let commandRatio = try contrast(in: panel, x: 96..<615, y: 242..<266)
+            let warningRatio = try contrast(in: quotas, x: 210..<558, y: 65..<96)
+            let exhaustedRatio = try contrast(in: quotas, x: 350..<558, y: 169..<200)
+            print("round-2 \(look) command \(commandRatio) runs out \(warningRatio) used up \(exhaustedRatio)")
+            #expect(commandRatio >= 4.5)
+            #expect(warningRatio >= 4.5)
+            #expect(exhaustedRatio >= 4.5)
+
+            let badgeText = TextInk.attention.color(InkLook(dark: dark, increased: increased))
+            let badgePixels = try pixels(in: quotas, x: 38..<132, y: 215..<243)
+            let matchingPixels = badgePixels.filter {
+                abs($0.red - badgeText.red) < 0.015 && abs($0.green - badgeText.green) < 0.015
+                    && abs($0.blue - badgeText.blue) < 0.015
+            }
+            #expect(matchingPixels.count >= 8, "The drawn badge word uses the attention ink")
+        }
+    }
+
+    private func commandBitmap(_ store: PanelStore, dark: Bool, increased: Bool) throws -> NSBitmapImageRep {
+        let panel = WindowsRenderProofTests.panel(store).jrbarAccessibility(increaseContrast: increased)
+            .background(WindowsRenderProofTests.Plate.glass.color(dark: dark))
+            .environment(\.renderSnapshot, true)
+        return try SettingsRenderProofTests.snapshot(panel, size: WindowsRenderProofTests.panelSize(store), dark: dark)
+    }
+
+    private func quotaSheet(dark: Bool, increased: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            quotaCell(used: 75, verdict: .runsOut(exhaustsAt: 3600)).frame(height: 52)
+            quotaCell(used: 100, verdict: .exhausted).frame(height: 52)
+            StatusBadge("Warning", tone: .warning)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .jrbarAccessibility(increaseContrast: increased)
+        .background(WindowsRenderProofTests.Plate.glass.color(dark: dark))
+    }
+
+    private func quotaCell(used: Double, verdict: UsageForecast.Verdict) -> some View {
+        let window = CoreUsageWindow(key: "5h", name: "5h", usedPct: used, resetsAt: 7200)
+        let provider = CoreProviderUsage(id: "codex", windows: [window], fidelity: "official", state: "ready")
+        let forecast = UsageForecast(window: "5h", usedPct: used, resetsAt: 7200, verdict: verdict,
+                                     ratePctPerHour: nil, source: .daemon)
+        let reading = UsageGaugeReading(window: window, provider: provider, now: 0, forecast: forecast)
+        return PanelUsageCell(reading: reading, title: "5h", accent: .blue, form: .named,
+                              compactCaption: false, help: "")
+    }
+
+    private func pixels(in bitmap: NSBitmapImageRep, x: Range<Int>, y: Range<Int>) throws -> [InkRGBA] {
+        try y.flatMap { row in
+            try x.map { column in
+                let pixel = try #require(bitmap.colorAt(x: column, y: row)?.usingColorSpace(.sRGB))
+                return InkRGBA(red: pixel.redComponent, green: pixel.greenComponent, blue: pixel.blueComponent)
+            }
+        }
+    }
+
+    private func contrast(in bitmap: NSBitmapImageRep, x: Range<Int>, y: Range<Int>) throws -> Double {
+        let histogram = Dictionary(grouping: try pixels(in: bitmap, x: x, y: y), by: { $0 }).mapValues(\.count)
+        let background = try #require(histogram.max { $0.value < $1.value }?.key)
+        return histogram.filter { $0.value >= 8 }.keys.map { InkContrast.ratio($0, over: background) }.max() ?? 1
+    }
+
+    private func save(_ bitmap: NSBitmapImageRep, name: String) throws {
+        guard WindowsRenderProofTests.enabled else { return }
+        let directory = WindowsRenderProofTests.directory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        try png.write(to: directory.appendingPathComponent(name + ".png"))
+    }
+}

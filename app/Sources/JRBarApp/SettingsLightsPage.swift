@@ -382,23 +382,23 @@ struct CreatorMicroCard: View {
         if let deck {
             DisclosureRow("Details") {
                 SettingsRow("Keymap") {
-                    Text(deck.keymap.label).foregroundStyle(deck.keymap.needsRecovery ? Tone.neutral.color : .secondary)
+                    Text(deck.keymap.label).foregroundStyle(deck.keymap.needsRecovery ? Tone.neutral.textColor : JRBarTokens.Ink.secondary)
                 }
                 SettingsRow("Compact rail") {
-                    Text(deck.rail.edge.label).foregroundStyle(.secondary)
+                    Text(deck.rail.edge.label).foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 SettingsRow("Sessions") {
                     Text("\(deck.keySlots.filter { !$0.isEmpty }.count) of 13 on this bank · \(deck.banks.title)")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 SettingsRow("Board scope") {
                     Text(deck.scope == "automatic" ? "Automatic: all providers"
                          : ProviderStyle.style(for: deck.scope).name)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 if let receipt = deck.device?.receipt {
                     SettingsRow("Last receipt") {
-                        Text(receipt.text).foregroundStyle(receipt.isProblem ? Tone.neutral.color : .secondary)
+                        Text(receipt.text).foregroundStyle(receipt.isProblem ? Tone.neutral.textColor : JRBarTokens.Ink.secondary)
                             .multilineTextAlignment(.trailing)
                     }
                 }
@@ -409,7 +409,7 @@ struct CreatorMicroCard: View {
                         if layer.layer == 0 {
                             SettingsRow("Layer 1") {
                                 Text("JR-Bar: the auto layer")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(JRBarTokens.Ink.secondary)
                             }
                         } else {
                             Picker("Layer \(layer.layer + 1)", selection: layerOwnerBinding(layer.layer)) {
@@ -731,7 +731,7 @@ struct AutoDimSection: View {
                             DatePicker("", selection: store.minutesOfDay(AutoDimSettings.scheduleStartPath.description, default: AutoDimSettings.defaults.scheduleStartMinutes),
                                        displayedComponents: .hourAndMinute).labelsHidden()
                                 .accessibilityLabel("Auto-dim from")
-                            Text("to").foregroundStyle(.secondary)
+                            Text("to").foregroundStyle(JRBarTokens.Ink.secondary)
                             DatePicker("", selection: store.minutesOfDay(AutoDimSettings.scheduleEndPath.description, default: AutoDimSettings.defaults.scheduleEndMinutes),
                                        displayedComponents: .hourAndMinute).labelsHidden()
                                 .accessibilityLabel("Auto-dim until")
@@ -912,11 +912,11 @@ struct AutoDimReadoutRow: View {
         SettingsRow("Right now", subtitle: AutoDimReadoutRow.smoothingNote(result)) {
             HStack(spacing: 6) {
                 Image(systemName: unavailable ? "exclamationmark.triangle.fill" : symbol)
-                    .foregroundStyle(unavailable ? AnyShapeStyle(Tone.neutral.color) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(unavailable ? AnyShapeStyle(Tone.neutral.textColor) : AnyShapeStyle(JRBarTokens.Ink.secondary))
                     .jrbarType(.callout)
                 Text(line)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }

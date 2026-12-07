@@ -2523,7 +2523,7 @@ struct DockSwitcherView: View {
                         .lineLimit(1)
                 }
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 if let agent = item.agent {
                     // Which session this window holds and what it wants —
                     // the line the switcher exists to answer.
@@ -2534,7 +2534,7 @@ struct DockSwitcherView: View {
                             .truncationMode(.tail)
                     }
                     .font(.system(size: 11, weight: agent.isWaiting ? .semibold : .regular))
-                    .foregroundStyle(agent.isWaiting ? AnyShapeStyle(agent.accent) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(agent.isWaiting ? AnyShapeStyle(agent.accent) : AnyShapeStyle(JRBarTokens.Ink.secondary))
                     .padding(.top, 1)
                 }
             }
@@ -2605,7 +2605,7 @@ struct DockSwitcherView: View {
             .frame(width: slot, height: Self.slotHeight)
             Text(AppNameChannel.split(item.title).base)
                 .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                .foregroundStyle(item.onScreen ? .primary : .secondary)
+                .foregroundStyle(item.onScreen ? .primary : JRBarTokens.Ink.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(width: slot)
@@ -2671,15 +2671,15 @@ struct DockSwitcherView: View {
         return HStack(spacing: 7) {
             Image(systemName: waiting ? "exclamationmark.bubble.fill" : "magnifyingglass")
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(waiting ? AnyShapeStyle(DockChrome.caution) : AnyShapeStyle(.secondary))
+                .foregroundStyle(waiting ? AnyShapeStyle(DockChrome.caution) : AnyShapeStyle(JRBarTokens.Ink.secondary))
             Text(prompt)
                 .font(.system(size: 12.5, weight: rest.isEmpty ? .regular : .semibold))
-                .foregroundStyle(rest.isEmpty ? .secondary : .primary)
+                .foregroundStyle(rest.isEmpty ? JRBarTokens.Ink.secondary : .primary)
                 .lineLimit(1)
             if model.items.isEmpty {
                 Text("No match")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
             }
         }
         .padding(.horizontal, 12)
@@ -2731,7 +2731,7 @@ struct DockKeyHints: View {
             }
         }
         .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(JRBarTokens.Ink.secondary)
         .lineLimit(1)
     }
 

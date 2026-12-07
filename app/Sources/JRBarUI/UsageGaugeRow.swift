@@ -333,7 +333,7 @@ public struct UsageGaugeRow: View {
             if let status {
                 HStack(spacing: 3) {
                     if provider.quotaSource && provider.availability == "failing" {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(JRBarTokens.Ink.failure)
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(JRBarTokens.Ink.failureText)
                     }
                     Text(status).foregroundStyle(provider.quotaSource && provider.availability == "failing" ? neutralInk.label : neutralInk.secondary)
                 }
@@ -342,7 +342,7 @@ public struct UsageGaugeRow: View {
             }
             if let incident = provider.incident, !incident.isEmpty {
                 Label("Incident", systemImage: "exclamationmark.triangle")
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(Tone.failure.color)
+                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(Tone.failure.textColor)
                     .help(incident)
             }
             if isStale && showsWindows {
@@ -496,7 +496,7 @@ public struct UsageGaugeRow: View {
                 }
                 if let incident = provider.incident, !incident.isEmpty {
                     Image(systemName: "exclamationmark.triangle")
-                        .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(Tone.failure.color)
+                        .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(Tone.failure.textColor)
                         .accessibilityLabel("Incident").help(incident)
                 }
             }
@@ -572,7 +572,7 @@ public struct UsageGaugeRow: View {
     private func readingCause(_ status: String) -> some View {
         HStack(spacing: 3) {
             if provider.quotaSource && provider.availability == "failing" {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(JRBarTokens.Ink.failure)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(JRBarTokens.Ink.failureText)
             }
             Text(status).foregroundStyle(provider.quotaSource && provider.availability == "failing" ? neutralInk.label : neutralInk.secondary)
                 // Two lines fit the row's room; the full sentence is in the tooltip.
@@ -761,7 +761,7 @@ struct PanelUsageCell: View {
         } else {
             Text(reading.elapsed ? UsageStatus.reset.word : UsageWindowLabel.unknownPercent)
                 .font((reading.elapsed ? JRBarTokens.TypeStyle.headline : .body).font)
-                .foregroundStyle(reading.elapsed ? JRBarTokens.Ink.reset : neutralInk.secondary)
+                .foregroundStyle(reading.elapsed ? JRBarTokens.Ink.resetText : neutralInk.secondary)
                 .lineLimit(1)
                 .fixedSize(horizontal: !overflow, vertical: false)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -771,8 +771,8 @@ struct PanelUsageCell: View {
     private var captionColor: Color {
         switch reading.captionTone {
         case .secondary: neutralInk.secondary
-        case .attention: Tone.warning.color
-        case .failure: Tone.failure.color
+        case .attention: Tone.warning.textColor
+        case .failure: Tone.failure.textColor
         }
     }
 }
@@ -876,7 +876,7 @@ private struct CompactUsageGaugeColumn: View {
             } else {
                 Text(reading.elapsed ? UsageStatus.reset.word : UsageWindowLabel.unknownPercent)
                     .font((reading.elapsed ? JRBarTokens.TypeStyle.headline : .body).font).lineLimit(1)
-                    .foregroundStyle(reading.elapsed ? JRBarTokens.Ink.reset : neutralInk.secondary)
+                    .foregroundStyle(reading.elapsed ? JRBarTokens.Ink.resetText : neutralInk.secondary)
                     .frame(width: reading.elapsed ? nil : UsageGaugeRow.compactPercentWidth, alignment: .trailing)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -917,8 +917,8 @@ private struct CompactUsageGaugeColumn: View {
     private var captionColor: Color {
         switch reading.captionTone {
         case .secondary: neutralInk.secondary
-        case .attention: Tone.warning.color
-        case .failure: Tone.failure.color
+        case .attention: Tone.warning.textColor
+        case .failure: Tone.failure.textColor
         }
     }
 }
@@ -959,7 +959,7 @@ private struct UsageGaugeColumn: View {
             } else {
                 Text(reading.elapsed ? UsageStatus.reset.word : UsageStatus.noReading.word)
                     .font((reading.elapsed ? JRBarTokens.TypeStyle.headline : .caption).font).lineLimit(1)
-                    .foregroundStyle(reading.elapsed ? JRBarTokens.Ink.reset : neutralInk.secondary)
+                    .foregroundStyle(reading.elapsed ? JRBarTokens.Ink.resetText : neutralInk.secondary)
             }
             FittingText(forms: resetForms, alignment: compact ? .trailing : .leading)
                 .font(JRBarTokens.TypeStyle.caption.font)

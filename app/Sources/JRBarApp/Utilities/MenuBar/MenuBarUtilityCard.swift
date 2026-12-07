@@ -123,8 +123,8 @@ struct MenuBarUtilityControls: View {
                 utility.setSection(section, for: entry.item.id)
             }
             Text(SettingsWords.menuBarDragHelp)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
             if content.parked > 0 {
                 CardNote(MenuBarPositionCopy.remainder(count: content.parked), symbol: "tray.full")
             }
@@ -333,7 +333,7 @@ struct MenuBarUtilityControls: View {
         LabeledContent {
             Text(utility.engineLine)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .multilineTextAlignment(.trailing)
         } label: {
             SettingsInformationRow(title: "Hiding items", subtitle: "What is hiding menu bar items right now.")
@@ -450,8 +450,8 @@ struct MenuBarUtilityControls: View {
             }
             if utility.searchNameKey(for: item) == nil {
                 Text("This item does not expose a unique stable identity.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(JRBarTokens.TypeStyle.caption.font)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
             }
         }
     }
@@ -485,7 +485,7 @@ struct MenuBarUtilityControls: View {
                     HStack(spacing: 6) {
                         Text(profileName(other.profileID))
                             .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                         Button { utility.forgetDesk(key: other.key) } label: {
                             Image(systemName: "minus.circle")
                         }
@@ -715,15 +715,15 @@ private struct MenuBarProfilesControls: View {
             }
             if MenuBarProfiles.validName(nameDraft) != nil && !canRename {
                 Text("Another profile already uses this name. Choose a different name to rename.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(JRBarTokens.TypeStyle.caption.font)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
             }
             DisclosureGroup(isExpanded: $showEditor) {
                 VStack(alignment: .leading, spacing: 2) {
                     if utility.profileSubjects.isEmpty {
                         Text("Allow Accessibility to choose which menu bar items this profile changes.")
                             .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                     ForEach(utility.profileSubjects) { subject in
                         profileRow(subject, profile: profile)
@@ -796,8 +796,8 @@ struct MenuBarRuleProfilePicker: View {
             .pickerStyle(.menu)
             if !available {
                 Text("Choose another profile to add this rule.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(JRBarTokens.TypeStyle.caption.font)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -849,8 +849,8 @@ private struct MenuBarWhileRulesControls: View {
         let holding = utility.holdingStateRules
         if !holding.isEmpty {
             Text("Holding now: " + holding.map(\.condition.label).joined(separator: "; "))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(JRBarTokens.TypeStyle.caption.font)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
 
@@ -1057,7 +1057,7 @@ private struct MenuBarAutomationControls: View {
         if !utility.failedHotkeyActions.isEmpty {
             Text("macOS refused to register: \(utility.failedHotkeyActions.map { hotkeyTitle($0) }.sorted().joined(separator: ", ")). The keys likely belong to another app.")
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
 
@@ -1309,8 +1309,8 @@ struct MenuBarWiFiRuleAccessNote: View {
     var body: some View {
         Text(message ??
              "Location lets this rule read Wi-Fi names, and rules for any Wi-Fi change work without it.")
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .jrbarType(.caption)
-            .foregroundStyle(.secondary)
     }
 }
 
@@ -1324,7 +1324,7 @@ private struct RuleWord: View {
     var body: some View {
         Text(word)
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .frame(minWidth: 40, alignment: .leading)
     }
 }

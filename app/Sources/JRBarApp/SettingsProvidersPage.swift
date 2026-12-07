@@ -16,8 +16,8 @@ struct SettingsProvidersPage: View {
                     Text("Hook").frame(width: 90)
                     Color.clear.frame(width: 20)
                 }
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
                 .padding(.horizontal, JRBarTokens.Space.md)
             }
             SettingsGroup {
@@ -52,7 +52,7 @@ struct SettingsProvidersPage: View {
 
     private func providerRow(_ row: ProviderRow) -> some View {
         HStack(spacing: JRBarTokens.Space.sm) {
-            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+            Image(systemName: "line.3.horizontal").foregroundStyle(JRBarTokens.Ink.decorative)
                 .help("Drag to reorder")
             ProviderLogoTile(provider: row.id, accent: store.providerStyle(row.id).accent, dim: !row.enabled)
             Button { store.selectedProvider = row.id } label: {
@@ -62,11 +62,11 @@ struct SettingsProvidersPage: View {
                         HStack(spacing: JRBarTokens.Space.xs) {
                             StateDot(state(row))
                             Text(row.enabled ? status(row) : "Not watched")
-                                .jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1)
                         }
                     }
                     if let account = row.accountLabel, !account.isEmpty {
-                        Text(account).jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(account).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,7 +77,7 @@ struct SettingsProvidersPage: View {
             ProviderHookMenu(store: store, provider: row.id)
                 .frame(width: 90)
             Button { store.selectedProvider = row.id } label: {
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").foregroundStyle(JRBarTokens.Ink.decorative)
             }
             .buttonStyle(.plain).frame(width: 20)
             .accessibilityLabel("Open \(ProviderPalette.displayName(for: row.id)) settings")

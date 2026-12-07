@@ -64,7 +64,7 @@ struct UsageResetBudgetView: View {
 
     private func column(_ title: String, value: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
-            Text(title).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary)
+            Text(title).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
             Text(value)
                 .font(JRBarTokens.TypeStyle.callout.font)
                 .monospacedDigit()

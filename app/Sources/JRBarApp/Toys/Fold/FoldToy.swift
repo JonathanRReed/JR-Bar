@@ -2318,8 +2318,8 @@ private struct FoldControlsView: View {
                 if toy.isOn {
                     FoldLiveAngle(toy: toy)
                     Text(toy.cardDetail.replacingOccurrences(of: " \u{2014} ", with: ". "))
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.callout)
-                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("Fold state: \(toy.cardDetail)")
                 }
@@ -2379,8 +2379,8 @@ private struct FoldControlsView: View {
     private func externalNote(installed: Bool, name: String, link: URL) -> some View {
         HStack(spacing: 8) {
             Text(installed ? "\(name) is installed" : "\(name) isn't installed")
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.callout)
-                .foregroundStyle(.secondary)
             if !installed {
                 Link("Get \(name)", destination: link)
                     .jrbarType(.callout)

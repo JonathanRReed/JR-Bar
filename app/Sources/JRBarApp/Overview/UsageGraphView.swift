@@ -112,9 +112,9 @@ struct UsageGraphView: View {
                 let graph = presentation.graph
                 if graph.readingFiles > 0 {
                     HStack(spacing: 6) {
-                        Image(systemName: "clock").foregroundStyle(.secondary)
+                        Image(systemName: "clock").foregroundStyle(JRBarTokens.Ink.secondary)
                         Text("Reading \(graph.readingFiles.formatted()) \(graph.readingFiles == 1 ? "file" : "files"). Local history is still incomplete.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .font(.system(size: 11)).foregroundStyle(JRBarTokens.Ink.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
@@ -130,7 +130,7 @@ struct UsageGraphView: View {
                             .foregroundStyle(.yellow)
                         Text("Refresh failed: showing the previous chart. \(error)")
                             .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             .lineLimit(2)
                         Spacer()
                         Button("Retry") { Task { await store.loadGraph() } }
@@ -167,7 +167,7 @@ struct UsageGraphView: View {
                         if let summary = document?.summary, !summary.isEmpty {
                             Text(summary)
                                 .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                                 .textSelection(.enabled)
                         }
                         disclosures(graph)
@@ -239,7 +239,7 @@ struct UsageGraphView: View {
                 if let loaded = store.graphLoadedAt {
                     ViewThatFits(in: .horizontal) {
                         Text("Updated \(loaded.formatted(date: .omitted, time: .shortened))")
-                            .jrbarType(.caption).foregroundStyle(.tertiary).fixedSize()
+                            .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption).fixedSize()
                         Color.clear.frame(width: 0, height: 0)
                     }
                 }
@@ -346,7 +346,7 @@ struct UsageGraphView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(graph.periodLabel.isEmpty ? "Local activity" : graph.periodLabel)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
             Chart {
                 // Used quota reaches its limit at the top of the scale.
                 if graph.metric == "percent" {
@@ -354,7 +354,7 @@ struct UsageGraphView: View {
                         .foregroundStyle(.secondary.opacity(0.45))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         .annotation(position: .bottom, alignment: .leading, spacing: 1) {
-                            Text("limit").jrbarType(.caption).foregroundStyle(.tertiary)
+                            Text("limit").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                         }
                 }
                 ForEach(presentation.points, id: \.self) { point in
@@ -397,8 +397,8 @@ struct UsageGraphView: View {
                         if let v = value.as(Double.self) {
                             if let label = Self.axisLabel(v, metric: graph.metric) {
                                 Text(label)
+                                    .foregroundStyle(JRBarTokens.Ink.secondary)
                                     .jrbarType(.caption)
-                                    .foregroundStyle(Color.secondary)
                             }
                         }
                     }
@@ -413,8 +413,8 @@ struct UsageGraphView: View {
                         AxisGridLine()
                         AxisValueLabel {
                             Text(UsageOverviewChart.dayLabel(graph.labels[index]))
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                                 .jrbarType(.caption)
-                                .foregroundStyle(Color.secondary)
                         }
                     }
                 }
@@ -516,17 +516,17 @@ struct UsageGraphView: View {
                     Spacer(minLength: 2)
                     if let series = row.series {
                         Text(Self.legendValueLabel(series, metric: graph.metric))
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             .jrbarType(.caption).monospacedDigit()
-                            .foregroundStyle(.secondary)
                     } else {
                         Text(Self.noHistoryText(metric: graph.metric))
+                            .foregroundStyle(JRBarTokens.Ink.tertiary)
                             .jrbarType(.caption)
-                            .foregroundStyle(.tertiary)
                     }
                     if graph.partialProviderIds.contains(row.id) {
                         Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(Tone.neutral.textColor)
                             .jrbarType(.caption)
-                            .foregroundStyle(Tone.neutral.color)
                             .help("Partial local history in this range")
                     }
                 }
@@ -583,8 +583,8 @@ struct UsageGraphView: View {
                 Label(Self.emptyExplanation(metric: graph.metric), systemImage: "tray")
             }
         }
+        .foregroundStyle(JRBarTokens.Ink.tertiary)
         .jrbarType(.caption)
-        .foregroundStyle(.tertiary)
     }
 
     // MARK: States
@@ -594,10 +594,10 @@ struct UsageGraphView: View {
             ProgressView()
             Text("Scanning local activity…")
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
             Text("The transcript scan can take a moment on first load.")
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .jrbarType(.caption)
-                .foregroundStyle(.tertiary)
         }
         .delayedReveal()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -607,12 +607,12 @@ struct UsageGraphView: View {
         VStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 22))
-                .foregroundStyle(Tone.neutral.color)
+                .foregroundStyle(Tone.neutral.textColor)
             Text("Couldn't load the chart")
                 .font(.system(size: 13, weight: .medium))
             Text(error)
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320)
             Button("Try again") { Task { await store.loadGraph() } }
@@ -749,14 +749,14 @@ struct UsageHeatmapGrid: View {
             // as if the grid switched units with it.
             Text("Daily activity · token intensity")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 Grid(alignment: .leading, horizontalSpacing: 2, verticalSpacing: 3) {
                     ForEach(rows, id: \.id) { row in
                         GridRow {
                             Text(row.label)
+                                .foregroundStyle(row.provider.dataStatus == "available" ? JRBarTokens.Ink.secondary : JRBarTokens.Ink.tertiary)
                                 .jrbarType(.caption)
-                                .foregroundStyle(row.provider.dataStatus == "available" ? .secondary : .tertiary)
                                 .frame(width: 64, alignment: .trailing)
                                 .lineLimit(1)
                             ForEach(Array(row.provider.cells.enumerated()), id: \.offset) { _, cell in
@@ -779,13 +779,13 @@ struct UsageHeatmapGrid: View {
                 }
             }
             HStack(spacing: 4) {
-                Text("Less").jrbarType(.caption).foregroundStyle(.tertiary)
+                Text("Less").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 ForEach(["#E5E7EB", "#DDD6FE", "#C4B5FD", "#A78BFA", "#7C3AED"], id: \.self) { hex in
                     RoundedRectangle(cornerRadius: 1.5).fill(Self.color(hex)).frame(width: 8, height: 8)
                 }
-                Text("More").jrbarType(.caption).foregroundStyle(.tertiary)
+                Text("More").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 if !heatmap.timezone.isEmpty {
-                    Text("· \(heatmap.timezone)").jrbarType(.caption).foregroundStyle(.tertiary)
+                    Text("· \(heatmap.timezone)").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }
             }
         }
@@ -828,7 +828,7 @@ struct UsageGraphFacts: View {
                                     Text(ProviderStyle.style(for: id).name)
                                         .frame(width: 70, alignment: .trailing)
                                     Text("\(UsageFormat.tokens(provider.totals.tokens)) tokens · \(UsageFormat.count(provider.totals.sessions, "session"))")
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(JRBarTokens.Ink.secondary)
                                         .lineLimit(2)
                                 }
                             }
@@ -849,32 +849,32 @@ struct UsageGraphFacts: View {
                         sectionTitle("Cost")
                         Text("API-equivalent estimate: transcript tokens priced at list rates. It is not subscription spend.")
                             .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                     if !graph.partialProviderIds.isEmpty {
                         sectionTitle("Coverage")
                         Text("Partial local history: " + graph.partialProviderIds
                             .map { ProviderStyle.style(for: $0).name }.joined(separator: ", "))
                             .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                     UsageIntegrationSourcesView(graph: document.graph)
                     sectionTitle("Source")
                     Text("On-disk transcripts (Claude, Codex, opencode, Gemini, T3) plus the session ledger. Nothing leaves the Mac.")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 } else if store.graphLoading {
                     Label("Scanning local activity…", systemImage: "chart.xyaxis.line")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 } else if let error = store.graphError {
                     Text(error)
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 } else {
                     Text("Pick Usage in the sidebar to load the chart.")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
             }
             .padding(16)
@@ -886,19 +886,19 @@ struct UsageGraphFacts: View {
     private func fact(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .jrbarType(.caption).fontWeight(.semibold)
-                .foregroundStyle(.tertiary)
             Text(value)
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .textSelection(.enabled)
         }
     }
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
+            .foregroundStyle(JRBarTokens.Ink.tertiary)
             .jrbarType(.caption).fontWeight(.semibold)
-            .foregroundStyle(.tertiary)
             .padding(.top, 4)
     }
 

@@ -263,7 +263,7 @@ struct OverviewView: View {
                     Button { store.actionStatus = nil } label: {
                         Image(systemName: "xmark").jrbarType(.caption).fontWeight(.semibold)
                     }
-                    .buttonStyle(.plain).foregroundStyle(.tertiary)
+                    .buttonStyle(.plain).foregroundStyle(JRBarTokens.Ink.decorative)
                     .accessibilityLabel("Dismiss status")
                 }
                 .textSelection(.enabled)
@@ -280,7 +280,7 @@ struct OverviewView: View {
                     Button { store.dayFilter = nil } label: {
                         Image(systemName: "xmark.circle.fill").jrbarType(.caption)
                     }
-                    .buttonStyle(.plain).foregroundStyle(.tertiary)
+                    .buttonStyle(.plain).foregroundStyle(JRBarTokens.Ink.decorative)
                     .accessibilityLabel("Show every day")
                 }
                 .padding(.horizontal, 10).padding(.bottom, 6)
@@ -295,7 +295,7 @@ struct OverviewView: View {
                     Button { store.workerFilter = nil } label: {
                         Image(systemName: "xmark.circle.fill").jrbarType(.caption)
                     }
-                    .buttonStyle(.plain).foregroundStyle(.tertiary)
+                    .buttonStyle(.plain).foregroundStyle(JRBarTokens.Ink.decorative)
                     .accessibilityLabel("Show all sessions")
                 }
                 .padding(.horizontal, 10).padding(.bottom, 6)
@@ -344,7 +344,7 @@ struct OverviewView: View {
                 // every run; where the rest are is what the reader needs.
                 Divider()
                 Text("Older runs live in \(SurfaceWords.history) (⌘Y)")
-                    .jrbarType(.caption).foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                     .padding(.horizontal, 12).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .help(store.coverageNote ?? "")
@@ -355,7 +355,7 @@ struct OverviewView: View {
                 // scoped answer carried — say so rather than let the
                 // table read as the whole record.
                 Text("Showing \(store.counts.listed) of \(store.counts.total) sessions on record")
-                    .jrbarType(.caption).foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                     .padding(.horizontal, 12).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -378,13 +378,13 @@ struct OverviewView: View {
                                 // A row the panel's aging would hide is a
                                 // record, not a live session — muted so
                                 // it never reads as current work.
-                                .foregroundStyle(entry.visibility == "hidden" ? .tertiary : .primary)
+                                .foregroundStyle(entry.visibility == "hidden" ? JRBarTokens.Ink.tertiary : .primary)
                             if entry.session.workers > 0 {
                                 Button {
                                     store.workerFilter = entry.id
                                 } label: {
                                     Text("+\(entry.session.workers)")
-                                        .foregroundStyle(.secondary).jrbarType(.caption)
+                                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                                 }
                                 .buttonStyle(.plain)
                                 .help("\(entry.session.workers) workers: show only this session's workers")
@@ -403,16 +403,16 @@ struct OverviewView: View {
                     TableColumn("Project", value: \.projectSortKey) { entry in
                         HStack(spacing: 4) {
                             Text(entry.session.projectName ?? "—")
-                                .foregroundStyle(.secondary).lineLimit(1)
+                                .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
                             if let workspace = store.workspace(for: entry), let head = workspace.headLabel {
                                 // The branch (and a worktree mark) the run
                                 // works on: agents in worktrees of one repo
                                 // read apart without opening the inspector.
                                 if workspace.isLinkedWorktree {
                                     Image(systemName: "square.split.2x1")
-                                        .jrbarType(.caption).foregroundStyle(.tertiary)
+                                        .foregroundStyle(JRBarTokens.Ink.decorative).jrbarType(.caption)
                                 }
-                                Text(head).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                                Text(head).foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1).truncationMode(.middle)
                             }
                         }
                         .help(store.workspace(for: entry).map { workspace in
@@ -424,9 +424,9 @@ struct OverviewView: View {
                     TableColumn("Provider", value: \.session.provider) { entry in
                         HStack(spacing: 5) {
                             ProviderTile(style: ProviderStyle.style(for: entry.session.provider), size: 14)
-                            Text(ProviderStyle.style(for: entry.session.provider).name).foregroundStyle(.secondary)
+                            Text(ProviderStyle.style(for: entry.session.provider).name).foregroundStyle(JRBarTokens.Ink.secondary)
                             if entry.session.remote {
-                                Image(systemName: "network").foregroundStyle(.tertiary)
+                                Image(systemName: "network").foregroundStyle(JRBarTokens.Ink.tertiary)
                                     .help("Remote Mac")
                             }
                         }
@@ -437,10 +437,10 @@ struct OverviewView: View {
                         // not read (or a provider whose transcripts are
                         // not read) is an honest blank, not a guess.
                         if let usage = store.usage(for: entry), let model = usage.modelName {
-                            Text(model).foregroundStyle(.secondary).lineLimit(1)
+                            Text(model).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
                                 .help(usage.summary)
                         } else {
-                            Text("—").foregroundStyle(.tertiary)
+                            Text("—").foregroundStyle(JRBarTokens.Ink.tertiary)
                                 .help(store.sessionUsage.gap(for: entry.id).map(SessionUsageDocument.gapText)
                                       ?? "Not read yet")
                         }
@@ -448,10 +448,10 @@ struct OverviewView: View {
                     .width(min: 56, ideal: 76)
                     TableColumn("Cost", value: \.costSortKey) { entry in
                         if let usage = store.usage(for: entry), let cost = usage.costText {
-                            Text(cost).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                            Text(cost).monospacedDigit().foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
                                 .help("\(usage.summary)\nAPI-equivalent estimate from list prices, not an invoice")
                         } else {
-                            Text("—").foregroundStyle(.tertiary)
+                            Text("—").foregroundStyle(JRBarTokens.Ink.tertiary)
                         }
                     }
                     .width(min: 44, ideal: 58)
@@ -461,7 +461,7 @@ struct OverviewView: View {
                     .width(min: 76, ideal: 96)
                     TableColumn("Current activity", value: \.activitySortKey) { entry in
                         Text(entry.session.activityCaption)
-                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                            .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).truncationMode(.tail)
                     }
                     .width(min: 120, ideal: 200)
                     TableColumn("Quiet", value: \.elapsedSortKey) { entry in
@@ -562,7 +562,7 @@ struct OverviewView: View {
         let activity = SessionActivity.reduce(entry.session)
         HStack(spacing: 5) {
             Circle().fill(activity.tint).frame(width: 7, height: 7)
-            Text(activity.word).foregroundStyle(activity.wordColor)
+            Text(activity.word).foregroundStyle(activity.wordTextColor)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("State: \(activity.word)")
@@ -576,7 +576,7 @@ struct OverviewView: View {
             if word != "live" {
                 Image(systemName: "clock.badge.exclamationmark").jrbarType(.caption)
             }
-            Text(word.capitalized).foregroundStyle(word == "live" ? Color.secondary : Tone.neutral.color)
+            Text(word.capitalized).foregroundStyle(word == "live" ? JRBarTokens.Ink.secondary : Tone.neutral.textColor)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Freshness: \(word)")
@@ -643,7 +643,7 @@ struct OverviewQuietCell: View {
 
     var body: some View {
         Text(Self.text(entry, now: store.readoutClock.now))
-            .monospacedDigit().foregroundStyle(.secondary)
+            .monospacedDigit().foregroundStyle(JRBarTokens.Ink.secondary)
     }
 }
 
@@ -657,16 +657,18 @@ struct OverviewAttentionCell: View {
         let now = store.readoutClock.now
         HStack(spacing: 5) {
             if entry.pinned || entry.session.ask != nil {
-                Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(entry.session.ask != nil ? Tone.ask.color : Tone.neutral.color)
+                Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(entry.session.ask != nil ? Tone.ask.textColor : Tone.neutral.textColor)
                     .help(entry.session.ask?.summary ?? "Waiting on you")
             }
             if entry.axes?.outcome == "failed" {
-                Image(systemName: "xmark.octagon.fill").foregroundStyle(Tone.failure.color)
+                Image(systemName: "xmark.octagon.fill").foregroundStyle(Tone.failure.textColor)
                     .help("Run failed: outcome reported by the background service")
             }
             if let waiting = OverviewStore.waitingText(entry, now: now) {
-                Text(waiting).jrbarType(.caption)
-                    .foregroundStyle(Tone.neutral.color).lineLimit(1)
+                Text(waiting)
+                    .foregroundStyle(Tone.neutral.textColor)
+                    .jrbarType(.caption)
+                    .lineLimit(1)
             }
         }
         .accessibilityElement(children: .combine)
@@ -702,7 +704,7 @@ struct CompareRunsSheet: View {
                 Spacer()
                 if comparison.generatedAt != nil {
                     Text("Replay-free · live facts")
-                        .jrbarType(.caption).foregroundStyle(.tertiary)
+                        .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }
                 Button("Done", action: dismiss)
                     .keyboardShortcut(.cancelAction)
@@ -710,7 +712,7 @@ struct CompareRunsSheet: View {
             if comparison.warnings.contains("not_a_controlled_benchmark") {
                 Label("Uncontrolled runs, not a fair model benchmark.",
                       systemImage: "exclamationmark.triangle")
-                    .jrbarType(.caption).foregroundStyle(Tone.neutral.color)
+                    .foregroundStyle(Tone.neutral.textColor).jrbarType(.caption)
             }
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                 GridRow {
@@ -778,11 +780,11 @@ struct CompareRunsSheet: View {
                 filesSection(RunFileDiff(a: a, b: b))
             }
             ForEach(gaps, id: \.self) { gap in
-                Text(Self.gapText(gap)).jrbarType(.caption).foregroundStyle(Tone.neutral.color)
+                Text(Self.gapText(gap)).foregroundStyle(Tone.neutral.textColor).jrbarType(.caption)
             }
             if usage(comparison.a)?.estimatedCostUSD != nil || usage(comparison.b)?.estimatedCostUSD != nil {
                 Text("Costs are API-equivalent estimates from list prices, not invoices, and not a verdict on which model is better.")
-                    .jrbarType(.caption).foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
             }
         }
         .padding(20)
@@ -796,12 +798,12 @@ struct CompareRunsSheet: View {
         Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 4) {
             if !diff.both.isEmpty {
                 GridRow {
-                    Text("Both").foregroundStyle(.tertiary).frame(width: 90, alignment: .leading)
+                    Text("Both").foregroundStyle(JRBarTokens.Ink.tertiary).frame(width: 90, alignment: .leading)
                     fileList(diff.both).gridCellColumns(2)
                 }
             }
             GridRow {
-                Text("Only here").foregroundStyle(.tertiary).frame(width: 90, alignment: .leading)
+                Text("Only here").foregroundStyle(JRBarTokens.Ink.tertiary).frame(width: 90, alignment: .leading)
                 fileList(diff.onlyA)
                 fileList(diff.onlyB)
             }
@@ -820,7 +822,7 @@ struct CompareRunsSheet: View {
                     .help(path)
             }
             if paths.count > 8 {
-                Text("+\(paths.count - 8) more").jrbarType(.caption).foregroundStyle(.tertiary)
+                Text("+\(paths.count - 8) more").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -829,7 +831,7 @@ struct CompareRunsSheet: View {
     private func sideHeader(_ side: CoreRunSide) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(side.displayLabel).jrbarType(.callout).fontWeight(.semibold).lineLimit(1)
-            Text(side.id).jrbarType(.caption).fontDesign(.monospaced).foregroundStyle(.secondary).lineLimit(1)
+            Text(side.id).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontDesign(.monospaced).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -837,7 +839,7 @@ struct CompareRunsSheet: View {
     private func compareRow(_ name: String,
                             _ value: (CoreRunSide) -> String) -> some View {
         GridRow {
-            Text(name).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
+            Text(name).foregroundStyle(JRBarTokens.Ink.secondary).frame(width: 90, alignment: .leading)
             Text(value(comparison.a)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             Text(value(comparison.b)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -889,9 +891,9 @@ private struct ExportPreviewSheet: View {
                 let gaps = preview.document["gaps"]?.arrayValue?.compactMap(\.stringValue) ?? []
                 if !gaps.isEmpty {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Gaps").jrbarType(.caption).fontWeight(.semibold).foregroundStyle(.tertiary)
+                        Text("Gaps").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption).fontWeight(.semibold)
                         ForEach(gaps, id: \.self) { gap in
-                            Text("· \(AuditGapWords.text(gap))").jrbarType(.caption).foregroundStyle(.secondary)
+                            Text("· \(AuditGapWords.text(gap))").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                         }
                     }
                 }
@@ -951,7 +953,7 @@ private struct RunExportSheet: View {
                 .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
             }
             HStack {
-                Text("What you see is what is saved.").jrbarType(.caption).foregroundStyle(.tertiary)
+                Text("What you see is what is saved.").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 Spacer()
                 Button("Cancel") { store.runExportPreview = nil }
                     .keyboardShortcut(.cancelAction)
@@ -1052,7 +1054,7 @@ struct ReplyPromptForm: View {
             Text("Reply to \(entry.session.displayLabel)")
                 .jrbarType(.body).fontWeight(.semibold)
             if let summary = entry.session.ask?.summary {
-                Text(summary).jrbarType(.caption).foregroundStyle(.secondary).lineLimit(3)
+                Text(summary).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(3)
             }
             Group {
                 if snapshot {
@@ -1074,8 +1076,8 @@ struct ReplyPromptForm: View {
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
                 }
+                .foregroundStyle(Tone.neutral.textColor)
                 .jrbarType(.caption)
-                .foregroundStyle(Tone.neutral.color)
                 .textSelection(.enabled)
                 .accessibilityElement(children: .combine)
             }

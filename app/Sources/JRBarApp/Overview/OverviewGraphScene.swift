@@ -1029,7 +1029,7 @@ struct GraphNetworkNodeLabel: View {
         VStack(alignment: .leading, spacing: 2) {
             GraphNodeLabel(node: node, caption: caption, side: .right, worker: worker)
             Text([node.project ?? "No folder", node.provenance].compactMap { $0 }.joined(separator: " · "))
-                .jrbarType(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 .lineLimit(1).truncationMode(.tail)
         }
         .frame(width: worker ? 116 : 160, height: worker ? 46 : 62, alignment: .topLeading)
@@ -1047,9 +1047,9 @@ struct GraphNodeLabel: View {
     }
 
     private func line(_ caption: GraphCaption, detail: String) -> Text {
-        let word = Text(caption.word).foregroundStyle(node.activity.wordColor)
+        let word = Text(caption.word).foregroundStyle(node.activity.wordTextColor)
         guard !detail.isEmpty else { return word }
-        return Text("\(word)\(Text(verbatim: " · " + detail).foregroundStyle(.secondary))")
+        return Text("\(word)\(Text(verbatim: " · " + detail).foregroundStyle(JRBarTokens.Ink.secondary))")
     }
 
     var body: some View {
@@ -1083,9 +1083,9 @@ struct GraphHubCaption: View {
             Text(ProviderStyle.style(for: provider).name)
                 .font(.system(size: 12, weight: .semibold))
             Text(detail)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
         }
         .lineLimit(1)
         .frame(width: 160, height: 30)
@@ -1103,17 +1103,17 @@ struct GraphClusterTitle: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: cluster.id.isEmpty ? "questionmark.folder" : "folder.fill")
+                .foregroundStyle(JRBarTokens.Ink.decorative)
                 .jrbarType(.caption)
-                .foregroundStyle(.tertiary)
             Text(cluster.title)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(.primary.opacity(0.78))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Text("\(cluster.nodeIDs.count)")
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .jrbarType(.caption).fontWeight(.semibold)
                 .monospacedDigit()
-                .foregroundStyle(.tertiary)
             HStack(spacing: 3) {
                 ForEach(Self.order, id: \.self) { activity in
                     if (cluster.counts[activity] ?? 0) > 0 {

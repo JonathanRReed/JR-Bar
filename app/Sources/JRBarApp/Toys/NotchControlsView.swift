@@ -171,7 +171,7 @@ struct NotchControlsView: View {
             LabeledContent {
                 Text(toy.capsuleFact)
                     .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
             } label: {
                 SettingLabel(title: "Capsule", subtitle: "What the follower sees right now.")
             }
@@ -600,7 +600,7 @@ struct ShelfShakeExclusionsRow: View {
                                 Image(systemName: "xmark.circle.fill")
                             }
                             .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             .accessibilityLabel("Stop excluding \(Self.name(of: id))")
                         }
                         .jrbarType(.callout)

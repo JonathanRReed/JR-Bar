@@ -529,7 +529,6 @@
     "animation: duration: 0.15": 1,
     "animation: duration: 1": 1,
     "animation: duration: 20": 1,
-    "icon-label: Image(systemName:) button without accessibilityLabel": 2,
     "radius: cornerRadius: 1.6": 1,
     "radius: cornerRadius: 11": 2,
     "radius: cornerRadius: 14": 4,
@@ -587,8 +586,7 @@
   },
   "app/Sources/JRBarApp/Utilities/Dock/DockChrome.swift": {
     "colour: Color(red: 0.16": 1,
-    "colour: Color(red: 1.0": 2,
-    "icon-label: Image(systemName:) button without accessibilityLabel": 1
+    "colour: Color(red: 1.0": 2
   },
   "app/Sources/JRBarApp/Utilities/Dock/DockEnhance.swift": {
     "animation: duration: 2.4": 1
@@ -626,12 +624,8 @@
   "app/Sources/JRBarApp/Utilities/MenuBar/MenuBarBar.swift": {
     "animation: duration: 0.08": 1,
     "animation: duration: 0.12": 1,
-    "font-floor: .system(size: 7": 1,
-    "font-floor: .system(size: 9.5": 1,
     "font: .system(size: 11.5": 1,
     "font: .system(size: 12": 4,
-    "font: .system(size: 7": 1,
-    "font: .system(size: 9.5": 1,
     "radius: cornerRadius: 7": 1
   },
   "app/Sources/JRBarApp/Utilities/MenuBar/MenuBarCardRows.swift": {
@@ -642,31 +636,20 @@
     "semantic-font: .font(.callout": 1,
     "semantic-font: .font(.subheadline": 1
   },
-  "app/Sources/JRBarApp/Utilities/MenuBar/MenuBarItemShortcutRows.swift": {
-    "semantic-font: .font(.caption": 4
-  },
   "app/Sources/JRBarApp/Utilities/MenuBar/MenuBarLayers.swift": {
     "fixed-clock: String(format: \"%02d:%02d": 1
   },
   "app/Sources/JRBarApp/Utilities/MenuBar/MenuBarPositionPanel.swift": {
-    "font-floor: .system(size: 10": 2,
-    "font-floor: .system(size: 9": 1,
-    "font-floor: .system(size: 9.5": 1,
-    "font: .system(size: 10": 2,
     "font: .system(size: 11": 2,
     "font: .system(size: 11.5": 2,
     "font: .system(size: 12": 1,
-    "font: .system(size: 9": 1,
-    "font: .system(size: 9.5": 1,
     "radius: cornerRadius: 10": 2,
     "radius: cornerRadius: 12": 2,
     "radius: cornerRadius: 7": 1,
-    "semantic-font: .font(.callout": 2,
-    "semantic-font: .font(.caption": 1
+    "semantic-font: .font(.callout": 2
   },
   "app/Sources/JRBarApp/Utilities/MenuBar/MenuBarUtilityCard.swift": {
     "semantic-font: .font(.callout": 9,
-    "semantic-font: .font(.caption": 4,
     "semantic-font: .font(.subheadline": 1
   },
   "app/Sources/JRBarApp/WindowChrome.swift": {

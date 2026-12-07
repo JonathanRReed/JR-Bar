@@ -177,7 +177,7 @@ struct UsageProviderConnection: View {
                 if row.importedCredential {
                     Text("imported session")
                         .font(JRBarTokens.TypeStyle.caption.font)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(JRBarTokens.Ink.tertiary)
                         .help("This credential came from a consented browser import; revoking the consent removes it while it is still the imported value.")
                 }
             }
@@ -189,13 +189,13 @@ struct UsageProviderConnection: View {
                     HStack(spacing: 6) {
                         Image(systemName: "checkmark.shield")
                             .font(JRBarTokens.TypeStyle.caption.font)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                         Text("\(consent.browser) · \(consent.profile)")
                             .font(JRBarTokens.TypeStyle.caption.font)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                         Text(consent.fields.joined(separator: ", "))
                             .font(JRBarTokens.TypeStyle.caption.font)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(JRBarTokens.Ink.tertiary)
                         Spacer()
                         Button("Revoke") { store.revokeConsent(providerID: provider.id, consent: consent) }
                             .controlSize(.mini)
@@ -320,8 +320,8 @@ struct ProviderFixControls: View {
             FixSignInButton(provider: provider, store: store)
             if let action = provider.action, !action.isEmpty {
                 Text(action)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .help(provider.reason?.replacingOccurrences(of: "_", with: " ") ?? action)
             }
@@ -362,7 +362,7 @@ struct UsageConsentSwitch: View {
             .help(consent.detail)
             Text(consent.detail)
                 .font(JRBarTokens.TypeStyle.caption.font)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -428,8 +428,8 @@ struct SignInNoteLine: View {
                 .foregroundStyle(Self.tint(note.tone))
                 .accessibilityHidden(true)
             Text(note.text)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -445,9 +445,9 @@ struct SignInNoteLine: View {
 
     static func tint(_ tone: UsageCenterStore.SignInNote.Tone) -> Color {
         switch tone {
-        case .done: return Tone.done.color
-        case .todo: return Tone.neutral.color
-        case .info: return .secondary
+        case .done: return Tone.done.textColor
+        case .todo: return Tone.neutral.textColor
+        case .info: return JRBarTokens.Ink.secondary
         }
     }
 }
@@ -480,8 +480,8 @@ struct AddAccountButton: View {
                 Text("Add a \(providerID) account")
                     .jrbarType(.headline)
                 Text("The instance id distinguishes the account, such as \"work\" or \"personal\". The account's own credential or consented browser session is set up next, from its card's manage row.")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 260)
                 TextField("Instance id (e.g. work)", text: $instance)

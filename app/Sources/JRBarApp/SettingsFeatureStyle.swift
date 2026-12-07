@@ -30,7 +30,7 @@ struct SettingsFeatureHeading<Control: View>: View {
                 Text(title).jrbarType(.heading)
                     .accessibilityAddTraits(.isHeader)
                 if !compact || !["On", "Off"].contains(status) {
-                    Text(status).jrbarType(.callout).foregroundStyle(.secondary)
+                    Text(status).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                         .accessibilityLabel("\(title): \(status)")
                 }
             }
@@ -149,8 +149,8 @@ struct FeatureCostText: View {
 
     var body: some View {
         Text(line)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .jrbarType(.caption)
-            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

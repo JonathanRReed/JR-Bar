@@ -213,8 +213,8 @@ private struct ConfettiWhenSection: View {
 
             if !toy.settings.triggers.quotaReset, !providerChoices.isEmpty {
                 Text("Every reset from")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
                 ForEach(providerChoices, id: \.self) { id in
                     Toggle(isOn: providerBinding(id)) {
                         SettingLabel(title: ProviderStyle.style(for: id).name,

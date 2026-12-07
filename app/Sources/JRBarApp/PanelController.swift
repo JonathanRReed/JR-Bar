@@ -607,18 +607,18 @@ struct WhyDetailView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let explanation = model.explanation {
                 HStack(spacing: 6) {
-                    Image(systemName: "light.max").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary)
+                    Image(systemName: "light.max").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
                     Text(explanation.motion).font(JRBarTokens.TypeStyle.callout.font)
                     Text("· \(explanation.kind.displayName)")
-                        .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary)
+                        .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.tertiary)
                 }
-                Text(explanation.reason).font(JRBarTokens.TypeStyle.callout.font).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) // jrbar-token-exception: LightExplainer supplies a sentence
+                Text(explanation.reason).font(JRBarTokens.TypeStyle.callout.font).foregroundStyle(JRBarTokens.Ink.secondary).fixedSize(horizontal: false, vertical: true) // jrbar-token-exception: LightExplainer supplies a sentence
                 if !explanation.details.isEmpty {
                     Rectangle().fill(.primary.opacity(0.08)).frame(height: 1).padding(.vertical, 2)
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
                         ForEach(explanation.details) { detail in
                             GridRow {
-                                Text(detail.label).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                                Text(detail.label).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary).gridColumnAlignment(.trailing)
                                 Text(detail.value).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.primary.opacity(0.85)).lineLimit(2)
                             }
                         }
@@ -629,14 +629,14 @@ struct WhyDetailView: View {
                     // the events that moved it, not the whole journal
                     // (History's Events tab has that).
                     Rectangle().fill(.primary.opacity(0.08)).frame(height: 1).padding(.vertical, 2)
-                    Text("Lately").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary)
+                    Text("Lately").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.tertiary)
                     ForEach(model.log) { entry in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(Self.age(entry.at))
-                                .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit().foregroundStyle(.tertiary)
+                                .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit().foregroundStyle(JRBarTokens.Ink.tertiary)
                                 .frame(width: 34, alignment: .trailing)
                             Circle().fill(EventLogStyle.color(entry.category).opacity(0.8)).frame(width: 5, height: 5)
-                            Text(entry.text).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary).lineLimit(1)
+                            Text(entry.text).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
                         }
                     }
                 }

@@ -123,7 +123,7 @@ struct DockStillPlaceholder: View {
                     if minimized {
                         Text("Minimized")
                             .font(JRBarTokens.TypeStyle.caption.font).fontWeight(.semibold)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                 }
             }

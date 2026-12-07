@@ -168,7 +168,7 @@ final class DeckRailController {
         // answered ask. An unchanged pill keeps its buttons in place.
         if store.railHoveredCell == nil, pillCell == cell, pillContent == current,
            label?.isVisible == true { return }
-        if store.railHoveredCell == nil, !DeckStore.pillAnswers(current.ask) {
+        if store.railHoveredCell == nil, current.ask?.previewLine == nil, !DeckStore.pillAnswers(current.ask) {
             pillCell = nil
             pillContent = nil
             store.railPillHovered = false
@@ -180,11 +180,16 @@ final class DeckRailController {
         let onScreen = NSRect(x: geometry.frame.minX + rect.minX, y: geometry.frame.minY + rect.minY, width: rect.width, height: rect.height)
         let label = self.label ?? RailLabelPanel()
         self.label = label
+        let edge = geometry.edge
+        let anchorScreen = panel.screen ?? screen
         let content = RailLabelView(title: current.title, subtitle: current.subtitle,
                                     provider: current.provider, number: current.number,
                                     detail: current.detail, ask: current.ask, desk: AskAnswerDesk.shared,
-                                    onHover: { [weak store] inside in store?.railPillHovered = inside })
-        label.present(content, beside: onScreen, edge: geometry.edge, screen: panel.screen ?? screen)
+                                    onHover: { [weak store] inside in store?.railPillHovered = inside },
+                                    onDetailChange: { [weak label] in
+                                        label?.fit(beside: onScreen, edge: edge, screen: anchorScreen)
+                                    })
+        label.present(content, beside: onScreen, edge: edge, screen: anchorScreen)
     }
 }
 
@@ -353,6 +358,22 @@ final class RailLabelPanel: NSPanel {
         // takes the click it offers.
         ignoresMouseEvents = !content.isInteractive
         acceptsMouseMovedEvents = content.isInteractive
+        fit(beside: rect, edge: edge, screen: screen)
+        let wasVisible = isVisible && alphaValue > 0.01
+        if !wasVisible { alphaValue = 0 }
+        WindowPresenter.automatic.order(self)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            alphaValue = 1
+        } else if !wasVisible {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.15
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1.0)
+                animator().alphaValue = 1
+            }
+        }
+    }
+
+    func fit(beside rect: NSRect, edge: DeckRailEdge, screen: NSScreen?) {
         hosting.layoutSubtreeIfNeeded()
         let size = hosting.fittingSize
         let width = max(80, size.width), height = max(28, size.height)
@@ -369,18 +390,6 @@ final class RailLabelPanel: NSPanel {
             origin.y = min(visible.maxY - height - 4, max(visible.minY + 4, origin.y))
         }
         setFrame(NSRect(x: origin.x.rounded(), y: origin.y.rounded(), width: width, height: height), display: true)
-        let wasVisible = isVisible && alphaValue > 0.01
-        if !wasVisible { alphaValue = 0 }
-        WindowPresenter.automatic.order(self)
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            alphaValue = 1
-        } else if !wasVisible {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.15
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1.0)
-                animator().alphaValue = 1
-            }
-        }
     }
 
     /// Fades out and orders out. A re-present during the fade puts the
@@ -553,9 +562,11 @@ struct RailLabelView: View {
     var desk: AskAnswerDesk? = nil
     /// The pointer entered or left the pill.
     var onHover: ((Bool) -> Void)? = nil
+    var onDetailChange: (@MainActor () -> Void)?
 
-    /// The pill takes clicks only while it has verbs to offer.
-    var isInteractive: Bool { desk != nil && DeckStore.pillAnswers(ask) }
+    var isInteractive: Bool { showsVerbs || ask?.previewLine != nil }
+
+    private var showsVerbs: Bool { desk != nil && DeckStore.pillAnswers(ask) }
 
     /// Where the verbs would be: the words for an ask JR-Bar already
     /// answered, the same ones the panel and the notch say. nil for every
@@ -580,25 +591,24 @@ struct RailLabelView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                     if ask?.isDestructive == true {
-                        AskRiskMark(size: 10)
+                        AskRiskMark(size: 11)
                     }
                 }
-                Text(subtitle).jrbarType(.caption).foregroundStyle(.secondary)
+                Text(subtitle).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 if let detail {
                     Text(detail)
+                        .foregroundStyle(SessionActivity.waiting.textTint)
                         .jrbarType(.caption)
-                        .foregroundStyle(SessionActivity.waiting.tint)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(width: 220, alignment: .leading)
                         .padding(.top, 2)
                 }
-                if let preview = ask?.previewLine {
-                    AskPreviewLine(text: preview, size: 10.5,
-                                   tint: ask?.isDestructive == true ? Tone.failure.color.opacity(0.85) : .secondary)
+                if let ask, let preview = ask.previewLine {
+                    AskPreviewLine(text: preview, ask: ask, onDetailChange: onDetailChange)
                         .frame(width: 220, alignment: .leading)
                 }
-                if isInteractive, let ask, let desk {
+                if showsVerbs, let ask, let desk {
                     // At least the text's width, and wider when the hold
                     // ring joins the verbs, so no button is cut short.
                     RailAskVerbs(ask: ask, desk: desk)
@@ -608,15 +618,15 @@ struct RailLabelView: View {
                     // Answered from JR-Bar and the agent has not moved on:
                     // no verb, just where the verbs were.
                     Text(line)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .padding(.top, 2)
                 }
             }
             Text(number)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .jrbarType(.caption).fontWeight(.semibold).fontDesign(.rounded)
-                .foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -670,8 +680,8 @@ struct RailAskVerbs: View {
             Spacer(minLength: 0)
             if let note = desk.note(for: ask.session) {
                 Text(note.text)
+                    .foregroundStyle(note.refused ? AnyShapeStyle(Tone.neutral.textColor) : AnyShapeStyle(JRBarTokens.Ink.secondary))
                     .jrbarType(.caption)
-                    .foregroundStyle(note.refused ? AnyShapeStyle(Tone.neutral.color) : AnyShapeStyle(.secondary))
                     .lineLimit(1)
                     .truncationMode(.tail)
             } else {

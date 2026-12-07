@@ -73,13 +73,13 @@ struct ReconstructedTimelineView: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Tone.neutral.color)
+                    .foregroundStyle(Tone.neutral.textColor)
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(Tone.neutral.color.opacity(0.16)))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("What happened")
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Tone.neutral.color)
+                        .foregroundStyle(Tone.neutral.textColor)
                     Text(Self.storyText(reconstruction.story))
                         .font(.system(size: 12))
                         .textSelection(.enabled)
@@ -95,7 +95,7 @@ struct ReconstructedTimelineView: View {
         } else {
             Label("No failures in these rows", systemImage: "checkmark.circle.fill")
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .symbolRenderingMode(.multicolor)
         }
     }
@@ -115,14 +115,14 @@ struct ReconstructedTimelineView: View {
                 }
                 Text("· \(reconstruction.totalLines) transcript \(reconstruction.totalLines == 1 ? "row" : "rows") read")
             }
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .jrbarType(.caption)
-            .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 2)
         } label: {
             Text(gapSummary)
                 .font(.system(size: 11))
-                .foregroundStyle(Tone.neutral.color)
+                .foregroundStyle(Tone.neutral.textColor)
         }
     }
 
@@ -206,7 +206,7 @@ struct ReconstructedTimelineView: View {
                  ? "No timeline rows could be rebuilt from the stored segments."
                  : "No \(kind.rawValue.lowercased()) rows.")
                 .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
         } else {
             let firstError = entries.first(where: \.isError).map(Self.rowID)
             ScrollViewReader { proxy in
@@ -225,7 +225,7 @@ struct ReconstructedTimelineView: View {
                                 .frame(height: 20)
                                 .background(Capsule().fill(Tone.failure.color.opacity(0.1)))
                         }
-                        .buttonStyle(.plain).foregroundStyle(Tone.failure.color)
+                        .buttonStyle(.plain).foregroundStyle(Tone.failure.textColor)
                     }
                     if embedded {
                         rows(shown)
@@ -290,8 +290,8 @@ struct ReconstructedTimelineView: View {
         @ViewBuilder node: () -> Node, @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .top, spacing: Self.gutter) {
             Text(clock)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .jrbarType(.caption).fontWeight(.medium).monospacedDigit()
-                .foregroundStyle(.tertiary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .frame(width: Self.clockWidth, alignment: .leading)
@@ -343,7 +343,7 @@ struct ReconstructedTimelineView: View {
             Text(text)
                 .font(.system(size: 11.5))
                 .italic()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
         }
         .accessibilityLabel("Now: \(text)")
     }
@@ -402,8 +402,8 @@ struct ReconstructedTimelineView: View {
                     }
                     if let model = item.model {
                         Text(model)
+                            .foregroundStyle(JRBarTokens.Ink.tertiary)
                             .jrbarType(.caption)
-                            .foregroundStyle(.tertiary)
                     }
                     subagentTag(item)
                 }
@@ -414,7 +414,7 @@ struct ReconstructedTimelineView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(item.name ?? "tool")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(item.isError ? Tone.failure.color : Self.toolTint)
+                        .foregroundStyle(item.isError ? Tone.failure.textColor : Self.toolTint)
                     subagentTag(item)
                 }
                 if item.redacted {
@@ -422,7 +422,7 @@ struct ReconstructedTimelineView: View {
                 } else if let text = item.text {
                     Text(text)
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .lineLimit(3)
                         .textSelection(.enabled)
                         .padding(.horizontal, 7)
@@ -440,7 +440,7 @@ struct ReconstructedTimelineView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(item.name.map { "Turn ended · \($0)" } ?? "Turn ended")
                     .font(.system(size: 11))
-                    .foregroundStyle(item.isError ? Tone.failure.color : Color.secondary)
+                    .foregroundStyle(item.isError ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
                 subagentTag(item)
             }
         }
@@ -455,7 +455,7 @@ struct ReconstructedTimelineView: View {
         } else if let text = item.text {
             Text(text)
                 .font(.system(size: 11, design: item.isError ? .monospaced : .default))
-                .foregroundStyle(item.isError ? Tone.failure.color : Color.secondary)
+                .foregroundStyle(item.isError ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
                 .lineLimit(4)
                 .textSelection(.enabled)
                 .padding(.horizontal, item.isError ? 7 : 0)
@@ -469,7 +469,7 @@ struct ReconstructedTimelineView: View {
         } else {
             Text(item.isError ? "failed" : "done")
                 .font(.system(size: 11))
-                .foregroundStyle(item.isError ? Tone.failure.color : Color.secondary)
+                .foregroundStyle(item.isError ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
         }
     }
 
@@ -489,7 +489,7 @@ struct ReconstructedTimelineView: View {
         Label("Text withheld", systemImage: "eye.slash")
             .font(.system(size: 11))
             .italic()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
     }
 
     /// Tool calls wear one calm colour of their own — the accent is the

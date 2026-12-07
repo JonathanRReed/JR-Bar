@@ -18,8 +18,8 @@ extension PanelStore {
 
     /// How many of them the person has opened.
     var expandedAskCount: Int {
-        let real = visibleAskRows.filter { AskExpansion.shared.isShowing($0.ask) }.count
-        return real + (AskExpansion.shared.isShowing(demoRow?.ask) ? 1 : 0)
+        let real = visibleAskRows.filter(\.showsAskDetailInPanel).count
+        return real + (demoRow?.showsAskDetailInPanel == true ? 1 : 0)
     }
 
     /// "Put away" on the demo card.
@@ -52,8 +52,8 @@ struct DemoAskTryRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("See an ask before one arrives").font(.system(size: 13, weight: .medium))
                 Text("A demo ask with Approve and Deny that answer nothing. \(DemoAsk.whereLine)")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)

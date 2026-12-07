@@ -7,8 +7,9 @@ import SwiftUI
 import Testing
 @testable import JRBarApp
 
-/// UX audit 2026-12-06: states the repo's own proofs do not draw. Uncommitted
-/// helper. Off unless JRBAR_RENDER_PROOF=1; PNGs go to JRBAR_RENDER_PROOF_DIR.
+/// States the other proofs do not draw: a crowded panel, Setup offline, and
+/// the ink sheets with and without Increase Contrast. Off unless
+/// JRBAR_RENDER_PROOF=1; PNGs go to JRBAR_RENDER_PROOF_DIR.
 @MainActor
 @Suite("UX audit render proof", .serialized, .renderProofAppearance)
 struct UXAuditRenderProofTests {
@@ -115,6 +116,85 @@ struct UXAuditRenderProofTests {
         let store = UsageCenterStore(core: core)
         try WindowsRenderProofTests.write("ux-usage-center-empty-live", size: CGSize(width: 800, height: 480)) {
             UsageCenterView(store: store)
+        }
+    }
+
+    // MARK: Legibility round (after the fix): the same sheets under the look macOS draws
+
+    /// The ink sheet with the statics forced into Increase Contrast, and the
+    /// status colours as words on every plate they sit on.
+    @Test(.enabled(if: WindowsRenderProofTests.enabled))
+    func legibilityInkSheets() throws {
+        func sheet(_ title: String) -> some View {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.headline)
+                Group {
+                    Text("label: Claude session in jr-bar").foregroundStyle(JRBarTokens.Ink.label)
+                    Text("secondary: 42% used, resets at 12:26 PM").foregroundStyle(JRBarTokens.Ink.secondary)
+                    Text("tertiary: CLI not found, snoozed until 9:00 AM").foregroundStyle(JRBarTokens.Ink.tertiary)
+                    Text("stale: 26% used, last read 1m ago").foregroundStyle(JRBarTokens.Ink.stale)
+                    Text("done: Connected, hooks installed").foregroundStyle(JRBarTokens.Ink.doneText)
+                    Text("attention: Runs out in 40m").foregroundStyle(JRBarTokens.Ink.attentionText)
+                    Text("live: Listening").foregroundStyle(JRBarTokens.Ink.liveText)
+                    Text("working: Working 3m").foregroundStyle(JRBarTokens.Ink.workingText)
+                    Text("failure: Failed 2m ago").foregroundStyle(JRBarTokens.Ink.failureText)
+                    Text("reset: Window reset").foregroundStyle(JRBarTokens.Ink.resetText)
+                    HStack(spacing: 6) {
+                        StatusBadge("Connected", tone: .done)
+                        StatusBadge("Runs out in 40m", tone: .warning)
+                        StatusBadge("Listening", tone: .live)
+                        StatusBadge("Working", tone: .working)
+                        StatusBadge("Failed", tone: .failure)
+                    }
+                }
+                .font(.system(size: 13)) // jrbar-token-exception: proof
+            }
+            .padding(16)
+            .frame(width: 440, alignment: .leading)
+        }
+        for increased in [false, true] {
+            try JRBarTokens.Ink.withIncreasedContrast(increased) {
+                try WindowsRenderProofTests.write("legibility-ink-\(increased ? "increased" : "default")",
+                                                  size: CGSize(width: 440, height: 340)) {
+                    sheet(increased ? "Increase Contrast" : "Default").jrbarAccessibility(increaseContrast: increased)
+                }
+                try WindowsRenderProofTests.write("legibility-ink-glass-\(increased ? "increased" : "default")",
+                                                  size: CGSize(width: 440, height: 340), plate: .glass) {
+                    sheet(increased ? "Increase Contrast" : "Default").jrbarAccessibility(increaseContrast: increased)
+                }
+            }
+        }
+    }
+
+    /// Crowded panel and the Settings Agents page, drawn as macOS draws them
+    /// with Increase Contrast on and with Reduce Transparency on.
+    @Test(.enabled(if: WindowsRenderProofTests.enabled))
+    func legibilitySurfacesIncreasedContrast() async throws {
+        let ask = CoreAsk(session: "claude:long", kind: "permission", openedAt: Self.t - 74,
+                          summary: "Run the full integration test suite against the staging database",
+                          answerable: true, request: "r1",
+                          decision: CoreAskDecision(holdUntil: Self.t + 40, always: true),
+                          preview: "npm run test:integration -- --runInBand --coverage --reporters=default --reporters=jest-junit")
+        let sessions = [
+            CoreSession(id: "claude:long", provider: "claude", label: "Refactor the authentication middleware",
+                        cwd: "/Users/me/src/jr-bar", mode: "waiting", since: Self.t - 74, ask: ask),
+            CoreSession(id: "codex:site", provider: "codex", label: "docs refresh", cwd: "/Users/me/src/site",
+                        mode: "working", since: Self.t - 1520),
+            CoreSession(id: "opencode:ci", provider: "opencode", label: "flaky ci", cwd: "/Users/me/src/api",
+                        mode: "failed", since: Self.t - 2200),
+        ]
+        let state = CoreState(now: Self.t, aggregate: CoreAggregate(mode: "waiting", needsYou: 1, active: 2, failed: 1),
+                              sessions: sessions, asks: [ask], devices: WindowsRenderProofTests.devices,
+                              usage: WindowsRenderProofTests.usage(heavy: true))
+        let store = WindowsRenderProofTests.panelStore(state)
+        await drainMainQueue()
+        for increased in [false, true] {
+            try JRBarTokens.Ink.withIncreasedContrast(increased) {
+                try WindowsRenderProofTests.write("legibility-panel-\(increased ? "increased" : "default")",
+                                                  size: WindowsRenderProofTests.panelSize(store), plate: .glass) {
+                    WindowsRenderProofTests.panel(store).jrbarAccessibility(increaseContrast: increased)
+                }
+            }
         }
     }
 }

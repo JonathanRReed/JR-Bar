@@ -166,18 +166,18 @@ struct StudioWhatPlays: View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
             HStack(alignment: .firstTextBaseline) {
                 Text("What plays").jrbarType(.headline)
-                if !lights.core.isLive { Text("Last preview · not connected").foregroundStyle(Tone.stale.color) }
+                if !lights.core.isLive { Text("Last preview · not connected").foregroundStyle(Tone.stale.textColor) }
                 if lights.core.isLive, (lights.scenario == .live ? lights.planFailure : lights.failure) != nil {
-                    Text("Last preview").foregroundStyle(Tone.stale.color)
+                    Text("Last preview").foregroundStyle(Tone.stale.textColor)
                 }
                 Spacer()
                 if let cycle = lights.playbackCycle {
-                    Text(cycle).monospacedDigit().foregroundStyle(.secondary)
+                    Text(cycle).monospacedDigit().foregroundStyle(JRBarTokens.Ink.secondary)
                 }
-                if lights.refreshing { Text("Updating").foregroundStyle(.secondary) }
+                if lights.refreshing { Text("Updating").foregroundStyle(JRBarTokens.Ink.secondary) }
             }
             if let failure = lights.playFailure {
-                Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(Tone.failure.color)
+                Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(Tone.failure.textColor)
             }
             ForEach(lights.auditions.keys.sorted(), id: \.self) { name in
                 if let audition = lights.auditions[name] {
@@ -186,22 +186,22 @@ struct StudioWhatPlays: View {
                 }
             }
             if let failure = lights.scenario == .live ? lights.planFailure : lights.failure {
-                Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(Tone.failure.color)
+                Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(Tone.failure.textColor)
             }
             if lights.scenario == .live {
                 if let plan = lights.plan {
                     ForEach(plan.devices) { device in
                         Text("\(lights.deviceName(device.device)): \(device.reason)") // jrbar-token-exception: The light plan protocol supplies reason sentences
-                        if let cue = device.cueReason { Text(cue).foregroundStyle(.secondary) }
+                        if let cue = device.cueReason { Text(cue).foregroundStyle(JRBarTokens.Ink.secondary) }
                         warnings(device.playbackWarnings)
                     }
-                    if plan.devices.isEmpty { Text("No light devices are configured.").foregroundStyle(.secondary) }
-                } else { Text("Waiting for the background service's light plan.").foregroundStyle(.secondary) }
+                    if plan.devices.isEmpty { Text("No light devices are configured.").foregroundStyle(JRBarTokens.Ink.secondary) }
+                } else { Text("Waiting for the background service's light plan.").foregroundStyle(JRBarTokens.Ink.secondary) }
             } else if let preview = lights.selectedPreview {
                 Text(preview.reason) // jrbar-token-exception: The preview protocol supplies reason sentences
-                Text(preview.label).jrbarType(.caption).foregroundStyle(.secondary)
+                Text(preview.label).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 warnings(preview.playbackWarnings)
-            } else { Text("Waiting for the background service's preview.").foregroundStyle(.secondary) }
+            } else { Text("Waiting for the background service's preview.").foregroundStyle(JRBarTokens.Ink.secondary) }
             if lights.scenario != .live {
                 ForEach(lights.plan?.devices.filter { !$0.warnings.isEmpty } ?? []) { device in
                     Text("Live \(lights.deviceName(device.device)): \(device.reason)").jrbarType(.caption) // jrbar-token-exception: The light plan protocol supplies reason sentences
@@ -218,7 +218,7 @@ struct StudioWhatPlays: View {
     private func warnings(_ rows: [String]) -> some View {
         ForEach(Array(rows.enumerated()), id: \.offset) { _, text in
             Label(text, systemImage: "exclamationmark.triangle")
-                .jrbarType(.caption).foregroundStyle(Tone.failure.color)
+                .foregroundStyle(Tone.failure.textColor).jrbarType(.caption)
         }
     }
 }
@@ -231,12 +231,12 @@ private struct StudioPlanInspector: View {
             VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
                 EffectLiveOutput(lights: lights.core.lights, connected: lights.core.isLive, service: lights.core.serviceHeadline)
                 Text("Devices").jrbarType(.headline)
-                if let failure = lights.planFailure { Text(failure).foregroundStyle(Tone.failure.color) }
+                if let failure = lights.planFailure { Text(failure).foregroundStyle(Tone.failure.textColor) }
                 ForEach(lights.plan?.devices ?? []) { device in
                     Text(lights.deviceName(device.device)).jrbarType(.headline)
                     Text("\(device.ledCount) LEDs")
                     if let mix = lights.plan?.mixes.first(where: { $0.id == device.requestedMix }) {
-                        Text("Mix: \(mix.name)").foregroundStyle(.secondary)
+                        Text("Mix: \(mix.name)").foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                     Divider()
                 }

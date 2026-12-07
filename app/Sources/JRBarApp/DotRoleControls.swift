@@ -89,10 +89,10 @@ struct DotRoleReadoutRow: View {
             HStack(spacing: 10) {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(roleWord)
-                        .foregroundStyle(readout.settling ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
+                        .foregroundStyle(readout.settling ? AnyShapeStyle(JRBarTokens.Ink.tertiary) : AnyShapeStyle(.primary))
                     Text(readout.headline)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.callout)
-                        .foregroundStyle(.secondary)
                         .multilineTextAlignment(.trailing)
                         .fixedSize(horizontal: false, vertical: true)
                 }

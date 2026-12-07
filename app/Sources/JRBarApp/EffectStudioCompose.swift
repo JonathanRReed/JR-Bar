@@ -84,7 +84,7 @@ struct ComposeSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Compose a light").jrbarType(.title3).fontWeight(.semibold)
                 Text("Stack a base, a moving accent and held LEDs; the composer writes the program that plays them.")
-                    .jrbarType(.callout).foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
             }
 
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 12) {
@@ -97,7 +97,7 @@ struct ComposeSheet: View {
                         .labelsHidden().pickerStyle(.segmented).fixedSize()
                         well($choices.baseFrom, label: choices.baseKind == .solid ? "Base colour" : "Gradient start")
                         if choices.baseKind == .gradient {
-                            Image(systemName: "arrow.right").foregroundStyle(.tertiary)
+                            Image(systemName: "arrow.right").foregroundStyle(JRBarTokens.Ink.decorative)
                             well($choices.baseTo, label: "Gradient end")
                         }
                     }
@@ -112,7 +112,7 @@ struct ComposeSheet: View {
                         if choices.motion != .steady {
                             HStack(spacing: 8) {
                                 Slider(value: $choices.periodSeconds, in: 1...8, step: 0.1).frame(width: 180)
-                                Text(String(format: "%.1f s", choices.periodSeconds)).monospacedDigit().foregroundStyle(.secondary)
+                                Text(String(format: "%.1f s", choices.periodSeconds)).monospacedDigit().foregroundStyle(JRBarTokens.Ink.secondary)
                                 if choices.motion == .roll { direction($choices.rollLeftward) }
                             }
                         }
@@ -129,7 +129,7 @@ struct ComposeSheet: View {
                         if choices.accentOn, choices.motion == .steady {
                             HStack(spacing: 8) {
                                 Slider(value: $choices.accentStepMs, in: 150...1000, step: 10).frame(width: 180)
-                                Text("\(Int(choices.accentStepMs)) ms a step").monospacedDigit().foregroundStyle(.secondary)
+                                Text("\(Int(choices.accentStepMs)) ms a step").monospacedDigit().foregroundStyle(JRBarTokens.Ink.secondary)
                                 direction($choices.accentLeftward)
                             }
                         }
@@ -159,7 +159,7 @@ struct ComposeSheet: View {
                     Text("Brightness")
                     HStack(spacing: 8) {
                         Slider(value: $choices.brightness, in: 0.05...1).frame(width: 180)
-                        Text("\(Int((choices.brightness * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
+                        Text("\(Int((choices.brightness * 100).rounded()))%").monospacedDigit().foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                 }
             }
@@ -180,12 +180,12 @@ struct ComposeSheet: View {
 
             ForEach(composed.dropped, id: \.self) { note in
                 Label(note, systemImage: "exclamationmark.triangle")
-                    .jrbarType(.callout).foregroundStyle(Tone.neutral.color)
+                    .foregroundStyle(Tone.neutral.textColor).jrbarType(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(composed.adjusted, id: \.self) { note in
                 Label(note, systemImage: "tortoise")
-                    .jrbarType(.callout).foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -196,7 +196,7 @@ struct ComposeSheet: View {
 
             HStack {
                 Text(model.analysis.isBlank ? "" : "Replaces the text in the editor; the \(SurfaceWords.studio) program stays as it is.")
-                    .jrbarType(.caption).foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 Spacer()
                 Button("Cancel", role: .cancel) { model.composing = false }
                     .keyboardShortcut(.cancelAction)
@@ -231,7 +231,7 @@ struct ComposeSheet: View {
 
     private func preview<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).jrbarType(.caption).fontWeight(.medium).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontWeight(.medium)
             content()
         }
     }

@@ -30,7 +30,7 @@ struct StudioMixPage: View {
                             cards(ids, columns: ids.count == 4 && geometry.size.width < 640 ? 2 : ids.count)
                         }
                     }
-                    if lights.plan == nil { Text(lights.planFailure ?? "Waiting for the mix catalog.").foregroundStyle(.secondary) }
+                    if lights.plan == nil { Text(lights.planFailure ?? "Waiting for the mix catalog.").foregroundStyle(JRBarTokens.Ink.secondary) }
                     if let selected = lights.plan?.mixes.first(where: { $0.id == lights.mix }),
                        !selected.parameters.isEmpty || selected.id == "spatial_split" || selected.id == "cycle" {
                         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
@@ -141,14 +141,14 @@ private struct StudioMixCard: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel("\(mix.name) background service preview")
                 if mix.id == "classic" || mix.id == "color_blend" {
-                    Text(mix.id == "color_blend" ? "One colour mixed from the working providers. Holds still. Asks still blink." : "The state colour only. Holds still. Asks still blink.").jrbarType(.caption).foregroundStyle(.secondary)
+                    Text(mix.id == "color_blend" ? "One colour mixed from the working providers. Holds still. Asks still blink." : "The state colour only. Holds still. Asks still blink.").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 }
                 if let warning = preview?.playbackWarnings.first {
                     Label(warning, systemImage: "exclamationmark.triangle")
-                        .jrbarType(.caption).foregroundStyle(Tone.neutral.color).lineLimit(2)
+                        .foregroundStyle(Tone.neutral.textColor).jrbarType(.caption).lineLimit(2)
                         .help(preview?.playbackWarnings.joined(separator: " ") ?? warning)
                 } else if preview == nil {
-                    Text("Preview unavailable").jrbarType(.caption).foregroundStyle(.secondary)
+                    Text("Preview unavailable").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)

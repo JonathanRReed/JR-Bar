@@ -177,7 +177,7 @@ struct KeepAwakeUtilityControls: View {
             }
             if let error = toggles.state.displayChoiceError {
                 HStack {
-                    Text(error).foregroundStyle(Tone.failure.color)
+                    Text(error).foregroundStyle(Tone.failure.textColor)
                     Button("Try again") { toggles.setAwakeKeepsDisplay(toggles.awakeKeepsDisplay) }
                 }
             }
@@ -277,7 +277,7 @@ struct KeepAwakeUtilityControls: View {
                         .labelsHidden()
                         .frame(width: 56)
                         .accessibilityLabel("Custom duration in minutes")
-                    Text("min").foregroundStyle(.secondary).fixedSize()
+                    Text("min").foregroundStyle(JRBarTokens.Ink.secondary).fixedSize()
                     Stepper("Minutes", value: Binding(
                         get: { KeepAwakeMenu.customMinutes(newMinutes) ?? 45 },
                         set: { newMinutes = String($0) }), in: 1...1440)
@@ -380,7 +380,7 @@ struct KeepAwakeCup: View {
         Group {
             if steam == .none {
                 Image(systemName: "cup.and.saucer")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
             } else {
                 Image(systemName: steam.symbol)
                     .symbolRenderingMode(.palette)

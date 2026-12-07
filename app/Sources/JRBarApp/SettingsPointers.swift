@@ -113,8 +113,8 @@ struct SettingsPointerRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(line ?? home.line)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.callout)
-                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button(home.linkTitle) { follow() }

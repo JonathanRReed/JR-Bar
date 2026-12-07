@@ -3,6 +3,12 @@ import JRBarUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension SessionRow {
+    @MainActor var showsAskDetailInPanel: Bool {
+        AskExpansion.shared.isShowing(ask, includingPreview: true)
+    }
+}
+
 /// The panel uses complete usage rows. Extra providers open in Usage Center.
 @MainActor
 struct PanelComposition {
@@ -36,7 +42,7 @@ struct PanelComposition {
         let asks = [store.demoRow].compactMap { $0 } + store.visibleAskRows
         var detailHeight = CGFloat(PanelLayout.askDetailHeight)
         func cardHeight(_ row: SessionRow) -> CGFloat {
-            Self.askRowHeight(row) + (AskExpansion.shared.isShowing(row.ask) ? detailHeight : 0)
+            Self.askRowHeight(row) + (row.showsAskDetailInPanel ? detailHeight : 0)
         }
         let askLimit = CGFloat(store.screenHeight) * 0.35
         var askHeight = min(asks.map(cardHeight).reduce(0, +), askLimit)
@@ -64,7 +70,7 @@ struct PanelComposition {
         let minimum = chrome + header + minimumUsage + moreRoom + minimumAsks + Self.rowHeight
         let target = max(CGFloat(store.screenHeight) * 0.85, minimum)
         let cap = min(CGFloat(store.screenHeight) - JRBarTokens.Space.md, target)
-        if let first = asks.first, AskExpansion.shared.isShowing(first.ask) {
+        if let first = asks.first, first.showsAskDetailInPanel {
             let fixed = chrome + header + minimumUsage + moreRoom + Self.rowHeight + Self.askRowHeight(first)
             detailHeight = min(detailHeight, max(JRBarTokens.Space.xl, cap - fixed))
             minimumAsks = cardHeight(first)
@@ -318,7 +324,7 @@ struct PanelAgentView: View {
                         }
                         if agent.row.activity == .done || agent.row.activity == .failed {
                             Text(agent.row.activity.word).font(JRBarTokens.TypeStyle.caption.font)
-                                .foregroundStyle(agent.row.activity == .failed ? JRBarTokens.Ink.failure : JRBarTokens.Ink.done)
+                                .foregroundStyle(agent.row.activity == .failed ? JRBarTokens.Ink.failureText : JRBarTokens.Ink.doneText)
                         }
                         ClockedReadout(clock: store.readoutClock) { now in
                             if let elapsed = agent.row.elapsedText(now: now) {
@@ -409,7 +415,7 @@ struct PanelProviderSection: View {
                             gauge(usage)
                             if let health = store.localProviderHealth(usage, at: now.timeIntervalSince1970) {
                                 Text(health).font(JRBarTokens.TypeStyle.caption.font)
-                                    .foregroundStyle(JRBarTokens.Ink.failure).lineLimit(1).truncationMode(.tail)
+                                    .foregroundStyle(JRBarTokens.Ink.failureText).lineLimit(1).truncationMode(.tail)
                                     .padding(.horizontal, JRBarTokens.Space.md)
                                     .accessibilityLabel(health)
                             }
@@ -434,7 +440,7 @@ struct PanelProviderSection: View {
     private var accountEditor: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
             TextField("Account name", text: $store.accountName)
-            if let error = store.accountNameError { Text(error).foregroundStyle(Tone.failure.color) }
+            if let error = store.accountNameError { Text(error).foregroundStyle(Tone.failure.textColor) }
             HStack {
                 Button("Cancel") { store.accountToName = nil }
                 Spacer()
@@ -660,7 +666,7 @@ struct PanelTitleBar: View {
                 // the banner under the title.
                 Label(store.connectionTitle, systemImage: "circle.fill")
                     .font(JRBarTokens.TypeStyle.caption.font)
-                    .foregroundStyle(Tone.warning.color)
+                    .foregroundStyle(Tone.warning.textColor)
                     .help(store.connectionDescription)
             }
         }

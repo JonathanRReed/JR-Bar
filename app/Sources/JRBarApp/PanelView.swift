@@ -156,7 +156,7 @@ struct ActivityMark: View {
         case .done:
             Image(systemName: "checkmark.circle.fill")
                 .font(JRBarTokens.TypeStyle.caption.font)
-                .foregroundStyle(SessionActivity.done.tint.opacity(0.9))
+                .foregroundStyle(SessionActivity.done.textTint)
         case .ended:
             // The process went away without finishing anything: grey,
             // and deliberately not the green check a completion earns.
@@ -165,7 +165,7 @@ struct ActivityMark: View {
         case .failed:
             Image(systemName: "xmark.circle.fill")
                 .font(JRBarTokens.TypeStyle.caption.font)
-                .foregroundStyle(SessionActivity.failed.tint.opacity(0.9))
+                .foregroundStyle(SessionActivity.failed.textTint)
         case .idle:
             Circle().fill(.quaternary)
         }
@@ -383,7 +383,7 @@ struct DoneBell: View {
             Image(systemName: watched ? "bell.fill" : "bell")
                 .font(JRBarTokens.TypeStyle.caption.font)
                 // Never the accent: a red accent would read as a failure.
-                .foregroundStyle(watched ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .foregroundStyle(watched ? AnyShapeStyle(.primary) : AnyShapeStyle(JRBarTokens.Ink.secondary))
                 .frame(width: 14, height: 14)
                 .contentShape(Rectangle())
         }
@@ -571,7 +571,7 @@ struct AskRow: View {
     /// The person opened this ask's chevron: its command, plan or edit
     /// summary sits under the question, and the card is that much taller
     /// (`PanelLayout.askDetailHeight`).
-    private var showsDetail: Bool { AskExpansion.shared.isShowing(row.ask) }
+    private var showsDetail: Bool { row.showsAskDetailInPanel }
 
     /// The Try it ask: violet, labelled "Demo", answering nothing.
     private var isDemo: Bool { row.ask?.isDemo == true }
@@ -593,13 +593,14 @@ struct AskRow: View {
                         .padding(.top, 3)
                     ClockedReadout(clock: store.readoutClock) { now in
                         Text(ageText(now: now))
-                            .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit().foregroundStyle(.tertiary).lineLimit(1)
+                            .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit().foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1)
                     }
                 }
             }
             if showsDetail, let ask = row.ask {
                 AskDetailView(ask: ask, height: detailHeight - 6,
-                              onOpenSession: row.isRemote || ask.session == nil ? nil : { store.open(row) })
+                              onOpenSession: row.isRemote || ask.session == nil ? nil : { store.open(row) },
+                              includingPreview: true)
             }
             if quieted {
                 Text(quietedLine)
@@ -666,19 +667,19 @@ struct AskRow: View {
             }
             staleCapsule
             if row.ask?.isDestructive == true {
-                AskRiskMark(size: 10)
+                AskRiskMark(size: 11)
             }
             if snoozed, let until = row.snoozedUntil {
                 Text("snoozed until \(PanelStore.clockTime(Date(timeIntervalSince1970: until)))")
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary).lineLimit(1)
+                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1)
             } else if snoozed {
-                Text("snoozed").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary).lineLimit(1)
+                Text("snoozed").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1)
             }
             if let quiet = store.quietFeedText(for: row) {
                 // Same once-per-provider marker as the plain
                 // rows: an ask can be the provider's topmost
                 // live row.
-                Text(quiet).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary).lineLimit(1)
+                Text(quiet).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1)
                     .help("\(row.style.name)'s hook feed has not delivered. This row may be behind")
             }
         }
@@ -690,17 +691,12 @@ struct AskRow: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(row.ask?.summary ?? "Needs your answer")
                 .font(JRBarTokens.TypeStyle.callout.font)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .lineLimit(row.ask?.previewLine == nil && row.ask?.hasDetail != true ? 2 : 1)
             if let preview = row.ask?.previewLine, let ask = row.ask {
-                HStack(spacing: 2) {
-                    AskPreviewLine(text: preview, size: 10.5,
-                                   tint: ask.isDestructive ? Tone.failure.color.opacity(0.9) : Color.primary.opacity(0.75),
-                                   well: true)
-                    AskDetailToggle(ask: ask)
-                }
+                AskPreviewLine(text: preview, ask: ask, well: true, showsDetailBelow: false)
             } else if let ask = row.ask, ask.hasDetail {
-                AskDetailToggle(ask: ask, labelled: true)
+                AskDetailToggle(ask: ask, labelled: true, includingPreview: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -748,7 +744,7 @@ struct AskRow: View {
                 // and this comes first so no verb is drawn for it whatever
                 // else the ask says.
                 Text(line)
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary).lineLimit(1)
+                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1)
                     .help("JR-Bar sent the answer through \(row.style.name)'s own permission hook; the agent has not moved on yet")
             } else if let ask = row.ask, ask.wantsTextReply, ask.canAnswer, ask.session != nil, !row.isRemote {
                 // A reply-kind ask wants words, not a verdict: a field
@@ -797,7 +793,7 @@ struct AskRow: View {
             } else if row.isRemote {
                 // A peer's ask: nothing local can type into it.
                 Text("on \(row.remoteMachine ?? "a peer")")
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary).lineLimit(1)
+                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1)
             } else if row.ask?.session != nil {
                 // Not answerable from the panel (the daemon said so, or
                 // it wants a reply this core will not take): a view-only
@@ -805,7 +801,7 @@ struct AskRow: View {
                 // where to answer, plainly, and open that app. No verb is
                 // drawn for what no daemon could deliver.
                 Text(AskAnswerHost.line(host: row.answerHost))
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary).lineLimit(1)
+                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
                     .truncationMode(.tail)
                 ActionButton(AskAnswerHost.buttonTitle(host: row.answerHost)) { store.open(row) }
 
@@ -815,7 +811,7 @@ struct AskRow: View {
             } else {
                 // No session left to open or answer: just say so.
                 Text("answer it in its own window")
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary).lineLimit(1)
+                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1)
             }
         }
     }
@@ -995,7 +991,7 @@ struct PanelDevicesRow: View {
     /// states draw nothing between the chips.
     private var linkGlyph: (name: String, style: AnyShapeStyle)? {
         switch dotLink?.state {
-        case "linked": return ("link", AnyShapeStyle(.tertiary))
+        case "linked": return ("link", AnyShapeStyle(JRBarTokens.Ink.decorative))
         case "failed": return ("exclamationmark.triangle", AnyShapeStyle(Tone.failure.color))
         default: return nil
         }
@@ -1089,11 +1085,11 @@ struct PanelDevicesRow: View {
                 .disabled(!store.isLive || inventoryStatus != nil || !hasTarget)
                 .accessibilityLabel("Brightness")
                 .accessibilityValue(inventoryStatus ?? brightnessWords)
-                Image(systemName: "sun.max").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary)
+                Image(systemName: "sun.max").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.decorative)
                 let percent = UsageNumber.roundedPercent(store.brightness * 100)
                 let reading = store.brightnessIsMixed ? "Mixed" : percent
                 Text(inventoryStatus == nil ? reading : "")
-                    .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                    .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit().foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
                     .frame(width: 38, alignment: .trailing)
                     .contentTransition(.numericText())
             }
