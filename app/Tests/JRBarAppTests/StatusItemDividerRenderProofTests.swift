@@ -15,6 +15,18 @@ struct StatusItemDividerRenderProofTests {
         #expect(!face.description.contains("0 working"))
     }
 
+    @Test func aMarkKeepsTheKnownCountWhenTheOtherIsMissing() {
+        let waiting = StatusMarkState(asks: 1)
+        #expect(waiting.face(for: .mark).cap == .attention)
+        #expect(waiting.face(for: .mark).description == "1 ask.")
+        #expect(waiting.face(for: .markNumbers).cap == .attention)
+        #expect(waiting.face(for: .markNumbers).label == "1 ask")
+
+        let working = StatusMarkState(working: 2)
+        #expect(working.face(for: .mark).cap == .neutral)
+        #expect(working.face(for: .markNumbers).label == "2 working")
+    }
+
     @MainActor
     private struct Sample {
         var name: String

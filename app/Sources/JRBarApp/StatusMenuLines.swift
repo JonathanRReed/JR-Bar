@@ -40,26 +40,26 @@ struct StatusMarkState: Equatable {
         return nil
     }
 
-    private func spokenSummary(working: Int, asks: Int) -> String {
-        var parts = ["\(working) \(working == 1 ? "agent" : "agents") working"]
-        if asks > 0 { parts.append(StatusMarkWords.asks(asks)) }
+    private var spokenSummary: String {
+        var parts: [String] = []
+        if let working { parts.append("\(working) \(working == 1 ? "agent" : "agents") working") }
+        if let asks, asks > 0 || working == nil { parts.append(StatusMarkWords.asks(asks)) }
         if failed > 0 { parts.append("\(failed) \(failed == 1 ? "session" : "sessions") failed") }
         if let quota, quota.alerts { parts.append(quota.spokenStatus) }
         return parts.joined(separator: ", ") + "."
     }
 
     func face(for style: StatusIconStyle) -> (label: String?, description: String, cap: StatusIconSpec.MarkCap) {
-        guard let working, let asks else { return (nil, "Agent counts unavailable.", .neutral) }
-        let notice = attention
+        guard working != nil || asks != nil else { return (nil, "Agent counts unavailable.", .neutral) }
+        let notice = asks == nil ? nil : attention
         if style == .markNumbers {
-            var parts = [StatusMarkWords.working(working), StatusMarkWords.asks(asks)]
+            var parts = [working.map(StatusMarkWords.working), asks.map(StatusMarkWords.asks)].compactMap { $0 }
             if failed > 0 { parts.append(StatusMarkWords.failed(failed)) }
             let description = (parts + [quota?.spokenStatus].compactMap { $0 }).joined(separator: ", ") + "."
             if let quota { parts.append(quota.percent) }
             return (parts.joined(separator: " · "), description, notice?.cap ?? .neutral)
         }
-        let summary = spokenSummary(working: working, asks: asks)
-        return (notice?.text, summary, notice?.cap ?? .neutral)
+        return (notice?.text, spokenSummary, notice?.cap ?? .neutral)
     }
 }
 
