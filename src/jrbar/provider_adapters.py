@@ -210,6 +210,7 @@ class NormalizedProviderRecord:
     _terminal_provenance: object | None = dataclass_field(default=None, compare=False, repr=False)
     claude_activity: ClaudeActivityUpdate | None = None
     tool_result_id: RequestIdentifier | None = None
+    tool_call_signature: str | None = None
 
     def __post_init__(self) -> None:
         if type(self.parent_links) is not tuple or any(type(link) is not ParentLink for link in self.parent_links):
@@ -252,6 +253,13 @@ class NormalizedProviderRecord:
             or self.event_name not in _TOOL_RESULT_EVENTS
         ):
             raise ProviderAdapterValidationError("invalid tool result identity")
+        if self.tool_call_signature is not None and not (
+            self.source_key.provider_id in {"claude", "codex"}
+            and self.event_name in {ProviderEventName.PRE_TOOL_USE, ProviderEventName.PERMISSION_REQUEST}
+            and type(self.tool_call_signature) is str
+            and re.fullmatch(r"[a-f0-9]{64}", self.tool_call_signature)
+        ):
+            raise ProviderAdapterValidationError("invalid tool call signature")
         if self.claude_activity is not None:
             activity = self.claude_activity
             valid_event = {
@@ -1217,6 +1225,19 @@ def tool_call_request_id(record: HookEvent) -> RequestIdentifier | None:
     return _request_identifier(f"{TOOL_CALL_REQUEST_PREFIX}{value}") if type(value) is str and value else None
 
 
+def _tool_call_signature(record: HookEvent) -> str | None:
+    if not record.session_id or not record.tool_name or "tool_input" not in record.raw:
+        return None
+    try:
+        encoded = json.dumps(
+            [record.session_id, record.agent_id or record.session_id, record.tool_name, record.raw["tool_input"]],
+            sort_keys=True, separators=(",", ":"), allow_nan=False,
+        )
+    except (TypeError, ValueError, RecursionError):
+        return None
+    return hashlib.sha256(encoded.encode("ascii")).hexdigest()
+
+
 def hook_request_identity(record: object) -> str | None:
     """The request id a request-shaped hook record is keyed on in canonical
     state -- the same one ``minimize_hook_event`` writes. The decide lane
@@ -1655,6 +1676,14 @@ def minimize_hook_event(
         if candidate_parent != work_id:
             parent_id = candidate_parent
     request_id = _request_identifier(_first_raw_value(record.raw, _REQUEST_ID_FIELDS))
+    call_signature = None
+    if record.provider in {"claude", "codex"}:
+        call_id = tool_call_request_id(record)
+        if rule.event_name is ProviderEventName.PRE_TOOL_USE and call_id is not None:
+            call_signature = _tool_call_signature(record)
+            request_id = call_id
+        elif rule.event_name is ProviderEventName.PERMISSION_REQUEST and call_id is None and request_id is None:
+            call_signature = _tool_call_signature(record)
     if request_id is None and rule.request_state is not None:
         request_id = _record_request_identifier(record)
     tool_result_id = tool_call_request_id(record) if rule.event_name in _TOOL_RESULT_EVENTS else None
@@ -1709,6 +1738,7 @@ def minimize_hook_event(
         sequence=sequence,
         claude_activity=activity,
         tool_result_id=tool_result_id,
+        tool_call_signature=call_signature,
         _terminal_provenance=record._terminal_provenance,
         parent_links=hook_parent_links(record),
         identity_aliases=hermes_identity_aliases(record.raw) if record.provider == "hermes" else (),
@@ -2009,6 +2039,8 @@ def normalized_provider_record_to_payload(
             ),
             "sequence": record.sequence,
             **({"tool_result_id": record.tool_result_id.value} if record.tool_result_id is not None else {}),
+            **({"tool_call_signature": record.tool_call_signature}
+               if record.tool_call_signature is not None and record.event_name is ProviderEventName.PRE_TOOL_USE else {}),
             **({"claude_activity": [record.claude_activity.kind, record.claude_activity.value]}
                if record.claude_activity is not None else {}),
             **({"parent_links": [link.to_dict() for link in record.parent_links]} if record.parent_links else {}),
@@ -2106,6 +2138,10 @@ def normalized_provider_record_from_payload(
         if type(payload["tool_result_id"]) is not str:
             return None
         expected_fields = expected_fields | {"tool_result_id"}
+    if kind == "normalized" and "tool_call_signature" in payload:
+        if type(payload["tool_call_signature"]) is not str or payload.get("event_name") != "pre_tool_use":
+            return None
+        expected_fields = expected_fields | {"tool_call_signature"}
     activity = None
     if kind == "normalized" and "claude_activity" in payload:
         expected_fields = expected_fields | {"claude_activity"}
@@ -2166,6 +2202,7 @@ def normalized_provider_record_from_payload(
             provider_work_id=work_id,
             provider_request_id=request_id,
             tool_result_id=tool_result_id,
+            tool_call_signature=payload.get("tool_call_signature"),
             parent_work_id=parent_id,
             safe_label=safe_label,
             notification_kind=(

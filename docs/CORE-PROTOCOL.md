@@ -163,6 +163,11 @@ An unresolved subagent alias cannot override a database session parent.
 Local lineage evidence augments observed sessions and creates no activity rows.
 
 When a permission hook names the tool call, JR-Bar keys the ask to that call.
+When a Claude or Codex permission hook omits the ID, JR-Bar uses the ID of
+the one unresolved `PreToolUse` with the same session, agent, tool name and
+input. It keeps the derived ID if there is no unique match. The normalized
+start record keeps `tool_call_signature`, a SHA-256 hash of those fields.
+The normalized permission record keeps the selected ID across replay.
 Normalized tool results may carry `tool_result_id` alongside the existing
 request identity for hooks that lack a call ID. A timestamped Claude or Codex
 transcript result can close an open ask for the same session and call ID,

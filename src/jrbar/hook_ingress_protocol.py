@@ -109,6 +109,8 @@ class HookIngressRequest:
     # ``statusline`` for a frame that is not a hook event (see
     # ``HOOK_INGRESS_KIND_STATUSLINE``); ``None`` for every hook.
     kind: str | None = None
+    # The ingress worker updates its parked decision once the log names the call.
+    _bind_decision: Callable[[str], None] | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.ppid is not None and (

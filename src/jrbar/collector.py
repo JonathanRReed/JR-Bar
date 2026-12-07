@@ -1776,7 +1776,9 @@ class LiveAgentMonitor(LiveSessionMemory):
         with self.lock:
             return tuple(
                 request.key for request in self.operator_state.requests
-                if request.phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
+                if request.phase in {
+                    RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED, RequestPhase.STALE_HOLD,
+                }
                 and request.key.work_key.source_key.provider_id in {"claude", "codex"}
                 and request.key.request_id.value.startswith(TOOL_CALL_REQUEST_PREFIX)
             )

@@ -1753,7 +1753,13 @@ def reduce_operator_state(
             and result.request_kind is RequestKind.PERMISSION
             and request is not None
             and request_mark is not None
-            and request_mark.authority is ObservationAuthority.DIRECT_PROVIDER_OBSERVATION
+            and (
+                request_mark.authority is ObservationAuthority.DIRECT_PROVIDER_OBSERVATION
+                or (
+                    request_mark.authority is ObservationAuthority.RESTORED_LAST_KNOWN
+                    and request.opened_at_epoch is not None
+                )
+            )
             and _retained_request_is_live(request)
             and result.watermark.occurred_at_epoch > request.watermark.occurred_at_epoch
             and decision.semantic_allowed
@@ -1896,7 +1902,8 @@ def reduce_operator_state(
                 key=fact.key,
                 lifecycle=fact.lifecycle,
                 watermark=fact.watermark,
-                observation_authority=mark.authority if resumes_wait else batch.observation_authority,
+                observation_authority=max(mark.authority, batch.observation_authority)
+                if resumes_wait else batch.observation_authority,
                 source_health=batch.source_health,
                 source_freshness=batch.source_freshness,
                 next_actor=fact.next_actor,
@@ -2014,7 +2021,7 @@ def reduce_operator_state(
             if fact.has_transcript_result_provenance and not exact_result:
                 continue
             mark = request_marks.get(fact.key)
-            authority = mark.authority if exact_result else batch.observation_authority
+            authority = max(mark.authority, batch.observation_authority) if exact_result else batch.observation_authority
             coverage = mark if mark is not None else floors.get(fact.key.work_key.source_key) if replay_needs_coverage else None
             if coverage is not None and (
                 compare_watermarks(fact.watermark, coverage.watermark) is not WatermarkOrder.NEWER

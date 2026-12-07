@@ -237,9 +237,9 @@ def test_the_ask_outlives_the_day_old_work_retention(tmp_path: Path) -> None:
     assert row.actionable
 
 
-def _permission_result_records(session: _Session, *call_ids: str):
+def _permission_result_records(session: _Session, *call_ids: str, offset: float = 3.042):
     path = session.log.parent / f"transcript-{SESSION}.jsonl"
-    at = (START + timedelta(seconds=3.042)).isoformat()
+    at = (START + timedelta(seconds=offset)).isoformat()
     if session.provider == "claude":
         rows = [{
             "type": "user",
@@ -310,28 +310,64 @@ def test_an_unrelated_result_and_subagent_tool_leave_an_ask_open(tmp_path, provi
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex"])
-def test_a_transcript_result_after_the_person_answers_closes_once(tmp_path, provider):
+def test_a_transcript_result_after_the_person_answers_closes_once(tmp_path, short_tmp_path, monkeypatch, provider):
     from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
 
-    from jrbar.answer_decisions import DecisionBroker, DecisionResult, DecisionVerb, permission_facts
+    from jrbar.answer_decisions import (
+        DecisionBroker,
+        DecisionResult,
+        DecisionVerb,
+        ask_preview_for_request,
+        parked_decision_for_request,
+    )
+    from jrbar.hook_ingress import AppOwnedHookIngressProcessor, HookIngressService
+    from jrbar.hook_ingress_protocol import (
+        HOOK_DECISION_WAIT_MS,
+        HookIngressDisposition,
+        HookIngressRequest,
+        submit_hook_ingress_for_decision,
+    )
 
     session = _Session(tmp_path, provider)
-    fields = {"tool_name": "Bash", "tool_input": {"command": "pwd"}, "tool_use_id": "ask-tool"}
+    fields = {"tool_name": "Bash", "tool_input": {"command": "pwd"}}
+    session.at(2.9)
+    session.send("PreToolUse", tool_use_id="ask-tool", **fields)
     session.at(3.0)
-    session.send("PermissionRequest", **fields)
+    monkeypatch.setattr("jrbar.hook.hook_logged_at", lambda: (START + timedelta(seconds=session.offset)).isoformat())
     broker = DecisionBroker(watching=lambda *_: False)
-    facts = permission_facts(provider, json.dumps({
+    ready = Event()
+
+    def refresh(hint):
+        session.monitor.reconcile_refresh_hint(hint, log_path=session.log)
+        ready.set()
+
+    socket_path = short_tmp_path / "ingress.sock"
+    service = HookIngressService(
+        process=AppOwnedHookIngressProcessor(refresh), socket_path=socket_path,
+        rejection_path=tmp_path / "rejected.jsonl", decision_broker=broker,
+    )
+    payload = json.dumps({
         "hook_event_name": "PermissionRequest", "session_id": SESSION, **fields,
-    }))
-    assert facts is not None
-    slot = broker.park(facts, wait_limit_seconds=50)
-    assert slot is not None
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        decision = executor.submit(broker.decide, provider, facts.request_id, DecisionVerb.DENY)
-        assert slot.event.wait(timeout=2)
-        assert broker.wait(slot) is not None
-        broker.delivered(slot, True)
-        assert decision.result(timeout=2) is DecisionResult.SENT
+    })
+    request = HookIngressRequest(provider, str(session.log), payload, decide_ms=HOOK_DECISION_WAIT_MS)
+    service.start()
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            reply = executor.submit(submit_hook_ingress_for_decision, request, socket_path=socket_path)
+            try:
+                assert ready.wait(timeout=5)
+                (ask,) = session.snapshot().operator_state.requests
+                assert ask.key.request_id.value == "tool:ask-tool"
+                assert parked_decision_for_request(ask, broker) is not None
+                assert ask_preview_for_request(ask)[0] == "pwd"
+                assert broker.decide(provider, "tool:ask-tool", DecisionVerb.DENY) is DecisionResult.SENT
+                disposition, verdict = reply.result(timeout=5)
+                assert disposition is HookIngressDisposition.ACCEPTED and verdict
+            finally:
+                broker.release_all()
+    finally:
+        assert service.close(timeout_seconds=2)
     session.at(3.1)
     (record,) = _permission_result_records(session, "ask-tool")
     session.monitor.ingest_record(record)
@@ -363,14 +399,17 @@ def test_denial_hook_resolves_a_matching_call_and_keeps_work_active(tmp_path, pr
     assert status.mode.value == "working"
 
 
-def test_targeted_result_reaches_production_replay_behind_the_scan_watermark(tmp_path, monkeypatch):
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_targeted_result_reaches_production_replay_behind_the_scan_watermark(tmp_path, monkeypatch, provider):
     from jrbar import _status_bar_production as production
     from jrbar.transcript_runtime import TranscriptFallbackBatch
 
-    session = _Session(tmp_path)
+    session = _Session(tmp_path, provider)
+    session.at(2.9)
+    session.send("PreToolUse", tool_use_id="ask-tool", tool_name="Bash", tool_input={"command": "pwd"})
     session.at(3.0)
-    session.send("PermissionRequest", tool_use_id="ask-tool", tool_name="Bash",
-                 tool_input={"command": "pwd"})
+    session.ask("pwd")
+    assert len(session.asks()) == 1
     tuple(_permission_result_records(session, "parallel-tool", "ask-tool"))
     path = tmp_path / f"transcript-{SESSION}.jsonl"
     monkeypatch.setattr("jrbar.session_timeline.find_transcript", lambda provider, sid: path)
@@ -379,6 +418,8 @@ def test_targeted_result_reaches_production_replay_behind_the_scan_watermark(tmp
     controller.monitor = session.monitor
     scanner = controller.transcript_monitor = controller.build_transcript_monitor()
     assert not scanner.sources
+    session.at(3.1)
+    session.send("PreToolUse", tool_use_id="next-tool", tool_name="Read", tool_input={"path": "example"})
     session.at(4.0)
     controller.transcript_watermark = START + timedelta(seconds=4)
     records = tuple(scanner.iter_records())
@@ -387,3 +428,116 @@ def test_targeted_result_reaches_production_replay_behind_the_scan_watermark(tmp
         TranscriptFallbackBatch(1, id(scanner), scanner.input_signature(), records),
     )
     assert session.asks() == []
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_identical_parallel_calls_leave_an_unkeyed_ask_open(tmp_path, provider):
+    session = _Session(tmp_path, provider)
+    for offset, call_id in ((2.8, "first-tool"), (2.9, "second-tool")):
+        session.at(offset)
+        session.send("PreToolUse", tool_use_id=call_id, tool_name="Bash", tool_input={"command": "pwd"})
+    session.at(3.0)
+    session.ask("pwd")
+    (request,) = session.snapshot().operator_state.requests
+    assert request.key.request_id.value.startswith("derived:")
+    session.at(3.1)
+    for record in _permission_result_records(session, "first-tool", "second-tool"):
+        session.monitor.ingest_record(record)
+    assert len(session.asks()) == 1
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_a_call_already_resolved_in_the_transcript_is_not_a_candidate(tmp_path, monkeypatch, provider):
+    session = _Session(tmp_path, provider)
+    for offset, call_id in ((2.7, "finished-tool"), (2.9, "ask-tool")):
+        session.at(offset)
+        session.send("PreToolUse", tool_use_id=call_id, tool_name="Bash", tool_input={"command": "pwd"})
+    tuple(_permission_result_records(session, "finished-tool", offset=2.8))
+    path = tmp_path / f"transcript-{SESSION}.jsonl"
+    monkeypatch.setattr("jrbar.session_timeline.find_transcript", lambda *_args: path)
+    session.at(3.0)
+    session.ask("pwd")
+    (request,) = session.snapshot().operator_state.requests
+    assert request.key.request_id.value == "tool:ask-tool"
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_binding_uses_only_unresolved_calls_in_the_same_session_and_agent(tmp_path, provider):
+    session = _Session(tmp_path, provider)
+    fields = {"tool_name": "Bash", "tool_input": {"command": "pwd"}}
+    session.at(2.1)
+    session.send("PreToolUse", tool_use_id="finished-tool", **fields)
+    session.at(2.2)
+    session.send("PostToolUse", tool_use_id="finished-tool")
+    session.at(2.3)
+    session.send("PreToolUse", tool_use_id="parent-tool", **fields)
+    session.at(2.4)
+    session.send("PreToolUse", agent_id="worker", tool_use_id="worker-tool", **fields)
+    session.at(2.5)
+    session.send("PreToolUse", session=NEIGHBOUR, agent_id="worker", tool_use_id="other-tool", **fields)
+    session.at(2.6)
+    session.send("PreToolUse", agent_id="worker", tool_use_id="different-tool", tool_name="Bash",
+                 tool_input={"command": "pwd", "description": "Different input"})
+    session.at(3.0)
+    session.send("PermissionRequest", agent_id="worker", **fields)
+    session.at(3.01)
+    session.ask("pwd")
+    assert {request.key.work_key.work_id.value: request.key.request_id.value
+            for request in session.snapshot().operator_state.requests} == {
+        SESSION: "tool:parent-tool", "worker": "tool:worker-tool",
+    }
+    session.at(3.1)
+    session.send("PostToolUse", agent_id="worker", tool_use_id="worker-tool")
+    live = [r.key.request_id.value for r in session.snapshot().operator_state.requests
+            if r.phase is RequestPhase.LIVE_UNACKNOWLEDGED]
+    assert live == ["tool:parent-tool"]
+
+
+@pytest.mark.parametrize("terminal", ["PostToolUseFailure", "PermissionDenied"])
+def test_a_matching_claude_terminal_hook_closes_the_bound_ask(tmp_path, terminal):
+    session = _Session(tmp_path)
+    session.at(2.9)
+    session.send("PreToolUse", tool_use_id="ask-tool", tool_name="Bash", tool_input={"command": "pwd"})
+    session.at(3.0)
+    session.ask("pwd")
+    session.at(3.042)
+    session.send(terminal, tool_use_id="ask-tool")
+    assert session.asks() == []
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_binding_survives_a_restart_and_spooled_retry(tmp_path, monkeypatch, provider):
+    from jrbar.hook_ingress import AppOwnedHookIngressProcessor
+    from jrbar.hook_pending import drain_pending_hooks, spool_pending_hook
+
+    session = _Session(tmp_path, provider)
+    checkpoint = tmp_path / "latest.json"
+    session.at(2.9)
+    session.send("PreToolUse", tool_use_id="ask-tool", tool_name="Bash", tool_input={"command": "pwd"})
+    session.monitor = LiveAgentMonitor(clock_sampler=session._clock, latest_state_path=checkpoint)
+    processor = AppOwnedHookIngressProcessor(
+        lambda hint: session.monitor.reconcile_refresh_hint(hint, log_path=session.log),
+    )
+    payload = json.dumps({"hook_event_name": "PermissionRequest", "session_id": SESSION,
+                          "tool_name": "Bash", "tool_input": {"command": "pwd"}})
+    queued_at = START.timestamp() + 3.0
+    session.at(3.02)
+    monkeypatch.setattr("jrbar.hook_ingress.time.time", lambda: session._clock().wall_epoch)
+    for _ in range(2):
+        assert spool_pending_hook(provider, payload, state_dir=tmp_path, now=lambda: queued_at)
+        assert drain_pending_hooks(processor, state_dir=tmp_path, log_path_for=lambda _: str(session.log)) == 1
+        assert [r.key.request_id.value for r in session.snapshot().operator_state.requests] == ["tool:ask-tool"]
+        session.monitor.write_latest_state()
+        session.monitor = LiveAgentMonitor(clock_sampler=session._clock, latest_state_path=checkpoint)
+    rows = [json.loads(line) for line in session.log.read_text().splitlines()]
+    assert [row["provider_request_id"] for row in rows if row["event_name"] == "permission_request"] == [
+        "tool:ask-tool",
+    ]
+    session.at(3.1)
+    (restored,) = session.snapshot().operator_state.requests
+    assert restored.key.request_id.value == "tool:ask-tool"
+    assert restored.phase is RequestPhase.STALE_HOLD
+    (record,) = _permission_result_records(session, "ask-tool")
+    assert session.monitor.has_pending_transcript_result(record)
+    session.monitor.ingest_record(record)
+    assert [r.phase for r in session.snapshot().operator_state.requests] == [RequestPhase.RESOLVED]

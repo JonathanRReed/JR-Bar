@@ -60,7 +60,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Final
 
@@ -999,6 +999,11 @@ class DecisionBroker:
             self._decided.pop((facts.provider, facts.work_id, facts.request_id), None)
             return slot
 
+    def bind_tool_call(self, slot: _Slot, request_id: str) -> None:
+        with self._lock:
+            if self._slots.get(slot.token) is slot:
+                slot.facts = replace(slot.facts, request_id=request_id)
+
     def wait(
         self,
         slot: _Slot,
@@ -1400,7 +1405,7 @@ class AskPreviews:
         self._lock = threading.Lock()
         self._rows: dict[tuple[str, str], tuple[float, str | None, str | None, dict[str, Any] | None]] = {}
 
-    def note(self, provider: object, payload_text: object) -> bool:
+    def note(self, provider: object, payload_text: object, *, request_id: str | None = None) -> bool:
         if (
             type(provider) is not str
             or provider not in PREVIEW_PROVIDERS
@@ -1415,7 +1420,8 @@ class AskPreviews:
             return False
         actual, record = routed
         raw = record.raw if isinstance(record.raw, dict) else {}
-        request_id = hook_request_identity(record)
+        if request_id is None:
+            request_id = hook_request_identity(record)
         tool_name = record.tool_name or raw.get("tool_name")
         tool_input = raw.get("tool_input")
         if request_id is None or not isinstance(tool_input, dict):
