@@ -141,7 +141,10 @@ struct PanelComposition {
         if action || usage.availability == "failing" {
             return (usage.statusText == nil ? 66 : 96) + additional
         }
-        let statusRoom: CGFloat = usage.statusText == nil ? 0 : 32
+        // A provider with no quota source draws "No quota source" under its
+        // name even when the daemon sends no status text (UsageGaugeRow).
+        let saysStatus = usage.statusText != nil || !usage.quotaSource
+        let statusRoom: CGFloat = saysStatus ? 32 : 0
         return UsageGaugeRow.compactRowHeight + additional + statusRoom
     }
 }

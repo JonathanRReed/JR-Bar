@@ -805,7 +805,7 @@
       "provider": {
         "id": "openai-api",
         "instance": "default",
-        "quota_source": true,
+        "quota_source": false,
         "account": null,
         "windows": [],
         "constrained": null,
