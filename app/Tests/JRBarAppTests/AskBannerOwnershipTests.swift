@@ -57,7 +57,7 @@ struct AskBannerOwnershipTests {
         core.handle(.connected)
         let old = CoreAsk(session: session, request: "old")
         let replacement = CoreAsk(session: session, request: "replacement")
-        let older = CoreState(now: 100, asks: [old])
+        let older = CoreState(generation: 1, now: 100, asks: [old])
         core.apply(.state(older))
         let coordinator = EventCoordinator(core: core, askNoticeHold: .zero, hudAnchor: { nil })
         coordinator.quietWhenPaneFrontmost = { false }
@@ -75,24 +75,46 @@ struct AskBannerOwnershipTests {
         coordinator.bannerWithdrawSink = { withdrawn.append($0) }
 
         coordinator.handle(CoreEvent(id: "resolution", kind: "ask_resolved", session: session, request: "old"))
-        coordinator.deliverAskBanner(banner, session: session, request: "replacement", openedAt: 101)
+        coordinator.deliverAskBanner(banner, session: session, request: "replacement")
+        core.apply(.state(CoreState(generation: 2, now: 100, asks: [old])))
+        coordinator.deliverReadyAskBanners()
         let deadline = try #require(fire)
         deadline()
         #expect(posted.map(\.category) == [.plain])
 
-        core.apply(.state(CoreState(now: 102, asks: [replacement])))
+        core.apply(.state(CoreState(generation: 3, now: 102, asks: [replacement])))
         coordinator.deliverReadyAskBanners()
         core.apply(.state(older))
         coordinator.deliverReadyAskBanners()
         #expect(withdrawn.isEmpty)
 
-        core.apply(.state(CoreState(now: 101, asks: [old])))
+        core.apply(.state(CoreState(generation: 3, now: 104, asks: [old])))
         coordinator.deliverReadyAskBanners()
         #expect(withdrawn.isEmpty)
 
-        core.apply(.state(CoreState(now: 103, asks: [old])))
+        core.apply(.state(CoreState(generation: 4, now: 103, asks: [old])))
         coordinator.deliverReadyAskBanners()
         #expect(withdrawn == posted.map(\.identifier))
+    }
+
+    @Test(arguments: [99.0, 101.0])
+    func laterGenerationWithdrawsTheBannerAfterClockRollback(_ closingTime: Double) throws {
+        let core = CoreModel()
+        core.handle(.connected)
+        let ask = CoreAsk(session: session, request: "request")
+        core.apply(.state(CoreState(generation: 2, now: 102, asks: [ask])))
+        let coordinator = EventCoordinator(core: core, hudAnchor: { nil })
+        coordinator.scheduleAskBannerDeadline = { _ in Task<Void, Never> {} }
+        var posted: [String] = []
+        var withdrawn: [String] = []
+        coordinator.bannerSink = { notification, _ in posted.append(notification.identifier) }
+        coordinator.bannerWithdrawSink = { withdrawn.append($0) }
+        coordinator.deliverAskBanner(banner, session: session, request: ask.request)
+        let identifier = try #require(posted.first)
+
+        core.apply(.state(CoreState(generation: 3, now: closingTime)))
+        coordinator.deliverReadyAskBanners()
+        #expect(withdrawn == [identifier])
     }
 
     @Test(arguments: [false, true])

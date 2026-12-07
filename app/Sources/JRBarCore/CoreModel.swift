@@ -100,7 +100,8 @@ public final class CoreModel {
     // Keep the stored name used by the app's unobserved snapshot reader.
     @ObservationIgnored private var _state: CoreState?
     @ObservationIgnored private var stateAccumulator = CoreStateAccumulator()
-    private var stateRevision: UInt64 = 0
+    /// Changes to the applied state, including frames without a daemon generation.
+    public private(set) var stateRevision: UInt64 = 0
     /// Compatibility snapshot for readers that need several domains. New
     /// readers observe the individual slices below.
     public var state: CoreState? {

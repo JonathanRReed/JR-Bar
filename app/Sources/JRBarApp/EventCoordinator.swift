@@ -66,14 +66,14 @@ final class EventCoordinator {
         let session: String
         let request: String?
     }
+    private typealias BannerStateVersion = (generation: Int, revision: UInt64)
     private struct AskBanner {
         let token: UUID
         var notification: EventDelivery.Notification
-        let openedAt: Double?
-        let stateAt: Date?
+        let registeredRevision: UInt64
+        var matchedVersion: BannerStateVersion?
         let connectedAt: Date
         var deadline: Task<Void, Never>?
-        var sawAsk = false
     }
     private var askBanners: [AskBannerKey: AskBanner] = [:]
     private var watchingBannerState = false
@@ -274,8 +274,7 @@ final class EventCoordinator {
     /// An ask banner belongs to one request until it is withdrawn. Give
     /// each submission its own system identifier so a late callback can
     /// only remove the banner it was submitting.
-    func deliverAskBanner(_ notification: EventDelivery.Notification, session: String, request: String?,
-                          openedAt: Double? = nil) {
+    func deliverAskBanner(_ notification: EventDelivery.Notification, session: String, request: String?) {
         guard let connectedAt = core.connectedAt else { return }
         let key = AskBannerKey(session: session, request: request)
         retireAskBanner(key)
@@ -287,8 +286,8 @@ final class EventCoordinator {
             guard let self, self.askBanners[key]?.token == token else { return }
             self.finishAskBanner(key)
         }
-        askBanners[key] = AskBanner(token: token, notification: owned, openedAt: openedAt,
-                                    stateAt: core.lastStateAt, connectedAt: connectedAt, deadline: deadline)
+        askBanners[key] = AskBanner(token: token, notification: owned, registeredRevision: core.stateRevision,
+                                    connectedAt: connectedAt, deadline: deadline)
         deliverReadyAskBanners()
     }
 
@@ -297,6 +296,7 @@ final class EventCoordinator {
             clearAskBanners()
             return
         }
+        let version = bannerStateVersion
         for (key, banner) in askBanners {
             guard banner.connectedAt == core.connectedAt else {
                 retireAskBanner(key)
@@ -304,10 +304,12 @@ final class EventCoordinator {
             }
             if liveAsk(for: key) != nil {
                 if banner.deadline != nil { finishAskBanner(key) }
-                else { askBanners[key]?.sawAsk = true }
-            } else if bannerStateCaughtUp(banner) {
+                else if banner.matchedVersion.map({ version > $0 }) ?? true {
+                    askBanners[key]?.matchedVersion = version
+                }
+            } else if bannerStateCaughtUp(banner, at: version) {
                 retireAskBanner(key)
-            } else if banner.deadline == nil {
+            } else if banner.deadline == nil, banner.matchedVersion != nil || version.generation == 0 {
                 watchForBannerState()
             }
         }
@@ -317,9 +319,17 @@ final class EventCoordinator {
         NotificationBridge.liveAsk(session: key.session, request: key.request, in: core.openAsks)
     }
 
-    private func bannerStateCaughtUp(_ banner: AskBanner) -> Bool {
-        if let openedAt = banner.openedAt, let built = core.state?.now { return built > openedAt }
-        return banner.sawAsk || core.lastStateAt != banner.stateAt
+    private var bannerStateVersion: BannerStateVersion {
+        let generation = core.state?.generation ?? 0
+        // Legacy frames omit the generation. Use their local receipt order.
+        return (generation, generation == 0 ? core.stateRevision : 0)
+    }
+
+    private func bannerStateCaughtUp(_ banner: AskBanner, at version: BannerStateVersion) -> Bool {
+        if let matched = banner.matchedVersion { return version > matched }
+        // A newer frame can still predate the ask. Wait for a match
+        // before using its generation to judge a removal.
+        return version.generation == 0 && version.revision > banner.registeredRevision
     }
 
     private func canPostAskBanner(_ key: AskBannerKey, token: UUID) -> Bool {
@@ -327,8 +337,9 @@ final class EventCoordinator {
             return false
         }
         if liveAsk(for: key) != nil { return true }
-        guard !bannerStateCaughtUp(banner) else { return false }
-        if banner.openedAt != nil, core.state?.now != nil { return true }
+        let version = bannerStateVersion
+        guard !bannerStateCaughtUp(banner, at: version) else { return false }
+        if version.generation > 0 { return true }
         return NotificationBridge.liveAsk(session: key.session, request: nil, in: core.openAsks) == nil
     }
 
@@ -341,7 +352,8 @@ final class EventCoordinator {
         deadline.cancel()
         let ask = liveAsk(for: key)
         banner.deadline = nil
-        banner.sawAsk = ask != nil
+        let version = bannerStateVersion
+        if ask != nil { banner.matchedVersion = version }
         banner.notification.category = Self.bannerCategory(for: key.request == nil ? nil : ask)
         askBanners[key] = banner
         let token = banner.token
@@ -351,15 +363,15 @@ final class EventCoordinator {
                 self?.canPostAskBanner(key, token: token) == true
             }
         }
-        if ask == nil { watchForBannerState() }
+        if ask == nil, version.generation == 0 { watchForBannerState() }
     }
 
-    /// Unmatched posted banners share one wait for the next state timestamp.
+    /// Unmatched posted banners share one wait for the next state update.
     private func watchForBannerState() {
         guard !watchingBannerState else { return }
         watchingBannerState = true
         withObservationTracking {
-            _ = core.lastStateAt
+            _ = core.stateRevision
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -610,7 +622,7 @@ final class EventCoordinator {
         }
         if let notification = delivery.notification {
             if notification.category == .ask, let session = notification.session {
-                deliverAskBanner(notification, session: session, request: event.request, openedAt: event.at)
+                deliverAskBanner(notification, session: session, request: event.request)
             } else {
                 notifications.deliver(notification)
             }
