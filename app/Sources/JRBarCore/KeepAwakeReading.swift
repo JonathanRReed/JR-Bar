@@ -306,7 +306,9 @@ public struct KeepAwakeReading: Equatable, Sendable {
         }
         if let runway, runway.adapterShort == true {
             var line = "The charger can't keep up — the battery still falls under the agents' load"
-            if let watts = runway.fullSpeedWatts, watts > 0 { line += "; this Mac charges at full speed on \(Int(watts.rounded())) W" }
+            if let watts = runway.fullSpeedWatts, watts > 0, let whole = Int(clampingFinite: watts.rounded()) {
+                line += "; this Mac charges at full speed on \(whole) W"
+            }
             lines.append(line)
         }
         if let release = releaseLine() { lines.append(release) }
@@ -397,7 +399,7 @@ public struct KeepAwakeReading: Equatable, Sendable {
 
     /// Whole minutes, rounded up: a countdown never reads 0 while it runs.
     static func minutes(_ seconds: TimeInterval) -> Int {
-        max(1, Int((seconds / 60).rounded(.up)))
+        Int(clampingFinite: (seconds / 60).rounded(.up), to: 1...Int.max) ?? 1
     }
 
     /// "42m", "2h", "1h 5m" — a chip's worth.

@@ -19,7 +19,8 @@ public enum CoreProtocol {
 /// faster than a pinned decoder, and a version-skew row must not blank the
 /// panel — or take the strip's program with it.
 private func tolerantRows<T: Decodable>(_ type: T.Type, _ raw: [JSONValue]?) -> [T] {
-    (raw ?? []).compactMap { try? ReplyDecoding.decode(T.self, from: $0) }
+    guard let raw else { return [] }
+    return (try? ReplyDecoding.decode(LenientRows<T>.self, from: .array(raw)))?.values ?? []
 }
 
 // MARK: - hello
@@ -272,19 +273,19 @@ public struct CoreAsk: Codable, Hashable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         session = try c.decodeIfPresent(String.self, forKey: .session)
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
-        openedAt = try c.decodeIfPresent(Double.self, forKey: .openedAt)
-        summary = try c.decodeIfPresent(String.self, forKey: .summary)
+        openedAt = c.optional(Double.self, forKey: .openedAt)
+        summary = c.optional(String.self, forKey: .summary)
         answerable = try c.decodeIfPresent(Bool.self, forKey: .answerable)
         replyable = try c.decodeIfPresent(Bool.self, forKey: .replyable)
         request = try c.decodeIfPresent(String.self, forKey: .request)
-        decision = try? c.decodeIfPresent(CoreAskDecision.self, forKey: .decision)
-        preview = try? c.decodeIfPresent(String.self, forKey: .preview)
-        risk = try? c.decodeIfPresent(String.self, forKey: .risk)
-        detail = (try? c.decodeIfPresent(CoreAskDetail.self, forKey: .detail)).flatMap { $0 }.flatMap { $0.isEmpty ? nil : $0 }
-        lastActivityAt = try? c.decodeIfPresent(Double.self, forKey: .lastActivityAt)
-        isStale = (try? c.decodeIfPresent(Bool.self, forKey: .isStale)) ?? false
-        isDismissible = (try? c.decodeIfPresent(Bool.self, forKey: .isDismissible)) ?? false
-        isQuieted = (try? c.decodeIfPresent(Bool.self, forKey: .isQuieted)) ?? false
+        decision = c.optional(CoreAskDecision.self, forKey: .decision)
+        preview = c.optional(String.self, forKey: .preview)
+        risk = c.optional(String.self, forKey: .risk)
+        detail = c.optional(CoreAskDetail.self, forKey: .detail).flatMap { $0 }.flatMap { $0.isEmpty ? nil : $0 }
+        lastActivityAt = c.optional(Double.self, forKey: .lastActivityAt)
+        isStale = c.optional(Bool.self, forKey: .isStale) ?? false
+        isDismissible = c.optional(Bool.self, forKey: .isDismissible) ?? false
+        isQuieted = c.optional(Bool.self, forKey: .isQuieted) ?? false
     }
 }
 
@@ -606,46 +607,46 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        provider = ProviderID.canonical(try c.decodeIfPresent(String.self, forKey: .provider) ?? "unknown")
-        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "main"
-        parent = try c.decodeIfPresent(String.self, forKey: .parent)
-        label = try c.decodeIfPresent(String.self, forKey: .label)
-        shortId = try c.decodeIfPresent(String.self, forKey: .shortId)
-        project = try c.decodeIfPresent(String.self, forKey: .project)
-        cwd = try c.decodeIfPresent(String.self, forKey: .cwd)
-        mode = try c.decodeIfPresent(String.self, forKey: .mode)
-        lifecycle = try c.decodeIfPresent(String.self, forKey: .lifecycle)
-        nextActor = try c.decodeIfPresent(String.self, forKey: .nextActor)
-        since = try c.decodeIfPresent(Double.self, forKey: .since)
-        updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt)
-        startedAt = try? c.decodeIfPresent(Double.self, forKey: .startedAt)
-        lastActivityAt = try? c.decodeIfPresent(Double.self, forKey: .lastActivityAt)
-        phase = try? c.decodeIfPresent(CoreSessionPhase.self, forKey: .phase)
-        askKind = try? c.decodeIfPresent(CoreSessionAskKind.self, forKey: .askKind)
-        t3ThreadId = try? c.decodeIfPresent(String.self, forKey: .t3ThreadId)
+        provider = ProviderID.canonical(c.optional(String.self, forKey: .provider) ?? "unknown")
+        kind = c.optional(String.self, forKey: .kind) ?? "main"
+        parent = c.optional(String.self, forKey: .parent)
+        label = c.optional(String.self, forKey: .label)
+        shortId = c.optional(String.self, forKey: .shortId)
+        project = c.optional(String.self, forKey: .project)
+        cwd = c.optional(String.self, forKey: .cwd)
+        mode = c.optional(String.self, forKey: .mode)
+        lifecycle = c.optional(String.self, forKey: .lifecycle)
+        nextActor = c.optional(String.self, forKey: .nextActor)
+        since = c.optional(Double.self, forKey: .since)
+        updatedAt = c.optional(Double.self, forKey: .updatedAt)
+        startedAt = c.optional(Double.self, forKey: .startedAt)
+        lastActivityAt = c.optional(Double.self, forKey: .lastActivityAt)
+        phase = c.optional(CoreSessionPhase.self, forKey: .phase)
+        askKind = c.optional(CoreSessionAskKind.self, forKey: .askKind)
+        t3ThreadId = c.optional(String.self, forKey: .t3ThreadId)
         stale = try c.decodeIfPresent(Bool.self, forKey: .stale) ?? false
-        pid = try c.decodeIfPresent(Int.self, forKey: .pid)
-        origin = try c.decodeIfPresent(CoreOrigin.self, forKey: .origin)
+        pid = c.optional(Int.self, forKey: .pid)
+        origin = c.optional(CoreOrigin.self, forKey: .origin)
         ask = try c.decodeIfPresent(CoreAsk.self, forKey: .ask)
-        terminal = try c.decodeIfPresent(CoreTerminal.self, forKey: .terminal)
-        workers = try c.decodeIfPresent(Int.self, forKey: .workers) ?? 0
+        terminal = c.optional(CoreTerminal.self, forKey: .terminal)
+        workers = c.optional(Int.self, forKey: .workers) ?? 0
         // Additive: absent from an older daemon, and a value of the wrong
         // type reads as "not said" rather than losing the row.
-        workersWaiting = (try? c.decodeIfPresent(Int.self, forKey: .workersWaiting)).map { max(0, $0) }
-        snoozedUntil = try c.decodeIfPresent(Double.self, forKey: .snoozedUntil)
-        remote = (try? c.decodeIfPresent(Bool.self, forKey: .remote)) ?? false
-        event = try c.decodeIfPresent(String.self, forKey: .event)
-        tool = try c.decodeIfPresent(String.self, forKey: .tool)
-        message = try c.decodeIfPresent(String.self, forKey: .message)
-        axes = try? c.decodeIfPresent(CoreSessionAxes.self, forKey: .axes)
-        failureSignalUntil = try? c.decodeIfPresent(Double.self, forKey: .failureSignalUntil)
-        groupId = try? c.decodeIfPresent(String.self, forKey: .groupId)
-        unlinkedWorker = (try? c.decodeIfPresent(Bool.self, forKey: .unlinkedWorker)) ?? false
-        quotaWorking = try c.decodeIfPresent(Bool.self, forKey: .quotaWorking)
-        claudeActivity = try? c.decodeIfPresent(CoreClaudeActivity.self, forKey: .claudeActivity)
-        sourceIntegration = try? c.decodeIfPresent(String.self, forKey: .sourceIntegration)
-        openTarget = try? c.decodeIfPresent(CoreSessionOpenTarget.self, forKey: .openTarget)
-        openTargetReason = try? c.decodeIfPresent(String.self, forKey: .openTargetReason)
+        workersWaiting = c.optional(Int.self, forKey: .workersWaiting).map { max(0, $0) }
+        snoozedUntil = c.optional(Double.self, forKey: .snoozedUntil)
+        remote = c.optional(Bool.self, forKey: .remote) ?? false
+        event = c.optional(String.self, forKey: .event)
+        tool = c.optional(String.self, forKey: .tool)
+        message = c.optional(String.self, forKey: .message)
+        axes = c.optional(CoreSessionAxes.self, forKey: .axes)
+        failureSignalUntil = c.optional(Double.self, forKey: .failureSignalUntil)
+        groupId = c.optional(String.self, forKey: .groupId)
+        unlinkedWorker = c.optional(Bool.self, forKey: .unlinkedWorker) ?? false
+        quotaWorking = c.optional(Bool.self, forKey: .quotaWorking)
+        claudeActivity = c.optional(CoreClaudeActivity.self, forKey: .claudeActivity)
+        sourceIntegration = c.optional(String.self, forKey: .sourceIntegration)
+        openTarget = c.optional(CoreSessionOpenTarget.self, forKey: .openTarget)
+        openTargetReason = c.optional(String.self, forKey: .openTargetReason)
     }
 }
 
@@ -1201,6 +1202,8 @@ public struct CoreUsageWindow: Codable, Hashable, Sendable, Identifiable {
     public var elapsed: Bool = false
     public var lastUsedPct: Double? = nil
 
+    var hasMalformedQuota = false
+
     public var id: String { key ?? name }
 
     /// The panel's short label for the window: `5h`, `7d`, `Daily`, `Monthly`, `Credits`.
@@ -1245,21 +1248,22 @@ public struct CoreUsageWindow: Codable, Hashable, Sendable, Identifiable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        key = try c.decodeIfPresent(String.self, forKey: .key)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? key ?? "?"
+        var malformedQuota = false
+        key = c.optional(String.self, forKey: .key, malformed: &malformedQuota)
+        name = c.optional(String.self, forKey: .name, malformed: &malformedQuota) ?? key ?? "?"
         // `null` is the daemon saying "the window exists, nobody measured
         // it". A malformed value is no better a reading than a missing one,
         // and neither may become a number.
-        let raw = (try? c.decodeIfPresent(Double.self, forKey: .usedPct)) ?? nil
-        usedPct = raw.flatMap { $0.isFinite ? $0 : nil }
-        resetsAt = try c.decodeIfPresent(Double.self, forKey: .resetsAt)
-        forecast = try? c.decodeIfPresent(CoreUsageForecast.self, forKey: .forecast)
-        bindable = (try? c.decodeIfPresent(Bool.self, forKey: .bindable)) ?? true
-        source = try? c.decodeIfPresent(String.self, forKey: .source)
-        detail = (try? c.decodeIfPresent(Bool.self, forKey: .detail)) ?? false
-        elapsed = (try? c.decodeIfPresent(Bool.self, forKey: .elapsed)) ?? false
-        lastUsedPct = try? c.decodeIfPresent(Double.self, forKey: .lastUsedPct)
-        if elapsed { usedPct = nil }
+        usedPct = c.optional(Double.self, forKey: .usedPct, malformed: &malformedQuota)
+        resetsAt = c.optional(Double.self, forKey: .resetsAt, malformed: &malformedQuota)
+        forecast = c.optional(CoreUsageForecast.self, forKey: .forecast, malformed: &malformedQuota)
+        bindable = c.optional(Bool.self, forKey: .bindable, malformed: &malformedQuota) ?? true
+        source = c.optional(String.self, forKey: .source)
+        detail = c.optional(Bool.self, forKey: .detail, malformed: &malformedQuota) ?? false
+        elapsed = c.optional(Bool.self, forKey: .elapsed, malformed: &malformedQuota) ?? false
+        lastUsedPct = c.optional(Double.self, forKey: .lastUsedPct, malformed: &malformedQuota)
+        hasMalformedQuota = malformedQuota || [usedPct, resetsAt, lastUsedPct].contains { $0?.isFinite == false }
+        if elapsed || hasMalformedQuota { usedPct = nil }
     }
 }
 
@@ -1301,7 +1305,7 @@ public struct CoreUsageTokens: Codable, Hashable, Sendable {
     public var output: Int
 
     /// Everything the provider counted, cache reads included.
-    public var total: Int { input + cachedInput + output }
+    public var total: Int { input.saturatingAdd(cachedInput).saturatingAdd(output) }
 
     public init(input: Int = 0, cachedInput: Int = 0, output: Int = 0) {
         self.input = input
@@ -1318,14 +1322,18 @@ public struct CoreUsageTokens: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // Counters are integers on the wire; a daemon that sends a float
         // loses nothing by having it truncated.
-        func counter(_ key: CodingKeys) -> Int {
-            if let value = try? c.decodeIfPresent(Int.self, forKey: key) { return max(0, value) }
-            if let value = try? c.decodeIfPresent(Double.self, forKey: key), value.isFinite { return max(0, Int(value)) }
-            return 0
+        func counter(_ key: CodingKeys) throws -> Int {
+            guard c.contains(key) else { return 0 }
+            if let value = try? c.decode(Int.self, forKey: key) { return max(0, value) }
+            let number = try c.decode(Double.self, forKey: key)
+            guard let count = Int(clampingFinite: number, to: 0...Int.max) else {
+                throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "Invalid token count.")
+            }
+            return count
         }
-        input = counter(.input)
-        cachedInput = counter(.cachedInput)
-        output = counter(.output)
+        input = try counter(.input)
+        cachedInput = try counter(.cachedInput)
+        output = try counter(.output)
     }
 }
 
@@ -1439,6 +1447,7 @@ public struct CoreProviderUsage: Codable, Hashable, Sendable, Identifiable {
     public var lastGoodAgeSeconds: Double? = nil
     public var panelVisible: Bool = true
     public var actionKind: String? = nil
+    var hasMalformedQuota = false
 
     /// An absent provider has no panel row to show. Explicitly hidden rows
     /// keep their control so the person can restore them.
@@ -1471,35 +1480,49 @@ public struct CoreProviderUsage: Codable, Hashable, Sendable, Identifiable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        var malformedQuota = false
         id = try c.decode(String.self, forKey: .id)
-        windows = tolerantRows(
-            CoreUsageWindow.self,
-            try c.decodeIfPresent([JSONValue].self, forKey: .windows)
-        )
-        fidelity = try c.decodeIfPresent(String.self, forKey: .fidelity)
-        state = try c.decodeIfPresent(String.self, forKey: .state)
-        forecast = try c.decodeIfPresent(CoreUsageForecast.self, forKey: .forecast)
-        account = try c.decodeIfPresent(UsageAccount.self, forKey: .account)
-        action = try? c.decodeIfPresent(String.self, forKey: .action)
-        reason = try? c.decodeIfPresent(String.self, forKey: .reason)
-        instance = try? c.decodeIfPresent(String.self, forKey: .instance)
-        instanceLabel = try? c.decodeIfPresent(String.self, forKey: .instanceLabel)
-        quotaSource = (try? c.decodeIfPresent(Bool.self, forKey: .quotaSource)) ?? true
-        tokens = try? c.decodeIfPresent(CoreUsageTokens.self, forKey: .tokens)
-        estimatedCostUSD = try? c.decodeIfPresent(Double.self, forKey: .estimatedCostUSD)
-        creditsRemaining = try? c.decodeIfPresent(Double.self, forKey: .creditsRemaining)
-        observedAt = try? c.decodeIfPresent(Double.self, forKey: .observedAt)
-        readAt = try? c.decodeIfPresent(Double.self, forKey: .readAt)
-        constrained = try? c.decodeIfPresent(CoreConstrainedLane.self, forKey: .constrained)
-        incident = try? c.decodeIfPresent(String.self, forKey: .incident)
-        tokenHistoryState = try? c.decodeIfPresent(String.self, forKey: .tokenHistoryState)
-        let credits = try? c.decodeIfPresent(Int.self, forKey: .resetCredits)
+        windows = c.optional([CoreUsageWindow].self, forKey: .windows, malformed: &malformedQuota) ?? []
+        fidelity = c.optional(String.self, forKey: .fidelity, malformed: &malformedQuota)
+        state = c.optional(String.self, forKey: .state, malformed: &malformedQuota)
+        forecast = c.optional(CoreUsageForecast.self, forKey: .forecast, malformed: &malformedQuota)
+        account = c.optional(UsageAccount.self, forKey: .account)
+        action = c.optional(String.self, forKey: .action)
+        reason = c.optional(String.self, forKey: .reason)
+        instance = try c.decodeIfPresent(String.self, forKey: .instance)
+        instanceLabel = c.optional(String.self, forKey: .instanceLabel)
+        quotaSource = c.optional(Bool.self, forKey: .quotaSource, malformed: &malformedQuota) ?? true
+        tokens = c.optional(CoreUsageTokens.self, forKey: .tokens, malformed: &malformedQuota)
+        estimatedCostUSD = c.optional(Double.self, forKey: .estimatedCostUSD, malformed: &malformedQuota)
+        creditsRemaining = c.optional(Double.self, forKey: .creditsRemaining, malformed: &malformedQuota)
+        observedAt = c.optional(Double.self, forKey: .observedAt, malformed: &malformedQuota)
+        readAt = c.optional(Double.self, forKey: .readAt, malformed: &malformedQuota)
+        constrained = c.optional(CoreConstrainedLane.self, forKey: .constrained, malformed: &malformedQuota)
+        incident = c.optional(String.self, forKey: .incident)
+        tokenHistoryState = c.optional(String.self, forKey: .tokenHistoryState)
+        let credits = c.optional(Int.self, forKey: .resetCredits, malformed: &malformedQuota)
         resetCredits = credits.map { max(0, $0) }
-        availability = try? c.decodeIfPresent(String.self, forKey: .availability)
-        statusText = try? c.decodeIfPresent(String.self, forKey: .statusText)
-        lastGoodAgeSeconds = try? c.decodeIfPresent(Double.self, forKey: .lastGoodAgeSeconds)
-        panelVisible = (try? c.decodeIfPresent(Bool.self, forKey: .panelVisible)) ?? true
-        actionKind = try? c.decodeIfPresent(String.self, forKey: .actionKind)
+        availability = c.optional(String.self, forKey: .availability)
+        statusText = c.optional(String.self, forKey: .statusText)
+        lastGoodAgeSeconds = c.optional(Double.self, forKey: .lastGoodAgeSeconds, malformed: &malformedQuota)
+        panelVisible = c.optional(Bool.self, forKey: .panelVisible) ?? true
+        actionKind = c.optional(String.self, forKey: .actionKind)
+        hasMalformedQuota = malformedQuota || windows.contains(where: \.hasMalformedQuota)
+            || [observedAt, readAt, estimatedCostUSD, creditsRemaining, lastGoodAgeSeconds].contains { $0?.isFinite == false }
+        if hasMalformedQuota {
+            state = "stale"
+            fidelity = "stale"
+            windows = []
+            forecast = nil
+            tokens = nil
+            estimatedCostUSD = nil
+            creditsRemaining = nil
+            resetCredits = nil
+            constrained = nil
+            observedAt = nil
+            readAt = nil
+            lastGoodAgeSeconds = nil
+        }
     }
 
     /// A status needs its own panel row even when no window has a number.
@@ -1637,12 +1660,13 @@ public struct CoreUsage: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        privacyMode = try? c.decodeIfPresent(Bool.self, forKey: .privacyMode)
+        privacyMode = try c.decodeIfPresent(Bool.self, forKey: .privacyMode)
         refreshedAt = try c.decodeIfPresent(Double.self, forKey: .refreshedAt)
-        providers = tolerantRows(
-            CoreProviderUsage.self,
-            try c.decodeIfPresent([JSONValue].self, forKey: .providers)
-        )
+        guard refreshedAt?.isFinite != false else {
+            throw DecodingError.dataCorruptedError(forKey: .refreshedAt, in: c, debugDescription: "Invalid quota timestamp.")
+        }
+        let rows = c.contains(.providers) ? try c.decode(LenientRows<CoreProviderUsage>.self, forKey: .providers) : nil
+        providers = (rows?.values ?? []).firstRows(by: \.identity)
     }
 }
 
@@ -1665,6 +1689,20 @@ public struct CoreClosedLid: Codable, Hashable, Sendable {
         case sleepsOnRelease = "sleeps_on_release"
         case lastSleepAt = "last_sleep_at"
         case sleepError = "sleep_error"
+    }
+}
+
+extension CoreClosedLid {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        policy = c.optional(String.self, forKey: .policy)
+        holding = c.optional(Bool.self, forKey: .holding)
+        helperInstalled = c.optional(Bool.self, forKey: .helperInstalled)
+        lidClosed = c.optional(Bool.self, forKey: .lidClosed)
+        sleepsOnRelease = c.optional(Bool.self, forKey: .sleepsOnRelease)
+        lastSleepAt = c.optional(Double.self, forKey: .lastSleepAt)
+        sleepError = c.optional(String.self, forKey: .sleepError)
+        error = c.optional(String.self, forKey: .error)
     }
 }
 
@@ -1713,6 +1751,20 @@ public struct CoreAwakeLease: Codable, Hashable, Sendable {
     }
 }
 
+extension CoreAwakeLease {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = c.optional(String.self, forKey: .kind)
+        startedAt = c.optional(Double.self, forKey: .startedAt)
+        until = c.optional(Double.self, forKey: .until)
+        sessions = c.optional([String].self, forKey: .sessions)
+        display = c.optional(Bool.self, forKey: .display)
+        source = c.optional(String.self, forKey: .source)
+        pid = c.optional(Int.self, forKey: .pid)
+        label = c.optional(String.self, forKey: .label)
+    }
+}
+
 /// `state.power.hold`: why the Mac is (or is not) held awake. `state` is
 /// the chip's three words -- `off`, `agents` (the agents hold it; `agents`
 /// counts them), `manual` (a lease is in force). `suspended` names a yield
@@ -1741,6 +1793,22 @@ public struct CoreAwakeHold: Codable, Hashable, Sendable {
     public var isOff: Bool { state == nil || state == "off" }
 }
 
+extension CoreAwakeHold {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = c.optional(String.self, forKey: .state)
+        agents = c.optional(Int.self, forKey: .agents)
+        active = c.optional(Bool.self, forKey: .active)
+        display = c.optional(Bool.self, forKey: .display)
+        graceUntil = c.optional(Double.self, forKey: .graceUntil)
+        lease = c.optional(CoreAwakeLease.self, forKey: .lease)
+        suspended = c.optional(String.self, forKey: .suspended)
+        thermal = c.optional(String.self, forKey: .thermal)
+        persistenceError = c.optional(String.self, forKey: .persistenceError)
+        releaseFailed = c.optional(Bool.self, forKey: .releaseFailed)
+    }
+}
+
 /// The last time a hold let go for a reason worth reading
 /// (`state.power.last_release`): a lease ending on time or when its agents
 /// finished, a yield to heat or the battery floor, a closed-lid stretch,
@@ -1761,6 +1829,18 @@ public struct CorePowerRelease: Codable, Hashable, Sendable {
     }
 }
 
+extension CorePowerRelease {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = c.optional(String.self, forKey: .kind)
+        reason = c.optional(String.self, forKey: .reason)
+        at = c.optional(Double.self, forKey: .at)
+        duration = c.optional(Double.self, forKey: .duration)
+        finished = c.optional(Int.self, forKey: .finished)
+        sleptAt = c.optional(Double.self, forKey: .sleptAt)
+    }
+}
+
 /// `state.power.battery.runway`: will the run holding the Mac awake
 /// outlast the battery. `short` only on battery, with agents working and a
 /// hold up, under half an hour left. `adapterShort` while the charger is in
@@ -1778,6 +1858,17 @@ public struct CoreBatteryRunway: Codable, Hashable, Sendable {
         case minutesLeft = "minutes_left"
         case adapterShort = "adapter_short"
         case fullSpeedWatts = "full_speed_watts"
+    }
+}
+
+extension CoreBatteryRunway {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        agents = c.optional(Int.self, forKey: .agents)
+        minutesLeft = c.optional(Int.self, forKey: .minutesLeft)
+        short = c.optional(Bool.self, forKey: .short)
+        adapterShort = c.optional(Bool.self, forKey: .adapterShort)
+        fullSpeedWatts = c.optional(Double.self, forKey: .fullSpeedWatts)
     }
 }
 
@@ -1809,6 +1900,24 @@ public struct CoreBattery: Codable, Hashable, Sendable {
     }
 }
 
+extension CoreBattery {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        percent = c.optional(Int.self, forKey: .percent)
+        charging = c.optional(Bool.self, forKey: .charging)
+        plugged = c.optional(Bool.self, forKey: .plugged)
+        minutesLeft = c.optional(Int.self, forKey: .minutesLeft)
+        minutesToFull = c.optional(Int.self, forKey: .minutesToFull)
+        healthPercent = c.optional(Int.self, forKey: .healthPercent)
+        cycleCount = c.optional(Int.self, forKey: .cycleCount)
+        temperatureC = c.optional(Double.self, forKey: .temperatureC)
+        condition = c.optional(String.self, forKey: .condition)
+        drawWatts = c.optional(Double.self, forKey: .drawWatts)
+        adapterWatts = c.optional(Double.self, forKey: .adapterWatts)
+        runway = c.optional(CoreBatteryRunway.self, forKey: .runway)
+    }
+}
+
 public struct CorePower: Codable, Hashable, Sendable {
     public var keepAwake: Bool?
     public var closedLid: CoreClosedLid?
@@ -1822,6 +1931,17 @@ public struct CorePower: Codable, Hashable, Sendable {
         case hold
         case lastRelease = "last_release"
         case battery
+    }
+}
+
+extension CorePower {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        keepAwake = c.optional(Bool.self, forKey: .keepAwake)
+        closedLid = c.optional(CoreClosedLid.self, forKey: .closedLid)
+        hold = c.optional(CoreAwakeHold.self, forKey: .hold)
+        lastRelease = c.optional(CorePowerRelease.self, forKey: .lastRelease)
+        battery = c.optional(CoreBattery.self, forKey: .battery)
     }
 }
 
@@ -2010,6 +2130,23 @@ public struct CoreFocus: Codable, Hashable, Sendable {
     }
 }
 
+extension CoreFocus {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        observedActive = c.optional(Bool.self, forKey: .observedActive)
+        observedIdentifiers = c.optional([String].self, forKey: .observedIdentifiers)
+        mode = c.optional(String.self, forKey: .mode)
+        source = c.optional(String.self, forKey: .source)
+        until = c.optional(Double.self, forKey: .until)
+        bannerAllowed = c.optional(Bool.self, forKey: .bannerAllowed)
+        audibleAllowed = c.optional(Bool.self, forKey: .audibleAllowed)
+        outbound = c.optional(String.self, forKey: .outbound)
+        summary = c.optional(String.self, forKey: .summary)
+        namedReadable = c.optional(Bool.self, forKey: .namedReadable)
+        overrideRevision = c.optional(String.self, forKey: .overrideRevision)
+    }
+}
+
 public struct CoreEscalation: Codable, Hashable, Sendable {
     public var stage: String?
     public var since: Double?
@@ -2034,6 +2171,14 @@ public struct CoreEscalation: Codable, Hashable, Sendable {
     }
 
     public var stageNumber: Int { Self.stageNumber(stage) }
+}
+
+extension CoreEscalation {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        stage = c.optional(String.self, forKey: .stage)
+        since = c.optional(Double.self, forKey: .since)
+    }
 }
 
 /// One remote peer as of the daemon's last refresh (`state.peers`).
@@ -2134,6 +2279,11 @@ public struct CoreState: Codable, Hashable, Sendable {
     public var providerUpdates: [String: ProviderUpdateStatus]
     /// `firmware`: the firmware update job, present only while one exists.
     public var firmware: FirmwareJob?
+    /// Slices whose latest wire values could not be read.
+    var malformedSlices: Set<CodingKeys> = []
+    private static let rosterSlices: Set<CodingKeys> = [.sessions, .asks, .aggregate]
+    public var rosterIsStale: Bool { !malformedSlices.isDisjoint(with: Self.rosterSlices) }
+    var staleAsks: [CoreAsk] = []
 
     public init(generation: Int = 0, now: Double? = nil, aggregate: CoreAggregate = CoreAggregate(),
                 sessions: [CoreSession] = [], asks: [CoreAsk] = [], devices: [CoreDevice] = [], usage: CoreUsage? = nil,
@@ -2183,52 +2333,132 @@ public struct CoreState: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         generation = try c.decodeIfPresent(Int.self, forKey: .generation) ?? 0
-        now = try c.decodeIfPresent(Double.self, forKey: .now)
-        deviceInventoryPending = try? c.decodeIfPresent(Bool.self, forKey: .deviceInventoryPending)
-        deviceInventorySlow = try? c.decodeIfPresent(Bool.self, forKey: .deviceInventorySlow)
-        deviceInventoryError = try? c.decodeIfPresent(String.self, forKey: .deviceInventoryError)
-        aggregate = try c.decodeIfPresent(CoreAggregate.self, forKey: .aggregate) ?? CoreAggregate()
-        sessions = tolerantRows(
-            CoreSession.self,
-            try c.decodeIfPresent([JSONValue].self, forKey: .sessions)
-        )
-        agentGroups = tolerantRows(
-            CoreAgentGroup.self,
-            (try? c.decodeIfPresent([JSONValue].self, forKey: .agentGroups)) ?? []
-        )
-        asks = tolerantRows(
-            CoreAsk.self,
-            try c.decodeIfPresent([JSONValue].self, forKey: .asks)
-        )
-        devices = tolerantRows(
-            CoreDevice.self,
-            try c.decodeIfPresent([JSONValue].self, forKey: .devices)
-        )
-        usage = try c.decodeIfPresent(CoreUsage.self, forKey: .usage)
-        power = try c.decodeIfPresent(CorePower.self, forKey: .power)
-        focus = try c.decodeIfPresent(CoreFocus.self, forKey: .focus)
-        escalation = try c.decodeIfPresent(CoreEscalation.self, forKey: .escalation)
-        health = try c.decodeIfPresent(JSONValue.self, forKey: .health)
-        settingsGeneration = try c.decodeIfPresent(Int.self, forKey: .settingsGeneration)
-        // A malformed deck must not take the whole state down with it.
-        deck = try? c.decodeIfPresent(DeckState.self, forKey: .deck)
+        var malformed: Set<CodingKeys> = []
+        func read<T: Decodable>(_ type: T.Type, _ key: CodingKeys) -> T? {
+            do {
+                if Self.rosterSlices.contains(key), c.contains(key) { return try c.decode(type, forKey: key) }
+                return try c.decodeIfPresent(type, forKey: key)
+            }
+            catch {
+                malformed.insert(key)
+                logDroppedValue(type, at: c.codingPath + [key])
+                return nil
+            }
+        }
+        now = read(Double.self, .now)
+        deviceInventoryPending = read(Bool.self, .deviceInventoryPending)
+        deviceInventorySlow = read(Bool.self, .deviceInventorySlow)
+        deviceInventoryError = read(String.self, .deviceInventoryError)
+        aggregate = read(CoreAggregate.self, .aggregate) ?? CoreAggregate()
+        let sessionRows = read(LenientRows<CoreSession>.self, .sessions)
+        sessions = (sessionRows?.values ?? []).firstRows(by: \.id)
+        if sessionRows?.discarded == true { malformed.insert(.sessions) }
+        agentGroups = read(LenientRows<CoreAgentGroup>.self, .agentGroups)?.values ?? []
+        let askRows = read(LenientRows<CoreAsk>.self, .asks)
+        asks = askRows?.values ?? []
+        if askRows?.discarded == true { malformed.insert(.asks) }
+        devices = read(LenientRows<CoreDevice>.self, .devices)?.values ?? []
+        usage = read(CoreUsage.self, .usage)
+        power = read(CorePower.self, .power)
+        focus = read(CoreFocus.self, .focus)
+        escalation = read(CoreEscalation.self, .escalation)
+        health = read(JSONValue.self, .health)
+        settingsGeneration = read(Int.self, .settingsGeneration)
+        deck = read(DeckState.self, .deck)
         if let count = try? c.decodeIfPresent(Int.self, forKey: .hiddenCount) {
             hiddenCount = max(0, count)
-        } else if let count = try? c.decodeIfPresent(Double.self, forKey: .hiddenCount) {
-            hiddenCount = max(0, Int(count))
-        } else {
-            hiddenCount = nil
+        } else if let count = read(Double.self, .hiddenCount) {
+            hiddenCount = Int(clampingFinite: count, to: 0...Int.max)
         }
-        catalogGeneration = try? c.decodeIfPresent(Int.self, forKey: .catalogGeneration)
-        unseenCompletions = (try? c.decodeIfPresent([String].self, forKey: .unseenCompletions)) ?? []
-        peers = tolerantRows(CorePeer.self, try c.decodeIfPresent([JSONValue].self, forKey: .peers))
-        // A malformed presence reads as "no report", never a lost state.
-        presence = try? c.decodeIfPresent(CorePresence.self, forKey: .presence)
-        // One malformed entry is one provider with nothing to say, never a lost state.
-        let updates = try? c.decodeIfPresent([String: JSONValue].self, forKey: .providerUpdates)
+        catalogGeneration = read(Int.self, .catalogGeneration)
+        unseenCompletions = read(LenientRows<String>.self, .unseenCompletions)?.values ?? []
+        peers = read(LenientRows<CorePeer>.self, .peers)?.values
+        presence = read(CorePresence.self, .presence)
+        let updates = read([String: JSONValue].self, .providerUpdates)
         providerUpdates = (updates ?? [:]).compactMapValues { ProviderUpdateStatus($0) }
-        // A malformed job reads as no job, never a lost state.
-        firmware = (try? c.decodeIfPresent(JSONValue.self, forKey: .firmware)).flatMap { FirmwareJob($0) }
+        if let raw = read(JSONValue.self, .firmware), !raw.isNull {
+            firmware = FirmwareJob(raw)
+            if firmware == nil {
+                malformed.insert(.firmware)
+                logDroppedValue(FirmwareJob.self, at: c.codingPath + [CodingKeys.firmware])
+            }
+        }
+        malformedSlices = malformed
+    }
+
+    /// Marks every kept usage reading stale: the daemon sent usage this
+    /// build could not read, so the last good numbers stand, said as old.
+    mutating func markUsageStale() {
+        usage?.privacyMode = nil
+        for index in usage?.providers.indices ?? 0..<0 {
+            usage?.providers[index].fidelity = "stale"
+            usage?.providers[index].account?.label = nil
+            usage?.providers[index].instanceLabel = nil
+        }
+    }
+
+    mutating func keepLastGoodProviders(from previous: CoreUsage?) {
+        guard var usage, let previous, usage.providers.contains(where: \.hasMalformedQuota) else { return }
+        let last = Dictionary(previous.providers.map { ($0.identity, $0) }, uniquingKeysWith: { first, _ in first })
+        for index in usage.providers.indices where usage.providers[index].hasMalformedQuota {
+            guard var provider = last[usage.providers[index].identity] else { continue }
+            if provider.readingAt == nil { provider.readAt = previous.refreshedAt }
+            provider.state = "stale"
+            provider.fidelity = "stale"
+            if usage.privacyMode != false {
+                provider.account?.label = nil
+                provider.instanceLabel = nil
+            }
+            usage.providers[index] = provider
+        }
+        self.usage = usage
+    }
+
+    mutating func markRosterStale() {
+        staleAsks = asks
+        asks = []
+        aggregate = CoreAggregate()
+        for index in sessions.indices {
+            sessions[index].stale = true
+            sessions[index].ask = nil
+            sessions[index].mode = nil
+            sessions[index].lifecycle = nil
+            sessions[index].nextActor = nil
+            sessions[index].workers = 0
+            sessions[index].workersWaiting = nil
+            sessions[index].snoozedUntil = nil
+        }
+    }
+
+    /// Puts back the last good value of each slice this frame could not
+    /// read; the slices that did read stand as sent.
+    mutating func keepLastGoodSlices(from previous: CoreState) {
+        for key in malformedSlices {
+            switch key {
+            case .aggregate: break
+            case .sessions: sessions = previous.sessions
+            case .agentGroups: agentGroups = previous.agentGroups
+            case .asks: asks = previous.rosterIsStale ? previous.staleAsks : previous.asks
+            case .devices: devices = previous.devices
+            case .usage:
+                usage = previous.usage
+                markUsageStale()
+            case .power: power = previous.power
+            case .focus: focus = previous.focus
+            case .escalation: escalation = previous.escalation
+            case .health: health = previous.health
+            case .settingsGeneration: settingsGeneration = previous.settingsGeneration
+            case .deck: deck = previous.deck
+            case .hiddenCount: hiddenCount = previous.hiddenCount
+            case .catalogGeneration: catalogGeneration = previous.catalogGeneration
+            case .unseenCompletions: unseenCompletions = previous.unseenCompletions
+            case .peers: peers = previous.peers
+            case .presence: presence = previous.presence
+            case .providerUpdates: providerUpdates = previous.providerUpdates
+            case .firmware: firmware = previous.firmware
+            case .generation, .now: break
+            }
+        }
     }
 
     /// Sessions the panel lists: `kind == "main"`. Workers roll up into their parent's badge.
@@ -3308,32 +3538,26 @@ public struct ProviderRow: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        instance = (try? c.decodeIfPresent(String.self, forKey: .instance)) ?? "default"
-        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? id
-        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
-        usageConsent = try? c.decodeIfPresent(ProviderUsageConsent.self, forKey: .usageConsent)
-        menuVisible = (try? c.decodeIfPresent(Bool.self, forKey: .menuVisible)) ?? true
-        browserSourcesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .browserSourcesEnabled)) ?? false
-        supportsBrowserSources = (try? c.decodeIfPresent(Bool.self, forKey: .supportsBrowserSources)) ?? false
-        supportsLocalTokens = (try? c.decodeIfPresent(Bool.self, forKey: .supportsLocalTokens)) ?? false
-        supportsQuota = (try? c.decodeIfPresent(Bool.self, forKey: .supportsQuota)) ?? false
-        supportsInstances = (try? c.decodeIfPresent(Bool.self, forKey: .supportsInstances)) ?? false
-        sourceOrder = (try? c.decodeIfPresent([String].self, forKey: .sourceOrder)) ?? []
-        options = (try? c.decodeIfPresent([String: String].self, forKey: .options)) ?? [:]
-        consents = tolerantRows(
-            ProviderConsentRow.self,
-            try c.decodeIfPresent([JSONValue].self, forKey: .consents)
-        )
-        credentials = tolerantRows(
-            ProviderCredentialRow.self,
-            try c.decodeIfPresent([JSONValue].self, forKey: .credentials)
-        )
-        importedCredential = (try? c.decodeIfPresent(Bool.self, forKey: .importedCredential)) ?? false
-        state = try? c.decodeIfPresent(String.self, forKey: .state)
-        reason = try? c.decodeIfPresent(String.self, forKey: .reason)
-        action = try? c.decodeIfPresent(String.self, forKey: .action)
-        accountLabel = try? c.decodeIfPresent(String.self, forKey: .accountLabel)
-        observedAt = try? c.decodeIfPresent(Double.self, forKey: .observedAt)
+        instance = c.optional(String.self, forKey: .instance) ?? "default"
+        label = c.optional(String.self, forKey: .label) ?? id
+        enabled = c.optional(Bool.self, forKey: .enabled) ?? false
+        usageConsent = c.optional(ProviderUsageConsent.self, forKey: .usageConsent)
+        menuVisible = c.optional(Bool.self, forKey: .menuVisible) ?? true
+        browserSourcesEnabled = c.optional(Bool.self, forKey: .browserSourcesEnabled) ?? false
+        supportsBrowserSources = c.optional(Bool.self, forKey: .supportsBrowserSources) ?? false
+        supportsLocalTokens = c.optional(Bool.self, forKey: .supportsLocalTokens) ?? false
+        supportsQuota = c.optional(Bool.self, forKey: .supportsQuota) ?? false
+        supportsInstances = c.optional(Bool.self, forKey: .supportsInstances) ?? false
+        sourceOrder = c.optional([String].self, forKey: .sourceOrder) ?? []
+        options = c.optional([String: String].self, forKey: .options) ?? [:]
+        consents = c.rows(ProviderConsentRow.self, forKey: .consents)
+        credentials = c.rows(ProviderCredentialRow.self, forKey: .credentials)
+        importedCredential = c.optional(Bool.self, forKey: .importedCredential) ?? false
+        state = c.optional(String.self, forKey: .state)
+        reason = c.optional(String.self, forKey: .reason)
+        action = c.optional(String.self, forKey: .action)
+        accountLabel = c.optional(String.self, forKey: .accountLabel)
+        observedAt = c.optional(Double.self, forKey: .observedAt)
     }
 }
 
@@ -3351,6 +3575,14 @@ public struct CoreUsageGraphDocument: Codable, Hashable, Sendable {
         self.graph = graph
         self.summary = summary
     }
+
+    enum CodingKeys: String, CodingKey { case graph, summary }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        graph = try c.decode(CoreUsageGraph.self, forKey: .graph)
+        summary = c.optional(String.self, forKey: .summary) ?? ""
+    }
 }
 
 /// The chart model: `labels`/`values` are index-aligned, one slot per
@@ -3358,6 +3590,7 @@ public struct CoreUsageGraphDocument: Codable, Hashable, Sendable {
 /// before the provider had any samples — and the line must break
 /// there rather than pretend a flat zero.
 public struct CoreUsageGraph: Codable, Hashable, Sendable {
+    public static let maximumDays = 3660
     public var days: Int
     public var periodLabel: String
     /// `tokens` | `cost` | `sessions` | `percent`.
@@ -3435,13 +3668,13 @@ public struct CoreUsageGraph: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        days = (try? c.decodeIfPresent(Int.self, forKey: .days)) ?? 7
+        days = min(Self.maximumDays, max(0, (try? c.decodeIfPresent(Int.self, forKey: .days)) ?? 7))
         periodLabel = (try? c.decodeIfPresent(String.self, forKey: .periodLabel)) ?? ""
         metric = (try? c.decodeIfPresent(String.self, forKey: .metric)) ?? "tokens"
         labels = (try? c.decodeIfPresent([String].self, forKey: .labels)) ?? []
         scaleMax = (try? c.decodeIfPresent(Double.self, forKey: .scaleMax)) ?? 1
         heatmap = try? c.decodeIfPresent(CoreUsageHeatmap.self, forKey: .heatmap)
-        providers = (try? c.decodeIfPresent([String].self, forKey: .providers)) ?? []
+        providers = c.rows(String.self, forKey: .providers).firstRows(by: { $0 })
         partialProviderIds = (try? c.decodeIfPresent([String].self, forKey: .partialProviderIds)) ?? []
         readingFiles = max(0, (try? c.decodeIfPresent(Int.self, forKey: .readingFiles)) ?? 0)
         costSemantics = try? c.decodeIfPresent(String.self, forKey: .costSemantics)
@@ -3451,8 +3684,9 @@ public struct CoreUsageGraph: Codable, Hashable, Sendable {
             CoreUsageSourceStatistic.self,
             try? c.decodeIfPresent([JSONValue].self, forKey: .sourceStatistics)
         )
-        series = ((try? c.decodeIfPresent([Series].self, forKey: .series)) ?? [])
+        series = c.rows(Series.self, forKey: .series)
             .filter { !$0.providerId.isEmpty }
+            .firstRows(by: \.seriesKey)
     }
 }
 
@@ -3464,6 +3698,29 @@ extension CoreUsageGraph.Series {
         case sourceId = "source_id"
         case hasPricedUsage = "has_priced_usage"
     }
+
+    private struct Reading: Decodable {
+        let value: Double
+
+        init(from decoder: Decoder) throws {
+            do {
+                value = try decoder.singleValueContainer().decode(Double.self)
+            } catch {
+                logDroppedValue(Double.self, at: decoder.codingPath)
+                value = -1
+            }
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        providerId = try c.decode(String.self, forKey: .providerId)
+        values = try c.decode([Reading].self, forKey: .values).map(\.value)
+        sourceInstanceId = c.optional(String.self, forKey: .sourceInstanceId)
+        sourceId = c.optional(String.self, forKey: .sourceId)
+        label = c.optional(String.self, forKey: .label)
+        hasPricedUsage = c.optional(Bool.self, forKey: .hasPricedUsage)
+    }
 }
 
 /// The GitHub-style day grid beside the chart: one cell per calendar
@@ -3474,6 +3731,8 @@ public struct CoreUsageHeatmap: Codable, Hashable, Sendable {
     public var providers: [String: Provider]
     public var aggregate: Provider
     public var timezone: String
+
+    enum CodingKeys: String, CodingKey { case days, providers, aggregate, timezone }
 
     public struct Provider: Codable, Hashable, Sendable {
         public var providerId: String
@@ -3506,5 +3765,25 @@ public struct CoreUsageHeatmap: Codable, Hashable, Sendable {
             case providerId = "provider_id"
             case dataStatus = "data_status"
         }
+    }
+}
+
+extension CoreUsageHeatmap {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        days = try c.decode([String].self, forKey: .days)
+        providers = c.entries(Provider.self, forKey: .providers)
+        aggregate = try c.decode(Provider.self, forKey: .aggregate)
+        timezone = c.optional(String.self, forKey: .timezone) ?? ""
+    }
+}
+
+extension CoreUsageHeatmap.Provider {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        providerId = try c.decode(String.self, forKey: .providerId)
+        cells = c.rows(Cell.self, forKey: .cells)
+        totals = try c.decode(Totals.self, forKey: .totals)
+        dataStatus = c.optional(String.self, forKey: .dataStatus) ?? "unavailable"
     }
 }

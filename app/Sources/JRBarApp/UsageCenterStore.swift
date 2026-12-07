@@ -712,7 +712,7 @@ final class UsageCenterStore {
             do {
                 let history = try await store.readHistory(provider.id, range)
                 guard !Task.isCancelled, store.historyRequests[key] == request else { return }
-                store.histories[key] = history
+                try store.acceptHistory(history, key: key)
                 // The daemon answered from what it had while its scan runs
                 // on: keep the skeleton and wait to be told it landed.
                 if history.partial {
@@ -735,11 +735,22 @@ final class UsageCenterStore {
                     store.retryCold(provider: provider, key: key, range: range, request: request)
                 } else {
                     store.scanning.remove(key)
-                    if store.histories[key] != nil { store.dirtyHistoryKeys.insert(key) }
+                    if store.histories[key] != nil {
+                        store.histories[key]?.stale = true
+                        store.dirtyHistoryKeys.insert(key)
+                    }
                     store.errors[key] = Self.describe(error)
                 }
             }
         }
+    }
+
+    private func acceptHistory(_ history: UsageHistory, key: String) throws {
+        if history.hasUnreadableRows {
+            if histories[key] == nil { histories[key] = history }
+            throw CoreReplyError(code: "unavailable", message: "Some local history rows could not be read. Try again.")
+        }
+        histories[key] = history
     }
 
     /// A newer read owns this key, including its scan and loading state.
@@ -795,7 +806,7 @@ final class UsageCenterStore {
             let history = try await read(provider.id, range)
             guard !Task.isCancelled, historyRequests[key] == request else { return }
             historyDisabled = false
-            histories[key] = history
+            try acceptHistory(history, key: key)
             errors[key] = nil
             if history.partial {
                 scanning.insert(key)
@@ -816,6 +827,7 @@ final class UsageCenterStore {
                 retryCold(provider: provider, key: key, range: range, request: request)
             } else {
                 scanning.remove(key)
+                histories[key]?.stale = true
                 dirtyHistoryKeys.insert(key)
                 errors[key] = Self.describe(error)
             }

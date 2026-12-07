@@ -19,13 +19,14 @@ public struct SessionUsageTokens: Codable, Hashable, Sendable {
         self.output = output
     }
 
-    public var total: Int { input + cachedInput + cacheCreation + output }
+    public var total: Int { input.saturatingAdd(cachedInput).saturatingAdd(cacheCreation).saturatingAdd(output) }
 
     /// Share of everything the run sent that came from the prompt cache.
     public var cacheShare: Double? {
-        let sent = input + cachedInput + cacheCreation
+        guard input >= 0, cachedInput >= 0, cacheCreation >= 0 else { return nil }
+        let sent = Double(input) + Double(cachedInput) + Double(cacheCreation)
         guard sent > 0 else { return nil }
-        return Double(cachedInput) / Double(sent)
+        return Double(cachedInput) / sent
     }
 
     enum CodingKeys: String, CodingKey {
@@ -142,7 +143,7 @@ public struct SessionUsage: Codable, Hashable, Sendable {
     /// "≈ $1.24" — always the estimate's own mark: a list price is still
     /// not an invoice, and a subscription is not billed per token.
     public var costText: String? {
-        guard let cost = estimatedCostUSD else { return nil }
+        guard let cost = estimatedCostUSD, cost.isFinite, cost >= 0 else { return nil }
         return "≈ " + UsageFormat.cost(cost)
     }
 
@@ -151,7 +152,7 @@ public struct SessionUsage: Codable, Hashable, Sendable {
     public var contextText: String? {
         guard let fraction = contextFraction, let window = contextWindow else { return nil }
         let approx = contextWindowSource == "inferred" ? "~" : ""
-        return "\(Int((fraction * 100).rounded()))% of \(approx)\(UsageFormat.tokens(window))"
+        return "\(UsageNumber.roundedPercent(fraction * 100)) of \(approx)\(UsageFormat.tokens(window))"
     }
 
     /// The one-line summary a tooltip or inspector carries:
@@ -161,7 +162,7 @@ public struct SessionUsage: Codable, Hashable, Sendable {
         if let modelName { parts.append(modelName) }
         if tokens.total > 0 {
             var text = "\(UsageFormat.tokens(tokens.total)) tokens"
-            if let share = tokens.cacheShare, share >= 0.01 { text += " (\(Int((share * 100).rounded()))% cached)" }
+            if let share = tokens.cacheShare, share >= 0.01 { text += " (\(UsageNumber.roundedPercent(share * 100)) cached)" }
             parts.append(text)
         }
         if let costText { parts.append(costText + (costEstimated ? " (stand-in rate)" : "")) }
@@ -186,8 +187,8 @@ public struct SessionUsageDocument: Decodable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        sessions = (try? c.decodeIfPresent([String: SessionUsage].self, forKey: .sessions)) ?? [:]
-        gaps = (try? c.decodeIfPresent([String: String].self, forKey: .gaps)) ?? [:]
+        sessions = c.entries(SessionUsage.self, forKey: .sessions)
+        gaps = c.entries(String.self, forKey: .gaps)
         since = try? c.decodeIfPresent(Double.self, forKey: .since)
     }
 

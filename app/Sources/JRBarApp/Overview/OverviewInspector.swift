@@ -306,7 +306,7 @@ struct OverviewSessionInspector: View {
     static func tokensFact(_ usage: SessionUsage) -> String {
         var text = "\(UsageFormat.tokens(usage.tokens.total)) in \(usage.turns) turn\(usage.turns == 1 ? "" : "s")"
         if let share = usage.tokens.cacheShare, share >= 0.01 {
-            text += " · \(Int((share * 100).rounded()))% cached"
+            text += " · \(UsageNumber.roundedPercent(share * 100)) cached"
         }
         return text
     }
@@ -806,7 +806,7 @@ enum OverviewWindowShare {
             return nil
         }
         let percent = fraction * 100
-        let value = percent > 0 && percent < 1 ? "≈ <1%" : "≈ \(Int(percent.rounded()))%"
+        let value = percent > 0 && percent < 1 ? "≈ <1%" : "≈ \(UsageNumber.roundedPercent(percent))"
         // Claude's and Codex's primary windows are five hours; the rest
         // are named only as the window. Short enough for the facts'
         // name column, with the "5 h" kept on one line.

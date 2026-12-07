@@ -216,7 +216,7 @@ enum OverviewLinkage {
         ]
         if let leds = device.leds { facts.append(.init("LEDs", "\(leds)")) }
         if let fraction = device.brightnessFraction {
-            facts.append(.init("Brightness", "\(Int((fraction * 100).rounded()))%"))
+            facts.append(.init("Brightness", "\(UsageNumber.roundedPercent(fraction * 100))"))
         }
         if let linked = device.linked { facts.append(.init("Linked", linked ? "yes" : "no")) }
         var tone: OverviewLink.Tone = state.isConnected ? .good : .idle

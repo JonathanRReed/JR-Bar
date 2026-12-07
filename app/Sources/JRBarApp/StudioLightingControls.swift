@@ -72,7 +72,7 @@ struct ColorVisionNote: View {
                 })
             }
         }
-        let entries = Dictionary(uniqueKeysWithValues: colors.map { ($0.id, $0) })
+        let entries = Dictionary(colors.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return collisions.compactMap { collision in
             guard let first = entries[collision.first], let second = entries[collision.second] else { return nil }
             let nudge = ColorVision.nudge(second.hex, awayFrom: first.hex).map { nudged in
@@ -345,7 +345,7 @@ struct ScreenBarMotionSettings: View {
         SettingGroup("Screen Bar motion") {
             SettingToggle(store, SettingsFormRows.mirrorHardwareStrip.title, subtitle: "Play the strip's program on the same clock.", path: SettingsFormRows.mirrorHardwareStrip.path, default: true)
             SettingSlider(store, SettingsFormRows.phaseNudge.title, subtitle: "Shift the band's timing relative to the hardware strip.", path: SettingsFormRows.phaseNudge.path, in: -500...500,
-                          step: 10, default: 0) { "\(Int($0)) ms" }
+                          step: 10, default: 0) { "\(Int(clampingFinite: $0) ?? 0) ms" }
                 .disabled(!(store.values.bool("link_screen_bar_to_hardware") ?? true))
             SettingSlider(store, SettingsFormRows.minimumGlow.title, subtitle: SettingsFormRows.minimumGlow.search.subtitle, path: SettingsFormRows.minimumGlow.path, in: 0...1,
                           default: 0.25, format: SettingsStore.percent)

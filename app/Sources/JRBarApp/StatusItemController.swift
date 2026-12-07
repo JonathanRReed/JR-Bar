@@ -1042,7 +1042,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
                              lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
     }
 
-    private var shouldAnimateMark: Bool { showsMark && markState.working > 0 && canAnimateMark }
+    private var shouldAnimateMark: Bool { showsMark && (markState.working ?? 0) > 0 && canAnimateMark }
 
     nonisolated static func faceSpec(style: StatusIconStyle, tint: NSColor? = nil,
                                      markCap: StatusIconSpec.MarkCap = .neutral, markBarVisible: Bool = true,

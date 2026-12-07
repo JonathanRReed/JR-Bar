@@ -92,7 +92,7 @@ struct UsageProviderDetail: View {
                     Text(UsageCardCopy.pricingDisclosure(history))
                         .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
                     if let share = history.cacheShare {
-                        Text("\(Int((share * 100).rounded()))% of input from cache")
+                        Text("\(UsageNumber.roundedPercent(share * 100)) of input from cache")
                             .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                     if let savings = history.cacheSavings, savings > 0 {

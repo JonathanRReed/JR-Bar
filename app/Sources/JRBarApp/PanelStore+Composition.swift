@@ -41,6 +41,7 @@ struct PanelAgentsInputs: Equatable {
     let settings: CoreSettings?
     let usage: [String: SessionUsage]
     let asks: [CoreAsk]
+    let staleOrphans: [SessionRow]
     let query: String
 }
 
@@ -107,9 +108,16 @@ extension PanelStore {
     var panelAgents: [PanelAgent] {
         guard isLive else { return [] }
         let sessions = core.sessions
+        let staleOrphans: [SessionRow]
+        if core.staleAsks.isEmpty {
+            staleOrphans = []
+        } else {
+            let known = Set(core.allSessions.map(\.id))
+            staleOrphans = rows.filter { $0.stale && !known.contains($0.id) }
+        }
         let inputs = PanelAgentsInputs(sessions: core.allSessions, groups: core.agentGroups,
                                        settings: core.settings, usage: sessionUsage.usage,
-                                       asks: askRows.compactMap(\.ask), query: trimmedFindQuery)
+                                       asks: askRows.compactMap(\.ask), staleOrphans: staleOrphans, query: trimmedFindQuery)
         if let memo = panelAgentsMemo, memo.inputs == inputs { return memo.agents }
         let byID = Dictionary(inputs.sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let askingRows = Dictionary(askRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -135,6 +143,7 @@ extension PanelStore {
         for session in sessions where !claimed.contains(session.id) && !asks.contains(session.id) {
             result.append(PanelAgent(row: row(session), members: [], unlinked: session.unlinkedWorker, workerCount: 0))
         }
+        result += inputs.staleOrphans.map { PanelAgent(row: $0, members: [], unlinked: false, workerCount: 0) }
         if !trimmedFindQuery.isEmpty {
             result = result.filter { $0.row.matches(trimmedFindQuery) || $0.members.contains { $0.matches(trimmedFindQuery) } }
         }

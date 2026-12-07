@@ -1090,7 +1090,7 @@ struct PanelDevicesRow: View {
                 .accessibilityLabel("Brightness")
                 .accessibilityValue(inventoryStatus ?? brightnessWords)
                 Image(systemName: "sun.max").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary)
-                let percent = "\(Int((store.brightness * 100).rounded()))%"
+                let percent = UsageNumber.roundedPercent(store.brightness * 100)
                 let reading = store.brightnessIsMixed ? "Mixed" : percent
                 Text(inventoryStatus == nil ? reading : "")
                     .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
@@ -1118,7 +1118,7 @@ struct PanelDevicesRow: View {
     }
 
     private var brightnessWords: String {
-        store.brightnessIsMixed ? "Mixed: \(store.brightnessBreakdown)" : "\(Int((store.brightness * 100).rounded())) percent"
+        store.brightnessIsMixed ? "Mixed: \(store.brightnessBreakdown)" : "\(UsageNumber.roundedPercent(store.brightness * 100, unit: " percent"))"
     }
 }
 

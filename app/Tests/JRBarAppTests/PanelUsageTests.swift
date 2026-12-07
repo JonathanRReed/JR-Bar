@@ -7,6 +7,19 @@ import Testing
 @Suite("Panel usage")
 @MainActor
 struct PanelUsageTests {
+
+    @Test func unreadableFocusMarksRetainedQuietStale() throws {
+        let core = CoreModel()
+        core.handle(.connected)
+        let store = PanelStore(core: core, screenBarShown: false)
+        core.apply(try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":1,"focus":{"mode":"dim"}}"#))
+        #expect(store.quietLabel == "Lights dimmed")
+        core.apply(try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":2,"focus":false}"#))
+        #expect(core.isLive)
+        #expect(store.quietLabel == "Lights dimmed · stale")
+        core.apply(try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":3,"focus":{"mode":"mute"}}"#))
+        #expect(store.quietLabel == "Alerts paused")
+    }
     // MARK: What each row says
 
     private let now = BrokenUsageSources.now

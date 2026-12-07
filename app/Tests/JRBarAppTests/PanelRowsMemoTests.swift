@@ -11,6 +11,45 @@ import Testing
 @Suite("Panel rows memo")
 @MainActor
 struct PanelRowsMemoTests {
+
+    @Test(arguments: ["sessions", "asks", "aggregate"])
+    func unreadableRosterCannotOfferAnAnswer(slice: String) async throws {
+        let (core, store) = Self.liveStore([])
+        core.apply(try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":2,"aggregate":{"active":1,"needs_you":1},
+         "sessions":[{"id":"old","mode":"working","ask":{"request":"old-ask"}}],
+         "asks":[{"session":"orphan","request":"orphan-ask"}]}
+        """))
+        #expect(core.openAsks.count == 2)
+        let fields = [
+            "sessions": #"[{"id":"old","mode":"working","ask":{"request":"old-ask"}}]"#,
+            "asks": #"[{"session":"new","request":"new-ask"}]"#,
+            "aggregate": #"{"active":4,"needs_you":1}"#,
+        ].map { key, value in
+            "\"\(key)\":\(key == slice ? "false" : value)"
+        }.joined(separator: ",")
+        core.apply(try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":3,\(fields)}
+        """))
+        let old = try #require(store.rows.first { $0.id == "old" })
+        #expect(old.stale)
+        #expect(old.activity != .working)
+        #expect(old.ask == nil)
+        #expect(store.visibleAskRows.isEmpty)
+        #expect(core.openAsks.isEmpty)
+        #expect(core.aggregate == nil)
+        #expect(store.currentPanelAgents.allSatisfy { $0.row.stale })
+        if slice == "asks" { #expect(store.currentPanelAgents.contains { $0.id == "orphan" }) }
+        let refusal = try await core.answerAskNow(session: "old", approve: true, request: "old-ask")
+        #expect(refusal.error?.code == "stale_request")
+        #expect(!store.headerCounts.contains("working"))
+        #expect(!store.headerCounts.contains("asking"))
+        core.apply(try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":4,"aggregate":{"needs_you":1},"asks":[{"session":"new","request":"new-ask"}]}
+        """))
+        #expect(store.rows.map(\.id) == ["new"])
+        #expect(core.openAsks.map(\.id) == ["new-ask"])
+    }
     static func session(_ id: String, mode: String = "working", since: Double = 1_790_000_000) -> CoreSession {
         CoreSession(id: id, provider: "claude", label: id, cwd: "/tmp/synthetic/\(id)", mode: mode, since: since)
     }

@@ -95,8 +95,8 @@ public struct EventLogFilter: Equatable, Sendable {
 
     public static func newestFirst(_ events: [CoreEvent]) -> [CoreEvent] {
         events.enumerated().sorted { a, b in
-            let first = a.element.at.flatMap { $0.isFinite ? $0 : nil } ?? -.infinity
-            let second = b.element.at.flatMap { $0.isFinite ? $0 : nil } ?? -.infinity
+            let first = TimestampOrder.finite(a.element.at, fallback: -.infinity)
+            let second = TimestampOrder.finite(b.element.at, fallback: -.infinity)
             return first == second ? a.offset > b.offset : first > second
         }.map(\.element)
     }
@@ -165,10 +165,38 @@ public enum LightLog {
 public enum HistoryDayParse {
     /// `2026-09-16` (the heatmap's day key) → local midnight; nil for
     /// anything else.
+    /// The daemon's dates are Gregorian whatever calendar the person reads
+    /// in, so they are placed on a Gregorian calendar in `calendar`'s zone.
     public static func date(_ iso: String, calendar: Calendar = .current) -> Date? {
-        let parts = iso.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        let parts = iso.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } }),
+              let year = Int(parts[0]), (1...9999).contains(year),
+              let month = Int(parts[1]), (1...12).contains(month),
+              let day = Int(parts[2]), (1...31).contains(day) else { return nil }
+        let gregorian = wireCalendar(timeZone: calendar.timeZone)
+        let components = DateComponents(year: year, month: month, day: day)
+        guard components.isValidDate(in: gregorian) else { return nil }
+        return gregorian.date(from: components)
+    }
+
+    /// `2026-09-16T14:00` (a usage hour key) → that local hour; nil for
+    /// anything else.
+    public static func hour(_ iso: String, timeZone: TimeZone = .current) -> Date? {
+        let pieces = iso.split(separator: "T")
+        guard pieces.count == 2 else { return nil }
+        let ymd = pieces[0].split(separator: "-").compactMap { Int($0) }
+        let hm = pieces[1].split(separator: ":").compactMap { Int($0) }
+        guard ymd.count == 3, let h = hm.first else { return nil }
+        return wireCalendar(timeZone: timeZone)
+            .date(from: DateComponents(year: ymd[0], month: ymd[1], day: ymd[2], hour: h))
+    }
+
+    /// The calendar the daemon's `yyyy-MM-dd` keys are written in.
+    public static func wireCalendar(timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        calendar.timeZone = timeZone
+        return calendar
     }
 
     /// "Tue 16 Sep" — a day as the filter banners name it.

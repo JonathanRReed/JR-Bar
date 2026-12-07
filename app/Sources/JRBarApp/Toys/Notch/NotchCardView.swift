@@ -1539,7 +1539,8 @@ private struct ShelfMediaRow: View {
     }
 
     private static func clock(_ seconds: Double) -> String {
-        let total = max(0, Int(seconds.rounded(.down)))
+        // Now Playing reports a stream's length as infinity: no trap.
+        let total = Int(clampingFinite: seconds.rounded(.down), to: 0...Int.max) ?? 0
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 

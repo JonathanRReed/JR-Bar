@@ -185,7 +185,8 @@ public struct MenuBarTriggerRule: Equatable, Codable, Sendable, Identifiable {
         case .applyProfile(let name): a = "apply profile “\(name)”"
         case .hideAll: a = "hide all items"
         case .showAll: a = "show all items"
-        case .reveal(let s): a = "reveal for \(Int(s))s"
+        case .reveal(let seconds):
+            a = Int(clampingFinite: seconds).map { "reveal for \($0)s" } ?? "reveal"
         case .runScript(let command): a = "run “\(command)”"
         case .holdAwake(let seconds): a = Self.awakeSummary(seconds)
         case .releaseAwake: a = "let the Mac sleep again"

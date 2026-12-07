@@ -128,6 +128,7 @@ public final class CoreClient: @unchecked Sendable {
     /// Busy connections already have command deadlines and are left alone.
     public let idleProbeInterval: TimeInterval
     private let replyClock: CoreReplyClock
+    private let waitForReadableSnapshot: Bool
     private let receive: @Sendable (Event, Data?) -> Void
     /// The app's secret and the pid of the daemon it started. Nil: this client
     /// never authenticates (a client of a daemon the app did not start).
@@ -202,9 +203,10 @@ public final class CoreClient: @unchecked Sendable {
                 helloTimeout: TimeInterval = 10, connectTimeout: TimeInterval = 5,
                 writeTimeout: TimeInterval = 5, idleProbeInterval: TimeInterval = 30,
                 replyClock: CoreReplyClock = .continuous,
-                auth: CoreAuthSecret? = nil,
+                auth: CoreAuthSecret? = nil, waitForReadableSnapshot: Bool = false,
                 receive: @escaping @Sendable (Event, Data?) -> Void) {
         self.auth = auth
+        self.waitForReadableSnapshot = waitForReadableSnapshot
         self.replyClock = replyClock
         self.socketPath = socketPath
         self.replyTimeout = replyTimeout
@@ -520,6 +522,7 @@ public final class CoreClient: @unchecked Sendable {
             }
             fd = socket
             connectionGeneration &+= 1
+            let recovering = waitForReadableSnapshot || connectionGeneration > 1
             _isConnected = true
             authExpected = auth?.current != nil
             authSettled = !authExpected
@@ -529,7 +532,7 @@ public final class CoreClient: @unchecked Sendable {
             replayBusyUntil = nil
             lock.unlock()
             handler(.connected)
-            let (reason, resetBackoff) = readLoop(socket)
+            let (reason, resetBackoff) = readLoop(socket, recovering: recovering)
             lock.lock()
             let wasStopped = stopped
             if fd == socket { fd = -1 }
@@ -652,9 +655,11 @@ public final class CoreClient: @unchecked Sendable {
     }
 
     /// Reads until EOF or error. Returns why and whether to reset the reconnect delay.
-    private func readLoop(_ socket: Int32) -> (String, Bool) {
+    private func readLoop(_ socket: Int32, recovering: Bool) -> (String, Bool) {
         var splitter = NDJSONSplitter()
         var sawHello = false
+        var awaitingSnapshot = recovering
+        var wantsSlices = false
         var replayLiveCursor: String?
         var idleProbes: Task<Void, Never>?
         defer { idleProbes?.cancel() }
@@ -695,8 +700,8 @@ public final class CoreClient: @unchecked Sendable {
                 let why = "a frame over \(CoreCodec.maxFrameBytes) bytes was dropped"
                 handler(.decodeFailure(why))
                 let type = splitter.lastDroppedOversizedType
-                if type == "state" || type == "state_delta" { handler(.stateRejected(why)) }
-                if type == "state_delta" { return (why, sawHello) }
+                if type == "state" || (type == "state_delta" && !awaitingSnapshot) { handler(.stateRejected(why)) }
+                if type == "state_delta", !awaitingSnapshot { return (why, sawHello) }
             }
             for frame in frames {
                 lock.lock()
@@ -717,14 +722,24 @@ public final class CoreClient: @unchecked Sendable {
                         if let error = beginResumableStream(hello: hello, socket: socket) {
                             return (String(cString: strerror(error)), sawHello)
                         }
-                        if hello.capabilities.contains("state_slices") {
-                            let subscription = CoreCommand(id: nextCommandID(), name: "subscribe",
-                                                           args: ["state_slices": .bool(true)])
-                            if let bytes = try? CoreCodec.encode(command: subscription) {
-                                if let error = writeAll(socket, bytes) { return (String(cString: strerror(error)), sawHello) }
-                            }
-                        }
+                        wantsSlices = hello.capabilities.contains("state_slices")
                         if idleProbes == nil { idleProbes = beginIdleProbes() }
+                    }
+                    if awaitingSnapshot {
+                        switch message {
+                        case .state(let state):
+                            guard state.malformedSlices.isEmpty else { continue }
+                            awaitingSnapshot = false
+                        case .stateDelta, .unknown(type: "state_delta", version: _): continue
+                        default: break
+                        }
+                    }
+                    if wantsSlices, !awaitingSnapshot {
+                        wantsSlices = false
+                        let subscription = CoreCommand(id: nextCommandID(), name: "subscribe", args: ["state_slices": .bool(true)])
+                        if let bytes = try? CoreCodec.encode(command: subscription), let error = writeAll(socket, bytes) {
+                            return (String(cString: strerror(error)), sawHello)
+                        }
                     }
                     if case .reply(let reply) = message {
                         lock.lock()
@@ -774,8 +789,8 @@ public final class CoreClient: @unchecked Sendable {
                     let why = String(describing: error)
                     handler(.decodeFailure(why))
                     let type = CoreCodec.declaredType(ofFrame: frame)
-                    if type == "state" || type == "state_delta" { handler(.stateRejected(why)) }
-                    if type == "state_delta" { return (why, sawHello) }
+                    if type == "state" || (type == "state_delta" && !awaitingSnapshot) { handler(.stateRejected(why)) }
+                    if type == "state_delta", !awaitingSnapshot { return (why, sawHello) }
                 }
             }
         }

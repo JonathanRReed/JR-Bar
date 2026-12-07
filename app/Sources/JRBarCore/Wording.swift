@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Names shown in windows, menus, search, accessibility and documentation.
 public enum SurfaceWords {
@@ -74,15 +75,35 @@ public enum StatusMarkWords {
 }
 
 public enum UsageNumber {
+    public static func nonnegative(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, value >= 0 else { return nil }
+        return value
+    }
+
+    public static func sum<T: Sequence>(_ values: T) -> Double? where T.Element == Double {
+        nonnegative(values.reduce(0, +))
+    }
+
+    /// A whole percent for values such as brightness and cache share.
+    public static func roundedPercent(_ percent: Double, unit: String = "%") -> String {
+        guard let number = Int(clampingFinite: percent.rounded()) else { return "—" }
+        return "\(number)" + unit
+    }
+
+    public static func thresholdPercent(_ value: Double) -> String {
+        guard let number = Int(clampingFinite: value) else { return "—" }
+        return "\(number) %"
+    }
+
     public static func percent(_ used: Double?, showUnit: Bool = true) -> String {
-        guard let used else { return "—" }
+        guard let used, used.isFinite else { return "—" }
         let number = String(UsageWindowLabel.wholeUsed(used))
         return number + (showUnit ? "%" : "")
     }
 
     /// Quota percentages always describe the amount used.
     public static func used(_ value: Double?) -> String {
-        guard let value, value.isFinite else { return "No reading" }
+        guard let value = nonnegative(value) else { return "No reading" }
         return percent(value) + " used"
     }
 
@@ -161,11 +182,13 @@ public enum UsageTime {
     }
 
     public static func ago(_ seconds: Double) -> String {
-        seconds < 30 ? "now" : "\(duration(seconds)) ago"
+        guard seconds.isFinite else { return "unknown" }
+        return seconds < 30 ? "now" : "\(duration(seconds)) ago"
     }
 
     public static func relative(to epoch: Double, now: Date) -> String {
         let seconds = epoch - now.timeIntervalSince1970
+        guard seconds.isFinite else { return "unknown" }
         return seconds < 30 ? "now" : "in \(duration(seconds))"
     }
 
@@ -217,8 +240,8 @@ public enum UsageTime {
     public static func clock(minutes: Int, now: Date = Date(), calendar: Calendar = .current,
                              locale: Locale = .autoupdatingCurrent) -> String {
         let normalized = ((minutes % 1440) + 1440) % 1440
-        let date = calendar.date(bySettingHour: normalized / 60, minute: normalized % 60, second: 0, of: now) ?? now
-        return clock(date.timeIntervalSince1970, locale: locale, timeZone: calendar.timeZone)
+        // A schedule is a clock reading, independent of which hours exist today.
+        return clock(Double(normalized * 60), locale: locale, timeZone: .gmt)
     }
 
     public enum QuotaCaptionStyle: Sendable { case named, compact }
@@ -237,7 +260,7 @@ public enum UsageTime {
         if calendar.isDate(date, inSameDayAs: Date(timeIntervalSince1970: now)) {
             return (captionStyle == .compact ? "" : "Resets at ") + clock(epoch, locale: locale, timeZone: timeZone)
         }
-        let template = remaining < 7 * 86400 ? "EEEjm" : "MMM d jm"
+        let template = daysUntil(date, now: now, calendar: calendar) < 7 ? "EEEjm" : "MMM d jm"
         return UsageDateFormatters.shared.withFormatter(locale: locale, timeZone: timeZone,
                                                         format: .template(template)) {
             (captionStyle == .compact ? "" : "Resets ") + $0.string(from: date)
@@ -253,9 +276,14 @@ public enum UsageTime {
         calendar.timeZone = timeZone
         let date = Date(timeIntervalSince1970: epoch)
         if calendar.isDate(date, inSameDayAs: Date(timeIntervalSince1970: now)) { return nil }
-        let template = epoch - now < 7 * 86400 ? "EEE" : "MMM d"
+        let template = daysUntil(date, now: now, calendar: calendar) < 7 ? "EEE" : "MMM d"
         return UsageDateFormatters.shared.withFormatter(locale: locale, timeZone: timeZone,
                                                         format: .template(template)) { $0.string(from: date) }
+    }
+
+    private static func daysUntil(_ date: Date, now: Double, calendar: Calendar) -> Int {
+        let today = calendar.startOfDay(for: Date(timeIntervalSince1970: now))
+        return calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: date)).day ?? 0
     }
 
     public static func runsOut(at epoch: Double, now: Double, locale: Locale = .autoupdatingCurrent,
@@ -270,21 +298,23 @@ public enum UsageTime {
             let minutes = max(1, ceil((epoch - now) / 60))
             return "in \(duration(minutes * 60))"
         }
+        return runOutClock(at: epoch, now: now, locale: locale, timeZone: timeZone, dayPeriod: true)
+    }
+
+    private static func runOutClock(at epoch: Double, now: Double, locale: Locale, timeZone: TimeZone,
+                                    dayPeriod: Bool) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let date = Date(timeIntervalSince1970: epoch)
         let today = Date(timeIntervalSince1970: now)
-        let time = clock(epoch, locale: locale, timeZone: timeZone)
-        if calendar.isDate(date, inSameDayAs: today) { return time }
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
-           calendar.isDate(date, inSameDayAs: tomorrow) { return "tomorrow \(time)" }
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: today),
-                                           to: calendar.startOfDay(for: date)).day ?? 0
-        let template = days < 7 ? "EEEjm" : "MMM d jm"
-        return UsageDateFormatters.shared.withFormatter(locale: locale, timeZone: timeZone,
-                                                        format: .template(template)) {
-            $0.string(from: date)
-        }
+        let sameDay = calendar.isDate(date, inSameDayAs: today)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)
+            .map { calendar.isDate(date, inSameDayAs: $0) } ?? false
+        let template = sameDay || tomorrow ? "jm" : (daysUntil(date, now: now, calendar: calendar) < 7 ? "EEEjm" : "MMM d jm")
+        let format: UsageDateFormatters.Format = dayPeriod ? .template(template) : .templateWithoutDayPeriod(template)
+        let time = UsageDateFormatters.shared.withFormatter(locale: locale, timeZone: timeZone,
+                                                             format: format) { $0.string(from: date) }
+        return tomorrow ? "tomorrow " + time : time
     }
 
     /// All notch forms retain the day. Only the day period and leading words shrink.
@@ -300,9 +330,7 @@ public enum UsageTime {
             if captionStyle == .compact { return [full, "Out \(when)", "\(duration) left", "\(duration) left"] }
             return Array(repeating: "Runs out in about \(duration)", count: 4)
         }
-        let periods = dayPeriods(locale: locale, timeZone: timeZone)
-        let short = periods.reduce(when) { $0.replacingOccurrences(of: $1, with: "") }
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let short = runOutClock(at: epoch, now: now, locale: locale, timeZone: timeZone, dayPeriod: false)
         // Tomorrow is a full sentence word; the shortest form uses its weekday.
         var minimal = short
         if short.hasPrefix("tomorrow ") {
@@ -327,6 +355,16 @@ public enum UsageTime {
 }
 
 public enum UsageFormat {
+    public static func count(_ count: Int, _ noun: String, plural: String? = nil) -> String {
+        "\(count) " + (count == 1 ? noun : (plural ?? noun + "s"))
+    }
+
+    public static func tokens(_ reading: Double) -> String {
+        guard reading.isFinite, reading >= 0 else { return "—" }
+        if reading >= Double(Int.max) { return String(format: "%.3g", reading) }
+        return tokens(Int(saturating: reading))
+    }
+
     /// 1234 → "1.2k", 4_560_000 → "4.6M".
     public static func tokens(_ count: Int) -> String {
         let value = Double(count)
@@ -338,7 +376,8 @@ public enum UsageFormat {
         return "\(count)"
     }
 
-    public static func cost(_ usd: Double, currency: String = "USD") -> String {
+    public static func cost(_ usd: Double?, currency: String = "USD") -> String {
+        guard let usd = UsageNumber.nonnegative(usd) else { return "—" }
         let symbol = currencySymbol(currency)
         if usd < 0.01, usd > 0 { return "<\(symbol)0.01" }
         // Past a thousand the cents are noise and the digits run together:
@@ -362,15 +401,18 @@ public enum UsageFormat {
     }
 
     /// 253305 → "253,305", in the reader's own locale.
-    static let groupingFormatter: NumberFormatter = {
+    private static let groupingFormatter: Mutex<NumberFormatter> = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.maximumFractionDigits = 0
-        return formatter
+        return Mutex(formatter)
     }()
 
     public static func grouped(_ value: Double) -> String {
-        groupingFormatter.string(from: NSNumber(value: value)) ?? String(format: "%.0f", value)
+        guard value.isFinite else { return "—" }
+        return groupingFormatter.withLock {
+            $0.string(from: NSNumber(value: value)) ?? String(format: "%.0f", value)
+        }
     }
 }
 

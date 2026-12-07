@@ -99,6 +99,18 @@ struct AskNoticeHoldTests {
         }
     }
 
+    @Test func malformedRosterCannotEscalateARetainedAsk() throws {
+        let fixture = Fixture()
+        fixture.state("old")
+        fixture.core.apply(try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":2,"asks":false}"#))
+        fixture.open("new")
+        fixture.stage(3)
+        let deadline = try #require(fixture.deadlines.first)
+        deadline.fire()
+        fixture.expectQuiet()
+        #expect(fixture.pulses.isEmpty)
+    }
+
     @Test func resolutionCancelsBeforeTheNextState() throws {
         let fixture = Fixture()
         fixture.open("r1")

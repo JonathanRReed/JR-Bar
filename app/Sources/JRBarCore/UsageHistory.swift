@@ -31,17 +31,17 @@ public struct UsageHistoryDay: Codable, Hashable, Sendable, Identifiable {
     public var tokensIn: Int
     public var tokensOut: Int
     public var cacheRead: Int
-    public var costUsd: Double
+    public var costUsd: Double?
 
     public var id: String { date }
-    public var totalTokens: Int { tokensIn + tokensOut + cacheRead }
+    public var totalTokens: Int { tokensIn.saturatingAdd(tokensOut).saturatingAdd(cacheRead) }
 
-    public init(date: String, tokensIn: Int = 0, tokensOut: Int = 0, cacheRead: Int = 0, costUsd: Double = 0) {
+    public init(date: String, tokensIn: Int = 0, tokensOut: Int = 0, cacheRead: Int = 0, costUsd: Double? = 0) {
         self.date = date
         self.tokensIn = tokensIn
         self.tokensOut = tokensOut
         self.cacheRead = cacheRead
-        self.costUsd = costUsd
+        self.costUsd = UsageNumber.nonnegative(costUsd)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -55,18 +55,14 @@ public struct UsageHistoryDay: Codable, Hashable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         date = try c.decodeIfPresent(String.self, forKey: .date) ?? ""
-        tokensIn = try c.decodeIfPresent(Int.self, forKey: .tokensIn) ?? 0
-        tokensOut = try c.decodeIfPresent(Int.self, forKey: .tokensOut) ?? 0
-        cacheRead = try c.decodeIfPresent(Int.self, forKey: .cacheRead) ?? 0
-        costUsd = try c.decodeIfPresent(Double.self, forKey: .costUsd) ?? 0
+        tokensIn = c.contains(.tokensIn) ? try c.decode(Int.self, forKey: .tokensIn) : 0
+        tokensOut = c.contains(.tokensOut) ? try c.decode(Int.self, forKey: .tokensOut) : 0
+        cacheRead = c.contains(.cacheRead) ? try c.decode(Int.self, forKey: .cacheRead) : 0
+        costUsd = c.amount(forKey: .costUsd)
     }
 
     /// The date as a `Date` at local midnight, for the chart's axis.
-    public var day: Date? {
-        let parts = date.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
-    }
+    public var day: Date? { HistoryDayParse.date(date) }
 }
 
 public struct UsageHistoryHour: Codable, Hashable, Sendable, Identifiable {
@@ -76,18 +72,18 @@ public struct UsageHistoryHour: Codable, Hashable, Sendable, Identifiable {
     public var tokensIn: Int
     public var tokensOut: Int
     public var cacheRead: Int
-    public var costUsd: Double
+    public var costUsd: Double?
 
     public var id: String { hour }
-    public var totalTokens: Int { tokensIn + tokensOut + cacheRead }
+    public var totalTokens: Int { tokensIn.saturatingAdd(tokensOut).saturatingAdd(cacheRead) }
 
-    public init(hour: String, at: Double? = nil, tokensIn: Int = 0, tokensOut: Int = 0, cacheRead: Int = 0, costUsd: Double = 0) {
+    public init(hour: String, at: Double? = nil, tokensIn: Int = 0, tokensOut: Int = 0, cacheRead: Int = 0, costUsd: Double? = 0) {
         self.hour = hour
         self.at = at
         self.tokensIn = tokensIn
         self.tokensOut = tokensOut
         self.cacheRead = cacheRead
-        self.costUsd = costUsd
+        self.costUsd = UsageNumber.nonnegative(costUsd)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -101,21 +97,16 @@ public struct UsageHistoryHour: Codable, Hashable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         hour = try c.decodeIfPresent(String.self, forKey: .hour) ?? ""
-        at = try c.decodeIfPresent(Double.self, forKey: .at)
-        tokensIn = try c.decodeIfPresent(Int.self, forKey: .tokensIn) ?? 0
-        tokensOut = try c.decodeIfPresent(Int.self, forKey: .tokensOut) ?? 0
-        cacheRead = try c.decodeIfPresent(Int.self, forKey: .cacheRead) ?? 0
-        costUsd = try c.decodeIfPresent(Double.self, forKey: .costUsd) ?? 0
+        at = c.optional(Double.self, forKey: .at)
+        tokensIn = c.contains(.tokensIn) ? try c.decode(Int.self, forKey: .tokensIn) : 0
+        tokensOut = c.contains(.tokensOut) ? try c.decode(Int.self, forKey: .tokensOut) : 0
+        cacheRead = c.contains(.cacheRead) ? try c.decode(Int.self, forKey: .cacheRead) : 0
+        costUsd = c.amount(forKey: .costUsd)
     }
 
     public var date: Date? {
-        if let at { return Date(timeIntervalSince1970: at) }
-        let pieces = hour.split(separator: "T")
-        guard pieces.count == 2 else { return nil }
-        let ymd = pieces[0].split(separator: "-").compactMap { Int($0) }
-        let hm = pieces[1].split(separator: ":").compactMap { Int($0) }
-        guard ymd.count == 3, let h = hm.first else { return nil }
-        return Calendar.current.date(from: DateComponents(year: ymd[0], month: ymd[1], day: ymd[2], hour: h))
+        if let at, at.isFinite { return Date(timeIntervalSince1970: at) }
+        return HistoryDayParse.hour(hour)
     }
 }
 
@@ -204,7 +195,7 @@ public struct UsagePunchCard: Equatable, Sendable {
             let weekday = calendar.component(.weekday, from: date)          // 1...7, Sunday first
             let row = (weekday - calendar.firstWeekday + 7) % 7
             let column = calendar.component(.hour, from: date)
-            cells[row][column] += hour.totalTokens
+            cells[row][column] = cells[row][column].saturatingAdd(hour.totalTokens)
         }
         let symbols = calendar.shortWeekdaySymbols
         let labels = (0..<7).map { symbols[(calendar.firstWeekday - 1 + $0) % 7] }
@@ -240,13 +231,16 @@ public struct UsagePunchCard: Equatable, Sendable {
     /// after `end`.
     public static func cells(from start: Double, to end: Double,
                              calendar: Calendar = .current) -> Set<Cell> {
+        guard start.isFinite, start <= end,
+              (Date.distantPast.timeIntervalSince1970...Date.distantFuture.timeIntervalSince1970).contains(end) else {
+            return []
+        }
         let first = max(start, end - 7 * 86_400)
-        guard first <= end else { return [] }
+        let hours = Int(clampingFinite: (end - first) / 3600, to: 0...168) ?? 0
         var cells: Set<Cell> = [cell(of: Date(timeIntervalSince1970: end), calendar: calendar)]
-        var at = first
-        while at <= end {
+        for hour in 0...hours {
+            let at = first + Double(hour) * 3600
             cells.insert(cell(of: Date(timeIntervalSince1970: at), calendar: calendar))
-            at += 3600
         }
         return cells
     }
@@ -258,7 +252,7 @@ public struct UsageHistoryModel: Codable, Hashable, Sendable, Identifiable {
     /// turn model (`gpt-5.6-sol`).
     public var model: String
     public var tokens: Int
-    public var costUsd: Double
+    public var costUsd: Double?
     public var records: Int
     /// False when the model has no price at all: its dollars are a real
     /// absence, not a zero.
@@ -270,10 +264,10 @@ public struct UsageHistoryModel: Codable, Hashable, Sendable, Identifiable {
     /// "Opus 4.5" — `ModelName`'s reading, the raw key when it has none.
     public var displayName: String { ModelName.display(model) ?? model }
 
-    public init(model: String, tokens: Int, costUsd: Double = 0, records: Int = 0, priced: Bool = true, estimated: Bool = false) {
+    public init(model: String, tokens: Int, costUsd: Double? = 0, records: Int = 0, priced: Bool = true, estimated: Bool = false) {
         self.model = model
         self.tokens = tokens
-        self.costUsd = costUsd
+        self.costUsd = UsageNumber.nonnegative(costUsd)
         self.records = records
         self.priced = priced
         self.estimated = estimated
@@ -288,7 +282,7 @@ public struct UsageHistoryModel: Codable, Hashable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? "unknown"
         tokens = (try? c.decodeIfPresent(Int.self, forKey: .tokens)) ?? 0
-        costUsd = (try? c.decodeIfPresent(Double.self, forKey: .costUsd)) ?? 0
+        costUsd = c.amount(forKey: .costUsd)
         records = (try? c.decodeIfPresent(Int.self, forKey: .records)) ?? 0
         priced = (try? c.decodeIfPresent(Bool.self, forKey: .priced)) ?? true
         estimated = (try? c.decodeIfPresent(Bool.self, forKey: .estimated)) ?? false
@@ -326,6 +320,7 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     public var partial: Bool
     /// The rows are a previous reading while a background refresh runs.
     public var stale: Bool
+    public private(set) var hasUnreadableRows = false
     /// How many transcripts the scan has not finished reading: it reads a
     /// large history in bounded passes and carries on from where each stopped.
     /// 0 once every transcript in the range is read.
@@ -378,25 +373,33 @@ public struct UsageHistory: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? ""
         range = try c.decodeIfPresent(String.self, forKey: .range) ?? ""
-        days = try c.decodeIfPresent([UsageHistoryDay].self, forKey: .days) ?? []
-        hours = try c.decodeIfPresent([UsageHistoryHour].self, forKey: .hours) ?? []
-        pricing = try c.decodeIfPresent(UsagePricing.self, forKey: .pricing)
-        account = try c.decodeIfPresent(UsageAccount.self, forKey: .account)
-        records = try? c.decodeIfPresent(Int.self, forKey: .records)
+        let dayRows = c.contains(.days) ? try c.decode(LenientRows<UsageHistoryDay>.self, forKey: .days) : nil
+        let hourRows = c.contains(.hours) ? try c.decode(LenientRows<UsageHistoryHour>.self, forKey: .hours) : nil
+        days = dayRows?.values ?? []
+        hours = hourRows?.values ?? []
+        hasUnreadableRows = dayRows?.discarded == true || hourRows?.discarded == true
+        if hasUnreadableRows, !days.contains(where: { $0.totalTokens > 0 || ($0.costUsd ?? 0) > 0 }),
+           !hours.contains(where: { $0.totalTokens > 0 || ($0.costUsd ?? 0) > 0 }) {
+            throw DecodingError.dataCorruptedError(forKey: .days, in: c, debugDescription: "Usage history has no usable totals.")
+        }
+        pricing = c.optional(UsagePricing.self, forKey: .pricing)
+        account = c.optional(UsageAccount.self, forKey: .account)
+        records = hasUnreadableRows ? nil : try? c.decodeIfPresent(Int.self, forKey: .records)
         partial = (try? c.decodeIfPresent(Bool.self, forKey: .partial)) ?? false
-        stale = try c.decodeIfPresent(Bool.self, forKey: .stale) ?? false
+        let reportedStale = try c.decodeIfPresent(Bool.self, forKey: .stale) ?? false
+        stale = reportedStale || hasUnreadableRows
         readingFiles = max(0, (try? c.decodeIfPresent(Int.self, forKey: .readingFiles)) ?? 0)
         estimatedRecords = (try? c.decodeIfPresent(Int.self, forKey: .estimatedRecords)) ?? 0
         unpricedRecords = (try? c.decodeIfPresent(Int.self, forKey: .unpricedRecords)) ?? 0
-        unpricedModels = (try? c.decodeIfPresent([String].self, forKey: .unpricedModels)) ?? []
-        models = (try? c.decodeIfPresent([UsageHistoryModel].self, forKey: .models)) ?? []
-        historySource = (try? c.decodeIfPresent(String.self, forKey: .historySource)) ?? nil
+        unpricedModels = c.rows(String.self, forKey: .unpricedModels)
+        models = c.rows(UsageHistoryModel.self, forKey: .models)
+        historySource = c.optional(String.self, forKey: .historySource)
     }
 
     /// Newest day first, the days that carried anything — ccusage's daily
     /// report, for the card's "By day" table.
     public var activeDaysNewestFirst: [UsageHistoryDay] {
-        days.filter { $0.totalTokens > 0 || $0.costUsd > 0 }.reversed()
+        days.filter { $0.totalTokens > 0 || ($0.costUsd ?? 0) > 0 }.reversed()
     }
 
     /// True while the dollars are approximate: the headline quote is a
@@ -411,14 +414,16 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     /// at all, or every record unpriced. The sum is then an absence, and a
     /// "$0.00" beside millions of tokens would read as free.
     public var costIsUnpriced: Bool {
-        totalCost <= 0 && totalTokens > 0 && (pricing == nil || unpricedRecords > 0)
+        !hasUnreadableRows && (totalCost == 0 || days.allSatisfy { $0.costUsd == nil }) && totalTokens > 0
+            && (pricing == nil || unpricedRecords > 0)
     }
 
     /// The range's dollars as the headline says them: "≈ $12.40" while
     /// approximate, and "No price" when nothing could be priced.
     public var costHeadline: String {
         if costIsUnpriced { return "No price" }
-        let amount = UsageFormat.cost(totalCost, currency: pricing?.currency ?? "USD")
+        guard let cost = totalCost else { return "—" }
+        let amount = UsageFormat.cost(cost, currency: pricing?.currency ?? "USD")
         return (costsApproximate ? "≈ " : "") + amount
     }
 
@@ -429,16 +434,21 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     /// read anything, so an all-zero month with no records is this, not a
     /// month that happened to be quiet.
     public var hasNoLocalRecords: Bool { records == 0 && !partial && !stale && (isEmpty || totalTokens == 0) }
-    public var totalCost: Double { days.reduce(0) { $0 + $1.costUsd } }
-    public var totalTokens: Int { days.reduce(0) { $0 + $1.totalTokens } }
-    public var totalCacheRead: Int { days.reduce(0) { $0 + $1.cacheRead } }
-    public var totalInput: Int { days.reduce(0) { $0 + $1.tokensIn } }
+    public var totalCost: Double? {
+        guard !hasUnreadableRows else { return nil }
+        let costs = days.compactMap { UsageNumber.nonnegative($0.costUsd) }
+        guard costs.count == days.count else { return nil }
+        return UsageNumber.sum(costs)
+    }
+    public var totalTokens: Int { days.reduce(0) { $0.saturatingAdd($1.totalTokens) } }
+    public var totalCacheRead: Int { days.reduce(0) { $0.saturatingAdd($1.cacheRead) } }
+    public var totalInput: Int { days.reduce(0) { $0.saturatingAdd($1.tokensIn) } }
 
     /// What the cache reads would have cost at the input price minus what
     /// they cost at the cache price; nil without both prices.
     public var cacheSavings: Double? {
         // One headline rate cannot price savings across different models.
-        guard Set(models.map(\.model)).count <= 1, unpricedRecords == 0,
+        guard !hasUnreadableRows, Set(models.map(\.model)).count <= 1, unpricedRecords == 0,
               let pricing, let input = pricing.inputPerMillion, let cache = pricing.cacheReadPerMillion,
               input.isFinite, cache.isFinite, cache >= 0, input > cache else { return nil }
         return Double(totalCacheRead) / 1_000_000 * (input - cache)
@@ -446,8 +456,12 @@ public struct UsageHistory: Codable, Hashable, Sendable {
 
     /// Share of all input-side tokens served from cache, 0...1.
     public var cacheShare: Double? {
-        let base = totalInput + totalCacheRead
+        guard !hasUnreadableRows else { return nil }
+        let input = totalInput
+        let cache = totalCacheRead
+        guard input >= 0, cache >= 0 else { return nil }
+        let base = Double(input) + Double(cache)
         guard base > 0 else { return nil }
-        return Double(totalCacheRead) / Double(base)
+        return Double(cache) / base
     }
 }

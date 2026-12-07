@@ -18,13 +18,13 @@ struct StatusMarkState: Equatable {
         }
     }
 
-    var working = 0
-    var asks = 0
+    var working: Int?
+    var asks: Int?
     var failed = 0
     var quota: Quota?
 
     private var attention: (text: String, cap: StatusIconSpec.MarkCap)? {
-        if asks > 0 {
+        if let asks, asks > 0 {
             let text = StatusMarkWords.asks(asks)
             return (text, .attention)
         }
@@ -40,7 +40,7 @@ struct StatusMarkState: Equatable {
         return nil
     }
 
-    private var spokenSummary: String {
+    private func spokenSummary(working: Int, asks: Int) -> String {
         var parts = ["\(working) \(working == 1 ? "agent" : "agents") working"]
         if asks > 0 { parts.append(StatusMarkWords.asks(asks)) }
         if failed > 0 { parts.append("\(failed) \(failed == 1 ? "session" : "sessions") failed") }
@@ -49,6 +49,7 @@ struct StatusMarkState: Equatable {
     }
 
     func face(for style: StatusIconStyle) -> (label: String?, description: String, cap: StatusIconSpec.MarkCap) {
+        guard let working, let asks else { return (nil, "Agent counts unavailable.", .neutral) }
         let notice = attention
         if style == .markNumbers {
             var parts = [StatusMarkWords.working(working), StatusMarkWords.asks(asks)]
@@ -57,8 +58,8 @@ struct StatusMarkState: Equatable {
             if let quota { parts.append(quota.percent) }
             return (parts.joined(separator: " · "), description, notice?.cap ?? .neutral)
         }
-        if let notice { return (notice.text, spokenSummary, notice.cap) }
-        return (nil, spokenSummary, .neutral)
+        let summary = spokenSummary(working: working, asks: asks)
+        return (notice?.text, summary, notice?.cap ?? .neutral)
     }
 }
 

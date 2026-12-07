@@ -125,7 +125,7 @@ public struct CalibrationModel: Equatable, Sendable {
     }
 
     /// Brightness in the daemon's 0...255 domain, rounded to a whole drive.
-    public var brightnessByte: Int { Int((brightness * 255.0).rounded()) }
+    public var brightnessByte: Int { Int(clampingFinite: (brightness * 255.0).rounded(), to: 0...255) ?? 0 }
 
     /// Arguments for `apply_calibration` -- only the persisted fields.
     public func profileArguments() -> [String: JSONValue] {

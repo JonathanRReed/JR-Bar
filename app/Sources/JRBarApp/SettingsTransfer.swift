@@ -188,13 +188,12 @@ struct SettingsBundle: Equatable, Sendable {
 
     /// The checklist row's count.
     func summary(of category: Category) -> String {
-        func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
         switch category {
-        case .monitor: return count(monitor.count, "setting")
-        case .devices: return count(devices?.arrayValue?.count ?? 0, "device")
-        case .utilities: return "\(utilities?.objectValue?.count ?? 0) sections"
-        case .toys: return "\(toys?.objectValue?.count ?? 0) sections"
-        case .preferences: return count(preferences.count, "preference")
+        case .monitor: return UsageFormat.count(monitor.count, "setting")
+        case .devices: return UsageFormat.count(devices?.arrayValue?.count ?? 0, "device")
+        case .utilities: return UsageFormat.count(utilities?.objectValue?.count ?? 0, "section")
+        case .toys: return UsageFormat.count(toys?.objectValue?.count ?? 0, "section")
+        case .preferences: return UsageFormat.count(preferences.count, "preference")
         }
     }
 

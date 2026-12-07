@@ -10,6 +10,22 @@ import Testing
 struct UsageHistoryFailureTests {
     static let message = "Local history could not be refreshed. Try again."
 
+    @Test(arguments: [
+        #"{"days":false}"#,
+        #"{"days":[{"date":"2026-10-09","tokens_in":"bad"},{"date":"2026-10-10","tokens_in":5}]}"#,
+    ])
+    func malformedRefreshKeepsPreviousHistory(payload: String) async throws {
+        let (store, provider) = try await fixture(cachedRecords: 1)
+        store.readHistory = { _, _ in
+            try JSONDecoder().decode(UsageHistory.self, from: Data(payload.utf8))
+        }
+        let refresh = try #require(store.load(provider: provider, force: true))
+        await refresh.value
+        #expect(store.history(for: provider)?.totalTokens == 120)
+        #expect(store.history(for: provider)?.stale == true)
+        #expect(store.error(for: provider) != nil)
+    }
+
     private func fixture(cachedRecords: Int?) async throws -> (UsageCenterStore, CoreProviderUsage) {
         let provider = CoreProviderUsage(id: "codex", windows: [CoreUsageWindow(name: "5h", usedPct: 42)],
                                          fidelity: "official", state: "ready", observedAt: 1_800_000_000)

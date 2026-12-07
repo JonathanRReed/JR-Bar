@@ -337,7 +337,8 @@ final class EventCoordinator {
     }
 
     private func canPostAskBanner(_ key: AskBannerKey, token: UUID) -> Bool {
-        guard let banner = askBanners[key], banner.token == token, banner.connectedAt == core.connectedAt else {
+        guard core.stateRejected == nil, core.state?.rosterIsStale != true,
+              let banner = askBanners[key], banner.token == token, banner.connectedAt == core.connectedAt else {
             return false
         }
         if let ask = liveAsk(for: key) { return !ask.isQuieted }
@@ -409,6 +410,8 @@ final class EventCoordinator {
         _ = core.usage
         _ = core.asks
         _ = core.allSessions
+        _ = core.aggregate
+        _ = core.stateRejected
         _ = core.focus
         _ = core.power
         _ = core.connection
@@ -429,11 +432,15 @@ final class EventCoordinator {
                 if case .connected = self.core.connection {} else {
                     self.toys?.confetti.noteConnectionLost()
                 }
-                self.reconcileQuietedAsks()
+                if self.core.stateRejected != nil || self.core.state?.rosterIsStale == true {
+                    self.reset()
+                } else {
+                    self.reconcileQuietedAsks()
+                }
                 self.reconcileHeldAskNotices()
                 self.deliverReadyAskBanners()
                 if let state = self.core.state {
-                    self.toys?.confetti.noteState(state)
+                    if !state.rosterIsStale { self.toys?.confetti.noteState(state) }
                     self.toys?.notchBuddy.noteState(state)
                     self.hud.announcements.noteDaemonFocus(active: state.focus?.observedActive,
                                                           identifiers: state.focus?.observedIdentifiers ?? [])
@@ -604,6 +611,8 @@ final class EventCoordinator {
     }
 
     private func deliver(_ event: CoreEvent) {
+        if ["ask_opened", "escalation_stage", "failed"].contains(event.kind),
+           core.stateRejected != nil || core.state?.rosterIsStale == true { return }
         guard !EventPolicy.isQuietedAskEvent(event, state: core.state) else { return }
         let settings = core.settings.map { SettingsDocument($0.document) }
         let watching = askingPaneFrontmost(sessionID: event.session)

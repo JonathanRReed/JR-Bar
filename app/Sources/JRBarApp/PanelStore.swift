@@ -123,7 +123,8 @@ struct SessionRow: Identifiable, Equatable {
             : String(session.split(separator: ":").first ?? "")
     }
 
-    init(orphanAsk ask: CoreAsk, document: SettingsDocument? = nil, style: ProviderStyle? = nil) {
+    init(orphanAsk ask: CoreAsk, document: SettingsDocument? = nil, style: ProviderStyle? = nil,
+         stale: Bool = false) {
         let session = ask.session ?? ""
         let remote = CoreSession.isRemoteID(session)
         let provider = Self.orphanProvider(of: ask)
@@ -136,14 +137,14 @@ struct SessionRow: Identifiable, Equatable {
         terminalApp = nil
         answerHost = nil
         snoozedUntil = nil
-        activity = .waiting
+        activity = stale ? .idle : .waiting
         failureSignal = nil
         since = ask.openedAt.map { Date(timeIntervalSince1970: $0) }
         openToolCall = false
         workers = 0
         workersWaiting = 0
-        self.ask = ask
-        stale = false
+        self.ask = stale ? nil : ask
+        self.stale = stale
         isRemote = remote
         remoteMachine = CoreSession.remoteMachine(inID: session)
         activityFact = nil
@@ -758,6 +759,7 @@ final class PanelStore {
     var headerCounts: String {
         if core.stateRejected != nil { return Self.stateRejectedDetail }
         guard core.isLive, let state = core.state else { return fallbackDetail }
+        if state.rosterIsStale { return Self.stateRejectedDetail }
         // Past `stateStaleAfter` these counts are the last frame's, not
         // now's — the disclosure takes the line rather than present a
         // stale frame as current.
@@ -812,6 +814,7 @@ final class PanelStore {
         let live: Bool
         let sessionRevision: UInt64
         let asks: [CoreAsk]
+        let staleAsks: [CoreAsk]
         let settings: CoreSettings?
         let usage: [String: SessionUsage]
 
@@ -874,7 +877,8 @@ final class PanelStore {
     private var currentRows: RowsMemo {
         let sessions = core.allSessions
         let inputs = RowsInputs(live: core.isLive, sessionRevision: core.sessionRevision,
-                                asks: core.asks, settings: core.settings, usage: sessionUsage.usage)
+                                asks: core.asks, staleAsks: core.staleAsks,
+                                settings: core.settings, usage: sessionUsage.usage)
         if let memo = rowsMemo, memo.inputs == inputs { return memo }
         let memo = buildRows(inputs, sessions: sessions)
         rowsComputations += 1
@@ -893,7 +897,7 @@ final class PanelStore {
     /// The listed sessions supply the status item's snoozes and elapsed
     /// deadlines. Orphan asks have their own timestamps and no snooze.
     var statusSessions: [CoreSession] {
-        guard core.isLive else { return [] }
+        guard core.isLive, core.aggregate != nil else { return [] }
         return core.sessions + CoreState.askingWorkers(in: core.allSessions, asks: core.asks)
     }
 
@@ -906,9 +910,9 @@ final class PanelStore {
 
     private func buildRows(_ inputs: RowsInputs, sessions: [CoreSession]) -> RowsMemo {
         guard inputs.live else { return RowsMemo(inputs: inputs, rows: [], byID: [:]) }
-        let state = CoreState(sessions: sessions, asks: inputs.asks)
+        let state = CoreState(sessions: sessions, asks: inputs.asks + inputs.staleAsks)
         let document = inputs.settings.map { SettingsDocument($0.document) }
-        let pinned = Dictionary(state.asks.compactMap { ask in ask.session.map { ($0, ask) } }, uniquingKeysWith: { first, _ in first })
+        let pinned = Dictionary(inputs.asks.compactMap { ask in ask.session.map { ($0, ask) } }, uniquingKeysWith: { first, _ in first })
         // A provider's style is one lookup per provider per build — the
         // document's `agent_colors` path walk used to run once per row.
         var styles: [String: ProviderStyle] = [:]
@@ -924,12 +928,11 @@ final class PanelStore {
         // about, so it gets a row of its own rather than disappearing.
         // One row per session, the oldest ask first: a row's id is its
         // session, and two rows with one id are one row to the list.
-        var seenOrphans = Set<String>()
-        let orphanAsks = state.orphanAsks.sorted { ($0.openedAt ?? .infinity) < ($1.openedAt ?? .infinity) }
+        let orphanAsks = state.orphanAsks.sorted { TimestampOrder.oldest($0.openedAt, $1.openedAt) }
         let orphans = orphanAsks.map {
             SessionRow(orphanAsk: $0, document: document,
-                       style: style(for: SessionRow.orphanProvider(of: $0)))
-        }.filter { seenOrphans.insert($0.id).inserted }
+                       style: style(for: SessionRow.orphanProvider(of: $0)), stale: !inputs.staleAsks.isEmpty)
+        }.firstRows(by: \.id)
         // A sub-agent's ask, published only while sub-agent asks are on and
         // counted in the header like any other, gets a row of its own: its
         // own session, carrying the same Approve and Deny as a main
@@ -937,7 +940,7 @@ final class PanelStore {
         // so it cannot share its parent's row (which may hold an ask of its
         // own). With the setting off no worker ask is published and none of
         // these rows exist.
-        let listed: [CoreSession] = state.mainSessions + state.askingWorkers
+        let listed = (state.mainSessions + state.askingWorkers).firstRows(by: \.id)
         let previous = rowsMemo?.inputs.settings == inputs.settings ? rowsMemo?.byID : nil
         var byID: [String: RowMemo] = [:]
         let built: [SessionRow] = listed.map { session in
@@ -955,7 +958,7 @@ final class PanelStore {
             rowProjections += 1
             return row
         }
-        let rows: [SessionRow] = built + orphans
+        let rows = (built + orphans).firstRows(by: \.id)
         func rank(_ row: SessionRow) -> Int {
             if let ask = row.ask { return ask.isQuieted ? 1 : 0 }
             return row.activity.sortRank + 1
@@ -963,14 +966,15 @@ final class PanelStore {
         /// An ask's age: `openedAt` when the daemon sent one, the row's
         /// `since` otherwise, and the far future when neither exists so an
         /// undated ask does not pretend to be the oldest.
-        func askAge(_ row: SessionRow) -> Double {
-            row.ask?.openedAt ?? row.since?.timeIntervalSince1970 ?? .greatestFiniteMagnitude
+        func askAge(_ row: SessionRow) -> Double? {
+            if let openedAt = row.ask?.openedAt, openedAt.isFinite { return openedAt }
+            return row.since?.timeIntervalSince1970
         }
         let sorted = rows.sorted { a, b in
             let ra = rank(a), rb = rank(b)
             if ra != rb { return ra < rb }
-            if ra <= 1 { return askAge(a) < askAge(b) }
-            return (a.since ?? .distantPast) > (b.since ?? .distantPast)
+            if ra <= 1 { return TimestampOrder.oldest(askAge(a), askAge(b)) }
+            return TimestampOrder.newest(a.since?.timeIntervalSince1970, b.since?.timeIntervalSince1970)
         }
         return RowsMemo(inputs: inputs, rows: sorted, byID: byID)
     }
@@ -1413,8 +1417,10 @@ final class PanelStore {
     /// 23h") still leaves the footer's other buttons room. For a quiet
     /// with no clock on it, just the mode word.
     var quietLabel: String? {
-        guard let quiet else { return nil }
+        let stale = core.focusIsStale
+        guard let quiet else { return stale ? "Quiet status unavailable" : nil }
         let word = Self.quietWord(quiet.mode)
+        if stale { return "\(word) · stale" }
         guard let until = quiet.until else { return word }
         return Self.quietLabel(word: word, secondsLeft: until.timeIntervalSince(stalenessReference))
     }
@@ -1868,12 +1874,12 @@ final class PanelStore {
     /// A drag sets them all (`set_brightness "all"`), which ends it.
     var brightnessIsMixed: Bool {
         guard localBrightness == nil else { return false }
-        return Set(brightnessReadings.map { Int(($0.fraction * 100).rounded()) }).count > 1
+        return Set(brightnessReadings.compactMap { Int(clampingFinite: ($0.fraction * 100).rounded()) }).count > 1
     }
 
     /// "Pro 80% · Dot 40% · Screen Bar 100%".
     var brightnessBreakdown: String {
-        brightnessReadings.map { "\($0.name) \(Int(($0.fraction * 100).rounded()))%" }.joined(separator: " · ")
+        brightnessReadings.map { "\($0.name) \(UsageNumber.roundedPercent($0.fraction * 100))" }.joined(separator: " · ")
     }
 
     nonisolated static func deviceWord(_ kind: String) -> String {

@@ -421,11 +421,12 @@ public enum DeckControls {
 }
 
 public struct DeckBanks: Codable, Hashable, Sendable {
+    public static let maximumCount = 64
     public var index: Int
     public var count: Int
 
     public init(index: Int = 0, count: Int = 1) {
-        self.count = max(1, count)
+        self.count = min(Self.maximumCount, max(1, count))
         self.index = min(max(0, index), self.count - 1)
     }
 
@@ -433,7 +434,7 @@ public struct DeckBanks: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        count = max(1, try c.decodeIfPresent(Int.self, forKey: .count) ?? 1)
+        count = min(Self.maximumCount, max(1, try c.decodeIfPresent(Int.self, forKey: .count) ?? 1))
         index = min(max(0, try c.decodeIfPresent(Int.self, forKey: .index) ?? 0), count - 1)
     }
 
@@ -441,8 +442,8 @@ public struct DeckBanks: Codable, Hashable, Sendable {
     /// every step lands on it.
     public func advanced(by delta: Int) -> DeckBanks {
         var copy = self
-        let n = max(1, count)
-        copy.index = ((index + delta) % n + n) % n
+        let n = min(Self.maximumCount, max(1, count))
+        copy.index = ((index % n + delta % n) % n + n) % n
         return copy
     }
 

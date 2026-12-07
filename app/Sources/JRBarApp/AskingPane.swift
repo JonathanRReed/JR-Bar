@@ -28,8 +28,7 @@ enum AskingPane {
                             parentPID: (Int32) -> Int32? = AskingPane.parentPID) -> Bool {
         guard let frontmostBundleID, expectedBundleIDs.contains(frontmostBundleID) else { return false }
         guard let sessionPID else { return true }
-        guard let frontmostPID, sessionPID > 0 else { return false }
-        let pid = Int32(sessionPID)
+        guard let frontmostPID, let pid = Int32(processID: sessionPID) else { return false }
         if pid == frontmostPID { return true }
         return ancestry(of: pid, parentPID: parentPID).contains(frontmostPID)
     }
@@ -42,8 +41,7 @@ enum AskingPane {
     /// record, or no frontmost pid, still asks.
     static func frontmostElsewhere(sessionPID: Int?, frontmostPID: Int32?,
                                    parentPID: (Int32) -> Int32? = AskingPane.parentPID) -> Bool {
-        guard let sessionPID, sessionPID > 0, let frontmostPID else { return false }
-        let pid = Int32(sessionPID)
+        guard let sessionPID, let pid = Int32(processID: sessionPID), let frontmostPID else { return false }
         return pid != frontmostPID && !ancestry(of: pid, parentPID: parentPID).contains(frontmostPID)
     }
 
@@ -69,7 +67,7 @@ enum AskingPane {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return Int32(bitPattern: info.pbi_ppid)
+        return Int32(processID: info.pbi_ppid)
     }
 
     // MARK: The daemon's tab-level word

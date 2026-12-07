@@ -89,18 +89,18 @@ public struct EffectParameter: Codable, Hashable, Sendable, Identifiable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "?"
-        let rawType = try c.decodeIfPresent(String.self, forKey: .type) ?? "number"
+        name = c.optional(String.self, forKey: .name) ?? "?"
+        let rawType = c.optional(String.self, forKey: .type) ?? "number"
         type = EffectParameterType(rawValue: rawType) ?? .number
-        defaultValue = try c.decodeIfPresent(JSONValue.self, forKey: .defaultValue) ?? .null
-        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
-        minimum = try c.decodeIfPresent(Double.self, forKey: .minimum)
-        maximum = try c.decodeIfPresent(Double.self, forKey: .maximum)
-        choices = try c.decodeIfPresent([String].self, forKey: .choices) ?? []
-        minimumItems = try c.decodeIfPresent(Int.self, forKey: .minimumItems)
-        maximumItems = try c.decodeIfPresent(Int.self, forKey: .maximumItems)
-        allowEmpty = try c.decodeIfPresent(Bool.self, forKey: .allowEmpty) ?? false
-        unit = try c.decodeIfPresent(String.self, forKey: .unit)
+        defaultValue = c.optional(JSONValue.self, forKey: .defaultValue) ?? .null
+        description = c.optional(String.self, forKey: .description) ?? ""
+        minimum = c.optional(Double.self, forKey: .minimum)
+        maximum = c.optional(Double.self, forKey: .maximum)
+        choices = c.optional([String].self, forKey: .choices) ?? []
+        minimumItems = c.optional(Int.self, forKey: .minimumItems)
+        maximumItems = c.optional(Int.self, forKey: .maximumItems)
+        allowEmpty = c.optional(Bool.self, forKey: .allowEmpty) ?? false
+        unit = c.optional(String.self, forKey: .unit)
     }
 
     /// The name a person reads: plain words for the ids that are jargon
@@ -223,12 +223,21 @@ public struct BlinkCadence: Codable, Hashable, Sendable, Identifiable {
         restMs = try c.decodeIfPresent(Int.self, forKey: .restMs) ?? 0
     }
 
-    public var peakHz: Double { 1000 / Double(onMs + offMs) }
-    public var durationMs: Int { pulses * (onMs + offMs) + restMs }
+    public var peakHz: Double? {
+        let period = Double(onMs) + Double(offMs)
+        guard onMs >= 0, offMs >= 0, period > 0 else { return nil }
+        return 1000 / period
+    }
+
+    public var durationMs: Int {
+        let period = Double(onMs) + Double(offMs)
+        return Int(clampingFinite: Double(pulses) * period + Double(restMs), to: 0...Int.max) ?? 0
+    }
 
     /// "1.0 Hz · 500 ms on / 500 ms off" for the safety caption.
     public var summary: String {
-        var text = String(format: "%.1f Hz · %d ms on / %d ms off", peakHz, onMs, offMs)
+        guard let peakHz else { return "Unknown cadence" }
+        var text = String(format: "%.1f Hz · %ld ms on / %ld ms off", peakHz, onMs, offMs)
         if pulses > 1 { text += " × \(pulses)" }
         if restMs > 0 { text += ", \(restMs) ms rest" }
         return text
@@ -287,7 +296,7 @@ public struct EffectDefinition: Codable, Hashable, Sendable, Identifiable {
         self.description = description
         self.meaning = meaning
         self.surfaces = surfaces
-        self.parameters = parameters
+        self.parameters = parameters.firstRows(by: \.name)
         self.safety = safety
         self.energy = energy
         self.reduceMotionFallback = reduceMotionFallback
@@ -307,21 +316,21 @@ public struct EffectDefinition: Codable, Hashable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        label = try c.decodeIfPresent(String.self, forKey: .label) ?? id
-        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
-        meaning = try c.decodeIfPresent(String.self, forKey: .meaning) ?? ""
-        surfaces = try c.decodeIfPresent([String].self, forKey: .surfaces) ?? []
-        parameters = try c.decodeIfPresent([EffectParameter].self, forKey: .parameters) ?? []
-        safety = EffectSafety(rawValue: try c.decodeIfPresent(String.self, forKey: .safety) ?? "safe") ?? .safe
-        energy = EffectEnergy(rawValue: try c.decodeIfPresent(String.self, forKey: .energy) ?? "low") ?? .low
-        reduceMotionFallback = try c.decodeIfPresent(String.self, forKey: .reduceMotionFallback)
-        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
-        catalog = try c.decodeIfPresent(String.self, forKey: .catalog) ?? "general"
-        role = try c.decodeIfPresent(String.self, forKey: .role) ?? "general"
-        let explicitPack = try c.decodeIfPresent(String.self, forKey: .pack)
+        label = c.optional(String.self, forKey: .label) ?? id
+        description = c.optional(String.self, forKey: .description) ?? ""
+        meaning = c.optional(String.self, forKey: .meaning) ?? ""
+        surfaces = c.optional([String].self, forKey: .surfaces) ?? []
+        parameters = (c.rows(EffectParameter.self, forKey: .parameters)).firstRows(by: \.name)
+        safety = EffectSafety(rawValue: c.optional(String.self, forKey: .safety) ?? "safe") ?? .safe
+        energy = EffectEnergy(rawValue: c.optional(String.self, forKey: .energy) ?? "low") ?? .low
+        reduceMotionFallback = c.optional(String.self, forKey: .reduceMotionFallback)
+        version = c.optional(Int.self, forKey: .version) ?? 1
+        catalog = c.optional(String.self, forKey: .catalog) ?? "general"
+        role = c.optional(String.self, forKey: .role) ?? "general"
+        let explicitPack = c.optional(String.self, forKey: .pack)
         pack = explicitPack ?? Self.packID(in: id)
-        preview = try c.decodeIfPresent(EffectPreview.self, forKey: .preview)
-        cadence = try c.decodeIfPresent(BlinkCadence.self, forKey: .cadence)
+        preview = c.optional(EffectPreview.self, forKey: .preview)
+        cadence = c.optional(BlinkCadence.self, forKey: .cadence)
     }
 
     /// `pack:<pack>:<effect>` → `<pack>`.
@@ -382,14 +391,14 @@ public struct EffectDefinition: Codable, Hashable, Sendable, Identifiable {
     /// out-of-range values clamped, in declared order.
     public func normalizedParameters(_ values: [String: JSONValue]) -> [String: JSONValue] {
         var result: [String: JSONValue] = [:]
-        for parameter in parameters {
+        for parameter in parameters.firstRows(by: \.name) {
             result[parameter.name] = parameter.normalize(values[parameter.name])
         }
         return result
     }
 
     public var defaultParameters: [String: JSONValue] {
-        Dictionary(uniqueKeysWithValues: parameters.map { ($0.name, $0.defaultValue) })
+        Dictionary(parameters.map { ($0.name, $0.defaultValue) }, uniquingKeysWith: { first, _ in first })
     }
 }
 
@@ -433,11 +442,11 @@ public struct EffectPack: Codable, Hashable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? id
-        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 2
-        effectIDs = try c.decodeIfPresent([String].self, forKey: .effectIDs) ?? []
-        license = try c.decodeIfPresent(EffectPackLicense.self, forKey: .license)
-        path = try c.decodeIfPresent(String.self, forKey: .path)
+        name = c.optional(String.self, forKey: .name) ?? id
+        version = c.optional(Int.self, forKey: .version) ?? 2
+        effectIDs = c.optional([String].self, forKey: .effectIDs) ?? []
+        license = c.optional(EffectPackLicense.self, forKey: .license)
+        path = c.optional(String.self, forKey: .path)
     }
 }
 
@@ -459,10 +468,10 @@ public struct EffectCatalog: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        effects = try c.decodeIfPresent([EffectDefinition].self, forKey: .effects) ?? []
-        packs = try c.decodeIfPresent([EffectPack].self, forKey: .packs) ?? []
-        cadences = try c.decodeIfPresent([BlinkCadence].self, forKey: .cadences) ?? []
-        generation = try c.decodeIfPresent(Int.self, forKey: .generation) ?? 0
+        effects = c.rows(EffectDefinition.self, forKey: .effects)
+        packs = c.rows(EffectPack.self, forKey: .packs)
+        cadences = c.rows(BlinkCadence.self, forKey: .cadences)
+        generation = c.optional(Int.self, forKey: .generation) ?? 0
     }
 
     public func effect(_ id: String) -> EffectDefinition? { effects.first { $0.id == id } }
@@ -647,10 +656,10 @@ public struct EffectAssignmentDocument: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        assignments = try c.decodeIfPresent([EffectAssignment].self, forKey: .assignments) ?? []
-        activeScene = try c.decodeIfPresent(String.self, forKey: .activeScene)
-        generation = try c.decodeIfPresent(Int.self, forKey: .generation) ?? 0
-        motionWarning = try c.decodeIfPresent(String.self, forKey: .motionWarning)
+        assignments = c.rows(EffectAssignment.self, forKey: .assignments)
+        activeScene = c.optional(String.self, forKey: .activeScene)
+        generation = c.optional(Int.self, forKey: .generation) ?? 0
+        motionWarning = c.optional(String.self, forKey: .motionWarning)
     }
 
     public func assignment(scope: EffectScope, targetID: String?) -> EffectAssignment? {
@@ -707,8 +716,14 @@ public struct ScenePackSummary: Codable, Hashable, Sendable, Identifiable {
 /// Decodes a `reply.result` (a `JSONValue`) into a Codable model.
 public enum ReplyDecoding {
     public static func decode<T: Decodable>(_ type: T.Type, from value: JSONValue?) throws -> T {
-        let data = try JSONEncoder().encode(value ?? .object([:]))
-        return try JSONDecoder().decode(type, from: data)
+        let encoder = JSONEncoder()
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(
+            positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        let data = try encoder.encode(value ?? .object([:]))
+        let decoder = JSONDecoder()
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(
+            positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        return try decoder.decode(type, from: data)
     }
 
     /// The same decode, run off the caller's actor. A reply is decoded by

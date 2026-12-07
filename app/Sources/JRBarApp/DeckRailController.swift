@@ -768,7 +768,9 @@ struct RailHoldRing: View {
     /// Whole seconds left, never below zero.
     nonisolated static func secondsLeft(of ask: CoreAsk, at now: Date) -> Int {
         guard let until = ask.decision?.holdUntil else { return 0 }
-        return max(0, Int((until - now.timeIntervalSince1970).rounded(.up)))
+        let remaining = until - now.timeIntervalSince1970
+        guard remaining.isFinite else { return 0 }
+        return Int(min(maximumHorizon, max(0, remaining)).rounded(.up))
     }
 
     /// The ring under Reduce Motion: rounded up to the next ninth, so it

@@ -57,10 +57,11 @@ struct UsageComparison: Equatable {
     nonisolated static func make(_ document: CoreUsageGraph) -> UsageComparison? {
         let graph = UsageSourceReading.providerGraph(document)
         guard ["tokens", "sessions", "cost"].contains(graph.metric) else { return nil }
+        let daysInRange = min(CoreUsageGraph.maximumDays, max(0, graph.days))
         let ids = Set(graph.providers + graph.series.map(\.providerId)).sorted()
         let groups = Dictionary(grouping: graph.series, by: \.providerId)
         func usable(_ series: CoreUsageGraph.Series) -> [Double] {
-            Array(series.values.prefix(max(0, graph.days))).filter { $0.isFinite && $0 >= 0 }
+            Array(series.values.prefix(daysInRange)).filter { $0.isFinite && $0 >= 0 }
         }
         let amounts: [String: Amount] = Dictionary(uniqueKeysWithValues: ids.map { id in
             let rows = groups[id] ?? []
@@ -68,7 +69,7 @@ struct UsageComparison: Equatable {
             let values = eligible.flatMap(usable)
             let amount: Amount
             if !values.isEmpty {
-                amount = .known(values.reduce(0, +))
+                amount = UsageNumber.sum(values).map(Amount.known) ?? .missing
             } else if graph.metric == "cost", rows.contains(where: { $0.hasPricedUsage == false }) {
                 amount = .unpriced
             } else {
@@ -77,7 +78,7 @@ struct UsageComparison: Equatable {
             return (id, amount)
         })
         let known = amounts.values.compactMap(\.value)
-        let total = known.isEmpty ? nil : known.reduce(0, +)
+        let total = known.isEmpty ? nil : UsageNumber.sum(known)
         let providers = ids.map { id in
             let amount = amounts[id] ?? .missing
             let share = amount.value.flatMap { value in
@@ -90,7 +91,7 @@ struct UsageComparison: Equatable {
             let right = b.amount.value ?? -1
             return left == right ? a.id < b.id : left > right
         }
-        let days = (0..<max(0, graph.days)).map { day in
+        let days = (0..<daysInRange).map { day in
             var portions: [Portion] = []
             var missing: [String] = []
             var unpriced: [String] = []
@@ -106,11 +107,15 @@ struct UsageComparison: Equatable {
                 let values = eligible.compactMap { row -> Double? in
                     guard day < row.values.count else { return nil }
                     let value = row.values[day]
-                    return value.isFinite && value >= 0 ? value : nil
+                    return UsageNumber.nonnegative(value)
                 }
                 if values.count != rows.count || rows.isEmpty { missing.append(id) }
                 guard !values.isEmpty else { continue }
-                let next = running + values.reduce(0, +)
+                guard let value = UsageNumber.sum(values),
+                      let next = UsageNumber.nonnegative(running + value) else {
+                    if !missing.contains(id) { missing.append(id) }
+                    continue
+                }
                 portions.append(Portion(provider: id, lower: running, upper: next))
                 running = next
             }

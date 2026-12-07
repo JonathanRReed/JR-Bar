@@ -891,18 +891,18 @@ final class FoldToy: Toy {
     }
 
     private static func milli(_ value: Double) -> Int {
-        value.isFinite ? Int((value * 1000).rounded()) : Int.max
+        Int(clampingFinite: (value * 1000).rounded()) ?? Int.max
     }
 
     private static func tenths(_ value: Double?) -> Int? {
-        value.flatMap { $0.isFinite ? Int(($0 * 10).rounded()) : nil }
+        value.flatMap { Int(clampingFinite: ($0 * 10).rounded()) }
     }
 
     /// The angles and the Duo's numbers, as the line prints them.
     private var diagAngles: FoldDiagAngles {
         let p = isDuo ? overlay?.renderer.params : nil
         return FoldDiagAngles(
-            raw: gateAngle.flatMap { $0.isFinite ? Int($0.rounded()) : nil },
+            raw: gateAngle.flatMap { Int(clampingFinite: $0.rounded()) },
             render: Self.tenths(renderAngle),
             duo: isDuo,
             reference: isDuo ? Self.tenths(duoReference) : nil,
@@ -2127,7 +2127,7 @@ private struct FoldControlsView: View {
             SettingLabel(title: "Starts folding at",
                 subtitle: startSubtitle),
             value: toy.bind(\.activationAngle), range: FoldSettings.activationAngleRange,
-            readout: "\(Int(toy.settings.activationAngle.rounded()))°"
+            readout: "\(Int(clampingFinite: toy.settings.activationAngle.rounded()) ?? 0)°"
         )
         .disabled(toy.settings.anchor == .movement)
     }
@@ -2140,7 +2140,7 @@ private struct FoldControlsView: View {
             value: toy.bind(\.dwellTimeout), range: FoldSettings.dwellTimeoutRange, step: 1,
             readout: toy.settings.dwellTimeout == 0
                 ? (toy.settings.anchor == .movement ? "Auto" : "Off")
-                : "\(Int(toy.settings.dwellTimeout)) s")
+                : "\(Int(clampingFinite: toy.settings.dwellTimeout) ?? 0) s")
 
         sliderRow(
             SettingLabel(title: "Jitter",

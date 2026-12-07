@@ -1,21 +1,39 @@
 import Foundation
 
 extension Int {
-    /// A whole number from a daemon-supplied double that cannot trap. `Int(_:)`
-    /// crashes the app for NaN, infinity and anything past the range of an
-    /// integer, and a quota figure or a timestamp comes from a file somebody
-    /// can edit. Out-of-range values stop at a quadrillion (far past any
-    /// count of seconds or tokens this app prints) and NaN reads as zero.
-    public init(saturating value: Double) {
-        let limit = 1_000_000_000_000_000.0
-        if value.isNaN {
-            self = 0
-        } else if value >= limit {
-            self = Int(limit)
-        } else if value <= -limit {
-            self = -Int(limit)
+    /// Truncates finite input toward zero. Values past the ends stop at the
+    /// nearest bound. NaN and infinity carry no number.
+    public init?(clampingFinite value: Double, to bounds: ClosedRange<Int> = Int.min...Int.max) {
+        guard value.isFinite else { return nil }
+        if value <= Double(bounds.lowerBound) {
+            self = bounds.lowerBound
+        } else if value >= Double(bounds.upperBound) {
+            self = bounds.upperBound
         } else {
             self = Int(value)
         }
+    }
+
+    /// The older display conversion caps at a quadrillion and always returns
+    /// a number. Use the failable conversion when a reading can be missing.
+    public init(saturating value: Double) {
+        let limit = 1_000_000_000_000_000
+        self = Int(clampingFinite: value, to: -limit...limit)
+            ?? (value.isNaN ? 0 : (value.sign == .minus ? -limit : limit))
+    }
+
+    /// Adds counters without trapping when their sum exceeds Int's bounds.
+    public func saturatingAdd(_ other: Int) -> Int {
+        let (sum, overflow) = addingReportingOverflow(other)
+        guard overflow else { return sum }
+        return other < 0 ? .min : .max
+    }
+}
+
+extension Int32 {
+    /// An OS process ID must be positive and fit in pid_t.
+    public init?<Value: BinaryInteger>(processID value: Value) {
+        guard value > 0 else { return nil }
+        self.init(exactly: value)
     }
 }

@@ -515,9 +515,42 @@ there is no state heartbeat. A client that connects is handed the last
 frame that was sent. `now` is the stamp of that last broadcast, not the
 current time, and `generation` counts builds, not frames, so gaps in it are
 normal. A client that wants the age of what it holds stamps its own arrival
-time, as the app's `CoreModel.lastStateAt` does. The app replaces its model
-wholesale; there is no partial state message in protocol 1. Timestamps are
-Unix epoch seconds.
+time, as the app's `CoreModel.lastStateAt` does. Timestamps are Unix epoch
+seconds.
+
+**Malformed state and history**
+
+- A full state can keep the last good value of an unreadable slice while
+  accepting the other slices. If sessions, asks or aggregate are unreadable,
+  the panel marks the roster stale and withholds answers, alerts and live
+  counts. Kept usage is stale and account labels are hidden while privacy
+  is unknown.
+- A delta with an unreadable slice leaves the last accepted generation in
+  place. The app reconnects and waits for a readable full snapshot before
+  requesting deltas again.
+- A frame that is not a JSON object, or whose `generation` is not a
+  number, is rejected whole.
+- Within a list whose rows can stand on their own, the app skips
+  unreadable rows. A row still needs its required fields, such as a
+  peer's `machine`. A malformed optional field normally reads as absent.
+- Malformed quota fields keep the affected provider's last reading as stale
+  and add no forecast sample. A valid reading restores freshness.
+- An unreadable usage history list fails the refresh. Rows with unreadable
+  counters are skipped. The app shows the last usable history as stale when
+  it has one. Otherwise it shows surviving rows with the totals withheld.
+- A `stale` flag that is not true or false skips the session row or fails
+  the usage history reply. An unreadable usage graph value is a gap
+  (`-1`), so the other days keep their positions.
+- Two rows with one id (`sessions` by `id`, `usage.providers` by
+  provider and instance) keep the first.
+- Numbers outside what the app can show (larger than a whole number can
+  hold, `nan`, `inf`) are clamped or read as not known, never a crash.
+- An omitted or null `peers` means remote peers are off or the daemon
+  predates that field. An empty `peers` array means remote peers are on
+  and the daemon discovered none.
+
+Each skipped value is logged under the `data-decoding` category, with
+its type and path.
 
 The app checks an otherwise idle connection with the open `ping` command
 every 30 seconds after hello and authentication have settled. It skips
