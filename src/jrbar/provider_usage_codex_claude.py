@@ -265,9 +265,12 @@ def _codex_reading_freshness(
         or not math.isfinite(float(evidence_observed_at))
     ):
         return snapshot
-    age = float(observed_at) - float(evidence_observed_at)
-    if age <= CODEX_READING_STALE_SECONDS or not snapshot.lanes:
+    if not snapshot.lanes:
         return snapshot
+    read_at = max(0.0, min(float(evidence_observed_at), float(observed_at)))
+    age = float(observed_at) - read_at
+    if age <= CODEX_READING_STALE_SECONDS:
+        return replace(snapshot, read_at=read_at) if read_at < observed_at else snapshot
     hours = age / 3600.0
     since = f"{hours / 24.0:.0f}d" if hours >= 48.0 else f"{hours:.0f}h"
     # "run Codex to refresh" was said to a user who HAD just run Codex --
@@ -277,7 +280,7 @@ def _codex_reading_freshness(
         snapshot,
         # `observed_at` stays the poll; the numbers were read when the newest
         # rollout was written, so the card can say how old they really are.
-        read_at=max(0.0, min(float(evidence_observed_at), float(observed_at))),
+        read_at=read_at,
         state=ProviderSourceState.STALE,
         reason_code="local_reading_stale",
         action_label=(

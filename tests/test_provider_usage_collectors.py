@@ -597,7 +597,7 @@ def test_devin_uses_a_manual_stored_token_when_browser_sources_are_enabled__and_
     )
     assert result.state.value == "ready"
     assert result.action_label is None
-    assert result.read_at is None
+    assert result.read_at == now - 60.0
 
     # --- scenario: a_codex_evidence_time_that_is_not_a_time_is_not_flagged
     from jrbar.provider_usage_codex_claude import collect_codex

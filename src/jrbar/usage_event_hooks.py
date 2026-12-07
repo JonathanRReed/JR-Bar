@@ -57,6 +57,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .provider_usage_platform import ProviderSourceState
+from .provider_usage_qol import quota_alert_baselines, quota_alert_window_matches
 from .usage_source_settings import (
     USAGE_HOOK_ANY_EVENT,
     USAGE_HOOK_EVENTS,
@@ -175,7 +176,9 @@ def detect_usage_hook_events(
     from ``reset_events``, the confirmed ones, never from a private rule.
     """
     events: list[UsageHookEvent] = []
-    previous_lanes = _lanes(previous_snapshots)
+    previous_snapshots = tuple(previous_snapshots)
+    current_snapshots = tuple(current_snapshots)
+    previous_lanes = _lanes(quota_alert_baselines(previous_snapshots, current_snapshots).values())
     current_by_identity = {snapshot.identity: snapshot for snapshot in current_snapshots}
     for key, lane in sorted(_lanes(current_snapshots).items()):
         prior_lane = previous_lanes.get(key)
@@ -185,6 +188,8 @@ def detect_usage_hook_events(
         current = lane.remaining_percent
         provider_id, source_instance_id, lane_id = key
         snapshot = current_by_identity.get((provider_id, source_instance_id))
+        if snapshot is not None and not quota_alert_window_matches(snapshot, prior_lane, lane):
+            continue
         observed = snapshot.observed_at if snapshot is not None else None
         common = {
             "source_instance_id": source_instance_id,

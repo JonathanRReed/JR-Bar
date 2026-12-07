@@ -1704,6 +1704,19 @@ class ProviderUsageService:
                 if key[:2] != identity or key == continuity_key
             }
         if (
+            candidate.provider_id == "codex"
+            and candidate.account_discriminator is not None
+            and candidate.lanes
+            and all(lane.source_id == "codex-rollouts" for lane in candidate.lanes)
+            and previous_good is not None
+            and previous_good.lanes
+            and candidate.effective_read_at < previous_good.effective_read_at
+        ):
+            return replace(
+                previous_good, observed_at=candidate.observed_at, read_at=previous_good.effective_read_at,
+                state=ProviderSourceState.STALE, reason_code="reading_evidence_missing", action_label="Retry",
+            )
+        if (
             candidate.state is ProviderSourceState.READY
             and not candidate.lanes
             and previous_good is not None
@@ -1738,11 +1751,10 @@ class ProviderUsageService:
             }
             return candidate
         if candidate.state is ProviderSourceState.STALE and candidate.lanes:
-            # A stale-but-real reading is NEWER information than the
-            # last known good one, and it is the same numbers wearing
-            # an honest label. Substituting last_known_good here is
-            # what let a Codex quota frozen three days ago keep
-            # rendering as a live "ready" reading.
+            # The collector supplied measured lanes. Keep the verified
+            # Codex evidence available for later failed reads.
+            if candidate.provider_id == "codex" and candidate.account_discriminator is not None:
+                books.last_known_good[continuity_key] = candidate
             return candidate
         if previous_good is not None:
             return select_authoritative_snapshot(

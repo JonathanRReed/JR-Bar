@@ -1351,8 +1351,10 @@ OPENCODE_AUTH_MAX_BYTES = 256 * 1024
 OPENCODE_LIMIT_LOOKBACK_SECONDS = 3600.0
 
 
-def _read_opencode_go_key(auth_path: Path, env) -> str | None:
-    """The OpenCode Go API key: ``auth.json["opencode-go"]`` of type
+def _read_opencode_go_credential(auth_path: Path, env) -> tuple[str | None, tuple]:
+    """The OpenCode Go key and the auth file revision used to select it.
+
+    The key comes from ``auth.json["opencode-go"]`` of type
     ``api``, else ``OPENCODE_API_KEY`` from the daemon's environment.
 
     Other keys in ``auth.json`` (github-copilot, google, a Zen key) are
@@ -1363,6 +1365,15 @@ def _read_opencode_go_key(auth_path: Path, env) -> str | None:
         info = auth_path.lstat()
     except OSError:
         info = None
+    revision = (auth_path,)
+    if info is not None:
+        revision += (info.st_dev, info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size)
+    else:
+        try:
+            parent = auth_path.parent.stat()
+            revision += (parent.st_dev, parent.st_ino, parent.st_ctime_ns, parent.st_mtime_ns)
+        except OSError:
+            pass
     if (
         info is not None
         and auth_path.is_file()
@@ -1377,8 +1388,8 @@ def _read_opencode_go_key(auth_path: Path, env) -> str | None:
         if isinstance(entry, dict) and entry.get("type") == "api":
             key = _valid_secret(entry.get("key"))
             if key is not None:
-                return key
-    return _valid_secret((env or {}).get("OPENCODE_API_KEY"))
+                return key, revision
+    return _valid_secret((env or {}).get("OPENCODE_API_KEY")), revision
 
 
 def _mtime_or_none(path: Path) -> float | None:
@@ -1532,7 +1543,7 @@ def collect_opencode(
     # Only a clear "on" leaves the request to opencode.ai running: a typo or
     # "false" must not keep sending a key off this Mac.
     go_enabled = (preference.option("go_usage") or "on").strip().lower() in {"on", "true", "1", "yes"}
-    key = _read_opencode_go_key(auth_path, environment) if go_enabled else None
+    key, revision = _read_opencode_go_credential(auth_path, environment) if go_enabled else (None, ())
     if key is None and not db_path.is_file() and not auth_path.is_file():
         return _failure(
             "opencode",
@@ -1560,12 +1571,12 @@ def collect_opencode(
         except ProviderHttpError as caught:
             error = caught
         active_auth = opencode_data_root(env=environment, home=home) / "auth.json"
-        active_key = _read_opencode_go_key(active_auth, environment)
-        if active_key == key:
+        active_key, active_revision = _read_opencode_go_credential(active_auth, environment)
+        if (active_key, active_revision) == (key, revision):
             break
         if active_key is None:
             return _opencode_unsupported(observed_at=observed_at, reason="opencode_no_quota_source", tokens=local)
-        key = active_key
+        key, revision = active_key, active_revision
     else:
         return _failure("opencode", observed_at=observed_at, state=ProviderSourceState.UNAVAILABLE,
                         reason="source_changed", action="Retry")
