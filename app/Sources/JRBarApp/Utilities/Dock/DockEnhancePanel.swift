@@ -493,7 +493,7 @@ struct DockPreviewView: View {
             if let note = content.headerNote {
                 Label(note, systemImage: "info.circle")
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
                     .padding(.horizontal, content.hasNativeCard ? content.previewSize.widgetPadding : 2)
                     .frame(width: content.hasNativeCard ? content.previewSize.contentWidth : nil, alignment: .leading)
@@ -516,7 +516,7 @@ struct DockPreviewView: View {
                 }
             }
             if content.mediaPending, content.windows.isEmpty, !content.hasNativeCard {
-                Text("Loading playback…").jrbarType(.callout).foregroundStyle(.secondary)
+                Text("Loading playback…").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
             }
             if content.musicPlayerEnabled {
                 rule
@@ -524,7 +524,7 @@ struct DockPreviewView: View {
                     DockMusicCard(player: music, actions: actions)
                 } else {
                     DockWidget(title: "Music", symbol: "music.note") {
-                        Text("Loading Music…").jrbarType(.callout).foregroundStyle(.secondary)
+                        Text("Loading Music…").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                 }
             } else if let media = content.media {
@@ -698,7 +698,7 @@ struct DockPreviewView: View {
                         .jrbarType(.caption).fontWeight(.semibold)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
                         .background(Capsule().fill(Color.primary.opacity(0.08)))
@@ -707,7 +707,7 @@ struct DockPreviewView: View {
             Text(subtitle)
                 .font(.system(size: 11))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -920,7 +920,7 @@ struct DockPreviewView: View {
                 DelayedWait(since: content.folderLoadStarted)
                 Text("Loading…")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
             }
             .padding(.vertical, 6)
             .padding(.horizontal, 4)
@@ -1231,7 +1231,7 @@ struct DockPreviewCard: View {
                     // panel's row would show, one quiet line.
                     Text(agent.statusLine)
                         .jrbarType(.caption).fontWeight(agent.isWaiting ? .semibold : .regular)
-                        .foregroundStyle(agent.isWaiting ? AnyShapeStyle(agent.accent) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(agent.isWaiting ? AnyShapeStyle(agent.accent) : AnyShapeStyle(JRBarTokens.Ink.secondary))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(height: Self.captionRow)
@@ -1443,7 +1443,7 @@ private struct DockFolderNotice<Trailing: View>: View {
                     .lineLimit(1)
                 Text(detail)
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 12)
@@ -1631,11 +1631,11 @@ private struct DockPreviewCompactRow: View {
                             }
                         }
                         .jrbarType(.caption).fontWeight(.semibold)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 Text(armedNote ?? window.title)
                     .font(.system(size: 12.5, weight: armedNote == nil ? .regular : .semibold))
-                    .foregroundStyle(window.minimized && armedNote == nil ? .secondary : .primary)
+                    .foregroundStyle(window.minimized && armedNote == nil ? JRBarTokens.Ink.secondary : .primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 10)
@@ -1664,7 +1664,7 @@ private struct DockPreviewCompactRow: View {
                     // verbs stand on hover.
                     Text(agent.statusLine)
                         .font(.system(size: 11, weight: agent.isWaiting ? .semibold : .regular))
-                        .foregroundStyle(agent.isWaiting ? AnyShapeStyle(agent.accent) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(agent.isWaiting ? AnyShapeStyle(agent.accent) : AnyShapeStyle(JRBarTokens.Ink.secondary))
                         .lineLimit(1)
                         .frame(maxWidth: 130, alignment: .trailing)
                 }
@@ -1767,15 +1767,15 @@ private struct DockAskRow: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .lineLimit(1)
                     if destructive {
-                        AskRiskMark(size: 10)
+                        AskRiskMark(size: 11)
                     }
                 }
                 Text(mark.statusLine)
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
                 if let preview = ask?.previewLine {
-                    AskPreviewLine(text: preview, size: 10,
+                    AskPreviewLine(text: preview, size: 11,
                                    tint: destructive ? Tone.failure.color.opacity(0.9) : .secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -1815,7 +1815,7 @@ private struct DockAskRow: View {
             // never a disabled button pointing at another window.
             Text(line)
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .lineLimit(1)
         case .choices:
             if let ask, let desk {
@@ -1827,7 +1827,7 @@ private struct DockAskRow: View {
         case .elsewhere:
             Text(AskAnswerHost.line(host: nil))
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .lineLimit(1)
         case .verdicts:
             if let ask, let desk {
@@ -1955,7 +1955,7 @@ struct DockMediaRow: View {
                     Image(nsImage: image).resizable().scaledToFill()
                 } else {
                     Rectangle().fill(Color.primary.opacity(0.06))
-                        .overlay { Image(systemName: "music.note").jrbarType(.title).foregroundStyle(.secondary) }
+                        .overlay { Image(systemName: "music.note").jrbarType(.title).foregroundStyle(JRBarTokens.Ink.secondary) }
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -1967,8 +1967,8 @@ struct DockMediaRow: View {
     private var words: some View {
         VStack(alignment: previewSize == .large ? .center : .leading, spacing: 0) {
             Text(media.title).jrbarType(.title3).lineLimit(2)
-            if let artist = media.artist { Text(artist).foregroundStyle(.secondary).lineLimit(1) }
-            if previewSize == .large, let album = media.album { Text(album).jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            if let artist = media.artist { Text(artist).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1) }
+            if previewSize == .large, let album = media.album { Text(album).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1) }
         }
     }
 
@@ -2066,7 +2066,7 @@ private struct DockMediaScrubber: View {
                 }
             }
             .jrbarType(.caption).fontWeight(.medium).monospacedDigit()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
         }
         .help("Drag to seek")
     }

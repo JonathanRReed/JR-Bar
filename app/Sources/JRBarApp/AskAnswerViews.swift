@@ -57,7 +57,7 @@ struct AskHoldRing: View {
 struct AskPreviewLine: View {
     let text: String
     var size: CGFloat = 11
-    var tint: Color = .secondary
+    var tint: Color = JRBarTokens.Ink.secondary
     var well = false
 
     var body: some View {

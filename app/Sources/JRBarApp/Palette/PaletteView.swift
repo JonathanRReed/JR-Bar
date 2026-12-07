@@ -88,12 +88,12 @@ struct PaletteView: View {
         return HStack(spacing: 10) {
             Image(systemName: model.inputActive ? "text.cursor" : "magnifyingglass")
                 .jrbarType(.title3).fontWeight(.medium)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .accessibilityHidden(true)
             if snapshot {
                 Text(shown.isEmpty ? placeholder : shown)
                     .jrbarType(.heading)
-                    .foregroundStyle(shown.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
+                    .foregroundStyle(shown.isEmpty ? AnyShapeStyle(JRBarTokens.Ink.tertiary) : AnyShapeStyle(.primary))
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 TextField("", text: fieldText, prompt: Text(placeholder))
@@ -107,7 +107,7 @@ struct PaletteView: View {
                 // this row.
                 Text(selected.title)
                     .jrbarType(.callout).fontWeight(.medium)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -180,7 +180,7 @@ struct PaletteView: View {
             ForEach(sections) { section in
                 Text(section.section.title)
                     .jrbarType(.caption).fontWeight(.semibold)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .padding(.horizontal, 20)
                     .padding(.top, 10)
                     .padding(.bottom, 4)
@@ -210,7 +210,7 @@ struct PaletteView: View {
         VStack(spacing: 10) {
             Image(systemName: model.searching ? "hourglass" : "magnifyingglass")
                 .jrbarType(.title1).fontWeight(.regular)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .frame(width: 52, height: 52)
                 .background(Circle().fill(RadialGradient(colors: [Color.primary.opacity(0.10), Color.primary.opacity(0.03)],
                                                          center: .center, startRadius: 3, endRadius: 28)))
@@ -220,7 +220,7 @@ struct PaletteView: View {
             if !model.searching {
                 Text("Try an app, a session, or a verb — “hide”, “quiet 45m”, “scene”.")
                     .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -236,7 +236,7 @@ struct PaletteView: View {
                 .frame(width: 16, height: 16)
                 .accessibilityHidden(true)
             Text((model.inputItem ?? model.selected)?.section.title ?? "JR-Bar")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .lineLimit(1)
             PaletteWaitNote(since: model.searchingSince)
             Spacer(minLength: 8)
@@ -317,7 +317,7 @@ struct PaletteRowView: View {
                 if let subtitle = item.subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .jrbarType(.body)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .layoutPriority(0)
@@ -329,7 +329,7 @@ struct PaletteRowView: View {
             }
             Text(item.kind) // jrbar-token-exception: PaletteItem.kind contains display titles
                 .jrbarType(.callout)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -456,7 +456,7 @@ struct PaletteActionPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(item.title)
                 .jrbarType(.caption).fontWeight(.semibold)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .lineLimit(1)
                 .padding(.horizontal, 14)
                 .padding(.top, 10)
@@ -464,7 +464,7 @@ struct PaletteActionPanel: View {
             if actions.isEmpty {
                 Text("No matching actions")
                     .jrbarType(.callout)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
             } else if actions.count <= Self.unscrolledLimit || snapshot {
@@ -486,7 +486,7 @@ struct PaletteActionPanel: View {
                 if snapshot {
                     Text(model.actionQuery.isEmpty ? "Search for actions…" : model.actionQuery)
                         .jrbarType(.body)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(JRBarTokens.Ink.tertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     TextField("", text: Binding(get: { model.actionQuery }, set: { model.actionQuery = $0 }),
@@ -516,11 +516,11 @@ struct PaletteActionPanel: View {
         HStack(spacing: 10) {
             Image(systemName: action.symbol)
                 .jrbarType(.body).fontWeight(.medium)
-                .foregroundStyle(action.isDestructive ? AnyShapeStyle(JRBarUI.Tone.failure.color) : AnyShapeStyle(.secondary))
+                .foregroundStyle(action.isDestructive ? AnyShapeStyle(JRBarUI.Tone.failure.textColor) : AnyShapeStyle(JRBarTokens.Ink.secondary))
                 .frame(width: 18)
             Text(action.title)
                 .jrbarType(.body)
-                .foregroundStyle(action.isDestructive ? AnyShapeStyle(JRBarUI.Tone.failure.color) : AnyShapeStyle(.primary))
+                .foregroundStyle(action.isDestructive ? AnyShapeStyle(JRBarUI.Tone.failure.textColor) : AnyShapeStyle(.primary))
                 .lineLimit(1)
             Spacer(minLength: 8)
             if let chord = item.shortcut(for: action) {
@@ -548,7 +548,7 @@ struct PaletteKeycaps: View {
             ForEach(Array(caps.enumerated()), id: \.offset) { _, cap in
                 Text(cap)
                     .jrbarType(.caption).fontWeight(.medium).fontDesign(.rounded)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .frame(minWidth: 18, minHeight: 18)
                     .padding(.horizontal, cap.count > 1 ? 4 : 0)
                     .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
@@ -589,7 +589,7 @@ struct PaletteHUDView: View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
                 .jrbarType(.body).fontWeight(.semibold)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
             Text(text)
                 .jrbarType(.body).fontWeight(.medium)
                 .lineLimit(1)

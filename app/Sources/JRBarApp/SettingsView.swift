@@ -114,7 +114,7 @@ struct SettingsSearchResults: View {
         let results = store.searchHits
         if results.isEmpty {
             Text("No settings match.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
         } else {
             ForEach(results) { entry in
                 // A row inside a card wears that card's own tile.
@@ -130,7 +130,7 @@ struct SettingsSearchResults: View {
                                 .lineLimit(1)
                             Text(entry.deviceID.flatMap { id in store.deviceEntries.first { $0.id == id }?.name } ?? entry.destination)
                                 .jrbarType(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                                 .lineLimit(1)
                         }
                     }

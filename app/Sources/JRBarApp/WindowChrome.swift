@@ -88,13 +88,13 @@ struct WindowSectionTitle<Trailing: View>: View {
             if let symbol {
                 Image(systemName: symbol)
                     .jrbarType(.section)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
             }
             SectionHeader(title)
             Spacer(minLength: 8)
             trailing()
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .monospacedDigit()
         }
     }
@@ -174,13 +174,13 @@ struct WindowSearchField<Accessory: View>: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.decorative)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
             if !text.isEmpty {
                 Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(JRBarTokens.Ink.decorative)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")

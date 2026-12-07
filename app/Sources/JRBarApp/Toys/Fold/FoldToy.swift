@@ -2313,7 +2313,7 @@ private struct FoldControlsView: View {
                     FoldLiveAngle(toy: toy)
                     Text(toy.cardDetail.replacingOccurrences(of: " \u{2014} ", with: ". "))
                         .jrbarType(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("Fold state: \(toy.cardDetail)")
                 }
@@ -2374,7 +2374,7 @@ private struct FoldControlsView: View {
         HStack(spacing: 8) {
             Text(installed ? "\(name) is installed" : "\(name) isn't installed")
                 .jrbarType(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
             if !installed {
                 Link("Get \(name)", destination: link)
                     .jrbarType(.callout)

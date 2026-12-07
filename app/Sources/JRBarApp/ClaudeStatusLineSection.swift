@@ -49,7 +49,7 @@ struct ClaudeStatusLineSection: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(askToWrap, systemImage: "info.circle")
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Button("Keep Mine and Add JR-Bar's Line") { install(wrap: true) }
@@ -62,7 +62,7 @@ struct ClaudeStatusLineSection: View {
             if let failure {
                 Label(failure, systemImage: "exclamationmark.triangle.fill")
                     .jrbarType(.caption)
-                    .foregroundStyle(Tone.neutral.color)
+                    .foregroundStyle(Tone.neutral.textColor)
             }
             SettingToggle(store, SettingsFormRows.showStatusLine.title, subtitle: "\"JR-Bar · 2 working · 5h 42% used\" in Claude Code. Off keeps only the reading.",
                           path: "statusline_text_enabled", default: true)

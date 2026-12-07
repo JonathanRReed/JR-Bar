@@ -245,7 +245,7 @@ struct SeasonalSettingsSection: View {
                 }
                 HStack(spacing: JRBarTokens.Space.md) {
                     SeasonalAccent(holiday: previewHoliday, size: 44)
-                    Text(previewHoliday.when).jrbarType(.callout).foregroundStyle(.secondary)
+                    Text(previewHoliday.when).jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             SettingsFeatureMoreOptions(id: "seasonal") {
@@ -285,7 +285,7 @@ struct SeasonalSettingsSection: View {
                     ? "No birthdays found. Allow Calendar access in Notch & Shelf to choose people. Names stay on this Mac."
                     : "Choose whose birthdays to celebrate. Names stay on this Mac."
             )
-            .jrbarType(.caption).foregroundStyle(.secondary)
+            .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
             .fixedSize(horizontal: false, vertical: true)
             ForEach(people.prefix(40)) { person in
                 Toggle(

@@ -114,7 +114,7 @@ struct SettingsPointerRow: View {
         HStack(spacing: 8) {
             Text(line ?? home.line)
                 .jrbarType(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button(home.linkTitle) { follow() }

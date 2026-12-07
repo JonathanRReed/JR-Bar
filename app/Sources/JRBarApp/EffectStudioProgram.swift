@@ -478,7 +478,7 @@ struct LEDSStudioView: View {
             if let note = model.analysis.compilerNote {
                 Label(note, systemImage: "tortoise")
                     .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if model.analysis.compiled.transformed, model.analysis.compiled.accepted {
@@ -502,7 +502,7 @@ struct LEDSStudioView: View {
         let analysis = model.analysis
         if analysis.isBlank {
             Label("Write a program, compose one, or start from an example.", systemImage: "pencil.line")
-                .jrbarType(.callout).foregroundStyle(.secondary)
+                .jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
         } else if let error = analysis.strip.error {
             errorLabel(error, device: "The strip's firmware")
         } else if let error = analysis.dot.error {
@@ -511,10 +511,10 @@ struct LEDSStudioView: View {
             VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
                 Label("The firmware accepts this on the 8-LED strip and the 2-LED Dot.", systemImage: "checkmark.circle.fill")
                     .jrbarType(.callout)
-                    .foregroundStyle(Tone.done.color)
+                    .foregroundStyle(Tone.done.textColor)
                 if !analysis.dot.ignoredLines.isEmpty {
                     Text("On the Dot, line\(analysis.dot.ignoredLines.count == 1 ? "" : "s") \(analysis.dot.ignoredLines.map(String.init).joined(separator: ", ")) name only LEDs it does not have; it skips them.")
-                        .foregroundStyle(.secondary).jrbarType(.caption)
+                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 }
             }
         }
@@ -527,10 +527,10 @@ struct LEDSStudioView: View {
                   : "\(device) rejects the program",
                   systemImage: "xmark.octagon.fill")
                 .jrbarType(.callout).fontWeight(.medium)
-                .foregroundStyle(Tone.failure.color)
+                .foregroundStyle(Tone.failure.textColor)
             Text(error.kind.explanation + " A rejected program makes the device blink red six times.")
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -571,7 +571,7 @@ struct LEDSStudioView: View {
 
     private func previewBlock<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
-            Text(title).foregroundStyle(.secondary).jrbarType(.caption).fontWeight(.medium)
+            Text(title).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontWeight(.medium)
             content()
         }
     }
@@ -611,7 +611,7 @@ struct LEDSStudioView: View {
                     ? "Keep this program, then choose Studio program in Studio › Devices › Display."
                     : "Differs from the saved Studio program.")
                 .jrbarType(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Use as \(SurfaceWords.studio) program") { model.useAsStudioProgram() }
@@ -631,10 +631,10 @@ struct LEDSStudioView: View {
             Text("Startup program").font(.system(size: 13, weight: .semibold))
             Text("INIT.LED is what a SidePulse plays when it powers up, before anything talks to it.")
                 .jrbarType(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if model.devices.isEmpty {
-                Text("Plug in a strip or a Dot to burn one.").foregroundStyle(.tertiary).jrbarType(.caption)
+                Text("Plug in a strip or a Dot to burn one.").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
             }
             ForEach(model.devices, id: \.id) { device in
                 Button("Burn into \(device.name ?? (device.kind == "dot" ? "Dot" : "strip"))…") {
@@ -662,11 +662,11 @@ struct BudgetBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
             HStack {
-                Text(title).foregroundStyle(.secondary).jrbarType(.caption)
+                Text(title).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 Spacer()
                 Text("\(used) / \(limit)")
                     .jrbarType(.caption).monospacedDigit()
-                    .foregroundStyle(fraction > 1 ? Tone.failure.color : Color.secondary)
+                    .foregroundStyle(fraction > 1 ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
@@ -696,7 +696,7 @@ private struct ShelveSheet: View {
                 .onSubmit(save)
             if model.shelf.contains(where: { $0.name == name.trimmingCharacters(in: .whitespaces) }) {
                 Text("Replaces the program already shelved under this name.")
-                    .foregroundStyle(.secondary).jrbarType(.caption)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             }
             HStack {
                 Spacer()

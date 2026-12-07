@@ -66,7 +66,7 @@ struct DockWidgetPermission: View {
 
     var body: some View {
         HStack(spacing: JRBarTokens.Space.sm) {
-            Text(access.text(for: status)).jrbarType(.caption).foregroundStyle(.secondary)
+            Text(access.text(for: status)).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: JRBarTokens.Space.sm)
             if status != .granted {

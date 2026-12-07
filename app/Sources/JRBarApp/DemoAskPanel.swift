@@ -53,7 +53,7 @@ struct DemoAskTryRow: View {
                 Text("See an ask before one arrives").font(.system(size: 13, weight: .medium))
                 Text("A demo ask with Approve and Deny that answer nothing. \(DemoAsk.whereLine)")
                     .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)

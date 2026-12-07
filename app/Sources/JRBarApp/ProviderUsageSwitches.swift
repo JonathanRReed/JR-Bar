@@ -195,11 +195,11 @@ struct ProviderUsageSwitchesGroup: View {
             if model.switchRows.isEmpty {
                 if !store.isLive {
                     Text("\(MonitorWords.sentence) Turn on the background service to choose which providers show usage.")
-                        .jrbarType(.callout).foregroundStyle(.secondary)
+                        .jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
                 } else if model.loading {
-                    Text("Reading providers…").jrbarType(.callout).foregroundStyle(.secondary)
+                    Text("Reading providers…").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
                 } else if model.loadFailure == nil {
-                    Text("No provider usage controls reported.").jrbarType(.callout).foregroundStyle(.secondary)
+                    Text("No provider usage controls reported.").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
                 }
             }
             UsageConsentHeldNotice(seal: store.seal)
@@ -212,12 +212,12 @@ struct ProviderUsageSwitchesGroup: View {
             if let failure = model.failure {
                 Text(failure)
                     .jrbarType(.caption)
-                    .foregroundStyle(Tone.failure.color)
+                    .foregroundStyle(Tone.failure.textColor)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let failure = model.loadFailure {
                 HStack {
-                    Text(failure).jrbarType(.callout).foregroundStyle(.secondary)
+                    Text(failure).jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
                     Spacer()
                     Button("Retry") { model.refresh(core: store.core) }
                         .controlSize(.small)

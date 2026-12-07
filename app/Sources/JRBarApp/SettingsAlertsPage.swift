@@ -159,7 +159,7 @@ struct AlertRulesOptions: View {
                     HStack(spacing: JRBarTokens.Space.sm) {
                         DatePicker("", selection: store.minutesOfDay("dnd_schedule_start_minutes", default: 1320),
                                    displayedComponents: .hourAndMinute).labelsHidden().accessibilityLabel("Quiet hours from")
-                        Text("to").foregroundStyle(.secondary)
+                        Text("to").foregroundStyle(JRBarTokens.Ink.secondary)
                         DatePicker("", selection: store.minutesOfDay("dnd_schedule_end_minutes", default: 420),
                                    displayedComponents: .hourAndMinute).labelsHidden().accessibilityLabel("Quiet hours until")
                     }

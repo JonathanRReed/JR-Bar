@@ -34,7 +34,7 @@ struct ProviderComingSoonView: View {
                 HStack {
                     Text(Self.title)
                     Text("\(upcoming.count) providers")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .monospacedDigit()
                 }
                 .jrbarType(.callout)
@@ -59,7 +59,7 @@ struct ProviderComingSoonList: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(ProviderComingSoonView.note)
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
             TextField("Find a provider", text: $query)
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.small)
@@ -67,14 +67,14 @@ struct ProviderComingSoonList: View {
             if matches.isEmpty {
                 Text("No matching providers.")
                     .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), alignment: .leading)],
                           alignment: .leading, spacing: 8) {
                     ForEach(matches) { provider in
                         Text(provider.name)
                             .jrbarType(.callout)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityLabel("\(provider.name), coming soon")

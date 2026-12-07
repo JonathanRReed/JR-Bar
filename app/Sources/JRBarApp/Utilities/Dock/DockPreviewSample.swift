@@ -172,7 +172,7 @@ private struct DockSampleDesk: View {
             // it from the glass's foot, clear of the Dock.
             Text("\(Int(air.rounded())) pt")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Tone.ask.color)
+                .foregroundStyle(Tone.ask.textColor)
                 .padding(.leading, 3)
                 .fixedSize()
                 .frame(height: roomy ? band : nil)

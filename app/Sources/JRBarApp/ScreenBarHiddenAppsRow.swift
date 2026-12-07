@@ -63,7 +63,7 @@ struct ScreenBarHiddenAppsRow: View {
                 Image(systemName: "xmark.circle.fill")
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .accessibilityLabel("Show over \(ShelfShakeExclusionsRow.name(of: id)) again")
         }
         .jrbarType(.callout)

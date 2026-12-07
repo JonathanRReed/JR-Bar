@@ -117,7 +117,7 @@ struct UsageProviderDetail: View {
                 ClockedReadout(clock: store.readoutClock) { _ in
                     if store.isCelebrating(provider.identity) {
                         Label("Window reset", systemImage: "arrow.counterclockwise.circle.fill")
-                            .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.reset)
+                            .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.resetText)
                     }
                 }
             }

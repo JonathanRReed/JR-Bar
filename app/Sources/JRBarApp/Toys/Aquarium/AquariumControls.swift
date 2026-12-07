@@ -30,7 +30,7 @@ struct AquariumControlsView: View {
                         .accessibilityLabel(toy.activitySummary)
                     Text(AquariumActivityPresentation.rewardHelp)
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 SettingGroup("Appearance") {

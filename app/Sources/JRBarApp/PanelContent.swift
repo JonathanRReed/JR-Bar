@@ -305,7 +305,7 @@ struct PanelAgentView: View {
                         }
                         if agent.row.activity == .done || agent.row.activity == .failed {
                             Text(agent.row.activity.word).font(JRBarTokens.TypeStyle.caption.font)
-                                .foregroundStyle(agent.row.activity == .failed ? JRBarTokens.Ink.failure : JRBarTokens.Ink.done)
+                                .foregroundStyle(agent.row.activity == .failed ? JRBarTokens.Ink.failureText : JRBarTokens.Ink.doneText)
                         }
                         ClockedReadout(clock: store.readoutClock) { now in
                             if let elapsed = agent.row.elapsedText(now: now) {
@@ -396,7 +396,7 @@ struct PanelProviderSection: View {
                             gauge(usage)
                             if let health = store.localProviderHealth(usage, at: now.timeIntervalSince1970) {
                                 Text(health).font(JRBarTokens.TypeStyle.caption.font)
-                                    .foregroundStyle(JRBarTokens.Ink.failure).lineLimit(1).truncationMode(.tail)
+                                    .foregroundStyle(JRBarTokens.Ink.failureText).lineLimit(1).truncationMode(.tail)
                                     .padding(.horizontal, JRBarTokens.Space.md)
                                     .accessibilityLabel(health)
                             }
@@ -421,7 +421,7 @@ struct PanelProviderSection: View {
     private var accountEditor: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
             TextField("Account name", text: $store.accountName)
-            if let error = store.accountNameError { Text(error).foregroundStyle(Tone.failure.color) }
+            if let error = store.accountNameError { Text(error).foregroundStyle(Tone.failure.textColor) }
             HStack {
                 Button("Cancel") { store.accountToName = nil }
                 Spacer()
@@ -645,7 +645,7 @@ struct PanelTitleBar: View {
             if !store.isLive {
                 Label("Reconnecting…", systemImage: "circle.fill")
                     .font(JRBarTokens.TypeStyle.caption.font)
-                    .foregroundStyle(Tone.warning.color)
+                    .foregroundStyle(Tone.warning.textColor)
                     .help(store.connectionDescription)
             }
         }

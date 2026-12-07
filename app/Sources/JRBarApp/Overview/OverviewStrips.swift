@@ -31,13 +31,13 @@ struct OverviewSummaryStrip: View {
             }
             if let whole = store.wholeRosterPhrase {
                 // The counts above are this view's; this is everyone's.
-                Text(whole).foregroundStyle(.tertiary).lineLimit(1)
+                Text(whole).foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1)
             }
             Spacer()
             if store.loading {
                 DelayedWait(size: 12)
             } else if let loadedAt = store.loadedAt {
-                Text("Updated \(loadedAt, style: .time)").foregroundStyle(.tertiary).jrbarType(.caption)
+                Text("Updated \(loadedAt, style: .time)").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
             }
         }
         .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
@@ -92,7 +92,7 @@ struct OverviewConnectionsStrip: View {
                 if let subtitle = link.subtitle {
                     Text(subtitle)
                         .jrbarType(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(JRBarTokens.Ink.tertiary)
                         .lineLimit(1)
                 }
             }

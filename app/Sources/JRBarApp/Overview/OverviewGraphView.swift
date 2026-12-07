@@ -32,9 +32,9 @@ struct OverviewGraphView: View {
             GraphHeader(store: store, nodes: nodes, layout: layout)
             if !store.isLive, !store.roster.isEmpty {
                 HStack(spacing: 6) {
-                    Image(systemName: "bolt.horizontal.circle").foregroundStyle(Tone.neutral.color)
+                    Image(systemName: "bolt.horizontal.circle").foregroundStyle(Tone.neutral.textColor)
                     Text("\(MonitorWords.sentence) Showing the last roster it reported.")
-                        .jrbarType(.caption).foregroundStyle(.secondary)
+                        .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
                     Spacer()
                 }
                 .padding(.horizontal, 12).padding(.vertical, 5)
@@ -164,7 +164,7 @@ private struct GraphStateChip: View {
         HStack(spacing: 5) {
             Circle().fill(activity.tint).frame(width: 7, height: 7)
             Text(label)
-                .foregroundStyle(activity.wordIsLoud ? activity.tint : .secondary)
+                .foregroundStyle(activity.wordIsLoud ? activity.textTint : JRBarTokens.Ink.secondary)
                 .lineLimit(1)
         }
         .jrbarType(.caption).fontWeight(.medium)
@@ -643,7 +643,7 @@ private struct GraphHoverCard: View {
                 ProviderTile(style: style, size: Self.mark)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(node.label).jrbarType(.callout).fontWeight(.semibold).lineLimit(2)
-                    Text(whereLine).jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(whereLine).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
                 }
             }
             row {
@@ -652,13 +652,13 @@ private struct GraphHoverCard: View {
                 Text(stateLine)
                     .jrbarType(.caption).fontWeight(.medium)
                     .monospacedDigit()
-                    .foregroundStyle(node.activity.wordIsLoud ? node.activity.tint : .primary)
+                    .foregroundStyle(node.activity.wordIsLoud ? node.activity.textTint : .primary)
             }
             if let provenance = node.provenance { row("square.stack", provenance) }
             if let ask = session.ask {
                 Text(ask.summary ?? ask.preview ?? "Waiting on you")
                     .jrbarType(.caption)
-                    .foregroundStyle(Tone.neutral.color)
+                    .foregroundStyle(Tone.neutral.textColor)
                     .lineLimit(3)
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -676,7 +676,7 @@ private struct GraphHoverCard: View {
                 row("person.2", session.workers == 1 ? "1 worker" : "\(session.workers) workers")
             }
             Text(store.canOpen(entry) ? "Click to inspect · double-click to open" : "On the peer Mac · click to inspect")
-                .jrbarType(.caption).foregroundStyle(.tertiary)
+                .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
                 .padding(.leading, Self.mark + Self.gutter)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -701,7 +701,7 @@ private struct GraphHoverCard: View {
             Text(words).lineLimit(1)
         }
         .jrbarType(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(JRBarTokens.Ink.secondary)
     }
 
     private var whereLine: String {
@@ -750,7 +750,7 @@ private struct GraphHubCard: View {
                 ProviderTile(style: style, size: GraphHoverCard.mark)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(style.name).jrbarType(.callout).fontWeight(.semibold)
-                    Text(reach).jrbarType(.caption).foregroundStyle(.secondary)
+                    Text(reach).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
                 }
             }
             // A busy provider's states wrap onto a second row, words kept.
@@ -786,7 +786,7 @@ private struct GraphZoomControls: View {
             Text("\(Int((scale * 100).rounded()))%")
                 .jrbarType(.caption).fontWeight(.medium)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .frame(width: 42)
             button("plus", help: "Zoom in (⌘+)") { zoom(1.25) }
                 .keyboardShortcut("=", modifiers: .command)
@@ -808,7 +808,7 @@ private struct GraphZoomControls: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(JRBarTokens.Ink.secondary)
         .help(help)
         .accessibilityLabel(help)
     }
@@ -824,16 +824,16 @@ private struct GraphStatusToast: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: isError ? "xmark.octagon.fill" : "checkmark.circle.fill")
-                .foregroundStyle(isError ? Tone.failure.color : Tone.done.color)
+                .foregroundStyle(isError ? Tone.failure.textColor : Tone.done.textColor)
             Text(text)
-                .foregroundStyle(isError ? Tone.failure.color : .primary)
+                .foregroundStyle(isError ? Tone.failure.textColor : .primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Button(action: dismiss) {
                 Image(systemName: "xmark").jrbarType(.caption).fontWeight(.semibold)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(JRBarTokens.Ink.tertiary)
             .accessibilityLabel("Dismiss status")
         }
         .jrbarType(.caption)

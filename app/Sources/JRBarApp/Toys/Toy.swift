@@ -233,7 +233,7 @@ struct ToyCard: View {
                         }
                         Text(toy.blurb)
                             .jrbarType(.callout)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -248,7 +248,7 @@ struct ToyCard: View {
             if toy.switchLabel != toy.name {
                 Text(toy.switchLabel)
                     .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
             }
             Toggle(toy.switchLabel, isOn: toggle)
                 .labelsHidden()
@@ -304,7 +304,7 @@ struct ToyCostCapsule: View {
     var body: some View {
         Label(line, systemImage: "gauge.with.dots.needle.33percent")
             .jrbarType(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .labelStyle(.titleAndIcon)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)

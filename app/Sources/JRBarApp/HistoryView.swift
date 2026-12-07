@@ -229,10 +229,10 @@ struct HistoryFilterBar: View {
         VStack(alignment: .trailing, spacing: 1) {
             Text(title)
                 .jrbarType(.caption).fontWeight(.medium)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
             Text(detail)
                 .jrbarType(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
         }
         .monospacedDigit()
     }
@@ -440,7 +440,7 @@ struct FilterChip<Label: View>: View {
                 .jrbarType(.caption).fontWeight(.medium)
                 .lineLimit(1)
                 .fixedSize()
-                .foregroundStyle(selected ? accent : .primary.opacity(0.8))
+                .foregroundStyle(selected ? (Tone.textColor(matching: accent) ?? accent) : .primary.opacity(0.8))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3.5)
                 .background(Capsule().fill(selected ? accent.opacity(0.16) : Color.primary.opacity(hovering ? 0.08 : 0.05)))
@@ -463,7 +463,7 @@ struct DayHeader: View {
             Text("\(count)")
                 .jrbarType(.caption).fontWeight(.semibold)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(Capsule().fill(Color.primary.opacity(0.07)))
@@ -497,9 +497,9 @@ enum HistoryKindStyle {
         switch kind {
         case "completed": return Tone.done.color
         case "asked", "ask_expired": return Tone.ask.color
-        case "answered": return .blue
+        case "answered": return Tone.working.color
         case "failed": return Tone.failure.color
-        case "quota_crossed": return .purple
+        case "quota_crossed": return Tone.reset.color
         case "started": return .secondary
         default: return .secondary
         }
@@ -568,7 +568,7 @@ struct HistoryRowView: View {
         } else if store.isLoadingTimeline(row) {
             HStack(spacing: 6) {
                 DelayedWait(size: 12)
-                Text("Reading the transcript…").jrbarType(.caption).foregroundStyle(.tertiary)
+                Text("Reading the transcript…").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
             }
         }
     }
@@ -577,7 +577,7 @@ struct HistoryRowView: View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 10) {
                 Text(HistoryStore.clock(row.date))
-                    .jrbarType(.caption).monospacedDigit().foregroundStyle(.tertiary)
+                    .jrbarType(.caption).monospacedDigit().foregroundStyle(JRBarTokens.Ink.tertiary)
                     .lineLimit(1)
                     // Room for "12:35 PM" on a 12-hour clock.
                     .frame(width: 56, alignment: .trailing)
@@ -589,12 +589,12 @@ struct HistoryRowView: View {
                         if row.kind == "started", store.isLiveSession(row.session) {
                             Text("still running")
                                 .jrbarType(.caption).fontWeight(.semibold)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                         }
                         if !folded.isEmpty {
                             Text("+\(folded.count)")
                                 .jrbarType(.caption).fontWeight(.medium).monospacedDigit()
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(JRBarTokens.Ink.tertiary)
                                 .help(Self.foldedHelp(folded))
                         }
                         if store.isUnseen(row) {
@@ -602,14 +602,14 @@ struct HistoryRowView: View {
                         }
                     }
                     if let detail = row.displayDetail {
-                        Text(detail).jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Text(detail).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).truncationMode(.middle)
                     } else {
-                        Text(style.name).jrbarType(.caption).foregroundStyle(.tertiary)
+                        Text(style.name).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
                     }
                 }
                 Spacer(minLength: 8)
                 Text(HistoryStore.duration(row.duration) ?? "")
-                    .jrbarType(.caption).fontWeight(.medium).monospacedDigit().foregroundStyle(.secondary)
+                    .jrbarType(.caption).fontWeight(.medium).monospacedDigit().foregroundStyle(JRBarTokens.Ink.secondary)
                     .frame(width: 58, alignment: .trailing)
                     .help(row.duration.map { "Took \(Int(saturating: $0.rounded())) s" } ?? "")
                 if resumable, hovering || selected {
@@ -619,7 +619,7 @@ struct HistoryRowView: View {
                         .help("Resume this session in the terminal it ran in")
                 } else {
                     Image(systemName: "arrow.up.forward.square")
-                        .jrbarType(.caption).foregroundStyle(.tertiary)
+                        .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.decorative)
                         .opacity(hovering && openable ? 1 : 0)
                 }
                 if expandable {
@@ -629,7 +629,7 @@ struct HistoryRowView: View {
                         Image(systemName: "chevron.right")
                             .jrbarType(.caption).fontWeight(.semibold)
                             .rotationEffect(.degrees(expanded ? 90 : 0))
-                            .foregroundStyle(expanded ? .secondary : .tertiary)
+                            .foregroundStyle(expanded ? JRBarTokens.Ink.secondary : JRBarTokens.Ink.tertiary)
                             .frame(width: 16, height: 16)
                             .contentShape(Rectangle())
                     }
@@ -741,19 +741,19 @@ struct EventLogView: View {
                 .jrbarType(.caption).fontWeight(.semibold)
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .background(Color.secondary.opacity(0.14), in: .capsule)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .accessibilityLabel("Events: historical, read only")
             Text(EventLogWords.banner(kept: store.replay.retained, dropped: store.replay.dropped,
                                       incomplete: store.replay.resyncRequired))
-                .jrbarType(.caption).foregroundStyle(.secondary)
+                .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
             Spacer()
             if store.replay.liveAttention > 0 {
                 Label(EventLogWords.needYou(store.replay.liveAttention), systemImage: "exclamationmark.bubble")
                     .jrbarType(.caption).fontWeight(.medium)
-                    .foregroundStyle(Tone.neutral.color)
+                    .foregroundStyle(Tone.neutral.textColor)
             }
             if let error = store.replay.error {
-                Text(error).jrbarType(.caption).foregroundStyle(Tone.failure.color).lineLimit(1)
+                Text(error).jrbarType(.caption).foregroundStyle(Tone.failure.textColor).lineLimit(1)
             }
         }
         .padding(.horizontal, 16)
@@ -808,7 +808,7 @@ struct EventLogRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(event.at.map { UsageTime.eventStamp($0, now: Date().timeIntervalSince1970) } ?? "—")
                 .jrbarType(.caption).monospacedDigit()
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .lineLimit(1)
                 .fixedSize()
             Image(systemName: EventLogStyle.symbol(category))
@@ -820,13 +820,13 @@ struct EventLogRow: View {
                     .jrbarType(.callout).fontWeight(.medium)
                     .lineLimit(1)
                 if let detail = event.detail ?? event.message, !detail.isEmpty, detail != event.label {
-                    Text(detail).jrbarType(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Text(detail).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(2)
                 }
             }
             Spacer()
             // The kind only earns its own column when the headline doesn't already say it.
             if let kindTitle = Self.kindColumn(kind: event.kind, headline: headline) {
-                Text(kindTitle).jrbarType(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                Text(kindTitle).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1)
             }
             if store.canReveal(event) {
                 Button {
@@ -835,7 +835,7 @@ struct EventLogRow: View {
                     Image(systemName: "arrow.up.forward.square").jrbarType(.caption)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .help("Show this session in the \(SurfaceWords.agents) window")
                 .accessibilityLabel("Show in \(SurfaceWords.agents)")
             }

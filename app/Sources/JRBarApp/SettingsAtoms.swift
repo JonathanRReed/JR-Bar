@@ -117,7 +117,7 @@ struct SettingsGroupHeader: View {
     var symbol: String? = nil
     var tint: Color = .gray
     var pill: String? = nil
-    var pillTint: Color = .secondary
+    var pillTint: Color = Tone.neutral.color
     var trailing: String? = nil
 
     var body: some View {
@@ -134,7 +134,7 @@ struct SettingsGroupHeader: View {
             if let trailing {
                 Text(trailing)
                     .jrbarType(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
             }
         }
     }
@@ -288,7 +288,7 @@ struct DisclosureChevron: View {
     var body: some View {
         Image(systemName: open ? "chevron.down" : "chevron.right")
             .font(JRBarTokens.TypeStyle.caption.font)
-            .foregroundStyle(hovering ? .primary : .secondary)
+            .foregroundStyle(hovering ? .primary : JRBarTokens.Ink.secondary)
             .frame(width: 22, height: 22)
             .accessibilityHidden(true)
     }
@@ -341,7 +341,7 @@ struct ChipToggleStyle: ToggleStyle {
                 configuration.label
             }
             .jrbarType(.callout).fontWeight(.medium)
-            .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+            .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(JRBarTokens.Ink.secondary))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(Capsule().fill(on ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05)))
@@ -482,7 +482,7 @@ struct SettingGroup<Header: View, Content: View>: View {
             } else {
                 header()
                     .jrbarType(.callout).fontWeight(.semibold)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .padding(.top, SettingsMetrics.m)
                     .padding(.bottom, 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -738,7 +738,7 @@ struct MultiSelectMenu: View {
                 }
             } label: {
                 Text(Self.summary(selected: selected, options: options))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
             }
             .fixedSize()
@@ -821,7 +821,7 @@ struct Provided<Content: View>: View {
                 .settingControl(recordsControl ? paths : [])
                 .disabled(!provided || !store.isLive)
             if let reason = Self.reason(live: store.isLive, hasDocument: store.hasDocument, provided: provided) {
-                Text(reason).jrbarType(.caption).foregroundStyle(.secondary) // jrbar-token-exception: SettingAvailability.reason returns a sentence
+                Text(reason).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary) // jrbar-token-exception: SettingAvailability.reason returns a sentence
             }
         }
     }
@@ -845,7 +845,7 @@ struct SettingLabel: View {
                     .jrbarType(.caption)
                     // A disabled row's line is often the reason it is disabled,
                     // so it stays readable, only dimmer.
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .environment(\.isEnabled, true)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -873,7 +873,7 @@ struct ValueText: View {
     var body: some View {
         Text(text)
             .monospacedDigit()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .environment(\.isEnabled, true)
             .frame(width: width, alignment: .trailing)
     }

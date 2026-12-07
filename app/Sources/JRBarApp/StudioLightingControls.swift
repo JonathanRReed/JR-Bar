@@ -120,7 +120,7 @@ struct ColorVisionNote: View {
     private func pairRow<Trailing: View>(_ text: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(text)
-                .jrbarType(.callout).foregroundStyle(.secondary)
+                .jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
             trailing()
@@ -301,7 +301,7 @@ struct SwatchTitle: View {
                     .fixedSize()
                 Text(hex.uppercased())
                     .font(JRBarTokens.TypeStyle.caption.font.monospaced())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
                     .fixedSize()
             }
             Text(name)
@@ -321,11 +321,11 @@ struct FadeRow: View {
         Provided(store, floorPath, ceilingPath) {
             SettingsRow(mode.capitalized) {
                 HStack(spacing: 10) {
-                    Text("Floor").jrbarType(.callout).foregroundStyle(.secondary)
+                    Text("Floor").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
                     Slider(value: store.double(floorPath, default: 0.01), in: 0...1).frame(width: 90)
                         .accessibilityLabel("\(mode.capitalized) floor")
                     ValueText(text: SettingsStore.percent(store.values.double(SettingsPath(floorPath)) ?? 0.01), width: 40)
-                    Text("Ceiling").jrbarType(.callout).foregroundStyle(.secondary).padding(.leading, 6)
+                    Text("Ceiling").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary).padding(.leading, 6)
                     Slider(value: store.double(ceilingPath, default: 0.5), in: 0...1).frame(width: 90)
                         .accessibilityLabel("\(mode.capitalized) ceiling")
                     ValueText(text: SettingsStore.percent(store.values.double(SettingsPath(ceilingPath)) ?? 0.5), width: 40)

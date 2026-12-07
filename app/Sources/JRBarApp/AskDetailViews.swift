@@ -64,7 +64,7 @@ struct AskDetailToggle: View {
     let ask: CoreAsk
     var labelled = false
     var size: CGFloat = 9
-    var tint: Color = .secondary
+    var tint: Color = JRBarTokens.Ink.secondary
     var expansion: AskExpansion = .shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

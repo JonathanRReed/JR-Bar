@@ -66,7 +66,7 @@ struct AgentRow: View {
                     Circle().fill(statusColor).frame(width: 6, height: 6)
                     Text(statusWord)
                         .jrbarType(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .lineLimit(1)
                 }
                 statusLine
@@ -105,7 +105,7 @@ struct AgentRow: View {
             // The reply's own words, where the click happened.
             Text(note.text)
                 .jrbarType(.caption)
-                .foregroundStyle(note.isError ? Tone.failure.color : Color.secondary)
+                .foregroundStyle(note.isError ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .transition(.opacity)
@@ -114,7 +114,7 @@ struct AgentRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(reason) // jrbar-token-exception: HooksDoctor.repairReason returns a sentence
                     .jrbarType(.caption)
-                    .foregroundStyle(Tone.neutral.color)
+                    .foregroundStyle(Tone.neutral.textColor)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 if showsActions {
@@ -128,7 +128,7 @@ struct AgentRow: View {
         } else if let doctor, let line = HooksDoctor.line(doctor) {
             Text(line)
                 .jrbarType(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .help("From the background service's hook doctor")

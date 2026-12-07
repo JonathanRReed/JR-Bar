@@ -120,7 +120,7 @@ struct ShortcutRecorderField: View {
                         onChange(nil)
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(JRBarTokens.Ink.decorative)
                     }
                     .buttonStyle(.plain)
                     .help("Clear this shortcut")
@@ -131,7 +131,7 @@ struct ShortcutRecorderField: View {
                 HStack(spacing: 6) {
                     Text("\(takeover.chord.displayString) is “\(takeover.holder.title)”.")
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                     Button("Use Here") {
                         onTakeOver?(takeover.holder.id)
                         onChange(takeover.chord)
@@ -144,7 +144,7 @@ struct ShortcutRecorderField: View {
             } else if let problem {
                 Text(problem)
                     .jrbarType(.caption)
-                    .foregroundStyle(Tone.neutral.color)
+                    .foregroundStyle(Tone.neutral.textColor)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 240, alignment: .trailing)
             }
@@ -175,7 +175,7 @@ struct ShortcutRecorderField: View {
         } else {
             Text("Record Shortcut")
                 .jrbarType(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
         }
     }
 

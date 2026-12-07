@@ -33,7 +33,7 @@ extension AquariumView {
                             HStack(spacing: 4) {
                                 Image(systemName: "flame.fill")
                                     .jrbarType(.caption).fontWeight(.semibold)
-                                    .foregroundStyle(Tone.neutral.color.gradient)
+                                    .foregroundStyle(Tone.neutral.textColor.gradient)
                                     .symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? 0 : game.streakDays)
                                 Text("\(game.streakDays)d")
                             }
@@ -151,7 +151,7 @@ extension AquariumView {
                 HStack(spacing: 4) {
                     Image(systemName: "leaf.fill")
                         .jrbarType(.caption).fontWeight(.semibold)
-                        .foregroundStyle(Tone.live.color.gradient)
+                        .foregroundStyle(Tone.live.textColor.gradient)
                     Text("+\(waiting.formatted()) ready")
                         .contentTransition(.numericText())
                 }
@@ -379,7 +379,7 @@ extension AquariumView {
             }
             Text(TankReefWords.care(game))
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 4)
         }
@@ -396,7 +396,7 @@ extension AquariumView {
                      ? "A tap adds a tenth. A snail brings it in at the plain rate while the tank is closed."
                      : "The reef fills as agents work, finish runs and have their asks answered. It never empties on its own.")
                     .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 6)
@@ -431,7 +431,7 @@ extension AquariumView {
                         Text("Level \(level)")
                             .jrbarType(.caption)
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                     if best {
                         Text("Pays back soonest")
@@ -441,7 +441,7 @@ extension AquariumView {
                 }
                 Text(TankReefWords.line(builder, game: game))
                     .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -490,7 +490,7 @@ extension AquariumView {
                     Text(category.displayName.uppercased())
                         .jrbarType(.caption).fontWeight(.semibold)
                         .tracking(0.6)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .padding(.leading, 4)
                     VStack(spacing: 2) {
                         ForEach(AquariumShopShelf.items(category: category, game: game),
@@ -530,23 +530,23 @@ extension AquariumView {
                         .fontWeight(.medium)
                     if let next = AquariumProgression.nextLevelAt(lifetimePearls: game.lifetimePearls) {
                         Text("\(game.lifetimePearls.formatted()) of \(next.formatted()) pearls")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                     Spacer(minLength: 4)
                     if game.streakDays > 1 {
                         Label("\(game.streakDays)d", systemImage: "flame.fill")
-                            .foregroundStyle(Tone.neutral.color)
+                            .foregroundStyle(Tone.neutral.textColor)
                     }
                 }
                 if let goal = game.dailyGoal {
                     HStack(spacing: 6) {
                         Image(systemName: goal.claimed ? "checkmark.circle.fill" : "target")
-                            .foregroundStyle(goal.claimed ? AnyShapeStyle(Tone.done.color) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(goal.claimed ? AnyShapeStyle(Tone.done.textColor) : AnyShapeStyle(JRBarTokens.Ink.secondary))
                         Text(goal.kind.displayName)
                         Spacer(minLength: 4)
                         Text(goal.claimed ? "Done" : "\(min(goal.progress, goal.target)) of \(goal.target)")
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                 }
             }
@@ -574,14 +574,14 @@ extension AquariumView {
                 if unlocked {
                     Text(item.detail)
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Label("Unlocks at tank level \(AquariumProgression.tierUnlockLevel(tier: item.tier))",
                           systemImage: "lock.fill")
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
             }
             Spacer(minLength: 6)
@@ -835,13 +835,13 @@ extension AquariumView {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: at != nil ? "checkmark.seal.fill" : "seal")
                             .font(.system(size: 11))
-                            .foregroundStyle(at != nil ? AnyShapeStyle(Color.yellow.gradient) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(at != nil ? AnyShapeStyle(Color.yellow.gradient) : AnyShapeStyle(JRBarTokens.Ink.secondary))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(achievement.title)
                                 .font(.system(size: 11.5, weight: .medium))
                             Text(achievement.detail)
                                 .jrbarType(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                                 .lineLimit(2)
                         }
                         Spacer(minLength: 4)
@@ -849,7 +849,7 @@ extension AquariumView {
                             Text(Date(timeIntervalSince1970: at),
                                  format: .dateTime.month(.abbreviated).day())
                                 .jrbarType(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                         }
                     }
                     .opacity(at == nil ? 0.55 : 1)
@@ -861,12 +861,12 @@ extension AquariumView {
                 Text("ACHIEVEMENTS")
                     .jrbarType(.caption).fontWeight(.semibold)
                     .tracking(0.6)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                 Spacer()
                 Text("\(earned) of \(AquariumAchievement.allCases.count)")
                     .jrbarType(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
             }
         }
         .padding(.horizontal, 4)

@@ -348,7 +348,7 @@ struct DockUtilityControls: View {
                     utility.dismissRecoveredHoldNote()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 .buttonStyle(.plain)
                 .help("Dismiss")
@@ -465,7 +465,7 @@ struct DockUtilityControls: View {
                         exclusions.wrappedValue.removeAll { $0 == bundleID }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                     .buttonStyle(.plain)
                     .help("\(restore): \(appName(for: bundleID))")

@@ -120,7 +120,7 @@ struct FirmwareSheetContent: View {
     private func bulletRow(_ bullet: FirmwareBullet) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: SettingsMetrics.m) {
             Image(systemName: bullet.symbol)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .frame(width: 20)
                 .accessibilityHidden(true)
             Text(bullet.text)
@@ -162,7 +162,7 @@ struct FirmwareSheetContent: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label).fontWeight(.medium)
                 if let detail {
-                    Text(detail).jrbarType(.callout).foregroundStyle(.secondary)
+                    Text(detail).jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 if let figure {
                     Text(figure)
@@ -188,7 +188,7 @@ struct FirmwareSheetContent: View {
                     Text(line).fixedSize(horizontal: false, vertical: true)
                 }
                 if let took = result.tookLine {
-                    Text(took).jrbarType(.callout).foregroundStyle(.secondary)
+                    Text(took).jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -234,7 +234,7 @@ struct FirmwareSheetContent: View {
                 Text(title).jrbarType(.title3).fontWeight(.semibold)
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle {
-                    Text(subtitle).jrbarType(.callout).foregroundStyle(.secondary)
+                    Text(subtitle).jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

@@ -175,7 +175,7 @@ struct UsageProviderConnection: View {
                 if row.importedCredential {
                     Text("imported session")
                         .font(JRBarTokens.TypeStyle.caption.font)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(JRBarTokens.Ink.tertiary)
                         .help("This credential came from a consented browser import; revoking the consent removes it while it is still the imported value.")
                 }
             }
@@ -187,13 +187,13 @@ struct UsageProviderConnection: View {
                     HStack(spacing: 6) {
                         Image(systemName: "checkmark.shield")
                             .font(JRBarTokens.TypeStyle.caption.font)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                         Text("\(consent.browser) · \(consent.profile)")
                             .font(JRBarTokens.TypeStyle.caption.font)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                         Text(consent.fields.joined(separator: ", "))
                             .font(JRBarTokens.TypeStyle.caption.font)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(JRBarTokens.Ink.tertiary)
                         Spacer()
                         Button("Revoke") { store.revokeConsent(providerID: provider.id, consent: consent) }
                             .controlSize(.mini)
@@ -319,7 +319,7 @@ struct ProviderFixControls: View {
             if let action = provider.action, !action.isEmpty {
                 Text(action)
                     .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
                     .help(provider.reason?.replacingOccurrences(of: "_", with: " ") ?? action)
             }
@@ -360,7 +360,7 @@ struct UsageConsentSwitch: View {
             .help(consent.detail)
             Text(consent.detail)
                 .font(JRBarTokens.TypeStyle.caption.font)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -427,7 +427,7 @@ struct SignInNoteLine: View {
                 .accessibilityHidden(true)
             Text(note.text)
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -443,9 +443,9 @@ struct SignInNoteLine: View {
 
     static func tint(_ tone: UsageCenterStore.SignInNote.Tone) -> Color {
         switch tone {
-        case .done: return Tone.done.color
-        case .todo: return Tone.neutral.color
-        case .info: return .secondary
+        case .done: return Tone.done.textColor
+        case .todo: return Tone.neutral.textColor
+        case .info: return JRBarTokens.Ink.secondary
         }
     }
 }
@@ -479,7 +479,7 @@ struct AddAccountButton: View {
                     .jrbarType(.headline)
                 Text("The instance id distinguishes the account — \"work\", \"personal\". The account's own credential or consented browser session is set up next, from its card's manage row.")
                     .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 260)
                 TextField("Instance id (e.g. work)", text: $instance)

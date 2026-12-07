@@ -580,21 +580,21 @@ struct RailLabelView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                     if ask?.isDestructive == true {
-                        AskRiskMark(size: 10)
+                        AskRiskMark(size: 11)
                     }
                 }
-                Text(subtitle).jrbarType(.caption).foregroundStyle(.secondary)
+                Text(subtitle).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
                 if let detail {
                     Text(detail)
                         .jrbarType(.caption)
-                        .foregroundStyle(SessionActivity.waiting.tint)
+                        .foregroundStyle(SessionActivity.waiting.textTint)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(width: 220, alignment: .leading)
                         .padding(.top, 2)
                 }
                 if let preview = ask?.previewLine {
-                    AskPreviewLine(text: preview, size: 10.5,
+                    AskPreviewLine(text: preview, size: 11,
                                    tint: ask?.isDestructive == true ? Tone.failure.color.opacity(0.85) : .secondary)
                         .frame(width: 220, alignment: .leading)
                 }
@@ -609,14 +609,14 @@ struct RailLabelView: View {
                     // no verb, just where the verbs were.
                     Text(line)
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .lineLimit(1)
                         .padding(.top, 2)
                 }
             }
             Text(number)
                 .jrbarType(.caption).fontWeight(.semibold).fontDesign(.rounded)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -671,7 +671,7 @@ struct RailAskVerbs: View {
             if let note = desk.note(for: ask.session) {
                 Text(note.text)
                     .jrbarType(.caption)
-                    .foregroundStyle(note.refused ? AnyShapeStyle(Tone.neutral.color) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(note.refused ? AnyShapeStyle(Tone.neutral.textColor) : AnyShapeStyle(JRBarTokens.Ink.secondary))
                     .lineLimit(1)
                     .truncationMode(.tail)
             } else {
