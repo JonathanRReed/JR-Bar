@@ -1,4 +1,5 @@
 import Foundation
+import JRBarTestSupport
 import Testing
 @testable import JRBarCore
 
@@ -82,7 +83,7 @@ struct WordsAndStatesTests {
                 == MonitorWords.starting)
     }
 
-    @Test("a socket JR-Bar may not open says so instead of only retrying", .timeLimit(.minutes(1)))
+    @Test("a socket JR-Bar may not open says so instead of only retrying", .hangGuard)
     func permissionRefusalReachesTheApp() async throws {
         let folder = (NSTemporaryDirectory() as NSString).appendingPathComponent("jr-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true,
