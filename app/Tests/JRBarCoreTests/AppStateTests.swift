@@ -81,6 +81,22 @@ struct AppStateTests {
         #expect(entries == ["app-state.json"], "only the state file: \(entries)")
     }
 
+    @Test("saved state and its directory are private")
+    func privateStatePermissions() throws {
+        let file = temporaryFile()
+        let directory = file.url.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o755])
+        try Data(#"{"showScreenBar":true}"#.utf8).write(to: file.url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.url.path)
+        try file.save(AppState(showScreenBar: false))
+        let parent = try FileManager.default.attributesOfItem(atPath: directory.path)
+        let state = try FileManager.default.attributesOfItem(atPath: file.url.path)
+        #expect(parent[.posixPermissions] as? Int == 0o700)
+        #expect(state[.posixPermissions] as? Int == 0o600)
+    }
+
     @Test("a partial or wrongly typed document keeps the defaults for what it lacks")
     func partialDocument() throws {
         let file = temporaryFile()

@@ -359,6 +359,12 @@ def run_startup_migration() -> MigrationReport | None:
     LaunchAgent, which an older ``jrbar setup`` installed with KeepAlive.
     """
     try:
+        from .install import purge_legacy_hook_backups
+
+        purge_legacy_hook_backups()
+    except (OSError, ValueError) as exc:
+        _log.warning("migration: hook backups not removed (%s)", type(exc).__name__)
+    try:
         from .status_bar_launch import remove_retired_launch_agents
 
         for path in remove_retired_launch_agents():

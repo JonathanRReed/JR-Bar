@@ -1656,7 +1656,7 @@ for (const event of [
                         "[[hooks.PreToolUse]]",
                         "[[hooks.PreToolUse.hooks]]",
                         'type = "command"',
-                        f"command = '''echo old >> {log}'''",
+                        f"command = '''sidepulse hook-log --provider codex --log {log}'''",
                         "",
                         "[hooks.state]",
                         'source = "keep-me"',
@@ -1679,7 +1679,7 @@ for (const event of [
             self.assertIn("jrbar.hook_client", text)
             self.assertIn("--provider codex", text)
             self.assertIn(str(log), text)
-            self.assertNotIn("echo old", text)
+            self.assertNotIn("sidepulse hook-log", text)
 
         # --- scenario: codex_installer_repeat_preserves_managed_block_before_trust_state
         """An installed Codex config must not be rewritten only to move hook tables."""
@@ -1687,7 +1687,7 @@ for (const event of [
             base = Path(tmp)
             config = base / "config.toml"
             log = base / "codex.jsonl"
-            current_command = f"fixture hook_entry.py --provider codex --log {log}"
+            current_command = f"python3 /fixture/sidepulse/hook_entry.py --provider codex --log {log}"
             events = CODEX_EVENTS
             lines = [
                 "[features]",
@@ -1741,7 +1741,7 @@ for (const event of [
             base = Path(tmp)
             config = base / "config.toml"
             log = base / "codex.jsonl"
-            current_command = f"fixture hook_entry.py --provider codex --log {log}"
+            current_command = f"python3 /fixture/sidepulse/hook_entry.py --provider codex --log {log}"
             events = CODEX_EVENTS
             lines = [
                 "[features]",
@@ -1802,7 +1802,7 @@ for (const event of [
             base = Path(tmp)
             config = base / "config.toml"
             log = base / "codex.jsonl"
-            current_command = f"fixture hook_entry.py --provider codex --log {log}"
+            current_command = f"python3 /fixture/sidepulse/hook_entry.py --provider codex --log {log}"
             events = CODEX_EVENTS
             lines = [
                 "[features]",
@@ -1831,7 +1831,7 @@ for (const event of [
                     'matcher = "*"',
                     "[[hooks.PreToolUse.hooks]]",
                     'type = "command"',
-                    "command = '''legacy hook_entry.py --provider codex'''",
+                    "command = '''python3 /legacy/sidepulse/hook_entry.py --provider codex'''",
                     "",
                     "[[hooks.PreToolUse]]",
                     'matcher = "*"',
@@ -1851,7 +1851,7 @@ for (const event of [
 
             self.assertTrue(result.changed)
             text = config.read_text()
-            self.assertNotIn("legacy hook_entry.py", text)
+            self.assertNotIn("/legacy/sidepulse/hook_entry.py", text)
             self.assertIn("echo preserve-unrelated-hook", text)
             self.assertEqual(text.count(current_command), len(events))
             self.assertEqual(text.count("# >>> jrbar hooks >>>"), 1)
@@ -2089,7 +2089,8 @@ for (const event of [
             base = Path(tmp)
             config = base / "openclaw.json"
             log = base / "openclaw.jsonl"
-            config.write_text(json.dumps({"gateway": {"port": 18789}}))
+            original = json.dumps({"gateway": {"port": 18789}}).encode()
+            config.write_bytes(original)
 
             first = install_openclaw_hooks(log, config, python_executable="python3")
             second = install_openclaw_hooks(log, config, python_executable="python3")
@@ -2110,9 +2111,7 @@ for (const event of [
             self.assertTrue((handler.parent / "HOOK.md").exists())
 
             uninstall_openclaw_hooks(log, config)
-            data = json.loads(config.read_text())
-            self.assertEqual(data["gateway"], {"port": 18789})
-            self.assertNotIn("entries", data["hooks"]["internal"])
+            self.assertEqual(config.read_bytes(), original)
             self.assertFalse(handler.parent.exists())
 
         # --- scenario: openclaw_detector_requires_exact_managed_handler_source
@@ -2215,7 +2214,7 @@ for (const event of [
             data = json.loads(config.read_text())
             commands = [hook["command"] for entry in data["hooks"]["PreToolUse"] for hook in entry["hooks"]]
             self.assertTrue(first.changed)
-            self.assertIsNotNone(first.backup_path)
+            self.assertIsNone(first.backup_path)
             self.assertFalse(second.changed)
             self.assertEqual(config.read_text(), first_text)
             self.assertEqual(commands.count(agent_deck), 1)
@@ -9163,7 +9162,7 @@ class PrivateStateSecurityTests(unittest.TestCase):
     def test_socket_and_openclaw_path_safety(self) -> None:
         """The socket is private before listen; IPC refuses symlink sockets
         and never unlinks a swapped path; the OpenClaw installer
-        round-trips privately with bounded backups and refuses a
+        round-trips privately with removable hook edits and refuses a
         symlinked hook directory."""
         # --- scenario: socket_is_private_before_listen_and_remains_functional
         import socket as socket_module
@@ -9249,8 +9248,7 @@ class PrivateStateSecurityTests(unittest.TestCase):
             self.assertTrue(socket_path.is_symlink())
             self.assertEqual(outside.read_text(), "outside")
 
-        # --- scenario: openclaw_installer_round_trip_is_private_and_backups_are_bounded
-        from jrbar.install import BACKUP_MAX_FILES, backup_file
+        # --- scenario: openclaw_installer_round_trip_keeps_no_config_copy
 
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -9264,34 +9262,24 @@ class PrivateStateSecurityTests(unittest.TestCase):
             handler_dir = base / "hooks" / "jrbar-status"
             self.assertTrue(result.changed)
             self.assertEqual(json.loads(config.read_text())["unknown"], {"keep": True})
-            self.assertEqual(result.backup_path.read_text(), json.dumps(original))
-            preserved_config = result.backup_path.read_text()
+            self.assertIsNone(result.backup_path)
             unrelated_nested = base / "unrelated-provider-state"
             unrelated_nested.mkdir(mode=0o755)
             unrelated_nested.chmod(0o755)
             for directory in (base, log.parent, handler_dir):
                 self.assertEqual(self._mode(directory), 0o700, directory)
+            self.assertEqual(self._mode(config), 0o644)
             for path in (
-                config,
-                result.backup_path,
                 log,
                 handler_dir / "handler.ts",
                 handler_dir / "HOOK.md",
             ):
                 self.assertEqual(self._mode(path), 0o600, path)
 
-            for index in range(BACKUP_MAX_FILES + 3):
-                config.write_text(str(index))
-                backup_file(config)
-            backups = sorted(base.glob("openclaw.json.bak.*"))
-            self.assertEqual(len(backups), BACKUP_MAX_FILES)
-            self.assertTrue(all(self._mode(path) == 0o600 for path in backups))
+            self.assertEqual(list(base.glob("openclaw.json.bak.*")), [])
             self.assertEqual(self._mode(unrelated_nested), 0o755)
-
-            config.write_text(json.dumps(json.loads(preserved_config)))
-            install_openclaw_hooks(log, config, python_executable="python3")
             uninstall_openclaw_hooks(log, config)
-            self.assertEqual(json.loads(config.read_text())["unknown"], {"keep": True})
+            self.assertEqual(config.read_text(), json.dumps(original))
 
         # --- scenario: openclaw_install_and_uninstall_refuse_symlink_hook_directory
         with tempfile.TemporaryDirectory() as tmp:

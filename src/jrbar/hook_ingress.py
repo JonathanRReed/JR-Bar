@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import math
 import os
+import select
 import socket
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Final
@@ -38,7 +38,7 @@ from .ipc import (
     _same_uid_peer,
     _SocketPathGuard,
 )
-from .private_io import append_private_text, ensure_private_directory
+from .private_io import ensure_private_directory
 from .state_paths import default_state_dir
 
 # Outstanding hooks (running plus queued). 32 filled in ten seconds of
@@ -238,9 +238,15 @@ def _replay_arguments(request: HookIngressRequest) -> dict[str, object]:
     capability and retain arrival-based activity age. Older replays are
     history only and never refresh live state."""
     queued_at = request.queued_at_epoch
-    if queued_at is None:
-        return {}
+    received_at = request.received_at_epoch
+    flags = {"observation_only": True} if request.observation_only else {}
+    if queued_at is None and received_at is None:
+        return flags
     from .hook import hook_logged_at
+    if queued_at is None:
+        # A decision frame can wait for admission while a later resolution
+        # reaches the monitor. Let the reducer compare their request keys.
+        return {**flags, "logged_at": hook_logged_at(received_at), "_recent_replay": request.decide_ms is not None}
     if time.time() - queued_at <= PENDING_REPLAY_HORIZON_SECONDS:
         return {"logged_at": hook_logged_at(queued_at), "_recent_replay": True}
     return {"logged_at": hook_logged_at(queued_at), "refresh": False}
@@ -372,6 +378,17 @@ def _pid_alive(pid: int) -> bool:
         return True
     return True
 
+
+def _decision_peer_open(connection: socket.socket) -> bool:
+    # The shim half-closes its write end to finish the frame. POLLHUP
+    # distinguishes a peer that has also closed its read end.
+    try:
+        poll = select.poll()
+        poll.register(connection, select.POLLOUT)
+        closed = select.POLLHUP | select.POLLERR | select.POLLNVAL
+        return all(not (flags & closed) for _, flags in poll.poll(0))
+    except (OSError, ValueError):
+        return False
 
 def _bounded_increment(value: int, amount: int = 1) -> int:
     return min(MAX_HOOK_INGRESS_METRIC_COUNT, value + max(0, amount))
@@ -610,7 +627,9 @@ class HookIngressService:
                 self._server_running = False
                 raise
 
-    def submit(self, request: HookIngressRequest) -> HookIngressDisposition:
+    def submit(
+        self, request: HookIngressRequest, *, acknowledge: Callable[[], bool] | None = None,
+    ) -> HookIngressDisposition:
         if type(request) is not HookIngressRequest:
             self.refuse_invalid()
             return HookIngressDisposition.REFUSED_INVALID
@@ -669,6 +688,11 @@ class HookIngressService:
                             error_code="refused_closed",
                         )
                         disposition = HookIngressDisposition.REFUSED_CLOSED
+                if disposition is HookIngressDisposition.ACCEPTED and acknowledge is not None:
+                    # The frame owns its queue slot, but the worker cannot
+                    # publish it until the decision acknowledgement is sent.
+                    if not acknowledge():
+                        self._pending[-1] = replace(command, request=replace(request, observation_only=True))
                 self._condition.notify_all()
         if receipt is not None:
             self._publish(receipt)
@@ -1029,8 +1053,12 @@ class HookIngressService:
         return self._decision_broker
 
     def _observe_for_decisions(self, request: HookIngressRequest) -> None:
-        """Every arriving hook may prove a parked prompt is gone, and every
-        PermissionRequest leaves the card a preview of what it wants to run."""
+        # A decide frame may have lost its peer while waiting for admission.
+        # It supplies only a timestamped observation until acknowledged.
+        if request.decide_ms is None:
+            self._observe_prompt(request)
+
+    def _observe_prompt(self, request: HookIngressRequest, peer_open: Callable[[], bool] | None = None) -> None:
         try:
             self._broker().observe(request.provider, request.payload_text)
         except Exception:
@@ -1040,7 +1068,7 @@ class HookIngressService:
         try:
             from .answer_decisions import default_ask_previews
 
-            default_ask_previews().note(request.provider, request.payload_text)
+            default_ask_previews().note(request.provider, request.payload_text, peer_open=peer_open)
         except Exception:
             pass
 
@@ -1072,11 +1100,9 @@ class HookIngressService:
         except Exception:
             return False
 
-    def _park_decision(self, request: HookIngressRequest):
-        """A ``--decide`` request the lane can hold, parked BEFORE the payload
-        is queued, so the state that shows the ask already shows it as
-        answerable. ``None`` sends the ordinary reply: the shim then prints
-        nothing and the agent's own prompt carries on."""
+
+    def _park_decision(self, request: HookIngressRequest, peer_open: Callable[[], bool] | None = None):
+        """Hold an acknowledged request before the monitor sees its payload."""
         if request.decide_ms is None:
             return None
         if self._backlog_held():
@@ -1103,6 +1129,7 @@ class HookIngressService:
                 facts,
                 wait_limit_seconds=request.decide_ms / 1000.0,
                 host_pid=request.ppid,
+                peer_open=peer_open,
             )
         except Exception:
             return None
@@ -1124,9 +1151,13 @@ class HookIngressService:
         delivered = False
         peer = _peer_pid(connection)
         try:
+            if not _decision_peer_open(connection):
+                broker.release_slot(slot)
+                return
             verdict = broker.wait(
                 slot,
-                alive=None if peer is None else (lambda: _pid_alive(peer)),
+                alive=lambda: _decision_peer_open(connection) and (peer is None or _pid_alive(peer)),
+                check_seconds=0.2,
             )
             if verdict is not None:
                 from .hook_ingress_protocol import encode_hook_decision
@@ -1193,20 +1224,35 @@ class HookIngressService:
             # can never keep a session alive (claude_statusline_source).
             disposition = self._accept_statusline(request)
         else:
+            if request.provider in {"claude", "codex"}:
+                request = replace(request, received_at_epoch=self._epoch())
             self._observe_for_decisions(request)
-            parked = self._park_decision(request)
-            disposition = self.submit(request)
-            if parked is not None and disposition is not HookIngressDisposition.ACCEPTED:
-                self._unpark(parked)
-                parked = None
+            if request.decide_ms is not None:
+                def peer_open() -> bool:
+                    return _decision_peer_open(connection)
+
+                def acknowledge_decision() -> bool:
+                    nonlocal parked
+                    if self._send_response(connection, HookIngressDisposition.ACCEPTED) and peer_open():
+                        self._observe_prompt(request, peer_open)
+                        parked = self._park_decision(request, peer_open)
+                        if peer_open():
+                            return True
+                        if parked is not None:
+                            self._unpark(parked)
+                            parked = None
+                    return False
+
+                disposition = self.submit(request, acknowledge=acknowledge_decision)
+                if disposition is HookIngressDisposition.ACCEPTED:
+                    self._note_surface(request)
+                    return parked
+            else:
+                disposition = self.submit(request)
             if disposition is HookIngressDisposition.ACCEPTED:
                 self._note_surface(request)
-        if not self._send_response(connection, disposition) and parked is not None:
-            # The hook went away before it heard the disposition: nobody is
-            # left to print a verdict.
-            self._unpark(parked)
-            parked = None
-        return parked
+        self._send_response(connection, disposition)
+        return None
 
     def _accept_statusline(self, request: HookIngressRequest) -> HookIngressDisposition:
         try:
@@ -1335,10 +1381,6 @@ class HookIngressService:
 
     def _record_rejection(self, receipt: HookIngressReceipt) -> None:
         document = {
-            "version": 1,
-            "recorded_at": datetime.now(timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"
-            ),
             "sequence": receipt.sequence,
             "provider": receipt.provider,
             "reason": receipt.outcome.value,
@@ -1347,11 +1389,7 @@ class HookIngressService:
             document["detail"] = receipt.refusal
         if receipt.frame_bytes is not None:
             document["bytes"] = receipt.frame_bytes
-        append_private_text(
-            self._rejection_path,
-            json.dumps(document, separators=(",", ":"), sort_keys=True) + "\n",
-        )
-        audit.compact_jsonl_file(self._rejection_path)
+        audit.append_hook_rejection(self._rejection_path, **document)
 
     def _outstanding_locked(self) -> int:
         running = int(

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Security
 import Testing
 @testable import JRBarCore
 
@@ -11,7 +12,71 @@ import Testing
 struct SettingsSealTests {
     static let keyBytes = Data((0..<32).map { UInt8($0 &+ 90) })
 
+    private final class MarkerThreadStore: SettingsSealKeyStoring, @unchecked Sendable {
+        private let lock = NSLock()
+        private var usedMain = false
+        var usedMainThread: Bool { lock.lock(); defer { lock.unlock() }; return usedMain }
+
+        func loadOrCreate(allowPrompt: Bool) -> SettingsSealKeyResult {
+            .key(SettingsSealKey(bytes: SettingsSealTests.keyBytes, sealedBefore: false))
+        }
+
+        func markSealed() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            usedMain = Thread.isMainThread
+            return true
+        }
+    }
+
+    @MainActor
+    @Test("recording adoption performs the Keychain write off the main thread")
+    func adoptionRecordsSealOffMainThread() async {
+        let store = MarkerThreadStore()
+        let holder = SettingsSealKeyHolder(store: store)
+        _ = holder.handoff()
+        let seal = SettingsSealCoordinator(holder: holder) { _, _ in CoreReply(id: "marker", ok: true) }
+        seal.settingsArrived(frame(["state": "not_sealed"]), authenticated: true)
+        await seal.pendingAdoption?.value
+        #expect(holder.sealedBefore)
+        #expect(!store.usedMainThread)
+    }
+
     // MARK: The item
+
+    @Test("first seal creation retries only when the Keychain rejects the no-prompt option")
+    func firstCreationWithAnOlderKeychain() {
+        let store = KeychainSettingsSealKeyStore(service: "fixture", account: "fixture")
+        let uiKey = kSecUseAuthenticationUI as String
+        var queries: [[String: Any]] = []
+        let status = store.addKeychainItem(allowPrompt: false, attributes: [:]) { query in
+            queries.append(query)
+            return queries.count == 1 ? errSecParam : errSecSuccess
+        }
+        #expect(status == errSecSuccess)
+        #expect(queries.count == 2)
+        #expect(queries.first?[uiKey] as? String == kSecUseAuthenticationUIFail as String)
+        #expect(queries.last?[uiKey] == nil)
+
+        queries.removeAll()
+        let locked = store.addKeychainItem(allowPrompt: false, attributes: [:]) { query in
+            queries.append(query)
+            return errSecInteractionNotAllowed
+        }
+        #expect(locked == errSecInteractionNotAllowed)
+        #expect(queries.count == 1)
+    }
+
+    @Test("recording a sealed item disallows Keychain prompts")
+    func recordingNeverPrompts() {
+        let store = KeychainSettingsSealKeyStore(service: "fixture", account: "fixture")
+        let key = SettingsSealKey(bytes: Self.keyBytes, sealedBefore: true)
+        let recorded = store.updateSealedKey(key) { query, changes in
+            #expect(query[kSecUseAuthenticationUI as String] as? String == kSecUseAuthenticationUIFail as String)
+            #expect(changes[kSecValueData as String] as? Data == SettingsSealKeyItem.encode(key))
+            return errSecSuccess
+        }
+        #expect(recorded)
+    }
 
     @Test("the item is 32 key bytes, plus one marker byte once the settings were sealed")
     func itemFormat() {
@@ -260,12 +325,13 @@ struct SettingsSealTests {
 
     @MainActor
     @Test("a seal the daemon already holds is recorded without asking it again")
-    func recordsAnExistingSeal() {
+    func recordsAnExistingSeal() async {
         let store = InMemorySettingsSealKeyStore()
         let daemon = Daemon()
         let seal = coordinator(store: store, daemon: daemon)
 
         seal.settingsArrived(frame(["state": "sealed"]), authenticated: true)
+        await seal.pendingMarker?.value
 
         #expect(store.stored?.sealedBefore == true && daemon.sent.isEmpty)
     }

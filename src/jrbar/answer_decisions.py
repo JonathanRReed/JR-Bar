@@ -967,6 +967,7 @@ class DecisionBroker:
         *,
         wait_limit_seconds: float,
         host_pid: int | None = None,
+        peer_open: Callable[[], bool] | None = None,
     ) -> _Slot | None:
         """Hold ``facts`` for a click; ``None`` when it will not be held --
         full, too short a wait, or a Codex prompt the owner is watching."""
@@ -983,7 +984,7 @@ class DecisionBroker:
         now = self._clock()
         with self._lock:
             self._expire_locked(now)
-            if len(self._slots) >= self._capacity:
+            if len(self._slots) >= self._capacity or (peer_open is not None and not peer_open()):
                 return None
             self._token += 1
             slot = _Slot(
@@ -1395,7 +1396,9 @@ class AskPreviews:
         self._lock = threading.Lock()
         self._rows: dict[tuple[str, str], tuple[float, str | None, str | None, dict[str, Any] | None]] = {}
 
-    def note(self, provider: object, payload_text: object) -> bool:
+    def note(
+        self, provider: object, payload_text: object, *, peer_open: Callable[[], bool] | None = None,
+    ) -> bool:
         if (
             type(provider) is not str
             or provider not in PREVIEW_PROVIDERS
@@ -1422,6 +1425,8 @@ class AskPreviews:
             return False
         now = self._clock()
         with self._lock:
+            if peer_open is not None and not peer_open():
+                return False
             self._rows[(actual, request_id)] = (now, preview, risk, detail)
             if len(self._rows) > MAX_ASK_PREVIEWS:
                 for key in sorted(self._rows, key=lambda key: self._rows[key][0])[

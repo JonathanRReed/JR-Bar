@@ -66,6 +66,7 @@ DEFAULTS: Final[Mapping[str, object]] = MappingProxyType(
         "_core_liveness_worker": None,
         "_core_pending_hints": None,
         "_core_presence": None,
+        "_core_serve_access_token": None,
         "_core_serve_server": None,
         "_core_serve_started": None,
         "_core_usage_history_service": None,

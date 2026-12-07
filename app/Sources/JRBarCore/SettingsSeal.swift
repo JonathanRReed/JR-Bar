@@ -164,12 +164,16 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
         self.account = account
     }
 
-    private func baseQuery() -> [String: Any] {
-        [
+    private func baseQuery(allowPrompt: Bool) -> [String: Any] {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
+        if !allowPrompt {
+            query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
+        }
+        return query
     }
 
     public func loadOrCreate(allowPrompt: Bool) -> SettingsSealKeyResult {
@@ -179,7 +183,7 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
             // An item of another shape is not ours to overwrite blindly.
             return .unavailable(.failed(errSecDecode))
         case .failure(let status) where status.rawValue == errSecItemNotFound:
-            return create()
+            return create(allowPrompt: allowPrompt)
         case .failure(let status):
             return .unavailable(.of(status: status.rawValue))
         }
@@ -195,17 +199,23 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
             return false
         }
         key.sealedBefore = true
+        return updateSealedKey(key) { query, changes in
+            SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+        }
+    }
+
+    func updateSealedKey(_ key: SettingsSealKey, updateItem: ([String: Any], [String: Any]) -> OSStatus) -> Bool {
         let update = [kSecValueData as String: SettingsSealKeyItem.encode(key)]
-        return SecItemUpdate(baseQuery() as CFDictionary, update as CFDictionary) == errSecSuccess
+        let query = baseQuery(allowPrompt: false)
+        return updateItem(query, update) == errSecSuccess
     }
 
     // `kSecUseAuthenticationUIFail` is the one way to refuse a prompt on the
     // file-based Keychain; Apple deprecated it with the rest of that API.
     private func read(allowPrompt: Bool) -> Result<Data, SealKeychainStatus> {
-        var query = baseQuery()
+        var query = baseQuery(allowPrompt: allowPrompt)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
-        if !allowPrompt { query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail }
         var found: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &found)
         guard status == errSecSuccess, let data = found as? Data else { return .failure(SealKeychainStatus(status)) }
@@ -213,7 +223,7 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
     }
 
     // SecAccess is how an item is bound to one app on the file-based Keychain.
-    private func create() -> SettingsSealKeyResult {
+    private func create(allowPrompt: Bool) -> SettingsSealKeyResult {
         var bytes = [UInt8](repeating: 0, count: SettingsSealKey.byteCount)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
             return .unavailable(.failed(errSecAllocate))
@@ -226,15 +236,30 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
               SecAccessCreate(Self.label as CFString, [me] as CFArray, &access) == errSecSuccess, let access else {
             return .unavailable(.failed(errSecParam))
         }
-        var add = baseQuery()
+        var add: [String: Any] = [:]
         add[kSecValueData as String] = SettingsSealKeyItem.encode(key)
         add[kSecAttrAccess as String] = access
         add[kSecAttrLabel as String] = Self.label
         add[kSecAttrComment as String] = "Protects the JR-Bar settings that switch on answering, webhooks and other sensitive features. Only JR-Bar reads it."
-        let status = SecItemAdd(add as CFDictionary, nil)
+        let status = addKeychainItem(allowPrompt: allowPrompt, attributes: add) { query in
+            SecItemAdd(query as CFDictionary, nil)
+        }
         if status == errSecDuplicateItem { return loadOrCreate(allowPrompt: false) }
         guard status == errSecSuccess else { return .unavailable(.of(status: status)) }
         return .key(key)
+    }
+
+    func addKeychainItem(allowPrompt: Bool, attributes: [String: Any],
+                         addItem: ([String: Any]) -> OSStatus) -> OSStatus {
+        var query = baseQuery(allowPrompt: allowPrompt)
+        query.merge(attributes) { _, new in new }
+        let status = addItem(query)
+        if !allowPrompt, status == errSecParam || status == errSecUnimplemented {
+            // Some file-based Keychains accept this option on reads only.
+            query.removeValue(forKey: kSecUseAuthenticationUI as String)
+            return addItem(query)
+        }
+        return status
     }
 }
 
@@ -264,6 +289,7 @@ public struct SettingsSealHandoff: Equatable, Sendable {
 public final class SettingsSealKeyHolder: @unchecked Sendable {
     private let store: any SettingsSealKeyStoring
     private let lock = NSLock()
+    private let writes = DispatchQueue(label: "jrbar.settings-seal", qos: .userInitiated)
     private var loaded = false
     private var key: SettingsSealKey?
     private var problem: SettingsSealKeyProblem?
@@ -329,6 +355,15 @@ public final class SettingsSealKeyHolder: @unchecked Sendable {
         if store.markSealed() {
             current.sealedBefore = true
             lock.lock(); key = current; lock.unlock()
+        }
+    }
+
+    public func recordSealed() async {
+        await withCheckedContinuation { (completion: CheckedContinuation<Void, Never>) in
+            writes.async { [self] in
+                markSealed()
+                completion.resume()
+            }
         }
     }
 
@@ -510,6 +545,7 @@ public final class SettingsSealCoordinator {
     @ObservationIgnored public var onNeedsDaemonRestart: (@MainActor () -> Void)?
     /// The sealing the app asked for on a new key, so a test can wait for it.
     @ObservationIgnored public private(set) var pendingAdoption: Task<Void, Never>?
+    @ObservationIgnored private(set) var pendingMarker: Task<Void, Never>?
 
     @ObservationIgnored private let holder: SettingsSealKeyHolder
     @ObservationIgnored private let send: Send
@@ -543,14 +579,24 @@ public final class SettingsSealCoordinator {
         if !isAuthenticated { adoptTried = false }
         status = SettingsSealStatus(document: settings.document)
         keyProblem = holder.currentProblem
-        if status?.state == .sealed, holder.hasKey, !holder.sealedBefore { holder.markSealed() }
+        recordExistingSealIfNeeded()
         adoptIfNeeded()
     }
 
     /// The connection proved itself to the daemon.
     public func authenticationSucceeded() {
         authenticated = true
+        recordExistingSealIfNeeded()
         adoptIfNeeded()
+    }
+
+    private func recordExistingSealIfNeeded() {
+        guard authenticated, status?.state == .sealed, holder.hasKey,
+              !holder.sealedBefore, pendingMarker == nil else { return }
+        pendingMarker = Task { [weak self, holder] in
+            await holder.recordSealed()
+            self?.pendingMarker = nil
+        }
     }
 
     private func adoptIfNeeded() {
@@ -564,7 +610,7 @@ public final class SettingsSealCoordinator {
             let reply = try await send("adopt_seal", [:])
             if reply.ok {
                 adoptFailure = nil
-                holder.markSealed()
+                await holder.recordSealed()
             } else {
                 adoptFailure = reply.error?.message ?? "The background service would not protect the settings."
             }
@@ -601,7 +647,7 @@ public final class SettingsSealCoordinator {
             let reply = try await send("adopt_seal", [:])
             if reply.ok {
                 adoptFailure = nil
-                holder.markSealed()
+                await holder.recordSealed()
                 resultLine = "The current settings are protected."
             } else {
                 resultLine = reply.error?.message ?? "Protection could not be reset."

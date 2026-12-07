@@ -637,11 +637,14 @@ final class PanelStore {
 
     /// The supervised core gave up restarting; the header offers Restart.
     var coreCrashed: Bool {
-        if case .crashed = supervisorState { return true }
-        return false
+        switch supervisorState {
+        case .crashed, .externalDaemon: return true
+        default: return false
+        }
     }
 
     var coreCrashDetail: String {
+        if case .externalDaemon = supervisorState { return MonitorWords.externalDaemon }
         if case .crashed(let failures) = supervisorState { return MonitorWords.crashed(failures: failures) }
         return MonitorWords.crashed(failures: 1)
     }

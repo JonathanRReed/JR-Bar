@@ -10,6 +10,7 @@ remove_orphaned_state_files like every other removed feature's file.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import stat
@@ -17,6 +18,7 @@ import time
 from pathlib import Path
 
 from .private_io import (
+    append_private_text,
     atomic_private_write,
     read_private_text,
 )
@@ -36,6 +38,16 @@ TRIM_KEEP_LINES = 4000
 # So the post-trim size is also bounded, strictly below the threshold that
 # triggers a trim. One compaction now actually ends the need to compact.
 TRIM_TARGET_BYTES = 2 * 1024 * 1024
+
+
+def append_hook_rejection(path: Path, **receipt: object) -> None:
+    row = {
+        "version": 1,
+        "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        **receipt,
+    }
+    append_private_text(path, json.dumps(row, separators=(",", ":"), sort_keys=True) + "\n")
+    compact_jsonl_file(path)
 
 
 # State files left behind by features that no longer exist. Nothing in the

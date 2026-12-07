@@ -63,7 +63,15 @@ from .core_projection import (
     why_detail,
     why_for_glance,
 )
-from .core_server import SLOW_LANE_RECEIVED_AT, CommandError, CoreServer, default_core_socket_path
+from .core_server import (
+    CORE_SOCKET_IN_USE_EXIT,
+    SLOW_LANE_RECEIVED_AT,
+    CommandError,
+    CoreServer,
+    CoreSocketInUseError,
+    core_socket_occupied,
+    default_core_socket_path,
+)
 from .core_usage_samples import SAMPLES_FILE_NAME, UsageSampleBuffer
 from .dashboard_feed import DashboardCache, DashboardHistory
 from .env import SERVE_ACCESS_TOKEN_ENV
@@ -3469,6 +3477,13 @@ def _cmd_firmware_status(self, args):
     return _firmware_service_of(self).status_document()
 
 
+@command("prepare_package_upgrade", main_thread=False)
+def _cmd_prepare_package_upgrade(_self, _args):
+    from .firmware_hold import prepare_package_upgrade
+
+    return {"ready": prepare_package_upgrade()}
+
+
 @command("firmware_update", main_thread=False)
 def _cmd_firmware_update(self, args):
     """Update one device's firmware: a click on "Download and update" after
@@ -4522,7 +4537,7 @@ def _cmd_serve_token(self, args):
     HTTP document it guards. ``None`` when the daemon was not launched
     with one; the app's copy action reports that honestly.
     """
-    token = os.environ.get(SERVE_ACCESS_TOKEN_ENV) or None
+    token = getattr(self, "_core_serve_access_token", None)
     return {
         "token": token,
         "enabled": bool(getattr(self.settings, "serve_enabled", False)),
@@ -5582,9 +5597,15 @@ def build_headless_controller_class() -> type:
                 return None
             try:
                 self._core_launch()
+            except CoreSocketInUseError as error:
+                self._core_startup_exit_status = CORE_SOCKET_IN_USE_EXIT
+                legacy.log_status_bar(str(error))
+                self._core_stop_server()
+                _application().terminate_(self)
             except Exception:
                 # AppKit swallows exceptions raised in delegate callbacks; a
                 # daemon that came up half-way must say so and stop.
+                self._core_startup_exit_status = 1
                 legacy.log_status_bar(f"core: launch failed: {traceback.format_exc(limit=8)}")
                 self._core_stop_server()
                 _application().terminate_(self)
@@ -8114,6 +8135,8 @@ def build_headless_controller_class() -> type:
             )
             server.start()
             self._core = server
+            if os.environ.get("JRBAR_SUPERVISED") == "1":
+                print("jrbar core: socket ready", flush=True)
             # A decide-lane hold that lapses, is let go or is decided changes
             # what every ask card may offer; the broker says so here.
             from .answer_decisions import default_decision_broker
@@ -8125,12 +8148,11 @@ def build_headless_controller_class() -> type:
             """Start/stop the loopback status endpoint to match settings.
 
             ``serve_enabled`` is the switch the Settings > Remote card
-            writes; the token arrives in the daemon's environment (the app
-            injects it at spawn), so an unsupervised ``jrbar core`` has no
-            token and simply reports ``running: false``.
+            writes. Startup takes the token into memory before any worker
+            can inherit the daemon environment.
             """
             enabled = bool(getattr(self.settings, "serve_enabled", False))
-            token = os.environ.get(SERVE_ACCESS_TOKEN_ENV) or None
+            token = getattr(self, "_core_serve_access_token", None)
             server = getattr(self, "_core_serve_server", None)
             if not enabled or not token:
                 if server is not None:
@@ -10125,7 +10147,17 @@ def build_core_parser() -> argparse.ArgumentParser:
 
 
 def run_core(argv: list[str] | None = None) -> int:
+    os.environ.pop(SERVE_ACCESS_TOKEN_ENV, None)
     args = build_core_parser().parse_args(argv)
+    socket_path = Path(args.socket).expanduser() if args.socket else default_core_socket_path()
+    try:
+        occupied = core_socket_occupied(socket_path)
+    except OSError as error:
+        print(f"jrbar core: could not check the core socket at {socket_path}: {error}", file=sys.stderr)
+        return 1
+    if occupied:
+        print(f"jrbar core: another process already owns the core socket at {socket_path}.", file=sys.stderr)
+        return CORE_SOCKET_IN_USE_EXIT
     from . import daemon_controller as legacy_module
 
     # First of all: take the secret the supervising app put on our stdin pipe
@@ -10175,7 +10207,7 @@ def run_core(argv: list[str] | None = None) -> int:
 
     if another_instance_alive():
         print("jrbar core: another JR-Bar (core or status bar) already owns the event socket; exiting.", file=sys.stderr)
-        return 2
+        return 1
 
     from .application_composition import compose_status_bar_application
     from .daemon_loop import application as daemon_application
@@ -10220,8 +10252,9 @@ def run_core(argv: list[str] | None = None) -> int:
     holder.append(controller)
     controller._core_companions = companions
     controller._core_seal = seal
-    controller._core_socket_path = Path(args.socket).expanduser() if args.socket else None
+    controller._core_socket_path = socket_path
     controller._core_authority = authority
+    controller._core_serve_access_token = authority.serve_access_token
     _install_log_mirror(lambda: getattr(controller, "_core", None))
     application.setDelegate_(controller)
 
@@ -10232,7 +10265,7 @@ def run_core(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, _terminate)
     print(f"jrbar core {CORE_VERSION} starting (pid {os.getpid()})", flush=True)
     application.run()
-    return 0
+    return getattr(controller, "_core_startup_exit_status", 0)
 
 
 __all__ = [

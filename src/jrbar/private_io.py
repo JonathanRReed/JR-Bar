@@ -8,6 +8,7 @@ import json
 import os
 import re
 import stat
+import sys
 import threading
 import time
 import uuid
@@ -625,9 +626,36 @@ class _TransactionLeaf:
     parent_descriptor: int
     name: str
     original: bytes | None
-    original_mode: int | None
-    original_identity: tuple[int, int] | None
+    original_stat: os.stat_result | None
+    original_descriptor: int | None
+    preserve_metadata: bool = False
     published_identity: tuple[int, int] | None = None
+    published_stat: os.stat_result | None = None
+    removed: bool = False
+
+
+def _file_version(info: os.stat_result | None) -> tuple[int, ...] | None:
+    if info is None:
+        return None
+    return (info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns, info.st_mtime_ns)
+
+
+def _copy_config_metadata(source: int, destination: int, info: os.stat_result) -> None:
+    scratch = os.fstat(destination)
+    if (scratch.st_uid, scratch.st_gid) != (info.st_uid, info.st_gid):
+        os.fchown(destination, info.st_uid, info.st_gid)
+    os.fchmod(destination, stat.S_IMODE(info.st_mode))
+    if sys.platform == "darwin":
+        import ctypes
+
+        library = ctypes.CDLL(None, use_errno=True)
+        # COPYFILE_ACL | COPYFILE_XATTR. Keep the new contents and timestamps.
+        if library.fcopyfile(source, destination, None, (1 << 0) | (1 << 2)) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error))
+    elif hasattr(os, "listxattr"):
+        for attr in os.listxattr(source):
+            os.setxattr(destination, attr, os.getxattr(source, attr))
 
 
 @dataclass(slots=True)
@@ -701,7 +729,7 @@ class PrivateWriteTransaction:
         if current_identity != expected_identity:
             raise OSError(f"private file changed before transaction: {target}")
         original = None
-        original_mode = None
+        descriptor = None
         if info is not None:
             if info.st_size > max_original_bytes:
                 raise OSError("private file exceeds maximum size")
@@ -712,21 +740,20 @@ class PrivateWriteTransaction:
                 | getattr(os, "O_CLOEXEC", 0),
                 dir_fd=parent_descriptor,
             )
-            try:
-                opened = os.fstat(descriptor)
-                _require_opened_leaf(target, info, opened)
-                original = _read_bounded_descriptor(descriptor, max_original_bytes)
-                _require_leaf_identity(target, parent_descriptor, target.name, opened)
-                original_mode = stat.S_IMODE(opened.st_mode)
-            finally:
-                os.close(descriptor)
+            self._stack.callback(os.close, descriptor)
+            opened = os.fstat(descriptor)
+            _require_opened_leaf(target, info, opened)
+            original = _read_bounded_descriptor(descriptor, max_original_bytes)
+            info = _require_private_leaf(target, parent_descriptor, target.name)
+            if _file_version(info) != _file_version(opened):
+                raise OSError(f"private file changed before transaction: {target}")
         leaf = _TransactionLeaf(
             target=target,
             parent_descriptor=parent_descriptor,
             name=target.name,
             original=original,
-            original_mode=original_mode,
-            original_identity=current_identity,
+            original_stat=info,
+            original_descriptor=descriptor,
         )
         self._leaves[target] = leaf
         self._order.append(target)
@@ -740,6 +767,7 @@ class PrivateWriteTransaction:
         max_original_bytes: int,
         expected_identity: tuple[int, int] | None = None,
         expected_parent_identity: tuple[int, int] | None = None,
+        preserve_metadata: bool = False,
     ) -> tuple[int, int]:
         """Publish one leaf and return the exact published inode identity."""
         if self._closed:
@@ -751,14 +779,46 @@ class PrivateWriteTransaction:
             expected_identity=expected_identity,
             expected_parent_identity=expected_parent_identity,
         )
+        leaf.preserve_metadata |= preserve_metadata
+        if leaf.preserve_metadata:
+            self._require_editable_config(leaf)
+        self._require_current(leaf)
+        return self._publish(leaf, payload)
+
+    @staticmethod
+    def _require_editable_config(leaf: _TransactionLeaf) -> None:
+        if leaf.original_stat is not None and not (leaf.original_stat.st_mode & stat.S_IWUSR):
+            raise PermissionError(f"refusing read-only config: {leaf.target}")
+
+    @staticmethod
+    def _require_current(leaf: _TransactionLeaf) -> None:
+        expected = None if leaf.removed else leaf.published_stat or leaf.original_stat
         current = _require_private_leaf(leaf.target, leaf.parent_descriptor, leaf.name)
-        expected_current = leaf.published_identity or leaf.original_identity
-        current_identity = None if current is None else (current.st_dev, current.st_ino)
-        if current_identity != expected_current:
+        if _file_version(current) != _file_version(expected):
             raise OSError(f"private file changed during transaction: {leaf.target}")
-        published = self._publish(leaf, payload, PRIVATE_FILE_MODE)
-        leaf.published_identity = published
-        return published
+
+    def require_original(
+        self, path: Path, contents: bytes | None, *,
+        max_original_bytes: int, expected_identity: tuple[int, int] | None,
+        expected_parent_identity: tuple[int, int] | None,
+    ) -> None:
+        leaf = self._leaf(
+            path, max_original_bytes=max_original_bytes, expected_identity=expected_identity,
+            expected_parent_identity=expected_parent_identity,
+        )
+        if leaf.original != contents:
+            raise OSError(f"private file contents changed before transaction: {leaf.target}")
+
+    def remove(self, path: Path, *, preserve_metadata: bool = False) -> None:
+        """Remove a leaf already checked by `require_original`."""
+        leaf = self._leaves[Path(path).expanduser()]
+        leaf.preserve_metadata |= preserve_metadata
+        if leaf.preserve_metadata:
+            self._require_editable_config(leaf)
+        self._require_current(leaf)
+        os.unlink(leaf.name, dir_fd=leaf.parent_descriptor)
+        leaf.removed = True
+        _fsync_private_parent(leaf.parent_descriptor)
 
     def ensure_empty_file(
         self,
@@ -819,23 +879,18 @@ class PrivateWriteTransaction:
         errors: list[OSError] = []
         for target in reversed(self._order):
             leaf = self._leaves[target]
-            if leaf.published_identity is None:
+            if leaf.published_identity is None and not leaf.removed:
                 continue
             try:
-                current = _require_private_leaf(target, leaf.parent_descriptor, leaf.name)
-                current_identity = None if current is None else (current.st_dev, current.st_ino)
-                if current_identity != leaf.published_identity:
-                    raise OSError(f"private file changed before rollback: {target}")
+                self._require_current(leaf)
                 if leaf.original is None:
                     os.unlink(leaf.name, dir_fd=leaf.parent_descriptor)
                     _fsync_private_parent(leaf.parent_descriptor)
                 else:
-                    self._publish(
-                        leaf,
-                        leaf.original,
-                        leaf.original_mode or PRIVATE_FILE_MODE,
-                    )
+                    self._publish(leaf, leaf.original, rollback=True)
                 leaf.published_identity = None
+                leaf.published_stat = None
+                leaf.removed = False
             except OSError as exc:
                 errors.append(exc)
         if errors:
@@ -850,7 +905,8 @@ class PrivateWriteTransaction:
         self,
         leaf: _TransactionLeaf,
         payload: bytes,
-        mode: int,
+        *,
+        rollback: bool = False,
     ) -> tuple[int, int]:
         scratch_name = (
             f"{leaf.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
@@ -867,17 +923,27 @@ class PrivateWriteTransaction:
             opened = os.fstat(descriptor)
             _require_opened_leaf(leaf.target.with_name(scratch_name), None, opened)
             scratch_identity = (opened.st_dev, opened.st_ino)
-            os.fchmod(descriptor, mode)
             _write_all(descriptor, payload)
+            if leaf.preserve_metadata and leaf.original_descriptor is not None and leaf.original_stat is not None:
+                _copy_config_metadata(leaf.original_descriptor, descriptor, leaf.original_stat)
+            else:
+                mode = stat.S_IMODE(leaf.original_stat.st_mode) if rollback and leaf.original_stat else PRIVATE_FILE_MODE
+                os.fchmod(descriptor, mode)
             os.fsync(descriptor)
-            os.close(descriptor)
-            descriptor = None
+            staged = os.fstat(descriptor)
+            if not rollback:
+                opened_parent = os.fstat(leaf.parent_descriptor)
+                parent = _lstat(leaf.target.parent)
+                if parent is None or (parent.st_dev, parent.st_ino) != (opened_parent.st_dev, opened_parent.st_ino):
+                    raise OSError(f"private parent changed during transaction: {leaf.target.parent}")
+            self._require_current(leaf)
             _replace_private_leaf(
                 scratch_name,
                 leaf.name,
                 leaf.parent_descriptor,
             )
             leaf.published_identity = scratch_identity
+            leaf.published_stat = os.fstat(descriptor)
             published = _require_private_leaf(
                 leaf.target,
                 leaf.parent_descriptor,
@@ -885,7 +951,9 @@ class PrivateWriteTransaction:
             )
             if published is None or (published.st_dev, published.st_ino) != scratch_identity:
                 raise OSError(f"private transaction publish changed: {leaf.target}")
-            leaf.published_identity = scratch_identity
+            if (published.st_mtime_ns, published.st_size) != (staged.st_mtime_ns, staged.st_size):
+                leaf.published_stat = staged
+                raise OSError(f"private transaction publish changed: {leaf.target}")
             _fsync_private_parent(leaf.parent_descriptor)
             return scratch_identity
         finally:

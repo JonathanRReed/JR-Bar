@@ -8,6 +8,7 @@ import struct
 import tempfile
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -17,8 +18,10 @@ from jrbar.hook_ingress import (
     HookIngressOutcome,
     HookIngressReceipt,
     HookIngressService,
+    _replay_arguments,
 )
 from jrbar.hook_ingress_protocol import (
+    HOOK_DECISION_WAIT_MS,
     HookIngressDisposition,
     HookIngressRequest,
     encode_hook_ingress_request,
@@ -32,6 +35,15 @@ def _request(name: str) -> HookIngressRequest:
         "/tmp/state/claude.jsonl",
         json.dumps({"hook_event_name": "PreToolUse", "session_id": name}),
     )
+
+
+def test_only_live_decision_frames_get_replay_admission() -> None:
+    request = replace(_request("ordered"), received_at_epoch=1_790_000_000.25)
+    ordinary = _replay_arguments(request)
+    decision = _replay_arguments(replace(request, decide_ms=HOOK_DECISION_WAIT_MS))
+    assert ordinary["logged_at"] == decision["logged_at"]
+    assert ordinary["_recent_replay"] is False
+    assert decision["_recent_replay"] is True
 
 
 def test_fifo_preserves_acceptance_order_with_one_worker__and_2_more() -> None:

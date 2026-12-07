@@ -72,6 +72,7 @@ enum StatusMenuLines {
     static func monitor(_ connection: CoreModel.Connection, hasState: Bool,
                         supervisor: CoreSupervisor.State? = nil) -> String {
         switch supervisor {
+        case .externalDaemon?: return MonitorWords.externalDaemon
         case .crashed(let failures)?: return MonitorWords.crashed(failures: failures)
         case .backingOff(let failures, let delay)?: return MonitorWords.restarting(failures: failures, delay: delay)
         default: break

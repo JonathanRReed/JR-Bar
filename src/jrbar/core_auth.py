@@ -33,8 +33,10 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final, Literal
+
+from .env import SERVE_ACCESS_TOKEN_ENV
 
 AUTH_COMMAND: Final = "auth"
 AUTH_SCHEME: Final = "hmac-sha256"
@@ -44,6 +46,7 @@ NONCE_HEX_CHARS: Final = 32
 #: Set by the supervising app in the daemon's environment to say "your stdin is
 #: the secret's pipe". It names a channel, not the secret.
 HANDOFF_ENV: Final = "JRBAR_AUTH_STDIN"
+SERVE_TOKEN_BYTES_ENV: Final = "JRBAR_SERVE_TOKEN_BYTES"
 #: Development only: a daemon with no app secret takes privileged commands from
 #: any connection. Honoured by a source checkout, never by the frozen release.
 DEV_ALLOW_ENV: Final = "JRBAR_DEV_ALLOW_UNAUTH"
@@ -163,6 +166,7 @@ _PRIVILEGED_COMMANDS: Final = (
     "reset_status",
     "audit_export",
     "quit",
+    "prepare_package_upgrade",
     # LED, calibration, effect, scene-pack and cue writers.
     "set_device_display",
     "apply_calibration",
@@ -347,6 +351,7 @@ class CoreAuthority:
         wait: Callable[[float], None] | None = None,
         seal_key: bytes | None = None,
         seal_key_is_new: bool = False,
+        serve_access_token: str | None = None,
     ) -> None:
         if secret is not None and (not isinstance(secret, bytes) or len(secret) != SECRET_BYTES):
             raise ValueError("the app secret is 32 bytes")
@@ -357,6 +362,7 @@ class CoreAuthority:
         self.seal_key = seal_key
         #: True when nothing has been sealed under ``seal_key`` yet.
         self.seal_key_is_new = bool(seal_key_is_new)
+        self.serve_access_token = serve_access_token
         self.dev_allow_unauth = bool(dev_allow_unauth)
         self._nonce_source = nonce_source or (lambda: secrets.token_hex(NONCE_HEX_CHARS // 2))
         self._clock = clock
@@ -449,6 +455,7 @@ class Handoff:
     seal_key: bytes | None = None
     #: The seal key is one the app only just made (nothing sealed under it).
     seal_key_is_new: bool = False
+    serve_access_token: str | None = field(default=None, repr=False)
 
 
 def adopt_handoff(
@@ -468,15 +475,20 @@ def adopt_handoff(
     env = os.environ if environ is None else environ
     say = log or (lambda _line: None)
     announced = env.pop(HANDOFF_ENV, None)
+    token_bytes = env.pop(SERVE_TOKEN_BYTES_ENV, "")
     if announced not in (HANDOFF_SECRET_ONLY, HANDOFF_WITH_SEAL_KEY, HANDOFF_WITH_NEW_SEAL_KEY):
         return Handoff()
     with_key = announced != HANDOFF_SECRET_ONLY
+    key_end = SECRET_BYTES + (SEAL_KEY_BYTES if with_key else 0)
+    token_size = int(token_bytes) if re.fullmatch(r"[0-9]{1,4}", token_bytes) else 0
+    if token_size > 4096:
+        token_size = 0
     payload: bytes | None = None
     try:
         if not stat.S_ISFIFO(os.fstat(fd).st_mode):
             say("core: the app secret was announced but stdin is not a pipe; ignoring it")
         else:
-            payload = _read_exact(fd, SECRET_BYTES + (SEAL_KEY_BYTES if with_key else 0), wait_seconds)
+            payload = _read_exact(fd, key_end + token_size, wait_seconds)
             if payload is None:
                 say("core: the app secret did not arrive; privileged commands will be refused")
     except OSError:
@@ -492,10 +504,16 @@ def adopt_handoff(
             pass
     if payload is None:
         return Handoff()
+    try:
+        token = payload[key_end:].decode("utf-8")
+    except UnicodeDecodeError:
+        token = ""
+        say("core: the status server token was invalid")
     return Handoff(
         secret=payload[:SECRET_BYTES],
-        seal_key=payload[SECRET_BYTES:] if with_key else None,
+        seal_key=payload[SECRET_BYTES:key_end] if with_key else None,
         seal_key_is_new=announced == HANDOFF_WITH_NEW_SEAL_KEY,
+        serve_access_token=token if len(token) >= 24 else None,
     )
 
 
@@ -527,6 +545,7 @@ def authority_from_process(
     env = os.environ if environ is None else environ
     is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
     say = log or (lambda _line: None)
+    env.pop(SERVE_ACCESS_TOKEN_ENV, None)
     handoff = adopt_handoff(env, fd=fd, wait_seconds=wait_seconds, log=say)
     secret = handoff.secret
     requested = env.pop(DEV_ALLOW_ENV, None) == "1"
@@ -543,6 +562,7 @@ def authority_from_process(
         dev_allow_unauth=dev,
         seal_key=handoff.seal_key,
         seal_key_is_new=handoff.seal_key_is_new,
+        serve_access_token=handoff.serve_access_token,
     )
 
 

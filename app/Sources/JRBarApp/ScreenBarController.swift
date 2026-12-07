@@ -692,6 +692,8 @@ final class ScreenBarController {
         let workspace = self.workspaceCenter
         workspace.addObserver(self, selector: #selector(screensDidSleep(_:)), name: NSWorkspace.screensDidSleepNotification, object: nil)
         workspace.addObserver(self, selector: #selector(screensDidWake(_:)), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(sessionDidResignActive(_:)), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(sessionDidBecomeActive(_:)), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
         workspace.addObserver(self, selector: #selector(reduceMotionChanged(_:)), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         // The video guard's two moving parts besides the media feed: who
         // is frontmost, and a window going full screen (its own Space).
@@ -826,6 +828,7 @@ final class ScreenBarController {
     func hide() {
         clearWingDismissals()
         visibility.shown = false
+        visibility.sessionActive = true
         visibility.occluded = false
         visibility.steppedAside = false
         outsideAllowedSpace = false
@@ -880,7 +883,7 @@ final class ScreenBarController {
     /// handle click flips the hidden run right after the hit test
     /// answers. One debounced look covers them all.
     private func scheduleIslandRescan() {
-        guard isShown else { return }
+        guard isShown, visibility.sessionActive else { return }
         islandRescanWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.islandFrameChanged() }
@@ -894,6 +897,7 @@ final class ScreenBarController {
     /// including gone — reposition. The window notifications land here
     /// too, so the morph's steps and the poll share one dedup.
     private func islandFrameChanged() {
+        guard visibility.sessionActive else { return }
         let island = ScreenBarGeometry.islandScreenRect
         let stage = ScreenBarGeometry.islandStageScreenRect
         let avoidL = ScreenBarGeometry.earItemLimitLeft
@@ -911,10 +915,10 @@ final class ScreenBarController {
     /// how to come back, and runs at half the visible geometry rate.
     private func syncIslandWatch() {
         let interval = visibility.live ? Self.islandWatchInterval : Self.parkedWatchInterval
-        if isShown, islandWatch?.timeInterval == interval { return }
+        if isShown, visibility.sessionActive, islandWatch?.timeInterval == interval { return }
         islandWatch?.invalidate()
         islandWatch = nil
-        guard isShown else { return }
+        guard isShown, visibility.sessionActive else { return }
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.recheckVisibility() }
         }
@@ -938,7 +942,7 @@ final class ScreenBarController {
     }
 
     private func refreshVisibility(discardCover: Bool, checkVideo: Bool, animateReveal: Bool = false) {
-        guard isShown, let panel else { return }
+        guard isShown, visibility.sessionActive, let panel else { return }
         let previous = visibility
         let screen = ScreenBarGeometry.preferredScreen()
         visibility.displayUnavailable = screen == nil && !WindowPresenter.suppressesDesktop
@@ -1020,10 +1024,26 @@ final class ScreenBarController {
         let interval = AppLatency.begin("Screen Bar wake")
         defer { AppLatency.end("Screen Bar wake", interval) }
         visibility.displayAsleep = false
+        guard visibility.sessionActive else { return }
         realignAfterWake()
         refreshVisibility(discardCover: true, checkVideo: true)
         // Refresh playback even if a missed sleep left the band live.
         present()
+    }
+
+    @objc private func sessionDidResignActive(_ note: Notification) {
+        visibility.sessionActive = false
+        islandRescanWork?.cancel()
+        islandRescanWork = nil
+        videoGuardRecheck?.cancel()
+        videoGuardRecheck = nil
+        settleVisibility()
+    }
+
+    @objc private func sessionDidBecomeActive(_ note: Notification) {
+        visibility.sessionActive = true
+        realignAfterWake()
+        screensChanged(note)
     }
 
     private func realignAfterWake() {
@@ -1933,6 +1953,7 @@ final class ScreenBarController {
 /// overnight run with the display asleep, or a movie, wakes nothing.
 struct ScreenBarVisibility: Equatable {
     var shown = false
+    var sessionActive = true
     var displayAsleep = false
     var occluded = false
     var steppedAside = false
@@ -1940,7 +1961,7 @@ struct ScreenBarVisibility: Equatable {
     /// The `live` the clocks were last set to.
     private(set) var applied = false
 
-    var live: Bool { shown && !displayAsleep && !occluded && !steppedAside && !displayUnavailable }
+    var live: Bool { shown && sessionActive && !displayAsleep && !occluded && !steppedAside && !displayUnavailable }
 
     /// The edge since the last settle, once: true starts the clocks,
     /// false parks them, nil leaves them as they are.

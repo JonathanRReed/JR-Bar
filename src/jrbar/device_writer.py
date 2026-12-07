@@ -17,7 +17,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Iterable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -570,8 +570,27 @@ def _fallback_in_place(
             opened_identity,
             parent_identity,
         )
-        os.ftruncate(descriptor, 0)
-        _write_all(descriptor, payload)
+        previous = b""
+        if not created:
+            if opened.st_size > MAX_LED_BYTES:
+                raise DeviceWriteError("The existing LED program is too large to replace in place.")
+            previous = os.pread(descriptor, opened.st_size, 0)
+            if len(previous) != opened.st_size:
+                raise DeviceWriteError("Could not read the existing LED program before writing.")
+        try:
+            _write_all(descriptor, payload)
+            if len(payload) < len(previous):
+                os.ftruncate(descriptor, len(payload))
+        except OSError:
+            if not created and os.lseek(descriptor, 0, os.SEEK_CUR):
+                try:
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    _write_all(descriptor, previous)
+                    os.ftruncate(descriptor, len(previous))
+                    os.fsync(descriptor)
+                except OSError as restore_error:
+                    raise DeviceWriteError("The write failed and the previous LED program could not be restored.") from restore_error
+            raise
         os.fsync(descriptor)
         _note_applied()
         _require_exact_readback(descriptor, payload)
@@ -885,14 +904,15 @@ def write_led_program(
         file_name=file_name,
     )
     try:
-        return _checked_write(
-            normalized,
-            target,
-            file_name=file_name,
-            dry_run=dry_run,
-            preserve_existing_inode=preserve_existing_inode,
-            timing=timing,
-        )
+        with nullcontext() if dry_run else firmware_hold.device_write():
+            return _checked_write(
+                normalized,
+                target,
+                file_name=file_name,
+                dry_run=dry_run,
+                preserve_existing_inode=preserve_existing_inode,
+                timing=timing,
+            )
     except DeviceWriteError as exc:
         if not dry_run:
             _note_health(target, refusal=str(exc))

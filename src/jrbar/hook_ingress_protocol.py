@@ -20,6 +20,7 @@ from .state_paths import candidate_state_dirs, default_state_dir
 HOOK_INGRESS_SOCKET_NAME: Final = "hook-ingress.sock"
 HOOK_INGRESS_PROTOCOL_VERSION: Final = 1
 HOOK_INGRESS_SEND_TIMEOUT_SECONDS: Final = 0.03
+HOOK_DECISION_ADMISSION_SECONDS: Final = 1.5
 MAX_HOOK_INGRESS_PAYLOAD_BYTES: Final = 1024 * 1024
 MAX_HOOK_INGRESS_HEADER_BYTES: Final = 8 * 1024
 MAX_HOOK_INGRESS_WIRE_BYTES: Final = (
@@ -38,6 +39,9 @@ PAYLOAD_TRUNCATED_FIELD: Final = "payload_truncated"
 #: tells two different huge calls in one session apart, and an ask and its
 #: PostToolUse, both cut down, agree on it.
 PAYLOAD_FINGERPRINT_FIELD: Final = "payload_fingerprint"
+OVERSIZE_SCAN_LIMIT_RECORD: Final = '{"payload_unreadable":"oversize_scan_limit"}'
+OVERSIZE_SCAN_TIMEOUT_RECORD: Final = '{"payload_unreadable":"oversize_scan_timeout"}'
+OVERSIZE_IDENTITY_UNREADABLE_RECORD: Final = '{"payload_unreadable":"oversize_identity_unreadable"}'
 
 _MAGIC: Final = b"JRBARHOOK\x01"
 _LENGTHS = struct.Struct("!II")
@@ -119,6 +123,9 @@ class HookIngressRequest:
     # ``statusline`` for a frame that is not a hook event (see
     # ``HOOK_INGRESS_KIND_STATUSLINE``); ``None`` for every hook.
     kind: str | None = None
+    # Local only. A reader stamps a complete frame before admission can wait.
+    received_at_epoch: float | None = field(default=None, compare=False, repr=False)
+    observation_only: bool = field(default=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.ppid is not None and (
@@ -513,6 +520,7 @@ def submit_hook_ingress_for_decision(
             continue
         client = None
         connected = False
+        disposition = HookIngressDisposition.UNAVAILABLE
         try:
             client = socket_factory(socket.AF_UNIX, socket.SOCK_STREAM)
             client.settimeout(float(timeout_seconds))
@@ -521,8 +529,9 @@ def submit_hook_ingress_for_decision(
             client.sendall(encoded)
             client.shutdown(socket.SHUT_WR)
             received = b""
+            read_deadline = min(deadline, monotonic() + HOOK_DECISION_ADMISSION_SECONDS)
             while len(received) <= MAX_HOOK_INGRESS_RESPONSE_BYTES + MAX_HOOK_DECISION_BYTES:
-                remaining = deadline - monotonic()
+                remaining = read_deadline - monotonic()
                 if remaining <= 0.0:
                     break
                 client.settimeout(remaining)
@@ -530,13 +539,20 @@ def submit_hook_ingress_for_decision(
                 if not chunk:
                     break
                 received += chunk
-            head, newline, rest = received.partition(b"\n")
-            disposition = decode_hook_ingress_response(head + newline)
+                if disposition is HookIngressDisposition.UNAVAILABLE:
+                    head, newline, _ = received.partition(b"\n")
+                    if newline:
+                        disposition = decode_hook_ingress_response(head + newline)
+                        if disposition is not HookIngressDisposition.ACCEPTED:
+                            break
+                        read_deadline = deadline
             if disposition is HookIngressDisposition.UNAVAILABLE:
                 return HookIngressDisposition.SUBMISSION_AMBIGUOUS, None
-            return disposition, decode_hook_decision(rest)
+            return disposition, decode_hook_decision(received.partition(b"\n")[2])
         except Exception:
             if connected:
+                if disposition is HookIngressDisposition.ACCEPTED:
+                    return disposition, None
                 return HookIngressDisposition.SUBMISSION_AMBIGUOUS, None
             continue
         finally:

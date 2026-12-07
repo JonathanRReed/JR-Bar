@@ -159,15 +159,13 @@ def test_uninstall_all_real_configs_symlink_and_jsonc(
 def test_uninstall_all_does_not_fail_over_configs_that_never_named_jrbar(
     tmp_path: Path, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A dotfiles symlink or a commented file with no JR-Bar hook in it has
-    nothing to remove, so it must not stop the person from deleting the app."""
     outside = tmp_path / "dotfiles" / "config.toml"
     _private(outside, "# my codex settings\n")
     codex = home / ".codex" / "config.toml"
     codex.parent.mkdir(mode=0o700)
     codex.symlink_to(outside)
     gemini = home / ".gemini" / "settings.json"
-    commented = '// my gemini settings\n{"theme": "dark"}\n'
+    commented = '// My notes mention JR-Bar.\n{"theme": "dark"}\n'
     _private(gemini, commented)
     outside_before = outside.read_bytes()
 
@@ -205,6 +203,29 @@ def test_uninstall_all_clean_run_is_unchanged(
     assert [line.split(":")[0] for line in heads] == list(HOOK_PROVIDERS)
 
 
+@pytest.mark.parametrize("contents", ['["jrbar-hook"]', '{"hooks": {"command": "jrbar-hook"'])
+def test_uninstall_all_names_unreadable_claude_json_and_removes_other_hooks(
+    home: Path, capsys: pytest.CaptureFixture[str], contents: str
+) -> None:
+    from jrbar.install import install_cursor_hooks
+
+    claude = home / ".claude" / "settings.json"
+    _private(claude, contents)
+    install_cursor_hooks(python_executable="python3")
+    cursor = home / ".cursor" / "hooks.json"
+
+    code = cli.main(["uninstall", "all"])
+    captured = capsys.readouterr()
+
+    assert claude.read_text() == contents
+    assert "cursor: removed" in captured.out
+    assert "jrbar-hook" not in cursor.read_text()
+    assert str(claude) in captured.err
+    assert "AttributeError" not in captured.err
+    assert "Claude" not in captured.out
+    assert code == 1
+
+
 def test_uninstall_all_does_not_swallow_keyboard_interrupt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -215,6 +236,17 @@ def test_uninstall_all_does_not_swallow_keyboard_interrupt(
 
     with pytest.raises(KeyboardInterrupt):
         cli.main(["uninstall", "all", "--dry-run"])
+
+
+def test_purge_removes_only_jrbar_named_config_backups(home: Path) -> None:
+    config = _install_claude(home)
+    foreign = config.with_name(f"{config.name}.bak.my-copy")
+    foreign.write_text("keep me")
+
+    assert cli.main(["uninstall", "claude", "--purge-backups"]) == 0
+
+    assert list(config.parent.glob(f"{config.name}.bak.*")) == [foreign]
+    assert foreign.read_text() == "keep me"
 
 
 def test_a_failure_is_never_described_as_a_removal(

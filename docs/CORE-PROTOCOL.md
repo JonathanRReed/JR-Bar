@@ -59,9 +59,12 @@ A saved Factory API key takes priority over its browser session.
   instead; only a reply with nothing writable in it is dropped.
 - Clients: up to 4 at once; the fifth is refused. A connection is `unauthenticated` until it proves it is the JR-Bar app (see "Who may send what"); the peer's pid is recorded in the daemon's log lines about it.
 - Lifecycle: the app launches the daemon as a child when `JRBAR_CORE_EXEC`
-  is set (`CoreSupervisor`), otherwise it connects to whatever listens.
-  The daemon refuses to start (exit 2) while another JR-Bar, the old
-  Python status bar included, owns the hook event socket. A supervised
+  is set or the app bundles a core executable. In other builds the app
+  connects to the configured socket. A verified listener on the core socket
+  makes a second daemon exit 75. The app retries in ten seconds.
+  The bundled core writes `jrbar core: socket ready` once it is listening.
+  The app starts its connection then. A probe failure has its own error
+  and leaves the path in place. A supervised
   daemon (`JRBAR_SUPERVISED=1`) exits on its own when its parent is gone, and
   is handed a new app secret on its stdin at every start (see "Who may send
   what"). When the app finds that the daemon on the socket will not take its
@@ -80,6 +83,8 @@ A saved Factory API key takes priority over its browser session.
   backoff (0.5 s, 1 s, 2 s, 4 s, cap 5 s); on the same event `stream`
   the client replays the missed journal suffix (`replay_events`) so a
   drop costs no events the journal still retains.
+- The command-line client gives connection, greeting, command send and reply
+  one shared monotonic deadline. Sending partial lines does not renew it.
 - Every message has `"t"` (type) and `"v": 1`.
 - Coalescing: `state` at most 20/s, `lights` 30/s, `settings` 10/s, latest
   wins. `event`, `reply` and `log` are never coalesced; the bounded
@@ -226,6 +231,10 @@ user; it trusts the app.
   read from the Keychain item the app created for it and is never written
   anywhere else, so it is not in an argument, an environment variable or a
   file, and unlike the secret it is the same at every start.
+- When the app supplies a bearer token for the local status server, its UTF-8
+  bytes follow the secret and any seal key on the same pipe.
+  `JRBAR_SERVE_TOKEN_BYTES` gives the byte count, up to 4,096.
+  The child's environment and arguments carry no token.
 - A daemon started any other way (`python -m jrbar core` by hand, a test, a
   LaunchAgent) has no secret. It still serves every unprivileged command
   below; it refuses every privileged one. The one exception is development:
@@ -308,6 +317,7 @@ approves, denies or types into an agent (`answer_ask`, `deck_answer`,
 `deck_press`, `open_session`, `new_session`, `resume_session`,
 `session_in_front`), `serve_token`, `install_hooks`, `uninstall_hooks`,
 `refresh_hooks`, `claude_statusline_install`, `claude_statusline_uninstall`,
+`prepare_package_upgrade`,
 `usage_hooks_test`, the provider and consent commands (`set_provider_enabled`,
 `provider_consent`, `provider_add_instance`, `provider_action`,
 `provider_sign_in`, `provider_update`, `provider_update_check`),
@@ -316,6 +326,11 @@ approves, denies or types into an agent (`answer_ask`, `deck_answer`,
 `t3code_integration`, `adopt_seal`, `keep_protected_change`, `quit`, the LED,
 calibration, effect, scene-pack and cue writers, the SidePulse protection
 commands and every `deck_*` command.
+
+`prepare_package_upgrade` takes no arguments and returns `{ready: bool}`.
+While a device write or firmware update is active it returns false. A true
+reply closes admission for further writes in this daemon. The app then
+quits so Installer can replace the bundle.
 
 ### What stays outside the socket
 
@@ -2692,11 +2707,18 @@ PyObjC. The socket command and its ownership rules are unchanged.
 
 ## Hook shim
 
+Hook install publishes its change to the provider's config atomically. JR-Bar records the
+installed file's hash and the byte edits it can undo without saving the
+person's settings. Uninstall can restore the exact bytes when that receipt
+still matches. If the person has edited the file, uninstall looks for
+JR-Bar's registered entries. It reports a config it cannot edit safely
+while continuing with the other providers.
+
 `jrbar-hook` (`hook/jrbar-hook.c`, built by `hook/build.sh` into
 `hook/build/jrbar-hook`) is the compiled hook command. Provider configs
 invoke it as `jrbar-hook --provider codex --log <path>` (`--log` is kept
-for compatibility; the daemon decides where records go). It reads stdin
-(max 1 MiB), connects to `$XDG_STATE_HOME/jrbar/hook-ingress.sock`
+for compatibility; the daemon decides where records go). It forwards up to
+1 MiB of content to `$XDG_STATE_HOME/jrbar/hook-ingress.sock`
 (`JRBAR_STATE_DIR` overrides the directory) and sends one frame in the
 existing ingress wire format:
 
@@ -2706,26 +2728,21 @@ JRBARHOOK\x01 + be32(header length) + be32(payload length)
   + <stdin bytes>
 ```
 
-It waits up to 200 ms for the disposition and exits 0; everything after it
-has read stdin is capped at 250 ms. Every such budget, the spool lock wait
-and the 50 s decide wait are timed on a clock that only moves forward
-(`CLOCK_UPTIME_RAW`, the one `poll(2)` and the daemon's own hold use), never
-the wall clock, so a clock correction cannot stretch a wait and a wake from
-sleep cannot make it look spent; the only wall-clock read is the
-`queued_at_ms` stamped on a spooled record. Measured on this Mac (2026-09-09, 100 invocations from a
-shell loop): 6.2 ms wall per invocation of which 3.3 ms is the bare
-fork/exec (`/usr/bin/true` in the same loop), so the shim's own work is
-about 3 ms; from Python's `subprocess.run` the median is 5.7 ms; the
-Python hook client took 88 ms. If the socket is absent, the budget cut
+An ordinary event waits up to 200 ms for its disposition within the
+250 ms delivery and spool budget. The shim's deadlines use
+`CLOCK_UPTIME_RAW`. Its only wall-clock read supplies `queued_at_ms` for a
+spooled record. If the socket is absent, the budget cut
 the frame short, or the daemon answered `refused_full` or `refused_closed`
 (its queue holds 128 hooks and 16 MiB of payload; a connection that finds
 all eight connection slots busy is answered `refused_full` unread), the shim appends
 `{"provider","ppid","ppid_start","queued_at_ms","payload"}` as one JSON
 line to `$XDG_STATE_HOME/jrbar/<provider>.pending.jsonl` (mode 0600) and
 exits 0; at 16 MiB the file rotates to `<provider>.overflow.jsonl` (one
-generation) and a fresh one starts. A record ends at a newline and nowhere
-else: U+2028, U+2029 and U+0085 inside a payload are data (the shim copies
-every byte at or above 0x80 verbatim), so the drain, `hooks_doctor`'s
+generation) and a fresh one starts. The shim makes a missing state directory
+with mode 0700. It steps aside if that directory is a link, belongs to
+someone else, or grants other users access. A spool line ends at ASCII LF.
+Unicode line separators are data, and invalid UTF-8 bytes in a spooled
+payload become the replacement character. The drain, `hooks_doctor`'s
 `pending_lines` and `doctor`'s "pending hook lines" check split the file on
 `\n` only. Every append and rotation holds an
 `flock` on the file its path still names, and the daemon takes that lock on
@@ -2753,19 +2770,20 @@ For Cursor and Gemini CLI the shim prints `{}` on stdout as those hook
 contracts require (`--emit-empty-json` forces it for any provider);
 otherwise it prints nothing.
 
-A payload past 1 MiB (a PostToolUse carrying screenshots, a PermissionRequest
-for a very large Write) is never forwarded or spooled whole. For `--provider
-claude` and `codex` the shim reads the top-level keys of the first MiB it
-already holds, buffering nothing more, and sends or spools a small record in
-its place: `hook_event_name`, `session_id`, `tool_name`, `turn_id`,
-`agent_id` and `transcript_path` when each is plain printable ASCII (at most
-256 bytes, 1 KiB for the path), the call's own `tool_input` when it is a
-whole object of at most 64 KiB, otherwise `payload_fingerprint` (the 64-bit
-FNV-1a of the first 64 KiB of that input's text, 16 lowercase hex digits),
-and `"payload_truncated":true`. The content is never copied. A head that does not name both the event and the session,
-and every other provider, is dropped as before. The daemon reads the record
-as the event it names: a PostToolUse resolves its request, a PermissionRequest
-opens an ask, and neither is ever parked for a verdict. The request id is
+At 1 MiB, both clients scan for the closing brace of the top-level object.
+An object that fits within that first MiB goes through whole. For larger
+objects, both clients scan in fixed-size chunks and stop at the closing
+brace. If the object is still open at 256 MiB, they read one more byte to
+detect input past the limit. A pipe scan has a 1.5-second monotonic read
+deadline from the first MiB, the same budget the decide lane uses to wait
+for admission.
+The record carries the event, session, tool, lineage, and transcript path
+that the scan found. It preserves Cursor's `conversation_id` and
+Antigravity's `antigravity.conversationId`. Nested keys or quoted text in a
+tool result cannot identify the event. The record keeps a whole
+`tool_input` of up to 64 KiB or the 64-bit FNV-1a fingerprint of its first
+64 KiB. The shim marks the record `"payload_truncated": true`.
+The daemon reads these records as observations and offers no verdict. The request id is
 the turn, the tool and the input (`provider_adapters`), so a record that
 kept its input names the same request as the whole payload would have, and
 one whose input was too large to keep names its call by the fingerprint, which
@@ -2776,10 +2794,10 @@ whole does not resolve it; the ask clears when the turn ends. The shim
 sends no `decide_ms` for such a record and prints nothing, so the agent's own
 prompt appears at once; `permission_facts` refuses it too. `python -m
 jrbar.hook_client`, the command that runs when no compiled shim is installed,
-does the same for Claude and Codex: it reads at most the first MiB and a byte,
-builds the same record with the same rules and fingerprint, and sends it as an
-ordinary hook (a test feeds one payload to both and compares the two records);
-every other provider's oversize payload is still dropped.
+applies the same metadata rules to registered providers. Both clients send a
+content-free `payload_unreadable` record if the scan exceeds 256 MiB, hits
+the pipe deadline, or cannot recover the event and session. The daemon
+counts it in Hooks Doctor, including when it drains the record from the spool.
 
 A `ppid` of 1 or less in a frame means the agent had already exited and
 launchd had adopted the hook. The daemon reads such a frame as carrying no
@@ -2796,14 +2814,18 @@ close is never read as delivered, but it is neither counted nor written to
 the rejection log. A non-empty frame that fails to decode still is.
 
 Each line of `hook-ingress-rejections.jsonl` is `{version, recorded_at,
-sequence, provider, reason, detail?, bytes?}` (`detail` and `bytes` additive,
+sequence?, provider, reason, detail?, bytes?}` (`detail` and `bytes` additive,
 2026-10-27). `reason` is the outcome (`refused_invalid`, `refused_full`,
 `refused_closed`, `rejected_shutdown_timeout`). For a frame that did not
 decode, `detail` says why: `not_a_frame`, `short_frame`, `bad_lengths`,
 `cut_short`, `too_large`, `bad_header`, `bad_fields`, `wrong_version`,
 `orphaned_decide` or `bad_request`; `provider` is the header's provider only
 when it is a known provider id (otherwise null); and `bytes` is the frame's
-length. No header field, path or payload text is ever written.
+length. For an unreadable oversize payload, `reason` is `unreadable` and
+`detail` is `oversize_scan_limit`, `oversize_scan_timeout`, or
+`oversize_identity_unreadable`. These rows omit the ingress sequence because
+they can arrive through the spool.
+No header field, path or payload text is ever written.
 
 `cut_short` (2026-11-14) is a frame with sound lengths that ended early: the
 shim's 250 ms budget ran out while the daemon was slow to read, and the shim
@@ -2814,8 +2836,13 @@ late, not refused.
 
 `--decide` (the decide lane, installed only on Claude's and Codex's
 `PermissionRequest`) adds `"decide_ms":50000` to the header. Delivery and
-spooling are unchanged and keep the 250 ms budget; the shim then keeps
-reading for up to 50 s after its payload arrived. The daemon replies with
+spooling keep the 250 ms budget. The shim allows 1.5 s after delivery for
+the disposition and up to 50 s after its payload arrived for a verdict.
+The daemon writes the acknowledgement and checks the peer before publishing
+a hold or preview. If the shim has closed, the event can still describe a
+native prompt as an observation. The reducer keeps its request identity
+and original frame order. It gives the observation no answer controls, and
+a newer resolution keeps the request closed. The daemon replies with
 the disposition line and, when a click decides, one more line -- the
 verdict document -- and closes the connection; the shim prints that line
 only if it is whole, follows `accepted` and opens a
@@ -3317,13 +3344,14 @@ new_slot, previous_firmware, colour_check, restarted}`.
 - `outcome` is null while it runs, then `updated` (the device itself reports
   the new version), `failed` (the device is on its old firmware or an
   unexpected one; `code` and `what_to_do` say which and what to do) or
-  `unconfirmed` (the device's drive did not come back within two minutes: the
-  honest "check the device and reconnect", never a success).
+  `unconfirmed` (the drive did not return within two minutes or the copy or
+  flush failed after writing may have begun). Reconnect the device and check
+  the version before retrying.
 - `code` on a failure is a `PackageError` code (`bad_hash`, `too_large`,
   `bad_member`, `bad_zip`, `wrong_model`, `bad_header`, `bad_size`, `network`,
   `timeout`, `http_error`, `redirected`, `unreadable`), a drive code
   (`drive_full`, `no_space`, `no_room`, `copy_failed`), or `device_changed`,
-  `not_applied`, `unexpected_version`, `no_return`, `internal`.
+  `not_applied`, `unexpected_version`, `no_return`, `app_updating`, `internal`.
 - `source` is `download`, `cache` or `file`. `download` is `{bytes, total}`
   while downloading, else null.
 - `previous_firmware` is `{version, slot, valid, firmware}` after a Pro
@@ -3350,8 +3378,10 @@ the entries and removes only `._` files it has read and found to be sidecars
 names in the way if there is still no room. `copying`: a streamed write (no
 extended attributes) of `FIRMWARE.BIN`, replacing one that is there (the Dot's
 drive always shows a fixed `FIRMWARE.BIN`, so its presence proves nothing), then
-a flush. `restarting`: wait at least ten seconds, then up to 120 s in all for the
-drive (possibly under a new name, found by its serial) to answer.
+a flush. JR-Bar cleans up a partial image when the drive still lets it remove
+the file. A complete image stays in place if the flush fails. `restarting`
+leaves the drive alone for ten seconds, including reads of `STATUS.TXT`.
+Then JR-Bar waits for the drive to answer, up to 120 s from the copy.
 `confirming`: only the `release_version` (Pro) or `app_version` (Dot) the device
 itself reports counts. Then the `._FIRMWARE.BIN` sidecar macOS made is removed
 and the hold ends. The hold also ends on any failure and after a hard deadline

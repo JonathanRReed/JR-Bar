@@ -721,43 +721,14 @@ def core_doctor_document(
     the local probes above are the diagnostics; this is the daemon's own
     view of itself.
     """
-    import socket
+    from .cli_control import ControlError, CoreConnection, default_socket_path
 
-    from .core_server import default_core_socket_path, encode_frame
-
-    target = Path(socket_path) if socket_path is not None else default_core_socket_path()
-    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    connection.settimeout(timeout)
+    target = Path(socket_path) if socket_path is not None else default_socket_path()
     try:
-        connection.connect(str(target))
-        connection.sendall(
-            encode_frame({"t": "command", "id": "doctor", "name": "doctor", "args": {}})
-        )
-        buffer = bytearray()
-        while len(buffer) <= 1 << 20:
-            chunk = connection.recv(65536)
-            if not chunk:
-                return None
-            buffer.extend(chunk)
-            while b"\n" in buffer:
-                line, _, rest = buffer.partition(b"\n")
-                buffer = bytearray(rest)
-                try:
-                    frame = json.loads(line.decode("utf-8"))
-                except (UnicodeDecodeError, ValueError):
-                    continue
-                if (
-                    isinstance(frame, dict)
-                    and frame.get("t") == "reply"
-                    and frame.get("id") == "doctor"
-                ):
-                    result = frame.get("result")
-                    return result if isinstance(result, dict) else None
+        with CoreConnection(target, timeout=timeout) as connection:
+            return connection.command("doctor", {}) or None
+    except (ControlError, OSError):
         return None
-    except OSError:
-        return None
-    finally:
-        connection.close()
 
 
 def render_performance_section(performance: dict) -> str:

@@ -35,6 +35,7 @@ from .hook_client import hook_client_main
 from .install import (
     HookVerificationError,
     InstallResult,
+    _regular_config_has_no_markers,
     hook_command_arguments,
     install_note,
     install_provider_hooks,
@@ -180,7 +181,32 @@ def build_jrbar_parser() -> argparse.ArgumentParser:
     add_jrbar_firmware_parser(subparsers)
     add_jrbar_core_parser(subparsers)
     add_jrbar_hooks_parser(subparsers)
+    for name, summary in {
+        "status": "Read the monitor's current state.",
+        "quiet": "Pause or quiet alerts.",
+        "snooze": "Snooze agent alerts.",
+        "set": "Write a monitor setting.",
+        "get": "Read a monitor setting.",
+        "confetti": "Ask for a burst of confetti.",
+        "toggle": "Flip or set an app toggle.",
+        "awake": "Keep the Mac awake.",
+        "deepwork": "Start or stop a Deep Work session.",
+        "open": "Open a JR-Bar window.",
+        "usage": "View provider usage.",
+        "usage-hooks": "Manage local usage collection.",
+        "providers": "Manage provider usage sources.",
+        "integrations": "Manage app integrations.",
+    }.items():
+        routed = subparsers.add_parser(name, help=summary)
+        routed.add_argument("remaining", nargs=argparse.REMAINDER)
+        routed.set_defaults(func=_run_routed_jrbar_command)
     return parser
+
+
+def _run_routed_jrbar_command(args: argparse.Namespace) -> int:
+    from .cli_entry import jrbar_main
+
+    return jrbar_main([args.command, *args.remaining])
 
 
 def add_jrbar_firmware_parser(subparsers: argparse._SubParsersAction) -> None:
@@ -800,6 +826,7 @@ def build_parser(prog: str = "agent-monitor") -> argparse.ArgumentParser:
     uninstall.add_argument("provider", choices=("all", *HOOK_PROVIDERS), nargs="?", default="all")
     add_provider_log_arguments(uninstall)
     uninstall.add_argument("--dry-run", action="store_true", help="Show what would change.")
+    uninstall.add_argument("--purge-backups", action="store_true", help="Remove config backups created by JR-Bar.")
     uninstall.set_defaults(func=cmd_uninstall)
 
     hook_log = subparsers.add_parser("hook-log", help="Internal hook logging entry point.")
@@ -1402,10 +1429,8 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         except Exception as exc:
             # One config JR-Bar refuses to edit (a dotfiles symlink) or
             # cannot read (a commented JSON file) must not hide the other
-            # providers. Record it and go on -- unless nothing in it names
-            # JR-Bar, in which case there is nothing to remove and the
-            # person is not stopped from deleting the app over it.
-            clean = _config_names_no_jrbar(provider)
+            # providers. Waive a refusal when the file carries no hook marker.
+            clean = _config_names_no_jrbar(provider) if isinstance(exc, (OSError, ValueError)) else None
             if clean is not None:
                 outcomes.append((provider, InstallResult(
                     provider, clean, log_path or default_state_dir() / f"{provider}.jsonl",
@@ -1428,6 +1453,17 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         print(f"  log: {outcome.log_path}")
         if outcome.backup_path:
             print(f"  backup: {outcome.backup_path}")
+        if args.purge_backups:
+            from .install import purge_config_backups
+
+            try:
+                backups = purge_config_backups(outcome.config_path, dry_run=args.dry_run)
+            except OSError as exc:
+                print(f"{provider}: could not purge backups for {outcome.config_path} ({exc})", file=sys.stderr)
+                failed = True
+            else:
+                for path in backups:
+                    print(f"  {'would remove' if args.dry_run else 'removed'} backup: {path}")
     if args.provider == "all" and not failed and not args.dry_run:
         # Every hook that ran the launcher is gone; the launcher goes too.
         from .install import remove_stable_hook_shim
@@ -1436,9 +1472,12 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-#: What any JR-Bar hook line carries, in today's names and the older ones.
-_JRBAR_MARKERS = ("jrbar", "sidepulse", "agent-monitor")
-_MAX_INSPECTED_CONFIG_BYTES = 4 * 1024 * 1024
+# Executables, module names and provider plugin identifiers written by JR-Bar.
+_JRBAR_MARKERS = (
+    "jrbar-hook", "sidepulse-hook", "jrbar.", "sidepulse.hook_", "sidepulse_cli.hook_",
+    "agent_monitor.hook_", "hook_entry.py", "hook_client.py", "agent-monitor hook-",
+    "sidepulse hook-", "jrbar-core", "jr-bar.app/contents/", "jrbar-status",
+)
 
 
 def _config_names_no_jrbar(provider: str) -> Path | None:
@@ -1449,17 +1488,9 @@ def _config_names_no_jrbar(provider: str) -> Path | None:
         config = provider_spec(provider).config_path(None)
     except Exception:
         return None
-    try:
-        with open(config, "rb") as handle:
-            data = handle.read(_MAX_INSPECTED_CONFIG_BYTES + 1)
-    except FileNotFoundError:
+    if _regular_config_has_no_markers(config, _JRBAR_MARKERS):
         return config
-    except OSError:
-        return None
-    if len(data) > _MAX_INSPECTED_CONFIG_BYTES:
-        return None
-    text = data.decode("utf-8", "replace").lower()
-    return None if any(marker in text for marker in _JRBAR_MARKERS) else config
+    return None
 
 
 def _failure_reason(exc: Exception) -> str:
@@ -1508,7 +1539,7 @@ def print_uninstall_failure(provider: str, exc: Exception) -> None:
         )
     elif isinstance(exc, ValueError):
         hint = (
-            "JR-Bar could not read this config as plain JSON; "
+            "JR-Bar could not parse this config; "
             "remove its entries by hand."
         )
     else:

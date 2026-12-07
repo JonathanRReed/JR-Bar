@@ -81,6 +81,33 @@ def test_a_signal_ends_the_command_with_the_shell_s_status(core) -> None:  # noq
     assert core.commands[-1]["args"]["label"] == "make"
 
 
+def test_interrupt_handling_covers_the_daemon_handshake() -> None:
+    protected = False
+    spawn = _Spawner(returncode=-2)
+
+    def ignore_interrupts():
+        nonlocal protected
+        protected = True
+
+        def restore():
+            nonlocal protected
+            protected = False
+
+        return restore
+
+    def connect():
+        if not protected:
+            raise KeyboardInterrupt
+        raise cli_control.ControlError("refused")
+
+    try:
+        result = cli_control.cmd_awake_while(["test-command"], connect, spawn=spawn, ignore_interrupts=ignore_interrupts)
+    except KeyboardInterrupt:
+        pytest.fail("the wrapper stopped waiting when interrupted during connect")
+    assert result == 130
+    assert spawn.spawned[0].waited and not protected
+
+
 def test_without_the_monitor_caffeinate_holds_the_computer_only(capsys) -> None:
     spawn = _Spawner(returncode=0)
     status = cli_control.cmd_awake_while(

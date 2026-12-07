@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -11,6 +12,11 @@ from typing import Any
 from . import audit
 from .grok_children import GROK_CHILD_LINKS, GrokChildLinks, stamp_child_identity
 from .hook_dedupe import HookEventDeduplicator
+from .hook_ingress_protocol import (
+    OVERSIZE_IDENTITY_UNREADABLE_RECORD,
+    OVERSIZE_SCAN_LIMIT_RECORD,
+    OVERSIZE_SCAN_TIMEOUT_RECORD,
+)
 from .ipc import ProviderRefreshHint, send_refresh_hint
 from .models import parse_utc_datetime
 from .origin import annotate_payload_with_origin
@@ -18,6 +24,7 @@ from .private_io import append_private_text_at, ensure_private_directory
 from .provider_adapters import (
     InertProviderRecord,
     NormalizedProviderRecord,
+    ProviderEventName,
     minimize_hook_event,
     normalized_provider_record_to_payload,
     provider_facts_for_record,
@@ -36,6 +43,7 @@ class HookProcessingOutcome(str, Enum):
     WRITTEN = "written"
     DUPLICATE = "duplicate"
     IGNORED = "ignored"
+    UNREADABLE = "unreadable"
 
 
 def hook_logged_at(epoch: float | None = None) -> str:
@@ -243,6 +251,7 @@ def process_hook_payload(
     deduplicator_for: Callable[[Path], object] | None = None,
     infer_provider: bool = True,
     _recent_replay: bool = False,
+    observation_only: bool = False,
 ) -> HookProcessingOutcome:
     """Normalize and persist one payload without owning process stdio.
 
@@ -256,6 +265,15 @@ def process_hook_payload(
     log; ``deduplicator_for`` hands out the daemon's resident deduplicator
     for a dedupe file. Both default to the standalone hook's behaviour.
     """
+    if payload_text in (OVERSIZE_SCAN_LIMIT_RECORD, OVERSIZE_SCAN_TIMEOUT_RECORD, OVERSIZE_IDENTITY_UNREADABLE_RECORD):
+        audit.append_hook_rejection(
+            log_path.parent / "hook-ingress-rejections.jsonl",
+            provider=provider,
+            reason=HookProcessingOutcome.UNREADABLE.value,
+            detail=json.loads(payload_text)["payload_unreadable"],
+        )
+        return HookProcessingOutcome.UNREADABLE
+
     actual_provider, actual_log_path, line = routed_hook_payload(
         provider,
         log_path,
@@ -266,10 +284,11 @@ def process_hook_payload(
     record = _normalized_hook_record(actual_provider, line)
     if record is None:
         return HookProcessingOutcome.IGNORED
+    if observation_only and type(record) is NormalizedProviderRecord and record.event_name is ProviderEventName.PERMISSION_REQUEST:
+        record = replace(record, observation_only=True)
     hint = _refresh_hint_for_record(actual_provider, record)
     if hint is not None and _recent_replay:
         import time
-        from dataclasses import replace
 
         from .ipc import _replay_admission
 

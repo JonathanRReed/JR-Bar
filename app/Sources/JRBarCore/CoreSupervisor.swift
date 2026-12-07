@@ -27,6 +27,8 @@ public final class CoreSupervisor: @unchecked Sendable {
         case backingOff(failures: Int, delay: TimeInterval)
         /// Too many exits in the window; waiting for `restart()`.
         case crashed(failures: Int)
+        /// Another process already owns the core socket.
+        case externalDaemon
         case stopped
     }
 
@@ -51,6 +53,9 @@ public final class CoreSupervisor: @unchecked Sendable {
     /// start (the holder keeps it in memory, so this never reads the Keychain
     /// twice). Nil, or a nil answer: the child gets the secret alone.
     public let sealKey: (@Sendable () -> SettingsSealHandoff?)?
+    private let serveToken: (@Sendable () -> String?)?
+    private let waitsForSocket: Bool
+    static let socketReadyLine = "jrbar core: socket ready"
 
     public var onOutput: (@Sendable (_ stream: String, _ line: String) -> Void)?
     public var onStateChange: (@Sendable (State) -> Void)?
@@ -74,12 +79,16 @@ public final class CoreSupervisor: @unchecked Sendable {
     var secretGenerator: @Sendable () -> Data? = { CoreAuthSecret.generate() }
     /// Tests hold the deadline action and advance it without waiting.
     var restartEscalationHook: (@Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void)?
+    var externalRetryHook: (@Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void)?
 
     public init(executable: String, arguments: [String] = [], environment: [String: String]? = nil,
                 maxFailures: Int = 10, failureWindow: TimeInterval = 120, backoffScale: Double = 1.0,
-                authSecret: CoreAuthSecret? = nil, sealKey: (@Sendable () -> SettingsSealHandoff?)? = nil) {
+                authSecret: CoreAuthSecret? = nil, sealKey: (@Sendable () -> SettingsSealHandoff?)? = nil,
+                serveToken: (@Sendable () -> String?)? = nil, waitsForSocket: Bool = false) {
         self.authSecret = authSecret
         self.sealKey = sealKey
+        self.serveToken = serveToken
+        self.waitsForSocket = waitsForSocket
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
@@ -229,14 +238,21 @@ public final class CoreSupervisor: @unchecked Sendable {
         if let environment { childEnvironment.merge(environment) { _, new in new } }
         // A new child, a new secret: only this child's stdin pipe carries it.
         childEnvironment.removeValue(forKey: Self.handoffEnvironmentKey)
+        childEnvironment.removeValue(forKey: "JRBAR_SERVE_ACCESS_TOKEN")
+        childEnvironment.removeValue(forKey: Self.serveTokenBytesEnvironmentKey)
         var handoff: Pipe?
         var childSecret: Data?
         if authSecret != nil {
             let seal = sealKey?()
-            if let secret = secretGenerator(), let pipe = Self.makeHandoffPipe(carrying: secret, sealKey: seal?.key) {
+            let suppliedToken = serveToken?()
+            let candidate = suppliedToken.map { Data($0.utf8) }
+            let token = candidate.flatMap { (1...4096).contains($0.count) ? $0 : nil }
+            if let secret = secretGenerator(),
+               let pipe = Self.makeHandoffPipe(carrying: secret, sealKey: seal?.key, serveToken: token) {
                 childSecret = secret
                 handoff = pipe
                 childEnvironment[Self.handoffEnvironmentKey] = Self.handoffAnnouncement(sealKey: seal)
+                childEnvironment[Self.serveTokenBytesEnvironmentKey] = token.map { String($0.count) }
             } else {
                 onOutput?("supervisor", "could not make an app secret; the background service will refuse privileged commands")
             }
@@ -253,6 +269,7 @@ public final class CoreSupervisor: @unchecked Sendable {
         }
         let output = CoreProcessOutput(stdout: stdout.fileHandleForReading, stderr: stderr.fileHandleForReading,
                                        queue: queue) { [weak self] stream, line in
+            if stream == "stdout", line == Self.socketReadyLine { self?.childReady(generation: myGeneration) }
             self?.onOutput?(stream, line)
         }
         process.terminationHandler = { [weak self] finished in
@@ -291,11 +308,24 @@ public final class CoreSupervisor: @unchecked Sendable {
         let pid = process.processIdentifier
         authSecret?.setDaemonPID(pid)
         let newState = State.running(pid: pid)
-        let changed = replaceState(newState)
+        let changed = !waitsForSocket && replaceState(newState)
         lock.unlock()
         onOutput?("supervisor", "core started (pid \(pid))")
         // The state was committed under the lock; only announce it if a
         // racing stop() has not already published `.stopped`.
+        if changed, state == newState { onStateChange?(newState) }
+    }
+
+    private func childReady(generation expectedGeneration: Int) {
+        lock.lock()
+        guard waitsForSocket, !stopping, generation == expectedGeneration,
+              let child = process, child.isRunning else {
+            lock.unlock()
+            return
+        }
+        let newState = State.running(pid: child.processIdentifier)
+        let changed = replaceState(newState)
+        lock.unlock()
         if changed, state == newState { onStateChange?(newState) }
     }
 
@@ -318,6 +348,11 @@ public final class CoreSupervisor: @unchecked Sendable {
             self.process = nil
             authSecret?.set(nil)
         }
+        // EX_TEMPFAIL means a confirmed listener. Retry without counting
+        // it as a crash or removing the existing service.
+        let occupied = current && !stopping && signal == nil && exit.status == 75
+        let occupiedChanged = occupied && replaceState(.externalDaemon)
+        let retry = occupied ? scheduleRestart(generation: generation) : nil
         lock.unlock()
         if let signal {
             onOutput?("supervisor", "core exited on signal \(signal)")
@@ -325,6 +360,15 @@ public final class CoreSupervisor: @unchecked Sendable {
             onOutput?("supervisor", "core exited with status \(process.terminationStatus)")
         }
         guard current, !stopping else { return }
+        if occupied {
+            if occupiedChanged, state == .externalDaemon { onStateChange?(.externalDaemon) }
+            if let retry {
+                let delay: TimeInterval = 10
+                if let externalRetryHook { externalRetryHook(delay, retry.action) }
+                else { queue.asyncAfter(deadline: .now() + delay, execute: retry.work) }
+            }
+            return
+        }
         recordFailure(generation: generation)
     }
 
@@ -347,22 +391,30 @@ public final class CoreSupervisor: @unchecked Sendable {
             return
         }
         let delay = CoreBackoff.delay(afterFailures: failures) * backoffScale
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.lock.lock()
-            let cancelled = self.stopping || self.process != nil || self.launching
-                || self.generation != expectedGeneration
-            if self.generation == expectedGeneration { self.restartTimer = nil }
-            self.lock.unlock()
-            if !cancelled { self.spawn() }
-        }
-        restartTimer?.cancel()
-        restartTimer = work
+        let work = scheduleRestart(generation: expectedGeneration)
         let newState = State.backingOff(failures: failures, delay: delay)
         let changed = replaceState(newState)
         lock.unlock()
         if changed, state == newState { onStateChange?(newState) }
-        queue.asyncAfter(deadline: .now() + delay, execute: work)
+        queue.asyncAfter(deadline: .now() + delay, execute: work.work)
+    }
+
+    // Must be called under lock.
+    private func scheduleRestart(generation expectedGeneration: Int)
+        -> (work: DispatchWorkItem, action: @Sendable () -> Void) {
+        let action: @Sendable () -> Void = { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let cancelled = self.stopping || self.process != nil || self.launching
+                || self.generation != expectedGeneration || self.restartTimer == nil
+            if self.generation == expectedGeneration { self.restartTimer = nil }
+            self.lock.unlock()
+            if !cancelled { self.spawn() }
+        }
+        let work = DispatchWorkItem(block: action)
+        restartTimer?.cancel()
+        restartTimer = work
+        return (work, action)
     }
 
     private func prunedExits() -> [Date] {
@@ -394,6 +446,7 @@ public final class CoreSupervisor: @unchecked Sendable {
     /// 32 bytes from it once (64 with a seal key) and then points stdin at
     /// /dev/null. The variable names a channel and carries no secret.
     static let handoffEnvironmentKey = "JRBAR_AUTH_STDIN"
+    static let serveTokenBytesEnvironmentKey = "JRBAR_SERVE_TOKEN_BYTES"
 
     /// What the variable says the pipe holds: "1" the secret alone, "2" the
     /// secret and a seal key that has sealed the settings before, "3" the
@@ -407,14 +460,14 @@ public final class CoreSupervisor: @unchecked Sendable {
     /// is closed, so the child reads those bytes and then end-of-file. Both
     /// ends are close-on-exec in this process, so no other child it starts
     /// inherits either; only the dup onto the daemon's stdin survives its exec.
-    static func makeHandoffPipe(carrying secret: Data, sealKey: Data? = nil) -> Pipe? {
+    static func makeHandoffPipe(carrying secret: Data, sealKey: Data? = nil, serveToken: Data? = nil) -> Pipe? {
         let pipe = Pipe()
         for handle in [pipe.fileHandleForReading, pipe.fileHandleForWriting] {
             let flags = fcntl(handle.fileDescriptor, F_GETFD)
             guard flags >= 0, fcntl(handle.fileDescriptor, F_SETFD, flags | FD_CLOEXEC) == 0 else { return nil }
         }
         do {
-            try pipe.fileHandleForWriting.write(contentsOf: secret + (sealKey ?? Data()))
+            try pipe.fileHandleForWriting.write(contentsOf: secret + (sealKey ?? Data()) + (serveToken ?? Data()))
             try pipe.fileHandleForWriting.close()
         } catch {
             try? pipe.fileHandleForReading.close()
@@ -504,12 +557,10 @@ extension CoreSupervisor {
         }
 
         /// The environment every invocation of the bundled binary gets: the
-        /// shim every provider hook must run, the commit for `doctor`, and
-        /// the status endpoint's bearer token so `serve` can authenticate.
+        /// shim every provider hook must run and the commit for `doctor`.
         public var environment: [String: String] {
             var environment = ["JRBAR_HOOK_EXEC": hookShim, "PYTHONUNBUFFERED": "1"]
             if let commit { environment["JRBAR_COMMIT"] = commit }
-            if let token = ServeToken.load() { environment["JRBAR_SERVE_ACCESS_TOKEN"] = token }
             return environment
         }
 
@@ -551,6 +602,7 @@ extension CoreSupervisor {
     public convenience init(bundled: BundledCore, backoffScale: Double = 1.0, authSecret: CoreAuthSecret? = nil,
                             sealKey: (@Sendable () -> SettingsSealHandoff?)? = nil) {
         self.init(executable: bundled.executable, arguments: ["core"], environment: bundled.environment,
-                  backoffScale: backoffScale, authSecret: authSecret, sealKey: sealKey)
+                  backoffScale: backoffScale, authSecret: authSecret, sealKey: sealKey,
+                  serveToken: { ServeToken.load() }, waitsForSocket: true)
     }
 }

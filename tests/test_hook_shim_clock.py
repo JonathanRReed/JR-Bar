@@ -36,7 +36,6 @@ from jrbar.hook_ingress_protocol import (
 from tests.test_hook_shim import _FakeIngress
 
 ROOT = Path(__file__).resolve().parents[1]
-SHIM = ROOT / "hook" / "build" / "jrbar-hook"
 HOUR = 3600
 # Bounds a hang, never a slow machine: a shim that works returns well inside it.
 HANG_BOUND_SECONDS = 15.0
@@ -50,15 +49,6 @@ def sock_dir(short_tmp_path):
         yield path
     finally:
         shutil.rmtree(path, ignore_errors=True)
-
-
-@pytest.fixture(scope="module")
-def shim() -> Path:
-    if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
-        pytest.skip("clang not available")
-    if not SHIM.exists() or SHIM.stat().st_mtime < (ROOT / "hook" / "jrbar-hook.c").stat().st_mtime:
-        subprocess.run([str(ROOT / "hook" / "build.sh")], check=True, capture_output=True)
-    return SHIM
 
 
 @pytest.fixture(scope="module")
@@ -185,10 +175,10 @@ class _HoldingIngress:
                         break
                     chunks.append(chunk)
                 self.request = decode_hook_ingress_request(b"".join(chunks))
+                connection.sendall(encode_hook_ingress_response(HookIngressDisposition.ACCEPTED))
                 self.received.set()
                 if not self.release.wait(HANG_BOUND_SECONDS):
                     return
-                connection.sendall(encode_hook_ingress_response(HookIngressDisposition.ACCEPTED))
                 connection.sendall(self.VERDICT)
 
     def close(self) -> None:
@@ -198,8 +188,9 @@ class _HoldingIngress:
         self.server.close()
 
 
+@pytest.mark.parametrize("admission_ms", [0, 1000])
 def test_a_wall_clock_step_forward_does_not_collapse_the_decide_window(
-    shim: Path, sock_dir: Path, clock_interposer: Path
+    shim: Path, sock_dir: Path, clock_interposer: Path, admission_ms: int,
 ) -> None:
     """The decide lane waits up to 50 s for a verdict. A wall clock that jumps
     an hour forward while it waits would end the wait at once and print
@@ -218,7 +209,7 @@ def test_a_wall_clock_step_forward_does_not_collapse_the_decide_window(
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        env=_stepped_env(sock_dir, clock_interposer, HOUR),
+        env=dict(_stepped_env(sock_dir, clock_interposer, HOUR), JRBAR_TEST_ADMISSION_MS=str(admission_ms)),
     )
     try:
         assert process.stdin is not None
