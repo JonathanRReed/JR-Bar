@@ -14,7 +14,7 @@ PROVIDERS = (
 )
 
 
-def send(run, provider, event, *, epoch=None):
+def send(run, provider, event, *, epoch=None, sequence=None):
     if provider == "hermes":
         event, fields = {
             "Stop": ("on_session_end", {"completed": True, "failed": False, "interrupted": False}),
@@ -26,6 +26,8 @@ def send(run, provider, event, *, epoch=None):
             fields["antigravity"].update(terminationReason="model_stop", fullyIdle=True)
     else:
         fields = {}
+    if sequence is not None:
+        fields["sequence"] = sequence
     if provider == "cursor":
         fields["conversation_id"] = "s1"
     if provider == "grok":

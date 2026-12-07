@@ -128,6 +128,64 @@ def test_stop_keeps_its_turn_after_delayed_delivery(run, provider, new_prompt):
     assert history(controller) == ([] if new_prompt else [(ActivityKind.COMPLETED, START + 9.98)])
 
 
+@pytest.mark.parametrize("provider", ["claude", "codex", "cursor"])
+@pytest.mark.parametrize("clock_case", ["skew", "rollback", "coalesced"])
+def test_delayed_stop_after_clock_step_cannot_complete_new_prompt(run, provider, clock_case):
+    controller = controller_for(run)
+    run.tick(5)
+    send(run, provider, "UserPromptSubmit")
+    refresh(run, controller)
+
+    # The newer prompt is stamped 9.97 and teardown 10.00. Skew puts the old
+    # Stop on either side of teardown.
+    if clock_case == "rollback":
+        run.tick(4.98)
+        old_stop = run.wall
+        run.tick(0.04)
+        run.wall -= 0.05
+    else:
+        run.tick(4.97)
+        old_stop = START + (10.02 if clock_case == "coalesced" else 9.98)
+    send(run, provider, "UserPromptSubmit")
+    refresh(run, controller)
+    run.tick(0.03)
+    send(run, provider, "SessionEnd")
+    if clock_case != "coalesced":
+        refresh(run, controller)
+
+    run.tick(1.25)
+    send(run, provider, "Stop", epoch=old_stop)
+    assert (done_times(run, controller), history(controller)) == ([], [])
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "cursor"])
+@pytest.mark.parametrize("restore", [False, True])
+def test_delayed_stop_uses_prompt_sequence_across_unsequenced_activity(run, provider, restore):
+    controller = controller_for(run)
+    run.tick(5)
+    send(run, provider, "UserPromptSubmit", sequence=1)
+    refresh(run, controller)
+    run.tick(4.97)
+    send(run, provider, "UserPromptSubmit", sequence=3)
+    run.tick(0.005)
+    send(run, provider, "PreToolUse")
+    if restore:
+        run.monitor.write_latest_state()
+        run.monitor = restart_monitor(run)
+        controller = controller_for(run)
+    run.tick(0.025)
+    send(run, provider, "SessionEnd", sequence=5)
+    refresh(run, controller)
+
+    run.tick(1.25)
+    send(run, provider, "Stop", epoch=START + 9.98, sequence=2)
+    assert (done_times(run, controller), history(controller)) == ([], [])
+    send(run, provider, "Stop", epoch=START + 9.99, sequence=4)
+    assert (done_times(run, controller), history(controller)) == (
+        [9.99], [(ActivityKind.COMPLETED, START + 9.99)],
+    )
+
+
 @pytest.mark.parametrize("parent", ["missing", None])
 def test_cursor_worker_beyond_startup_log_tail_stays_quiet(run, monkeypatch, parent):
     def send(name, conversation_id, *, delay=5, **fields):

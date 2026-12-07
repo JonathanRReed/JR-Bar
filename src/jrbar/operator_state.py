@@ -89,6 +89,7 @@ _SESSION_END_EVENT: Final = "session_end"
 # One-shot hooks can leave concurrently. A late Stop only fills in a recent
 # teardown for the same turn. The teardown remains the ordering watermark.
 TEARDOWN_STOP_GRACE_SECONDS: Final = 1.0
+UNKNOWN_PROMPT_SEQUENCE: Final = -1
 
 
 def active_silence_seconds_for(provider_id: str | None) -> float:
@@ -365,6 +366,9 @@ class CanonicalWorkTruth:
     teardown_after: ProviderWatermark | None = None
     turn_started_at_epoch: float | None = None
     cursor_worker: bool = False
+    # None means no prompt superseded an earlier turn. An unsequenced
+    # superseding prompt uses UNKNOWN_PROMPT_SEQUENCE.
+    superseding_prompt_sequence: int | None = None
 
     def __post_init__(self) -> None:
         if type(self.watermark) is not ProviderWatermark:
@@ -389,6 +393,12 @@ class CanonicalWorkTruth:
             and type(self.timing_uncertain) is bool
             and type(self.cursor_worker) is bool
             and (not self.cursor_worker or self.key.source_key.provider_id == "cursor")
+            and (
+                self.superseding_prompt_sequence is None
+                or (type(self.superseding_prompt_sequence) is int
+                    and self.superseding_prompt_sequence >= UNKNOWN_PROMPT_SEQUENCE
+                    and self.key.source_key.adapter_id == "hooks")
+            )
             and type(self.request_keys) is tuple
             and all(type(key) is RequestKey and key.work_key == self.key for key in self.request_keys)
         ):
@@ -1440,6 +1450,13 @@ def stop_completes_recent_teardown(
         and abs(fact.watermark.occurred_at_epoch - work.watermark.occurred_at_epoch)
         <= TEARDOWN_STOP_GRACE_SECONDS
         and compare_watermarks(fact.watermark, work.teardown_after) is WatermarkOrder.NEWER
+        # Across a prompt boundary wall stamps can put an old Stop after the
+        # new prompt. Only provider sequence order can prove it belongs here.
+        and (
+            work.superseding_prompt_sequence is None
+            or (fact.watermark.sequence is not None
+                and 0 <= work.superseding_prompt_sequence < fact.watermark.sequence)
+        )
     )
 
 
@@ -1857,7 +1874,6 @@ def reduce_operator_state(
                 )
 
     work_events: dict[WorkKey, CanonicalOperatorEvent] = {}
-    reconciled_stops: set[WorkKey] = set()
     if (
         decision.semantic_allowed and not authority_blocked and not restored_batch
         and not (minted_replay and not replay)
@@ -1868,7 +1884,6 @@ def reduce_operator_state(
             if stop_completes_recent_teardown(fact, existing):
                 assert existing is not None
                 edit_works()[fact.key] = replace(existing, teardown_after=None)
-                reconciled_stops.add(fact.key)
                 work_events[fact.key] = _event(
                     fact.key, TransitionKind.COMPLETED, fact.watermark, batch.source_freshness,
                     began_at_epoch=existing.turn_started_at_epoch,
@@ -1877,9 +1892,10 @@ def reduce_operator_state(
     superseded_requests: list[ProviderRequestFact] = []
     if semantic_allowed:
         for fact in batch.work_facts:
-            if fact.key in reconciled_stops:
-                continue
             existing = previous_works.get(fact.key)
+            # Only the reconciliation above can accept a Stop after teardown.
+            if existing is not None and existing.teardown_after is not None and fact.terminal_event == "stop":
+                continue
             mark = work_marks.get(fact.key)
             coverage = mark if mark is not None else floors.get(fact.key.source_key) if replay_needs_coverage else None
             if coverage is not None and (
@@ -1921,6 +1937,10 @@ def reduce_operator_state(
             )
             lifecycle = existing.lifecycle if keep_outcome else fact.lifecycle
             began_at = existing.turn_started_at_epoch if existing is not None else None
+            superseding_prompt_sequence = existing.superseding_prompt_sequence if existing is not None else None
+            if fact.starts_turn and began_at is not None and fact.key.source_key.adapter_id == "hooks":
+                sequence = fact.watermark.sequence
+                superseding_prompt_sequence = sequence if sequence is not None else UNKNOWN_PROMPT_SEQUENCE
             if fact.starts_turn or (
                 lifecycle in {WorkLifecycle.ACTIVE, WorkLifecycle.WAITING}
                 and (existing is None or existing.lifecycle not in {WorkLifecycle.ACTIVE, WorkLifecycle.WAITING})
@@ -1966,6 +1986,7 @@ def reduce_operator_state(
                 terminal_cause=existing.terminal_cause if keep_outcome else fact.terminal_cause,
                 observed_at_epoch=existing.observed_at_epoch if keep_outcome else replay_observed,
                 turn_started_at_epoch=began_at,
+                superseding_prompt_sequence=superseding_prompt_sequence,
                 teardown_after=(
                     existing.watermark
                     if fact.terminal_event == _SESSION_END_EVENT

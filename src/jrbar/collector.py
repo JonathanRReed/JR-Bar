@@ -60,6 +60,7 @@ from .operator_state import (
     MAX_CANONICAL_REQUESTS,
     MAX_CANONICAL_WORKS,
     PRESENCE_HORIZON_SECONDS,
+    UNKNOWN_PROMPT_SEQUENCE,
     AcknowledgementEligibility,
     BootIdentifier,
     CanonicalOperatorEvent,
@@ -2661,6 +2662,8 @@ def _work_to_payload(work: CanonicalWorkTruth) -> dict[str, object]:
         "request_keys": [request_key_to_payload(key) for key in work.request_keys],
         "timing_uncertain": work.timing_uncertain,
         **({"turn_started_at_epoch": work.turn_started_at_epoch} if work.turn_started_at_epoch is not None else {}),
+        **({"superseding_prompt_sequence": work.superseding_prompt_sequence}
+           if work.turn_started_at_epoch is not None and work.key.source_key.adapter_id == "hooks" else {}),
         **({"cursor_worker": True} if work.cursor_worker else {}),
         **({"terminal_cause": work.terminal_cause.value}
            if work.terminal_cause is not ProviderTerminalCause.NONE else {}),
@@ -2830,6 +2833,8 @@ def _work_from_payload(payload: object) -> CanonicalWorkTruth:
         expected_fields = expected_fields | {"cursor_worker"}
         if payload["cursor_worker"] is not True:
             raise ValueError("invalid Cursor worker marker")
+    if type(payload) is dict and "superseding_prompt_sequence" in payload:
+        expected_fields = expected_fields | {"superseding_prompt_sequence"}
     if not _has_exact_fields(payload, expected_fields):
         raise ValueError("invalid work restore row")
     key = work_key_from_payload(payload["key"])
@@ -2858,6 +2863,10 @@ def _work_from_payload(payload: object) -> CanonicalWorkTruth:
         raise ValueError("invalid work restore row")
     ObservationAuthority(payload["observation_authority"])
     SourceFreshness(payload["source_freshness"])
+    # Older rows kept the start time without the prompt order.
+    prompt_sequence_default = (
+        UNKNOWN_PROMPT_SEQUENCE if key.source_key.adapter_id == "hooks" and "turn_started_at_epoch" in payload else None
+    )
     return CanonicalWorkTruth(
         key=key,
         lifecycle=WorkLifecycle(payload["lifecycle"]),
@@ -2873,6 +2882,7 @@ def _work_from_payload(payload: object) -> CanonicalWorkTruth:
         terminal_cause=ProviderTerminalCause(payload.get("terminal_cause", "none")),
         observed_at_epoch=payload.get("observed_at_epoch"),
         turn_started_at_epoch=payload.get("turn_started_at_epoch"),
+        superseding_prompt_sequence=payload.get("superseding_prompt_sequence", prompt_sequence_default),
         cursor_worker=payload.get("cursor_worker", False),
     )
 
