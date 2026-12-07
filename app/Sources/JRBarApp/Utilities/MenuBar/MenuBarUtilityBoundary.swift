@@ -423,7 +423,7 @@ extension MenuBarUtility {
     /// The hidden stretch ends at the start of the icon.
     func revealZone() -> NSRect? {
         let height = CGDisplayBounds(CGMainDisplayID()).height
-        let quartzRow = hider.rowRect()
+        let quartzRow = hider.usesPositionCovers ? hider.rowRect() : MenuBarItemLister.menuBarRow()
         let row = NSRect(x: quartzRow.minX, y: height - quartzRow.maxY,
                          width: quartzRow.width, height: quartzRow.height)
         if hider.usesPositionCovers, let first = hider.standingHiddenCovers.first,

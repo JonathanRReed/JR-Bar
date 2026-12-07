@@ -14,7 +14,8 @@ extension MenuBarUtility {
     func dragBarRows() -> [CGRect] {
         if let dragRows { return dragRows() }
         let rows = MenuBarItemLister.menuBarRows()
-        let managed = hider.rowRect()
+        let main = rows.first ?? MenuBarItemLister.menuBarRow()
+        let managed = hider.usesPositionCovers ? hider.rowRect() : main
         return [managed] + rows.filter { $0 != managed }
     }
 

@@ -353,6 +353,39 @@ struct MenuBarCoverSeatTests {
     }
 
     @MainActor
+    @Test("A shutter's first click runs click-to-reveal with hover off")
+    func coverClickReveals() throws {
+        let rig = makeRig(material: .menu)
+        rig.items = [item("Left", x: 1018)]
+        rig.settings.sections = [:]
+        rig.settings.revealOnHover = false
+        rig.settings.revealOnClick = true
+        rig.settings.rehideMode = .untilClick
+        let hider = rig.utility.hider
+        hider.allowsPositionCovers = { true }
+        hider.spacerCeiling = { 100 }
+        var reveals = 0
+        rig.utility.reveal.onReveal = { reveals += 1 }
+        hider.prepareBoundary()
+        hider.reconcile()
+        let panel = try #require(NSApplication.shared.windows.first {
+            $0.frame.minX == 1018 && $0.contentView is MenuBarCoverView
+        })
+        let cover = try #require(panel.contentView as? MenuBarCoverView)
+        let click = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: NSPoint(x: 8, y: 8), modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let release = try #require(NSEvent.mouseEvent(
+            with: .leftMouseUp, location: NSPoint(x: 8, y: 8), modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+        #expect(cover.acceptsFirstMouse(for: click))
+        cover.mouseDown(with: click)
+        #expect(reveals == 0)
+        cover.mouseUp(with: release)
+        #expect(reveals == 1)
+    }
+
+    @MainActor
     @Test("a blend cover goes up at once in the safe fallback, takes its colour when it lands, then no new captures")
     func blendWaitsForItsColour() async {
         let rig = makeRig(material: .blend, capture: { _ in Self.solid(16 / 255, 32 / 255, 48 / 255) })

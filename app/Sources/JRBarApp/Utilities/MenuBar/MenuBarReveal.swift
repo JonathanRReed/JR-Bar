@@ -423,7 +423,7 @@ final class MenuBarReveal {
     /// The row in AppKit coordinates, slack included: the top of the
     /// screen carrying the menu bar, `thickness` (or the notch's depth)
     /// deep. Nil when no screen carries a menu bar.
-    private static func currentMenuBarRow() -> NSRect? {
+    static func currentMenuBarRow() -> NSRect? {
         guard let screen = MenuBarItemLister.managedScreen else { return nil }
         let depth = max(NSStatusBar.system.thickness, ScreenBarGeometry.notchDepth(of: screen))
         return NSRect(x: screen.frame.minX, y: screen.frame.maxY - max(depth, 1),

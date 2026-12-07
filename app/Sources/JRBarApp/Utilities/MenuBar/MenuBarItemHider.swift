@@ -167,9 +167,14 @@ final class MenuBarItemHider {
     /// report, the controls' live frames, the fit edge's first guess,
     /// and the Quartz-space frames a cover must never span.
     var boundaryScreen: @MainActor () -> NSScreen? = { nil }
-    var screen: NSScreen? { boundaryScreen() ?? MenuBarItemLister.managedScreen }
+    var screen: NSScreen? {
+        (usesPositionCovers ? boundaryScreen() : nil) ?? MenuBarItemLister.managedScreen
+    }
     lazy var rowRect: @MainActor () -> CGRect = { [unowned self] in
-        MenuBarItemLister.menuBarRow(on: self.screen)
+        if self.usesPositionCovers, let screen = self.boundaryScreen() {
+            return MenuBarItemLister.menuBarRow(on: screen)
+        }
+        return MenuBarItemLister.menuBarRow()
     }
     lazy var allowsPositionCovers: @MainActor () -> Bool = { [unowned self] in
         self.boundaryScreen().map { $0.auxiliaryTopRightArea == nil } ?? false
@@ -192,9 +197,15 @@ final class MenuBarItemHider {
     /// collapsed.
     lazy var guessedFitEdge: @MainActor () -> CGFloat? = { [unowned self] in
         guard let screen = self.screen else { return nil }
-        let row = self.rowRect()
-        return Self.baseFitEdge(screen: row, notchRight: screen.auxiliaryTopRightArea?.minX,
-                                menuRight: AppMenuExtent.shared.rightEdge(on: row))
+        return self.baseFitEdge(on: screen.frame, notchRight: screen.auxiliaryTopRightArea?.minX)
+    }
+    var readMenuRight: @MainActor (CGRect?) -> CGFloat? = { row in
+        if let row { return AppMenuExtent.shared.rightEdge(on: row) }
+        return MenuBarItemLister.appMenuEdge
+    }
+    func menuRight(on row: CGRect) -> CGFloat? { readMenuRight(usesPositionCovers ? row : nil) }
+    func baseFitEdge(on screen: CGRect, notchRight: CGFloat?) -> CGFloat {
+        Self.baseFitEdge(screen: screen, notchRight: notchRight, menuRight: menuRight(on: rowRect()))
     }
     lazy var holdsMenuRoom: @MainActor () -> Bool = { [unowned self] in
         self.screen?.auxiliaryTopRightArea == nil
@@ -202,7 +213,8 @@ final class MenuBarItemHider {
     /// The screen that owns the last usable concealed length.
     lazy var edgeKey: @MainActor () -> String = { [unowned self] in
         guard let screen = self.screen else { return "none" }
-        return "\(ScreenBarGeometry.displayID(of: screen)):\(screen.frame)"
+        let display = self.usesPositionCovers ? ScreenBarGeometry.displayID(of: screen) : CGMainDisplayID()
+        return "\(display):\(screen.frame)"
     }
     var protectedFrames: @MainActor () -> [CGRect] = { [] }
     /// On-row zones where an item is drawn but unreachable — the
@@ -292,6 +304,11 @@ final class MenuBarItemHider {
     private var lengthWrittenAtGeneration = -1
     private var controlWriteRevision = 0
     private var controlListingRevision = 0
+    private struct CoverSeat: Equatable {
+        let row: CGRect
+        let frame: CGRect?
+    }
+    private var coverSeat: CoverSeat?
     private var lastControlRefreshAttempt: Int?
     private var lastConcealedLength: CGFloat?
     private var lastConcealedEdgeKey: String?
@@ -305,6 +322,7 @@ final class MenuBarItemHider {
     /// The length the last pass wanted but did not write yet — a write
     /// needs two passes in a row to agree (see `request`).
     private(set) var pendingLength: CGFloat?
+    private var pendingCoverMode: Bool?
     /// When the last length went out; the next waits `writeCooldown`.
     private var lastWriteAt: MenuBarElapsed?
     /// A reveal or a hide writes on the very next pass — the person is
@@ -530,6 +548,7 @@ final class MenuBarItemHider {
         displayChangeWork?.cancel()
         displayChangeWork = nil
         guard readDisplayLayout() != displayLayout else { return }
+        invalidatePositionCovers()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.displayChangeWork = nil
@@ -537,7 +556,6 @@ final class MenuBarItemHider {
             guard layout != self.displayLayout else { return }
             self.displayLayout = layout
             MenuBarItemLister.invalidateGeometry()
-            self.usesPositionCovers = false
             self.lastConcealedLength = nil
             self.measuredFitEdge = nil
             self.measuredPillRoom = nil
@@ -754,6 +772,7 @@ final class MenuBarItemHider {
 
     func timerTick() {
         guard barIsVisible() else { return }
+        observePositionCoverSeat()
         let controls = controlFrames()
         let frame = controls.hidden
         if listingIsScanned() {
@@ -799,6 +818,10 @@ final class MenuBarItemHider {
             guard let self, !Task.isCancelled else { return }
             self.coverGeometryTask = nil
             if changed, self.listingGeneration() == generation, self.lastPlan.coverTargets == targets {
+                if self.usesPositionCovers {
+                    self.invalidatePositionCovers()
+                    self.scheduleSettle(refreshListing: true)
+                }
                 self.listingWait.activityChanged()
             }
         }
@@ -823,7 +846,8 @@ final class MenuBarItemHider {
         // Split for the CI compiler's type checker (Swift 6.3.3).
         let settled = restingSeat != nil && revealed.isEmpty && !wake.isOpen
         let nothingPending = pendingLength == nil && shrinkWantedSince == nil && retrySeat == nil
-        let nothingRunning = settleTask == nil && pointerTask == nil && !blendProbeInFlight
+        let refreshingCovers = usesPositionCovers && settleNeedsFreshListing
+        let nothingRunning = settleTask == nil && pointerTask == nil && !blendProbeInFlight && !refreshingCovers
         let nothingJudged = missingSince == nil && overflowStreak == 0 && pendingSeatSpan == nil
         let quietSinceWrite = lastWriteAt.map { time - $0 >= Self.restRefreshDelay } ?? true
         // A colour context that changed under standing covers (appearance,
@@ -947,25 +971,51 @@ final class MenuBarItemHider {
 
     func prepareBoundary() {
         guard assignedLengths[.hidden] == nil, allowsPositionCovers() else { return }
-        let controls = controlFrames()
-        let row = rowRect()
-        let frame = controls.hidden.flatMap { $0.intersects(row) ? $0 : nil }
-        updatePositionCoverMode(controls: controls, frame: frame)
+        if proposedPositionCoverMode(controls: controlFrames(), items: []) == true,
+           recordingIndicatorShown() != true {
+            usesPositionCovers = true
+        }
     }
 
-    private func updatePositionCoverMode(controls: MenuBarControlFrames, frame: CGRect?) {
-        guard allowsPositionCovers(), controls.hasHost else {
-            usesPositionCovers = false
-            return
-        }
-        // Keep the last choice while the folded divider is missing or
-        // waiting for AppKit to draw the requested width.
-        guard let frame, let fitEdge else { return }
+    private func proposedPositionCoverMode(controls: MenuBarControlFrames, items: [MenuBarItem]) -> Bool? {
+        guard allowsPositionCovers(), controls.hasHost else { return false }
+        let host = boundaryScreen()
+        let row = host.map { MenuBarItemLister.menuBarRow(on: $0) } ?? rowRect()
+        guard let frame = controls.hidden,
+              !Self.dividerMissing(controls: controls, row: row, items: items) else { return nil }
         if usesPositionCovers, let length = assignedLengths[.hidden],
-           !Self.spanLanded(frame: frame, startFrame: nil, width: length) { return }
+           !Self.spanLanded(frame: frame, startFrame: nil, width: length) { return nil }
+        if let host {
+            if let native = nativeSpan(controls: controls, items: items), native.needed <= native.ceiling {
+                return false
+            }
+            let base = Self.baseFitEdge(screen: row, notchRight: nil, menuRight: readMenuRight(row))
+            let edge = base + Self.pillReservation(items: items, row: row)
+            let needed = Self.spacerLength(controlFrame: frame, fitEdge: edge, glyph: controls.hiddenGlyph)
+            return needed > Self.spacerCeiling(screenWidth: host.frame.width)
+        }
+        guard let fitEdge else { return nil }
         let needed = Self.spacerLength(controlFrame: frame, fitEdge: fitEdge, glyph: controls.hiddenGlyph)
-        usesPositionCovers = needed > spacerCeiling()
+        return needed > spacerCeiling()
     }
+
+    private func nativeSpan(controls: MenuBarControlFrames, items: [MenuBarItem])
+        -> (needed: CGFloat, ceiling: CGFloat)? {
+        guard let frame = controls.hidden else { return nil }
+        if !usesPositionCovers || boundaryScreen() == nil {
+            guard frame.intersects(rowRect()), let fitEdge else { return nil }
+            let needed = Self.spacerLength(controlFrame: frame, fitEdge: fitEdge, glyph: controls.hiddenGlyph)
+            return (needed, spacerCeiling())
+        }
+        let row = MenuBarItemLister.menuBarRow()
+        guard frame.intersects(row), let screen = MenuBarItemLister.managedScreen else { return nil }
+        let notch = screen.auxiliaryTopRightArea?.minX
+        let base = Self.baseFitEdge(screen: screen.frame, notchRight: notch, menuRight: readMenuRight(nil))
+        let edge = base + Self.pillReservation(items: items, row: row)
+        let needed = Self.spacerLength(controlFrame: frame, fitEdge: edge, glyph: controls.hiddenGlyph)
+        return (needed, Self.spacerCeiling(screenWidth: screen.frame.width))
+    }
+
 
     private func measureFitEdge(naturalEdge: CGFloat?, base: CGFloat?, pillRoom: CGFloat,
                                 missing: Bool, remeasure: Bool) {
@@ -1091,11 +1141,18 @@ final class MenuBarItemHider {
             await sleep(Self.settleDelay)
             guard !Task.isCancelled, let self else { return }
             if self.settleNeedsFreshListing, self.barIsVisible(), self.barShowing(), self.listingIsScanned() {
+                if self.usesPositionCovers,
+                   self.pointerHolds() || self.displayChangeWork != nil || self.wake.isQuiet(now: self.wakeClock) {
+                    self.settleTask = nil
+                    return
+                }
                 let revision = self.controlWriteRevision
+                let seat = self.usesPositionCovers ? self.currentCoverSeat() : nil
                 self.lastControlRefreshAttempt = self.listingGeneration()
                 let refreshed = await self.refreshListingAfterReflow()
                 guard !Task.isCancelled else { return }
-                if refreshed, revision == self.controlWriteRevision {
+                if refreshed, revision == self.controlWriteRevision,
+                   seat == nil || seat == self.currentCoverSeat() {
                     self.controlListingRevision = revision
                     self.settleNeedsFreshListing = false
                 }
@@ -1113,6 +1170,11 @@ final class MenuBarItemHider {
     private func deferForPointer() -> Bool {
         guard pointerHolds() else { return false }
         guard pointerTask == nil else { return true }
+        invalidatePositionCovers()
+        if pendingCoverMode != nil {
+            pendingLength = nil
+            pendingCoverMode = nil
+        }
         restingSeat = nil
         stableSince = nil
         missingSince = nil
@@ -1144,6 +1206,7 @@ final class MenuBarItemHider {
     /// Recompute the plan, the spacer lengths and the covers.
     func reconcile() {
         if timerSuspended, started { startTimer() }
+        observePositionCoverSeat()
         if deferForPointer() { return }
         expireHoldIfDue()
         if settleNeedsFreshListing, settleTask == nil, barIsVisible(), barShowing(), listingIsScanned(),
@@ -1154,7 +1217,8 @@ final class MenuBarItemHider {
             expireWakeCheck()
             overflowStreak = 0
             overflowSeenAtGeneration = -1
-            if !captureLeaseHeld() { orderOutCovers() }
+            if usesPositionCovers || !captureLeaseHeld() { orderOutCovers() }
+            if pendingCoverMode != nil { pendingLength = nil }
             foldWhenEdgeLeavesNoRoom(controls: controlFrames(), row: rowRect())
             guardIcon(controls: controlFrames(), row: rowRect(), items: nil)
             let forced = forcedReveal()
@@ -1219,10 +1283,15 @@ final class MenuBarItemHider {
         // G3: while our own capture runs and just after, nothing is judged,
         // learned or written by the geometry rules, and the covers stay.
         let quiet = captureLeaseHeld()
-        if canRecover, !quiet {
-            updatePositionCoverMode(controls: controls, frame: missing ? nil : controls.hidden)
+        let proposedMode = canRecover && !quiet && !openForRecovery
+            ? proposedPositionCoverMode(controls: controls, items: items) : nil
+        let changingMode = proposedMode.map { $0 != usesPositionCovers } == true
+        let canChangeMode = changingMode && recordingIndicatorShown() != true
+        if pendingCoverMode != nil, !canChangeMode {
+            pendingLength = nil
+            pendingCoverMode = nil
         }
-        if canRecover, controls.hasHost, !quiet {
+        if canRecover, controls.hasHost, !quiet, !changingMode {
             let settledSinceStart = learningAfter.map { elapsedNow() >= $0 } ?? true
             let canLearn = !openForRecovery && !wake.isOpen && settledSinceStart
             reconcileSeat(controls: controls, row: row, items: items, missing: missing,
@@ -1241,7 +1310,7 @@ final class MenuBarItemHider {
         let inPlace = usesPositionCovers
         let foldedLength = revealedLength(controls: controls)
         let foldedDrawn = inPlace && !missing && canRecover && hasFreshControlListing
-            && pendingSeatSpan == nil
+            && pendingSeatSpan == nil && displayChangeWork == nil
             && controls.hidden.map { Self.spanLanded(frame: $0, startFrame: nil, width: foldedLength) } == true
         let coverShown = settings().hideShownWhileRevealing
             && (open.contains(.hidden) || barCoveringShown)
@@ -1265,7 +1334,12 @@ final class MenuBarItemHider {
                              coverShown: coverShown,
                              coverInPlace: foldedDrawn,
                              axCoverBleed: listingIsScanned() ? Self.axCoverBleed : 0)
-        if inPlace {
+        if changingMode, !inPlace {
+            // Leave the items visible while the fold waits for agreement.
+            // A short-spacer cover here could start a capture and delay it.
+            plan = Self.unzonedPlan(items: items, rows: [row] + otherRows)
+            plan.positionHidingUnavailable = controls.hasHost
+        } else if inPlace {
             if !foldedDrawn || plan.positionHidingUnavailable {
                 plan = Self.unzonedPlan(items: items, rows: [row] + otherRows)
                 plan.positionHidingUnavailable = controls.hasHost && !open.contains(.hidden)
@@ -1278,21 +1352,35 @@ final class MenuBarItemHider {
         let coverTargetsChanged = lastPlan.coverTargets != plan.coverTargets
         lastPlan = plan
         if coverTargetsChanged, started { watchInventoryGeometry() }
-        if !open.contains(.hidden), let length = plan.hiddenControlLength {
+        if !changingMode, !open.contains(.hidden), let length = plan.hiddenControlLength {
             lastConcealedLength = length
             lastConcealedEdgeKey = edgeKey()
         }
         let recovering = !inPlace && canRecover && missing
             && (assignedLengths[.hidden] ?? .infinity) > controls.minimumGlyph
-        if let length = plan.hiddenControlLength, !recovering, (inPlace || retrySeat == nil),
+        if changingMode {
+            if canChangeMode, let proposedMode {
+                let native = nativeSpan(controls: controls, items: items)
+                let nativeLength = native.map { min($0.needed, $0.ceiling).rounded(.down) }
+                let length = proposedMode ? foldedLength : nativeLength ?? foldedLength
+                request(length, holdShrink: false, coverMode: proposedMode)
+            }
+        } else if let length = plan.hiddenControlLength, !recovering, (inPlace || retrySeat == nil),
            (!missing || inPlace || writeAtOnce), !settling || writeAtOnce, !quiet || writeAtOnce {
             request(length, holdShrink: !boundaryFolded)
         }
+        if inPlace != usesPositionCovers {
+            lastPlan = Self.unzonedPlan(items: items, rows: [row] + otherRows)
+            onPlan?(lastPlan)
+            return
+        }
         onPlan?(plan)
-        if !quiet {
+        if inPlace, pendingSeatSpan != nil || !hasFreshControlListing {
+            orderOutCovers()
+        } else if !quiet {
             updateShutters(plan: plan, row: row, open: open, controls: controls)
         }
-        if !recovering {
+        if !recovering, !changingMode {
             checkIcon(controls: controls, row: row, items: items, showing: showing, missing: missing)
         }
         // Debug, and only when an item changes section: on every plan
@@ -1571,6 +1659,7 @@ final class MenuBarItemHider {
     /// back one at a time. Leave it alone, then measure again and check the
     /// icon once (`MenuBarWakeRecovery`).
     func noteBarReformed(_ why: String, light: Bool = false) {
+        invalidatePositionCovers()
         restingSeat = nil
         restCandidate = nil
         lastReading = nil
@@ -1597,6 +1686,7 @@ final class MenuBarItemHider {
 
     /// The bar went dark: nothing to judge until it is back.
     func noteBarDark() {
+        invalidatePositionCovers()
         wake.noteDark()
         wakeTask?.cancel()
         wakeTask = nil
@@ -2052,27 +2142,24 @@ final class MenuBarItemHider {
         assign(.hidden, length: shorter, fold: trialLength != nil)
     }
 
-    /// The plan's length for the boundary, damped: it goes out when two
-    /// passes in a row want it and `writeCooldown` has passed since the
-    /// last write — except after a reveal or a hide, which write on the
-    /// spot because a person is waiting on them. A length that flips
-    /// between passes never goes out at all: that is the reflow being
-    /// read mid-way, and writing it would keep the bar reflowing.
-    private func request(_ length: CGFloat, holdShrink: Bool) {
+    /// Automatic spacer changes and all mode changes wait for two agreeing
+    /// passes and the write cooldown. A reveal or hide can write at once
+    /// within the current mode.
+    private func request(_ length: CGFloat, holdShrink: Bool, coverMode: Bool? = nil) {
         let rounded = length.rounded()
-        if let current = assignedLengths[.hidden], abs(current - rounded) < 1,
+        if coverMode == nil, let current = assignedLengths[.hidden], abs(current - rounded) < 1,
            writtenHiddenRevealed == boundaryFolded {
             pendingLength = nil
             shrinkWantedSince = nil
             return
         }
-        if writeAtOnce {
+        if coverMode == nil, writeAtOnce {
             pendingLength = nil
             shrinkWantedSince = nil
             assign(.hidden, length: rounded)
             return
         }
-        if usesPositionCovers, let written = assignedLengths[.hidden], rounded < written {
+        if coverMode == nil, usesPositionCovers, let written = assignedLengths[.hidden], rounded < written {
             pendingLength = nil
             shrinkWantedSince = nil
             assign(.hidden, length: rounded, fold: true)
@@ -2081,9 +2168,10 @@ final class MenuBarItemHider {
         // A held budget writes nothing; the agreement the plan builds up
         // stands, so the write goes out the moment the hold ends.
         let time = elapsedNow()
+        let agrees = pendingLength.map { abs($0 - rounded) < 1 } == true && pendingCoverMode == coverMode
         if writeBudget.holding(at: time) {
-            if let pending = pendingLength, abs(pending - rounded) < 1 { return }
             pendingLength = rounded
+            pendingCoverMode = coverMode
             return
         }
         if holdShrink, let current = assignedLengths[.hidden], rounded < current {
@@ -2094,29 +2182,32 @@ final class MenuBarItemHider {
         } else {
             shrinkWantedSince = nil
         }
-        guard lastWriteAt.map({ time - $0 >= Self.writeCooldown }) ?? true else { return }
-        if let pending = pendingLength, abs(pending - rounded) < 1 {
+        let cooled = lastWriteAt.map { time - $0 >= Self.writeCooldown } ?? true
+        guard coverMode != nil || cooled else { return }
+        if agrees, cooled {
             pendingLength = nil
-            assign(.hidden, length: rounded)
+            pendingCoverMode = nil
+            assign(.hidden, length: rounded, coverMode: coverMode)
         } else {
             pendingLength = rounded
+            pendingCoverMode = coverMode
         }
     }
 
     /// A reveal can fold the affordance even when the planned width
     /// stays glyph-only. Deduplicate the width and reveal state together.
     private func assign(_ section: MenuBarItemSection, length: CGFloat, probe: Bool = false,
-                        fold: Bool = false, exempt: Bool = false) {
+                        fold: Bool = false, exempt: Bool = false, coverMode: Bool? = nil) {
         var rounded = length.rounded()
         let asked = writeAtOnce
         writeAtOnce = false
-        let hiddenRevealed = boundaryFolded
+        let hiddenRevealed = (coverMode ?? usesPositionCovers) || effectiveRevealedSections.contains(.hidden)
         // The writer reads the planner's cap: nothing but the rest probe
         // and the climb claims more than it.
         if section == .hidden, !probe, let cap = seatCap, cap.revealed == hiddenRevealed {
             rounded = min(rounded, cap.length)
         }
-        if let current = assignedLengths[section], abs(current - rounded) < 1,
+        if coverMode == nil, let current = assignedLengths[section], abs(current - rounded) < 1,
            section != .hidden || writtenHiddenRevealed == hiddenRevealed { return }
         // The person's token covers the one write their gesture asked for.
         let person = section == .hidden && personWritePending && asked
@@ -2159,8 +2250,19 @@ final class MenuBarItemHider {
                 }
                 rounded = admitted
             }
-            if let current = assignedLengths[section], abs(current - rounded) < 1,
+            if coverMode == nil, let current = assignedLengths[section], abs(current - rounded) < 1,
                writtenHiddenRevealed == hiddenRevealed { return }
+        }
+        if let coverMode {
+            orderOutCovers()
+            usesPositionCovers = coverMode
+            coverSeat = nil
+            measuredFitEdge = nil
+            measuredBaseEdge = nil
+            measuredPillRoom = nil
+            fitCorrection = 0
+            lastConcealedLength = nil
+            resetRecoveryEvidence()
         }
         if section == .hidden, let before = controlFrames().hidden {
             // The bar packs the item from its right edge: until AppKit shows
@@ -2364,10 +2466,40 @@ final class MenuBarItemHider {
         return "\(edgeKey())|\(appearance)|\(reduced ? "opaque" : "glass")|\(blendEpoch)"
     }
 
-    /// Every cover down, and none waiting for a colour.
+    var onCoverClick: (@MainActor (NSPoint) -> Void)? {
+        didSet {
+            hiddenShutter.onClick = onCoverClick
+            alwaysHiddenShutter.onClick = onCoverClick
+        }
+    }
+
+    /// Take every cover down.
     private func orderOutCovers() {
         hiddenShutter.orderOut()
         alwaysHiddenShutter.orderOut()
+    }
+
+    private func currentCoverSeat() -> CoverSeat {
+        CoverSeat(row: rowRect(), frame: controlFrames().hidden)
+    }
+
+    private func observePositionCoverSeat() {
+        guard usesPositionCovers else { coverSeat = nil; return }
+        let seat = currentCoverSeat()
+        if let coverSeat, coverSeat != seat { invalidatePositionCovers() }
+        coverSeat = seat
+    }
+
+    func invalidatePositionCovers() {
+        guard usesPositionCovers else { return }
+        orderOutCovers()
+        controlWriteRevision += 1
+        lastControlRefreshAttempt = nil
+        if listingIsScanned() {
+            settleNeedsFreshListing = true
+        } else {
+            MenuBarItemLister.invalidateWindowListing()
+        }
     }
 
     /// The covers standing now, for diagnostics and tests.
@@ -2385,6 +2517,7 @@ final class MenuBarItemHider {
     /// reports `width`, the native width the host wrote; nil (no place yet)
     /// takes every cover down.
     func boundarySeatChanged(to frame: CGRect?, width: CGFloat? = nil) {
+        invalidatePositionCovers()
         guard let frame else {
             orderOutCovers()
             return

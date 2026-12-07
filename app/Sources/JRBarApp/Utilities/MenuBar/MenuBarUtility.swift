@@ -321,6 +321,7 @@ final class MenuBarUtility: Toy {
             self?.controlFrames() ?? MenuBarControlFrames()
         }
         hider.boundaryScreen = { [weak self] in self?.host?.boundaryScreen }
+        hider.onCoverClick = { [weak self] point in self?.reveal.pointerDown(at: point) }
         // A cover's colour is keyed on the bar's own appearance.
         hider.barAppearanceName = { [weak self] in
             self?.host?.barAppearance.map { $0.bestMatch(from: [.darkAqua, .aqua])?.rawValue ?? $0.name.rawValue }
@@ -343,7 +344,7 @@ final class MenuBarUtility: Toy {
                                      width: right.minX - left.maxX, height: row.height))
             }
             if settings.hideOnMenuOverlap,
-               let edge = AppMenuExtent.shared.rightEdge(on: row), edge > row.minX {
+               let edge = self.hider.menuRight(on: row), edge > row.minX {
                 frames.append(CGRect(x: row.minX, y: row.minY,
                                      width: edge - row.minX, height: row.height))
             }
@@ -370,7 +371,8 @@ final class MenuBarUtility: Toy {
         reveal.itemFrames = { [weak self] in self?.shownItemFrames() ?? [] }
         reveal.revealZone = { [weak self] in self?.revealZone() }
         reveal.row = { [weak self] in
-            guard let row = self?.hider.rowRect() else { return nil }
+            guard let self, self.hider.usesPositionCovers else { return MenuBarReveal.currentMenuBarRow() }
+            let row = self.hider.rowRect()
             let height = CGDisplayBounds(CGMainDisplayID()).height
             return NSRect(x: row.minX, y: height - row.maxY, width: row.width, height: row.height)
                 .insetBy(dx: 0, dy: -MenuBarReveal.rowSlack)

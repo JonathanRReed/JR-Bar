@@ -223,6 +223,7 @@ struct MenuBarSpacerTests {
             let hiddenY = shiftedX < edge ? row.maxY + 1000 : row.minY
             return [item("Left", x: shiftedX, y: hiddenY), item("Right", x: shownX, y: row.minY)]
         }
+        hider.prepareBoundary()
         hider.reveal([.hidden])
         hider.hide()
         settle(hider)
@@ -249,6 +250,31 @@ struct MenuBarSpacerTests {
             #expect(writes == [glyph, ceiling], Comment(rawValue: context))
             #expect(hider.lastPlan.hiddenCovers.isEmpty, Comment(rawValue: context))
         }
+    }
+
+    @MainActor
+    @Test("The native multi-display spacer uses the global app menu edge", arguments: [false, true])
+    func nativeMultiDisplayFit(notched: Bool) {
+        let row = CGRect(x: 0, y: 0, width: 1728, height: 24)
+        let foreignMenu = CGRect(x: 900, y: 480, width: 100, height: 24)
+        let frame = CGRect(x: 1376, y: 0, width: 24, height: 24)
+        let (hider, writes) = makeHider(controls: { .init(hidden: frame) })
+        hider.rowRect = { row }
+        hider.spacerCeiling = { 840 }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.listingIsScanned = { false }
+        hider.allowsPositionCovers = { !notched }
+        hider.readMenuRight = { selectedRow in
+            if let selectedRow, !selectedRow.intersects(foreignMenu) { return nil }
+            return foreignMenu.maxX
+        }
+        hider.guessedFitEdge = { [unowned hider] in
+            hider.baseFitEdge(on: row, notchRight: notched ? 800 : nil)
+        }
+        settle(hider)
+        #expect(writes().map(\.1) == [346])
+        #expect(!hider.usesPositionCovers)
     }
 
     @MainActor

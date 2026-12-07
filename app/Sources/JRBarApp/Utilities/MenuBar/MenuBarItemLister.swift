@@ -201,7 +201,10 @@ enum MenuBarItemLister {
     /// The menu bar row in Quartz coordinates, including the notch depth.
     @MainActor
     static func menuBarRow() -> CGRect {
-        menuBarRow(on: managedScreen)
+        let main = CGDisplayBounds(CGMainDisplayID())
+        let depth = max(NSStatusBar.system.thickness,
+                        managedScreen.map { ScreenBarGeometry.notchDepth(of: $0) } ?? 0)
+        return CGRect(x: main.minX, y: main.minY, width: main.width, height: max(depth, 1))
     }
 
     @MainActor
@@ -252,6 +255,9 @@ enum MenuBarItemLister {
         infosCache = (Date(), infos)
         return infos
     }
+
+    @MainActor
+    static func invalidateWindowListing() { infosCache = nil }
 
     /// The latest Accessibility snapshot. macOS 26 draws the extras
     /// region in full-width layer-0 windows, so the window list no
