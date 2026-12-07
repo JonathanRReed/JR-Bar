@@ -78,6 +78,7 @@ class TranscriptTail:
             self.header_data = handle.readline(header_bytes) if header_bytes else None
             append = (not verify and self.identity == identity and 0 < growth < self.maximum_bytes
                       and self.mtime_ns is not None and stat.st_mtime_ns > self.mtime_ns)
+            # A growing in-place rewrite that passes these guards waits for periodic verification if still in the window.
             if append:
                 guard = self.data[-256:]
                 handle.seek(self.size - len(guard))

@@ -547,3 +547,44 @@ def test_recently_displaced_transcript_can_reenter_the_replay_list(tmp_path, mon
     batch = replay.scan()
     assert [(row.session_id, row.event_name) for row in batch.records] == [(identity(1), "Stop")]
     assert replay.mode(1) is AgentMode.COMPLETED
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="A growing rewrite can preserve the guards and leave the replay window before the five-minute check.",
+)
+@pytest.mark.parametrize("keep_head_guard", [False, True])
+def test_growing_rewrite_keeps_the_question_in_the_replay_window(tmp_path, monkeypatch, keep_head_guard):
+    folder = tmp_path / "claude" / "synthetic"
+    folder.mkdir(parents=True)
+    paths = [folder / f"{identity(index)}.jsonl" for index in range(1, 25)]
+    head = line({"ignore": "stable head" * 128}) if keep_head_guard else b""
+    initial = head + record("claude", 1, width=384) + line({"ignore": "x" * 200_000})
+    for index, path in enumerate(paths, start=1):
+        path.write_bytes(initial)
+        touch(path, 1 + index)
+    target = paths[0]
+    ticks = [100]
+    monkeypatch.setattr(collector, "time", SimpleNamespace(monotonic=lambda: ticks[0]))
+    replay = Replay(tmp_path, (SourceSpec("claude-transcripts", folder.parent),), cap=8 * 1024**2)
+    replay.scan()
+    assert replay.mode(1) is AgentMode.WORKING
+
+    question = record("claude", 80, ending=True, text="Which option should I use?", width=384)
+    edited = head + question + initial[len(head) + 384:] + line({"ignore": "growing"})
+    if keep_head_guard:
+        assert edited[:256] == initial[:256]
+    assert edited[len(initial) - 256:len(initial)] == initial[-256:]
+    target.write_bytes(edited)
+    touch(target, 100)
+    replay.wall = 101
+    replay.scan()
+    mode_before_verification = replay.mode(1)
+
+    append(target, line({"ignore": "new output"}) * 510, 101)
+    replay.scan()
+    ticks[0] += collector.TRANSCRIPT_PREFIX_VERIFY_SECONDS
+    replay.scan()
+    assert mode_before_verification is AgentMode.WAITING_FOR_INPUT
+    assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT
