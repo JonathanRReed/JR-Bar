@@ -106,6 +106,8 @@ struct CoreClientTests {
             var replayEvents: [[String: Any]] = []
             var replayCursor: String?
             var resyncRequired = false
+            var nextPage: [[String: Any]] = []
+            var nextCursor: String?
         }
         let path: String
         private let lock = NSLock()
@@ -211,12 +213,16 @@ struct CoreClientTests {
                     _receivedCommands[connIndex].append(name)
                     lock.unlock()
                     if name == "replay_events", let conn, let commandID = object["id"] as? String {
-                        let events = conn.replayEvents.compactMap {
+                        let after = (object["args"] as? [String: Any])?["after"] as? String
+                        let next = !conn.nextPage.isEmpty && after == conn.replayCursor
+                        let page = next ? conn.nextPage : conn.replayEvents
+                        let events = page.compactMap {
                             try? JSONSerialization.data(withJSONObject: $0)
                         }.compactMap { String(data: $0, encoding: .utf8) }
                         let joined = events.joined(separator: ",")
                         var result = "\"events\":[\(joined)],\"resync_required\":\(conn.resyncRequired)"
-                        if let cursor = conn.replayCursor {
+                        if !next, !conn.nextPage.isEmpty { result += ",\"has_more\":true" }
+                        if let cursor = next ? conn.nextCursor : conn.replayCursor {
                             result += ",\"cursor\":\"\(cursor)\""
                         }
                         if conn.resyncRequired {

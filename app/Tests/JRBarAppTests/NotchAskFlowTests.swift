@@ -163,7 +163,7 @@ struct NotchAskFlowTests {
         #expect(!desk.isPending(Self.session))
     }
 
-    @Test("the capsule answers the episode it shows, never the live ask that replaced it")
+    @Test("the capsule stops accepting answers as soon as its request is replaced")
     func pinOutlivesAReplacement() async throws {
         let (toy, store, core, _, sent) = makeToyWithDesk(state: liveState(request: "r1"))
         defer { withExtendedLifetime(store) {} }
@@ -172,8 +172,7 @@ struct NotchAskFlowTests {
         core.apply(.state(liveState(request: "r2")))
         #expect(toy.activeCapsule?.id == "a")
         await toy.answerCapsule(approve: false)?.value
-        #expect(sent.answers.first?.1 == .deny)
-        #expect(sent.answers.first?.2 == "r1", "the daemon refuses a stale pin rather than deny r2")
+        #expect(sent.answers.isEmpty)
     }
 
     @Test("a refused answer keeps the ask up and says why")
@@ -504,5 +503,16 @@ struct NotchAskFlowTests {
         toy.openOldestAsk()
         await toy.openInFlight?.value
         #expect(opened == ["claude:old"])
+    }
+}
+
+extension NotchToy {
+    func answerCapsule(approve: Bool) -> Task<Void, Never>? {
+        performAskVerb(approve ? .approve : .deny)
+    }
+
+    func performAskVerb(_ verb: NotchAskVerbKey) -> Task<Void, Never>? {
+        guard let shown = activeCapsule else { return nil }
+        return performAskVerb(verb, for: shown, request: shown.ask?.request)
     }
 }

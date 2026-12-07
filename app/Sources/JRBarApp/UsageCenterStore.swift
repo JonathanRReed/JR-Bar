@@ -45,13 +45,18 @@ final class UsageCenterStore {
 
     private struct PendingChoice<Value> {
         let value: Value
+        let stream: String?
+        let connectionRevision: UInt64
         let request = UUID()
         var accepted = false
         var generation: Int?
 
-        func confirmed(by currentGeneration: Int?, matchingValue: Bool) -> Bool {
+        func confirmed(by frame: CoreSettingsFrame, matchingValue: Bool) -> Bool {
             guard accepted else { return false }
-            if let generation { return currentGeneration.map { $0 >= generation } ?? false }
+            if stream != frame.stream || (stream == nil && frame.connectionRevision != connectionRevision) {
+                return true
+            }
+            if let generation { return frame.settings.generation >= generation }
             return matchingValue
         }
     }
@@ -59,6 +64,7 @@ final class UsageCenterStore {
     private var pendingRange: PendingChoice<UsageHistoryRange>?
     private var pendingMetric: PendingChoice<Metric>?
     private var seenSettingsGeneration: Int?
+    private var seenSettingsRevision: UInt64?
     @ObservationIgnored var writeSetting: (SettingsPath, JSONValue) async throws -> CoreReply
 
     /// `usage_graph_days` as a `UsageHistoryRange`; anything else the
@@ -76,7 +82,8 @@ final class UsageCenterStore {
     @discardableResult
     func setRange(_ newValue: UsageHistoryRange) -> Task<Void, Never>? {
         guard newValue != range else { return nil }
-        let choice = PendingChoice(value: newValue)
+        let choice = PendingChoice(value: newValue, stream: core.hello?.stream,
+                                   connectionRevision: core.settingsConnectionRevision)
         pendingRange = choice
         let write = writeSetting
         let task = Task { [weak self] in
@@ -110,7 +117,8 @@ final class UsageCenterStore {
     @discardableResult
     func setMetric(_ newValue: Metric) -> Task<Void, Never>? {
         guard newValue != metric else { return nil }
-        let choice = PendingChoice(value: newValue)
+        let choice = PendingChoice(value: newValue, stream: core.hello?.stream,
+                                   connectionRevision: core.settingsConnectionRevision)
         pendingMetric = choice
         let write = writeSetting
         return Task { [weak self] in
@@ -136,12 +144,14 @@ final class UsageCenterStore {
     }
 
     private func settlePendingChoices() {
-        if let pendingRange, pendingRange.confirmed(by: core.settings?.generation,
-            matchingValue: document?.int("usage_graph_days") == pendingRange.value.days) {
+        guard let frame = core.settingsFrame, frame.connectionRevision == core.settingsConnectionRevision else { return }
+        let document = SettingsDocument(frame.settings.document)
+        if let pendingRange, pendingRange.confirmed(by: frame,
+            matchingValue: document.int("usage_graph_days") == pendingRange.value.days) {
             self.pendingRange = nil
         }
-        if let pendingMetric, pendingMetric.confirmed(by: core.settings?.generation,
-            matchingValue: document?.string("usage_display_mode") == pendingMetric.value.rawValue) {
+        if let pendingMetric, pendingMetric.confirmed(by: frame,
+            matchingValue: document.string("usage_display_mode") == pendingMetric.value.rawValue) {
             self.pendingMetric = nil
         }
     }
@@ -491,7 +501,7 @@ final class UsageCenterStore {
         _ = core.eventSequence
         _ = core.isLive
         _ = core.usage
-        _ = core.settings?.generation
+        _ = core.settingsFrame
     }
 
     private func track() {
@@ -553,11 +563,14 @@ final class UsageCenterStore {
         }
         if !historyEvents.isEmpty { historyDidComplete(historyEvents) }
         // A pushed settings document can carry a range or metric written
-        // from the Settings page. A pending choice becomes a fact only once
-        // its own accepted write generation has arrived.
-        let generation = core.settings?.generation
-        if generation != seenSettingsGeneration {
+        // from the Settings page. The first frame from a new daemon
+        // replaces choices acknowledged by the old one.
+        let frame = core.settingsFrame
+        let generation = frame?.settings.generation
+        let revision = frame?.connectionRevision
+        if generation != seenSettingsGeneration || revision != seenSettingsRevision {
             seenSettingsGeneration = generation
+            seenSettingsRevision = revision
             settlePendingChoices()
             loadAll()
         }

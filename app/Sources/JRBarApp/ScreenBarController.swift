@@ -582,6 +582,7 @@ final class ScreenBarController {
     /// mistaken for the running one.
     private var lastSeenText = ""
     private var lastSeenTransfer: CoreStripTransfer?
+    private var lastSeenSourceCount: Int?
     private var stripTransfer: CoreStripTransfer?
     private var sourceLedCount = ScreenBarGeometry.ledCount
     private var lastSeenAnchor: Double?
@@ -1631,7 +1632,14 @@ final class ScreenBarController {
             refreshVisibility(discardCover: false, checkVideo: false)
         }
         let sourceCount = requestedSource ?? ScreenBarGeometry.ledCount
-        if sourceCount == sourceLedCount, text == lastSeenText, anchorEpoch == lastSeenAnchor, transfer == lastSeenTransfer, sampler != nil {
+        let sameProgram = sourceCount == sourceLedCount && text == lastRawText && sampler != nil
+        if sameProgram, lastRejection != nil {
+            lastRejection = nil
+            publishStatus()
+            updateAccessibility()
+        }
+        if sourceCount == lastSeenSourceCount, text == lastSeenText, anchorEpoch == lastSeenAnchor,
+           transfer == lastSeenTransfer, sampler != nil {
             // A verbatim republish -- same text at the same epoch -- carries
             // no new information at all.
             return
@@ -1639,7 +1647,8 @@ final class ScreenBarController {
         lastSeenText = text
         lastSeenAnchor = anchorEpoch
         lastSeenTransfer = transfer
-        if sourceCount == sourceLedCount, text == lastRawText, sampler != nil {
+        lastSeenSourceCount = sourceCount
+        if sameProgram {
             if transfer != stripTransfer {
                 stripTransfer = transfer
                 planQueue.discardPending()

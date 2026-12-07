@@ -419,6 +419,8 @@ final class AskAnswerDesk {
 
     func picks(for ask: CoreAsk) -> AskChoicePicks { picks[Self.pickKey(ask)] ?? AskChoicePicks() }
 
+    func discardPicks(for ask: CoreAsk) { picks[Self.pickKey(ask)] = nil }
+
     /// Adds or takes back one label — nothing is sent.
     func toggle(_ label: String, in choice: CoreAskChoice, of ask: CoreAsk) {
         var current = picks(for: ask)
@@ -474,7 +476,7 @@ final class AskAnswerDesk {
             let reply = try await send(session, verdict, ask.request)
             if reply.ok {
                 let line = AskAnswerLine.sent(verdict, reply: reply)
-                picks[Self.pickKey(ask)] = nil
+                discardPicks(for: ask)
                 setNote(Note(text: line, refused: false), for: session)
                 onAnswered(session, ask.request)
                 return Outcome(ok: true, line: line)

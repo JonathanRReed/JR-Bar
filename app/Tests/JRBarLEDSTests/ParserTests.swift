@@ -75,6 +75,22 @@ import Testing
         #expect(throws: LEDSParseError.self) { try LEDSProgram.parse("repeat") }
     }
 
+    @Test(arguments: ["#00FF00 9223372036854776s", "roll-left 9223372036854775.999s",
+                      "#00FF00 100ms none 9223372036854776s", "#00FF00 65.536s"])
+    func oversizedSecondsAreSyntaxErrors(_ text: String) {
+        do {
+            _ = try LEDSProgram.parse(text)
+            Issue.record("Expected an out-of-range time to be rejected")
+        } catch {
+            #expect(error.kind == .badTime)
+        }
+    }
+
+    @Test(arguments: ["65.535s", "65.5359s", "65535ms"])
+    func maxTimeMatchesFirmware(_ text: String) {
+        #expect(LEDSParser.parseTime(text) == 65_535)
+    }
+
     @Test func parseErrorNamesMatchFirmwareVocabulary() {
         let names = Set(LEDSParseError.Kind.allCases.map(\.rawValue))
         for expected in ["null-input", "too-long", "too-many-lines", "too-many-animation-lines", "syntax", "bad-color", "bad-index", "bad-time", "bad-brightness", "bad-repeat", "trailing-input"] {

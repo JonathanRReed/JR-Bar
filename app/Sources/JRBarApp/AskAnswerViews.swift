@@ -191,12 +191,17 @@ struct AskChoiceMenuItems: View {
 extension AskAnswerDesk {
     /// A click on an option from any surface's menu or button: the whole
     /// answer when it is one (`oneClick`), else one more pick.
-    func pick(_ label: String, in choice: CoreAskChoice, of ask: CoreAsk) {
+    @discardableResult
+    func pick(_ label: String, in choice: CoreAskChoice, of ask: CoreAsk,
+              whileCurrent: @escaping @MainActor () -> Bool = { true }) -> Task<Void, Never>? {
         let choices = ask.decision?.choices ?? []
         if let verdict = AskChoicePicks.oneClick(label, choices: choices) {
-            Task { await self.answer(ask, verdict) }
-        } else {
-            toggle(label, in: choice, of: ask)
+            return Task {
+                guard whileCurrent() else { return }
+                _ = await self.answer(ask, verdict)
+            }
         }
+        toggle(label, in: choice, of: ask)
+        return nil
     }
 }

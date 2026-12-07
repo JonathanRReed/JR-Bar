@@ -1093,6 +1093,7 @@ final class MenuBarUtility: Toy {
         } else if !enabled, running {
             stop()
         } else if running {
+            reveal.noteRehideSettings()
             // The control set is settings-driven too — a combined-mode
             // flip or a profile apply lands here between covers.
             installBoundary()

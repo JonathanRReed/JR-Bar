@@ -1,9 +1,9 @@
 import Foundation
-import JRBarCore
 import JRBarLEDS
 import SwiftUI
 import Testing
 @testable import JRBarApp
+@testable import JRBarCore
 
 @Suite("Reliability and latency")
 @MainActor
@@ -83,6 +83,7 @@ struct ReliabilityLatencyTests {
 
     @Test func bannerWaitsForStateOrOneDeadlineWithoutPolling() {
         let core = CoreModel()
+        core.handle(.connected)
         let coordinator = EventCoordinator(core: core, hudAnchor: { nil })
         var deadlines: [@MainActor () -> Void] = []
         var banners: [EventDelivery.Notification] = []
