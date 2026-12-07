@@ -208,8 +208,13 @@ class NormalizedProviderRecord:
     identity_aliases: tuple[tuple[str, str], ...] = ()
     _terminal_provenance: object | None = dataclass_field(default=None, compare=False, repr=False)
     claude_activity: ClaudeActivityUpdate | None = None
+    observation_only: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.observation_only) is not bool or (
+            self.observation_only and self.event_name is not ProviderEventName.PERMISSION_REQUEST
+        ):
+            raise ProviderAdapterValidationError("invalid permission observation")
         if type(self.parent_links) is not tuple or any(type(link) is not ParentLink for link in self.parent_links):
             raise ProviderAdapterValidationError("invalid parent links")
         if self.parent_links and persisted_parent_links(
@@ -1876,11 +1881,11 @@ def provider_facts_for_record(
             request_facts = (
                 ProviderRequestFact(
                     key=RequestKey(work_key, record.provider_request_id),
-                    state=rule.request_state,
-                    request_kind=rule.request_kind,
+                    state=ProviderRequestState.UNKNOWN if record.observation_only else rule.request_state,
+                    request_kind=RequestKind.UNKNOWN if record.observation_only else rule.request_kind,
                     next_actor=(
                         NextActor.USER
-                        if rule.request_state is ProviderRequestState.LIVE
+                        if rule.request_state is ProviderRequestState.LIVE and not record.observation_only
                         else NextActor.NONE
                     ),
                     watermark=watermark,
@@ -1968,6 +1973,7 @@ def normalized_provider_record_to_payload(
                 None if record.notification_kind is None else record.notification_kind.value
             ),
             "sequence": record.sequence,
+            **({"observation_only": True} if record.observation_only else {}),
             **({"claude_activity": [record.claude_activity.kind, record.claude_activity.value]}
                if record.claude_activity is not None else {}),
             **({"parent_links": [link.to_dict() for link in record.parent_links]} if record.parent_links else {}),
@@ -2061,6 +2067,8 @@ def normalized_provider_record_from_payload(
         expected_fields = expected_fields | {"parent_links"}
     if kind == "normalized" and "identity_aliases" in payload:
         expected_fields = expected_fields | {"identity_aliases"}
+    if kind == "normalized" and "observation_only" in payload:
+        expected_fields = expected_fields | {"observation_only"}
     activity = None
     if kind == "normalized" and "claude_activity" in payload:
         expected_fields = expected_fields | {"claude_activity"}
@@ -2125,6 +2133,7 @@ def normalized_provider_record_from_payload(
                 None if notification_kind is None else NotificationKind(notification_kind)
             ),
             sequence=sequence,
+            observation_only=payload.get("observation_only", False),
             claude_activity=activity,
             terminal_cause=ProviderTerminalCause(payload.get("terminal_cause", "none")),
             parent_links=persisted_parent_links(payload["parent_links"], source_key.provider_id) if "parent_links" in payload else (),

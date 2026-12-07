@@ -112,6 +112,9 @@ class HookIngressRequest:
     # ``statusline`` for a frame that is not a hook event (see
     # ``HOOK_INGRESS_KIND_STATUSLINE``); ``None`` for every hook.
     kind: str | None = None
+    # Local only. A reader stamps a complete frame before admission can wait.
+    received_at_epoch: float | None = field(default=None, compare=False, repr=False)
+    observation_only: bool = field(default=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.ppid is not None and (

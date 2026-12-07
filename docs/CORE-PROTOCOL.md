@@ -2812,8 +2812,11 @@ late, not refused.
 `PermissionRequest`) adds `"decide_ms":50000` to the header. Delivery and
 spooling keep the 250 ms budget. The shim allows 1.5 s after delivery for
 the disposition and up to 50 s after its payload arrived for a verdict.
-If the shim closes before admission, the daemon records the event without
-parking the request for a verdict. The daemon replies with
+The daemon writes the acknowledgement and checks the peer before publishing
+a hold or preview. If the shim has closed, the event can still describe a
+native prompt as an observation. The reducer keeps its request identity
+and original frame order. It gives the observation no answer controls, and
+a newer resolution keeps the request closed. The daemon replies with
 the disposition line and, when a click decides, one more line -- the
 verdict document -- and closes the connection; the shim prints that line
 only if it is whole, follows `accepted` and opens a

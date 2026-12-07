@@ -16,8 +16,10 @@ from pathlib import Path
 import pytest
 
 from jrbar import hook_client
-from jrbar.answer_decisions import DecisionBroker, DecisionResult, DecisionVerb, decision_document
-from jrbar.hook_ingress import HookIngressService
+from jrbar.answer_decisions import AskPreviews, DecisionBroker, DecisionResult, DecisionVerb, decision_document
+from jrbar.collector import LiveAgentMonitor
+from jrbar.core_projection import ask_document
+from jrbar.hook_ingress import AppOwnedHookIngressProcessor, HookIngressService
 from jrbar.hook_ingress_protocol import (
     HOOK_DECISION_WAIT_MS,
     HookIngressDisposition,
@@ -29,7 +31,7 @@ from jrbar.hook_ingress_protocol import (
     submit_hook_ingress_for_decision,
 )
 from jrbar.hook_pending import drain_pending_hooks
-from jrbar.providers import opencode_plugin_source_for_arguments
+from jrbar.providers import negotiated_provider_sources, opencode_plugin_source_for_arguments
 
 PERMISSION = {
     "hook_event_name": "PermissionRequest",
@@ -74,9 +76,9 @@ class _Seen(list):
             self.append(request)
             self._condition.notify_all()
 
-    def wait_for(self, count: int) -> bool:
+    def wait_for(self, count: int, *, timeout: float = 5.0) -> bool:
         with self._condition:
-            return self._condition.wait_for(lambda: len(self) >= count, timeout=5.0)
+            return self._condition.wait_for(lambda: len(self) >= count, timeout=timeout)
 
 
 def _service(sock_dir: Path, broker: DecisionBroker, seen: _Seen, **kwargs) -> HookIngressService:
@@ -333,20 +335,109 @@ def test_python_decide_uses_a_short_admission_deadline(tmp_path: Path) -> None:
 def test_decide_never_parks_a_request_after_the_shim_steps_aside(tmp_path: Path) -> None:
     broker = _broker()
     submitted = []
-    service = HookIngressService(decision_broker=broker, peer_uid_reader=lambda _peer: os.getuid())
-    service.submit = lambda request: submitted.append(request) or HookIngressDisposition.ACCEPTED
+    service = HookIngressService(
+        process=submitted.append, decision_broker=broker, peer_uid_reader=lambda _peer: os.getuid(),
+    )
     request = HookIngressRequest(
         "claude", str(tmp_path / "events.jsonl"), json.dumps(PERMISSION), decide_ms=50_000,
     )
     server, client = socket.socketpair()
-    with server, client:
-        client.sendall(encode_hook_ingress_request(request))
-        client.close()
-
-        assert service._handle_connection(server) is None
+    try:
+        with server, client:
+            client.sendall(encode_hook_ingress_request(request))
+            client.close()
+            assert service._handle_connection(server) is None
+        assert service.wait_idle(timeout_seconds=2)
+    finally:
+        assert service.close(timeout_seconds=2)
 
     assert len(submitted) == 1
+    assert submitted[0].observation_only
     assert not broker.parked_event.is_set()
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+@pytest.mark.parametrize("later_event", ["matching_completion", "other_completion", "none", "late_ack"])
+def test_late_decide_observation_respects_request_order(shim, sock_dir, monkeypatch, provider, later_event) -> None:
+    broker = _broker()
+    previews = AskPreviews()
+    monkeypatch.setattr("jrbar.answer_decisions.default_ask_previews", lambda: previews)
+    monitor = LiveAgentMonitor()
+    log_path = sock_dir / f"{provider}.jsonl"
+    processor = AppOwnedHookIngressProcessor(
+        lambda hint: monitor.reconcile_refresh_hint(hint, log_path=log_path),
+        appended_handler=lambda hint, line: monitor.reconcile_appended_line(hint, line, log_path=log_path),
+        confine_to=sock_dir,
+    )
+    seen = _Seen()
+    entered, release = threading.Event(), threading.Event()
+    ask = {**PERMISSION, "turn_id": "turn-1"}
+
+    def process(request):
+        processor(request)
+        seen(request)
+
+    class GatedIngress(HookIngressService):
+        def _observe_for_decisions(self, request):
+            if request.decide_ms is not None and later_event != "late_ack":
+                entered.set()
+                assert release.wait(15)
+            super()._observe_for_decisions(request)
+
+        def _send_response(self, connection, disposition):
+            if later_event == "late_ack":
+                entered.set()
+                assert release.wait(15)
+            return super()._send_response(connection, disposition)
+
+    service = GatedIngress(
+        process=process, socket_path=sock_dir / "hook-ingress.sock",
+        rejection_path=sock_dir / "rejections.jsonl", decision_broker=broker,
+    )
+    service.start()
+    try:
+        with _spawn(shim, sock_dir, provider, ask, "--decide") as shim_process:
+            try:
+                assert entered.wait(15)
+                assert broker.parked_count() == 0
+                assert shim_process.communicate(timeout=5) == (b"", b"")
+                assert shim_process.returncode == 0
+            finally:
+                if shim_process.poll() is None:
+                    shim_process.kill()
+                    shim_process.communicate(timeout=5)
+        completion = later_event in {"matching_completion", "other_completion"}
+        if completion:
+            done = {**ask, "hook_event_name": "PostToolUse"}
+            if later_event == "other_completion":
+                done["tool_input"] = {"command": "other command"}
+            with _spawn(shim, sock_dir, provider, done) as post:
+                assert post.communicate(timeout=5) == (b"", b"")
+            assert seen.wait_for(1, timeout=15)
+            assert [status.mode.value for status in monitor.snapshot().statuses] == ["working"]
+        release.set()
+        assert seen.wait_for(2 if completion else 1, timeout=15)
+        snapshot = monitor.snapshot()
+        assert snapshot.operator_state is not None
+        if later_event == "matching_completion":
+            assert [status.mode.value for status in snapshot.statuses] == ["working"]
+            assert not snapshot.operator_state.requests
+        else:
+            request, = snapshot.operator_state.requests
+            assert request.phase.value == "unknown_expired"
+            assert previews.lookup(provider, request.key.request_id.value) == (None, None)
+            status, = snapshot.statuses
+            card = ask_document(
+                status, snapshot.operator_state, with_session=False,
+                answer_contracts={source.source_key: source.contract for source in negotiated_provider_sources()},
+                has_answer_handler=lambda _: True, host_bundle_ids={"com.apple.Terminal"},
+                decision_lane=broker, ask_previews=previews,
+            )
+            assert card["answerable"] is False and card["preview"] is None
+        assert not broker.parked_event.is_set()
+    finally:
+        release.set()
+        assert service.close(timeout_seconds=2.0)
 
 
 def test_the_shim_prints_the_verdict_a_click_sends__and_2_more(shim: Path, sock_dir: Path) -> None:
@@ -357,7 +448,7 @@ def test_the_shim_prints_the_verdict_a_click_sends__and_2_more(shim: Path, sock_
     try:
         process = _spawn(shim, sock_dir, "claude", PERMISSION, "--decide")
         request_id = broker.next_parked()
-        # Parked before it was queued, and queued as an ordinary hook.
+        # The monitor gets the observation after the hold is available.
         assert seen.wait_for(1)
         assert seen[0].decide_ms == HOOK_DECISION_WAIT_MS
         assert broker.decide("claude", request_id, DecisionVerb.ALLOW) is DecisionResult.SENT

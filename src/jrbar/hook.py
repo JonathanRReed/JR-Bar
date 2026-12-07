@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -18,6 +19,7 @@ from .private_io import append_private_text_at, ensure_private_directory
 from .provider_adapters import (
     InertProviderRecord,
     NormalizedProviderRecord,
+    ProviderEventName,
     minimize_hook_event,
     normalized_provider_record_to_payload,
     provider_facts_for_record,
@@ -240,6 +242,7 @@ def process_hook_payload(
     appended_handler: Callable[[ProviderRefreshHint, AppendedLine | None], object] | None = None,
     deduplicator_for: Callable[[Path], object] | None = None,
     _recent_replay: bool = False,
+    observation_only: bool = False,
 ) -> HookProcessingOutcome:
     """Normalize and persist one payload without owning process stdio.
 
@@ -271,10 +274,11 @@ def process_hook_payload(
     record = _normalized_hook_record(actual_provider, line)
     if record is None:
         return HookProcessingOutcome.IGNORED
+    if observation_only and type(record) is NormalizedProviderRecord and record.event_name is ProviderEventName.PERMISSION_REQUEST:
+        record = replace(record, observation_only=True)
     hint = _refresh_hint_for_record(actual_provider, record)
     if hint is not None and _recent_replay:
         import time
-        from dataclasses import replace
 
         from .ipc import _replay_admission
 
