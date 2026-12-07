@@ -8,19 +8,30 @@ import re
 from pathlib import Path
 
 CAST = re.compile(r"\b(Int|Int32|pid_t)\s*\(\s*(?!\s)(?!\w+\s*:)")
-BOUNDARY = re.compile(
-    r"\b(?:decode(?:IfPresent)?|doubleValue|double|floatValue|float)\b"
-    r"|\b(?:decoded|settings|thresholds|sessionPID)\b"
-    r"|\b(?:kCGWindowOwnerPID|ownerPID|pbi_ppid)\b"
+FLOAT_READ = (
+    r"\bdecode(?:IfPresent)?\s*\(\s*(?:Double|Float|TimeInterval)\s*\.\s*self"
+    r"|\.\s*(?:double|float)\s*\(|\.\s*(?:doubleValue|floatValue)\b"
 )
+FLOAT_SOURCE = re.compile(FLOAT_READ)
 FLOAT_BINDING = re.compile(
-    r"\b(?:let|var)\s+(\w+)(?::\s*(?:Double|Float|TimeInterval)\??)?\s*=[^\n]*"
-    r"(?:\bdecode(?:IfPresent)?\s*\(\s*(?:Double|Float)\.self"
-    r"|\.double(?:Value|\s*\()|\.float(?:Value|\s*\())"
+    r"\b(?:let|var)\s+(\w+)(?:\s*:\s*(?:Double|Float|TimeInterval)\b"
+    rf"|\s*=\s*(?:try[!?]?\s+)?[\w.]*?(?:{FLOAT_READ}))"
+)
+NARROW_DECODE = re.compile(r"\bdecode(?:IfPresent)?\s*\(\s*(?:Int|Int64|UInt(?:32|64)?)\s*\.\s*self")
+FLOAT_RECEIVER = re.compile(r"\.\s*(?:(?:double|float)\s*\(|(?:doubleValue|floatValue)\b)")
+MAPPED_CAST = re.compile(
+    r"\s*\??\s*\.\s*(?:map|flatMap|compactMap)\s*\{\s*(?:return\s+)?"
+    r"(Int|Int32|pid_t)\s*\(\s*\$0\b"
+)
+TRIVIA = re.compile(
+    r'//[^\n]*|/\*.*?\*/'
+    r'|(?P<hash>#+)(?P<raw>"""|").*?(?P=raw)(?P=hash)'
+    r'|"""(?:\\.|(?!""").)*"""|"(?:\\.|[^"\\\n])*"',
+    re.DOTALL,
 )
 
 
-def arguments(source: str, start: int) -> str:
+def closing_paren(source: str, start: int) -> int | None:
     depth = 1
     for end in range(start, len(source)):
         if source[end] == "(":
@@ -28,28 +39,37 @@ def arguments(source: str, start: int) -> str:
         elif source[end] == ")":
             depth -= 1
             if depth == 0:
-                return source[start:end]
-    return ""
+                return end
+    return None
 
 
 def violations(source: str) -> list[tuple[int, str]]:
-    problems = []
-    lines = source.splitlines()
-    for line_number, line in enumerate(lines, start=1):
-        code = line.split("//", 1)[0]
-        for match in CAST.finditer(code):
-            argument = arguments(code, match.end())
-            if BOUNDARY.search(argument):
-                problems.append((line_number, match[1]))
-                break
-            # Track simple local aliases immediately above a cast. Swift's
-            # own compiler handles types and scopes beyond these patterns.
-            prior = "\n".join(lines[max(0, line_number - 12) : line_number])
-            if any(re.search(rf"\b{re.escape(name)}\b", argument)
-                   for name in FLOAT_BINDING.findall(prior)):
-                problems.append((line_number, match[1]))
-                break
-    return problems
+    code = TRIVIA.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), source)
+    problems = set()
+    bindings = list(FLOAT_BINDING.finditer(code))
+    for match in CAST.finditer(code):
+        end = closing_paren(code, match.end())
+        if end is None:
+            continue
+        argument = code[match.end():end]
+        line = code.count("\n", 0, match.start()) + 1
+        argument_name = argument.strip()
+        if (FLOAT_SOURCE.search(argument)
+                or (match[1] != "Int" and NARROW_DECODE.search(argument))
+                or any(binding[1] == argument_name and binding.end() < match.start()
+                       and code.count("\n", binding.end(), match.start()) < 12 for binding in bindings)):
+            problems.add((line, match[1]))
+    for receiver in FLOAT_RECEIVER.finditer(code):
+        end = receiver.end()
+        if receiver[0].endswith("("):
+            close = closing_paren(code, end)
+            if close is None:
+                continue
+            end = close + 1
+        if match := MAPPED_CAST.match(code, end):
+            line = code.count("\n", 0, match.start(1)) + 1
+            problems.add((line, match[1]))
+    return sorted(problems)
 
 
 def main() -> int:
