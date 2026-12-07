@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 import sys
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Final
@@ -13,6 +12,8 @@ from typing import Final
 from .hook_ingress_protocol import (
     HOOK_DECISION_WAIT_MS,
     MAX_HOOK_INGRESS_PAYLOAD_BYTES,
+    OVERSIZE_IDENTITY_UNREADABLE_RECORD,
+    OVERSIZE_SCAN_LIMIT_RECORD,
     HookIngressDisposition,
     HookIngressRequest,
     submit_hook_ingress,
@@ -153,8 +154,8 @@ def run_decide_hook_client(
 # ---- A payload past MAX_HOOK_INGRESS_PAYLOAD_BYTES --------------------------
 #
 # The same small record the compiled shim sends in its place
-# (hook/jrbar-hook.c, ``build_metadata``), for Claude and Codex: the event, the
-# session, the tool, and ``"payload_truncated":true``, found by a bounded-memory scan. The scan walks the top-level object only and steps over every
+# (hook/jrbar-hook.c, ``build_metadata``). The scan walks the top-level object
+# in bounded memory and steps over every
 # value it does not want, so a key spelled inside a tool's output is never
 # taken for a top-level one. Values are bounded and copied verbatim. Transcript
 # paths also accept UTF-8; the call's own ``tool_input`` is kept when it is a
@@ -163,7 +164,7 @@ def run_decide_hook_client(
 # the two in step: tests/test_hook_client_oversize.py feeds both the same
 # payloads and compares what they make.
 
-_RECORD_EXTRA_BYTES: Final = 128 * 1024
+_RECORD_SCAN_BYTES: Final = 256 * 1024 * 1024
 _RECORD_VALUE_BYTES: Final = 256
 _RECORD_PATH_BYTES: Final = 1024
 _RECORD_INPUT_BYTES: Final = 64 * 1024
@@ -174,6 +175,12 @@ _RECORD_KEYS: Final = (
     (b"session_id", _RECORD_VALUE_BYTES),
     (b"tool_name", _RECORD_VALUE_BYTES),
     (b"turn_id", _RECORD_VALUE_BYTES),
+    (b"work_id", _RECORD_VALUE_BYTES),
+    (b"request_id", _RECORD_VALUE_BYTES),
+    (b"requestId", _RECORD_VALUE_BYTES),
+    (b"permission_request_id", _RECORD_VALUE_BYTES),
+    (b"permissionRequestId", _RECORD_VALUE_BYTES),
+    (b"elicitation_id", _RECORD_VALUE_BYTES),
     (b"agent_id", _RECORD_VALUE_BYTES),
     (b"parent_agent_id", _RECORD_VALUE_BYTES),
     (b"parentAgentId", _RECORD_VALUE_BYTES),
@@ -281,27 +288,26 @@ def _valid_transcript_path(value: bytes) -> bool:
     return all(0x20 <= ord(char) != 0x7F for char in path)
 
 
-def _antigravity_identity(token: bytes) -> bytes | None:
-    source = _MetadataInput(token, bytes)
+def _metadata_members(source: _MetadataInput):
+    """Yield each object key with the input positioned at its value."""
     if source.nonspace() != ord("{"):
-        return None
+        raise ValueError("expected metadata object")
     source.pos += 1
-    while source.nonspace() == ord('"'):
-        key, complete = source.value(63)
+    while source.nonspace() != ord("}"):
+        if source.peek() != ord('"'):
+            raise ValueError("expected metadata key")
+        token, complete = source.value(63)
         if not complete or source.nonspace() != ord(":"):
-            return None
+            raise ValueError("incomplete metadata key")
         source.pos += 1
         source.nonspace()
-        value, complete = source.value(_RECORD_VALUE_BYTES + 2)
-        if not complete:
-            return None
-        if key == b'"conversationId"' and value.startswith(b'"'):
-            identity = value[1:-1]
-            return identity if 0 < len(identity) <= _RECORD_VALUE_BYTES and _PLAIN_ASCII.fullmatch(identity) else None
-        if source.nonspace() != ord(","):
-            break
-        source.pos += 1
-    return None
+        yield token[1:-1] if len(token) <= 63 else b""
+        separator = source.nonspace()
+        if separator == ord(","):
+            source.pos += 1
+        elif separator != ord("}"):
+            raise ValueError("incomplete metadata object")
+    source.pos += 1
 
 
 def oversize_payload_record(
@@ -313,55 +319,54 @@ def oversize_payload_record(
     seen = [False] * len(_RECORD_KEYS)
     tool_input: bytes | None = None
     fingerprint: int | None = None
-    input_seen = False
-    if source.nonspace() != 0x7B:
-        return None
-    source.pos += 1
-    aliases = {b"hookEventName": b"hook_event_name", b"sessionId": b"session_id", b"conversation_id": b"session_id"}
+    aliases = {
+        b"hookEventName": b"hook_event_name",
+        b"event_name": b"hook_event_name",
+        b"eventName": b"hook_event_name",
+        b"sessionId": b"session_id",
+        b"conversation_id": b"session_id",
+    }
     slots = {key: (index, cap) for index, (key, cap) in enumerate(_RECORD_KEYS)}
-    while True:
-        current = source.nonspace()
-        if current == 0x2C:
-            source.pos += 1
-            continue
-        if current != 0x22:
-            break
-        key_token, complete = source.value(63)
-        if not complete or source.nonspace() != 0x3A:
-            break
-        key = key_token[1:-1] if len(key_token) <= 63 else b""
-        source.pos += 1
-        first = source.nonspace()
-        if first < 0:
-            break
-        if key == b"tool_input" and not input_seen and first == 0x7B:
-            token, complete = source.value(_RECORD_INPUT_BYTES)
-            if complete and len(token) <= _RECORD_INPUT_BYTES:
-                tool_input = token
+
+    def collect(antigravity: bool = False) -> None:
+        nonlocal tool_input, fingerprint
+        input_seen = False
+        for key in _metadata_members(source):
+            first = source.peek()
+            if not antigravity and key == b"tool_input" and not input_seen and first == ord("{"):
+                token, complete = source.value(_RECORD_INPUT_BYTES)
+                if complete and len(token) <= _RECORD_INPUT_BYTES:
+                    tool_input = token
+                else:
+                    fingerprint = _fnv1a64(token[:_RECORD_INPUT_BYTES])
+            elif not antigravity and key == b"antigravity" and provider == "antigravity" and first == ord("{"):
+                collect(antigravity=True)
             else:
-                fingerprint = _fnv1a64(token[:_RECORD_INPUT_BYTES])
-        elif key == b"antigravity" and provider == "antigravity":
-            token, complete = source.value(_RECORD_INPUT_BYTES)
-            kept[1] = kept[1] or _antigravity_identity(token)
-        else:
-            entry = slots.get(aliases.get(key, key))
-            if provider == "antigravity" and entry and entry[0] == 1:
-                entry = None
-            token, complete = source.value(entry[1] + 2 if entry else 0)
-            if complete and entry is not None:
-                slot, cap = entry
-                value = token[1:-1] if first == 0x22 else b""
-                if slot == 1 and provider == "cursor" and seen[slot] and kept[slot] != value:
-                    return None
-                if not seen[slot] and 0 < len(value) <= cap:
-                    if _PLAIN_ASCII.fullmatch(value) or (
-                        key == b"transcript_path" and _valid_transcript_path(value)
-                    ):
-                        kept[slot] = value
-                seen[slot] = True
-        input_seen = input_seen or key == b"tool_input"
-        if not complete:
-            break
+                entry = slots.get(aliases.get(key, key))
+                if antigravity:
+                    entry = slots[b"session_id"] if key == b"conversationId" else None
+                elif provider == "antigravity" and entry and entry[0] == 1:
+                    entry = None
+                token, complete = source.value(entry[1] + 2 if entry else 0)
+                if complete and entry is not None:
+                    slot, cap = entry
+                    value = token[1:-1] if first == ord('"') else b""
+                    if slot == 1 and provider == "cursor" and seen[slot] and kept[slot] != value:
+                        raise ValueError("conflicting conversation IDs")
+                    if not seen[slot] and 0 < len(value) <= cap:
+                        if _PLAIN_ASCII.fullmatch(value) or (
+                            key == b"transcript_path" and _valid_transcript_path(value)
+                        ):
+                            kept[slot] = value
+                    seen[slot] = True
+            input_seen = input_seen or key == b"tool_input"
+
+    try:
+        collect()
+        if source.nonspace() >= 0:
+            return None
+    except (OSError, ValueError):
+        return None
     if kept[1] is None:
         kept[1] = kept[[name for name, _ in _RECORD_KEYS].index(b"child_session_id")]
     if kept[0] is None or kept[1] is None:
@@ -404,39 +409,24 @@ def _read_bounded_payload(provider: str = "") -> tuple[str | None, bool]:
 
         if provider not in HOOK_PROVIDERS:
             return None, False
-        import select
-
         stream = sys.stdin.buffer
-        deadline = None
-        bytes_left = _RECORD_EXTRA_BYTES
-        try:
-            descriptor = stream.fileno()
-        except (AttributeError, OSError):
-            descriptor = None
+        read = getattr(stream, "read1", stream.read)
+        bytes_left = _RECORD_SCAN_BYTES - len(payload)
+        hit_limit = False
 
         def read_more() -> bytes:
-            nonlocal bytes_left, deadline
-            if bytes_left <= 0:
+            nonlocal bytes_left, hit_limit
+            if not bytes_left:
+                hit_limit = bool(read(1))
                 return b""
-            try:
-                size = min(bytes_left, 8192)
-                if descriptor is None:
-                    chunk = stream.read(size)
-                else:
-                    now = time.monotonic()
-                    if deadline is None:
-                        deadline = now + 0.03
-                    if not select.select([descriptor], [], [], max(0.0, deadline - now))[0]:
-                        return b""
-                    chunk = stream.read1(size)
-                bytes_left -= len(chunk)
-                return chunk
-            except (OSError, ValueError):
-                pass
-            return b""
+            chunk = read(min(bytes_left, 65536))
+            bytes_left -= len(chunk)
+            return chunk
 
         record = oversize_payload_record(payload, provider, read_more=read_more)
-        return record, record is not None
+        if hit_limit:
+            return OVERSIZE_SCAN_LIMIT_RECORD, True
+        return record or OVERSIZE_IDENTITY_UNREADABLE_RECORD, True
     try:
         return payload.decode("utf-8", errors="strict"), False
     except UnicodeDecodeError:

@@ -39,6 +39,8 @@ PAYLOAD_TRUNCATED_FIELD: Final = "payload_truncated"
 #: tells two different huge calls in one session apart, and an ask and its
 #: PostToolUse, both cut down, agree on it.
 PAYLOAD_FINGERPRINT_FIELD: Final = "payload_fingerprint"
+OVERSIZE_SCAN_LIMIT_RECORD: Final = '{"payload_unreadable":"oversize_scan_limit"}'
+OVERSIZE_IDENTITY_UNREADABLE_RECORD: Final = '{"payload_unreadable":"oversize_identity_unreadable"}'
 
 _MAGIC: Final = b"JRBARHOOK\x01"
 _LENGTHS = struct.Struct("!II")

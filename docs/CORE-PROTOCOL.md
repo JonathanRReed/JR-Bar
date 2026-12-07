@@ -2749,10 +2749,9 @@ For Cursor and Gemini CLI the shim prints `{}` on stdout as those hook
 contracts require (`--emit-empty-json` forces it for any provider);
 otherwise it prints nothing.
 
-When a hook's payload exceeds 1 MiB, every provider gets the same bounded
-metadata scan. The shim scans the first MiB and one extra window of up to
-128 KiB. For a large file that window is at the end of stdin. For a pipe the
-shim reads a little further within 30 ms when it still needs metadata.
+When a hook's payload exceeds 1 MiB, the shim scans stdin once in fixed-size
+chunks, for files and pipes alike. It scans up to 256 MiB and reads one more
+byte to detect input past the limit.
 The record carries the event, session, tool, lineage, and transcript path
 that the scan found. It preserves Cursor's `conversation_id` and
 Antigravity's `antigravity.conversationId`. Nested keys or quoted text in a
@@ -2770,10 +2769,10 @@ whole does not resolve it; the ask clears when the turn ends. The shim
 sends no `decide_ms` for such a record and prints nothing, so the agent's own
 prompt appears at once; `permission_facts` refuses it too. `python -m
 jrbar.hook_client`, the command that runs when no compiled shim is installed,
-applies the same metadata rules to registered providers. Its streaming
-scan reads at most 128 KiB past the first MiB and a byte, and sends an
-ordinary hook (a test feeds one payload to both and compares the two records);
-every other provider's oversize payload is still dropped.
+applies the same metadata rules to registered providers. Both clients send a
+content-free `payload_unreadable` record if the scan exceeds 256 MiB or cannot
+recover the event and session. The daemon counts it in Hooks Doctor, including
+when it drains the record from the spool.
 
 A `ppid` of 1 or less in a frame means the agent had already exited and
 launchd had adopted the hook. The daemon reads such a frame as carrying no
@@ -2790,14 +2789,17 @@ close is never read as delivered, but it is neither counted nor written to
 the rejection log. A non-empty frame that fails to decode still is.
 
 Each line of `hook-ingress-rejections.jsonl` is `{version, recorded_at,
-sequence, provider, reason, detail?, bytes?}` (`detail` and `bytes` additive,
+sequence?, provider, reason, detail?, bytes?}` (`detail` and `bytes` additive,
 2026-10-27). `reason` is the outcome (`refused_invalid`, `refused_full`,
 `refused_closed`, `rejected_shutdown_timeout`). For a frame that did not
 decode, `detail` says why: `not_a_frame`, `short_frame`, `bad_lengths`,
 `cut_short`, `too_large`, `bad_header`, `bad_fields`, `wrong_version`,
 `orphaned_decide` or `bad_request`; `provider` is the header's provider only
 when it is a known provider id (otherwise null); and `bytes` is the frame's
-length. No header field, path or payload text is ever written.
+length. For an unreadable oversize payload, `reason` is `unreadable` and
+`detail` is `oversize_scan_limit` or `oversize_identity_unreadable`. These
+rows omit the ingress sequence because they can arrive through the spool.
+No header field, path or payload text is ever written.
 
 `cut_short` (2026-11-14) is a frame with sound lengths that ended early: the
 shim's 250 ms budget ran out while the daemon was slow to read, and the shim

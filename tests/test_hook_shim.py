@@ -195,7 +195,8 @@ def test_shim_never_fails_on_bad_arguments_or_oversize_input(shim: Path, sock_di
     big = b"x" * (1024 * 1024 + 1)
     result = _run(shim, sock_dir, "claude", big.decode())
     assert result.returncode == 0
-    assert not (sock_dir / "claude.pending.jsonl").exists()
+    row = json.loads((sock_dir / "claude.pending.jsonl").read_text())
+    assert json.loads(row["payload"]) == {"payload_unreadable": "oversize_identity_unreadable"}
 
 
 @pytest.mark.full_suite

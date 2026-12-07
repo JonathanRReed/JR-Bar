@@ -50,6 +50,8 @@ class _Buffer(io.BytesIO):
         self.read_sizes.append(-1 if size is None else size)
         return super().read(size)
 
+    read1 = read
+
 
 class _Stdin:
     def __init__(self, value: bytes) -> None:
@@ -89,7 +91,7 @@ def test_an_oversize_payload_reaches_the_client_as_the_metadata_record(
     assert hook_client.hook_client_main(provider, LOG) == 0
 
     assert source.buffer.read_sizes[0] == MAX_HOOK_INGRESS_PAYLOAD_BYTES + 1
-    assert all(0 < size <= 8192 for size in source.buffer.read_sizes[1:])
+    assert all(0 < size <= 65536 for size in source.buffer.read_sizes[1:])
     assert [(name, path) for name, path, _ in sent] == [(provider, LOG)]
     record = json.loads(sent[0][2])
     assert record == {
@@ -136,14 +138,19 @@ def test_other_providers_keep_their_stdout_when_delivering_metadata(
     assert capsys.readouterr().out == ("{}\n" if provider in ("cursor", "gemini") else "")
 
 
-def test_a_head_that_names_no_session_is_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        hook_client,
-        "run_hook_client",
-        lambda *_args: pytest.fail("a payload that names no session reached admission"),
-    )
+def test_a_payload_that_names_no_session_reports_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = _capture_client(monkeypatch)
     _feed(monkeypatch, '{"hook_event_name":"PostToolUse","blob":"' + "A" * (MIB + 10) + '"}')
     assert hook_client.hook_client_main("claude", LOG) == 0
+    assert json.loads(sent[0][2]) == {"payload_unreadable": "oversize_identity_unreadable"}
+
+
+def test_the_fallback_reports_a_payload_past_its_scan_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hook_client, "_RECORD_SCAN_BYTES", 2 * MIB)
+    sent = _capture_client(monkeypatch)
+    _feed(monkeypatch, _compact(_post_tool_use(tool_response={"blob": "A" * (2 * MIB)})))
+    assert hook_client.hook_client_main("claude", LOG) == 0
+    assert json.loads(sent[0][2]) == {"payload_unreadable": "oversize_scan_limit"}
 
 
 def test_an_oversize_fallback_hook_recovers_identity_after_the_large_value(monkeypatch) -> None:
@@ -294,16 +301,17 @@ def _spooled_record(shim: Path, state_dir: Path, provider: str, payload: str | b
 @pytest.mark.parametrize("name", sorted(_CORPUS))
 @pytest.mark.parametrize("provider", ["claude", "codex"])
 def test_the_python_record_is_the_compiled_shims_record_byte_for_byte(
-    shim: Path, state_dir: Path, name: str, provider: str
+    shim: Path, state_dir: Path, monkeypatch: pytest.MonkeyPatch, name: str, provider: str,
 ) -> None:
     payload = _CORPUS[name]
     raw = payload if isinstance(payload, bytes) else payload.encode("utf-8")
     assert len(raw) > MIB, "a payload the cap would keep whole proves nothing"
 
     expected = _spooled_record(shim, state_dir, provider, raw)
-    actual = hook_client.oversize_payload_record(raw, provider)
+    _feed(monkeypatch, raw)
+    actual, shortened = hook_client._read_bounded_payload(provider)
 
-    assert actual == expected
+    assert shortened and actual == expected
 
 
 def test_a_tool_input_that_is_not_utf8_is_dropped_as_the_daemon_would_refuse_it() -> None:
@@ -316,7 +324,7 @@ def test_a_tool_input_that_is_not_utf8_is_dropped_as_the_daemon_would_refuse_it(
 
 def test_the_record_never_exceeds_the_shims_record_cap() -> None:
     raw = _compact(_post_tool_use(tool_input={"k": "v" * 65_000}, transcript_path="/" + "p" * 1000)).encode()
-    record = hook_client.oversize_payload_record((raw + b" " * MIB)[: MIB + 1])
+    record = hook_client.oversize_payload_record(raw)
     assert record is not None
     assert len(record.encode("utf-8")) < 64 * 1024 + 4096
     assert json.loads(record)["tool_input"] == {"k": "v" * 65_000}
@@ -334,7 +342,7 @@ def test_worker_metadata_matches_shim_and_preserves_identity(shim, state_dir, pr
     payload = dict(hook_event_name='PostToolUse', **identity, tool_name='Shell', output='x' * (MIB + 4096))
     if provider == 'hermes':
         payload['hook_event_name'] = 'subagent_start'
-    expected = hook_client.oversize_payload_record(_compact(payload).encode()[:MIB], provider)
+    expected = hook_client.oversize_payload_record(_compact(payload).encode(), provider)
     result = _run(shim, state_dir, provider, _compact(payload))
     assert result.returncode == 0
     pending, = state_dir.glob('*.pending.jsonl')
@@ -355,8 +363,8 @@ def test_worker_metadata_matches_shim_and_preserves_identity(shim, state_dir, pr
     {'sessionId': 'two', 'conversation_id': 'one'},
     {'conversation_id': 'one', 'session_id': None},
 ])
-def test_cursor_conflicting_oversize_aliases_are_dropped(shim, state_dir, aliases):
+def test_cursor_conflicting_oversize_aliases_report_unreadable(shim, state_dir, aliases):
     payload = _compact(dict(hook_event_name='postToolUse', **aliases, output='x' * (MIB + 4096)))
-    assert hook_client.oversize_payload_record(payload.encode()[:MIB], 'cursor') is None
-    assert _run(shim, state_dir, 'cursor', payload).returncode == 0
-    assert not list(state_dir.glob('*.pending.jsonl'))
+    assert hook_client.oversize_payload_record(payload.encode(), 'cursor') is None
+    record = _spooled_record(shim, state_dir, 'cursor', payload)
+    assert json.loads(record) == {"payload_unreadable": "oversize_identity_unreadable"}

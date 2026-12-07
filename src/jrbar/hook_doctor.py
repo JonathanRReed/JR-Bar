@@ -164,6 +164,8 @@ _REFUSAL_WORDS = {
     "wrong_version": "the hook is from another JR-Bar version; reinstall hooks",
     "orphaned_decide": "the agent had already exited",
     "bad_request": "the event could not be read",
+    "oversize_scan_limit": "the event could not be read within the 256 MiB scan limit",
+    "oversize_identity_unreadable": "the event or session could not be read from a large event",
     "refused_full": "the monitor was busy",
     "refused_closed": "the monitor was shutting down",
     "rejected_shutdown_timeout": "the monitor was shutting down",

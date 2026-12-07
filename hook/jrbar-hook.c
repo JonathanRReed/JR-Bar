@@ -15,7 +15,7 @@
  * can block an agent: everything after the payload is read is bounded by
  * HARD_BUDGET_MS -- by DECIDE_WAIT_MS for the verdict wait of --decide,
  * below -- timed on a monotonic clock, and every failure path exits 0.
- * A payload past MAX_PAYLOAD is not forwarded whole: for Claude and Codex a
+ * A payload past MAX_PAYLOAD is not forwarded whole: a
  * small "payload_truncated" record stands in for it (see build_metadata).
  *
  *   jrbar-hook --provider <id> [--log <path>] [--decide]
@@ -192,10 +192,8 @@ static double parent_start_time(pid_t ppid) {
  * daemon blind to the event: a PostToolUse carrying base64 screenshots was a
  * tool that never seemed to finish, a PermissionRequest for a very large Write
  * was an ask nobody saw. The shim keeps the event, session and tool metadata
- * in a record marked "payload_truncated":true. It scans the buffered head and
- * at most one extra window. On a large regular file the extra window is at
- * the end. The scan tracks strings and nesting so a key inside a tool's
- * output cannot name the event.
+ * in a record marked "payload_truncated":true. A single pass tracks strings
+ * and nesting so a key inside a tool's output cannot name the event.
  *
  * What is kept: plain printable-ASCII strings (a session id, a tool name) of
  * bounded length, copied verbatim, so the record is valid JSON and valid UTF-8
@@ -208,8 +206,8 @@ static double parent_start_time(pid_t ppid) {
  * the first META_INPUT_BYTES of its text, in 16 hex digits: two different
  * huge calls in one session then differ, and a call's ask and its
  * PostToolUse, both cut down, agree. Everything else, the content included,
- * is left behind. If the scan hits its bound, it keeps the identity fields
- * it found. A complete scan without an event or session has no usable hook. */
+ * is left behind. Past the scan limit, or without an event and session,
+ * the shim sends a content-free record for Hooks Doctor to count. */
 #define META_VALUE_BYTES 256
 #define META_PATH_BYTES 1024
 #define META_INPUT_BYTES (64 * 1024)
@@ -224,6 +222,12 @@ static const struct meta_key META_KEYS[] = {
     { "session_id", META_VALUE_BYTES },
     { "tool_name", META_VALUE_BYTES },
     { "turn_id", META_VALUE_BYTES },
+    { "work_id", META_VALUE_BYTES },
+    { "request_id", META_VALUE_BYTES },
+    { "requestId", META_VALUE_BYTES },
+    { "permission_request_id", META_VALUE_BYTES },
+    { "permissionRequestId", META_VALUE_BYTES },
+    { "elicitation_id", META_VALUE_BYTES },
     { "agent_id", META_VALUE_BYTES },
     { "parent_agent_id", META_VALUE_BYTES },
     { "parentAgentId", META_VALUE_BYTES },
@@ -253,37 +257,29 @@ static uint64_t fnv1a64(const char *p, size_t n) {
     return hash;
 }
 
-#define META_EXTRA_BYTES (128 * 1024)
-#define META_LINEAGE_LOOKAHEAD 8192
-#define META_SCAN_TIMEOUT_MS 30
+/* Room for large tool responses, with a fixed ceiling on bytes scanned. */
+#define META_SCAN_BYTES (256 * 1024 * 1024)
 
 struct json_input {
     const char *bytes;
     size_t pos, len, remaining;
-    uint64_t deadline;
-    int read_more, cut_short;
-    char chunk[8192];
+    int ended, hit_limit;
+    char chunk[65536];
 };
 
 static int json_peek(struct json_input *in) {
     if (in->pos == in->len) {
-        if (!in->read_more) return EOF;
-        if (!in->remaining) {
-            in->cut_short = 1;
-            return EOF;
-        }
-        uint64_t now = now_ms();
-        if (!in->deadline) in->deadline = now + META_SCAN_TIMEOUT_MS;
-        int left = now < in->deadline ? (int)(in->deadline - now) : 0;
-        struct pollfd ready = { STDIN_FILENO, POLLIN, 0 };
-        int status = poll(&ready, 1, left);
-        if (status <= 0) {
-            in->cut_short = 1;
-            return EOF;
-        }
+        if (in->ended) return EOF;
         size_t bytes = in->remaining < sizeof in->chunk ? in->remaining : sizeof in->chunk;
-        ssize_t n = read(STDIN_FILENO, in->chunk, bytes);
-        if (n <= 0) return EOF;
+        ssize_t n;
+        do {
+            n = read(STDIN_FILENO, in->chunk, bytes ? bytes : 1);
+        } while (n < 0 && errno == EINTR);
+        if (n <= 0 || !bytes) {
+            in->ended = n < 0 ? -1 : 1;
+            in->hit_limit = n > 0;
+            return EOF;
+        }
         in->remaining -= (size_t)n;
         in->bytes = in->chunk;
         in->pos = 0;
@@ -391,68 +387,26 @@ static int meta_put(char *out, size_t cap, size_t *o, const char *s, size_t n) {
     return 1;
 }
 
-/* The metadata record for `b[0..n)` in `out`: its length, or 0 when the head
- * and any remaining input do not name an event and a session. Keep the
- * scratch buffers off the stack for regular, small hook payloads. */
 struct metadata_value { char value[META_PATH_BYTES]; size_t len; int seen; };
 struct metadata {
     struct metadata_value found[META_KEY_COUNT];
     char input[META_INPUT_BYTES];
     size_t input_len;
     uint64_t fingerprint;
-    int input_seen, has_fingerprint, transcript_seen;
+    int input_seen, has_fingerprint;
 };
-
-/* Start at the document's closing brace. Working backwards lets us find
- * complete top-level members without treating strings or nested keys as
- * top-level members when the tail starts inside a value. */
-static char *metadata_tail_object(char *tail, size_t length) {
-    size_t end = length;
-    while (end && json_space(tail[end - 1])) end--;
-    if (!end || tail[--end] != '}') return NULL;
-    size_t depth = 1;
-    int quoted = 0;
-    char *member = NULL;
-    while (end > 0) {
-        char c = tail[--end];
-        if (c == '"') {
-            size_t start = end;
-            while (start > 0 && tail[start - 1] == '\\') start--;
-            if (!start && end != 0) break;
-            if ((end - start) % 2 == 0) quoted = !quoted;
-            end = start;
-        } else if (!quoted) {
-            if (c == '}' || c == ']') depth++;
-            else if (c == '{' || c == '[') {
-                if (--depth == 0) return c == '{' ? tail + end : NULL;
-            } else if (c == ',' && depth == 1) {
-                member = tail + end;
-            }
-        }
-    }
-    if (member) *member = '{';
-    return member;
-}
-
-static int metadata_complete(const struct metadata *meta) {
-    return meta->found[0].len && meta->found[1].len && meta->transcript_seen && meta->input_seen;
-}
 
 static int collect_metadata(struct metadata *meta, struct json_input *in, const char *provider, int antigravity) {
     if (json_nonspace(in) != '{') return 0;
     in->pos++;
     for (;;) {
-        // A little lookahead keeps lineage that follows a value just past
-        // the initial buffer, without waiting for the rest of a large stream.
-        if (!antigravity && metadata_complete(meta) && in->remaining > META_LINEAGE_LOOKAHEAD)
-            in->remaining = META_LINEAGE_LOOKAHEAD;
         int c = json_nonspace(in);
-        if (c == ',') { in->pos++; continue; }
-        if (c != '"') break;
+        if (c == '}') { in->pos++; return 1; }
+        if (c != '"') return 0;
         int complete;
         char key[64];
         size_t key_size = json_capture(in, key, sizeof key - 1, &complete);
-        if (!complete || json_nonspace(in) != ':') break;
+        if (!complete || json_nonspace(in) != ':') return 0;
         in->pos++;
         c = json_nonspace(in);
         if (key_size > sizeof key - 1 || memchr(key, '\0', key_size)) key[1] = '\0';
@@ -460,9 +414,7 @@ static int collect_metadata(struct metadata *meta, struct json_input *in, const 
         const char *name = key + 1;
         if (!antigravity && !strcmp(name, "antigravity") && !strcmp(provider, "antigravity") && c == '{') {
             if (!collect_metadata(meta, in, provider, 1)) return 0;
-            continue;
-        }
-        if (!antigravity && !strcmp(name, "tool_input") && !meta->input_seen && c == '{') {
+        } else if (!antigravity && !strcmp(name, "tool_input") && !meta->input_seen && c == '{') {
             meta->input_seen = 1;
             size_t bytes = json_capture(in, meta->input, sizeof meta->input, &complete);
             if (complete && bytes <= sizeof meta->input) meta->input_len = bytes;
@@ -474,10 +426,11 @@ static int collect_metadata(struct metadata *meta, struct json_input *in, const 
             if (!antigravity && !strcmp(name, "tool_input")) meta->input_seen = 1;
             char value[META_PATH_BYTES + 2];
             size_t bytes = json_capture(in, value, sizeof value, &complete);
-            if (!complete) break;
+            if (!complete) return 0;
             for (size_t k = 0; k < META_KEY_COUNT; k++) {
                 int matches = !antigravity && !strcmp(name, META_KEYS[k].name);
-                if (k == 0 && !antigravity && !strcmp(name, "hookEventName")) matches = 1;
+                if (k == 0 && !antigravity && (!strcmp(name, "hookEventName")
+                    || !strcmp(name, "event_name") || !strcmp(name, "eventName"))) matches = 1;
                 if (k == 1) {
                     if (antigravity) matches = !strcmp(name, "conversationId");
                     else if (!strcmp(provider, "antigravity")) matches = 0;
@@ -495,41 +448,25 @@ static int collect_metadata(struct metadata *meta, struct json_input *in, const 
                     memcpy(field->value, value + 1, length);
                     field->len = length;
                 }
-                if (path) meta->transcript_seen = 1;
                 field->seen = 1;
                 break;
             }
         }
-        if (!complete) break;
+        c = json_nonspace(in);
+        if (c == ',') in->pos++;
+        else if (c != '}') return 0;
     }
-    if (json_peek(in) == '}') in->pos++;
-    return 1;
 }
 
+/* Keep these scratch buffers off the ordinary hook's stack. */
 static __attribute__((noinline)) size_t build_metadata(
-    const char *b, size_t n, char *out, size_t cap, const char *provider
+    const char *b, size_t n, char *out, size_t cap, const char *provider, int *hit_limit
 ) {
     struct metadata meta = {0};
-    struct stat info;
-    int file_tail = fstat(STDIN_FILENO, &info) == 0 && S_ISREG(info.st_mode)
-        && info.st_size > (off_t)(n + META_EXTRA_BYTES);
-    struct json_input head = {
-        .bytes = b, .len = n, .remaining = file_tail ? 0 : META_EXTRA_BYTES,
-        .read_more = !file_tail,
-    };
-    if (!collect_metadata(&meta, &head, provider, 0)) return 0;
-    if (file_tail && !metadata_complete(&meta)) {
-        char *tail = malloc(META_EXTRA_BYTES);
-        if (tail) {
-            ssize_t read_bytes = pread(STDIN_FILENO, tail, META_EXTRA_BYTES, info.st_size - META_EXTRA_BYTES);
-            char *object = read_bytes > 0 ? metadata_tail_object(tail, (size_t)read_bytes) : NULL;
-            if (object) {
-                struct json_input end = { .bytes = object, .len = (size_t)(tail + read_bytes - object) };
-                if (!collect_metadata(&meta, &end, provider, 0)) { free(tail); return 0; }
-            }
-            free(tail);
-        }
-    }
+    struct json_input in = { .bytes = b, .len = n, .remaining = META_SCAN_BYTES - n };
+    int complete = collect_metadata(&meta, &in, provider, 0) && json_nonspace(&in) == EOF;
+    *hit_limit = in.hit_limit;
+    if (!complete || in.hit_limit || in.ended < 0) return 0;
     struct metadata_value *found = meta.found;
     if (!found[1].len) {
         for (size_t k = 2; k < META_KEY_COUNT; k++) {
@@ -539,7 +476,7 @@ static __attribute__((noinline)) size_t build_metadata(
             }
         }
     }
-    if ((!found[0].len || !found[1].len) && !head.cut_short && !file_tail) return 0;
+    if (!found[0].len || !found[1].len) return 0;
     size_t o = 0;
     if (!meta_put(out, cap, &o, "{", 1)) return 0;
     for (size_t k = 0; k < META_KEY_COUNT; k++) {
@@ -1055,15 +992,20 @@ int main(int argc, char **argv) {
          * whose input cannot be shown is not held for a verdict, so the shim
          * prints nothing and the agent's own prompt carries on. */
         char *meta = malloc(META_RECORD_BYTES);
-        size_t meta_len = meta ? build_metadata(payload, len, meta, META_RECORD_BYTES, provider) : 0;
+        int hit_limit = 0;
+        size_t meta_len = meta ? build_metadata(payload, len, meta, META_RECORD_BYTES, provider, &hit_limit) : 0;
         if (meta_len) {
             free(payload);
             payload = meta;
             len = meta_len;
-            decide = 0;
         } else {
             free(meta);
+            const char *unreadable = hit_limit ? "{\"payload_unreadable\":\"oversize_scan_limit\"}"
+                                              : "{\"payload_unreadable\":\"oversize_identity_unreadable\"}";
+            len = strlen(unreadable);
+            memcpy(payload, unreadable, len);
         }
+        decide = 0;
     }
     if (!payload || len > MAX_PAYLOAD) {
         if (statusline) {

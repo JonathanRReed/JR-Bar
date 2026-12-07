@@ -408,16 +408,18 @@ def test_main_reads_stdin_once_and_cursor_always_returns_json__and_2_more(monkey
             self.buffer = _Buffer(value)
 
     source = _Input(b"x" * (MAX_HOOK_INGRESS_PAYLOAD_BYTES + 2))
+    sent = []
     monkeypatch.setattr(hook_client.sys, "stdin", source)
     monkeypatch.setattr(
         hook_client,
         "run_hook_client",
-        lambda *_args: pytest.fail("oversized stdin reached client admission"),
+        lambda _provider, _path, payload: sent.append(json.loads(payload)) or 0,
     )
 
     assert hook_client.hook_client_main("claude", Path("/tmp/claude.jsonl")) == 0
 
     assert source.buffer.read_sizes == [MAX_HOOK_INGRESS_PAYLOAD_BYTES + 1]
+    assert sent == [{"payload_unreadable": "oversize_identity_unreadable"}]
 
     # --- scenario: main_caps_multibyte_stdin_by_encoded_bytes_before_admission
     monkeypatch.undo()
@@ -435,16 +437,18 @@ def test_main_reads_stdin_once_and_cursor_always_returns_json__and_2_more(monkey
             self.buffer = _Buffer(value)
 
     source = _Input("é".encode() * MAX_HOOK_INGRESS_PAYLOAD_BYTES)
+    sent.clear()
     monkeypatch.setattr(hook_client.sys, "stdin", source)
     monkeypatch.setattr(
         hook_client,
         "run_hook_client",
-        lambda *_args: pytest.fail("multibyte oversized stdin reached client admission"),
+        lambda _provider, _path, payload: sent.append(json.loads(payload)) or 0,
     )
 
     assert hook_client.hook_client_main("claude", Path("/tmp/claude.jsonl")) == 0
 
     assert source.buffer.read_sizes == [MAX_HOOK_INGRESS_PAYLOAD_BYTES + 1]
+    assert sent == [{"payload_unreadable": "oversize_identity_unreadable"}]
 
 
 
