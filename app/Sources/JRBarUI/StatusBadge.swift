@@ -17,21 +17,47 @@ public enum Tone: CaseIterable, Hashable, Sendable {
         case .neutral: JRBarTokens.Ink.secondary
         }
     }
+
+    /// The same status as words. `color` is for dots, bars and fills and
+    /// stays the bright hue; words in it read on a light plate only in the
+    /// darker text tone.
+    public var textColor: Color {
+        switch self {
+        case .ask, .warning: JRBarTokens.Ink.attentionText
+        case .failure: JRBarTokens.Ink.failureText
+        case .stale: JRBarTokens.Ink.stale
+        case .reset: JRBarTokens.Ink.resetText
+        case .done: JRBarTokens.Ink.doneText
+        case .live: JRBarTokens.Ink.liveText
+        case .working: JRBarTokens.Ink.workingText
+        case .neutral: JRBarTokens.Ink.secondary
+        }
+    }
+
+    /// The text colour for a tint that is one of the tones' bright colours.
+    public static func textColor(matching tint: Color) -> Color? {
+        allCases.first { $0.color == tint }?.textColor
+    }
 }
 
 /// A state has one badge layout, regardless of the page that reports it.
 public struct StatusBadge: View {
     public let text: String
     private let tint: Color
+    private let ink: Color
     private let symbol: String?
 
     public init(_ text: String, tone: Tone = .neutral, symbol: String? = nil) {
-        self.init(text, tint: tone.color, symbol: symbol)
+        self.init(text, tint: tone.color, ink: tone.textColor, symbol: symbol)
     }
 
-    public init(_ text: String, tint: Color, symbol: String? = nil) {
+    /// `ink` is the colour of the words. Left out, a tone's own colour gets
+    /// that tone's text colour and any other tint gets secondary ink, so the
+    /// bright hue is never what the words are set in.
+    public init(_ text: String, tint: Color, ink: Color? = nil, symbol: String? = nil) {
         self.text = text
         self.tint = tint
+        self.ink = ink ?? Tone.textColor(matching: tint) ?? JRBarTokens.Ink.secondary
         self.symbol = symbol
     }
 
@@ -45,7 +71,7 @@ public struct StatusBadge: View {
             Text(text).lineLimit(1).truncationMode(.tail)
         }
         .jrbarType(.caption).fontWeight(.medium)
-        .foregroundStyle(tint)
+        .foregroundStyle(ink)
         .padding(.horizontal, 7).padding(.vertical, 2.5)
         .background(tint.opacity(0.13), in: Capsule())
         .fixedSize(horizontal: false, vertical: true)

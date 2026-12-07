@@ -164,15 +164,27 @@ public enum JRBarTokens {
     public enum Ink {
         public static let accent = Color.accentColor
         public static let onAccent = Color(nsColor: .alternateSelectedControlTextColor)
-        public static let label = Palette().label
-        public static let secondary = Palette().secondary
-        public static let tertiary = Palette().tertiary
+        // Words. Each is a row of `TextInk`, so a test holds it to WCAG on
+        // every plate in light, dark and Increase Contrast.
+        public static let label = text(.label)
+        public static let secondary = text(.secondary)
+        public static let tertiary = text(.tertiary)
+        public static let stale = text(.stale)
+        /// For marks that carry no words: separators, chevrons, drag handles.
+        public static let decorative = text(.decorative)
+        /// The status colours as words. Dots, bars and fills keep the bright
+        /// `working`, `done`, `attention`, `failure`, `reset` and `live`.
+        public static let workingText = text(.working)
+        public static let doneText = text(.done)
+        public static let attentionText = text(.attention)
+        public static let failureText = text(.failure)
+        public static let resetText = text(.reset)
+        public static let liveText = text(.live)
         public static let separator = Palette().separator
         public static let strongSeparator = Palette().strongSeparator
         public static let fill = Palette().fill
         public static let secondaryFill = Palette().secondaryFill
         public static let tertiaryFill = Palette().tertiaryFill
-        public static let stale = Palette().stale
         public static let quaternary = Palette().quaternary
         public static let hover = Palette().hover
         public static let group = Color(nsColor: NSColor(name: nil) { appearance in
@@ -197,30 +209,41 @@ public enum JRBarTokens {
 
         struct Palette: Sendable {
             var increased = false
-            var label: Color { neutral(light: 0.86, dark: 0.90, increasedContrast: increased) }
-            var secondary: Color { neutral(light: 0.56, dark: 0.60, increasedContrast: increased) }
-            var tertiary: Color { neutral(light: 0.32, dark: 0.36, increasedContrast: increased) }
+            var label: Color { text(.label, increasedContrast: increased) }
+            var secondary: Color { text(.secondary, increasedContrast: increased) }
+            var tertiary: Color { text(.tertiary, increasedContrast: increased) }
+            var stale: Color { text(.stale, increasedContrast: increased) }
             var separator: Color { neutral(light: 0.10, dark: 0.10, increasedContrast: increased) }
             var strongSeparator: Color { neutral(light: 0.16, dark: 0.16, increasedContrast: increased) }
             var fill: Color { neutral(light: 0.045, dark: 0.06, increasedContrast: increased) }
             var secondaryFill: Color { neutral(light: 0.075, dark: 0.10, increasedContrast: increased) }
             var tertiaryFill: Color { neutral(light: 0.11, dark: 0.15, increasedContrast: increased) }
-            var stale: Color { neutral(light: 0.56, dark: 0.52, increasedContrast: increased) }
             var quaternary: Color { neutral(light: 0.18, dark: 0.20, increasedContrast: increased) }
             var hover: Color { neutral(light: 0.05, dark: 0.07, increasedContrast: increased) }
             var groupEdge: Color { neutral(light: 0.08, dark: 0.07, increasedContrast: increased) }
         }
 
+        /// A word colour from the table, drawn in whichever look the view is in.
+        static func text(_ ink: TextInk, increasedContrast: Bool = false) -> Color {
+            Color(nsColor: dynamic(ink, environmentIncreased: increasedContrast))
+        }
+
+        static func dynamic(_ ink: TextInk, environmentIncreased: Bool = false) -> NSColor {
+            NSColor(name: nil) { appearance in
+                let value = ink.color(InkLook.resolve(appearance, increased: environmentIncreased))
+                // Neutrals stay in the grey space they have always drawn in,
+                // so `label`, which the notch also reads, is the same pixels.
+                return ink.isStatus
+                    ? NSColor(srgbRed: value.red, green: value.green, blue: value.blue, alpha: value.alpha)
+                    : NSColor(white: value.red, alpha: value.alpha)
+            }
+        }
+
         private static func neutral(light: CGFloat, dark: CGFloat, increasedContrast: Bool = false) -> Color {
             Color(nsColor: NSColor(name: nil) { appearance in
-                let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                let increased = increasedContrast || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-                    || [NSAppearance.Name.accessibilityHighContrastAqua,
-                                 .accessibilityHighContrastDarkAqua,
-                                 .accessibilityHighContrastVibrantLight,
-                                 .accessibilityHighContrastVibrantDark].contains(appearance.name)
-                let opacity = isDark ? dark : light
-                return NSColor(white: isDark ? 1 : 0, alpha: increased ? min(1, opacity * 1.35) : opacity)
+                let look = InkLook.resolve(appearance, increased: increasedContrast)
+                let opacity = look.isDark ? dark : light
+                return NSColor(white: look.isDark ? 1 : 0, alpha: look.isIncreased ? min(1, opacity * 1.35) : opacity)
             })
         }
 
