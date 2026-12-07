@@ -6,12 +6,56 @@ import threading
 
 import pytest
 
-from jrbar import hook
+from jrbar import hook, hook_ingress
 from jrbar.collector import LiveAgentMonitor
 from jrbar.hook_dedupe import ResidentDeduplicators
 from jrbar.hook_ingress import AppOwnedHookIngressProcessor, HookIngressRequest, HookIngressService
 from jrbar.hook_pending import orphaned_drain_files, request_from_pending_line
 from jrbar.operator_state import BootIdentifier, ClockSample, RequestPhase, TransitionKind, WorkLifecycle
+
+
+@pytest.mark.parametrize("routed", [False, True])
+def test_a_live_ask_keeps_its_receive_time_alone_or_in_a_batch(tmp_path, monkeypatch, routed):
+    now = 1796572800.0
+    monkeypatch.setattr(hook_ingress, "_shim_hook_owner", lambda _request: "claude")
+    monkeypatch.setattr(hook_ingress, "_native_hook_covers", lambda *_: False)
+    seen = []
+    for batched in (False, True):
+        root = tmp_path / str(batched)
+        root.mkdir(mode=0o700)
+        log = root / "claude.jsonl"
+        monitor = LiveAgentMonitor(clock_sampler=lambda: ClockSample(now, 100, BootIdentifier("fixture")))
+        resident = ResidentDeduplicators()
+        processor = AppOwnedHookIngressProcessor(
+            lambda hint: monitor.reconcile_refresh_hint(hint, log_path=log),
+            lambda hint, line: monitor.reconcile_appended_line(hint, line, log_path=log),
+            resident, root,
+        )
+
+        def request(event, session, received, **fields):
+            provider = "codex" if routed else "claude"
+            return HookIngressRequest(provider, str(root / f"{provider}.jsonl"), json.dumps(dict(
+                hook_event_name=event, session_id=session, **fields,
+            )), received_at_epoch=received)
+
+        try:
+            processor(request("UserPromptSubmit", "s1", now - 2, prompt="Example"))
+            ask = request("PermissionRequest", "s1", now - 1, tool_name="Read",
+                          tool_use_id="fixture-call", logged_at=hook.hook_logged_at(now - 60))
+            if batched:
+                processor.process_batch(
+                    (ask, request("UserPromptSubmit", "s2", now, prompt="Example")),
+                    admitted_times=(now, now),
+                )
+            else:
+                processor(ask, admitted_at=now)
+            opened, = monitor.operator_state.requests
+            assert opened.phase is RequestPhase.LIVE_UNACKNOWLEDGED
+            assert opened.opened_at_epoch == now - 1
+            seen.append(opened.key)
+        finally:
+            resident.close()
+    assert seen[0] == seen[1]
 
 
 @pytest.mark.parametrize(("provider", "event", "extra"), [
