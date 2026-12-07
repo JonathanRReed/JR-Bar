@@ -31,6 +31,10 @@ final class ProviderListStore {
     @ObservationIgnored private var lastDisagreement: Set<String> = []
     /// The re-read the daemon's news started, so a test can wait for it.
     @ObservationIgnored private(set) var pendingConsentRead: Task<Void, Never>?
+    @ObservationIgnored private var consentReadIsDelayed = false
+    @ObservationIgnored var waitForConsentQuiet: @MainActor () async -> Void = {
+        try? await Task.sleep(for: .milliseconds(150))
+    }
 
     // Small test seams exercise the same reply and race handling as the socket.
     @ObservationIgnored var readRows: () async throws -> [ProviderRow]
@@ -89,9 +93,12 @@ final class ProviderListStore {
             refreshAgain = true
             return
         }
+        pendingConsentRead?.cancel()
+        pendingConsentRead = nil
+        consentReadIsDelayed = false
         loading = true
         defer { loading = false }
-        repeat {
+        for _ in 0..<2 {
             refreshAgain = false
             let revision = rowsRevision
             do {
@@ -105,7 +112,9 @@ final class ProviderListStore {
             } catch {
                 if revision == rowsRevision { failure = Self.words(error) }
             }
-        } while refreshAgain
+            guard refreshAgain else { return }
+        }
+        queueConsentRead(afterQuiet: true)
     }
 
     func setTracked(_ row: ProviderRow, _ on: Bool) async throws {
@@ -250,7 +259,7 @@ final class ProviderListStore {
     func checkConsentAgainstUsage() {
         let disagreement = Self.consentDisagreements(rows: rows, usage: core.usage)
         defer { lastDisagreement = disagreement }
-        guard !disagreement.isEmpty, disagreement != lastDisagreement else { return }
+        guard disagreement != lastDisagreement, !disagreement.isEmpty || consentReadIsDelayed else { return }
         rereadConsent()
     }
 
@@ -259,10 +268,20 @@ final class ProviderListStore {
             refreshAgain = true
             return
         }
-        guard pendingConsentRead == nil else { return }
+        guard pendingConsentRead == nil || consentReadIsDelayed else { return }
+        queueConsentRead(afterQuiet: consentReadIsDelayed)
+    }
+
+    private func queueConsentRead(afterQuiet: Bool) {
+        pendingConsentRead?.cancel()
+        consentReadIsDelayed = afterQuiet
+        let wait = waitForConsentQuiet
         pendingConsentRead = Task { [weak self] in
-            await self?.refresh()
-            self?.pendingConsentRead = nil
+            guard !Task.isCancelled else { return }
+            if afterQuiet { await wait() }
+            guard !Task.isCancelled, let self else { return }
+            self.pendingConsentRead = nil
+            await self.refresh()
         }
     }
 
