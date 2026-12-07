@@ -11,6 +11,7 @@ import atexit
 import hashlib
 import json
 import re
+import stat as stat_mode
 import sys
 import threading
 import time
@@ -137,6 +138,7 @@ from .providers import (
     parse_log_line,
 )
 from .settings import AgentMonitorSettings, load_settings
+from .transcript_runtime import TranscriptObservation, TranscriptRecordKey, TranscriptSessionKey
 from .transcript_sessions import (
     GEMINI_TRANSCRIPT_MAX_FILES,
     GEMINI_TRANSCRIPT_PROVIDER,
@@ -147,7 +149,7 @@ from .transcript_sessions import (
     iter_gemini_transcript_file,
     iter_pi_transcript_file,
 )
-from .transcript_tail import TranscriptTail, transcript_rows
+from .transcript_tail import TranscriptTail, transcript_rows, transcript_stamp
 
 CODEX_TRANSCRIPT_PROVIDER = "codex-transcripts"
 CLAUDE_TRANSCRIPT_PROVIDER = "claude-transcripts"
@@ -158,6 +160,12 @@ CODEX_TRANSCRIPT_MAX_FILES = 12
 CODEX_TRANSCRIPT_MAX_LINES = 500
 CLAUDE_TRANSCRIPT_MAX_FILES = 24
 CLAUDE_TRANSCRIPT_MAX_LINES = 500
+_TRANSCRIPT_FILE_LIMITS = {
+    CODEX_TRANSCRIPT_PROVIDER: CODEX_TRANSCRIPT_MAX_FILES,
+    CLAUDE_TRANSCRIPT_PROVIDER: CLAUDE_TRANSCRIPT_MAX_FILES,
+    PI_TRANSCRIPT_PROVIDER: PI_TRANSCRIPT_MAX_FILES,
+    GEMINI_TRANSCRIPT_PROVIDER: GEMINI_TRANSCRIPT_MAX_FILES,
+}
 RECENT_LINES_MAX_BYTES = 8 * 1024 * 1024
 # 45s: the rglob walked 2,445 files on the main thread every refresh.
 # New FILES appear rarely; new LINES are caught by per-file signatures.
@@ -167,6 +175,7 @@ TRANSCRIPT_RECORDS_CACHE_MAX_ENTRIES = (
 ) * 4
 TRANSCRIPT_FILE_LIST_CACHE_MAX_ENTRIES = 16
 TRANSCRIPT_RECORDS_CACHE_MAX_BYTES = 8 * 1024 * 1024
+TRANSCRIPT_REPLAY_ROW_LIMIT = 4096
 # latest.json is the restore snapshot and a slow feed: socket clients get
 # every change as it lands, but serve.py's /status.json, doctor and the
 # app's offline fallback read the file. At 5 s the daemon still rewrote
@@ -272,6 +281,16 @@ def _transcript_metadata(record: HookEvent) -> HookEvent:
     return replace(record, raw={key: value for key, value in record.raw.items() if key != "tool_response"})
 
 
+def _transcript_event_fingerprint(record: HookEvent) -> bytes:
+    # A rebuilt tail can inherit different context from surrounding rows.
+    # Fingerprint the event without the path or inherited session context.
+    raw = {key: value for key, value in record.raw.items()
+           if key not in {"transcript_path", "cwd", "turn_id", "session_id", "source"}}
+    payload = (record.logged_at.astimezone(timezone.utc).isoformat(), record.event_name,
+               record.message, record.tool_name, record.agent_id, record._terminal_provenance is not None, raw)
+    return hashlib.blake2b(json.dumps(payload, sort_keys=True).encode(), digest_size=16).digest()
+
+
 def _transcript_cached_bytes(
     records: tuple[HookEvent, ...],
     previous: dict[int, tuple[HookEvent, int]],
@@ -324,6 +343,7 @@ class CachedTranscriptRecords:
     tail: TranscriptTail | None = None
     identity: tuple[int, int] | None = None
     mtime_ns: int = 0
+    ctime_ns: int = 0
     record_bytes: dict[int, tuple[HookEvent, int]] | None = None
 
 
@@ -331,6 +351,21 @@ class CachedTranscriptRecords:
 class CachedTranscriptFileList:
     expires_at: float
     paths: tuple[Path, ...]
+    directories: tuple[tuple[Path, tuple[int, int, int, int, int] | None], ...] = ()
+    displaced: tuple[tuple[Path, tuple[int, int, int, int, int] | None], ...] = ()
+
+
+@dataclass
+class TranscriptFileProgress:
+    stamp: tuple[int, int, int, int, int] | None = None
+    session: TranscriptSessionKey | None = None
+    keys: tuple[bytes, ...] = ()
+    first_seen: dict[bytes, datetime] = field(default_factory=dict)
+    pending: set[bytes] = field(default_factory=set)
+    incomplete: bool = False
+    window: tuple[int, bytes, bytes | None] | None = None
+    rows: dict[tuple[int, ...], tuple[bytes, bool]] = field(default_factory=dict)
+    next_occurrence: int = 1
 
 
 @dataclass(frozen=True)
@@ -1165,6 +1200,10 @@ class AgentMonitor(LiveSessionMemory):
         )
         self._log_records_cache: dict[tuple[str, str, int], CachedTranscriptRecords] = {}
         self._transcript_records_cache: dict[tuple[str, str], CachedTranscriptRecords] = {}
+        self._transcript_replay_files: dict[tuple[str, str], TranscriptFileProgress] = {}
+        self._transcript_replay_delivered: dict[TranscriptSessionKey, dict[bytes, None]] = {}
+        self._transcript_replay_selected: set[tuple[str, str]] = set()
+        self._transcript_progress_lock = threading.Lock()
         self._transcript_file_list_cache: dict[
             tuple[str, str, int], CachedTranscriptFileList
         ] = {}
@@ -1432,35 +1471,41 @@ class AgentMonitor(LiveSessionMemory):
 
     def _input_signature(self) -> tuple[Any, ...]:
         parts: list[Any] = []
+        selected = {}
+        duplicates = False
         for source in self.sources:
-            if source.provider == CODEX_TRANSCRIPT_PROVIDER:
-                parts.append(
-                    (
-                        source.provider,
-                        str(source.path),
-                        self._transcript_source_signature(
-                            source.path,
-                            limit=CODEX_TRANSCRIPT_MAX_FILES,
-                            provider=source.provider,
-                        ),
-                    )
-                )
+            limit = _TRANSCRIPT_FILE_LIMITS.get(source.provider)
+            if limit is None:
+                parts.append((source.provider, str(source.path), file_signature(source.path)))
                 continue
-            if source.provider == CLAUDE_TRANSCRIPT_PROVIDER:
-                parts.append(
-                    (
-                        source.provider,
-                        str(source.path),
-                        self._transcript_source_signature(
-                            source.path,
-                            limit=CLAUDE_TRANSCRIPT_MAX_FILES,
-                            provider=source.provider,
-                        ),
-                    )
-                )
-                continue
+            files = self._transcript_source_signature(source.path, limit=limit, provider=source.provider)
+            parts.append((source.provider, str(source.path), files))
+            for path, stamp in files:
+                if stamp is None:
+                    continue
+                key = (source.provider, *stamp[:2])
+                known = selected.get(key)
+                if known is None:
+                    selected[key] = path
+                else:
+                    duplicates = True
+                    preferred = {Path(item) for item in (path, known)
+                                 if (source.provider, item) in self._transcript_replay_files}
+                    if _transcript_path_rank(Path(path), preferred) < _transcript_path_rank(Path(known), preferred):
+                        selected[key] = path
 
-            parts.append((source.provider, str(source.path), file_signature(source.path)))
+        if duplicates:
+            seen = set()
+            for index, (provider, root, files) in enumerate(parts):
+                if provider not in _TRANSCRIPT_FILE_LIMITS:
+                    continue
+                paths = []
+                for path, stamp in files:
+                    key = (provider, *stamp[:2]) if stamp is not None else None
+                    if key is None or (selected[key] == path and key not in seen):
+                        paths.append((path, stamp))
+                        seen.add(key)
+                parts[index] = provider, root, tuple(paths)
         return tuple(parts)
 
     def _transcript_source_signature(
@@ -1469,7 +1514,7 @@ class AgentMonitor(LiveSessionMemory):
         *,
         limit: int,
         provider: str,
-    ) -> tuple[tuple[str, tuple[int, int, int, int] | None], ...]:
+    ) -> tuple[tuple[str, tuple[int, int, int, int, int] | None], ...]:
         return tuple(
             (str(path), file_signature(path))
             for path in self._recent_transcript_files(
@@ -1485,25 +1530,110 @@ class AgentMonitor(LiveSessionMemory):
         them into LiveAgentMonitor's own state machine."""
         return self._iter_records()
 
+    def transcript_replay_pending(self) -> bool:
+        with self._transcript_progress_lock:
+            return any(
+                self._has_pending_transcript_rows(progress)
+                for key, progress in self._transcript_replay_files.items()
+                if key in self._transcript_replay_selected
+            )
+
+    def _has_pending_transcript_rows(self, progress: TranscriptFileProgress) -> bool:
+        delivered = self._transcript_replay_delivered.get(progress.session, ())
+        return progress.incomplete or any(row not in delivered for row in progress.pending)
+
+    def transcript_record_delivered(self, key: TranscriptRecordKey) -> bool:
+        _, session, row = key
+        with self._transcript_progress_lock:
+            return row in self._transcript_replay_delivered.get(session, ())
+
+    def acknowledge_transcript_record(self, key: TranscriptRecordKey) -> None:
+        file, session, row = key
+        with self._transcript_progress_lock:
+            progress = self._transcript_replay_files.get(file)
+            if progress is None:
+                return
+            delivered = self._transcript_replay_delivered.setdefault(session, {})
+            delivered[row] = None
+            if progress.session == session:
+                progress.pending.discard(row)
+            if len(delivered) > TRANSCRIPT_REPLAY_ROW_LIMIT:
+                del delivered[next(iter(delivered))]
+
+    def iter_transcript_replay_records(self, signature, maximum_scanned) -> Iterable[TranscriptObservation]:
+        """Read each file independently and replay rows the controller has not applied."""
+        selected = {
+            (source.provider, path)
+            for source, (_, _, files) in zip(self.sources, signature, strict=True)
+            if source.provider in _TRANSCRIPT_FILE_LIMITS
+            for path, _ in files
+        }
+        with self._transcript_progress_lock:
+            self._transcript_replay_selected = selected
+            for key in tuple(self._transcript_replay_files):
+                if len(self._transcript_replay_files) <= 2 * TRANSCRIPT_RECORDS_CACHE_MAX_ENTRIES:
+                    break
+                if key not in selected:
+                    del self._transcript_replay_files[key]
+            retained_sessions = {progress.session for progress in self._transcript_replay_files.values()}
+            for session in self._transcript_replay_delivered.keys() - retained_sessions:
+                del self._transcript_replay_delivered[session]
+        scanned = 0
+        scheduled = set()
+        for source, (_, _, observed) in zip(self.sources, signature, strict=True):
+            parser = _transcript_parser(source.provider)
+            if parser is not None:
+                for path, _ in observed:
+                    key = source.provider, path
+                    file = Path(path)
+                    # Recheck at the same point where a full replay would
+                    # read. Another writer may have moved since discovery.
+                    stamp = file_signature(file)
+                    with self._transcript_progress_lock:
+                        progress = self._transcript_replay_files.setdefault(key, TranscriptFileProgress())
+                        skip = stamp == progress.stamp and not self._has_pending_transcript_rows(progress)
+                    if skip:
+                        scanned += len(progress.keys)
+                        if scanned > maximum_scanned:
+                            raise OverflowError
+                        continue
+                    try:
+                        records = self._cached_transcript_records(source.provider, file, parser)
+                    except OSError:
+                        with self._transcript_progress_lock:
+                            progress.incomplete = True
+                        continue
+                    with self._transcript_progress_lock:
+                        keys = progress.keys
+                        if records:
+                            progress.session = source.provider, records[0].session_id
+                        session = progress.session
+                        progress.pending = set(keys).difference(self._transcript_replay_delivered.get(session, ()))
+                        pending = progress.pending.copy()
+                    scanned += len(keys)
+                    if scanned > maximum_scanned:
+                        raise OverflowError
+                    for row, token in zip(records, keys, strict=True):
+                        # A linked transcript can be discovered under two paths.
+                        identity = session, token
+                        if token in pending and identity not in scheduled:
+                            scheduled.add(identity)
+                            yield TranscriptObservation(row, (key, session, token))
+            else:
+                for row in self._cached_log_records(source):
+                    scanned += 1
+                    if scanned > maximum_scanned:
+                        raise OverflowError
+                    yield TranscriptObservation(row, None)
+
     def _iter_records(self) -> Iterable[HookEvent]:
-        for source in self.sources:
-            if not source.path.exists():
-                continue
-            if source.provider == CODEX_TRANSCRIPT_PROVIDER:
-                yield from self._iter_codex_transcript_records(source.path)
-                continue
-            if source.provider == CLAUDE_TRANSCRIPT_PROVIDER:
-                yield from self._iter_claude_transcript_records(source.path)
-                continue
-            if source.provider == PI_TRANSCRIPT_PROVIDER:
-                for path in self._recent_transcript_files(source.path, limit=PI_TRANSCRIPT_MAX_FILES, provider=PI_TRANSCRIPT_PROVIDER):
-                    yield from self._cached_transcript_records(PI_TRANSCRIPT_PROVIDER, path, iter_pi_transcript_file)
-                continue
-            if source.provider == GEMINI_TRANSCRIPT_PROVIDER:
-                for path in self._recent_transcript_files(source.path, limit=GEMINI_TRANSCRIPT_MAX_FILES, provider=GEMINI_TRANSCRIPT_PROVIDER):
-                    yield from self._cached_transcript_records(GEMINI_TRANSCRIPT_PROVIDER, path, iter_gemini_transcript_file)
-                continue
-            yield from self._cached_log_records(source)
+        for source, (_, _, files) in zip(self.sources, self._input_signature(), strict=True):
+            parser = _transcript_parser(source.provider)
+            if parser is None:
+                yield from self._cached_log_records(source)
+            else:
+                for path, _ in files:
+                    yield from self._cached_transcript_records(source.provider, Path(path), parser)
 
     def _cached_log_records(self, source: SourceSpec) -> tuple[HookEvent, ...]:
         try:
@@ -1536,30 +1666,6 @@ class AgentMonitor(LiveSessionMemory):
         self._bound_record_caches()
         return cached_records
 
-    def _iter_codex_transcript_records(self, root: Path) -> Iterable[HookEvent]:
-        for path in self._recent_transcript_files(
-            root,
-            limit=CODEX_TRANSCRIPT_MAX_FILES,
-            provider=CODEX_TRANSCRIPT_PROVIDER,
-        ):
-            yield from self._cached_transcript_records(
-                CODEX_TRANSCRIPT_PROVIDER,
-                path,
-                iter_codex_transcript_file,
-            )
-
-    def _iter_claude_transcript_records(self, root: Path) -> Iterable[HookEvent]:
-        for path in self._recent_transcript_files(
-            root,
-            limit=CLAUDE_TRANSCRIPT_MAX_FILES,
-            provider=CLAUDE_TRANSCRIPT_PROVIDER,
-        ):
-            yield from self._cached_transcript_records(
-                CLAUDE_TRANSCRIPT_PROVIDER,
-                path,
-                iter_claude_transcript_file,
-            )
-
     def _recent_transcript_files(
         self,
         root: Path,
@@ -1570,10 +1676,14 @@ class AgentMonitor(LiveSessionMemory):
         key = (provider, str(root), limit)
         now = time.monotonic()
         cached = self._transcript_file_list_cache.get(key)
-        if cached is not None and now < cached.expires_at:
+        if cached is not None and now < cached.expires_at and all(
+            file_signature(path) == stamp
+            for group in (cached.directories, cached.displaced)
+            for path, stamp in group
+        ):
             return cached.paths
 
-        paths = tuple(recent_transcript_files(root, limit=limit))
+        paths = tuple(recent_transcript_files(root, limit=limit, preferred=cached.paths if cached else ()))
         root_prefix = str(root)
         eligible_keys = {(provider, str(path)) for path in paths}
         for record_key in list(self._transcript_records_cache):
@@ -1586,9 +1696,16 @@ class AgentMonitor(LiveSessionMemory):
                 continue
             if record_key not in eligible_keys:
                 del self._transcript_records_cache[record_key]
+        previous = dict.fromkeys((*cached.paths, *(path for path, _ in cached.displaced))) if cached else {}
+        departed = islice((path for path in previous if path not in paths), limit)
         self._transcript_file_list_cache[key] = CachedTranscriptFileList(
-            expires_at=now + TRANSCRIPT_FILE_LIST_CACHE_SECONDS,
+            # A membership change must not postpone the periodic full relist.
+            expires_at=(cached.expires_at if cached is not None and now < cached.expires_at
+                        else now + TRANSCRIPT_FILE_LIST_CACHE_SECONDS),
             paths=paths,
+            directories=tuple((directory, file_signature(directory))
+                              for directory in dict.fromkeys((root, *(path.parent for path in paths)))),
+            displaced=tuple((path, file_signature(path)) for path in departed),
         )
         while (
             len(self._transcript_file_list_cache)
@@ -1604,16 +1721,24 @@ class AgentMonitor(LiveSessionMemory):
         path: Path,
         parser: Callable[[Path], Iterable[HookEvent]],
     ) -> tuple[HookEvent, ...]:
+        key = (provider, str(path))
+        progress = self._transcript_replay_files.get(key)
         try:
             stat = path.stat()
         except OSError:
+            if progress is not None:
+                with self._transcript_progress_lock:
+                    progress.stamp = None
+                    progress.keys = ()
+                    progress.incomplete = False
             return ()
 
-        key = (provider, str(path))
         cached = self._transcript_records_cache.get(key)
         identity = (stat.st_dev, stat.st_ino)
         if (cached is not None and cached.identity == identity
-                and cached.mtime_ns == stat.st_mtime_ns and cached.size == stat.st_size):
+                and cached.mtime_ns == stat.st_mtime_ns and cached.ctime_ns == stat.st_ctime_ns
+                and cached.size == stat.st_size
+                and (progress is None or (progress.stamp == transcript_stamp(stat) and not progress.incomplete))):
             return cached.records
 
         incremental = parser in {
@@ -1621,16 +1746,28 @@ class AgentMonitor(LiveSessionMemory):
             iter_pi_transcript_file, iter_gemini_transcript_file,
         }
         tail = None
+        legacy = parser in {iter_pi_transcript_file, iter_gemini_transcript_file}
         if incremental:
             tail = cached.tail if cached is not None else None
             if tail is None:
-                legacy = parser in {iter_pi_transcript_file, iter_gemini_transcript_file}
                 tail = TranscriptTail(256 * 1024 * 8 + 64 * 1024 if legacy else RECENT_LINES_MAX_BYTES)
-            tail.update(path)
-        parsed = parser(path, tail=tail) if incremental else parser(path)
+            tail.update(path, previous_stamp=progress.stamp if progress else None,
+                        previous_window=progress.window if progress else None,
+                        header_bytes=256 * 1024 if legacy else 0)
         # Tool results have already determined the event's success/failure.
         # Status reduction needs their metadata, not their message bodies.
-        records = tuple(_transcript_metadata(record) for record in parsed)
+        if progress is not None and tail is not None:
+            if not tail.stable:
+                self._transcript_records_cache.pop(key, None)
+                with self._transcript_progress_lock:
+                    progress.stamp = None
+                    progress.keys = ()
+                    progress.incomplete = True
+                return ()
+            records = self._read_replay_tail(path, parser, tail, progress)
+        else:
+            parsed = parser(path, tail=tail) if incremental else parser(path)
+            records = tuple(_transcript_metadata(record) for record in parsed)
         previous_record_bytes = cached.record_bytes if cached is not None else None
         retained_bytes, record_bytes = _transcript_cached_bytes(records, previous_record_bytes or {})
         retained_bytes += sys.getsizeof(record_bytes) + sum(
@@ -1642,7 +1779,7 @@ class AgentMonitor(LiveSessionMemory):
             for row in tail.rows.values():
                 if row.retained_bytes is None:
                     row.retained_bytes = (
-                        # The tail's row dictionary already counts its text key.
+                        # The tail owns the raw bytes and the row's byte position.
                         sys.getsizeof(vars(row))
                         + _transcript_object_bytes((row.decoded, row.context), {})
                         + _transcript_context_bytes(row.result)
@@ -1656,6 +1793,7 @@ class AgentMonitor(LiveSessionMemory):
             tail=tail,
             identity=identity,
             mtime_ns=stat.st_mtime_ns,
+            ctime_ns=stat.st_ctime_ns,
             record_bytes=record_bytes,
         )
         self._bound_record_caches()
@@ -1664,13 +1802,73 @@ class AgentMonitor(LiveSessionMemory):
             del self._transcript_records_cache[oldest_key]
         return records
 
+    def _read_replay_tail(self, path, parser, tail, progress) -> tuple[HookEvent, ...]:
+        now = _canonical_datetime(self._clock_sampler().wall_epoch)
+
+        def first_seen(digest, matched):
+            stamps = progress.first_seen
+            if matched is None:
+                matched = digest + bytes(8)
+                if matched in stamps:
+                    matched = digest + progress.next_occurrence.to_bytes(8, "big")
+                    progress.next_occurrence += 1
+            stamp = stamps.setdefault(matched, now)
+            if len(stamps) > TRANSCRIPT_REPLAY_ROW_LIMIT:
+                del stamps[next(iter(stamps))]
+            return matched, stamp
+
+        tail.replay_rows = progress.rows
+        tail.first_seen = first_seen
+        keys = []
+        records = []
+        previous = None
+        ordinal = 0
+        try:
+            for record in parser(path, tail=tail):
+                record = _transcript_metadata(record)
+                if tail.current_row is None:
+                    # A synthetic file heartbeat is tied to the captured
+                    # content. A metadata-only touch must not start one.
+                    if (progress.stamp is not None and tail.stamp[3] == progress.stamp[3]
+                            and all(key in progress.keys for key in keys)):
+                        continue
+                    row = hashlib.blake2b(tail.data, digest_size=16).digest()
+                else:
+                    row, has_id = tail.current_row
+                    if has_id:
+                        row += _transcript_event_fingerprint(record)
+                ordinal = ordinal + 1 if row == previous else 0
+                previous = row
+                keys.append(row + ordinal.to_bytes(4, "big"))
+                records.append(record)
+        finally:
+            tail.first_seen = None
+            tail.header_data = None
+        captured = tail.stamp
+        changed = file_signature(path) != captured
+        with self._transcript_progress_lock:
+            progress.stamp = captured
+            progress.keys = tuple(keys)
+            progress.incomplete = changed
+            progress.rows = tail.replay_rows
+            progress.window = tail.window()
+            tail.replay_rows = None
+        return tuple(records)
+
     def _bound_record_caches(self) -> None:
-        caches = (self._log_records_cache, self._transcript_records_cache)
-        retained = sum(entry.retained_bytes for cache in caches for entry in cache.values())
-        for cache in caches:
-            while cache and retained > self.transcript_records_cache_max_bytes:
-                key = next(iter(cache))
-                retained -= cache.pop(key).retained_bytes
+        retained = sum(entry.retained_bytes for cache in (self._log_records_cache, self._transcript_records_cache)
+                       for entry in cache.values())
+        while self._log_records_cache and retained > self.transcript_records_cache_max_bytes:
+            retained -= self._log_records_cache.pop(next(iter(self._log_records_cache))).retained_bytes
+        if retained > self.transcript_records_cache_max_bytes:
+            # The discovery pass visits newest files first. Evicting in
+            # that order made the busy files lose their append context.
+            coldest = sorted(self._transcript_records_cache.items(), key=lambda pair: pair[1].mtime_ns)
+            for key, entry in coldest:
+                del self._transcript_records_cache[key]
+                retained -= entry.retained_bytes
+                if retained <= self.transcript_records_cache_max_bytes:
+                    break
 
     def is_stale_status(self, status: AgentStatus, now: datetime) -> bool:
         if status.stale:  # facade rule: self-marked stays stale
@@ -3399,14 +3597,30 @@ def recent_transcript_files(
     root: Path,
     *,
     limit: int = CODEX_TRANSCRIPT_MAX_FILES,
+    preferred: Iterable[Path] = (),
 ) -> list[Path]:
+    preferred = set(preferred)
+    files = {}
     try:
-        files = [path for path in root.rglob("*.jsonl") if path.is_file()]
+        for path in root.rglob("*.jsonl"):
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            if not stat_mode.S_ISREG(stat.st_mode):
+                continue
+            identity = stat.st_dev, stat.st_ino
+            previous = files.get(identity)
+            if previous is None or _transcript_path_rank(path, preferred) < _transcript_path_rank(previous[0], preferred):
+                files[identity] = path, stat.st_mtime
     except OSError:
         return []
 
-    files.sort(key=lambda path: safe_mtime(path), reverse=True)
-    return files[:limit]
+    return [path for path, _ in sorted(files.values(), key=lambda entry: entry[1], reverse=True)[:limit]]
+
+
+def _transcript_path_rank(path: Path, preferred: set[Path]):
+    return path.is_symlink(), path not in preferred, path.name, str(path)
 
 
 def safe_mtime(path: Path) -> float:
@@ -3416,12 +3630,21 @@ def safe_mtime(path: Path) -> float:
         return 0.0
 
 
-def file_signature(path: Path) -> tuple[int, int, int, int] | None:
+def _transcript_parser(provider: str):
+    return {
+        CODEX_TRANSCRIPT_PROVIDER: iter_codex_transcript_file,
+        CLAUDE_TRANSCRIPT_PROVIDER: iter_claude_transcript_file,
+        PI_TRANSCRIPT_PROVIDER: iter_pi_transcript_file,
+        GEMINI_TRANSCRIPT_PROVIDER: iter_gemini_transcript_file,
+    }.get(provider)
+
+
+def file_signature(path: Path) -> tuple[int, int, int, int, int] | None:
     try:
         stat = path.stat()
     except OSError:
         return None
-    return (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    return transcript_stamp(stat)
 
 
 def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
@@ -3433,13 +3656,13 @@ def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None
     turn_id = None
     previous_stamp = _transcript_mtime_fallback(path)
     lines = tail.lines(CODEX_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CODEX_TRANSCRIPT_MAX_LINES)
-    for item in transcript_rows(lines, tail):
+    for item in transcript_rows(lines, tail, _codex_transcript_row_identity):
         context = (previous_stamp, cwd, turn_id)
         def parse(row):
             stamp, next_cwd, next_turn = context
             if not isinstance(row, dict):
                 return context, None
-            stamp = parse_transcript_timestamp(row, fallback=stamp)
+            stamp = parse_transcript_timestamp(row, fallback=item.first_seen or stamp)
             payload = row.get("payload")
             event = None
             if isinstance(payload, dict):
@@ -3456,6 +3679,16 @@ def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None
         (previous_stamp, cwd, turn_id), event = item.memo(context, parse)
         if event is not None:
             yield event
+
+
+def _codex_transcript_row_identity(row):
+    payload = row.get("payload")
+    if not isinstance(payload, dict):
+        return None, False
+    starts_turn = row.get("type") == "turn_context" or (
+        payload.get("type") == "message" and payload.get("role") == "user"
+    )
+    return _string_or_none(payload.get("id")), starts_turn
 
 
 def codex_session_id_from_path(path: Path) -> str | None:
@@ -3715,11 +3948,11 @@ def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
     emitted_event = False
     previous_stamp = _transcript_mtime_fallback(path)
     lines = tail.lines(CLAUDE_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CLAUDE_TRANSCRIPT_MAX_LINES)
-    for item in transcript_rows(lines, tail):
+    for item in transcript_rows(lines, tail, _claude_transcript_row_identity):
         def parse(row):
             if not isinstance(row, dict):
                 return previous_stamp, None, None
-            stamp = parse_transcript_timestamp(row, fallback=previous_stamp)
+            stamp = parse_transcript_timestamp(row, fallback=item.first_seen or previous_stamp)
             event = claude_transcript_event(row, session_id=session_id, timestamp=stamp, path=path)
             if event is not None and tail is not None:
                 event = _transcript_metadata(event)
@@ -3739,7 +3972,10 @@ def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
     if not claude_mtime_can_extend_event(last_event_name):
         return
 
-    mtime = datetime.fromtimestamp(safe_mtime(path), timezone.utc)
+    if tail is not None and tail.first_seen is not None and tail.stamp is not None:
+        mtime = datetime.fromtimestamp(tail.stamp[2] / 1e9, timezone.utc)
+    else:
+        mtime = datetime.fromtimestamp(safe_mtime(path), timezone.utc)
     if (mtime - last_event_at).total_seconds() <= CLAUDE_TRANSCRIPT_MTIME_HEARTBEAT_SKEW_SECONDS:
         return
 
@@ -3760,6 +3996,18 @@ def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
         cwd=last_cwd,
         message="Claude transcript file changed after the last embedded event.",
     )
+
+
+def _claude_transcript_row_identity(row):
+    row_id = _string_or_none(row.get("uuid"))
+    if row.get("type") != "user" or row.get("isMeta") is True or row.get("toolUseResult") is not None:
+        return row_id, False
+    message = row.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if claude_content_has_tool_result(content):
+        return row_id, False
+    prompt = message_text_from_content(content)
+    return row_id, bool(prompt) and not prompt.strip().startswith("<task-notification>")
 
 
 def claude_mtime_can_extend_event(event_name: str | None) -> bool:

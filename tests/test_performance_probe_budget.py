@@ -54,6 +54,44 @@ def test_fresh_socket_probe_counts_have_disk_headroom():
     assert validate_daemon_probe(receipt) == ()
 
 
+def test_real_shaped_budget_checks_fixed_work_independently_of_host_load():
+    receipt = {
+        **daemon_receipt(), "workload": "real-shaped-counted", "cpu_percent": 80,
+        "loop_over_250ms": 50, "wakeups_per_minute": {"interrupt_wakeups": 130_000},
+        "work": {"transcript_updates": 12, "transcript_opens": 12, "transcript_bytes_read": 581_652,
+                 "record_digest": "d75c66e6bc0a3d33f0521a5f71b265f341b48b0e92014e9df1a0775071e1b077",
+                 "state_builds": 6, "full_encodes": 6, "refreshes": 6, "process_table_reads": 1},
+    }
+    assert validate_daemon_probe(receipt) == ()
+    work = receipt["work"]
+    for field in ("state_builds", "full_encodes", "refreshes", "process_table_reads", "transcript_opens"):
+        assert validate_daemon_probe({**receipt, "work": {**work, field: work[field] + 1}})
+    assert validate_daemon_probe({**receipt, "work": {**work, "transcript_bytes_read": 10 * 1024 * 1024 + 1}})
+    assert validate_daemon_probe({**receipt, "work": {**work, "transcript_opens": 432,
+                                                       "transcript_bytes_read": 288_659_940}})
+    assert validate_daemon_probe({**receipt, "work": {**work, "transcript_updates": 0}})
+    for field in ("state_builds", "full_encodes", "refreshes", "process_table_reads"):
+        assert validate_daemon_probe({**receipt, "work": {**work, field: 0}})
+    assert validate_daemon_probe({**receipt, "work": {**work, "record_digest": "0" * 64}})
+
+
+def test_daemon_probe_waits_for_applied_transcripts_at_each_boundary():
+    from scripts.daemon_probe_workload import ReplayProgress
+
+    replay = ReplayProgress()
+    assert not replay.wait_through(10, timeout=0)
+    replay.observe(10)
+    assert replay.wait_through(10, timeout=0)
+    initial_advances = replay.advances
+    replay.observe(10)
+    replay.observe(9)
+    assert replay.advances == initial_advances
+    assert not replay.wait_through(12, timeout=0)
+    replay.observe(12)
+    assert replay.wait_through(12, timeout=0)
+    assert replay.advances == initial_advances + 1
+
+
 @pytest.mark.parametrize("value", [True, float("nan"), -1, "1"])
 def test_daemon_rejects_invalid_numbers(value):
     with pytest.raises(ValueError):

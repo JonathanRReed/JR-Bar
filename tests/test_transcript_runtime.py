@@ -1,6 +1,9 @@
 import threading
+import weakref
 from dataclasses import dataclass
 from datetime import datetime, timezone
+
+import pytest
 
 from jrbar.transcript_runtime import (
     MAX_TRANSCRIPT_BATCH_RECORDS,
@@ -139,4 +142,76 @@ def test_batch_is_bounded_to_the_newest_records__and_1_more() -> None:
 
     assert completed.wait(1.0)
     assert batches[0].reason == TRANSCRIPT_REASON_INVALID_MONITOR
+
+
+def test_successive_transcript_scans_use_one_worker(monkeypatch):
+    completed = threading.Event()
+    workers = []
+    monitor = _Monitor("changed", [_record(1)])
+    signature = monitor.input_signature
+
+    def observe():
+        workers.append(threading.current_thread())
+        return signature()
+
+    monkeypatch.setattr(monitor, "input_signature", observe)
+    service = TranscriptFallbackService()
+    try:
+        for _ in range(4):
+            completed.clear()
+            service.request(monitor, known_signature=None, callback=lambda _: completed.set())
+            assert completed.wait(1.0)
+    finally:
+        service.close()
+    assert len(workers) == 4
+    assert len(set(workers)) == 1
+
+
+def test_idle_transcript_worker_releases_its_completed_request(monkeypatch):
+    idle = threading.Event()
+    service = TranscriptFallbackService()
+    wait = service._condition.wait
+
+    def observed_wait(timeout=None):
+        idle.set()
+        return wait(timeout)
+
+    monitor = _Monitor("changed", [_record(1)])
+    owner = _Monitor("callback owner", [])
+    monitor_ref = weakref.ref(monitor)
+    owner_ref = weakref.ref(owner)
+    monkeypatch.setattr(service._condition, "wait", observed_wait)
+    try:
+        service.request(monitor, known_signature=None, callback=lambda _, held=owner: held)
+        del monitor, owner
+        assert idle.wait(5)
+        assert monitor_ref() is None
+        assert owner_ref() is None
+    finally:
+        service.close()
+
+
+@pytest.mark.parametrize("already_queued", [False, True])
+def test_transcript_worker_recovers_after_a_fatal_callback(monkeypatch, already_queued):
+    service = TranscriptFallbackService()
+    ended = threading.Event()
+    delivered = threading.Event()
+    monkeypatch.setattr(threading, "excepthook", lambda _: ended.set())
+
+    def submit_next():
+        service.request(_Monitor("next", [_record(2)]), known_signature=None, callback=lambda _: delivered.set())
+
+    def stop_worker(_):
+        if already_queued:
+            submit_next()
+        raise SystemExit("fixture")
+
+    try:
+        service.request(_Monitor("first", [_record(1)]), known_signature=None, callback=stop_worker)
+        assert ended.wait(5)
+        if not already_queued:
+            submit_next()
+        assert delivered.wait(5)
+    finally:
+        service.close()
 

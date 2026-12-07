@@ -186,7 +186,7 @@ def test_rotation_changes_the_scan_signature_even_with_same_size_and_mtime(tmp_p
     assert next(monitor.iter_records()).message == "other"
 
 
-def test_growing_tail_reads_only_the_append_and_end_guard(tmp_path, monkeypatch):
+def test_growing_tail_reads_one_window_with_the_append(tmp_path, monkeypatch):
     from pathlib import Path
 
     path = tmp_path / "tail"
@@ -194,6 +194,7 @@ def test_growing_tail_reads_only_the_append_and_end_guard(tmp_path, monkeypatch)
     tail = TranscriptTail(8 * 1024 * 1024)
     tail.update(path)
     tail.lines(500)
+    old_window_size = len(tail.data)
     with path.open("ab") as stream:
         stream.write(b"new\n")
     original = Path.open
@@ -219,7 +220,7 @@ def test_growing_tail_reads_only_the_append_and_end_guard(tmp_path, monkeypatch)
     monkeypatch.setattr(Path, "open", lambda self, *args, **kwargs: Reader(original(self, *args, **kwargs)))
     tail.update(path)
     assert tail.lines(500) == ["old"] * 499 + ["new"]
-    assert sum(reads) == 256 + len(b"new\n")
+    assert reads == [old_window_size + len(b"new\n")]
 
 
 def test_reused_rows_keep_one_copy_of_each_line(tmp_path):
@@ -234,6 +235,22 @@ def test_reused_rows_keep_one_copy_of_each_line(tmp_path):
     tail.update(path)
     rows = list(tail.parsed(tail.lines(500)))
     assert rows[0] is first
-    # Cache accounting charges each retained line once, so the lookup key
-    # and the parser's source text must refer to the same string.
-    assert all(key is row.text for key, row in tail.rows.items())
+    assert all(row.text is None for row in tail.rows.values())
+    assert all(not isinstance(key, str) for key in tail.rows)
+
+
+def test_growing_rewrite_with_an_unchanged_suffix_refreshes_the_tail(tmp_path):
+    path = tmp_path / "tail"
+    original = encoded({"message": "first"}) + encoded({"padding": "x" * 512})
+    path.write_bytes(original)
+    tail = TranscriptTail(8192)
+    tail.update(path)
+    assert json.loads(tail.lines(500)[0]) == {"message": "first"}
+    mtime = path.stat().st_mtime_ns
+
+    path.write_bytes(original.replace(b"first", b"other", 1) + b"\n")
+    os.utime(path, ns=(mtime, mtime))
+    tail.update(path)
+
+    assert tail.lines(500) == read_recent_lines(path, 500)
+    assert json.loads(tail.lines(500)[0]) == {"message": "other"}

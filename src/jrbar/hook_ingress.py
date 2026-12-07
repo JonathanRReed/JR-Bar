@@ -897,6 +897,8 @@ class HookIngressService:
         checkpoints = dedupe if isinstance(dedupe, ResidentDeduplicators) else None
         checkpoint_pending = False
         while True:
+            command = result = receipt = row = None
+            batch = results = receipts = ()
             with self._condition:
                 idle = False
                 while not self._pending and self._accepting:

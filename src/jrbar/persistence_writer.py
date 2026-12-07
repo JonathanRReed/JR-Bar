@@ -310,6 +310,8 @@ class SerialPersistenceWriter:
 
     def _run(self) -> None:
         while True:
+            command = operation = receipt = row = None
+            batch = receipts = results = ()
             with self._condition:
                 while not self._pending and self._accepting:
                     self._condition.wait()

@@ -1,12 +1,25 @@
 import json
+import os
 from collections import deque
+from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from test_transcript_scan_consistency import Replay, append, record, sources_for, stamp, touch
 
 from jrbar import _status_bar_production as production
+from jrbar.collector import CLAUDE_TRANSCRIPT_PROVIDER, AgentMonitor, SourceSpec
 from jrbar.core_server import CoreServer, _Client
 from jrbar.transcript_runtime import TranscriptFallbackBatch
+from jrbar.transcript_tail import TranscriptTail
+
+
+def collect_applied(monitor, signature, limit=10):
+    observations = tuple(monitor.iter_transcript_replay_records(signature, limit))
+    for item in observations:
+        monitor.acknowledge_transcript_record(item.key)
+    return tuple(item.record for item in observations)
 
 
 @pytest.fixture
@@ -99,6 +112,126 @@ def test_newer_batch_waits_and_provider_switch_discards_old_continuation(replay_
         queued.popleft()()
     assert ingested == [*before_switch, "replacement"]
     assert controller.transcript_fallback_signature == "replacement"
+
+
+def test_cold_replay_respects_seeded_watermark(tmp_path):
+    sources, (path, _) = sources_for(tmp_path, "claude")
+    replay = Replay(tmp_path, sources)
+    path.write_bytes(record("claude", 10, ending=True))
+    touch(path, 10)
+    replay.controller.transcript_watermark = datetime.fromisoformat(stamp(20))
+
+    assert not replay.scan().records
+    append(path, record("claude", 15, ending=True), 22)
+    stop, = replay.scan().records
+    assert stop.event_name == "Stop"
+    assert stop.logged_at.isoformat() == stamp(15)
+
+
+def test_replay_skips_unchanged_evicted_files_after_discovery(tmp_path, monkeypatch):
+    left = tmp_path / "00000000-0000-4000-8000-000000000001.jsonl"
+    right = tmp_path / "00000000-0000-4000-8000-000000000002.jsonl"
+    old = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    newer = datetime(2026, 10, 2, tzinfo=timezone.utc)
+
+    def write(path, stamp, mode):
+        with path.open(mode) as stream:
+            stream.write(json.dumps({
+                "timestamp": stamp.isoformat(), "type": "assistant",
+                "message": {"stop_reason": "end_turn", "content": [{"type": "text", "text": "Synthetic."}]},
+            }) + "\n")
+
+    for path in (left, right):
+        write(path, old, "w")
+    sources = (SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, tmp_path),)
+    monitor = AgentMonitor(sources=sources, transcript_records_cache_max_bytes=1)
+    assert len(collect_applied(monitor, monitor.input_signature())) == 2
+    assert not monitor._transcript_records_cache
+    write(right, newer, "a")
+    # Discovery can race a write. Replay should verify the old file's
+    # signature and leave its bytes on disk even when its tail was evicted.
+    signature = monitor.input_signature()
+    expected = tuple(row for row in AgentMonitor(sources=sources).iter_records() if row.logged_at > old)
+    stats = []
+    reads = []
+    original_stat = Path.stat
+    original_update = TranscriptTail.update
+
+    def count_stat(path, **kwargs):
+        stats.append(path)
+        return original_stat(path, **kwargs)
+
+    def count_read(tail, path, **kwargs):
+        reads.append(path)
+        return original_update(tail, path, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", count_stat)
+    monkeypatch.setattr(TranscriptTail, "update", count_read)
+    records = collect_applied(monitor, signature)
+    assert records == expected
+    assert reads == [right]
+    assert stats.count(left) == 1
+    with pytest.raises(OverflowError):
+        collect_applied(monitor, signature, limit=2)
+
+
+def test_empty_transcript_batch_skips_projection_and_publication(replay_rig, monkeypatch):
+    controller, queued, _, refreshes, _ = replay_rig
+    projections = []
+    monkeypatch.setattr(controller, "_event_refresh_edge", lambda: projections.append("project"))
+
+    controller.applyTranscriptFallbackBatch_(batch(controller, 1, "unchanged"))
+
+    assert controller.transcript_fallback_signature == "unchanged"
+    assert not projections
+    assert not queued
+    assert not refreshes
+
+
+@pytest.mark.parametrize("cache_bytes", [1, 128 * 1024])
+def test_replay_detects_an_in_place_rewrite_with_preserved_size_and_mtime(tmp_path, cache_bytes):
+    path = tmp_path / "00000000-0000-4000-8000-000000000001.jsonl"
+    path.write_text('{"type":"user","timestamp":"2026-10-01T00:00:00Z","message":{"content":"first"}}\n')
+    stamp = datetime(2026, 10, 1, tzinfo=timezone.utc).timestamp()
+    os.utime(path, (stamp, stamp))
+    monitor = AgentMonitor(sources=(SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, tmp_path),),
+                           transcript_records_cache_max_bytes=cache_bytes)
+    first_signature = monitor.input_signature()
+    collect_applied(monitor, first_signature)
+    before = path.stat()
+    path.write_text('{"type":"user","timestamp":"2026-10-02T00:00:00Z","message":{"content":"other"}}\n')
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = path.stat()
+    assert (after.st_ino, after.st_size, after.st_mtime_ns) == (
+        before.st_ino, before.st_size, before.st_mtime_ns,
+    )
+    signature = monitor.input_signature()
+    assert signature != first_signature
+    record, = collect_applied(monitor, signature)
+    assert record.message == "other"
+
+
+def test_replay_rechecks_a_file_that_grew_after_discovery(tmp_path):
+    first = tmp_path / "00000000-0000-4000-8000-000000000001.jsonl"
+    second = tmp_path / "00000000-0000-4000-8000-000000000002.jsonl"
+
+    def append(path, second, text, mode="a"):
+        row = {"type": "user", "timestamp": f"2026-10-01T00:00:{second:02d}Z", "message": {"content": text}}
+        with path.open(mode) as stream:
+            stream.write(json.dumps(row) + "\n")
+        stamp = datetime(2026, 10, 1, 0, 0, second, tzinfo=timezone.utc).timestamp()
+        os.utime(path, (stamp, stamp))
+
+    append(first, 0, "first", "w")
+    append(second, 1, "second", "w")
+    monitor = AgentMonitor(sources=(SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, tmp_path),),
+                           transcript_records_cache_max_bytes=1)
+    collect_applied(monitor, monitor.input_signature())
+    append(second, 3, "later")
+    discovered = monitor.input_signature()
+    append(first, 2, "earlier")
+    new = sorted(collect_applied(monitor, discovered), key=lambda row: row.logged_at)
+    assert [row.message for row in new] == ["earlier", "later"]
 
 
 @pytest.mark.parametrize("failure", ["snapshot", "queue-refresh"])
