@@ -52,13 +52,13 @@ public enum SessionActivity: String, Equatable, Sendable, CaseIterable {
     /// `waiting_for_input` and `next_actor: user` but an empty `ask`.
     /// Nobody was given a question, so no surface may say "Waiting on
     /// you" for it. With the setting on, the worker carries its ask and
-    /// stays waiting. A main session is never quieted, and neither is a
-    /// worker that names no parent: the panel lists that one as a
-    /// main row (`CoreState.mainSessions`), so it reads as it always did.
+    /// stays waiting. A quieted card leaves the session's activity to
+    /// its lifecycle, mode and next actor.
     public static func reduce(_ session: CoreSession) -> SessionActivity {
+        let hasAsk = session.ask?.isQuieted == false
         let activity = reduce(lifecycle: session.lifecycle, mode: session.mode,
-                              hasAsk: session.ask != nil, nextActor: session.nextActor)
-        guard activity == .waiting, session.ask == nil, session.isChildWorker else { return activity }
+                              hasAsk: hasAsk, nextActor: session.nextActor)
+        guard activity == .waiting, !hasAsk, session.isChildWorker else { return activity }
         return .working
     }
 

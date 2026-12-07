@@ -121,15 +121,15 @@ struct PanelDecidedAskRenderProofTests {
                               decision: CoreAskDecision(holdUntil: now + 20, always: false, decided: true),
                               preview: "rm -rf build dist", risk: "destructive")
         let quiet = CoreAsk(session: "claude:tests", kind: "permission", openedAt: now - 12,
-                            summary: "Run the test suite before the merge", answerable: true, request: "r-open",
+                            summary: "Run the test suite before the merge", answerable: false, request: "r-open",
                             preview: "npm test -- --runInBand", isDismissible: true, isQuieted: true)
         let sessions = [
             CoreSession(id: "claude:cleanup", provider: "claude", label: "release cleanup", cwd: "/demo/release",
                         mode: "waiting", since: now - 95, ask: decided),
             CoreSession(id: "claude:tests", provider: "claude", label: "merge check", cwd: "/demo/site",
-                        mode: "waiting", since: now - 12, ask: quiet),
+                        mode: "working", since: now - 12, ask: quiet),
         ]
-        let state = CoreState(now: now, aggregate: CoreAggregate(mode: "waiting", needsYou: 1),
+        let state = CoreState(now: now, aggregate: CoreAggregate(mode: "working", active: 1),
                               sessions: sessions, asks: [decided, quiet],
                               devices: [WindowsRenderProofTests.devices[2]],
                               usage: WindowsRenderProofTests.usage(heavy: false))

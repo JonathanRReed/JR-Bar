@@ -271,6 +271,125 @@ def _settle(session):
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex"])
+@pytest.mark.parametrize("unkeyed_post", [False, True])
+def test_terminal_approval_of_unkeyed_ask_keeps_working(tmp_path, monkeypatch, provider, unkeyed_post):
+    from jrbar.core_projection import build_state_document
+    from jrbar.daemon_controller import ask_statuses
+
+    session = _Session(tmp_path, provider)
+    path = _result_file(tmp_path, monkeypatch, provider)
+    session.at(1)
+    session.send("SessionStart")
+    session.at(2)
+    session.send("UserPromptSubmit", prompt="run the checks")
+    session.at(2.8)
+    session.send("PreToolUse", tool_name="Bash", tool_use_id="first")
+    session.at(3)
+    session.send("PermissionRequest", tool_name="Bash", transcript_path=str(path),
+                 tool_input={"command": "make check"})
+    (opened,) = session.snapshot().operator_state.requests
+    assert opened.key.request_id.value.startswith("derived:")
+    session.at(9)
+    # A successful tool result is the observation after a terminal approval.
+    session.send("PostToolUse", tool_name="Bash", tool_input={"command": "make check"},
+                 **({} if unkeyed_post else {"tool_use_id": "first"}))
+    if unkeyed_post:
+        # The exact result comes from the provider transcript when the hook
+        # itself did not name a call.
+        row = {"type": "user", "sessionId": SESSION, "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "first", "content": "Passed"},
+        ]}} if provider == "claude" else {"type": "response_item", "payload": {
+            "type": "function_call_output", "call_id": "first", "output": "Passed",
+        }}
+        with path.open("a") as handle:
+            handle.write(json.dumps(row) + "\n")
+    _settle(session)
+    for index in range(3):
+        session.at(10 + index * 60)
+        session.send("PreToolUse", tool_name="Bash", tool_use_id=f"step-{index}")
+        session.at(40 + index * 60)
+        session.send("PostToolUse", tool_name="Bash", tool_use_id=f"step-{index}")
+
+    snapshot = session.snapshot()
+    (quieted,) = snapshot.operator_state.requests
+    assert quieted.key == opened.key and quieted.quieted
+    document = build_state_document(
+        snapshot=snapshot, operator_state=snapshot.operator_state,
+        generation=1, now=session._clock().wall_epoch, unseen_completion_ids=(),
+        ask_statuses=ask_statuses(snapshot, AgentMonitorSettings(), include_quieted=True),
+    )
+    assert document["aggregate"]["mode"] == "working"
+    assert document["aggregate"]["active"] == 1
+    assert document["aggregate"]["needs_you"] == 0
+    (row,) = document["sessions"]
+    assert row["mode"] == "working" and row["next_actor"] == "provider"
+    (card,) = document["asks"]
+    assert card["quieted"] and card["dismissible"]
+    assert row["ask"]["request"] == card["request"]
+    session.at(165)
+    session.send("Stop")
+    assert session.snapshot().operator_state.requests[0].phase is RequestPhase.RESOLVED
+
+
+def test_quiet_card_without_a_held_hook_refuses_terminal_answers(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from jrbar.core_projection import SessionExtras, build_state_document
+    from jrbar.core_runtime import _cmd_answer_ask
+    from jrbar.core_server import CommandError
+    from jrbar.daemon_controller import ask_statuses
+    from jrbar.providers import negotiated_provider_sources
+    from jrbar.serve_answers import public_asks
+    from tests.test_answer_decisions import _broker
+
+    session = _Session(tmp_path)
+    path = _result_file(tmp_path, monkeypatch, "claude")
+    session.at(2.8)
+    session.send("PreToolUse", tool_name="Bash", tool_use_id="first")
+    session.at(3)
+    session.ask("pwd")
+    _result(path, "claude", "first")
+    session.at(3.1)
+    _settle(session)
+    monkeypatch.setattr("jrbar.answer_decisions.default_decision_broker", _broker)
+
+    def publish():
+        snapshot = session.snapshot()
+        (status,) = snapshot.statuses
+        source = status.request_key.work_key.source_key
+        contract = next(item.contract for item in negotiated_provider_sources() if item.source_key == source)
+        document = build_state_document(
+            snapshot=snapshot, operator_state=snapshot.operator_state,
+            generation=1, now=session._clock().wall_epoch, unseen_completion_ids=(),
+            ask_statuses=ask_statuses(snapshot, AgentMonitorSettings(), include_quieted=True),
+            answer_contracts={source: contract}, has_answer_handler=lambda _: True,
+            extras_by_id={status.agent_id: SessionExtras(terminal={"bundle_id": "com.apple.Terminal"})},
+        )
+        controller = SimpleNamespace(last_snapshot=snapshot, current_operator_state=snapshot.operator_state)
+        return document, controller
+
+    document, controller = publish()
+    (card,) = document["asks"]
+    assert card["quieted"] and card["dismissible"] and not card["answerable"]
+    assert not public_asks(document)[0]["decisions"]
+    for decision in ("approve", "deny"):
+        with pytest.raises(CommandError) as refused:
+            _cmd_answer_ask(
+                controller, {"session": card["session"], "request": card["request"], "decision": decision},
+            )
+        assert refused.value.code == "stale_ask"
+
+    session.at(3.2)
+    session.send("PreToolUse", tool_name="Bash", tool_use_id="second")
+    session.at(3.3)
+    session.ask("pwd")
+    document, _ = publish()
+    (fresh,) = document["asks"]
+    assert fresh["request"] == card["request"] and not fresh.get("quieted", False)
+    assert fresh["answerable"] and public_asks(document)[0]["decisions"] == ["approve", "deny"]
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
 @pytest.mark.parametrize("sequence,skew", [("incident", 0), ("parallel", -5), ("parallel", 5),
                                           ("spooled", 0), ("private", 0), ("hook", 0)])
 def test_permission_settlement_uses_hook_admission_and_exact_results(tmp_path, monkeypatch, provider, sequence, skew):
@@ -348,9 +467,8 @@ def test_a_fresh_permission_prompt_restores_an_alert(tmp_path, monkeypatch, even
     _settle(session)
     snapshot = session.snapshot()
     (status,) = snapshot.statuses
-    monkeypatch.setattr("jrbar.core_projection._answer_flags", lambda *_args, **_kwargs: (True, False))
     ask = ask_document(status, snapshot.operator_state, with_session=True)
-    assert ask["answerable"]
+    assert not ask["answerable"]
     assert ask["quieted"] and ask["dismissible"]
     assert aggregate_counts([{"id": status.agent_id}], asks=[ask])["needs_you"] == 0
     mailbox = project_canonical_mailbox(snapshot.operator_state)

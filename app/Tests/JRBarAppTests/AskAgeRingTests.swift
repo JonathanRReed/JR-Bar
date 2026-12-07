@@ -87,6 +87,11 @@ struct AskAgeRingTests {
         let neutral = PanelStore.activitySlot(for: row, askCount: 0, now: opened + 150, finalSeconds: 300)
         #expect(neutral.meter == nil && neutral.tone == .neutral && !neutral.text.hasPrefix("Needs you"))
 
+        var resumed = session
+        resumed.mode = "working"
+        let (_, store) = PanelRowsMemoTests.liveStore([resumed])
+        #expect(store.screenBarFocus.word == "Working")
+
         let working = SessionRow(session: CoreSession(
             id: "claude:session:b", provider: "claude", mode: "working", lifecycle: "active"), pinnedAsk: nil)
         let bare = PanelStore.activitySlot(for: working, askCount: 0, now: opened, finalSeconds: 300)

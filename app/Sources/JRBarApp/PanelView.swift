@@ -800,9 +800,11 @@ struct AskRow: View {
                 // agent, or a host that cannot prove its focused tab. Say
                 // where to answer, plainly, and open that app. No verb is
                 // drawn for what no daemon could deliver.
-                Text(AskAnswerHost.line(host: row.answerHost))
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
-                    .truncationMode(.tail)
+                if !quieted {
+                    Text(AskAnswerHost.line(host: row.answerHost))
+                        .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
+                        .truncationMode(.tail)
+                }
                 ActionButton(AskAnswerHost.buttonTitle(host: row.answerHost)) { store.open(row) }
 
                     .help(row.ask?.wantsTextReply == true

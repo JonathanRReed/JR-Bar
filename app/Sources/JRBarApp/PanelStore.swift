@@ -1046,7 +1046,7 @@ final class PanelStore {
             clickable = rows.first { $0.activity == .working && !$0.isRemote }
         }
         if let pick {
-            let word = pick.ask != nil ? "Needs you" : pick.activity.word
+            let word = pick.ask?.isQuieted == false ? "Needs you" : pick.activity.word
             return ScreenBarFocus(style: pick.style, label: pick.label, word: word,
                                   clickSession: clickable?.id, focusSession: pick.id,
                                   explanation: lightExplanation?.reason)
