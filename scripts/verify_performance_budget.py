@@ -49,6 +49,11 @@ def _validate_disk_fixture(document: Mapping[str, object], fixture: str) -> tupl
             failures.append("measure 300 single hooks over the socket")
         if written > hooks * 2048:
             failures.append("single-hook writes exceed 2048 file-write bytes per hook")
+        # The merged fixture used 304 writes and 300 fsyncs for 300 hooks.
+        call_limit = hooks + 15
+        for field, operation in (("file_write_calls", "write"), ("fsyncs", "fsync")):
+            if _number(document, field) > call_limit:
+                failures.append(f"single-hook traffic exceeds {call_limit:g} {operation} calls")
         if _number(document, "checkpoint_replacements") > 4:
             failures.append("single-hook traffic published more than four checkpoints")
     elif fixture == "dirty-history-startup":

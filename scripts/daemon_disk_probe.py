@@ -41,11 +41,12 @@ def _socket_hooks(root: Path) -> dict:
     delays = []
     started = 0
     write, sync, replace = os.write, os.fsync, os.replace
-    counts = {"file_write_bytes": 0, "fsyncs": 0, "checkpoint_replacements": 0}
+    counts = {"file_write_calls": 0, "file_write_bytes": 0, "fsyncs": 0, "checkpoint_replacements": 0}
 
     def count_write(fd, data):
         n = write(fd, data)
         if fd > 2:
+            counts["file_write_calls"] += 1
             counts["file_write_bytes"] += n
         return n
 

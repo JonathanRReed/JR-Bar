@@ -111,11 +111,23 @@ def test_app_feed_checks_work_done_cpu_and_retained_allocations():
 
 def test_single_socket_byte_budget_rejects_main_and_the_per_hook_rename():
     receipt = {**daemon_receipt(), "disk_fixture": "single-hook-socket",
-               "hooks": 300, "file_write_bytes": 162_383, "checkpoint_replacements": 3}
+               "hooks": 300, "file_write_bytes": 162_383, "checkpoint_replacements": 3,
+               "file_write_calls": 303, "fsyncs": 300}
     assert validate_daemon_probe(receipt) == ()
     assert validate_daemon_probe({**receipt, "file_write_bytes": 970_229})
     assert validate_daemon_probe({**receipt, "file_write_bytes": 981_006, "checkpoint_replacements": 300})
     assert validate_daemon_probe({**receipt, "checkpoint_replacements": 5})
+
+
+@pytest.mark.parametrize(("field", "operation"), [("file_write_calls", "write"), ("fsyncs", "fsync")])
+def test_single_socket_call_budget_rejects_an_extra_call_per_hook(field, operation):
+    receipt = {
+        **daemon_receipt(), "disk_fixture": "single-hook-socket", "hooks": 300,
+        "file_write_bytes": 194_283, "checkpoint_replacements": 4, "file_write_calls": 304, "fsyncs": 300,
+    }
+    assert validate_daemon_probe(receipt) == ()
+    receipt[field] += receipt["hooks"]
+    assert validate_daemon_probe(receipt) == (f"single-hook traffic exceeds 315 {operation} calls",)
 
 
 def test_dirty_startup_byte_budget_covers_a_real_backlog():
