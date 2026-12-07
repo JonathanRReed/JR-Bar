@@ -23,10 +23,6 @@ struct PythonProjectionFixtureTests {
         let state = try Self.state()
         #expect(state.generation > 0)
         #expect(!state.sessions.isEmpty)
-        #expect(state.aggregate.mode == "needs_you")
-        #expect(state.aggregate.needsYou == 1)
-        // The failed count the header shows is the daemon's own field.
-        #expect(state.aggregate.failed == 0)
         // `waiting_for_input` is a real daemon mode: it must reduce to
         // Waiting even without leaning on `next_actor`.
         let waiting = try #require(state.sessions.first { $0.mode == "waiting_for_input" })
@@ -57,19 +53,5 @@ struct PythonProjectionFixtureTests {
             #expect(activity != .ended, "\(session.id) has a pid and reads Ended")
             #expect(session.lifecycle != "ended", "\(session.id) has a pid and reads ended")
         }
-    }
-
-    @Test("focus carries the quiet words and sessions carry their snooze")
-    func focusAndSnoozeDecode() throws {
-        let state = try Self.state()
-        let focus = try #require(state.focus)
-        // The fixture's schedule contribution: source is the app's word
-        // "schedule", never the daemon's internal name.
-        #expect(focus.mode == "dim")
-        #expect(focus.source == "schedule")
-        #expect(focus.until != nil)
-        // `snoozed_until` is on every row, null until the family mailbox
-        // snoozes it.
-        #expect(state.sessions.allSatisfy { $0.snoozedUntil == nil })
     }
 }

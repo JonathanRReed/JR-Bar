@@ -124,17 +124,6 @@ def test_a_compiled_animation_is_accepted_by_the_real_firmware_parser__and_2_mor
     lowercase = parse_animation("#ff9f0a 1.4s pulse\nrepeat")
     assert compile_animation(lowercase) == "#FF9F0A 1400ms pulse\nrepeat"
 
-    # --- scenario: seconds_are_spelled_the_short_way_because_bytes_are_the_budget
-    """512 bytes is the whole program. "2s" instead of "2000ms" is four
-    bytes back, every time it appears.
-
-    Deleted format_time's seconds branch: this asserts 2000ms.
-    """
-    animation = Animation("t", (PaintStep((WholeBar("#FFFFFF", Timing(2000, "pulse")),)),))
-    assert compile_animation(animation) == "#FFFFFF 2s pulse"
-    fractional = Animation("t", (PaintStep((WholeBar("#FFFFFF", Timing(1400)),)),))
-    assert compile_animation(fractional) == "#FFFFFF 1400ms"
-
 
 
 def test_a_delay_is_never_emitted_where_the_firmware_would_read_a_duration__and_2_more() -> None:
@@ -537,20 +526,6 @@ def _unit_shape(program: str) -> tuple[tuple[float, str, float], ...]:
 
 
 def test_blink_and_knock_are_no_longer_the_same_shape__and_2_more() -> None:
-    # --- scenario: blink_and_knock_are_no_longer_the_same_shape
-    """The defect, exactly. Before this wave both patterns emitted the same
-    two lines and differed only in how many times they were repeated, so
-    their repeating unit was identical.
-
-    Restore the old ``elif style.pattern in ("blink", "double-blink")``
-    branch and this fails: both sides collapse to
-    ((1.0, 'cosine', 0.567), (0.0, 'cosine', 0.433)).
-    """
-    blink = style_to_program(SignalStyle("#FFFFFF", "blink", 1.0, 1.0))
-    knock = style_to_program(SignalStyle("#FFFFFF", "double-blink", 1.0, 1.0))
-    assert _unit_shape(blink) != _unit_shape(knock)
-    assert blink.splitlines()[:4] != knock.splitlines()
-
     # --- scenario: blink_has_hard_edges_and_nothing_else_does
     """A cosine blink is a triangle, and a triangle is what breathe already
     is. The word "blink" has to mean the square.

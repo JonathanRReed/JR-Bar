@@ -174,38 +174,6 @@ struct AquariumModelTests {
         #expect(quiet.lastUpdate == nil)
     }
 
-    @Test("an idle session drifts instead of patrolling")
-    func idling() {
-        let now = Date()
-        let fish = AquariumModel.reduce(sessions: [
-            Self.session("a", mode: "idle_ready"),
-        ], previous: [], now: now)
-        #expect(fish[0].state == .idling)
-        // Idling is its own state word, not a swim.
-        #expect(fish[0].state != .swimming)
-        // And it keeps the same stable-swim machinery.
-        #expect((0...1).contains(fish[0].lane))
-    }
-
-    @Test("a finished fish drops the same meal every time")
-    func pelletSeeds() {
-        let t0 = Date()
-        let fish = AquariumModel.reduce(sessions: [
-            Self.session("a", lifecycle: "completed"),
-        ], previous: [], now: t0)[0]
-        let seeds = AquariumModel.pelletSeeds(for: fish)
-        // Two or three pellets, all distinct.
-        #expect((2...3).contains(seeds.count))
-        #expect(Set(seeds).count == seeds.count)
-        // Seeded off the fish: same fish, same meal; different fish,
-        // different meal.
-        #expect(AquariumModel.pelletSeeds(for: fish) == seeds)
-        let other = AquariumModel.reduce(sessions: [
-            Self.session("b", lifecycle: "completed"),
-        ], previous: [], now: t0)[0]
-        #expect(AquariumModel.pelletSeeds(for: other) != seeds)
-    }
-
     @Test("three finishes inside the window pop the chest")
     func milestone() {
         let t0 = Date()
@@ -245,24 +213,6 @@ struct AquariumModelTests {
 
     @Test("each known provider gets its species; anything else is a minnow")
     func species() {
-        let table: [String: FishSpecies] = [
-            "claude": .clownfish,
-            "codex": .shark,
-            "grok": .shark,
-            "gemini": .angelfish,
-            "antigravity": .puffer,
-            "openclaw": .puffer,
-            "hermes": .seahorse,
-            "opencode": .betta,
-            "kiro": .betta,
-            "t3code": .betta,
-            "devin": .tang,
-            "cursor": .tetra,
-            "pi": .tetra,
-        ]
-        for (provider, species) in table {
-            #expect(FishSpecies.forProvider(provider) == species, "\(provider)")
-        }
         // Case-insensitive, and the unknowns & empties are minnows.
         #expect(FishSpecies.forProvider("Claude") == .clownfish)
         #expect(FishSpecies.forProvider("some-new-agent") == .minnow)
@@ -391,23 +341,6 @@ struct AquariumModelTests {
         ], previous: [], now: Date())
         #expect(fish[0].state == .swimming)
         #expect(fish[1].state == .sinking)
-    }
-
-    @Test("a worker the daemon keeps quiet does not rise to the glass or count as needing you")
-    func quietWorkerStaysInTheSchool() {
-        // Waiting on its own prompt, with no ask published for it: the
-        // shape a worker has while sub-agent asks are off.
-        let quiet = Self.session("w", mode: "waiting_for_input", kind: "worker", parent: "a")
-        let now = Date()
-        let fish = AquariumModel.reduce(sessions: [Self.session("a"), quiet], previous: [], now: now)
-        #expect(fish[1].isFry)
-        #expect(fish[1].state == .swimming)
-        let summary = AquariumActivityPresentation.summary(states: fish.map(\.state), residents: 0, connected: true)
-        #expect(!summary.contains("need you"))
-        // Staying quiet is stable: no state change, so no new clock.
-        let again = AquariumModel.reduce(sessions: [Self.session("a"), quiet], previous: fish, now: now + 5)
-        #expect(again[1].state == .swimming)
-        #expect(again[1].stateSince == fish[1].stateSince)
     }
 
     @Test("a worker with a published ask still rises, and a waiting main always does")

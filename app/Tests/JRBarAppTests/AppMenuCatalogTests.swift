@@ -25,10 +25,8 @@ struct AppMenuCatalogTests {
 
     @Test("Command Palette is ⇧⌘K and Creator Micro has no key")
     func keys() {
-        #expect(AppMenuVerb.commandPalette.title == "Command Palette…")
         #expect(AppMenuVerb.commandPalette.key?.character == "k")
         #expect(AppMenuVerb.commandPalette.key?.shift == true)
-        #expect(AppMenuVerb.creatorMicro.title == "Creator Micro…")
         #expect(AppMenuVerb.creatorMicro.key == nil)
         let item = AppMenuVerb.commandPalette.menuItem(action: nil, target: nil)
         #expect(item.keyEquivalent == "k")

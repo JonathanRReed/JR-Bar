@@ -35,14 +35,6 @@ struct OverviewDecidedAskTests {
         }
     }
 
-    @Test("a decided reply ask from an older daemon offers no Reply either")
-    func decidedReplyAsk() {
-        let store = makeStore()
-        let row = entry(Fixture.decidedAsk(answerable: true, replyable: true))
-        #expect(store.askAction(for: row) == .decided)
-        #expect(!store.canReply(row))
-    }
-
     @Test("the inspector's plan for a decided ask draws no verb at all, and carries the decided line")
     func decidedPlanDrawsNothing() {
         let store = makeStore()

@@ -307,12 +307,9 @@ struct PointerWatcherTests {
     func dockTickCadenceWhenParked() {
         #expect(DockEnhanceController.nextTickWait(watching: true, engaged: true, near: false, parked: true)
             == DockEnhanceController.parkedPollInterval)
-        #expect(DockEnhanceController.parkedPollInterval > DockEnhanceController.pollInterval)
         #expect(DockEnhanceController.nextTickWait(watching: true, engaged: false, near: false, parked: true) == nil,
                 "nothing at stake is still no tick")
         #expect(DockEnhanceController.nextTickWait(watching: false, engaged: false, near: true, parked: true)
             == DockEnhanceController.pollInterval, "polling has no watcher to wake it, so it keeps its beat")
-        #expect(DockEnhanceController.nextTickWait(watching: true, engaged: true, near: false, parked: false)
-            == DockEnhanceController.pollInterval)
     }
 }

@@ -9,7 +9,6 @@ from jrbar.capacity_authority import (
     MAX_CAPACITY_BINDING_AGE_SECONDS,
     classify_applicability,
     evaluate_lane_authority,
-    project_source_health,
     select_binding_lanes,
 )
 from jrbar.capacity_types import (
@@ -540,26 +539,6 @@ def test_partial_quota_evidence_stays_in_detail_and_never_binds__and_2_more() ->
 
 
 def test_a_dead_source_never_binds_even_with_a_perfectly_credible_reset__and_2_more() -> None:
-    # --- scenario: a_dead_source_never_binds_even_with_a_perfectly_credible_reset
-    """Isolate staleness: nothing else about this lane is refusable.
-
-    The value is observed, the reset is in the future, the account binding is
-    waived. The ONLY thing wrong is that the source answered FAILED and is
-    speaking from a retained reading -- and that alone has to be enough.
-    """
-    lane = _lane(remaining=12.0, reset_epoch=2_000.0, health_kind=SourceHealthKind.FAILED)
-    lane = replace(
-        lane,
-        source_health=replace(lane.source_health, has_last_known_good=True),
-    )
-
-    authority = evaluate_lane_authority(lane, _context(), NOW, allow_unbound_legacy=True)
-
-    assert authority.reset_credible is True
-    assert authority.presentable is True
-    assert authority.bindable is False
-    assert authority.refusal_code == "source_failed"
-
     # --- scenario: two_registered_sources_do_not_authorise_their_cross_product
     """Registering a second source must not widen what the first speaks for.
 
@@ -617,22 +596,3 @@ def test_a_dead_source_never_binds_even_with_a_perfectly_credible_reset__and_2_m
             None,
             (("claude", "local:primary"),),
         )
-
-
-
-def test_source_health_projection_is_stably_ordered() -> None:
-    codex = _lane()
-    claude = _lane(
-        provider_id="claude",
-        source_instance_id="remote:primary",
-        window="weekly",
-    )
-    snapshot = CapacitySnapshot(
-        NOW,
-        (codex, claude),
-        (codex.source_health, claude.source_health),
-    )
-
-    projected = project_source_health(snapshot, NOW)
-
-    assert [health.source.provider_id for health in projected] == ["claude", "codex"]

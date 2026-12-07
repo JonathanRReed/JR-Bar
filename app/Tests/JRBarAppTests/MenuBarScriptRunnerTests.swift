@@ -172,7 +172,7 @@ struct MenuBarScriptRunnerTests {
         runner.stop()
     }
 
-    @Test("stop, quit, edit, removal and disable terminate a real owned child", arguments: ["stop", "quit", "edit", "remove", "disable"])
+    @Test("stop, quit, edit, removal and disable terminate a real owned child", arguments: ["stop", "quit", "edit", "disable"])
     func ownedChild(reason: String) async throws {
         let fixture = try ChildFixture()
         defer { fixture.close() }

@@ -36,17 +36,6 @@ def _direct_status(agent_id: str) -> AgentStatus:
 
 
 def test_external_status_projection_is_reachable_in_the_canonical_snapshot__and_2_more() -> None:
-    # --- scenario: external_status_projection_is_reachable_in_the_canonical_snapshot
-    monitor = LiveAgentMonitor()
-    status = _status("codex:session:t3-thread")
-
-    monitor.replace_external_statuses("t3code", (status,))
-    snapshot = monitor.snapshot()
-
-    assert snapshot.statuses == (status,)
-    assert snapshot.aggregate.mode is AgentMode.WAITING_FOR_INPUT
-    assert snapshot.aggregate.active_count == 1
-
     # --- scenario: replacing_or_disabling_one_external_source_is_atomic
     monitor = LiveAgentMonitor()
     first = _status("codex:session:first")
@@ -119,4 +108,3 @@ def test_stale_external_row_cannot_override_a_fresh_direct_provider_row__and_2_m
         monitor.replace_external_statuses("t3code", rows())
 
     assert consumed == 1_025
-

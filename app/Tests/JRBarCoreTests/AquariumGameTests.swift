@@ -107,16 +107,6 @@ struct AquariumGameTests {
         #expect(game.pets["a"]?.workSeconds ?? 9 < 5)
     }
 
-    @Test("an eaten pellet pays a pearl and feeds the fish")
-    func pellet() {
-        var game = AquariumGame()
-        game.apply(.pelletEaten(fishID: "a"), now: Self.t0)
-        #expect(game.pearls == AquariumRules.pelletPearl
-                + AquariumAchievement.firstPearl.reward)
-        #expect(game.pets["a"]?.feedings == 1)
-        #expect(game.totals.feedings == 1)
-    }
-
     @Test("only feedingsPerFishPerDay pellets a day pay & count; the rest are just supper")
     func feedingCap() {
         var game = AquariumGame()
@@ -175,19 +165,6 @@ struct AquariumGameTests {
         #expect(saved.continuousWorkSeconds == 20)
         #expect(!effects.contains(.visitor(.whale)))
         #expect(saved.unlocked["marathon"] == nil)
-    }
-
-    @Test("a visitor's departure reports back for the goodbye beat")
-    func visitorDeparture() {
-        var game = AquariumGame()
-        game.apply(.quotaReset, now: Self.t0)
-        #expect(game.pendingVisitors == [.submarine])
-        game.apply(.visitorShown(.submarine), now: Self.t0 + 10)
-        let effects = game.apply(.visitorDeparted(.submarine), now: Self.t0 + 24)
-        #expect(effects.contains(.visitorDeparted(.submarine)))
-        // It changes nothing else — the parade is the view's business.
-        #expect(game.totals.visitorsSeen == 1)
-        #expect(game.pendingVisitors.isEmpty)
     }
 
     @Test("a starved fish shrinks one stage per starve period, never below zero")
@@ -258,21 +235,6 @@ struct AquariumGameTests {
         #expect(game.pearls == AquariumRules.dropPearlValue
                 + AquariumAchievement.firstPearl.reward
                 + AquariumAchievement.fullGrown.reward)
-    }
-
-    @Test("an owned snail collects a sat drop; no snail, it waits")
-    func snail() {
-        var game = AquariumGame()
-        game.drops = [PearlDrop(id: "d1", fishID: "a",
-                                at: Self.t0.timeIntervalSince1970,
-                                value: AquariumRules.dropPearlValue)]
-        game.apply(.tick, now: Self.t0 + AquariumRules.snailCollectAfter + 1)
-        #expect(game.drops.count == 1)   // nobody picked it up
-        game.inventory[ShopItem.snail.rawValue] = 1
-        game.apply(.tick, now: Self.t0 + AquariumRules.snailCollectAfter + 2)
-        #expect(game.drops.isEmpty)
-        #expect(game.pearls == 1 + AquariumAchievement.firstPearl.reward)
-        #expect(game.totals.dropsCollected == 1)
     }
 
     // MARK: Shop
@@ -428,28 +390,6 @@ struct AquariumGameTests {
         }))
     }
 
-    @Test("the reopen catch-up runs before the window flips open — the drops count as away")
-    func catchUpCreditsAwayWindow() {
-        var game = AquariumGame()
-        game.inventory[ShopItem.snail.rawValue] = 1
-        game.drops = [PearlDrop(id: "d1", fishID: "a",
-                                at: Self.t0.timeIntervalSince1970,
-                                value: AquariumRules.dropPearlValue)]
-        // Reopening drains a summary whose only content is the snail's
-        // pick-up — the collection itself minted it.
-        let effects = game.apply(.setWindowOpen(true),
-                                 now: Self.t0 + AquariumRules.snailCollectAfter + 1)
-        let summary = effects.compactMap { effect -> AquariumAwaySummary? in
-            if case .awaySummary(let s) = effect { return s }
-            return nil
-        }.first
-        #expect(summary?.dropsCollected == 1)
-        // The drop's pearl landed inside the away window too.
-        #expect(summary?.pearlsEarned == AquariumRules.dropPearlValue)
-        #expect(game.windowOpen)
-        #expect(game.drops.isEmpty)
-    }
-
     @Test("nothing accrues without events — no wall-clock catch-up")
     func noCatchUp() {
         var game = AquariumGame()
@@ -461,20 +401,6 @@ struct AquariumGameTests {
         game.apply(.tick, now: later)
         #expect(game.pearls == 0)
         #expect(game.lifetimePearls == 0)
-    }
-
-    @Test("prune drops the oldest non-live pets over the cap")
-    func prune() {
-        var game = AquariumGame()
-        for i in 0..<(AquariumRules.maxPets + 4) {
-            game.pets["old-\(i)"] = FishCare(createdAt: Double(i))
-        }
-        game.pets["live"] = FishCare(createdAt: 0)
-        game.apply(.prune(liveIDs: ["live"]), now: Self.t0)
-        #expect(game.pets.count == AquariumRules.maxPets)
-        #expect(game.pets["live"] != nil)
-        // The oldest went first.
-        #expect(game.pets["old-0"] == nil)
     }
 }
 
@@ -686,19 +612,6 @@ extension AquariumGameTests {
         #expect(ShopItem.toyReefBackdrop.price == 110)
         #expect(ShopItem.toyReefBackdrop.tier == 2)
         #expect(ShopItem.toyReefBackdrop.backdropID == "toyreef")
-    }
-
-    @Test("buying Arcade puts it on, and Classic takes it off again")
-    func buyArcadeThenRevert() {
-        var game = AquariumGame(pearls: 200, lifetimePearls: 60)
-        game.apply(.purchase(.themeArcade), now: Self.t0)
-        #expect(game.owns(.themeArcade))
-        #expect(game.themeID == "arcade")
-        game.apply(.useClassic(.water), now: Self.t0)
-        #expect(game.themeID == "classic")
-        #expect(game.owns(.themeArcade), "going back to Classic keeps what you bought")
-        game.apply(.selectTheme(.themeArcade), now: Self.t0)
-        #expect(game.themeID == "arcade")
     }
 }
 

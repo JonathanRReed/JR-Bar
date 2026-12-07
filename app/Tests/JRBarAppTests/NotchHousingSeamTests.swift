@@ -18,10 +18,6 @@ struct NotchHousingSeamTests {
     @Test("the body is the frame less the shoulders, and the bare housing and a notch-less pill lose nothing")
     func bodyRect() {
         let notice = CGRect(x: 100, y: 0, width: 285, height: 54)
-        let body = NotchSilhouetteGeometry.body(of: notice, notchWidth: slot, notchDepth: depth)
-        #expect(body.minX == notice.minX + NotchSilhouetteGeometry.maximumTopFlare)
-        #expect(body.maxX == notice.maxX - NotchSilhouetteGeometry.maximumTopFlare)
-        #expect(body.minY == notice.minY && body.height == notice.height)
 
         let bare = CGRect(x: 100, y: 0, width: slot, height: depth)
         #expect(NotchSilhouetteGeometry.body(of: bare, notchWidth: slot, notchDepth: depth) == bare)

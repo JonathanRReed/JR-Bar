@@ -54,41 +54,4 @@ struct KeepAwakePersistenceTests {
         #expect(!store.applying.contains(.keepAwake))
         #expect(!store.isOn[.keepAwake, default: false])
     }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func savedHoldWarningsRender() throws {
-        let application = NSApplication.shared
-        let previousAppearance = application.appearance
-        defer { application.appearance = previousAppearance }
-        for (state, failure) in [("off", "clear_failed"), ("manual", "save_failed"), ("agents", "clear_failed")] {
-            let value = try power(state: state, failure: failure)
-            let reading = KeepAwakeReading(power: value)
-            for dark in [false, true] {
-                application.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                let view = VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        Text("Devices").font(.headline)
-                        Spacer()
-                        KeepAwakeFooter(power: value)
-                    }
-                    Text(reading.chipHelp(now: now)).font(.callout)
-                    HStack {
-                        ForEach(KeepAwakeMenu.items(durations: [], reading: reading, displayOn: false,
-                                                   monitorLive: true, now: now).filter { $0.choice == .turnOff }) { item in
-                            Button(item.title) {}.disabled(!item.enabled)
-                        }
-                        Spacer()
-                    }
-                }
-                .padding(24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Color(nsColor: .windowBackgroundColor))
-                let bitmap = try SettingsRenderProofTests.snapshot(view, size: CGSize(width: 520, height: 280), dark: dark)
-                let directory = SettingsRenderProofTests.directory
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let png = try #require(bitmap.representation(using: .png, properties: [:]))
-                try png.write(to: directory.appendingPathComponent("keepawake-persistence-\(state)-\(dark ? "dark" : "light").png"))
-            }
-        }
-    }
 }

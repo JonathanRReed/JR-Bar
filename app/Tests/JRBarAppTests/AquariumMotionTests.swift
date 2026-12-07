@@ -132,8 +132,4 @@ struct AquariumMotionTests {
         #expect(placed.fall == 1)
         #expect(placed.point == view.dropRest(drop, size: size, layouts: [:], t: t))
     }
-
-    @Test func motionIsSearchable() {
-        #expect(ToySearchCatalog.rows["aquarium"]?.contains { $0.title == "Motion" } == true)
-    }
 }

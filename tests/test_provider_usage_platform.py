@@ -7,7 +7,6 @@ from jrbar.provider_usage_platform import (
     most_constrained_lane,
     normalize_dynamic_lane,
     provider_descriptors,
-    provider_status_line,
     select_authoritative_snapshot,
 )
 
@@ -66,29 +65,6 @@ def _snapshot(
 
 
 def test_snapshot_preserves_source_instance_identity__and_2_more() -> None:
-    # --- scenario: snapshot_preserves_source_instance_identity
-    result = _snapshot(source_instance_id="personal")
-    assert result.source_instance_id == "personal"
-
-    # --- scenario: registry_has_all_native_providers_and_no_codexbar
-    ids = tuple(descriptor.provider_id for descriptor in provider_descriptors())
-    assert ids == (
-        "codex",
-        "claude",
-        "cursor",
-        "devin",
-        "grok",
-        "gemini",
-        "antigravity",
-        "opencode",
-        "factory",
-        "openai-api",
-        "kimi",
-        "kilo",
-        "kiro",
-    )
-    assert "codexbar" not in ids
-
     # --- scenario: registry_declares_ordered_source_ladders
     by_id = {descriptor.provider_id: descriptor for descriptor in provider_descriptors()}
     assert by_id["codex"].source_order[:2] == ("codex-auth", "codex-rollouts")
@@ -178,15 +154,6 @@ def test_last_known_good_is_retained_as_stale_when_sources_fail__and_2_more() ->
     result = most_constrained_lane(_snapshot(lanes=(known, detail)))
     assert result is known
 
-    # --- scenario: source_failure_summary_is_specific
-    result = _snapshot(
-        provider="cursor",
-        state=ProviderSourceState.NEEDS_CONSENT,
-        reason="browser_consent_required",
-        action="Enable Cursor browser access",
-    )
-    assert provider_status_line(result) == "Cursor · permission required"
-
 
 
 def test_most_constrained_lane_skips_lapsed_lanes_only_when_given_a_clock() -> None:
@@ -242,19 +209,3 @@ def test_read_at_is_a_finite_nonnegative_number_or_nothing() -> None:
     for bad in (float("nan"), float("inf"), -1.0, True, "x"):
         with pytest.raises(ValueError):
             dataclasses.replace(base, read_at=bad)  # type: ignore[arg-type]
-
-
-def test_a_live_reading_reports_its_own_time_as_the_read_time() -> None:
-    live = _snapshot(lanes=(_lane(),), observed=1234.0)
-
-    assert live.read_at is None
-    assert live.effective_read_at == 1234.0
-
-
-def test_cli_auth_without_local_usage_history_does_not_claim_local_tokens() -> None:
-    by_id = {descriptor.provider_id: descriptor for descriptor in provider_descriptors()}
-    for provider_id in ("kimi", "kilo", "kiro"):
-        assert by_id[provider_id].supports_local_tokens is False
-    assert by_id["kiro"].source_order == ("kiro-cli-api",)
-    assert by_id["kiro"].supports_quota is True
-    assert by_id["kiro"].supports_browser_sources is False

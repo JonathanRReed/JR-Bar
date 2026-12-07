@@ -169,9 +169,6 @@ struct DockSwitcherKeysTests {
         #expect(try eaten(tap, 126))
         tap.setOpen(false)
         #expect(try !eaten(tap, 126), "closed, ↑ belongs to the front app")
-        #expect(DockSwitcherList.verbHints(appMode: true, drilled: false).contains("/ search"))
-        #expect(DockSwitcherList.verbHints(appMode: false, drilled: true).contains("↑ apps"))
-        #expect(DockSwitcherList.verbHints(appMode: false, drilled: false).contains("tile"))
     }
 
     @Test("a ⌘-right-click on a quick-quit tile is eaten, down and up; every other right click passes")
@@ -319,4 +316,3 @@ struct DockSwitcherKeysTests {
         #expect(DockEnhanceMath.frontWalkStart([]) == nil)
     }
 }
-

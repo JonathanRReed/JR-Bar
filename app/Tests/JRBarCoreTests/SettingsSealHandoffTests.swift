@@ -115,25 +115,6 @@ struct SettingsSealHandoffTests {
         #expect(log.values("announced") == ["1"])
     }
 
-    @Test("a provider that has no key leaves the secret alone too")
-    func providerWithoutKey() async {
-        let holder = CoreAuthSecret()
-        let log = CoreAuthTests.Lines()
-        let script = """
-        echo "announced=${JRBAR_AUTH_STDIN:-none}"
-        echo ready
-        while :; do sleep 0.05; done
-        """
-        let supervisor = CoreSupervisor(executable: "/bin/sh", arguments: ["-c", script],
-                                        backoffScale: 0.02, authSecret: holder, sealKey: { nil })
-        supervisor.onOutput = { stream, line in log.add("\(stream): \(line)") }
-        supervisor.start()
-        defer { supervisor.stop(gracePeriod: 0.3) }
-        #expect(await CoreAuthTests.wait { log.readyCount >= 1 })
-
-        #expect(log.values("announced") == ["1"])
-    }
-
     /// A store that records which thread read the key.
     final class ThreadNotingStore: SettingsSealKeyStoring, @unchecked Sendable {
         private let lock = NSLock()

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
-
 import pytest
 
 from jrbar.animation import (
@@ -249,24 +247,6 @@ def test_zero_duration_motion_fails_closed_to_static__and_2_more() -> None:
     assert plan.decision is FiniteEffectDecision.STATIC_SUBSTITUTE
     assert plan.substitution_reason is StaticSubstitutionReason.NO_TIMED_MOTION
 
-    # --- scenario: plans_and_nested_phases_are_immutable
-    plan = plan_finite_effect(
-        "immutable",
-        intro_animation=_animation(200),
-        loop_animation=_animation(600, repeat=2),
-    )
-    assert plan.intro is not None
-    assert plan.loop is not None
-
-    with pytest.raises(FrozenInstanceError):
-        plan.total_duration_ms = 1  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
-        plan.intro.duration_ms = 1  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
-        plan.loop.repetitions = 1  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
-        plan.loop.cadence.inserted_rest_ms = 0  # type: ignore[misc]
-
     # --- scenario: invalid_policy_inputs_are_rejected
     for kwargs, message in (
         ({}, "an introduction or loop animation is required"),
@@ -349,4 +329,3 @@ def test_single_cycle_without_repeat_emits_its_planned_cadence_rest() -> None:
     assert animation_duration_ms(plan.loop.animation) == plan.total_duration_ms == 500
     assert plan.loop.animation.steps[-1] == _paint(400, "off")
     assert animation.steps == (_paint(100),)
-

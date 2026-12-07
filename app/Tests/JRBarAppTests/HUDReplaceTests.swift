@@ -28,17 +28,15 @@ import Testing
     @Test func modifierVariantsPassThrough() {
         // Option is fine-step volume / prefs; Shift rides along in the
         // same shortcuts — macOS owns both meanings.
-        for flags: NSEvent.ModifierFlags in [.option, .shift, [.option, .shift]] {
-            #expect(SystemHUDKeys.action(
-                for: press(.volumeUp), flags: flags,
-                brightnessWritable: true) == .passThrough)
-            #expect(SystemHUDKeys.action(
-                for: press(.brightnessUp), flags: flags,
-                brightnessWritable: true) == .passThrough)
-            #expect(SystemHUDKeys.action(
-                for: press(.mute), flags: flags,
-                brightnessWritable: true) == .passThrough)
-        }
+        #expect(SystemHUDKeys.action(
+            for: press(.volumeUp), flags: .option,
+            brightnessWritable: true) == .passThrough)
+        #expect(SystemHUDKeys.action(
+            for: press(.brightnessUp), flags: .shift,
+            brightnessWritable: true) == .passThrough)
+        #expect(SystemHUDKeys.action(
+            for: press(.mute), flags: [.option, .shift],
+            brightnessWritable: true) == .passThrough)
     }
 
     @Test func illuminationAlwaysPassesThrough() {

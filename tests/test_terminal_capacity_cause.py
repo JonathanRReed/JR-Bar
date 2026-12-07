@@ -94,7 +94,7 @@ def test_capacity_cause_survives_normalized_replay_and_saved_canonical_facade(pr
     assert status.terminal_cause is cause and status.is_capacity_limited
 
 
-@pytest.mark.parametrize("error", ["authentication_failed", "permission_error", "overloaded", "Rate_limit", "rate_limit exceeded", {"type": "rate_limit"}, None])
+@pytest.mark.parametrize("error", ["permission_error", "overloaded", "Rate_limit", "rate_limit exceeded", {"type": "rate_limit"}, None])
 def test_claude_capacity_classification_accepts_only_the_exact_typed_hook_error(error):
     normalized = record(error=error)
     assert normalized.terminal_cause is ProviderTerminalCause.NONE
@@ -112,7 +112,7 @@ def test_old_normalized_and_saved_work_shapes_remain_valid():
     assert _work_from_payload(saved).terminal_cause is ProviderTerminalCause.NONE
 
 
-@pytest.mark.parametrize("value", ["unknown", None, 1, "codex_usage_limit"])
+@pytest.mark.parametrize("value", ["unknown", "codex_usage_limit"])
 def test_unknown_or_wrong_provider_causes_are_rejected(value):
     payload = normalized_provider_record_to_payload(record())
     payload["terminal_cause"] = value

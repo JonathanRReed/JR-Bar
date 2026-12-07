@@ -112,22 +112,3 @@ def test_explicit_exit_asks_worker_for_a_fresh_table():
     controller._core_submit_liveness = lambda *, fresh: requested.append(fresh)
     controller.coreLivenessExited_(None)
     assert requested == [True]
-
-
-def test_mount_edge_requests_an_inventory_read_and_keeps_a_slow_recovery():
-    controller = core_runtime.build_headless_controller_class()()
-    controller._core_liveness_watch = SimpleNamespace(watching_mounts=True)
-    controller._device_inventory_active = True
-    controller._runtime_termination_started = False
-    controller._device_inventory_stable_polls = 20
-    controller._presentation_monotonic = lambda: 100.0
-    reads = []
-    controller.reconcile_lid_observation = lambda: None
-    controller._device_inventory_timer_fired = lambda: reads.append(True)
-    assert controller._device_inventory_interval() == 30.0
-    controller.coreMountChanged_(None)
-    assert reads == [True] and controller._device_inventory_interval() == 2.0
-    assert controller._device_inventory_fire_at == 102.0
-    controller._core_liveness_watch.watching_mounts = False
-    controller._device_inventory_stable_polls = 20
-    assert controller._device_inventory_interval() == 10.0

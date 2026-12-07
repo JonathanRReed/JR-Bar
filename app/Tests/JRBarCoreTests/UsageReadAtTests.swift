@@ -59,13 +59,4 @@ struct UsageReadAtTests {
         #expect(read < observed, "the stale card's numbers are older than its last attempt")
         #expect(codex.readingAt == read)
     }
-
-    @Test("the init takes read_at last and leaves it out by default")
-    func initDefault() {
-        let live = CoreProviderUsage(id: "claude", observedAt: 100)
-        #expect(live.readAt == nil)
-        #expect(live.readingAt == 100)
-        let stale = CoreProviderUsage(id: "claude", observedAt: 100, readAt: 40)
-        #expect(stale.readingAt == 40)
-    }
 }

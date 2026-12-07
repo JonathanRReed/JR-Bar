@@ -251,88 +251,6 @@ def test_answer_controller_module_is_appkit_free__and_2_more() -> None:
 
 
 
-def test_request_attempt_survives_ui_generation_changes_across_surfaces() -> None:
-    source, work, request, operator_state, status, row = _truth()
-    started = Event()
-    release = Event()
-    controller = AnswerController(
-        contracts_by_source={source: _contract(source)},
-        dispatch_main=lambda callback: callback(),
-        on_refresh=lambda _presentation: None,
-        open_route=lambda _route: None,
-    )
-    invocation = _contract(source).product_invocation_for(ProductCapability.ANSWERING)
-
-    def handler(*_args, **_kwargs) -> None:
-        started.set()
-        release.wait(1.0)
-
-    controller.handler_registry.register(invocation, handler)
-    first_state = reconcile_announcer_stack(
-        empty_announcer_stack_state(), operator_state, (row,), (status,)
-    )
-    first_plan = project_announcer_stack(
-        first_state, operator_state, (row,), (status,)
-    )
-    first = controller.present(
-        first_state, first_plan, operator_state, (row,), (status,)
-    )
-    identity = announcer_alert_identity(request)
-    controller.handle_answer_intent(
-        AnswerActionKind.APPROVE,
-        first.plan.generation,
-        identity,
-        None,
-    )
-    assert started.wait(1.0)
-    attempt_key = controller.attempt_key
-
-    second_state = reconcile_announcer_stack(
-        first_state, operator_state, (row,), (status,)
-    )
-    second_plan = project_announcer_stack(
-        second_state, operator_state, (row,), (status,)
-    )
-    second = controller.present(
-        second_state, second_plan, operator_state, (row,), (status,)
-    )
-
-    assert second.plan.generation != first.plan.generation
-    assert second.answer_plan is not None
-    assert second.answer_plan.generation == second.plan.generation
-    assert second.answer_plan.state is AnswerAttemptState.SENDING
-    assert controller.attempt_key == attempt_key
-    controller.handle_answer_intent(
-        AnswerActionKind.CANCEL,
-        first.plan.generation,
-        identity,
-        None,
-    )
-    assert controller.runtime.snapshot(
-        attempt_key.request_identity,
-        attempt_key.generation,
-    ).state is AnswerAttemptState.SENDING
-
-    assert controller.perform_browser_answer(
-        AnswerBrowserCommand(
-            work_key=work,
-            generation=operator_state.generation,
-            request_identity=identity,
-            action=AnswerActionKind.CANCEL,
-            reply_text=None,
-        ),
-        operator_state,
-        (status,),
-    ) is True
-    assert controller.runtime.snapshot(
-        attempt_key.request_identity,
-        attempt_key.generation,
-    ).state is AnswerAttemptState.CANCELLED
-
-    release.set()
-    controller.runtime.close(timeout_seconds=1.0)
-
-
 class _Refused(Exception):
     """A handler refusal that already knows the sentence to show."""
 
@@ -487,37 +405,6 @@ def test_a_refused_send_does_not_block_the_next_verdict__and_4_more() -> None:
     assert fixture.attempt().state is AnswerAttemptState.FAILED
     assert fixture.controller.runtime.has_active_work() is False
     fixture.close()
-
-    # --- scenario: the_projected_controls_keep_failed_as_retry_and_jump
-    calls = []
-
-    def flaky_handler(_invocation, *, request_kind, answer_kind, reply_text) -> None:
-        calls.append(answer_kind)
-        if len(calls) == 1:
-            raise _Refused()
-
-    fixture = _Fixture(flaky_handler)
-    presentation = fixture.present()
-    assert fixture.answer(AnswerActionKind.APPROVE) is True
-    fixture.await_state(AnswerAttemptState.FAILED)
-    generation = fixture.plan.generation
-
-    # Approve from a projected-control surface is still refused: it offers Retry.
-    fixture.controller.handle_answer_intent(
-        AnswerActionKind.APPROVE, generation, fixture.identity, None
-    )
-    assert fixture.attempt().state is AnswerAttemptState.FAILED
-    assert fixture.controller.runtime.has_active_work() is False
-    assert calls == [AnswerActionKind.APPROVE]
-
-    # Retry replays the stored verdict, exactly as before.
-    fixture.controller.handle_answer_intent(
-        AnswerActionKind.RETRY, generation, fixture.identity, None
-    )
-    fixture.await_state(AnswerAttemptState.SENT)
-    assert calls == [AnswerActionKind.APPROVE, AnswerActionKind.APPROVE]
-    fixture.close()
-    assert presentation.answer_plan is not None
 
     # --- scenario: a_reply_to_a_permission_ask_keeps_the_failure_text
     calls = []

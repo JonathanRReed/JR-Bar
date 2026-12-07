@@ -62,17 +62,6 @@ struct ReplyDraftTests {
         }
     }
 
-    @Test("an empty write clears the draft — send confirmation uses it")
-    func emptyClearsDraft() {
-        withScratchDefaults { defaults in
-            let store = PanelStore(core: CoreModel(), draftsDefaults: defaults, screenBarShown: false)
-            let a = ask()
-            store.setReplyDraft("half typed", for: a)
-            store.setReplyDraft("", for: a)
-            #expect(store.replyDraft(for: a) == "")
-        }
-    }
-
     @Test("a reply goes through the shared desk; only a confirmed send clears the draft")
     func replyClearsOnConfirm() async {
         await withScratchDefaults { defaults in
@@ -109,18 +98,6 @@ struct ReplyDraftTests {
             #expect(store.replyDraft(for: ask(request: "req-5")) == "")
             #expect(store.replyDraft(for: ask(request: "req-55")) == "draft 55")
         }
-    }
-
-    @Test("a scratch suite's values are gone once its test is done")
-    func scratchSuiteIsRemoved() {
-        let suite = ScratchDefaults.suiteName("draftsBounded()")
-        #expect(URL(fileURLWithPath: suite).lastPathComponent.hasPrefix("jrbar.tests.draftsBounded."))
-        let defaults = ScratchDefaults.open(suite)
-        defaults.set("half typed", forKey: "probe")
-        #expect(defaults.string(forKey: "probe") == "half typed")
-        ScratchDefaults.remove(suite)
-        #expect(UserDefaults(suiteName: suite)?.string(forKey: "probe") == nil)
-        #expect(!FileManager.default.fileExists(atPath: ScratchDefaults.plist(suite).path))
     }
 
     @Test("mini mode writes `presentation`; the toggle reads it back")

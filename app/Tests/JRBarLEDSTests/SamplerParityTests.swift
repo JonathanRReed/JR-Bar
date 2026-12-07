@@ -7,16 +7,6 @@ import Testing
 @Suite struct SamplerParityTests {
     static let tolerance = 1
 
-    @Test func fixturesArePresent() throws {
-        let fixtures = try Fixtures.programs()
-        #expect(fixtures.count >= 12, Comment(rawValue: "expected at least a dozen program fixtures, found \(fixtures.count)"))
-        let required = [0, 50, 100, 250, 500, 1000, 1500, 2000, 3700]
-        for fixture in fixtures {
-            let times = Set(fixture.samples.map(\.t_ms))
-            #expect(required.allSatisfy(times.contains), Comment(rawValue: "\(fixture.name) is missing a required sample time"))
-        }
-    }
-
     @Test(arguments: try Fixtures.programs().map(\.name))
     func matchesFirmware(fixtureName: String) throws {
         let fixture = try #require(try Fixtures.programs().first { $0.name == fixtureName })

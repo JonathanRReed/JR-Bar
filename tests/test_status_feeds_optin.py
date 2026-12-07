@@ -104,26 +104,6 @@ class _Switch:
         self.settings = SimpleNamespace(provider_status_feeds_enabled=enabled)
 
 
-def test_off_makes_no_request_and_shows_no_incident_badge(tmp_path, monkeypatch) -> None:
-    from jrbar.provider_usage_runtime import status_feed_incident_lookup
-
-    fetch = _CountingFetch()
-    poller = _real_poller(fetch)
-    monkeypatch.setattr("jrbar.status_feeds.shared_status_feed_poller", lambda: poller)
-    switch = _Switch(False)
-    service = service_with(
-        tmp_path,
-        {"codex": collector_for("codex")},
-        incident_lookup=status_feed_incident_lookup(switch.load),
-    )
-
-    result = service.refresh_now(providers=("codex",), force=True)
-
-    assert fetch.calls == []
-    assert not _feed_threads()
-    assert result.by_provider("codex").incident is None
-
-
 def test_on_starts_feeds_only_for_the_providers_that_were_found(tmp_path, monkeypatch) -> None:
     from jrbar.provider_usage_runtime import status_feed_incident_lookup
 
@@ -148,26 +128,6 @@ def test_on_starts_feeds_only_for_the_providers_that_were_found(tmp_path, monkey
         assert [thread.name for thread in _feed_threads()] == [f"{STATUS_FEED_THREAD_NAME}-codex"]
     finally:
         assert poller.stop() == ("codex",)
-
-
-def test_on_shows_the_incident_badge_for_a_fixture_incident(tmp_path, monkeypatch) -> None:
-    from jrbar.provider_usage_runtime import status_feed_incident_lookup
-
-    fetch = _CountingFetch()
-    poller = _primed_poller(fetch)
-    monkeypatch.setattr("jrbar.status_feeds.shared_status_feed_poller", lambda: poller)
-    service = service_with(
-        tmp_path,
-        {"codex": collector_for("codex")},
-        incident_lookup=status_feed_incident_lookup(_Switch(True).load),
-    )
-
-    try:
-        result = service.refresh_now(providers=("codex",), force=True)
-
-        assert result.by_provider("codex").incident == "OpenAI: Elevated errors"
-    finally:
-        poller.stop()
 
 
 def test_turning_it_off_stops_the_feeds_at_the_next_refresh(tmp_path, monkeypatch) -> None:

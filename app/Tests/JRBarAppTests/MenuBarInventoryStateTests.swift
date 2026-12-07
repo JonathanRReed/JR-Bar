@@ -27,18 +27,4 @@ import Testing
         #expect(!revoked)
         #expect(utility.inventoryState == .unavailable)
     }
-
-    @MainActor
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func incompleteInventoryRenderProof() throws {
-        for width in [CGFloat(320), CGFloat(640)] {
-            try WindowsRenderProofTests.write("menu-inventory-partial-\(Int(width))",
-                                               size: CGSize(width: width, height: 170)) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Your bar").font(.headline)
-                    MenuBarInventoryNotice(state: .partial)
-                }.padding(16)
-            }
-        }
-    }
 }

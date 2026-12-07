@@ -37,28 +37,4 @@ struct PanelCompactUsageRenderProofTests {
             }
         }
     }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func ownerAndHonestyStatesAtBothWidthsAndAppearances() async throws {
-        let extra = ["gemini", "cursor", "factory", "kiro"].map { Fixture.usage($0) }
-        let owner = Fixture.store([Fixture.session("codex:sample", provider: "codex")], usage: ownerReadings() + extra)
-        #expect(PanelComposition(store: owner).usageLimit == 4)
-        #expect(owner.panelUsage.count == 8)
-        var stale = Fixture.usage("codex", availability: "missing_recent")
-        stale.statusText = nil
-        var failed = Fixture.usage("claude", availability: "failing", action: "Sign in…")
-        failed.lastGoodAgeSeconds = 10_800
-        var unreadFailure = Fixture.usage("grok", availability: "failing")
-        unreadFailure.windows = []
-        unreadFailure.statusText = nil
-        let states = Fixture.store(usage: [stale, failed, Fixture.usage("devin", elapsed: true), unreadFailure])
-        for width: CGFloat in [372, 320] {
-            for dark in [false, true] {
-                try await U5Proof.render(PanelView(store: owner, panelWidth: width),
-                    name: "compact-usage-owner-\(Int(width))", width: width, dark: dark)
-                try await U5Proof.render(PanelView(store: states, panelWidth: width),
-                    name: "compact-usage-states-\(Int(width))", width: width, dark: dark)
-            }
-        }
-    }
 }

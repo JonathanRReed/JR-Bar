@@ -138,20 +138,6 @@ struct NotchHoverTests {
         #expect(toy.islandExpanded, "a fresh hover in a live space grows")
     }
 
-    @Test("a headless grow never reaches the system haptic")
-    func headlessGrowSkipsHaptic() {
-        let (toy, store) = makeToy()
-        var ticks = 0
-        toy.haptic = { _ in ticks += 1 }
-        toy.expandFromBand()
-        #expect(toy.islandExpanded)
-        #expect(ticks == 0)
-        store.state.notch.hapticTick = false
-        toy.collapseFromBand()
-        toy.expandFromBand()
-        #expect(ticks == 0)
-    }
-
     @Test("the bare wink grows the housing down, never sideways")
     func barePeekGrowsDown() {
         // The bare housing is exactly the notch: sideways paint would

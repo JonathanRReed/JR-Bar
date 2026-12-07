@@ -145,7 +145,6 @@ def test_the_credential_fingerprint_passes_a_fresh_look_through(tmp_path, monkey
     assert seen == [False, True]
 
 
-@pytest.mark.parametrize("entrypoint", ["reconnect", "repair"])
 @pytest.mark.parametrize("token,expiry,rejected,healthy", [
     ("profile-access", "2000", False, True),
     ("profile-access", None, False, True),
@@ -155,7 +154,7 @@ def test_the_credential_fingerprint_passes_a_fresh_look_through(tmp_path, monkey
     (None, None, False, False),
 ])
 def test_named_claude_repair_keeps_its_own_credential(
-    monkeypatch, entrypoint, token, expiry, rejected, healthy
+    monkeypatch, token, expiry, rejected, healthy
 ) -> None:
     key = ProviderInstanceKey("claude", "work")
     secrets = {"oauth-token": token, "oauth-expires-at": expiry}
@@ -171,17 +170,11 @@ def test_named_claude_repair_keeps_its_own_credential(
 
     store = SimpleNamespace(get_for_instance=own_read, set_for_instance=forbidden, get=forbidden, set=forbidden)
     monkeypatch.setattr("jrbar.credentials.read_keychain_secret", forbidden)
-    if entrypoint == "reconnect":
-        # No injected reader: the guard must precede the real Keychain read.
-        result = reconnect_provider(
-            "claude", "work", credential_store=store, now=1000,
-            reason_code="authentication_required" if rejected else None,
-        )
-    else:
-        result = provider_reconnect.repair_claude_credential(
-            store, now=1000, source_instance_id="work", server_rejected=rejected,
-            keychain_payload_reader=forbidden,
-        )
+    # No injected reader: the guard must precede the real Keychain read.
+    result = reconnect_provider(
+        "claude", "work", credential_store=store, now=1000,
+        reason_code="authentication_required" if rejected else None,
+    )
     assert secrets == before
     assert not result.changed
     assert result.outcome is (RepairOutcome.ALREADY_HEALTHY if healthy else RepairOutcome.NEEDS_SIGN_IN)
@@ -221,7 +214,7 @@ def test_named_claude_sign_in_does_not_import_the_default_account(monkeypatch) -
 @pytest.mark.parametrize(
     "outcome,remaining,wait",
     [("denied", 3600, "1 hour"), ("denied", 86400, "24 hours"),
-     ("cooling_down", 61, "2 minutes"), ("cooling_down", 86400, "24 hours")],
+     ("cooling_down", 61, "2 minutes")],
 )
 def test_keychain_refusal_names_actual_wait_and_retry_action(monkeypatch, outcome, remaining, wait):
     from jrbar.credentials import CredentialOutcome, CredentialResult

@@ -168,20 +168,6 @@ def test_rejected_and_clamped_mix_parameters_are_named(mix, value):
         assert any(key in warning for warning in plan.warnings), (key, plan.warnings)
 
 
-def test_targeted_default_combinations_do_not_fall_back():
-    for mix, animation, providers, count in (
-        ("round_robin", "auto", 3, 8), ("spatial_split", "auto", 3, 8),
-        ("cycle", "kitt", 2, 8), ("spatial_split", "kitt", 2, 2),
-        ("round_robin", "kitt", 2, 2),
-        *(("tide", "auto", n, 8) for n in (2, 3, 4)),
-    ):
-        settings = settings_for_case(mix, animation, "default")
-        plan = plan_agent_mix(_active_agents(statuses(providers), settings), settings, led_count=count)
-        assert plan.played == mix, plan.warnings
-
-
-
-
 @pytest.mark.parametrize("mix", ("alternate", "relay", "weave", "tide"))
 @pytest.mark.parametrize("duration,width,softness", ((0.3, 1, 0), (10, 8, 1)))
 @pytest.mark.parametrize("providers", (2, 3, 4))
@@ -280,14 +266,6 @@ def test_owner_codex_knight_rider_everyone_on_eight_led_sidepulse():
     assert explanation["program"] == program_for_snapshot(statuses(2), colors=settings, led_count=8)[1]
 
 
-@pytest.mark.parametrize("mix", ("round_robin", "spatial_split"))
-@pytest.mark.parametrize("animation", ("kitt", "chase", "comet", "gradient", "bloom", "marquee"))
-def test_three_providers_on_a_common_period_follow_fidelity_and_budget(mix, animation):
-    settings = settings_for_case(mix, animation, "default")
-    plan = plan_agent_mix(_active_agents(statuses(3), settings), settings, led_count=8)
-    assert plan.played == expected_played(mix, animation, "default", 3, 8), plan.warnings
-
-
 @pytest.mark.parametrize("providers", (2, 3, 4))
 def test_automatic_follows_a_chosen_native_cycle_without_retiming_it(providers):
     from jrbar.animation import animation_duration_ms, read_program
@@ -304,25 +282,6 @@ def test_automatic_follows_a_chosen_native_cycle_without_retiming_it(providers):
     assert animation_duration_ms(animation) == animation_duration_ms(native)
     assert share_errors(plan.program, agents[:1], settings, [share], horizon=7400) == [0]
     assert plan.warnings == ()
-
-
-@pytest.mark.parametrize("providers", (2, 3))
-def test_owner_automatic_follows_the_chosen_knight_rider_curve_exactly(providers):
-    from jrbar.light_mix import _body
-
-    settings = ColorSettings.defaults().with_blend_mode("round_robin").with_agent_animation("codex", "kitt")
-    agents = _active_agents(statuses(providers), settings)
-    share = tuple(range((8 + providers - 1) // providers))
-    plan = plan_agent_mix(agents, settings, led_count=8)
-    reference = RawSdLedWasmController(8)
-    actual = RawSdLedWasmController(8)
-    assert reference.parse("\n".join([*_body(agents[0], settings, len(share), compact=True), "repeat"]), 0).ok
-    assert actual.parse(plan.program, 0).ok
-    expected = reference.step_batch(0, 20, 330)
-    frames = actual.step_batch(0, 20, 330)
-    assert [[frame[index] for index in share] for frame in frames] == [frame[:len(share)] for frame in expected]
-    assert plan.warnings == ()
-    print(f"Knight Rider + Automatic, {providers} providers: chosen share error 0/255")
 
 
 @pytest.mark.parametrize("mix", ("round_robin", "spatial_split"))

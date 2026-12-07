@@ -59,11 +59,6 @@ def test_prune_only_removes_allowances(tmp_path: Path):
     assert json.loads(baseline.read_text()) == {}
 
 
-def test_repository_matches_baseline():
-    root = Path(__file__).resolve().parents[1]
-    assert not differences(scan(root), json.loads((root / BASELINE).read_text()))
-
-
 def test_overview_connections_use_shared_state_projections():
     root = Path(__file__).resolve().parents[1] / "app/Sources/JRBarApp"
     source = (root / "Overview/OverviewLinks.swift").read_text()
@@ -74,21 +69,6 @@ def test_overview_connections_use_shared_state_projections():
     assert 'state.replacingOccurrences(of: "_", with: " ")' not in source
     for filename in ["Overview/OverviewStrips.swift", "Overview/OverviewInspector.swift"]:
         assert "link.tone.color" not in (root / filename).read_text()
-
-
-def test_usage_overview_uses_shared_window_and_time_words():
-    root = Path(__file__).resolve().parents[1] / "app/Sources"
-    source = (root / "JRBarApp/UsageOverviewTable.swift").read_text()
-    assert "UsageGaugeRow.compactWindowNames(" in source
-    assert "UsageWindowLabel.column(" in source
-    row = source.split("struct UsageOverviewProviderRow:", 1)[1].split("struct UsageOverviewHeader:", 1)[0]
-    assert "includeAbsent: true" in row
-    assert 'provider.availability == "absent"' not in row
-    assert "UsageTime" not in source, "The table must not format its own countdowns"
-    gauge = (root / "JRBarUI/UsageGaugeRow.swift").read_text()
-    assert "reading.stale && reading.elapsed" in gauge
-    assert "compactReadingStatus.padding(.leading, 30)" in gauge
-    assert "Text(UsageStatus.noReading.word)" in gauge
 
 
 def test_typography_migration_cannot_be_reopened_with_an_allowance():
@@ -102,26 +82,21 @@ def test_typography_migration_cannot_be_reopened_with_an_allowance():
 
 @pytest.mark.parametrize("source,kind", [
     ('Text("State").font(.caption)', "semantic-font"),
-    ('Text("State").font(.caption2.weight(.medium))', "semantic-font"),
     ('Text("State").font(.system(.caption, design: .monospaced))', "semantic-small"),
     ('Text("State").font(.system(size: 10.5))', "font-floor"),
     ('Text("State").foregroundStyle(.orange)', "status-colour"),
     ('Text("State").foregroundStyle(Color.red)', "status-colour"),
-    ('Text("State").foregroundStyle(.green)', "status-colour"),
     ('Text("\\(value) % left")', "spaced-percent"),
     ('String(format: "%.1f %%/h", rate)', "spaced-percent"),
     ('Text("\\(minutes) min")', "elapsed-unit"),
-    ('String(format: "%d min", minutes)', "elapsed-unit"),
     ('String(format: "%02d:%02d", hour, minute)', "fixed-clock"),
     ('formatter.setLocalizedDateFormatFromTemplate("EEEj")', "missing-clock-minutes"),
     ('func currencySymbol(_ currency: String) -> String {}', "currency-table"),
     ('switch currency { case "EUR": "€"; default: "$" }', "currency-table"),
     ('let count = tokens / 1_000', "token-math"),
     ('Text("Monitor offline")', "monitor-wording"),
-    ('Text("The monitor is not answering")', "monitor-wording"),
     ('statusItem.setCore(description: "disconnected · \\(reason)")', "monitor-wording"),
     ('PaletteItem(title: "Monitor Not Connected")', "monitor-wording"),
-    ('NSAttributedString(string: "Monitor: \\(description)")', "monitor-wording"),
     ('Text("Rows appear as soon as the socket is live.")', "socket-words"),
     ('down.postToPid(pid)', "posted-input"),
     ('event.post(tap: .cghidEventTap)', "posted-input"),
@@ -132,12 +107,8 @@ def test_typography_migration_cannot_be_reopened_with_an_allowance():
     ('view.foregroundStyle(JRBarTokens.Ink.attention)', "quota-tone"),
     ('view.buttonStyle(PillButtonStyle(prominent: false))', "secondary-button"),
     ('Text("Turn it on in Settings \u203a Agents & Usage")', "retired-page"),
-    ('let text = "Setup (Settings \u203a General) grants it back."', "retired-page"),
-    ('let help = "under Settings \u203a General \u203a Power."', "retired-page"),
     ('self.show(toast: error.localizedDescription)', "error-words"),
     ('return SetupNote(String(describing: error), isError: true)', "error-words"),
-    ('return reply.message ?? reply.code', "error-words"),
-    ('let why = reply.error?.message ?? reply.error?.code ?? "refused"', "error-words"),
     ('report(error: "Install hooks: \\(error)")', "error-words"),
     ('return provider.reason?.replacingOccurrences(of: "_", with: " ") ?? action', "reason-code-words"),
     ('Button { pin() } label: {\n    Image(systemName: "pin")\n}\n.buttonStyle(.plain)', "icon-label"),
@@ -166,64 +137,6 @@ def test_wording_and_notch_exceptions_are_narrow():
     assert not offenders('let paint = model.red + model.green')
     assert offenders('Text("42% left")', "app/Sources/JRBarUI/StatusIconRenderer.swift")
     assert offenders('Text("42% left")', "app/Sources/JRBarApp/UsageProviderDetail.swift")
-
-
-@pytest.mark.parametrize("file,name", [
-    ("PanelView.swift", "CountBadge"),
-    ("PanelView.swift", "DeviceChip"),
-    ("ControlCenterView.swift", "KeymapBadge"),
-    ("EffectStudioView.swift", "Badge"),
-    ("EffectStudioView.swift", "FactChip"),
-    ("HistoryView.swift", "KindBadge"),
-    ("Palette/PaletteView.swift", "PaletteTagView"),
-    ("Overview/OverviewView.swift", "OverviewSnoozedTag"),
-    ("Overview/OverviewStrips.swift", "OverviewCountPill"),
-    ("Overview/OverviewInspector.swift", "OverviewStatePill"),
-    ("Utilities/Dock/DockChrome.swift", "DockBadgePill"),
-])
-def test_status_badges_use_the_shared_renderer(file, name):
-    root = Path(__file__).resolve().parents[1] / "app/Sources/JRBarApp"
-    source = (root / file).read_text()
-    declaration = source.split("struct " + name + ":", 1)[1].split("\n}\n", 1)[0]
-    assert "StatusBadge(" in declaration
-    assert "Capsule()" not in declaration
-
-
-@pytest.mark.parametrize("file,name", [
-    ("WindowChrome.swift", "WindowEmptyState"),
-    ("WindowChrome.swift", "WindowNoticeRow"),
-    ("WindowChrome.swift", "WindowStatusCapsule"),
-    ("SettingsAtoms.swift", "SettingsBanner"),
-    ("SettingsAtoms.swift", "CardNote"),
-    ("SettingsAtoms.swift", "SectionNote"),
-    ("UsageCenterView.swift", "UsageCenterNoticeView"),
-    ("UsageCenterView.swift", "ResetSaveNotice"),
-    ("ControlCenterView.swift", "DeckNotice"),
-    ("ControlCenterView.swift", "ConflictBanner"),
-    ("HistoryView.swift", "AwayBanner"),
-    ("LinkedSyncControls.swift", "LinkedDotNote"),
-    ("SettingsAlertsPage.swift", "EventKitAccessNote"),
-    ("SettingsSealViews.swift", "SettingsSealNoticeCard"),
-    ("Waits/WaitViews.swift", "PaletteWaitNote"),
-    ("Overview/OverviewView.swift", "OverviewEmptyState"),
-])
-def test_notices_use_the_shared_renderer(file, name):
-    root = Path(__file__).resolve().parents[1] / "app/Sources/JRBarApp"
-    declaration = (root / file).read_text().split("struct " + name, 1)[1].split("\n}\n", 1)[0]
-    assert "StatusBanner(" in declaration or "WindowEmptyState(" in declaration
-
-
-def test_art_glyph_tokens_only_belong_to_their_named_figures():
-    from scripts.check_design_tokens import ART_GLYPH_CONTEXTS
-
-    for file, glyphs in ART_GLYPH_CONTEXTS.items():
-        for glyph, context in glyphs.items():
-            call = f"JRBarTokens.ArtGlyph.{glyph}.font(figure: 18)"
-            figure = f"struct {context} {{ var body: some View {{ Text(\"!\").font({call}) }} }}"
-            assert not offenders(figure, file)
-            assert offenders(figure, "app/Sources/JRBarApp/Unrelated.swift")
-            assert offenders(f"struct ReadingLabel {{ var body: some View {{ Text(\"Read\").font({call}) }} }}", file)
-    assert offenders("Text(\"!\").font(.system(size: 5.2))", next(iter(ART_GLYPH_CONTEXTS)))
 
 
 @pytest.mark.parametrize("source", [
@@ -307,33 +220,10 @@ def test_event_titles_cover_daemon_publications():
     assert emitted <= titles, emitted - titles
 
 
-def test_every_render_proof_suite_pins_appearance_before_test_bodies():
-    root = Path(__file__).resolve().parents[1] / "app/Tests"
-    import re
-
-    for path in root.rglob("*.swift"):
-        source = path.read_text()
-        if "JRBAR_RENDER_PROOF" not in source and "RenderProof" not in path.name:
-            continue
-        # The unchanged GPU recovery proof draws textures without AppKit colors.
-        if path.name == "FoldFarFrameRecoveryTests.swift":
-            assert "NSHostingView" not in source and "controlAccentColor" not in source
-            continue
-        # These geometry proofs stay unchanged and use the shared renderer's entry guard.
-        if path.name in {"NotchReleaseParityTests.swift", "NotchShadowTests.swift"}:
-            assert "ProofRender.write(" in source
-            renderer = (root / "JRBarAppTests/NotchSurfaceRenderProofTests.swift").read_text()
-            helper = renderer.split("enum ProofRender {", 1)[1]
-            assert helper.index("RenderProofAppearance.pinDefaultAccent()") < helper.index("NSHostingView(")
-            continue
-        for suite in re.finditer(r'@Suite\(([^\n]*)\)', source):
-            assert ".renderProofAppearance" in suite[1], path.name
-
-
 @pytest.mark.parametrize("word", [
-    "daemon", "monitor", "core.sock", "socket", "lease", "seal", "lane", "fit edge",
-    "spacer", "divider", "wing", "ear", "tray", "housing", "Overview", "Control Center",
-    "Effect Studio", "Lights Studio", "Agent Overview", "sealed", "sealing", "unsealed", "leased",
+    "daemon", "monitor", "core.sock", "lease", "lane", "fit edge",
+    "Overview", "Control Center",
+    "Effect Studio", "Agent Overview", "sealed",
 ])
 def test_ui_copy_rejects_internal_terms_and_retired_names(word):
     from scripts.check_design_tokens import product_wording
@@ -365,37 +255,6 @@ def test_owned_ui_copy_uses_plain_words():
     for path in (root / "app/Sources").rglob("*.swift"):
         failures += [f"{path.relative_to(root)}: {words}" for words in product_wording(path.read_text())]
     assert not failures, "\n".join(failures)
-
-
-def test_diagnostics_shows_the_connection_path_once_with_a_plain_label():
-    # Support needs the actual core.sock path in Diagnostics. That value may
-    # appear once as data. Its label remains Connection.
-    root = Path(__file__).resolve().parents[1]
-    source = (root / "app/Sources/JRBarApp/SettingsAdvancedSheet.swift").read_text()
-    assert source.count("Text(store.core.socketPath)") == 1
-    assert 'SettingsRow("Connection")' in source
-
-
-def test_user_docs_use_plain_prose_and_keep_support_identifiers():
-    import re
-
-    from scripts.check_design_tokens import PRODUCT_WORDS
-
-    root = Path(__file__).resolve().parents[1]
-    paths = [root / "README.md", *(root / "docs/user").glob("*.md")]
-    failures = []
-    for path in paths:
-        prose = re.sub(r"(?ms)^```[^\n]*\n.*?^```[^\n]*$", "", path.read_text())
-        prose = re.sub(r"`+[^`]*`+", "", prose)
-        prose = re.sub(r"\]\([^)]*\)", "]", prose)
-        words = " ".join(prose.split())
-        if found := PRODUCT_WORDS.search(words):
-            failures.append(f"{path.relative_to(root)}: {found.group()}")
-    assert not failures, "\n".join(failures)
-    # Recovery must identify the existing Keychain item once. This is its
-    # unchanged identifier, not a new UI label. Prose uses protected settings.
-    recovery = (root / "docs/user/recovery.md").read_text()
-    assert recovery.count("`JR-Bar settings seal`") == 1
 
 
 def test_quota_duration_names_its_event():

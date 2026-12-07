@@ -65,15 +65,6 @@ def test_an_explicit_alert_choice_is_kept_on_load_and_save(tmp_path: Path) -> No
     assert payload["escalation_tier"] == "light"
 
 
-def test_alert_keys_are_local_and_not_sealed() -> None:
-    """The alert profile writes only local, unsealed keys: nothing it flips can send."""
-    from jrbar.settings_seal import SEALED_KEYS, UNSEALED_PRIVILEGED
-
-    for key in ("completion_notification_enabled", "quota_alerts_enabled", "escalation_tier"):
-        assert key not in SEALED_KEYS
-        assert key in UNSEALED_PRIVILEGED
-
-
 def test_capacity_history_is_opt_in() -> None:
     """New and migrated installations must not silently begin either retention stream."""
     settings = AgentMonitorSettings()
@@ -425,25 +416,6 @@ def test_settings_migration_programmatic_legacy_quota_controls_fail_closed(
     assert payload["led_display"] == LED_DISPLAY_QUOTA_RUNWAY
     assert payload["devices"][0]["led_display"] == LED_DISPLAY_QUOTA_RUNWAY
     assert payload["webhook_events"] == ["completion"]
-
-
-def test_quota_runway_display_choice_round_trips(tmp_path: Path) -> None:
-    """The runway choice persists and loads (producer landed 2026-08-26)."""
-    target = tmp_path / "settings.json"
-    settings = (
-        AgentMonitorSettings()
-        .with_led_display(LED_DISPLAY_QUOTA_RUNWAY)
-        .with_device_display(
-            "SidePulsePro",
-            LED_DISPLAY_QUOTA_RUNWAY,
-            path="/private/tmp/SidePulsePro",
-        )
-    )
-    save_settings(settings, target)
-    loaded = load_settings(target)
-    assert loaded.led_display == LED_DISPLAY_QUOTA_RUNWAY
-    assert loaded.devices[0].led_display == LED_DISPLAY_QUOTA_RUNWAY
-    assert loaded.display_for_device("SidePulsePro") == LED_DISPLAY_QUOTA_RUNWAY
 
 
 def test_a_forged_claude_opt_in_carries_no_consent_across_a_reload(

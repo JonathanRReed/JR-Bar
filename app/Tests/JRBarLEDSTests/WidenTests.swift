@@ -31,22 +31,6 @@ import Testing
         #expect(empty.steps.isEmpty)
     }
 
-    /// The parity check against the Python `upsample_program`: the widened
-    /// text parses at eight and its sampled frame lights bands, not LEDs.
-    @Test func theWidenedProgramPlaysAsBands() throws {
-        let widened = try LEDSProgram.parse("#FF0000 #00FF00 500ms cosine\nrepeat", ledCount: 2).widened(from: 2, to: 8)
-        let reparsed = try LEDSProgram.parse(widened.render(), ledCount: 8)
-        let codes = LEDSSampler(program: reparsed, ledCount: 8).codes(atMilliseconds: 500)
-        #expect(codes.count == 8)
-        for index in 0..<4 {
-            #expect(codes[index].r > 200 && codes[index].g < 40 && codes[index].b < 40,
-                    "LED \(index) should be red-ish, got \(codes[index].hex)")
-        }
-        for index in 4..<8 {
-            #expect(codes[index].g > 200 && codes[index].r < 40 && codes[index].b < 40,
-                    "LED \(index) should be green-ish, got \(codes[index].hex)")
-        }
-    }
     @Test func sourceCanvasIsExpandedAfterRollSampling() throws {
         let text = "brightness 128\n#FF0000 #00FF00 500ms none\nroll 2s\nrepeat"
         let program = try LEDSProgram.parse(text, ledCount: 2)

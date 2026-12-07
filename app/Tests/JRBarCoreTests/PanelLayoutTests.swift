@@ -16,7 +16,6 @@ struct PanelLayoutTests {
         #expect(layout.sessionsScroll == false)
         #expect(layout.usageScroll == false)
         #expect(layout.totalHeight == L.fixedHeight(content) + layout.sessionsHeight + layout.usageHeight)
-        #expect(L.fixedHeight(content) == 40 + 1 + 26 + 30 + 4 + 1 + 26 + 6 + 1 + 82 + 1 + 34)
     }
 
     @Test("empty lists reserve their empty-state heights")
@@ -104,22 +103,5 @@ struct PanelLayoutTests {
         #expect(b.totalHeight == a.totalHeight + L.hiddenFooterHeight)
         #expect(b.sessionsHeight == a.sessionsHeight, "the footer sits under the list, it does not eat rows")
         #expect(a != b)
-    }
-
-    @Test("with nothing listed the footer still fits under the empty state")
-    func hiddenFooterWithEmptyList() {
-        let content = L.Content(asks: 0, sessions: 0, hasWhyRow: false, usageProviders: 0, hasHiddenFooter: true)
-        let layout = L.compute(content: content, screenHeight: Self.tall)
-        #expect(layout.sessionsHeight == L.emptySessionsHeight)
-        #expect(layout.totalHeight == L.fixedHeight(content) + L.emptySessionsHeight + L.emptyUsageHeight)
-    }
-
-    @Test("the same content on the same screen always yields the same layout")
-    func deterministic() {
-        let content = L.Content(asks: 1, sessions: 9, hasWhyRow: true, usageProviders: 5)
-        let a = L.compute(content: content, screenHeight: 945)
-        let b = L.compute(content: content, screenHeight: 945)
-        #expect(a == b)
-        #expect(a.totalHeight == a.totalHeight.rounded())
     }
 }

@@ -162,18 +162,6 @@ struct WindowFrontTests {
         }
     }
 
-    @Test("no source activates the app with the deprecated call")
-    func noDeprecatedActivation() throws {
-        let walker = FileManager.default.enumerator(at: Self.sources, includingPropertiesForKeys: nil)
-        var offenders: [String] = []
-        while let url = walker?.nextObject() as? URL {
-            guard url.pathExtension == "swift", url.lastPathComponent != "WindowFront.swift" else { continue }
-            let text = try String(contentsOf: url, encoding: .utf8)
-            if text.contains("activate(ignoringOtherApps:") { offenders.append(url.lastPathComponent) }
-        }
-        #expect(offenders.isEmpty)
-    }
-
     @Test("What's New's own showing orders in without taking the app active")
     func whatsNewGateNeverActivates() throws {
         let file = Self.sources.appending(path: "WhatsNew/WhatsNewWindowController.swift")

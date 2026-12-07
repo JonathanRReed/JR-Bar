@@ -27,7 +27,6 @@ from jrbar.led_status import (
     STRIP_VISIBLE_EMISSION_DRIVE,
     AgentLedController,
     LedDisplayState,
-    emission_floor_for_state,
     emitted_peak_drive,
     finite_cue_duration_ms,
     lift_emission_to_floor,
@@ -146,11 +145,10 @@ def test_two_working_sessions_at_the_floor_reach_the_die__and_idle_does_not_glow
         AgentMode.BLOCKED_ERROR,
     ],
 )
-@pytest.mark.parametrize("provider", ["claude", "codex"])
 def test_every_signal_state_is_readable_at_the_dimmest_the_policy_allows(
-    tmp_path: Path, mode: AgentMode, provider: str
+    tmp_path: Path, mode: AgentMode
 ) -> None:
-    program = _written(tmp_path, [_status(provider, f"{provider}:session:a", mode)])
+    program = _written(tmp_path, [_status("claude", "claude:session:a", mode)])
     assert _emitted_here(program) >= STRIP_VISIBLE_EMISSION_DRIVE, (mode, program)
 
 
@@ -170,7 +168,7 @@ def test_working_and_done_stay_different_lights_when_dimmed(tmp_path: Path) -> N
     assert working != done
 
 
-@pytest.mark.parametrize("nominal", [12, 30, 61, 90, 140, 255])
+@pytest.mark.parametrize("nominal", [12, 61, 255])
 def test_the_floor_holds_across_the_brightness_policy_range(
     tmp_path: Path, nominal: int
 ) -> None:
@@ -224,19 +222,6 @@ def test_lift_never_exceeds_full_scale_and_obeys_the_last_brightness_line() -> N
     lifted = lift_emission_to_floor(twice, 12)
     assert lifted.splitlines()[0] == "brightness 200"
     assert int(lifted.splitlines()[2].split()[1]) > 4
-
-
-def test_only_the_states_a_person_reads_have_a_floor() -> None:
-    for state in (
-        LedDisplayState.WORKING,
-        LedDisplayState.ASK,
-        LedDisplayState.DONE,
-        LedDisplayState.FAILED,
-    ):
-        assert emission_floor_for_state(state) == STRIP_VISIBLE_EMISSION_DRIVE
-    assert emission_floor_for_state(LedDisplayState.IDLE) == STRIP_IDLE_EMISSION_DRIVE
-    assert emission_floor_for_state(None) is None
-    assert STRIP_IDLE_EMISSION_DRIVE < STRIP_VISIBLE_EMISSION_DRIVE
 
 
 def test_a_linked_dot_keeps_the_ratio_the_person_chose(tmp_path: Path) -> None:

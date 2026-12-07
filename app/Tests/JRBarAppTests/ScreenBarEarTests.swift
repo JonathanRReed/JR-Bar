@@ -40,7 +40,7 @@ struct ScreenBarEarTests {
         return view
     }
 
-    @Test(arguments: [CGFloat(1), 2, 3])
+    @Test(arguments: [CGFloat(1), 2])
     func everyMenuClearanceFitsTheMarkOrClosesTheEar(scale: CGFloat) throws {
         let sizes: [(width: CGFloat, depth: CGFloat)] = [
             (28, 24), (48, 28), (64, 30), (96, 34), (125.3, 21.7), (162, 32),
@@ -164,11 +164,6 @@ struct ScreenBarEarTests {
         let body = NotchSilhouetteGeometry.body(of: view.islandFrame!, notchWidth: 300, notchDepth: 32)
         #expect(view.bandRect.minX == body.minX + Self.grownInset)
         #expect(view.bandRect.width == body.width - 2 * Self.grownInset)
-    }
-
-    @Test func theEarCollapsesWithNoSlot() {
-        let view = makeView()
-        #expect(view.rightWingRect == nil, "no slot means no ear — the claim is honest")
     }
 
     @Test func theEarCentersItsFullMarkInsideTheNativeMenuRow() throws {

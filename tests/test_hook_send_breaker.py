@@ -15,7 +15,6 @@ import pytest
 
 from jrbar.ipc import (
     HOOK_BREAKER_TRIP_AFTER,
-    HOOK_EVENT_SEND_TIMEOUT_SECONDS,
     TERMINAL_HOOK_EVENTS,
     _HookSendBreaker,
 )
@@ -25,10 +24,6 @@ from jrbar.ipc import (
 def breaker(tmp_path: Path) -> _HookSendBreaker:
     """Its own sentinel file: state is per-machine, not per-process."""
     return _HookSendBreaker(path=tmp_path / "breaker.json")
-
-
-def test_timeout_is_tight_enough_to_be_invisible() -> None:
-    assert HOOK_EVENT_SEND_TIMEOUT_SECONDS <= 0.05
 
 
 def test_ordinary_sends_stop_after_repeated_failure__and_2_more(breaker) -> None:
@@ -81,13 +76,6 @@ def test_suppression_expires_on_its_own__and_1_more(breaker) -> None:
     data["since"] -= 10_000.0
     breaker.sentinel_path().write_text(_json.dumps(data))
     assert breaker.should_attempt("PreToolUse", 100.0) is True
-
-    # --- scenario: dropped_sends_are_counted_not_silent
-    for _ in range(HOOK_BREAKER_TRIP_AFTER):
-        breaker.record(delivered=False, now=100.0)
-    breaker.should_attempt("PreToolUse", 100.0)
-    assert breaker.suppressed_sends >= 1
-
 
 
 

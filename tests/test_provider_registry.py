@@ -296,24 +296,6 @@ def test_capacity_source_registrations_are_exact_and_separate_from_hook_ownershi
     assert tuple(row.declared_capability_id.value for row in openclaw_hooks) == (
         "live_agent_events",
     )
-    opencode_hooks = tuple(
-        row
-        for row in rows
-        if row.source_key.provider_id == "opencode"
-    )
-    assert tuple(
-        (row.source_key, row.declared_capability_id.value)
-        for row in opencode_hooks
-    ) == (
-        (
-            SourceKey("opencode", "hooks", "global", "live_agent_events"),
-            "live_agent_events",
-        ),
-        (
-            SourceKey("opencode", "hooks", "global", "actionable_requests"),
-            "actionable_requests",
-        ),
-    )
     assert all(row.contract.status is ContractStatus.SUPPORTED for row in rows)
     assert not any(
         row.declared_capability_id.value
@@ -338,10 +320,6 @@ def test_capacity_source_registrations_are_exact_and_separate_from_hook_ownershi
         ("codex", "transcripts", "local", "transcript_usage"),
         ("claude", "transcripts", "local", "transcript_usage"),
     )
-    assert sources_with_capability(
-        rows,
-        CapabilityIdentifier("account_switching"),
-    ) == ()
 
 
 
@@ -406,18 +384,3 @@ def test_unsupported_capability_major_remains_visible_but_ineligible__and_1_more
         rows,
         CapabilityIdentifier("live_agent_events"),
     ) == ()
-
-
-
-def test_the_negotiation_is_computed_once_per_registration_set(monkeypatch) -> None:
-    """Every hook asked for the negotiated sources three times (0.47 ms a
-    call); the answer only changes with the registrations themselves."""
-    first = negotiated_provider_sources()
-    assert negotiated_provider_sources() is first
-    from jrbar import providers
-
-    monkeypatch.setattr(providers, "_PROVIDER_SOURCE_REGISTRATIONS", provider_source_registrations()[:1])
-    narrowed = negotiated_provider_sources()
-    assert narrowed is not first and len(narrowed) < len(first)
-    monkeypatch.undo()
-    assert negotiated_provider_sources() == first

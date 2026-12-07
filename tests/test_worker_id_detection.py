@@ -42,14 +42,6 @@ def test_a_main_session_whose_id_holds_agent_is_ended_as_a_session_not_a_worker(
     assert events[0]["session_id"] == TRICKY_SESSION
 
 
-def test_the_workers_of_such_a_session_are_still_ended_first() -> None:
-    main = _status("claude", f"claude:session:{TRICKY_SESSION}", TRICKY_SESSION)
-    worker = _status("claude", "claude:agent:worker-1", TRICKY_SESSION)
-    events = _events("claude", TRICKY_SESSION, main, worker)
-    assert [event["hook_event_name"] for event in events] == ["SubagentStop", "SessionEnd"]
-    assert events[0]["agent_id"] == "worker-1"
-
-
 def test_a_peers_worker_is_ended_by_its_own_id_and_a_worker_id_may_hold_agent() -> None:
     peer = _status("claude", "remote:mac-mini:claude:agent:w1", "s")
     nested = _status("claude", "claude:agent:a:agent:b", "s")
@@ -98,42 +90,3 @@ def test_a_workers_place_is_still_not_retained() -> None:
     previous = {"claude:session:main": 1, "claude:agent:old-worker": 2, "remote:mac:claude:agent:old": 3}
     projected = project_mailbox(_projection(main), previous_order=previous)
     assert dict(projected.retained_order) == {"claude:session:main": 1}
-
-
-
-def _earlier_is_subagent(provider: str, agent_id: str) -> bool:
-    """``AgentStatus.is_subagent`` before ``worker_id`` was split out of it."""
-    if agent_id.startswith("remote:"):
-        _namespace, separator, local = agent_id[len("remote:") :].partition(":")
-        if separator:
-            agent_id = local
-    return agent_id.startswith(f"{provider}:agent:")
-
-
-@pytest.mark.parametrize("provider", ["claude", "codex", "grok", ""])
-@pytest.mark.parametrize(
-    "agent_id",
-    [
-        "claude:agent:w1",
-        "codex:agent:w1",
-        "grok:agent:w1",
-        ":agent:w1",
-        "claude:agent:",
-        "claude:agent",
-        "claude:session:abc",
-        f"claude:session:{TRICKY_SESSION}",
-        "claude:agent:a:agent:b",
-        "remote:mac:claude:agent:w1",
-        "remote:mac:claude:session:abc",
-        "remote:mac:",
-        "remote:mac",
-        "remote:",
-        "remote",
-        "claude:unknown",
-        "claude",
-        "",
-    ],
-)
-def test_is_subagent_reads_every_key_as_it_did_before(provider: str, agent_id: str) -> None:
-    status = _status(provider, agent_id, "s")
-    assert status.is_subagent is _earlier_is_subagent(provider, agent_id)

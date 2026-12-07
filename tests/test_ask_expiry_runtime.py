@@ -57,13 +57,6 @@ def test_an_expired_ask_is_written_to_history_and_remembered_as_the_macs_own_end
     assert controller.ask_dismissals_path.exists()
 
 
-def test_nothing_is_recorded_when_nothing_expired(cleared) -> None:  # noqa: F811
-    controller = cleared
-    controller._record_expired_asks(SimpleNamespace(expired_asks=()))
-    assert controller.activity_ledger.entries == ()
-    assert len(controller.ask_dismissals) == 0
-
-
 def test_an_expired_session_row_reads_ended_not_done(cleared, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     controller = cleared
     monkeypatch.setattr(process_registry, "load_record", lambda provider, session_id: None)

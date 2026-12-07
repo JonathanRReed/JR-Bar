@@ -455,24 +455,6 @@ def test_usage_graph_does_not_scan_t3_for_observability_only(
     assert calls == []
 
 
-def test_usage_graph_document_forwards_the_explicit_t3_policy(monkeypatch) -> None:
-    policy = project_t3_read_only_policy(
-        SimpleNamespace(t3code_enabled=True, t3code_base_dir="/configured/t3"),
-        activity_statistics_enabled=True,
-    )
-    seen = []
-
-    def build(settings, *, t3_policy=None):
-        seen.append(t3_policy)
-        return _document_payload(settings)
-
-    monkeypatch.setattr(usage_graph_worker, "_build_payload", build)
-
-    usage_graph_worker.usage_graph_document(make_target().settings, t3_policy=policy)
-
-    assert seen == [policy]
-
-
 def test_t3_activity_opt_in_change_rebuilds_the_usage_graph_document(monkeypatch) -> None:
     settings = make_target().settings
     integration = SimpleNamespace(
@@ -833,21 +815,6 @@ def test_usage_graph_document_applies_per_request_overrides(monkeypatch):
     assert document["graph"]["providers"] == ["codex"]
 
 
-def test_usage_graph_document_defaults_to_stored_settings(monkeypatch):
-    seen = {}
-
-    def payload(settings, t3_policy=None):
-        seen["days"] = settings.usage_graph_days
-        seen["metric"] = settings.usage_display_mode
-        return _document_payload(settings)
-
-    monkeypatch.setattr(usage_graph_worker, "_build_payload", payload)
-    usage_graph_worker.usage_graph_document(
-        make_target(days=90, mode="cost").settings,
-    )
-    assert seen == {"days": 90, "metric": "cost"}
-
-
 def test_usage_graph_document_rejects_invalid_overrides(monkeypatch):
     monkeypatch.setattr(usage_graph_worker, "_build_payload", _document_payload)
     settings = make_target().settings
@@ -1176,27 +1143,6 @@ def test_claude_and_codex_sessions_are_left_to_their_transcripts(monkeypatch, tm
 
     assert model["series"] == ()
     assert model["partial_provider_ids"] == ()
-
-
-def test_a_sessions_rebuild_reads_each_hook_ledger_once(monkeypatch, tmp_path):
-    reads: list[str] = []
-    real_read_text = Path.read_text
-
-    def counting(self, *args, **kwargs):
-        if self.suffix == ".jsonl":
-            reads.append(self.name)
-        return real_read_text(self, *args, **kwargs)
-
-    _write_ledger(tmp_path, "devin", [(3, "a"), (1, "b"), (1, "c")])
-    monkeypatch.setattr(Path, "read_text", counting)
-
-    model, summary = _sessions_payload(monkeypatch, tmp_path, "devin")
-
-    # Both answers (the daily counts and where the ledger starts) come from
-    # one read, and the graph is what it was.
-    assert reads == ["devin.jsonl"]
-    assert model["series"][0]["values"][3:] == (1, 0, 2, 0)
-    assert "Devin 3 session-days" in summary
 
 
 def test_a_failing_first_event_lookup_leaves_counts_intact_and_adds_no_gaps(

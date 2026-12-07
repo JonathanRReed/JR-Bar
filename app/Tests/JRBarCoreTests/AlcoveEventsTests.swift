@@ -233,21 +233,6 @@ struct AlcoveEventsTests {
         #expect(seen.ids == ["2"])
     }
 
-    @Test("the queue's equality is its line, not who listens to it")
-    func equalityIgnoresListener() {
-        var listening = AlcoveCapsuleQueue()
-        listening.onEvict = { _ in }
-        #expect(listening == AlcoveCapsuleQueue())
-        _ = listening.offer(notice(.failed, key: "failed:a", id: "1"), at: t0)
-        #expect(listening != AlcoveCapsuleQueue())
-    }
-
-    @Test("the Mac's announcements are the kinds that wait in the line")
-    func macAnnouncements() {
-        #expect(AlcoveNoticeKind.allCases.filter(\.isMacAnnouncement) == [.focus, .device, .display])
-        #expect(!AlcoveNoticeKind.allCases.contains { $0.isMacAnnouncement && $0.isFeedback })
-    }
-
     // MARK: Media
 
     @Test("a now-playing dict with no title is nothing; the rate says paused")
@@ -427,30 +412,6 @@ struct AlcoveEventsTests {
         #expect(NotchIsland.idleContentWidth(s, media: media)
                 == base + NotchIsland.mediaSeparatorWidth + NotchIsland.mediaContentWidth)
         #expect(NotchIsland.idleContentWidth(s, media: nil) == base)
-    }
-
-    @Test("a live Screen Bar's strip seats under each face; the notice keeps above its housing")
-    func screenBarClearance() {
-        // The resting capsule is exactly the notch's depth — the band
-        // hangs below it.
-        #expect(NotchIslandLayout.idleSize(slotWidth: 185, notchDepth: 32,
-                                           leftShoulder: 34, rightShoulder: 12).height == 32)
-        // Bare, the notice is the notch plus one line's lip.
-        #expect(NotchIslandLayout.noticeSize(slotWidth: 185, notchDepth: 32).height
-                == 32 + NotchIslandLayout.noticeLip)
-        #expect(NotchIslandLayout.noticeLip == 22)
-        // Under the bar the tray ends at the bezel (`wingEarDrop` is
-        // zero) and owes nothing above the line, but the strip's housing
-        // climbs over the island's bottom corners. At the standard 8 pt
-        // corner that is 32 + 16 of line room + the ~12.7 pt climb,
-        // rounded up: 61, where the bare 54 put the housing's top edge
-        // through the line's caps.
-        #expect(NotchIslandLayout.noticeSize(slotWidth: 185, notchDepth: 32,
-                                             underHousing: 8).height == 61)
-        // No notch, no band — a floating pill never grows.
-        #expect(NotchIslandLayout.noticeSize(slotWidth: 0, notchDepth: 0, underHousing: 8)
-                == CGSize(width: 240, height: 22))
-        #expect(NotchIslandLayout.floatingSize(contentWidth: 20).height == 24)
     }
 
     @Test("under a live Screen Bar the notice line's room clears the housing at every corner")

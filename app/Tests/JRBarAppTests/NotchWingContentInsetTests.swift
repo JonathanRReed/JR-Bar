@@ -9,12 +9,10 @@ import JRBarUI
 struct NotchWingContentInsetTests {
     @Test func expandedContentKeepsItsBodyHeightAndClearsTheWingStrip() {
         let depth: CGFloat = 32
-        let bodyHeight: CGFloat = 260
         let original = NotchIslandLayout.expandedTopInset(notchDepth: depth)
         let reserved = NotchToy.cardContentTopPad(notchDepth: depth, earsDrawn: true)
         #expect(reserved == original + ScreenBarGeometry.wingEarDrop)
         #expect(reserved > depth + ScreenBarGeometry.wingEarDrop)
-        #expect((reserved + bodyHeight) - reserved == bodyHeight)
         #expect(NotchToy.cardContentTopPad(notchDepth: depth, earsDrawn: false) == original)
         #expect(NotchToy.cardContentTopPad(notchDepth: 0, earsDrawn: true)
                 == NotchIslandLayout.expandedTopInset(notchDepth: 0))

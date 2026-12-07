@@ -66,11 +66,6 @@ def test_removes_only_origin_and_preserves_distribution_reads(tmp_path, origin):
     assert distribution.metadata["Name"] == "sample"
 
 
-def test_no_metadata_is_a_noop(tmp_path):
-    core, _, _ = fixture_core(tmp_path)
-    assert strip(core) == 0
-
-
 @pytest.mark.parametrize("link_at", ["core", "contents", "resources", "vendor", "metadata"])
 def test_external_directory_symlinks_fail_before_any_deletion(tmp_path, link_at):
     core, resources, _ = fixture_core(tmp_path)

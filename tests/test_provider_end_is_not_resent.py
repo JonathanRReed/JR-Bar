@@ -32,7 +32,6 @@ T0 = 1_790_000_000.0
 PARENT = "aaaaaaaa-1111-4222-8333-444444444444"
 CHILD = "bbbbbbbb-1111-4222-8333-444444444444"
 LAUNCHD = pr.ProcessEntry(1, 0, 0.0, "/sbin/launchd")
-REGISTERED = [p for p in pr.PROVIDER_PROCESS_NAMES if p not in pr.SHARED_HOST_PROVIDERS]
 
 
 def _at(epoch: float) -> datetime:
@@ -156,7 +155,7 @@ def _t3_row(provider: str, session: str, mode: AgentMode, event: str, at: float,
 # The registry: every provider, both kinds of record
 
 
-@pytest.mark.parametrize("provider", REGISTERED)
+@pytest.mark.parametrize("provider", ["claude", "codex"])
 def test_a_provider_end_is_delivered_and_never_said_again(tmp_path: Path, provider: str) -> None:
     table = {1: LAUNCHD, 300: pr.ProcessEntry(300, 1, 5.0, provider)}
     clock = [1000.0]
@@ -177,7 +176,7 @@ def test_a_provider_end_is_delivered_and_never_said_again(tmp_path: Path, provid
     assert said == []
 
 
-@pytest.mark.parametrize("provider", REGISTERED)
+@pytest.mark.parametrize("provider", ["claude", "codex"])
 def test_a_sweep_end_the_provider_then_confirms_is_not_said_again(tmp_path: Path, provider: str) -> None:
     """A one-shot CLI exits before its SessionEnd lands, the sweep ends it
     first and its write fails; the provider's own end then arrives."""

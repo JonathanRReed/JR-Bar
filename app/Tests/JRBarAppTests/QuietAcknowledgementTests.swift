@@ -1,6 +1,5 @@
 import JRBarTestSupport
 import Foundation
-import SwiftUI
 import Testing
 @testable import JRBarApp
 @testable import JRBarCore
@@ -228,28 +227,6 @@ struct QuietAcknowledgementTests {
             #expect(usage.items().map(\.id) == usageIDs)
             try await fixture.release(error: "refused")
             _ = await action.value
-        }
-    }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func acknowledgementRenderProof() async throws {
-        try await withPanel { fixture, store in
-            store.animationsArmed = false
-            let action = store.quietFor(seconds: 1800)
-            try await fixture.pending(1)
-            try WindowsRenderProofTests.write("quiet-pending", size: WindowsRenderProofTests.panelSize(store), plate: .glass) {
-                WindowsRenderProofTests.panel(store)
-            }
-            try await fixture.release(error: "refused")
-            _ = await action.value
-            try WindowsRenderProofTests.write("quiet-refused", size: WindowsRenderProofTests.panelSize(store), plate: .glass) {
-                WindowsRenderProofTests.panel(store)
-            }
-            let entry = WhatsNewEntry(id: "synthetic", symbol: "moon", title: "Synthetic command",
-                                      detail: "Open a utility.", tryIt: .window(.usage), opens: "Opens Usage")
-            try WindowsRenderProofTests.write("whats-new-pending-row", size: CGSize(width: 440, height: 100), plate: .glass) {
-                WhatsNewView(entries: [entry], tryIt: { _ in nil }, onDone: {}).padding(16)
-            }
         }
     }
 

@@ -40,9 +40,6 @@ struct ScreenBarHardwareNoticeTests {
                                                    now: live.addingTimeInterval(ScreenBarNotices.hardwareSettle)))
         #expect(!ScreenBarNotices.hardwareSettling(liveSince: live, now: live.addingTimeInterval(60)))
         #expect(ScreenBarNotices.hardwareSettling(liveSince: nil, now: live), "not live yet is all baseline")
-        // A settle long enough for a slow card reader, short enough that
-        // a real plug a few seconds on still speaks.
-        #expect((5...15).contains(ScreenBarNotices.hardwareSettle))
     }
 
     @Test func anUnplugIsAHollowAmberMark() throws {
@@ -59,7 +56,6 @@ struct ScreenBarHardwareNoticeTests {
                                                           recent: [:], now: Self.now).slot)
         #expect(slot.symbol == "circle.grid.2x1.fill")
         #expect(slot.tone == .neutral)
-        #expect(slot.text == "PulseDot connected")
     }
 
     @Test func aRowThatVanishesWhilePresentIsALeaving() throws {

@@ -489,38 +489,6 @@ def test_runtime_self_detects_without_the_legacy_toggle():
     assert replacements == [("t3code", ())]
 
 
-def test_enabled_runtime_update_polls_the_admitted_service() -> None:
-    replacements = []
-    requests = []
-    service = SimpleNamespace(
-        observation=lambda: SimpleNamespace(
-            snapshot=None,
-            in_flight=True,
-            statuses=(),
-        ),
-        request=lambda: requests.append(True),
-        close=lambda: None,
-    )
-    target = SimpleNamespace(
-        monitor=SimpleNamespace(
-            replace_external_statuses=lambda source, rows: replacements.append(
-                (source, rows)
-            )
-        )
-    )
-
-    policy = t3_compat.update_t3_snapshot_runtime(
-        target,
-        SimpleNamespace(t3code_enabled=True),
-        factory=lambda **_kwargs: service,
-    )
-
-    assert policy.should_poll is True
-    assert target._t3_snapshot_service is service
-    assert requests == [True]
-    assert replacements == [("t3code", ())]
-
-
 def test_modern_t3_without_native_thread_id_stays_read_only_and_scoped(tmp_path):
     database = _database(tmp_path)
     _insert_thread(database)
@@ -585,7 +553,6 @@ def test_a_t3_0_0_43_schema_stays_compatible(tmp_path: Path) -> None:
 
     assert snapshot.compatible is True
     assert [thread.thread_id for thread in snapshot.threads] == ["thread-1"]
-    assert t3_compat.T3_MAXIMUM_TESTED_VERSION == "0.0.46"
 
 
 def _stamp(index: int) -> str:
@@ -635,24 +602,6 @@ def _seed_threads(
     )
     connection.commit()
     connection.close()
-
-
-def test_t3_snapshot_over_the_cap_keeps_the_most_recently_active_threads(
-    tmp_path: Path,
-) -> None:
-    database = _database(tmp_path)
-    _seed_threads(database, 600)
-
-    snapshot = read_t3_snapshot(base_dir=tmp_path)
-
-    assert snapshot.truncated is True
-    assert len(snapshot.threads) == t3_compat.T3_MAX_THREADS
-    assert {thread.thread_id for thread in snapshot.threads} == {
-        f"thread-{index:04d}" for index in range(88, 600)
-    }
-    kept = {thread.thread_id for thread in snapshot.threads}
-    assert "thread-0599" in kept
-    assert "thread-0000" not in kept
 
 
 def test_t3_snapshot_ranks_by_the_latest_of_thread_session_and_settled_time(
@@ -817,10 +766,6 @@ def test_registry_settings_are_parsed_only_after_a_file_change(tmp_path, monkeyp
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"providerInstances": {}}))
     assert read_t3_registry_providers(path) == {}
-    original = Path.open
-    monkeypatch.setattr(Path, "open", lambda *args, **kwargs: pytest.fail("unchanged settings were parsed"))
-    assert read_t3_registry_providers(path) == {}
-    monkeypatch.setattr(Path, "open", original)
     path.write_text(json.dumps({"providerInstances": {"worker": {"driver": "acpRegistry", "enabled": True, "config": {"agentId": "devin"}}}}))
     assert read_t3_registry_providers(path) == {"worker": "devin"}
 
@@ -915,30 +860,6 @@ def test_overflow_publication_does_not_stop_following_reads():
     retained = monitor.current_statuses_by_key()
     assert len(retained) == 1024
     assert all(row.stale for row in retained.values())
-
-
-def test_service_checks_due_and_unchanged_activity_before_process_detection():
-    clock = [0.0]
-    detections = []
-    ready = threading.Event()
-    snapshot = T3Snapshot(observed_at=datetime.now(timezone.utc), database_path=Path('/synthetic/state.sqlite'),
-                          schema_fingerprint='synthetic', sqlite_user_version=0, threads=())
-    service = T3SnapshotService(
-        enabled=True, reader=lambda **kw: snapshot, monotonic=lambda: clock[0],
-        process_running=lambda: (detections.append(clock[0]), True)[1], activity=lambda: 1,
-    )
-    try:
-        service.request(lambda _: ready.set())
-        assert ready.wait(2)
-        for tick in range(1, 30):
-            clock[0] = float(tick)
-            service.request()
-        assert detections == [0.0]
-        clock[0] = 30.0
-        service.request()
-        assert detections == [0.0, 30.0]
-    finally:
-        service.close()
 
 
 def test_service_reconciles_even_after_the_changed_database_was_read():

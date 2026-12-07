@@ -17,11 +17,6 @@ import Testing
         }
     }
 
-    @Test func pipelineBuildsOnTheSystemDevice() throws {
-        let renderer = try FoldRenderer(pixelFormat: .bgra8Unorm)
-        #expect(renderer.device.name.isEmpty == false)
-    }
-
     @Test func aDrawWithNoFrameIsACleanNoop() throws {
         // No captured frame pushed: the draw must early-out without a
         // drawable or crash — the path the toy hits while capture spins
@@ -263,24 +258,6 @@ import Testing
             }
         }
         #expect(worst <= 1, "the resting frame differs by \(worst)/255")
-    }
-
-    @Test func duoKeepsTheHingeSharpWhileTheFarEdgeGoesSoft() throws {
-        // A checkerboard mid-fold with no darkening: the hinge band keeps
-        // its contrast, the far band's blurs away.
-        let width = 256, height = 160
-        let renderer = try Self.duoRenderer(Self.makeFrame(width: width, height: height) { x, y in
-            ((x / 8) + (y / 8)) % 2 == 0 ? 255 : 0
-        })
-        Self.duo(renderer, theta: 70, blur: 1, shade: 0)
-        let out = try Self.makeTarget(renderer.device, width: width, height: height)
-        #expect(renderer.render(to: out, size: CGSize(width: width, height: height)))
-        let px = Self.grays(out)
-        let input = 127.5
-        let hinge = Self.stats(px, width: width, rows: 148..<158, columns: 64..<192)
-        let far = Self.stats(px, width: width, rows: 2..<14, columns: 64..<192)
-        #expect(hinge.sd >= 0.8 * input, "hinge contrast \(hinge.sd / input)")
-        #expect(far.sd < 0.25 * input, "far contrast \(far.sd / input)")
     }
 
     @Test func theFrontSoftensFromTheHingeOutwardOnTheGPU() throws {

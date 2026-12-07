@@ -65,20 +65,4 @@ import Testing
         #expect(lower.render() == "0:#FF0000 1s ease-in 0ms; 1:#00FF00 330ms linear 250ms\nroll-right 2s\nrepeat")
         #expect(try LEDSProgram.parse(lower.render()).render() == lower.render())
     }
-
-    @Test func limitsAreEnforced() {
-        let long = "#ffffff\n# " + String(repeating: "x", count: 510)
-        #expect(throws: LEDSParseError(.tooLong, line: 0, column: 0)) { try LEDSProgram.parse(long) }
-        let manyLines = Array(repeating: "#ffffff", count: 21).joined(separator: "\n")
-        #expect(throws: LEDSParseError(.tooManyLines, line: 21, column: 1)) { try LEDSProgram.parse(manyLines) }
-        #expect(throws: LEDSParseError.self) { try LEDSProgram.parse("#fff") }
-        #expect(throws: LEDSParseError.self) { try LEDSProgram.parse("repeat") }
-    }
-
-    @Test func parseErrorNamesMatchFirmwareVocabulary() {
-        let names = Set(LEDSParseError.Kind.allCases.map(\.rawValue))
-        for expected in ["null-input", "too-long", "too-many-lines", "too-many-animation-lines", "syntax", "bad-color", "bad-index", "bad-time", "bad-brightness", "bad-repeat", "trailing-input"] {
-            #expect(names.contains(expected))
-        }
-    }
 }

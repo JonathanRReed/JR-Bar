@@ -10,29 +10,6 @@ import JRBarCore
 @Suite("Screen Bar right-ear peek")
 @MainActor
 struct ScreenBarPeekTests {
-    @Test("an unpinned menu begins closing within 130 ms after leaving")
-    func menuLeaveClosesPromptly() {
-        let timers = ManualTimers()
-        var point = CGPoint(x: 120, y: 120)
-        var shown = true
-        let presenter = NotchCardPresenter(model: makeTestCardModel())
-        presenter.presentationEnabled = false
-        let interaction = ScreenBarInteraction(card: presenter, hitRects: { [] }, focus: { nil })
-        interaction.pointerLocation = { point }
-        interaction.peekState = { (shown: shown, pinned: false) }
-        interaction.peekZoneAt = { CGRect(x: 100, y: 100, width: 40, height: 40).contains($0) }
-        interaction.peekHoverTimer = { delay, work in timers.arm(delay, work) }
-        interaction.onPeek = { if $0 == .close || $0 == .leave { shown = false } }
-        defer { interaction.stop() }
-        interaction.pointerMoved()
-        point = CGPoint(x: 300, y: 300)
-        interaction.pointerMoved()
-        timers.advance(by: 0.11)
-        #expect(shown)
-        timers.advance(by: 0.02)
-        #expect(!shown)
-    }
-
     @Test("returning within the menu grace cancels closing and a pinned menu stays open")
     func menuReturnAndPinKeepItOpen() {
         let timers = ManualTimers()
@@ -273,14 +250,6 @@ struct ScreenBarPeekTests {
     }
 
     // MARK: The pointer
-
-    @Test func theEarZoneIsThePeeksAndNeverTheCards() {
-        #expect(ScreenBarInteraction.pointerRegion(onPeekZone: true, onPeek: false, inHitRegion: true) == .peek)
-        #expect(ScreenBarInteraction.pointerRegion(onPeekZone: false, onPeek: true, inHitRegion: true) == .peek,
-                "crossing the band to a glyph is still the peek's corridor")
-        #expect(ScreenBarInteraction.pointerRegion(onPeekZone: false, onPeek: false, inHitRegion: true) == .band)
-        #expect(ScreenBarInteraction.pointerRegion(onPeekZone: false, onPeek: false, inHitRegion: false) == .outside)
-    }
 
     @Test func aPressOnThePeekIsItsOwnAndAPressElsewhereFoldsIt() {
         #expect(ScreenBarInteraction.peekPress(onPanel: true, onZone: false, peekShown: true) == .panel)

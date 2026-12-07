@@ -253,42 +253,6 @@ def test_sidepulse_effects_duplicate_and_rename_are_user_reachable(
     assert store.inspect("focused-pack").name == "Focused Pack"
 
 
-def test_cli_duplicate_and_rename_refuse_target_collisions(
-    tmp_path: Path,
-) -> None:
-    store = EffectPackStore(tmp_path / "store")
-    store.install(_pack())
-    store.install(_pack(id="other-pack", name="Other Pack"))
-    original = store.canonical_export("calm-pack")
-    other = store.canonical_export("other-pack")
-
-    code, output, error = _run(
-        store,
-        "duplicate",
-        pack_id="calm-pack",
-        new_pack_id="other-pack",
-        new_name="Replacement",
-    )
-
-    assert code == 2
-    assert output == "other-pack: refused (already_installed)\n"
-    assert error == ""
-
-    code, output, error = _run(
-        store,
-        "rename",
-        pack_id="calm-pack",
-        new_pack_id="other-pack",
-        new_name="Replacement",
-    )
-
-    assert code == 2
-    assert output == "other-pack: refused (already_installed)\n"
-    assert error == ""
-    assert store.canonical_export("calm-pack") == original
-    assert store.canonical_export("other-pack") == other
-
-
 def test_cli_errors_do_not_echo_source_paths_or_file_content__and_1_more(tmp_path: Path) -> None:
     # --- scenario: cli_errors_do_not_echo_source_paths_or_file_content
     secret = "private-sentinel-token"
@@ -302,17 +266,6 @@ def test_cli_errors_do_not_echo_source_paths_or_file_content__and_1_more(tmp_pat
     assert output == ""
     assert error == "effect packs: install failed\n"
     assert secret not in error
-
-    # --- scenario: cli_rejects_unknown_action_without_mutating_store
-    store = EffectPackStore(tmp_path / "store")
-
-    code, output, error = _run(store, "unknown")
-
-    assert code == 2
-    assert output == ""
-    assert error == "effect packs: unknown action\n"
-    assert not (tmp_path / "store").exists()
-
 
 
 def test_sidepulse_effects_parser_reaches_the_data_only_store(

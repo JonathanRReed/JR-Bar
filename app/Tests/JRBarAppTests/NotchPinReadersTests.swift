@@ -95,15 +95,6 @@ struct NotchPinReadersTests {
         #expect(model.privacyLine == nil)
     }
 
-    @Test("a headless card has no reader, so the line it was given stays through a pin")
-    func headlessCardKeepsItsLine() {
-        let model = makeTestCardModel()
-        model.privacyLine = "Microphone · Zoom"
-        model.pinned = true
-        #expect(model.privacyLine == "Microphone · Zoom")
-        model.pinned = false
-    }
-
     // MARK: Calendar
 
     @Test("the calendar reads only once pinned, off main, and a fold drops a late reading")

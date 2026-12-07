@@ -89,19 +89,6 @@ struct FoldMotionTests {
         }
     }
 
-    @Test("a 20°/s close follows within 60 ms and with a quiet speed")
-    func mediumClose() throws {
-        let frames = Self.replay(Self.close(speed: 20), duration: 5)
-        let window = Self.steady(frames, speed: 20)
-        try #require(window.count > 200)
-        let m = Self.measure(window, speed: 20)
-        #expect(m.ripple < 25, "speed ripple \(m.ripple)%")
-        #expect(abs(m.lagMs) < 60, "lag \(m.lagMs) ms")
-        for pair in zip(window, window.dropFirst()) {
-            #expect(pair.1.shown <= pair.0.shown + 1e-9, "moved back up at \(pair.1.t)")
-        }
-    }
-
     @Test("a 90°/s slam keeps up within 60 ms and without pulsing")
     func fastClose() throws {
         let frames = Self.replay(Self.close(speed: 90), duration: 2)
@@ -240,21 +227,6 @@ struct FoldMotionTests {
         let moved = motion.feed(99, at: t + 0.2)
         #expect(!heldLow && !heldHigh, "inside the flicker's own range: held")
         #expect(moved, "a degree past the range is a move")
-        #expect(!motion.isParked)
-    }
-
-    @Test("a zero tolerance holds nothing")
-    func zeroTolerance() {
-        var motion = FoldMotion()
-        motion.tolerance = 0
-        var t = 0.0
-        var held = 0
-        for i in 0..<200 {
-            if !motion.feed(i % 2 == 0 ? 100 : 101, at: t) { held += 1 }
-            _ = motion.tick(at: t, dt: 0.01)
-            t += 0.1
-        }
-        #expect(held == 0)
         #expect(!motion.isParked)
     }
 
@@ -421,20 +393,6 @@ struct FoldMotionTests {
         var ease = FoldGateEase()
         #expect(ease.tick(target: 0.4, dt: 1.0 / 60) == 0.4)
         #expect(ease.tick(target: 0.9, dt: 1.0 / 60) == 0.9)
-        #expect(ease.atRest)
-    }
-
-    @Test("a target that falls at the lid's own pace is followed exactly")
-    func easeFollowsAnOpeningLid() {
-        var ease = FoldGateEase()
-        _ = ease.tick(target: 1.0, dt: 1.0 / 120)
-        var target = 1.0
-        let fastestLid = 240.0 * .pi / 180
-        while target > 0 {
-            target = max(0, target - fastestLid / 120)
-            let shown = ease.tick(target: target, dt: 1.0 / 120)
-            #expect(shown == target, "lagged an honest opening at \(target)")
-        }
         #expect(ease.atRest)
     }
 

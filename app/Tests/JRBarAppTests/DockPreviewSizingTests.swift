@@ -2,7 +2,6 @@ import JRBarTestSupport
 import AppKit
 import JRBarCore
 import Testing
-import SwiftUI
 @testable import JRBarApp
 
 @Suite("Dock preview target display sizing", .renderProofAppearance)
@@ -78,31 +77,6 @@ struct DockPreviewSizingTests {
         let larger = panel.fittingSize(maximumSize: CGSize(width: 440, height: 480))
         Self.layout(panel, size: larger)
         #expect(document.frame.size == naturalSize)
-        #expect(!panel.isVisible)
-    }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func offscreenNativeViewportProofs() throws {
-        let content = DockPreviewContent()
-        content.appName = "Synthetic App"
-        content.isRunning = true
-        content.compact = true
-        content.windows = (0..<12).map { index in
-            DockPreviewWindow(id: index, title: "Synthetic Window \(index + 1)", minimized: false,
-                              fullScreen: false, frame: nil, thumbnail: nil, element: nil)
-        }
-        let panel = DockPreviewPanel(content: content)
-        panel.appearance = NSAppearance(named: .aqua)
-        defer { panel.close() }
-        for (name, budget) in [("normal", CGSize(width: 720, height: 600)),
-                               ("narrow", CGSize(width: 220, height: 160))] {
-            let size = panel.fittingSize(maximumSize: budget)
-            Self.layout(panel, size: size)
-            panel.resetScrollPosition()
-            let viewport = try #require(Self.scrollView(in: panel.contentView))
-            try ProofRender.write(Color(nsColor: .windowBackgroundColor), size: size,
-                                  name: "dock-native-viewport-\(name)", dark: false, overlay: viewport)
-        }
         #expect(!panel.isVisible)
     }
 

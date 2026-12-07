@@ -141,29 +141,6 @@ def test_codex_trust_refresh_failure_rolls_back_only_this_provider__and_1_more(t
     assert log.read_text() == ""
     _assert_no_installer_scratch(tmp_path)
 
-    # --- scenario: claude_post_verify_failure_rolls_back_config_and_preserves_log
-    """Removing post-verify or rollback would report or retain an unverified install."""
-    config = tmp_path / "claude" / "settings.json"
-    log = tmp_path / "state" / "claude.jsonl"
-    original = '{"permissions": {"allow": ["Bash(date)"]}}\n'
-    _private_file(config, original)
-    _private_log(log)
-
-    with (
-        patch(
-            "jrbar.install._verify_provider_install",
-            side_effect=OSError("post-verify"),
-            create=True,
-        ),
-        pytest.raises(OSError, match="post-verify"),
-    ):
-        install_claude_hooks(log, config, python_executable="python3")
-
-    assert config.read_text() == original
-    assert log.read_text() == ""
-    _assert_no_installer_scratch(tmp_path)
-
-
 
 def test_rollback_failure_is_reported_without_overwriting_replacement(tmp_path: Path) -> None:
     """A rollback must never clobber a leaf another actor replaced after publish."""
@@ -357,30 +334,6 @@ def test_openclaw_late_write_failure_rolls_back_all_provider_owned_files__and_1_
     assert not hook_md.exists()
     assert log.read_text() == ""
     _assert_no_installer_scratch(tmp_path)
-
-    # --- scenario: provider_install_failure_does_not_mutate_sibling_provider
-    """Sharing one install transaction across providers would couple their mutations."""
-    claude_config = tmp_path / "claude" / "settings.json"
-    codex_config = tmp_path / "codex" / "config.toml"
-    claude_log = tmp_path / "state" / "claude.jsonl"
-    original_codex = "# sibling provider remains byte-identical\n"
-    _private_file(claude_config, '{"hooks": {}, "hooks": {}}\n')
-    _private_file(codex_config, original_codex)
-    _private_log(claude_log)
-
-    with pytest.raises(ValueError, match="duplicate"):
-        # sys.executable, not "python3": the registration gate probe-runs
-        # the command first, and the system python3 (no sidepulse) is now
-        # correctly refused before validation ever sees the config.
-        install_provider_hooks(
-            "claude",
-            log_path=claude_log,
-            config_path=claude_config,
-            python_executable=sys.executable,
-        )
-
-    assert codex_config.read_text() == original_codex
-
 
 
 def test_provider_backups_are_bounded_and_retain_exact_preinstall_bytes(

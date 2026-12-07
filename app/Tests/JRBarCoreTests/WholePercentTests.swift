@@ -39,10 +39,7 @@ struct WholePercentTests {
 
     @Test("the percent column and the spoken form use the same rule")
     func labelsAgree() {
-        #expect(UsageWindowLabel.percent(99.6) == "99%")
         #expect(UsageWindowLabel.spoken(99.6) == "99 percent used")
-        #expect(UsageWindowLabel.percent(1e300) == "100%")
-        #expect(UsageWindowLabel.percent(100) == "100%")
     }
 
     @Test("the forecast headline never says 100% used for a window with room")

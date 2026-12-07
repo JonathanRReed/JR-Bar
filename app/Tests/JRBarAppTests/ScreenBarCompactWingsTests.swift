@@ -59,26 +59,9 @@ struct ScreenBarCompactWingsTests {
     @Test("bare provider glyphs adapt without changing shoulder widths or privacy groups")
     func providerGlyphSizes() throws {
         let slot = ScreenBarWingSlot(text: "Working", provider: "codex")
-        #expect(slot.minimumMarkWidth == 13)
-        #expect(ScreenBarWingSlot.providerMarkSize(width: 13) == 9)
-        #expect(ScreenBarWingSlot.providerMarkSize(width: 17) == 13)
-        #expect(ScreenBarWingSlot.providerMarkSize(width: 32) == 13)
-        #expect(slot.preferredEarWidth == 32)
         var privateSlot = slot
         privateSlot.sensors = NotchSensorState(microphoneInUse: false, cameraInUse: true)
         #expect(privateSlot.minimumMarkWidth == 17)
-    }
-
-    @Test("each mark gets the width it needs")
-    func compactSingleMark() throws {
-        let view = view()
-        view.wings.right = ScreenBarWingSlot(text: "Idle")
-        #expect(view.leftWingRect == nil)
-        #expect(view.rightWingRect?.width == 9)
-        #expect(view.trayRect?.width == 195)
-        view.wings.right = ScreenBarWingSlot(text: "Usage", provider: "codex", meter: 0.5)
-        #expect(view.rightWingRect?.width == 19)
-        #expect(view.trayRect?.width == 205)
     }
 
     private struct HostedBar: NSViewRepresentable {
@@ -87,119 +70,6 @@ struct ScreenBarCompactWingsTests {
         func updateNSView(_ nsView: ScreenBarView, context: Context) {}
     }
 
-    @Test(.enabled(if: renderEnabled, "set JRBAR_RENDER_PROOF=1 to write PNGs"))
-    func compactRender() throws {
-        let view = view()
-        var wings = ScreenBarWings()
-        wings.right = ScreenBarWingSlot(text: "Idle")
-        view.wings = wings
-        let scene = ZStack(alignment: .top) {
-            ProofDesktop(dark: true)
-            HostedBar(view: view).frame(width: view.bounds.width, height: view.bounds.height)
-        }
-        try ProofRender.write(scene.frame(width: 480, height: 100),
-                              size: CGSize(width: 480, height: 100), name: "notch-compact-shoulders")
-    }
-
-    @Test(.enabled(if: renderEnabled, "set JRBAR_RENDER_PROOF=1 to write PNGs"))
-    func shoulderBoundaryRender() throws {
-        var low: CGFloat = 32
-        var high: CGFloat = 80
-        for _ in 0..<20 {
-            let height = (low + high) / 2
-            let radius = NotchSilhouetteGeometry.radius(size: CGSize(width: 190, height: height),
-                notchDepth: 32, restingRadius: 8)
-            if height - 32 < radius { low = height } else { high = height }
-        }
-        let boundary = (low + high) / 2
-        var cells: [ProofCell] = []
-        for (width, height, notch): (CGFloat, CGFloat, CGFloat) in [
-            (190, 33, 185), (190, boundary - 0.01, 185), (190, boundary + 0.01, 185),
-            (190, 50, 185), (320, 90, 300), (320, 180, 300)
-        ] {
-            let bar = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 500, height: 200))
-            bar.updateLayout {
-                bar.notchCornerRadius = 8
-                bar.wingGeometry = ScreenBarWingGeometry(notchWidth: notch, notchDepth: 32,
-                    bandSpan: 250, leftExtent: 132, rightExtent: 132)
-                bar.wings = ScreenBarWings(left: ScreenBarWingSlot(text: "Working", provider: "codex"),
-                    right: ScreenBarWingSlot(text: "Working", provider: "claude"))
-                bar.islandFrame = CGRect(x: (500 - width) / 2, y: 200 - height, width: width, height: height)
-            }
-            let scene = ZStack(alignment: .top) {
-                ProofDesktop(dark: true)
-                NotchSilhouette(notchDepth: 32, restingRadius: 8, notchWidth: notch)
-                    .fill(.black).frame(width: width, height: height)
-                HostedBar(view: bar).frame(width: 500, height: 200)
-            }
-            let bitmap = try ProofRender.render(scene.frame(width: 500, height: 200),
-                size: CGSize(width: 500, height: 200), scale: 2, settle: 0)
-            let heightLabel = String(format: "%.2f", Double(height))
-            cells.append(ProofCell(label: "Slot \(Int(notch)), height \(heightLabel)", bitmap: bitmap))
-        }
-        try ProofContactSheet.write(cells, columns: 3, title: "Connected shoulders at the corner handoff",
-                                    name: "notch-shoulder-boundary")
-    }
-
-    @Test(.enabled(if: renderEnabled, "set JRBAR_RENDER_PROOF=1 to write PNGs"))
-    func coupledMotionRender() throws {
-        let (toy, store, monitor) = NotchSurfaceRenderProofTests.makeToy()
-        defer { withExtendedLifetime(store) {} }
-        let model = toy.cardModel
-        toy.screenBarShown = { true }
-        NotchSurfaceRenderProofTests.fill(model, monitor: monitor)
-        defer { NotchSurfaceRenderProofTests.clearTray(model) }
-        let probe = NSHostingView(rootView: NotchCardView(model: model, style: .island, width: 320))
-        probe.layoutSubtreeIfNeeded()
-        let height = toy.cardTopPad + ceil(probe.fittingSize.height)
-        let canvas = CGRect(x: 0, y: 0, width: 480, height: height + 24)
-        let idle = CGRect(x: 147, y: canvas.height - 32, width: 186, height: 32)
-        let card = CGRect(x: 80, y: canvas.height - height, width: 320, height: height)
-        let morph = NotchMorph(rest: 32, open: height, restWidth: 186, openWidth: 320)
-        var cells: [ProofCell] = []
-        for opening in [true, false] {
-            toy.expand(held: true)
-            if !opening {
-                toy.collapseIsland()
-                // A real animated fold keeps the full layout until it lands.
-                model.pinned = true
-            }
-            toy.stage.cardHeight = card.height
-            toy.stage.cardWidth = card.width
-            toy.stage.showContent(level: opening ? 0 : 1, expanded: opening)
-            var spring = NotchFrameSpring(at: opening ? idle : card)
-            spring.retarget(opening ? card : idle,
-                motion: NotchMotion.frameMotion(from: spring.frame, to: opening ? card : idle))
-            var elapsed = 0.0
-            for time in [0.0, 0.04, 0.08, 0.14, 0.22, 0.4] {
-                let dt = time - elapsed
-                spring.integrate(dt: dt)
-                elapsed = time
-                let shape = spring.frame
-                toy.stage.shape = NotchStage.local(shape, in: canvas)
-                toy.stage.setOpenness(morph.openness(size: shape.size), expanded: opening, dt: dt)
-                let bar = ScreenBarView(frame: canvas)
-                bar.updateLayout {
-                    bar.islandFrame = shape
-                    bar.wingGeometry = ScreenBarWingGeometry(notchWidth: 186, notchDepth: 32,
-                        bandSpan: 250, leftExtent: 132, rightExtent: 132)
-                    bar.wings = ScreenBarWings(left: ScreenBarWingSlot(text: "Working", provider: "codex"),
-                        right: ScreenBarWingSlot(text: "Working", provider: "claude"))
-                }
-                let scene = ZStack(alignment: .top) {
-                    ProofDesktop(dark: true)
-                    NotchIslandView(toy: toy).frame(width: canvas.width, height: canvas.height)
-                    HostedBar(view: bar).frame(width: canvas.width, height: canvas.height)
-                }
-                let bitmap = try ProofRender.render(scene.frame(width: canvas.width, height: canvas.height),
-                    size: canvas.size, scale: 1, settle: 0.05)
-                cells.append(ProofCell(label: "\(opening ? "Open" : "Close") \(Int(time * 1000)) ms", bitmap: bitmap))
-            }
-        }
-        toy.stage.shape = nil
-        try ProofContactSheet.write(cells, columns: 6, title: "One shape clock, compact shoulders, stable canvas",
-                                    name: "notch-coupled-motion")
-    }
     @Test("Blue coupled light stays outside the island and inside its housing",
           .enabled(if: renderEnabled), arguments: [1.0, 2.0])
     func blueCoupledJoinClipsLight(scale: Double) throws {

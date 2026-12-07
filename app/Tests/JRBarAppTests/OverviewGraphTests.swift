@@ -357,14 +357,6 @@ import JRBarCore
         #expect(asked.sortRankKey == 0)
     }
 
-    @Test("a main session waiting on you reads as it always did")
-    func waitingMainIsUnchanged() {
-        let store = OverviewStore(core: CoreModel())
-        store.roster = [Self.entry("main", mode: "waiting_for_input", updated: 100, nextActor: "user")]
-        store.graphScope = .everything
-        #expect(store.graphNodes.map(\.activity) == [.waiting])
-    }
-
     @Test("a node picked on the Graph is the inspector's, and Show in Roster finds its row")
     func selection() {
         let store = OverviewStore(core: CoreModel())
@@ -398,13 +390,5 @@ import JRBarCore
         withObservationTracking { _ = store.graphNodes } onChange: { active.fired = true }
         store.now = store.now.addingTimeInterval(1)
         #expect(active.fired, "Active's one-hour horizon moves with the clock")
-    }
-
-    @Test("only working and waiting marks sit under the timeline")
-    func movingMarks() {
-        let moving: [SessionActivity] = [.working, .waiting]
-        for activity in SessionActivity.allCases {
-            #expect(GraphSceneModel.moves(activity) == moving.contains(activity))
-        }
     }
 }

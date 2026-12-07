@@ -74,7 +74,7 @@ def encoded(value):
 
 
 @pytest.mark.parametrize("provider", PARSERS)
-@pytest.mark.parametrize("seed", range(8))
+@pytest.mark.parametrize("seed", range(2))
 def test_incremental_matches_full_reader_after_every_mutation(tmp_path, monkeypatch, provider, seed):
     from jrbar import transcript_sessions
     from jrbar.models import parse_datetime

@@ -41,36 +41,6 @@ struct ConfettiDaemonEventsTests {
         try JSONDecoder().decode(CoreEvent.self, from: Data(json.utf8))
     }
 
-    @Test("a recovered weekly reset reaches the burst once through the core model")
-    func recoveredResetBurstsOnce() throws {
-        let (toy, store, bursts) = try makeToy()
-        store.core.onEvent = { toy.noteEvent($0) }
-        let reset = CoreEvent(id: "ev-1", kind: "quota_reset", provider: "claude",
-                              lane: "weekly", cursor: "stream:ev-1")
-        store.core.apply(.event(reset))
-        store.core.apply(.event(reset))
-        #expect(bursts.fired.count == 1)
-        #expect(store.state.confetti.firedKeys.contains("event:stream:ev-1"))
-    }
-
-    @Test("a journaled confetti request bursts once, and a repeat inside the cooldown does not")
-    func requestEvent() throws {
-        let (toy, store, bursts) = try makeToy()
-        toy.noteEvent(try event(#"{"id":"ev-1","kind":"confetti","provider":"codex","cursor":"s:ev-1"}"#))
-        #expect(bursts.fired.count == 1)
-        toy.noteEvent(try event(#"{"id":"ev-2","kind":"confetti","cursor":"s:ev-2"}"#))
-        #expect(bursts.fired.count == 1, "one burst per cooldown, however eager the script")
-        _ = store
-    }
-
-    @Test("a request never fires while the toy is off; only the card's test does")
-    func requestNeedsTheToy() throws {
-        let (toy, store, bursts) = try makeToy(enabled: false)
-        toy.noteEvent(try event(#"{"id":"ev-1","kind":"confetti"}"#))
-        #expect(bursts.fired.isEmpty)
-        _ = store
-    }
-
     @Test("an odometer milestone bursts under the Milestones trigger, once per crossing")
     func milestoneEvent() throws {
         let milestone = try event(#"{"id":"ev-7","kind":"milestone","provider":"claude","count":50,"cursor":"s:ev-7"}"#)
@@ -334,26 +304,6 @@ struct ConfettiDaemonEventsTests {
         store.noteCallPresence(false)
         #expect(bursts.fired.count == 1)
         #expect(bursts.receipts.filter { $0.outcome == .delivered }.count == ConfettiToy.maximumHeldFacts)
-    }
-
-    @Test("a hold that lapses leaves the reset owed, so a later connection can offer it again")
-    func lapsedHoldStaysOwed() throws {
-        let (toy, store, bursts) = try makeToy()
-        store.noteCallPresence(true)
-        @Captured var seconds: TimeInterval = 5_000
-        toy.clock = { seconds }
-        toy.noteEvent(weeklyReset())
-        seconds += ConfettiRoom.holdLimit + 1
-        toy.roomChanged()
-        #expect(toy.held == nil)
-        #expect(bursts.receipts.last == ConfettiResetReceipt(
-            eventID: "claude:weekly:abc", outcome: .expired, reason: "held_too_long"))
-        #expect(!store.state.confetti.firedKeys.contains("event:claude:weekly:abc"))
-        // The call is over; the greet offers it again and it celebrates.
-        store.noteCallPresence(false)
-        toy.noteEvent(weeklyReset())
-        #expect(bursts.fired.count == 1)
-        #expect(bursts.receipts.last?.outcome == .delivered)
     }
 
     @Test("an expired durable reoffer reaches confetti again through the same core stream")

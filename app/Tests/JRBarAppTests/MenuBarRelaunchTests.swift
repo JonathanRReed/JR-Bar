@@ -75,12 +75,6 @@ struct MenuBarRelaunchTests {
         StatusIconProof(itemVisibleFlag: visible, itemOnRow: onRow)
     }
 
-    @Test("a drawn real item is proof; an item that is not on the row is not")
-    func proofTable() {
-        #expect(proof(onRow: true).proven)
-        #expect(!proof().proven)
-    }
-
     @Test("an icon that cannot be proven: shown if flagged hidden, else recreated after the patience, with the placement reset on the second try")
     func watchdogEscalation() {
         var state = StatusIconWatchdogState(launchedAt: t0)

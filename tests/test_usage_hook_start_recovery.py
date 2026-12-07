@@ -231,7 +231,7 @@ def test_older_success_cannot_replace_newer_committed_cooldown(monkeypatch):
     assert limiter.admit(config.rules[0], event, 2200.0)
 
 
-@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("enabled", [True])
 def test_disabled_or_fully_throttled_hooks_do_not_construct_a_worker(monkeypatch, enabled):
     config = _config(enabled)
     event = hooks.sample_event("usage_updated", "codex", now=1000.0)

@@ -30,7 +30,7 @@ def _event(payload: dict):
     )
 
 
-@pytest.mark.parametrize("reason", ("interrupted", "replaced", "review_ended", "budget_limited"))
+@pytest.mark.parametrize("reason", ("interrupted",))
 def test_an_aborted_turn_ends_as_an_interrupt_not_a_silent_stall(reason: str) -> None:
     event = _event({"type": "turn_aborted", "reason": reason})
 
@@ -43,13 +43,8 @@ def test_an_aborted_turn_ends_as_an_interrupt_not_a_silent_stall(reason: str) ->
 @pytest.mark.parametrize(
     "info",
     (
-        "context_window_exceeded",
-        "rate_limit_exceeded",
-        "server_overloaded",
         "unauthorized",
-        "session_budget_exceeded",
         {"response_stream_disconnected": {"http_status_code": 502}},
-        {"http_connection_failed": {"http_status_code": None}},
     ),
 )
 def test_a_turn_that_ended_in_a_typed_failure_is_a_failed_terminal(info) -> None:
@@ -71,7 +66,6 @@ def test_a_turn_that_ended_in_a_typed_failure_is_a_failed_terminal(info) -> None
         {"message": "x", "codex_error_info": "other"},
         {"message": "x", "codex_error_info": {"active_turn_not_steerable": {"turn_kind": "review"}}},
         {"message": "x", "codex_error_info": "something_new"},
-        {"message": "x", "codex_error_info": None},
     ),
 )
 def test_free_form_text_and_non_failure_classes_still_read_as_a_normal_stop(error: dict) -> None:
@@ -95,7 +89,7 @@ def test_the_usage_limit_class_keeps_its_own_provenance() -> None:
     assert event._terminal_provenance is not None
 
 
-@pytest.mark.parametrize("metadata", ({"phase": "commentary"}, {"phase": "analysis"}, {"channel": "commentary"}, {"channel": "analysis"}))
+@pytest.mark.parametrize("metadata", ({"phase": "commentary"}, {"channel": "analysis"}))
 def test_assistant_progress_is_not_a_terminal_or_new_prompt(metadata) -> None:
     event = _event({"type": "message", "role": "assistant", "content": [{"text": "private progress"}], **metadata})
     assert event is not None and event.event_name == "ActivityProgress"

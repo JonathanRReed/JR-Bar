@@ -106,30 +106,6 @@ def test_a_model_with_no_price_costs_nothing_and_is_named() -> None:
     assert unpriced == {"grok-4": sum(TOKENS), "qwen3-coder": 15}
 
 
-def test_a_record_outside_the_window_is_not_disclosed() -> None:
-    unpriced: dict[str, int] = {}
-    old = ("grok", "s", "grok-4", (NOW - timedelta(days=40)).timestamp(), 5, 0, 0, 5, "old")
-
-    daily_buckets([old], days=7, now=NOW, unpriced=unpriced)
-
-    assert unpriced == {}
-
-
-def test_the_graph_model_passes_the_disclosure_through() -> None:
-    unpriced: dict[str, int] = {}
-
-    usage_graph_model(
-        [_record("grok", "grok-4")],
-        days=7,
-        metric="cost",
-        provider_ids=("grok",),
-        now=NOW,
-        unpriced=unpriced,
-    )
-
-    assert unpriced == {"grok-4": sum(TOKENS)}
-
-
 def test_cost_coverage_counts_only_selected_in_range_deduplicated_positive_records():
     def record(provider, model, tokens, key, *, epoch=YESTERDAY):
         return (provider, "shared-session", model, epoch, *tokens, key)

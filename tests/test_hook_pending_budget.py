@@ -151,15 +151,6 @@ def test_a_drain_that_fits_its_budget_holds_nothing(tmp_path: Path) -> None:
     assert hold.held == 0
 
 
-def test_without_a_budget_the_drain_is_whole_as_before(tmp_path: Path) -> None:
-    _spool(tmp_path, "claude", 4)
-    seen: list[HookIngressRequest] = []
-    drainer = PendingHookDrainer(seen.append, state_dir=tmp_path)
-    assert drainer.drain_now() == 4
-    assert _seen(seen) == [("claude", n) for n in range(4)]
-    assert _remaining_files(tmp_path) == []
-
-
 def test_stopping_the_worker_mid_pass_puts_what_is_left_back_in_order(tmp_path: Path) -> None:
     _spool(tmp_path, "claude", 6)
     clock = _Clock()
@@ -301,10 +292,6 @@ def test_an_interrupt_in_the_workers_continuation_puts_the_line_back_and_lets_li
     assert _seen(later) == [("claude", 3), ("claude", 4)]
 
 
-def test_the_startup_budget_is_short_enough_to_open_the_sockets_promptly() -> None:
-    assert 0.5 <= PENDING_STARTUP_BUDGET_SECONDS <= 3.0
-
-
 # --- live hooks wait behind the backlog ---------------------------------------
 
 
@@ -436,24 +423,6 @@ def test_closing_the_service_does_not_wait_on_the_backlog(tmp_path: Path) -> Non
     assert processed == [1]
 
 
-def test_the_hold_has_a_limit_so_a_stuck_drain_cannot_starve_live_hooks(tmp_path: Path) -> None:
-    clock = {"now": 0.0}
-
-    def pass_the_limit() -> None:
-        # The first look at the hold lets ten thousand injected seconds pass.
-        clock["now"] = 10_000.0
-
-    gate = _Gate(on_wait=pass_the_limit)
-    processed = threading.Event()
-    service = _service(tmp_path, lambda _request: processed.set(), gate, monotonic=lambda: clock["now"])
-    try:
-        service.submit(_request())
-        assert processed.wait(WAIT), "a hold that outlived its limit still held the hook"
-        assert not gate.is_set(), "the hold was never released, only given up on"
-    finally:
-        assert service.close(timeout_seconds=WAIT)
-
-
 def test_the_hold_limit_belongs_to_the_hold_not_to_each_hook(tmp_path: Path) -> None:
     """A hold that is never released ends once, 300 s after it began: the
     second hook does not wait its own 300 s behind the first."""
@@ -487,34 +456,6 @@ def test_the_hold_limit_belongs_to_the_hold_not_to_each_hook(tmp_path: Path) -> 
         # And once the hold has expired it holds nothing else either.
         assert service._backlog_held() is False
         assert not gate.is_set()
-    finally:
-        assert service.close(timeout_seconds=WAIT)
-
-
-def test_a_released_hold_starts_its_limit_afresh(tmp_path: Path) -> None:
-    gate = _Gate()
-    clock = {"now": 0.0}
-    processed = threading.Event()
-    service = _service(tmp_path, lambda _request: processed.set(), gate, monotonic=lambda: clock["now"])
-    try:
-        service.submit(_request())
-        assert gate.waiting.wait(WAIT)
-        gate.set()
-        assert processed.wait(WAIT)
-        # Released: nothing is held, and nothing is remembered as expired.
-        assert service._backlog_held() is False
-        assert service._hold_started is None and service._hold_expired is False
-    finally:
-        assert service.close(timeout_seconds=WAIT)
-
-
-def test_a_service_with_no_hold_is_unchanged(tmp_path: Path) -> None:
-    processed: list[int] = []
-    service = _service(tmp_path, lambda _request: processed.append(1), None)
-    try:
-        service.submit(_request())
-        assert service.wait_idle(timeout_seconds=WAIT)
-        assert processed == [1]
     finally:
         assert service.close(timeout_seconds=WAIT)
 

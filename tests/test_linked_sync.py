@@ -33,12 +33,10 @@ from jrbar.linked_sync import (  # noqa: E402
     apply_device_timing,
     fits_budget,
     period_locked_dot,
-    phase_ms,
     predicted_error_ms,
     retime_program,
     rotate_program,
     should_resync,
-    wrap_ms,
 )
 
 DOT_RATE = 0.9734
@@ -102,13 +100,6 @@ def test_retime_is_exact_over_the_corpus__and_3_more() -> None:
             assert abs(_lap(timed, count) - lap * DOT_RATE) <= 0.5, name
             checked += 1
     assert checked > 60
-
-    # --- scenario: the_live_idle_roll_matches_the_prototype
-    """The research prototype took the live idle roll from 12,250 ms to
-    11,924 (ideal 11,924.1)."""
-    idle = SAMPLES["idle_roll"]
-    assert _lap(idle, 8) == 12250
-    assert _lap(retime_program(idle, DOT_RATE, led_count=8), 8) == 11924
 
     # --- scenario: rotated_then_retimed_every_lap_still_lands
     """What the write boundary really writes -- rotated to the phase, then
@@ -221,11 +212,6 @@ def test_another_dot_converges_on_its_own_clock() -> None:
 
 
 def test_the_phase_and_the_predicted_error__and_2_more() -> None:
-    # --- scenario: phase_comes_from_the_strips_start_plus_trim
-    assert phase_ms(10.25, 10.0, 1000) == pytest.approx(250.0)
-    assert phase_ms(10.25, 10.0, 1000, trim_ms=-300) == pytest.approx(950.0)
-    assert wrap_ms(900.0, 1000.0) == pytest.approx(-100.0)
-
     # --- scenario: an_uncorrected_slow_dot_falls_behind_27_ms_a_second
     error = predicted_error_ms(
         initial_error_ms=0.0,

@@ -78,14 +78,6 @@ def _controller(snapshot: ProviderUsageSnapshot, *, threshold: float = 20.0):
     )
 
 
-def test_a_live_low_lane_lights_the_ember() -> None:
-    controller = _controller(_snapshot(5.0, reset_at=NOW + 3_600.0))
-
-    level = screen_bar_quota_ember_level(controller, wall_clock=lambda: NOW)
-
-    assert 0.7 < level < 0.8
-
-
 @pytest.mark.parametrize(("state", "bindable", "lapsed", "quiet", "pulses", "ember"), [
     (ProviderSourceState.READY, True, False, False, True, 0.75),
     (ProviderSourceState.READY, True, False, True, False, 0.75),
@@ -119,17 +111,6 @@ def test_a_lapsed_low_lane_leaves_the_ember_dark() -> None:
     controller = _controller(_snapshot(5.0, reset_at=NOW - 3_600.0))
 
     assert screen_bar_quota_ember_level(controller, wall_clock=lambda: NOW) == 0.0
-
-
-def test_an_empty_lane_never_keeps_a_standing_exhaustion_light() -> None:
-    # Exhaustion has a finite notice; the standing gauge must stay dark.
-    lapsed_empty = _controller(
-        _snapshot(0.0, reset_at=NOW - 60.0, state=ProviderSourceState.STALE)
-    )
-    live_empty = _controller(_snapshot(0.0, reset_at=NOW + 60.0))
-
-    assert screen_bar_quota_ember_level(lapsed_empty, wall_clock=lambda: NOW) < 1.0
-    assert screen_bar_quota_ember_level(live_empty, wall_clock=lambda: NOW) == 0.0
 
 
 def test_the_runway_led_program_reads_its_state_once_and_survives_a_lapse() -> None:

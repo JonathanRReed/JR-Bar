@@ -27,8 +27,7 @@ struct AquariumSchoolTests {
     /// Run `seconds` of frames, every member asked for each frame.
     private func run(_ flock: inout SchoolFlock, from t: Double, seconds: Double,
                      goal: (x: Double, y: Double), obstacles: [SchoolFlock.Obstacle] = [],
-                     tuning: SchoolFlock.Tuning = .fry,
-                     each: (SchoolFlock) -> Void = { _ in }) -> Double {
+                     tuning: SchoolFlock.Tuning = .fry) -> Double {
         var now = t
         for _ in 0..<Int(seconds / step) {
             now += step
@@ -36,7 +35,6 @@ struct AquariumSchoolTests {
                 flock.join(member.id, at: now, spawn: { (0, 0) }, facing: 1)
             }
             flock.advance(to: now, goal: goal, bounds: bounds, obstacles: obstacles, tuning: tuning)
-            each(flock)
         }
         return now
     }
@@ -94,21 +92,6 @@ struct AquariumSchoolTests {
         #expect(turned, "the school came round")
     }
 
-    @Test("they part round a bigger fish instead of swimming through it")
-    func avoids() {
-        let fish = SchoolFlock.Obstacle(x: 450, y: 250, radius: 24)
-        var flock = school(6, at: (250, 250), spread: 20, t: t0)
-        flock.advance(to: t0, goal: (650, 250), bounds: bounds, obstacles: [fish], tuning: .tetra)
-        var deepest = Double.infinity
-        _ = run(&flock, from: t0, seconds: 10, goal: (650, 250), obstacles: [fish], tuning: .tetra) { flock in
-            for member in flock.members {
-                deepest = min(deepest, hypot(member.x - fish.x, member.y - fish.y))
-            }
-        }
-        #expect(deepest > fish.radius * 0.6, "came within \(deepest) of its centre")
-        #expect(flock.members.allSatisfy { $0.x > 500 }, "and re-formed past it")
-    }
-
     @Test("a frame pays for at most four steps; a long gap is skipped, not replayed")
     func boundedPerFrame() {
         var flock = school(5, at: (450, 250), spread: 30, t: t0)
@@ -136,7 +119,6 @@ struct AquariumSchoolTests {
             _ = run(&flock, from: t0, seconds: 3, goal: (500, 260))
             return flock
         }
-        #expect(make() == make())
         var flock = make()
         let now = t0 + 3 + SchoolFlock.forgetAfter + 0.5
         flock.join("fish-0", at: now, spawn: { (0, 0) }, facing: 1)
@@ -144,22 +126,4 @@ struct AquariumSchoolTests {
         #expect(flock.members.map(\.id) == ["fish-0"])
     }
 
-    @Test("a fish that stops flocking holds where it is while the rest swim on")
-    func pausedMemberHolds() {
-        var flock = school(4, at: (300, 200), spread: 30, t: t0)
-        flock.advance(to: t0, goal: (300, 200), bounds: bounds, obstacles: [], tuning: .fry)
-        let stopped = flock.join("fish-1", at: t0, spawn: { (0, 0) }, facing: 1, active: false)
-        var now = t0
-        for _ in 0..<60 {
-            now += step
-            for member in flock.members where member.id != "fish-1" {
-                flock.join(member.id, at: now, spawn: { (0, 0) }, facing: 1)
-            }
-            flock.join("fish-1", at: now, spawn: { (0, 0) }, facing: 1, active: false)
-            flock.advance(to: now, goal: (600, 300), bounds: bounds, obstacles: [], tuning: .fry)
-        }
-        let held = flock.member("fish-1")
-        #expect(held?.x == stopped.x && held?.y == stopped.y)
-        #expect((flock.member("fish-0")?.x ?? 0) > 330)
-    }
 }

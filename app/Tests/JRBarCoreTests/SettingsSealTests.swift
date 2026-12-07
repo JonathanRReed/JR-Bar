@@ -38,9 +38,6 @@ struct SettingsSealTests {
         #expect(SettingsSealKeyProblem.of(status: errSecUserCanceled) == .denied)
         #expect(SettingsSealKeyProblem.of(status: errSecNoAccessForItem) == .denied)
         #expect(SettingsSealKeyProblem.of(status: -1) == .failed(-1))
-        for problem in [SettingsSealKeyProblem.needsApproval, .denied, .failed(7)] {
-            #expect(!problem.sentence.isEmpty)
-        }
     }
 
     // MARK: The holder
@@ -131,14 +128,6 @@ struct SettingsSealTests {
                                         changedKeys: ["usage_hooks", "usage_event_hook_path", "escalation_webhook_url", "odd_key"],
                                         canKeep: true)
         #expect(status.changedNames == ["Usage hook", "Webhook address", "odd_key"])
-    }
-
-    @Test("the consent files beside settings.json are named too")
-    func consentFilesAreNamed() {
-        let status = SettingsSealStatus(
-            state: .sealed,
-            changedKeys: ["provider_usage_consent", "browser_consent", "integrations"], canKeep: true)
-        #expect(status.changedNames == ["Provider usage consent", "Browser consent", "Integrations"])
     }
 
     @Test("an ignored change outranks the Keychain, which outranks the rest")

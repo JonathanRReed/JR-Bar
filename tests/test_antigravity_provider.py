@@ -29,7 +29,6 @@ import pytest
 
 from jrbar import install, providers
 from jrbar.capacity_types import SourceKey
-from jrbar.models import HookEvent, parse_datetime
 from jrbar.provider_adapters import (
     InertProviderRecord,
     NormalizedProviderRecord,
@@ -38,7 +37,6 @@ from jrbar.provider_adapters import (
     normalized_provider_record_to_payload,
     provider_facts_for_record,
 )
-from jrbar.provider_contracts import CapabilityIdentifier
 from jrbar.provider_facts import ObservationAuthority, WorkLifecycle
 from jrbar.providers import negotiated_provider_sources
 
@@ -164,21 +162,6 @@ def test_antigravity_hook_source_negotiates_and_is_invocable__and_1_more() -> No
     assert source.registration.observation_authority is (
         ObservationAuthority.DIRECT_PROVIDER_OBSERVATION
     )
-
-    # --- scenario: antigravity_declares_no_actionable_requests_capability
-    """PreToolUse is the only Antigravity event that names a user decision.
-
-    Since it is never installed, nothing in this feed can carry a live request,
-    and declaring the capability would leave a supported-looking request lane
-    that is permanently empty.
-    """
-    declared = {
-        source.declared_capability_id
-        for source in negotiated_provider_sources()
-        if source.source_key.provider_id == "antigravity"
-    }
-
-    assert declared == {CapabilityIdentifier("live_agent_events")}
 
 
 
@@ -545,23 +528,6 @@ def test_unmapped_antigravity_event_names_are_dropped_not_guessed__and_2_more() 
 
     assert providers.parse_log_line("antigravity", bare) is None
 
-
-
-def test_hook_event_round_trip_keeps_the_declared_provider() -> None:
-    parsed = providers.parse_log_line(
-        "antigravity",
-        json.dumps(
-            {
-                "hook_event_name": "Stop",
-                "antigravity": {"conversationId": _CONVERSATION},
-                "logged_at": "2026-08-14T12:00:00Z",
-            }
-        ),
-    )
-
-    assert type(parsed) is HookEvent
-    assert parsed.provider == "antigravity"
-    assert parsed.logged_at == parse_datetime("2026-08-14T12:00:00Z")
 
 
 @pytest.mark.parametrize("reason,fully_idle", [

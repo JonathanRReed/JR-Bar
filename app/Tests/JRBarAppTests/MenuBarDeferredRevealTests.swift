@@ -125,14 +125,4 @@ struct MenuBarDeferredRevealTests {
             #expect(!h.reveal.revealed)
         }
     }
-
-    @Test("an unheld focus change still hides without arming a timer")
-    func ordinaryFocusChangeHasNoTimer() {
-        let h = Harness()
-        defer { h.reveal.stop() }
-        h.reveal.triggerReveal()
-        h.reveal.frontAppChanged()
-        #expect(h.hides == 1)
-        #expect(h.fires.isEmpty)
-    }
 }

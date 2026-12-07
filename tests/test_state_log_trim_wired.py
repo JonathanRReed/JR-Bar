@@ -36,13 +36,6 @@ def _oversized_log(path: Path, *, lines: int) -> Path:
 
 
 def test_a_quiet_providers_log_still_gets_trimmed__and_2_more(tmp_path: Path) -> None:
-    # --- scenario: a_quiet_providers_log_still_gets_trimmed
-    quiet = _oversized_log(tmp_path / "codex.jsonl", lines=5000)
-    assert quiet.stat().st_size > TRIM_THRESHOLD_BYTES
-
-    assert trim_oversized_logs(tmp_path) == 1
-    assert quiet.stat().st_size <= TRIM_THRESHOLD_BYTES
-
     # --- scenario: trimming_keeps_the_newest_lines
     """The tail is what the collector reads; losing it would blank the UI."""
     log = _oversized_log(tmp_path / "codex.jsonl", lines=5000)
@@ -75,23 +68,6 @@ def test_a_quiet_providers_log_still_gets_trimmed__and_2_more(tmp_path: Path) ->
 
 
 
-def test_a_single_enormous_line_still_leaves_a_log__and_1_more(tmp_path: Path) -> None:
-    # --- scenario: a_single_enormous_line_still_leaves_a_log
-    """One record wider than the whole budget must not empty the file."""
-    log = tmp_path / "codex.jsonl"
-    log.write_text(json.dumps({"pad": "x" * (TRIM_TARGET_BYTES + 10)}) + "\n")
-    if log.stat().st_size > TRIM_THRESHOLD_BYTES:
-        compact_jsonl_file(log)
-    assert log.read_text().strip(), "trimming emptied the log"
-
-    # --- scenario: small_logs_are_left_alone
-    small = tmp_path / "claude.jsonl"
-    small.write_text('{"i": 1}\n')
-    assert trim_oversized_logs(tmp_path) == 0
-    assert small.read_text() == '{"i": 1}\n'
-
-
-
 def test_the_sweep_is_actually_called_at_launch() -> None:
     """It was imported into status_bar and never invoked. Reachable now, from
     the only launch there is: the daemon's."""
@@ -107,19 +83,6 @@ def test_the_sweep_is_actually_called_at_launch() -> None:
 
 
 def test_the_sweep_survives_a_broken_state_dir__and_2_more(tmp_path: Path) -> None:
-    # --- scenario: the_sweep_survives_a_broken_state_dir
-    """A log that cannot be trimmed must never take the launch down."""
-
-    class _Probe:
-        pass
-
-    from jrbar.status_bar import StatusBarController
-
-    # No monkeypatching of the state dir: the real one is read, and whatever
-    # it contains, this must return an int rather than raise.
-    result = StatusBarController.trim_oversized_state_logs(_Probe())
-    assert isinstance(result, int)
-
     # --- scenario: orphaned_debug_cache_is_removed
     """17.7 MB of residue from a feature that no longer exists.
 

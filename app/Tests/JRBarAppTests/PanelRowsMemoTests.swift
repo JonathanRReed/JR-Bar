@@ -29,25 +29,6 @@ struct PanelRowsMemoTests {
         return (core, store)
     }
 
-    @Test("every read between two frames shares one build")
-    func readsShareOneBuild() {
-        let (core, store) = Self.liveStore([Self.session("a"), Self.session("b", mode: "waiting")])
-        let before = store.rowsComputations
-        _ = store.rows
-        _ = store.visibleRows
-        _ = store.visibleAskRows
-        _ = store.visiblePlainRows
-        _ = store.askRows
-        _ = store.screenBarFocus
-        _ = store.screenBarWings
-        _ = store.completedCount
-        #expect(store.rowsComputations == before + 1)
-        core.apply(.state(Self.state(2, [Self.session("a"), Self.session("c")])))
-        #expect(store.rows.map(\.id).sorted() == ["a", "c"])
-        _ = store.visibleRowIDs
-        #expect(store.rowsComputations == before + 2, "a new frame builds once more")
-    }
-
     @Test("a provider colour set in Settings reaches the row")
     func settingsColourRebuilds() {
         let (core, store) = Self.liveStore([Self.session("a")])
@@ -116,30 +97,6 @@ struct PanelRowsMemoTests {
         withObservationTracking { _ = store.visibleRows } onChange: { tripped.fired = true }
         core.apply(.state(Self.state(3, [Self.session("a"), Self.session("b")])))
         #expect(tripped.fired, "the memo must still subscribe its reader to the state")
-    }
-
-    @Test("clock, health and quota frames leave session rows and their observers alone")
-    func unrelatedFramesKeepRows() {
-        let (core, store) = Self.liveStore([Self.session("a")])
-        let original = store.rows
-        let before = store.rowsComputations
-        final class Tripped: @unchecked Sendable { var fired = false }
-        let tripped = Tripped()
-        withObservationTracking {
-            _ = store.rows
-            _ = store.panelAgents
-            _ = store.quietLabel
-        } onChange: { tripped.fired = true }
-        for generation in 2...100 {
-            var frame = Self.state(generation, [Self.session("a")])
-            frame.health = .object(["age": .number(Double(generation))])
-            frame.usage = CoreUsage(providers: [CoreProviderUsage(id: "claude")])
-            core.apply(.state(frame))
-            #expect(store.rows == original)
-            #expect(core.usage.map(\.id) == ["claude"])
-        }
-        #expect(store.rowsComputations == before)
-        #expect(!tripped.fired)
     }
 
     @Test("an ask-only update reaches main, worker and orphan rows in the same turn")

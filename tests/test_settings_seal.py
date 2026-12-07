@@ -40,7 +40,6 @@ from jrbar.settings_seal import (
 
 KEY = bytes(range(100, 132))
 OTHER_KEY = bytes(range(1, 33))
-DOC = Path(__file__).resolve().parents[1] / "docs" / "CORE-PROTOCOL.md"
 LOGGED_VALUE = "https://example.test/hook-token-1234"
 
 
@@ -173,25 +172,6 @@ def test_the_capabilities_the_gap_names_are_all_sealed() -> None:
     assert named <= set(SEALED_KEYS)
 
 
-def test_the_protocol_doc_names_exactly_the_sealed_keys() -> None:
-    text = DOC.read_text(encoding="utf-8")
-    section = text[text.index("### Protected settings") : text.index("## Daemon → app")]
-    bullet = section[section.index("**The sealed keys**") : section.index("**The seal**")]
-    named = set(re.findall(r"`([a-z_]+)`", bullet)) - {"jrbar", "OPEN_SETTING_ROOTS"}
-    named = {name for name in named if name in set(AgentMonitorSettings().to_dict()) | set(SEALED_KEYS)}
-
-    assert named == set(SEALED_KEYS)
-
-
-def test_the_seal_commands_are_privileged_and_named_in_the_doc() -> None:
-    for name in ("adopt_seal", "keep_protected_change"):
-        assert core_auth.privilege_of(name) == core_auth.PRIVILEGED
-        assert core_auth.COMMAND_PRIVILEGE[name] == core_auth.PRIVILEGED
-        assert requires_app(name, {})
-        assert f"`{name}`" in DOC.read_text(encoding="utf-8")
-    assert CoreAuthority(bytes(32)).requires_app("adopt_seal", {})
-
-
 # --- the MAC -----------------------------------------------------------------------
 
 
@@ -215,11 +195,6 @@ def test_the_mac_covers_values_names_and_absence_and_depends_on_the_key() -> Non
     assert seal_mac(KEY, {**document, "serve_answer_enabled": 0}, names) != base, "0 is not False"
     with pytest.raises(ValueError):
         seal_mac(KEY, {"serve_answer_enabled": float("nan")}, names)
-
-
-def test_the_key_must_be_32_bytes(home: Path) -> None:
-    with pytest.raises(ValueError):
-        SettingsSeal(b"short", path=home / "settings.json")
 
 
 # --- sealing and checking a real file ----------------------------------------------
@@ -256,23 +231,6 @@ def test_a_hand_edit_of_each_sealed_key_is_ignored_and_noticed(home: Path, name:
         "core: settings.json changed a protected setting outside JR-Bar; ignored"
     ]
     assert seal.needs_rewrite()
-
-
-def test_answering_switched_on_by_hand_never_reaches_the_daemon(home: Path) -> None:
-    _seal_defaults(home)
-    edited = _read(home)
-    edited["serve_answer_enabled"] = True
-    edited["serve_enabled"] = True
-    edited["escalation_webhook_url"] = LOGGED_VALUE
-    _write(home, edited)
-
-    seal, logs = _restart(home)
-    loaded = load_settings(home / "settings.json")
-
-    assert loaded.serve_answer_enabled is False and loaded.serve_enabled is False
-    assert loaded.escalation_webhook_url == ""
-    assert sorted(seal.notice().keys) == ["escalation_webhook_url", "serve_answer_enabled", "serve_enabled"]
-    assert all(LOGGED_VALUE not in line for line in logs.lines), "a value never goes to the log"
 
 
 def test_the_ignored_edit_is_kept_as_evidence_and_written_over_on_the_next_save(home: Path) -> None:

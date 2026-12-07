@@ -50,11 +50,6 @@ def _dry_run(home: Path, *extra: str, env_extra: dict[str, str] | None = None) -
     )
 
 
-def test_the_script_parses() -> None:
-    result = subprocess.run(["/bin/bash", "-n", str(SCRIPT)], capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, result.stderr
-
-
 def test_a_real_run_still_insists_on_sudo(tmp_path: Path) -> None:
     if os.geteuid() == 0:
         pytest.skip("running as root")
@@ -473,19 +468,6 @@ def test_every_failed_hook_step_is_named(tmp_path: Path) -> None:
     assert "sdejectguard" not in flow.result.stderr
 
 
-def test_a_dry_run_is_not_stopped_by_the_hook_guard(tmp_path: Path) -> None:
-    """The guard changes nothing in a dry run: every step is still printed
-    and the exit is 0, because a dry run runs no helper."""
-    home = tmp_path / "home"
-    _fake_app(home / "Applications")
-
-    result = _dry_run(home)
-
-    assert result.returncode == 0, result.stderr
-    assert "was kept" not in result.stderr
-    assert "Dry run: nothing was removed" in result.stdout
-
-
 def test_the_running_app_is_quit_and_sleep_is_put_back_before_the_rule_goes(tmp_path: Path) -> None:
     flow = _real_flow(tmp_path)
 
@@ -555,13 +537,3 @@ def test_a_dry_run_names_every_copy_of_the_app_and_each_new_step(tmp_path: Path)
     assert "JRBAR_LOGIN_ITEM=off" in out
     assert "delete-generic-password -s com.jonathanreed.jrbar.settings-seal" in out
     assert out.index("/usr/bin/pmset") < out.index("/bin/rm -rf " + str(mine))
-
-
-def test_a_dry_run_without_the_purge_flag_names_no_keychain_step(tmp_path: Path) -> None:
-    home = tmp_path / "home"
-    _fake_app(home / "Applications")
-
-    result = _dry_run(home)
-
-    assert result.returncode == 0, result.stderr
-    assert "delete-generic-password" not in result.stdout

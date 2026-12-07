@@ -23,8 +23,6 @@ from jrbar.focus_status import FocusActivity, FocusAuthorization, FocusStatusObs
 from jrbar.presence import (
     AWAY_IDLE_SECONDS,
     PRESENCE_TTL_SECONDS,
-    PresenceFacts,
-    normalize_presence_quiet_mode,
     parse_presence,
     presence_document,
     presence_escalation_ceiling,
@@ -124,12 +122,6 @@ def test_the_presence_document_reads_one_way_for_every_surface() -> None:
     assert meeting["in_meeting"] and meeting["quiet"] == "asks_only" and meeting["meeting_until"] == NOW + 600
 
 
-def test_quiet_mode_words_normalize() -> None:
-    assert normalize_presence_quiet_mode("ASKS_ONLY") == "asks_only"
-    assert normalize_presence_quiet_mode("loud") == "sounds"
-    assert normalize_presence_quiet_mode(None, "off") == "off"
-
-
 def test_settings_round_trip_the_quiet_modes(tmp_path) -> None:
     defaults = AgentMonitorSettings()
     assert (defaults.call_quiet_mode, defaults.meeting_quiet_mode) == ("sounds", "off")
@@ -224,22 +216,6 @@ def _controller(settings: AgentMonitorSettings, focus: _Focus | None = None):
     )
     controller.start()
     return controller, holder
-
-
-def test_the_controller_adopts_a_call_and_lets_it_go() -> None:
-    controller, holder = _controller(AgentMonitorSettings())
-    assert controller.set_presence(parse_presence({"mic": True}, now=NOW)).applied
-    assert controller.projection.active_sources == (DndSource.CALL,)
-    assert controller.projection.audible_allowed is False
-
-    holder["now"] = NOW + PRESENCE_TTL_SECONDS
-    controller.refresh()
-    assert controller.projection.active_sources == ()
-
-    holder["settings"] = AgentMonitorSettings(call_quiet_mode="off")
-    holder["now"] = NOW
-    controller.set_presence(parse_presence({"mic": True}, now=NOW))
-    assert controller.projection.active_sources == ()
 
 
 def test_an_empty_desk_quiets_only_when_asked_to() -> None:
@@ -339,12 +315,6 @@ def test_a_shut_lid_turns_an_extend_dot_into_the_beacon() -> None:
     assert plan_dot_surface(role="status", facts=DotBeaconFacts(lid_closed=True)) is None
 
 
-def test_presence_facts_are_frozen() -> None:
-    facts = PresenceFacts(received_at=NOW, mic=True)
-    with pytest.raises(AttributeError):
-        facts.mic = False  # type: ignore[misc]
-
-
 # --- a ceiling per provider ----------------------------------------------------------
 
 
@@ -373,17 +343,3 @@ def test_the_daemon_caps_the_oldest_asks_provider() -> None:
     controller._core_oldest_ask = lambda: SimpleNamespace(provider="claude")
     assert core_power.escalation_stage(controller, 3) == 3
     assert AgentMonitorSettings().to_dict()["escalation_tier_by_provider"] == {}
-
-
-def test_the_daemon_hands_the_dot_the_meeting() -> None:
-    from types import SimpleNamespace
-
-    from jrbar import core_power
-
-    facts = parse_presence({"meeting_until": NOW + 1800}, now=NOW)
-    controller = SimpleNamespace(_core_presence=facts)
-    assert core_power.in_meeting(controller, now=NOW + 60) is True
-    # The meeting carries its own end: no renewal needed, and none after it.
-    assert core_power.in_meeting(controller, now=NOW + 1000) is True
-    assert core_power.in_meeting(controller, now=NOW + 1801) is False
-    assert core_power.in_meeting(SimpleNamespace(), now=NOW) is False

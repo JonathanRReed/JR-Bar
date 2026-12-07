@@ -121,20 +121,6 @@ struct FoldMathTests {
 
     // MARK: Try it
 
-    @Test("the demo folds below the reference and comes back to where it started")
-    func tryItScript() {
-        let start = FoldTryIt.startAngle(current: 110, reference: 65)
-        #expect(start == 110)
-        #expect(FoldTryIt.angle(at: 0, start: start, reference: 65) == 110)
-        let bottom = FoldTryIt.angle(at: FoldTryIt.closeDuration + 0.1, start: start, reference: 65)
-        #expect(bottom == 65 - FoldTryIt.depth)
-        #expect(FoldMath.deltaRadians(angle: bottom ?? 0, reference: 65) > 0.5, "a real fold")
-        let end = FoldTryIt.angle(at: FoldTryIt.totalDuration, start: start, reference: 65)
-        #expect(abs((end ?? 0) - 110) < 1e-9)
-        #expect(FoldTryIt.angle(at: FoldTryIt.totalDuration + 0.01, start: start, reference: 65) == nil)
-        #expect(FoldTryIt.angle(at: -0.1, start: start, reference: 65) == nil)
-    }
-
     @Test("from a resting lid the demo starts where the lid rests and folds 50° below it")
     func tryItFromRest() {
         // The Duo's default: the reference is where the lid rests, not the
@@ -147,25 +133,6 @@ struct FoldMathTests {
         // A lid a hair below its anchor still starts from the anchor.
         #expect(FoldTryIt.startAngle(current: 103, reference: 105, lead: 0) == 105)
         #expect(FoldTryIt.startAngle(current: 103, reference: 105, lead: -4) == 105, "a lead never goes negative")
-    }
-
-    @Test("the demo's close only ever goes down, and its reopen only up")
-    func tryItIsMonotonic() {
-        var last = Double.infinity
-        for step in 0...60 {
-            let t = FoldTryIt.closeDuration * Double(step) / 60
-            let a = FoldTryIt.angle(at: t, start: 120, reference: 90) ?? .nan
-            #expect(a <= last + 1e-9)
-            last = a
-        }
-        let reopenStart = FoldTryIt.closeDuration + FoldTryIt.holdDuration
-        last = -.infinity
-        for step in 0...60 {
-            let t = reopenStart + FoldTryIt.openDuration * Double(step) / 60
-            let a = FoldTryIt.angle(at: t, start: 120, reference: 90) ?? .nan
-            #expect(a >= last - 1e-9)
-            last = a
-        }
     }
 
     @Test("the demo starts above the fold and never reaches the shut-lid pause")

@@ -137,19 +137,6 @@ struct SettingsTransferStoreTests {
         #expect(store.status == "Imported 1 background service settings")
     }
 
-    @Test("a live document already carrying the icon style needs no write")
-    func unchangedStyleIsCopied() async throws {
-        let (_, store) = makeStore(style: "mark_numbers")
-        var writes = 0
-        store.settingWriter = { _, _ in writes += 1; return CoreReply(id: "unexpected", ok: true) }
-        let task = try #require(store.applyImport(bundle(), categories: [.monitor]))
-        await task.value
-        #expect(store.menuBarIconStyle == "mark_numbers")
-        #expect(writes == 0)
-        #expect(store.flush("menu_bar_icon_style") == nil)
-        #expect(store.lastError == nil)
-    }
-
     @Test("an unknown icon setting does not change the local style")
     func unknownStyleIsNotCopied() async throws {
         let (_, store) = makeStore(style: nil)

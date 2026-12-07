@@ -112,33 +112,6 @@ struct PanelDecidedAskTests {
 @Suite("Panel decided ask render proof", .serialized, .renderProofAppearance)
 @MainActor
 struct PanelDecidedAskRenderProofTests {
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func decidedCardBesideAnOpenOne() throws {
-        let now = WindowsRenderProofTests.t
-        let decided = CoreAsk(session: "claude:cleanup", kind: "permission", openedAt: now - 95,
-                              summary: "Clear the build folder before the release",
-                              answerable: false, replyable: false, request: "r-decided",
-                              decision: CoreAskDecision(holdUntil: now + 20, always: false, decided: true),
-                              preview: "rm -rf build dist", risk: "destructive")
-        let open = CoreAsk(session: "codex:tests", kind: "permission", openedAt: now - 12,
-                           summary: "Run the test suite before the merge", answerable: true, request: "r-open",
-                           decision: CoreAskDecision(holdUntil: now + 35, always: true),
-                           preview: "npm test -- --runInBand")
-        let sessions = [
-            CoreSession(id: "claude:cleanup", provider: "claude", label: "release cleanup", cwd: "/demo/release",
-                        mode: "waiting", since: now - 95, ask: decided),
-            CoreSession(id: "codex:tests", provider: "codex", label: "merge check", cwd: "/demo/site",
-                        mode: "waiting", since: now - 12, ask: open),
-        ]
-        let state = CoreState(now: now, aggregate: CoreAggregate(mode: "waiting", needsYou: 2),
-                              sessions: sessions, asks: [decided, open],
-                              devices: [WindowsRenderProofTests.devices[2]],
-                              usage: WindowsRenderProofTests.usage(heavy: false))
-        let store = WindowsRenderProofTests.panelStore(state)
-        try WindowsRenderProofTests.write("panel-decided-ask", size: WindowsRenderProofTests.panelSize(store),
-                                          plate: .glass) { WindowsRenderProofTests.panel(store) }
-    }
-
     @Test("the session menu offers a decided ask no verb, from the daemon or from an older one")
     func menuOffersNothingForADecidedAsk() {
         typealias Fixture = DecidedAskFixture

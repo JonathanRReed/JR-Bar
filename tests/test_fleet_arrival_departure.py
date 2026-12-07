@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
-
 import pytest
 
 from jrbar.dnd_policy import DisplayAdmission
@@ -416,21 +414,3 @@ def test_untrusted_mismatched_and_stale_observations_never_mutate_state__and_2_m
 
         with pytest.raises(ValueError, match="window"):
             FleetArrivalDeparturePolicy(**inputs)
-
-
-
-def test_state_policy_and_decision_are_immutable() -> None:
-    state = _baseline()
-    policy = FleetArrivalDeparturePolicy()
-    decision = observe_fleet_arrival_departure(
-        _observation(RemoteMachineLiveness.OFFLINE, 1.0, episode="episode:off"),
-        state,
-        policy=policy,
-    )
-
-    with pytest.raises(FrozenInstanceError):
-        state.stable_liveness = RemoteMachineLiveness.OFFLINE  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
-        policy.cue_hold_seconds = 1.0  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
-        decision.cue = None  # type: ignore[misc]

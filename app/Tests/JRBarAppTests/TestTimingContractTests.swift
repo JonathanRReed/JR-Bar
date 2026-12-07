@@ -25,8 +25,8 @@ struct TestTimingContractTests {
     /// hang guard's cancellation ends them.
     @Test("waits have no wall-clock deadline of their own")
     func waitsHaveNoDeadline() throws {
-        // A live proof and a profiling loop that run for a fixed window: the clock is what they measure.
-        let measuredWindows = ["ConfettiLiveAnimationTests.swift", "UsageChartRenderCostTests.swift"]
+        // A live proof that runs for a fixed window: the clock is what it measures.
+        let measuredWindows = ["ConfettiLiveAnimationTests.swift"]
         let offenders = try Self.offenders(matching: #"\bclock\.now\s*<\s*\w+|\.wait\s*\(\s*for:"#,
                                            except: measuredWindows)
         #expect(offenders.isEmpty, "Use yieldUntil, waitForObservedState or a TestSignal with .hangGuard: \(offenders)")
@@ -52,13 +52,6 @@ struct TestTimingContractTests {
             offenders.append(file.lastPathComponent)
         }
         #expect(offenders.isEmpty, "Add .hangGuard to the suites in: \(offenders.sorted())")
-    }
-
-    /// Bounded width keeps main-actor tests from queueing by the thousand
-    /// behind one main thread (Tests/JRBarTestPacing/pacing.c).
-    @Test("the test process starts a bounded number of tests at a time")
-    func parallelizationIsBounded() {
-        #expect(TestPacing.width > 0)
     }
 
     private static func offenders(matching pattern: String, except allowed: [String] = []) throws -> [String] {

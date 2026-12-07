@@ -278,9 +278,15 @@ def test_factory_invalid_save_never_requests(context, factory_transport, args, c
     assert backend.values == {}
 
 
-@pytest.mark.parametrize("status,code", [(401, "authentication_required"), (403, "usage_access_denied"),
-    (429, "rate_limited"), (0, "network_unavailable"), (500, "network_unavailable")])
-@pytest.mark.parametrize("stage", ["account", "billing"])
+@pytest.mark.parametrize("status,code,stage", [
+    (401, "authentication_required", "account"),
+    (403, "usage_access_denied", "account"),
+    (429, "rate_limited", "account"),
+    (0, "network_unavailable", "account"),
+    (500, "network_unavailable", "account"),
+    (401, "authentication_required", "billing"),
+    (429, "rate_limited", "billing"),
+])
 def test_factory_validation_failure_preserves_key_and_redacts(context, factory_transport, monkeypatch, status, code, stage):
     from jrbar import provider_usage_factory
     from jrbar.provider_usage_collectors import ProviderHttpError

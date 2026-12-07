@@ -85,14 +85,6 @@ struct PanelUsageTests {
         #expect(resetLine(provider("grok", nil, state: "needs_sign_in", resetsIn: nil, action: "Run grok login")) == "Run grok login")
     }
 
-    @Test("the Stale tag's help names the fix when the daemon has one")
-    func staleHelpNamesTheFix() {
-        #expect(PanelStore.staleHelp(action: "Reconnect Claude")
-                == "This reading is old — the last refresh did not land. Reconnect Claude to get a new one.")
-        #expect(PanelStore.staleHelp(action: nil) == "This reading is old — the last refresh did not land")
-        #expect(PanelStore.staleHelp(action: " ") == "This reading is old — the last refresh did not land")
-    }
-
     @Test("0 %, windowless, not-found and disabled providers fold into one quiet row")
     func quietProvidersFold() {
         #expect(!PanelStore.foldsIntoQuietRow(provider("claude", 40)))

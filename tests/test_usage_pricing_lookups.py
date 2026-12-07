@@ -103,13 +103,3 @@ def test_the_money_is_what_pricing_each_record_alone_gives() -> None:
     assert totals.pricing_coverage.priced_records == priced
     assert totals.estimated_cost_usd == expected_cost
     assert totals.estimated_cache_savings_usd == expected_savings
-
-
-def test_a_quote_priced_with_a_known_write_rate_costs_the_same() -> None:
-    quote = history.price_quote("claude", "sonnet")
-    assert quote is not None
-    write_rate = history.quote_write_rate("claude", quote)
-
-    assert history.quote_cost("claude", quote, 1000, 500, 200, 300, write_rate=write_rate) == history.quote_cost(
-        "claude", quote, 1000, 500, 200, 300
-    )

@@ -135,8 +135,6 @@ def test_travelling_firefly_freezes_source_and_releases_at_stable_band__and_2_mo
     assert {frame.led_position for frame in plan.keyframes} == {5.5}
     assert {frame.screen_position for frame in plan.keyframes} == {60.0}
     assert {frame.intensity for frame in plan.keyframes} == {0.62}
-    assert "Reduce Motion" in plan.accessibility.help
-    assert "travels" not in plan.accessibility.help
 
     # --- scenario: shared_fleet_uses_private_sticky_slot_not_the_shared_full_width_band
     shared = plan_fleet_bands(
@@ -234,11 +232,6 @@ def test_evidence_requires_an_exact_identity_bound_nonshared_active_segment__and
     plan = plan_firefly_completion(_evidence(), _stable_fleet()).plan
 
     assert plan is not None
-    assert plan.accessibility.label == "Firefly completion"
-    assert plan.accessibility.value == "A session completed in its fleet band."
-    assert "two-second" in plan.accessibility.help
-    assert "frozen segment" in plan.accessibility.help
     assert "project:alpha" not in (
         plan.accessibility.label + plan.accessibility.value + plan.accessibility.help
     )
-

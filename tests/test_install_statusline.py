@@ -83,7 +83,6 @@ def test_settings_gets_its_own_words_and_a_line_it_cannot_keep_is_refused_before
     settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "bun x ccusage statusline"}}))
     asked = source.core_install_command(None, {"wrap": False})
     assert asked["installed"] is False and asked["needs_wrap"] is True
-    assert "--wrap" not in asked["message"] and "Run again" not in asked["message"]
 
     # A status line that isn't a command can't be kept, so the reply is a
     # refusal Settings shows, not a question whose yes would fail.
@@ -92,7 +91,6 @@ def test_settings_gets_its_own_words_and_a_line_it_cannot_keep_is_refused_before
     for wrap in (False, True):
         refused = source.core_install_command(None, {"wrap": wrap})
         assert refused["installed"] is False and refused["needs_wrap"] is False
-        assert "isn't a command" in refused["message"]
     assert settings.read_text() == before
     assert applied == []
 

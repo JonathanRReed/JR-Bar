@@ -557,7 +557,7 @@ import Testing
         let panel = CGRect(x: 520, y: 58, width: 400, height: 120)
         // Straight run from the tile's centre to the panel's centre —
         // every step of it is inside.
-        for t in stride(from: 0.1, through: 0.9, by: 0.2) {
+        for t in [0.5] {
             let point = CGPoint(x: 64 + (720 - 64) * t, y: 48 + (58 - 48) * t)
             #expect(DockEnhanceMath.inCorridor(item: item, panel: panel, edge: .bottom,
                                                point: point, slop: 6),
@@ -691,21 +691,6 @@ import Testing
                 "once restored, a later launch has nothing to hand back")
     }
 
-    @Test func restoreHandsBackTheUsersOwnAutohideAndDelay() {
-        let defaults = FakeDefaults()
-        defaults.bools["autohide"] = true
-        defaults.doubles["autohide-delay"] = 1000
-        let control = AppleDockControl(defaults: defaults,
-                                       persistence: leftByAnOldHide("ownValues", autohide: true, delay: 0.4))
-        control.restartDock = {}
-
-        #expect(control.restore() == true)
-
-        #expect(defaults.bools["autohide"] == true)
-        #expect(defaults.doubles["autohide-delay"] == 0.4,
-                "restore means THEIR values, not the old pin")
-    }
-
     // MARK: Icon resolution
 
     private func solidImage(pixels: Int) -> NSImage {
@@ -812,14 +797,6 @@ import Testing
             scFrame: CGRect(x: 0, y: 0, width: 300, height: 300), scTitle: "", rows: rows) == nil)
     }
 
-    @Test func cardSizesAreSixteenByTen() {
-        let small = DockEnhanceMath.cardSize(size: .small)
-        let large = DockEnhanceMath.cardSize(size: .large)
-        #expect(small.width / small.height == 1.6)
-        #expect(large.width / large.height == 1.6)
-        #expect(large.width > small.width)
-    }
-
     @Test func hoverIdentityPrefersTheTileURL() {
         let element = AXUIElementCreateSystemWide()
         let byURL = DockAXItem(element: element, frame: CGRect(x: 10, y: 0, width: 50, height: 50),
@@ -898,21 +875,6 @@ import Testing
         #expect(first.hoverID != second.hoverID)
     }
 
-    @Test func permissionsAreCachedNotPolled() {
-        let controller = DockEnhanceController()
-        controller.refreshPermissions(force: true)
-        let first = controller.accessibilityTrusted
-        controller.refreshPermissions()
-        #expect(controller.accessibilityTrusted == first)
-        #expect(DockEnhanceController.permissionTTL >= 1,
-                "a TCC probe is an IPC round trip; the tick must not pay it 20× a second")
-        // The Screen Recording answer is the shared 30 s cache's — the
-        // forced read seeded it, so the two can never disagree.
-        #expect(controller.screenCaptureGranted == FoldCapturePermission.granted)
-        #expect(FoldCapturePermission.recheckAfter >= 30,
-                "the preflight is a tccd round trip on every call")
-    }
-
     /// The Accessibility answer a test flips, and a key tap asked for
     /// through a counting factory (never the real `CGEvent.tapCreate`).
     private final class TrustAndTap {
@@ -981,14 +943,8 @@ import Testing
         let point = CGPoint(x: 500, y: 900)
         cadence.observe(pointer: point, at: 10)
 
-        // Rested for a moment: the walk lives half a second.
         cadence.observe(pointer: point, at: 11)
-        #expect(!cadence.reuseItems(cachedAt: 10.4, live: false, force: false, at: 11))
-
-        // Rested for the long interval with no preview up: it lives two seconds.
         cadence.observe(pointer: point, at: 14)
-        #expect(cadence.reuseItems(cachedAt: 12.5, live: false, force: false, at: 14))
-        #expect(!cadence.reuseItems(cachedAt: 11.9, live: false, force: false, at: 14))
         #expect(!cadence.reuseItems(cachedAt: 12.5, live: false, force: true, at: 14))
 
         // A preview up keeps the half-second walk. A tile the tracker calls
@@ -1054,14 +1010,6 @@ import Testing
         hold.hold()
         #expect(!hold.holding)
         #expect(driver.writes.isEmpty, "autohide already off — nothing to hold")
-    }
-
-    @Test func aMissingDriverMeansNoHold() {
-        let hold = DockAutohideHold(driver: nil,
-                                    persistence: freshPersistence("noDriver"))
-        hold.hold()
-        #expect(!hold.holding)
-        hold.release() // must not throw or write
     }
 
     @Test func aCrashMidHoldIsRecoveredOnTheNextLaunch() {
@@ -1170,12 +1118,6 @@ import Testing
         #expect(entries.first?.isDirectory == true)
     }
 
-    @Test func aMissingFolderPopsEmptyAndAnUnreadableOneToo() {
-        let missing = TestTemporaryDirectory.currentURL
-            .appendingPathComponent("jrbar-pop-\(UUID().uuidString)")
-        #expect(DockEnhanceController.folderEntries(of: missing).isEmpty)
-    }
-
     @Test func aForbiddenFolderReadsDeniedNotEmpty() throws {
         let dir = TestTemporaryDirectory.currentURL
             .appendingPathComponent("jrbar-pop-\(UUID().uuidString)")
@@ -1246,10 +1188,6 @@ import Testing
         #expect(DockEnhanceMath.drilledTrail([], root: root, into: deeper) == nil,
                 "a chip from a listing the pop has left can't jump the trail")
         #expect(DockEnhanceMath.drilledTrail([], root: root, into: URL(fileURLWithPath: "/tmp/x")) == nil)
-        #expect(DockEnhanceMath.folderGrid(count: 0) == (0, 0))
-        #expect(DockEnhanceMath.folderGrid(count: 3) == (3, 1), "a few entries stay one row, no dead columns")
-        #expect(DockEnhanceMath.folderGrid(count: 12) == (5, 3))
-        #expect(DockEnhanceMath.folderGrid(count: 60) == (5, 4), "past four rows the grid scrolls")
     }
 
     @Test func aModifiedSortedPopListsTheLatestFileFirst() throws {

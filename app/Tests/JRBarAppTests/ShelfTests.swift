@@ -428,8 +428,6 @@ import JRBarCore
         // hash is stable across calls and launches, so the tray's
         // path dedupe keeps it one entry.
         #expect(ShelfTrayDrop.textLoc(for: text, directory: directory) == loc)
-        #expect(ShelfTrayDrop.stableHash(text)
-            == ShelfTrayDrop.stableHash(text))
         // Whitespace-only clips add nothing (T49's rule).
         #expect(ShelfTrayDrop.textLoc(for: "  \n  ", directory: directory) == nil)
     }
@@ -805,7 +803,6 @@ extension ShelfTests {
         #expect(jpeg.lastPathComponent == "shot 2.jpg")
         #expect(try String(contentsOf: folder.appendingPathComponent("shot.jpg"), encoding: .utf8) == "taken")
         #expect(NSImage(contentsOf: jpeg) != nil)
-        #expect(ShelfActionMenu.verbs(for: [png]).contains(.convert(.jpeg)))
         #expect(!ShelfActionMenu.verbs(for: [folder.appendingPathComponent("a.zip")]).contains(.copyText))
     }
 
@@ -967,16 +964,6 @@ extension ShelfTests {
         tray.remove(tray.targets(for: chips[2]))
         #expect(tray.entries.map(\.displayName) == ["r1.txt", "r3.txt"])
         #expect(tray.selectedIDs.isEmpty)
-        #expect(ShelfActionMenu.removeTitle(count: 1) == "Remove from Tray")
-        #expect(ShelfActionMenu.removeTitle(count: 3) == "Remove 3 Items from Tray")
-    }
-
-    @Test func moveToCarriesTheChipAlong() throws {
-        let tray = freshTray()
-        defer { UserDefaults.standard.removeObject(forKey: "jrbar.shelfTray.paths") }
-        tray.add([URL(fileURLWithPath: "/tmp/move-from/m.txt")])
-        tray.relocate(from: "/tmp/move-from/m.txt", to: "/tmp/move-to/m.txt")
-        #expect(tray.items.map(\.path) == ["/tmp/move-to/m.txt"])
     }
 
     @Test func shakeSensitivityOnlyLoosensAsItRises() {

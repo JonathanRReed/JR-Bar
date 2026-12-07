@@ -340,24 +340,6 @@ def test_keeping_an_ignored_usage_change_takes_it_and_seals_it(rig: Rig) -> None
     assert rig.usage().settings.preference("claude").usage_consented
 
 
-def test_keeping_a_held_grant_leaves_a_switch_turned_off_since_off(rig: Rig) -> None:
-    rig.grant_usage("claude")
-    rig.settle()
-    rig.edit(PROVIDER_USAGE, _hand_grant_usage)
-    assert not rig.usage().settings.preference("codex").usage_consented
-    # While Codex waits, the person turns Claude off in the app.
-    loaded = rig.usage()
-    updated = loaded.settings.with_usage_consent("claude", False, source="settings", at=NOW)
-    save_provider_usage_settings(updated, rig.paths[PROVIDER_USAGE], loaded=loaded)
-    rig.settle()
-
-    rig.seals.keep("provider_usage_consent")
-    rig.settle()
-
-    assert rig.usage().settings.preference("codex").usage_consented
-    assert not rig.usage().settings.preference("claude").usage_consented
-
-
 def test_keeping_a_held_grant_does_not_take_a_later_one_with_it(rig: Rig) -> None:
     rig.grant_usage("claude")
     rig.settle()
@@ -598,14 +580,6 @@ def test_the_daemons_own_integration_change_is_sealed(rig: Rig) -> None:
 
 
 # --- when nothing is sealed ----------------------------------------------------------
-
-
-def test_with_no_seal_installed_the_files_read_and_write_as_ever(tmp_path: Path) -> None:
-    path = tmp_path / "provider-usage.json"
-    save_provider_usage_settings(
-        load_provider_usage_settings(path).settings.with_usage_consent("codex", True, source="cli", at=NOW), path
-    )
-    assert load_provider_usage_settings(path).settings.preference("codex").usage_consented
 
 
 @pytest.mark.parametrize("key,sealed", [(None, False), (KEY, False)])

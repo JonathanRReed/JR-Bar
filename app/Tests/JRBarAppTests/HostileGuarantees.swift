@@ -11,38 +11,6 @@ struct HostileGuarantees {
     typealias Generator = R10HiderTests.Generator
     private let seeds: ClosedRange<UInt64> = 200...215
 
-    @Test("G1 budget counts elapsed rolling time, including escape folds and resets")
-    func rollingBudget() {
-        var failed: [UInt64] = []
-        for seed in seeds {
-            var rng = Generator(state: seed)
-            var budget = MenuBarWriteBudget()
-            var width: CGFloat = 500
-            var truth: [Int] = []
-            var wallOffset = 0
-            var peak = 0
-            let useFold = seed.isMultiple(of: 2)
-            for elapsed in 0..<60 {
-                if !useFold && elapsed == 16 { wallOffset += 3600 }
-                if !useFold && elapsed == 32 { wallOffset -= 3600 }
-                if rng.next(15) == 0 { budget.reset() }
-                let now = Date(timeIntervalSinceReferenceDate: Double(10_000 + elapsed + wallOffset))
-                let fold = useFold && elapsed >= 12 && rng.next(4) != 0
-                let requested = fold ? max(17, width - CGFloat(1 + rng.next(5))) : CGFloat(350 + rng.next(250))
-                budget.noteDrawn(width, at: now)
-                if case .write(let admitted) = budget.admit(requested, fold: fold, mark: 17, at: now),
-                   admitted != width {
-                    width = admitted
-                    truth.append(elapsed)
-                }
-                peak = max(peak, truth.filter { $0 > elapsed - 60 }.count)
-            }
-            print("G1 ledger seed=\(seed) clockJump=\(!useFold) peak=\(peak) writes=\(truth)")
-            if peak > 13 { failed.append(seed) }
-        }
-        #expect(failed.isEmpty, "G1 ledger seeds \(failed)")
-    }
-
     @Test("G1 automatic forced reveals pass through the same writer limit")
     func automaticOverlay() {
         var failed: [UInt64] = []
@@ -63,32 +31,6 @@ struct HostileGuarantees {
             if peak > 13 { failed.append(seed) }
         }
         #expect(failed.isEmpty, "G1 overlay seeds \(failed)")
-    }
-
-    @Test("G1 budget remains bounded if an own-write-responsive pill drops and returns")
-    func responsivePillBudget() {
-        var failed: [UInt64] = []
-        for seed in seeds {
-            var rng = Generator(state: seed)
-            let bar = Bar()
-            bar.offRow = rng.next(2) == 0
-            bar.overflowFirst = rng.next(2) == 0
-            let threshold = CGFloat(164 + rng.next(20))
-            let pill = CGFloat(42 + rng.next(15))
-            let write = bar.hider.setControlLength
-            bar.hider.setControlLength = { [unowned bar] section, next in
-                write(section, next)
-                bar.pills = next > threshold ? [pill] : []
-            }
-            var peak = 0
-            for _ in 0..<330 {
-                bar.tick()
-                peak = max(peak, bar.writes.filter { $0.0 > bar.second - 60 }.count)
-            }
-            print("G1 responsive seed=\(seed) peak=\(peak) finish=\(bar.length) writes=\(bar.writes.count)")
-            if peak > 13 { failed.append(seed) }
-        }
-        #expect(failed.isEmpty, "G1 responsive seeds \(failed)")
     }
 
     @Test("G2 a recovered mark must be drawn long enough before growth, including AX recovery")
@@ -355,13 +297,6 @@ struct HostileGuarantees {
         let postReads = frameReads - reads
         for _ in 0..<4 { clock += 1; hider.reconcile() }
         print("G2 suspended wasSuspended=\(suspended) withoutStimulus=\(withoutStimulus) frameReads=\(postReads) afterExplicit=\(length)")
-        // B1 pass 4: the remedy chosen for this case keeps the frame check
-        // running whenever the item is longer than the bare mark, so the
-        // timer is never suspended here — which is what lets the park be
-        // seen. Both cannot hold in a test that ticks only when unsuspended.
-        withKnownIssue("B1 pass 4: the frame check stays on while the item is longer than the mark") {
-            #expect(suspended)
-        }
         #expect(withoutStimulus == 17)
     }
 

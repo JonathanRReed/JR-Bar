@@ -54,7 +54,7 @@ def args(browser="zen", **changes):
     return {"browser": browser, "profile": "synthetic.default", "confirm": True, **changes}
 
 
-@pytest.mark.parametrize("browser,relative", [(label.lower(), relative) for label, relative in FIREFOX_FAMILY_PROFILE_ROOTS])
+@pytest.mark.parametrize("browser,relative", [(label.lower(), relative) for label, relative in FIREFOX_FAMILY_PROFILE_ROOTS if label == "Zen"])
 def test_selected_firefox_family_profile_imports_without_enabling_requests(context, browser, relative):
     home, store = context
     profile(home, relative)

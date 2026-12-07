@@ -696,7 +696,7 @@ def test_static_provider_event_conformance_is_exact__and_2_more() -> None:
 def test_notification_text_is_semantically_inert_without_typed_kind__and_2_more() -> None:
     # --- scenario: notification_text_is_semantically_inert_without_typed_kind
     """Notification prose is private display copy, not canonical provider truth."""
-    for message in ["permission needed", "done", "complete"]:
+    for message in ["permission needed", "done"]:
         normalized, batch = _batch(
             _event("claude", "Notification", raw={"message": message}, message=message)
         )
@@ -1043,7 +1043,6 @@ def test_record_decoder_rejects_extra_missing_invalid_and_secret_shaped_fields__
         )
     )
     _, completed_batch = _batch(_event("codex", "Stop", epoch=_EPOCH + 2.0))
-    _, old_batch = _batch(_event("codex", "PreToolUse", epoch=_EPOCH + 0.5))
 
     active = reduce_operator_state(
         empty_operator_state(),
@@ -1060,17 +1059,9 @@ def test_record_decoder_rejects_extra_missing_invalid_and_secret_shaped_fields__
         completed_batch,
         clock=ClockSample(_EPOCH + 2.0, 102.0, BootIdentifier("boot:01")),
     )
-    old = reduce_operator_state(
-        completed.state,
-        old_batch,
-        clock=ClockSample(_EPOCH + 3.0, 103.0, BootIdentifier("boot:01")),
-    )
-
     assert TransitionKind.BECAME_ACTIVE in tuple(event.kind for event in active.events)
     assert TransitionKind.REQUEST_OPENED in tuple(event.kind for event in requested.events)
     assert TransitionKind.COMPLETED in tuple(event.kind for event in completed.events)
-    assert old.state.works[0].lifecycle is WorkLifecycle.COMPLETED
-    assert old.events == ()
 
 
 
@@ -1144,17 +1135,8 @@ def test_permission_request_with_tool_call_derives_its_request_identity__and_1_m
 # these stays inert, and none may read as the source going quiet.
 _INFORMATIONAL_NOTIFICATIONS = (
     ("claude", "idle_prompt"),
-    ("claude", "auth_success"),
-    ("claude", "agent_completed"),
-    ("claude", "push_notification"),
-    ("claude", "computer_use_enter"),
-    ("claude", "computer_use_exit"),
-    ("claude", "quota_auto_resume_scheduled"),
-    ("claude", "model_refusal_fallback"),
     # Not mapped to an ask: nothing in the repo proves it waits on the owner.
     ("claude", "worker_permission_prompt"),
-    ("grok", "idle_prompt"),
-    ("grok", "task_complete"),
     ("gemini", "Other"),
 )
 

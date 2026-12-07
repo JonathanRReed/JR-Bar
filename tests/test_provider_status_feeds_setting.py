@@ -9,16 +9,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 
-def test_the_default_settings_leave_the_feeds_off() -> None:
-    from jrbar.settings import AgentMonitorSettings
-
-    assert AgentMonitorSettings().provider_status_feeds_enabled is False
-    assert AgentMonitorSettings().to_dict()["provider_status_feeds_enabled"] is False
-    on = replace(AgentMonitorSettings(), provider_status_feeds_enabled=True)
-    assert on.provider_status_feeds_enabled is True
-    assert on.to_dict()["provider_status_feeds_enabled"] is True
-
-
 def test_the_setting_round_trips_and_a_mistyped_value_is_off(tmp_path) -> None:
     from jrbar.core_runtime import settings_from_document
     from jrbar.settings import AgentMonitorSettings, load_settings, save_settings

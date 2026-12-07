@@ -1,7 +1,6 @@
 import JRBarTestSupport
 import AppKit
 import Foundation
-import SwiftUI
 import Testing
 @testable import JRBarApp
 
@@ -227,48 +226,5 @@ struct ShelfPasteRecoveryTests {
         #expect(f.tray.pastedChangeCount == nil)
         #expect(f.tray.actionNotice == nil)
         #expect(f.tray.entries.isEmpty)
-    }
-
-    nonisolated static let renderEnabled = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"
-
-    @Test(.enabled(if: renderEnabled, "set JRBAR_RENDER_PROOF=1 to write PNGs"))
-    func failedPasteAndRetryRender() throws {
-        let f = try Fixture()
-        defer { f.clean() }
-        _ = try f.acknowledgeFileThenClear()
-        _ = f.putPayload(link: false)
-        f.tray.notePasteboard(f.board)
-        f.tray.beginKeyboardSelection()
-        let destination = f.root.appendingPathComponent("blocked-clips")
-        try Data("Synthetic destination blocker".utf8).write(to: destination)
-        f.tray.paste(from: f.board, directory: destination)
-        #expect(f.tray.canUndoClear && f.tray.pasteOffered)
-        #expect(f.tray.keyboardSelectionID == ShelfTrayModel.pasteKeyboardID)
-        #expect(f.tray.actionNotice != nil)
-
-        for retried in [false, true] {
-            if retried {
-                try FileManager.default.removeItem(at: destination)
-                f.tray.paste(from: f.board, directory: destination)
-                #expect(!f.tray.pasteOffered && !f.tray.canUndoClear)
-                #expect(f.tray.actionNotice == nil)
-                #expect(f.tray.keyboardSelectionID == f.tray.entries.first?.id)
-            }
-            for dark in [false, true] {
-                let row = ShelfTrayRow(tray: f.tray, style: .glass)
-                    .padding(12)
-                    .frame(width: 360)
-                    .background(ProofGlass(cornerRadius: 16))
-                let view = ZStack {
-                    ProofDesktop(dark: dark)
-                    row
-                }
-                let state = retried ? "retry" : "failed"
-                let appearance = dark ? "dark" : "light"
-                try ProofRender.write(view.frame(width: 440, height: 260),
-                                      size: CGSize(width: 440, height: 260),
-                                      name: "shelf-paste-\(state)-\(appearance)", dark: dark)
-            }
-        }
     }
 }

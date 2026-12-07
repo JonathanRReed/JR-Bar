@@ -106,12 +106,3 @@ def test_a_days_cost_uses_the_tier_each_request_fell_in() -> None:
     assert small == pytest.approx(100_000 * 0.10 / 1e6 + 100_000 * 0.50 / 1e6)
     assert large == pytest.approx(100_001 * 0.50 / 1e6 + 100_000 * 2.50 / 1e6)
     assert cost(record(100_000, "d-small"), record(100_001, "d-large")) == pytest.approx(small + large)
-
-
-def test_the_shipped_snapshot_is_the_hand_table() -> None:
-    """The app prices from the snapshot; the hand table is its source."""
-    assert usage_stats.PRICING_SNAPSHOT_LOADED
-    assert usage_stats.MODEL_PRICING == usage_stats.HAND_MODEL_PRICING
-    assert usage_stats.GPT_MODEL_PRICING == usage_stats.HAND_GPT_MODEL_PRICING
-    assert usage_stats.GEMINI_MODEL_PRICING == usage_stats.HAND_GEMINI_MODEL_PRICING
-    assert usage_stats.CACHE_READ_RATE_OVERRIDES == usage_stats.HAND_CACHE_READ_RATE_OVERRIDES

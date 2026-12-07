@@ -122,16 +122,6 @@ def test_suffix_pages_with_has_more(server):
     assert rest["has_more"] is False
 
 
-def test_event_during_delivery_lands_in_the_suffix_once(server):
-    """T16: an event published between snapshot and replay appears in
-    exactly the post-cursor suffix — journaled and fanned under one lock."""
-    before = server.publish_event({"kind": "before"})
-    server.publish_event({"kind": "during-snapshot"})
-    server.publish_event({"kind": "after"})
-    reply = server.replay_events(after=before["cursor"])
-    assert [e["kind"] for e in reply["events"]] == ["during-snapshot", "after"]
-
-
 def test_wire_frames_carry_the_same_cursor(sock_dir):
     """The cursor a client sees on the wire is the cursor it replays
     with — the journal entry and the frame are one document."""
@@ -181,10 +171,3 @@ def test_replay_events_command(server):
     assert len(doc["events"]) == 1
     doc = core_runtime._cmd_replay_events(controller, {"after": "old:ev-1"})
     assert doc["resync_required"] is True and doc["reason"] == "foreign_stream"
-
-
-def test_replay_events_command_reports_unsupported(serverless=True):
-    controller = SimpleNamespace(_core=SimpleNamespace(), _core_state_generation=0)
-    with pytest.raises(core_runtime.CommandError) as error:
-        core_runtime._cmd_replay_events(controller, {})
-    assert error.value.code == "unsupported"

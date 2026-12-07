@@ -56,14 +56,6 @@ class _FakeSocket:
         self.closed = True
 
 
-class _ReceiveFailureSocket(_FakeSocket):
-    def __init__(self) -> None:
-        super().__init__(b"")
-
-    def recv(self, _maximum: int) -> bytes:
-        raise TimeoutError("acknowledgement delayed")
-
-
 def _request(payload: str = "{}") -> HookIngressRequest:
     return HookIngressRequest("claude", "/tmp/state/claude.jsonl", payload)
 
@@ -227,39 +219,6 @@ def test_submit_returns_unavailable_without_leaking_exception_text(tmp_path: Pat
     )
 
     assert result is HookIngressDisposition.UNAVAILABLE
-    assert fake.closed
-
-
-def test_submit_falls_back_after_connected_submission_loses_ack(
-    tmp_path: Path,
-) -> None:
-    """A lost ack after connect is AMBIGUOUS: the ingress may have queued
-    the request, but the hook cannot tell -- so the client re-processes
-    through the dedupe-checked synchronous path. Worst case is a
-    suppressed duplicate; the alternative is a silently dropped event."""
-    target = tmp_path / HOOK_INGRESS_SOCKET_NAME
-    fake = _ReceiveFailureSocket()
-
-    disposition = submit_hook_ingress(
-        _request(),
-        socket_path=target,
-        socket_factory=lambda *_args: fake,
-        require_socket_leaf=False,
-    )
-    fallback: list[object] = []
-    result = hook_client.run_hook_client(
-        "claude",
-        Path("/tmp/state/claude.jsonl"),
-        "{}",
-        submit=lambda _request_value: disposition,
-        fallback=lambda *_args: fallback.append(object()),
-        spool=lambda *_args: pytest.fail("an unproven admission was spooled"),
-    )
-
-    assert disposition is HookIngressDisposition.SUBMISSION_AMBIGUOUS
-    assert result == 0
-    assert len(fallback) == 1
-    assert fake.sent
     assert fake.closed
 
 

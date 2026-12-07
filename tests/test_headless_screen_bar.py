@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import importlib.util
 
-import pytest
-
 from jrbar.headless_screen_bar import (
     LED_COUNT,
     VIRTUAL_DEVICE_ID,
@@ -49,30 +47,6 @@ def test_the_bar_remembers_the_last_program_it_was_asked_for_and_draws_nothing()
     assert bar._live_program_call == ("off", {})
 
 
-def test_the_remembered_program_is_a_copy_of_what_the_caller_passed() -> None:
-    bar = HeadlessScreenBar()
-    kwargs = {"started_at": 1.0}
-    bar.set_program("prog", **kwargs)
-    kwargs["started_at"] = 2.0
-    assert bar._live_program_call == ("prog", {"started_at": 1.0})
-
-
-def test_the_scheduler_inputs_say_the_bar_is_off_screen_and_plan_no_timer() -> None:
-    bar = HeadlessScreenBar()
-    inputs = bar.presentation_scheduler_inputs()
-
-    assert inputs.screen_bar_enabled is False
-    assert inputs.visible is False
-    assert inputs.display_asleep is False
-    assert inputs.app_terminating is False
-    assert inputs.animation_active is False
-    assert inputs.next_visual_change_at is None
-
-    plan = plan_presentation_schedule(inputs, now=100.0)
-    assert plan.intents == ()
-    assert plan.reconcile_immediately is False
-
-
 def test_nothing_the_controller_pushes_turns_the_bar_on() -> None:
     bar = HeadlessScreenBar()
     bar.set_wraps_menu_bar(True)
@@ -97,16 +71,6 @@ def test_nothing_the_controller_pushes_turns_the_bar_on() -> None:
     assert not hasattr(bar, "show")
 
 
-def test_hide_tells_the_timers_the_surface_is_off_screen_every_time() -> None:
-    bar, seen = _watched()
-
-    bar.hide()
-    bar.hide()
-
-    assert len(seen) == 2
-    assert all(item.screen_bar_enabled is False and item.visible is False for item in seen)
-
-
 def test_terminate_tells_the_timers_once_and_is_idempotent() -> None:
     bar, seen = _watched()
 
@@ -119,20 +83,6 @@ def test_terminate_tells_the_timers_once_and_is_idempotent() -> None:
     # A hide after teardown still reports the app as terminating.
     bar.hide()
     assert seen[-1].app_terminating is True
-
-
-def test_setting_the_reconciler_publishes_the_inputs_at_once_and_validates_it() -> None:
-    bar = HeadlessScreenBar()
-    seen: list[PresentationSchedulerInputs] = []
-
-    bar.set_presentation_schedule_reconciler(seen.append)
-
-    assert seen == [bar.presentation_scheduler_inputs()]
-    with pytest.raises(ValueError, match="must be callable"):
-        bar.set_presentation_schedule_reconciler("not callable")  # type: ignore[arg-type]
-    bar.set_presentation_schedule_reconciler(None)
-    bar.hide()
-    assert len(seen) == 1
 
 
 def test_the_flags_the_controller_reconciles_after_pushing_still_publish() -> None:

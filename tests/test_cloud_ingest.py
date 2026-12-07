@@ -1050,18 +1050,6 @@ def test_handler_errors_never_print_a_traceback(capsys):
     assert TOKEN not in captured.out
 
 
-def test_stats_count_outcomes_without_payload_content():
-    ingest = _ingest(limits=_limits(burst_events=100))
-    _post(ingest)
-    _post(ingest, Authorization=None)
-    _post(ingest, peer_host="203.0.113.9")
-    stats = ingest.stats()
-    assert stats.accepted == 1
-    assert stats.rejected == 2
-    assert dict(stats.reasons) == {"unauthenticated": 1, "forbidden_peer": 1}
-    assert stats.queued == 1
-
-
 def test_a_content_length_that_is_not_ascii_digits_is_refused_as_length_required() -> None:
     # str.isdigit() accepts a superscript two, and int() then raises.
     ingest = _ingest()

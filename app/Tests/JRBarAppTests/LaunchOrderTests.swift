@@ -44,19 +44,6 @@ struct LaunchOrderTests {
         #expect(after == 4)
     }
 
-    @MainActor
-    @Test("a test host reports the first icon interval once")
-    func firstIconInterval() {
-        var reads = 0
-        let marker = AppLatency.FirstIcon(clock: {
-            reads += 1
-            return reads == 1 ? 12 : 12.125
-        })
-        #expect(marker.ready() == 0.125)
-        #expect(marker.ready() == nil)
-        #expect(reads == 2)
-    }
-
     @Test("preview configuration is checked before any remembered state is loaded")
     func previewBeforeStateIO() throws {
         let launch = try Self.launchSource()

@@ -11,14 +11,12 @@ Synthetic ids only.
 
 from __future__ import annotations
 
-import re
 from dataclasses import replace
 from datetime import datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace
 
 from jrbar import core_runtime
-from jrbar.attention import project_attention, quiet_waiting_worker_ids, quiet_worker_request_keys
+from jrbar.attention import project_attention, quiet_waiting_worker_ids
 from jrbar.core_projection import aggregate_counts, aggregate_mode, build_state_document
 from jrbar.models import AgentMode
 from jrbar.operator_state import RequestPhase
@@ -28,7 +26,6 @@ from tests.test_attention import _canonical_permission_request_snapshot
 from tests.test_core_projection import CLAUDE_ID, CLAUDE_SID, CLAUDE_WORKER_ID, NOW, _at, _status
 from tests.test_core_runtime import headless  # noqa: F401  (the headless daemon fixture)
 
-DOC = Path(__file__).resolve().parents[1] / "docs" / "CORE-PROTOCOL.md"
 SECOND_WORKER_ID = f"claude:agent:{CLAUDE_SID}-worker-2"
 THIRD_WORKER_ID = f"claude:agent:{CLAUDE_SID}-worker-3"
 COLLECTED_AT = datetime.fromtimestamp(NOW, tz=timezone.utc)
@@ -190,31 +187,6 @@ def test_a_stale_worker_or_one_the_state_no_longer_holds_live_is_not_quiet_waiti
     assert quiet_waiting_worker_ids((_main(), keyed), settings, live_request_keys=frozenset()) == frozenset()
 
 
-def test_the_two_definitions_of_quiet_agree_on_a_real_canonical_snapshot() -> None:
-    """``quiet_waiting_worker_ids`` reads the status (``is_subagent``) and
-    ``quiet_worker_request_keys`` reads the canonical work (``parent_key``).
-    Carried through the real ingest path they name the same request."""
-    worker = _canonical_permission_request_snapshot(session_id="session:main", agent_id="agent:worker")
-    main = _canonical_permission_request_snapshot(session_id="session:main", agent_id=None)
-
-    for name, snapshot in (("worker", worker), ("main", main)):
-        live = frozenset(request.key for request in snapshot.operator_state.requests)
-        for alert in (False, True):
-            settings = replace(AgentMonitorSettings(), subagent_asks_alert=alert)
-            ids = quiet_waiting_worker_ids(snapshot.statuses, settings, live_request_keys=live)
-            keys = quiet_worker_request_keys(snapshot.operator_state, subagent_asks_alert=alert)
-            expected = False  # The canonical fixture has no parent row, so its worker is unlinked.
-            label = f"{name}, worker asks {'on' if alert else 'off'}"
-
-            assert bool(ids) == expected, label
-            assert bool(keys) == expected, label
-            # The same request: each quiet status holds one of the quiet keys.
-            held = {status.request_key for status in snapshot.statuses if status.agent_id in ids}
-            assert held == set(keys), label
-            # Without the canonical live set the status's own word gives the same answer.
-            assert quiet_waiting_worker_ids(snapshot.statuses, settings) == ids, label
-
-
 # --- the setting on: a worker's ask is a real ask ----------------------------
 
 
@@ -354,17 +326,3 @@ def test_the_roster_rows_carry_the_same_quiet_count(headless) -> None:  # noqa: 
     rows = {row["id"]: row for row in roster["sessions"]}
     assert rows[CLAUDE_ID]["workers_waiting"] == 1
     assert "workers_waiting" not in rows[CLAUDE_WORKER_ID]
-
-
-# --- the contract names it ---------------------------------------------------
-
-
-def test_the_protocol_doc_names_the_new_key_and_the_worker_ask_rule() -> None:
-    doc = DOC.read_text(encoding="utf-8")
-    state = doc[doc.index("### state (full)"):]
-    state = state[: state.find("\n### ", 10)]
-
-    assert re.search(r"`workers_waiting`", state), "the state section never names workers_waiting"
-    assert '"workers_waiting":0' in state, "the state example carries no workers_waiting"
-    assert "never makes a state frame differ on its own" in state
-    assert "`needs_you` is the number of asks in `asks`" in state

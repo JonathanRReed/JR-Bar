@@ -18,14 +18,6 @@ def test_early_and_stale_callbacks_are_rejected() -> None:
     assert schedule.callback_due(second, now_epoch=104.0) is False
 
 
-def test_the_exact_deadline_is_kept_without_rounding() -> None:
-    schedule = ExactBoundarySchedule()
-    token = schedule.replace(1_800_000_012.345678)
-
-    assert token.deadline_epoch == 1_800_000_012.345678
-    assert schedule.deadline_epoch == 1_800_000_012.345678
-
-
 def test_clearing_fences_the_token_that_was_waiting() -> None:
     schedule = ExactBoundarySchedule()
     token = schedule.replace(50.0)

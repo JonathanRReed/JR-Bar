@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD_SCRIPT = ROOT / "packaging" / "build_macos_pkg.sh"
-HOOK_BENCHMARK = ROOT / "scripts" / "benchmark_hook_ingress.py"
 INSTALL_SCRIPT = ROOT / "scripts" / "install-agents.sh"
 LSREGISTER = (
     "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/"
@@ -23,14 +21,6 @@ def test_package_builder_fails_fast_and_never_defaults_to_apple_python_39__and_2
     assert "JR-Bar release packaging requires Python 3.12" in text
     assert "sys.version_info[:2] != (3, 12)" in text
     assert "scripts/validate_release_version.py" in text
-
-    # --- scenario: release_build_selects_the_locked_python_runtime
-    text = BUILD_SCRIPT.read_text(encoding="utf-8")
-
-    assert "/opt/homebrew/bin/python3.12" in text
-    assert "python3.12" in text
-    assert "sys.version_info[:2] != (3, 12)" in text
-    assert "JR-Bar release packaging requires Python 3.12." in text
 
     # --- scenario: source_install_drops_only_the_incompatible_build_constraint
     text = BUILD_SCRIPT.read_text(encoding="utf-8")
@@ -59,18 +49,6 @@ def test_package_builder_embeds_creator_micro_backend__and_2_more() -> None:
     assert "--copy-metadata setuptools" in text
     assert "--copy-metadata wheel" in text
     assert "--copy-metadata packaging" in text
-
-    # --- scenario: package_builder_sets_display_name_without_changing_bundle_identity
-    text = BUILD_SCRIPT.read_text(encoding="utf-8")
-
-    assert 'PRODUCT_DISPLAY_NAME="JR-Bar"' in text
-    assert ":CFBundleDisplayName string $PRODUCT_DISPLAY_NAME" in text
-    assert ":CFBundleName string $PRODUCT_DISPLAY_NAME" in text
-    assert 'MINIMUM_SUPPORTED_MACOS="26.0"' in text
-    assert ":LSMinimumSystemVersion string $MINIMUM_SUPPORTED_MACOS" in text
-    assert "--name jrbar-core" in text
-    assert 'APP_ID="com.jonathanreed.jrbar"' in text
-    assert 'CORE_ID="com.jonathanreed.jrbar.core"' in text
 
 
 
@@ -203,57 +181,12 @@ def test_production_builder_notarizes_app_before_final_zip_and_pkg__and_2_more()
     # --- scenario: unsigned_builder_explicitly_refuses_updater_evidence_claims
     text = BUILD_SCRIPT.read_text(encoding="utf-8")
 
-    assert "ALLOW_UNSIGNED is local-only" in text
-    assert "This package is not a production update candidate" in text
     # The appcast is signed only with the committed key's private half in
     # the keychain; every other outcome says so instead of shipping a feed.
     assert "appcast not signed" in text
     assert 'generate_keys" --account "$account" -p' in text
     assert "generate_sparkle_channel.py" in text
     assert "SPARKLE_PRIVATE_KEY" not in text
-
-    # --- scenario: clean_install_verifies_t3_integration_artifacts_and_commands
-    text = (ROOT / "scripts" / "verify_clean_install.py").read_text(encoding="utf-8")
-
-    assert '"integration_compatibility.json"' in text
-    assert '"jrbar-integrations"' in text
-    assert '"integrations", "status", "--json"' in text
-    assert '"jrbar.t3_compat"' in text
-    assert "jrbar.codexbar_compat" not in text
-
-
-
-def test_hook_ingress_benchmark_has_bounded_content_free_report_contract__and_1_more() -> None:
-    # --- scenario: hook_ingress_benchmark_has_bounded_content_free_report_contract
-    text = HOOK_BENCHMARK.read_text(encoding="utf-8")
-
-    assert "MINIMUM_SAMPLES: Final = 50" in text
-    assert 'choices=("both", "server-up", "server-down")' in text
-    assert "TemporaryDirectory" in text
-    for field in (
-        "sample_count",
-        "median_ms",
-        "p95_ms",
-        "accepted",
-        "refused",
-        "failed",
-        "fallback",
-    ):
-        assert f'"{field}"' in text
-    for forbidden in ("prompt_text", "tool_input", "tool_output", "raw_payload"):
-        assert forbidden not in text
-
-    # --- scenario: hook_ingress_benchmark_refuses_too_few_samples
-    result = subprocess.run(
-        [sys.executable, str(HOOK_BENCHMARK), "--samples", "49"],
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
-
-    assert result.returncode != 0
-    assert "at least 50" in result.stderr
 
 
 

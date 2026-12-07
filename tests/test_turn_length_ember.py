@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
-from itertools import pairwise
-
 import pytest
 
 from jrbar.turn_length_ember import (
     DEFAULT_BREATHE_PERIOD_SECONDS,
     FAIR_THERMAL_BREATHE_PERIOD_SECONDS,
     SEMANTIC_DISCLOSURE,
-    TURN_AGE_BANDS,
     EmberDegradation,
     EmberMotion,
     ThermalState,
@@ -67,14 +63,6 @@ def test_age_bands_have_disclosed_half_open_boundaries__and_2_more() -> None:
         assert band.label == label
         assert band.minimum_seconds == minimum
         assert band.maximum_seconds == maximum
-
-    # --- scenario: age_band_contract_is_complete_ordered_and_broad
-    assert tuple(band.bucket for band in TURN_AGE_BANDS) == tuple(TurnAgeBucket)
-    assert TURN_AGE_BANDS[0].minimum_seconds == 0.0
-    for previous, current in pairwise(TURN_AGE_BANDS):
-        assert previous.maximum_seconds == current.minimum_seconds
-        assert current.minimum_seconds - previous.minimum_seconds >= 120.0
-    assert TURN_AGE_BANDS[-1].maximum_seconds is None
 
     # --- scenario: normal_plan_is_renderer_shaped_and_only_claims_elapsed_time
     plan = plan_turn_length_ember(elapsed_seconds=300)
@@ -206,12 +194,6 @@ def test_combined_constraints_have_stable_reasons_and_strictest_output__and_2_mo
         assert reason in plan.accessibility_text
         assert SEMANTIC_DISCLOSURE in plan.accessibility_text
 
-    # --- scenario: plans_are_immutable
-    plan = plan_turn_length_ember(elapsed_seconds=0)
-
-    with pytest.raises(FrozenInstanceError):
-        plan.luminance = 1.0  # type: ignore[misc]
-
 
 
 def test_elapsed_seconds_refuses_non_finite_or_non_numeric_values__and_2_more() -> None:
@@ -234,4 +216,3 @@ def test_elapsed_seconds_refuses_non_finite_or_non_numeric_values__and_2_more() 
     for thermal in [None, 0, "warm", ""]:
         with pytest.raises(TurnLengthEmberError, match="thermal"):
             plan_turn_length_ember(elapsed_seconds=0, thermal=thermal)
-

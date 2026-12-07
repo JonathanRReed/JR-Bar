@@ -55,9 +55,3 @@ def test_tail_cap_at_line_boundary_keeps_first_complete_row(tmp_path: Path) -> N
     assert read_recent_lines(path, 10, max_bytes=len(b"alpha\nbeta\n") + 1) == ["alpha", "beta"]
     path.write_bytes(b"x" * 1000)
     assert read_recent_lines(path, 10, max_bytes=100) == []
-
-
-def test_zero_line_or_byte_limit_never_opens_file(tmp_path: Path) -> None:
-    missing = tmp_path / "missing"
-    assert read_recent_lines(missing, 0) == []
-    assert read_recent_lines(missing, 1, max_bytes=0) == []

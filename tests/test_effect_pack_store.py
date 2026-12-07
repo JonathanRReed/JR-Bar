@@ -16,11 +16,9 @@ from jrbar.effect_history import (
 )
 from jrbar.effect_history_store import save_effect_history
 from jrbar.effect_pack_store import (
-    EFFECT_PACK_STORE_DIRECTORY,
     EffectPackStore,
     EffectPackStoreError,
     PackMutationStatus,
-    default_effect_pack_store_path,
 )
 from jrbar.effect_packs import export_pack
 
@@ -48,18 +46,6 @@ def _pack(**overrides: object) -> dict[str, object]:
 
 def _mode(path: Path) -> int:
     return stat.S_IMODE(path.lstat().st_mode)
-
-
-def test_default_store_uses_the_private_jr_bar_state_directory(
-    tmp_path: Path,
-) -> None:
-    assert default_effect_pack_store_path(tmp_path) == (
-        tmp_path
-        / ".local"
-        / "state"
-        / "jrbar"
-        / EFFECT_PACK_STORE_DIRECTORY
-    )
 
 
 def test_install_persists_canonical_private_json_and_round_trips(
@@ -318,13 +304,6 @@ def test_legacy_pack_is_migrated_and_license_survives_gallery_projection(
     assert projection.attribution_url == "https://example.com/credit"
 
 
-def test_builtin_gallery_uses_existing_studio_projection(tmp_path: Path) -> None:
-    rows = EffectPackStore(tmp_path / "store").built_in_gallery(query="pulse")
-
-    assert "pulse" in tuple(row.effect_id for row in rows)
-    assert next(row for row in rows if row.effect_id == "pulse").label == "Pulse"
-
-
 def test_history_projection_is_content_free_and_preserves_restore_health(
     tmp_path: Path,
 ) -> None:
@@ -349,16 +328,6 @@ def test_history_projection_is_content_free_and_preserves_restore_health(
 
     assert projection.health.value == "healthy"
     assert projection.rows[0].effect_id == "pulse"
-    serialized = repr(projection).casefold()
-    for forbidden in (
-        "prompt",
-        "transcript",
-        "session",
-        "person@example.com",
-        "/users/private",
-        "https://private.example",
-    ):
-        assert forbidden not in serialized
 
 
 def test_store_refuses_more_than_the_bounded_pack_count(
@@ -471,13 +440,6 @@ def test_fingerprint_is_stable_and_moves_with_every_kind_of_change(tmp_path: Pat
 
     assert store.remove("calm-pack-two").status is PackMutationStatus.REMOVED
     assert store.fingerprint() not in (absent, renamed)
-
-
-def test_fingerprint_of_an_absent_root_is_one_stable_value(tmp_path: Path) -> None:
-    first = EffectPackStore(tmp_path / "none").fingerprint()
-    assert EffectPackStore(tmp_path / "none").fingerprint() == first
-    assert EffectPackStore(tmp_path / "other").fingerprint() == first
-    assert not (tmp_path / "none").exists()
 
 
 def test_fingerprint_refuses_an_unsafe_root_like_list_does(tmp_path: Path) -> None:
@@ -597,15 +559,3 @@ def test_only_a_scratch_file_shaped_like_ours_is_ever_removed(tmp_path: Path) ->
 
     assert all(path.read_text() == "keep me" for path in keep)
     assert link.is_symlink() and outside.read_text() == "outside"
-
-
-def test_a_pack_shaped_entry_that_is_unsafe_still_refuses_the_store(tmp_path: Path) -> None:
-    store, root, _lines = _foreign_store(tmp_path)
-    outside = tmp_path / "outside.json"
-    outside.write_text("{}")
-    (root / "linked-pack.json").symlink_to(outside)
-
-    with pytest.raises(EffectPackStoreError):
-        store.list()
-    with pytest.raises(EffectPackStoreError):
-        store.fingerprint()

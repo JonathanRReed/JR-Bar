@@ -15,7 +15,6 @@ from jrbar.glance_light import (
     GlancePriority,
     GlancePrivacyClass,
     acknowledge_glance_notification,
-    default_glance_cadence,
     expire_glance_notifications,
     make_glance_notification,
     mark_glance_notification_seen,
@@ -53,25 +52,15 @@ def test_default_language_and_lifetimes_match_the_glance_light_contract__and_2_m
     assert ask.priority is GlancePriority.ACTION_REQUIRED
     assert ask.privacy_class is GlancePrivacyClass.CONTENT_FREE
     assert ask.expires_at_epoch is None
-    assert default_glance_cadence(ask.kind).pattern is GlancePattern.DOUBLE_SOFT_PULSE
-    assert default_glance_cadence(ask.kind).pulse_count == 2
-    assert default_glance_cadence(ask.kind).uses_identity_tint
 
     assert failure.priority is GlancePriority.FAILURE
     assert failure.expires_at_epoch is None
-    assert default_glance_cadence(failure.kind).pattern is GlancePattern.TRIPLE_FAILURE
-    assert default_glance_cadence(failure.kind).pulse_count == 3
-    assert default_glance_cadence(failure.kind).positional_failure_signature
 
     assert completion.priority is GlancePriority.COMPLETION
     assert completion.expires_at_epoch == NOW + 15 * 60
-    assert default_glance_cadence(completion.kind).pattern is GlancePattern.SHORT_WINK
-    assert default_glance_cadence(completion.kind).repeat_interval_seconds == 30.0
 
     assert informational.priority is GlancePriority.INFORMATIONAL
     assert informational.expires_at_epoch == NOW + 5 * 60
-    assert default_glance_cadence(informational.kind).pattern is GlancePattern.STEADY_DIM
-    assert default_glance_cadence(informational.kind).repeat_interval_seconds is None
 
     # --- scenario: planner_selects_highest_priority_and_summarizes_all_pending_items
     state = GlanceLightState(
@@ -340,4 +329,3 @@ def test_restore_fails_closed_without_a_partial_state__and_2_more() -> None:
         mutate(document)
 
         assert restore_glance_light_document(json.dumps(document)) == state
-

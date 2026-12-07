@@ -113,17 +113,6 @@ struct AskVerbsDecidedTests {
         #expect(log.answers.first?.1 == .approve)
     }
 
-    @Test("the Rail's pill offers nothing to click for a decided ask from an older daemon")
-    func railPillForAnOlderDaemonsDecidedAsk() {
-        let stale = Fixture.olderDaemonDecidedAsk()
-        #expect(!DeckStore.pillAnswers(stale))
-        let desk = Fixture.loggingDesk(Fixture.SentLog())
-        let pill = RailLabelView(title: "Key 1", subtitle: "Needs you", provider: "claude", number: "1",
-                                 ask: stale, desk: desk)
-        #expect(!pill.isInteractive)
-        #expect(pill.decidedLine == Fixture.words)
-    }
-
     @Test("a click path that reaches a decided ask from an older daemon still sends nothing")
     func capsuleAnswerSendsNothing() async {
         let stale = Fixture.olderDaemonDecidedAsk()

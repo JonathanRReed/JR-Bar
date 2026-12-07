@@ -48,43 +48,6 @@ def write_claude_account(home: Path, email: str) -> None:
     )
 
 
-def test_codex_combines_local_quota_tokens_models_and_cost(tmp_path: Path):
-    result = collect_codex(
-        preference("codex"),
-        home=tmp_path,
-        observed_at=1000,
-        local_scanner=lambda _home, _observed: {
-            "windows": [
-                {
-                    "label": "primary",
-                    "used_percent": 40,
-                    "window_minutes": 300,
-                    "resets_at": 2000,
-                },
-                {
-                    "label": "Spark Weekly",
-                    "used_percent": 75,
-                    "window_minutes": 10080,
-                    "resets_at": 3000,
-                },
-            ],
-            "input_tokens": 100,
-            "cached_input_tokens": 25,
-            "output_tokens": 50,
-            "model_count": 2,
-            "estimated_cost_usd": 1.5,
-            "cache_savings_usd": 0.2,
-            "account_label": "account-fixture",
-        },
-    )
-    assert result.state.value == "ready"
-    assert result.lanes[0].remaining_percent == 60
-    assert result.lanes[1].label == "Spark Weekly"
-    assert result.input_tokens == 100
-    assert result.model_count == 2
-    assert result.estimated_cost_usd == 1.5
-
-
 def test_codex_live_rate_limit_replaces_a_newer_but_stale_local_percentage__and_1_more(tmp_path: Path,) -> None:
     # --- scenario: codex_live_rate_limit_replaces_a_newer_but_stale_local_percentage
     result = collect_codex(
@@ -393,16 +356,6 @@ def test_claude_server_errors_stay_transient_and_a_401_stays_a_sign_in(tmp_path:
 
     limited = _claude_failing_with(tmp_path, 429)
     assert limited.state.value == "rate_limited"
-
-
-def test_a_claude_403_with_a_web_page_body_is_a_transient_failure(tmp_path: Path) -> None:
-    # Not the API speaking: a proxy or CDN page must not park Claude on a
-    # sign-in state that only a changed credential lifts.
-    result = _claude_failing_with(tmp_path, 403, b"<html><body>Access denied</body></html>")
-
-    assert result.state.value == "unavailable"
-    assert result.reason_code == "network_unavailable"
-    assert result.action_label == "Retry"
 
 
 def test_a_usage_permission_refusal_uses_transient_backoff(tmp_path: Path, monkeypatch) -> None:

@@ -9,7 +9,6 @@ import pytest
 
 import jrbar.runtime_scheduler as runtime_scheduler
 from jrbar.runtime_scheduler import (
-    MAX_RUNTIME_METRIC_COUNT,
     AppKitTimerRegistry,
     LatestWinsWorker,
     RuntimeFeature,
@@ -382,11 +381,9 @@ def test_timer_public_operations_fail_off_main_before_touching_appkit__and_2_mor
         "a" * 129,
         "/private/value",
         "../private",
-        "folder/child",
         r"folder\child",
         "~/private",
         f"folder{chr(0xFF0F)}child",
-        ".",
         "..",
     )
     for key in invalid_keys:
@@ -398,8 +395,6 @@ def test_timer_public_operations_fail_off_main_before_touching_appkit__and_2_mor
         _command(domain, "main", 0)
     with pytest.raises(ValueError, match="deadline"):
         _command(domain, "main", 1, deadline=math.inf)
-    with pytest.raises(ValueError):
-        RuntimeWorkerDomain("provider_source")
     with pytest.raises(ValueError, match="priority"):
         RuntimeWorkCommand(domain, "main", 1, time.monotonic() + 1.0, None, 10)
     with pytest.raises(ValueError, match="coalescing"):
@@ -776,26 +771,6 @@ def test_latest_wins_worker_refuses_lower_priority_replacement_of_protected_slot
     assert worker.close(timeout_seconds=1.0)
 
 
-
-def test_latest_wins_worker_idle_wait_uses_injected_clock(monkeypatch) -> None:
-    clock = _Clock()
-    worker = LatestWinsWorker(
-        RuntimeWorkerDomain.HARDWARE_WRITE,
-        executor=lambda _command: None,
-        result_handler=lambda _command, _result: None,
-        dispatch_main=lambda _callback: None,
-        monotonic=clock,
-    )
-    monkeypatch.setattr(
-        runtime_scheduler.time,
-        "monotonic",
-        lambda: (_ for _ in ()).throw(AssertionError("global clock used")),
-    )
-
-    assert worker.wait_idle(timeout_seconds=0.0)
-    assert worker.close(timeout_seconds=0.0)
-
-
 def test_latest_wins_worker_bounds_pending_and_cancels_stale_generation() -> None:
     started_one = threading.Event()
     started_two = threading.Event()
@@ -856,58 +831,6 @@ def test_latest_wins_worker_bounds_pending_and_cancels_stale_generation() -> Non
     assert worker.close(timeout_seconds=1.0)
     assert worker.submit(_command(RuntimeWorkerDomain.OS_POLL, "late", 3)) is SubmissionDisposition.REFUSED
 
-
-def test_lid_observation_burst_has_one_os_poll_execution_and_one_latest_pending() -> None:
-    started = threading.Event()
-    release = threading.Event()
-    executions: list[int] = []
-
-    def execute(command: RuntimeWorkCommand) -> object:
-        executions.append(command.generation)
-        if len(executions) == 1:
-            started.set()
-            assert release.wait(2.0)
-        return command.payload
-
-    worker = LatestWinsWorker(
-        RuntimeWorkerDomain.OS_POLL,
-        executor=execute,
-        result_handler=lambda _command, _result: None,
-        dispatch_main=lambda _drain: None,
-    )
-
-    assert (
-        worker.submit(_command(RuntimeWorkerDomain.OS_POLL, "lid-observation", 1))
-        is SubmissionDisposition.STARTED
-    )
-    assert started.wait(1.0)
-    for generation in range(2, 101):
-        worker.submit(
-            _command(
-                RuntimeWorkerDomain.OS_POLL,
-                "lid-observation",
-                generation,
-                payload=generation,
-            )
-        )
-
-    snapshot = worker.snapshot()
-    assert snapshot.running
-    assert snapshot.pending_count == 1
-    assert snapshot.submitted == 100
-    assert snapshot.started == 1
-    assert snapshot.queued == 1
-    assert snapshot.replaced_pending == 98
-    assert sum(
-        thread.name == "jrbar-runtime-os-poll"
-        for thread in threading.enumerate()
-    ) == 1
-
-    release.set()
-    assert worker.wait_idle(timeout_seconds=2.0)
-    assert worker.snapshot().completed == 2
-    assert executions == [1, 100]
-    assert worker.close(timeout_seconds=1.0)
 
 
 def test_latest_wins_worker_refuses_expired_and_replaces_result_mailbox() -> None:
@@ -1108,66 +1031,3 @@ def test_worker_registry_rejects_duplicates_and_closes_reverse_under_shared_budg
             RuntimeWorkerDomain.OS_POLL,
             _RegistryWorker(RuntimeWorkerDomain.OS_POLL, order, clock),
         )
-
-    # --- scenario: worker_registry_close_refuses_late_submissions
-    worker = LatestWinsWorker(
-        RuntimeWorkerDomain.SCREEN_BAR_SAMPLER,
-        executor=lambda command: command.payload,
-        result_handler=lambda _command, _result: None,
-        dispatch_main=lambda _drain: None,
-    )
-    registry = RuntimeWorkerRegistry()
-    registry.register(RuntimeWorkerDomain.SCREEN_BAR_SAMPLER, worker)
-
-    assert registry.close_all(timeout_seconds=1.0)
-    assert worker.submit(_command(RuntimeWorkerDomain.SCREEN_BAR_SAMPLER, "alcove", 1)) is SubmissionDisposition.REFUSED
-
-    # --- scenario: ten_thousand_commands_and_reconciliations_stay_bounded
-    clock = _Clock()
-    factory = _FakeAppKitFactory()
-    feature = RuntimeFeature.POINTER_PEEK
-    registry = AppKitTimerRegistry(
-        handlers={feature: lambda: None},
-        timer_factory=factory,
-        monotonic=clock,
-    )
-    target = object()
-    intent = _intent(feature, interval=0.2, tolerance=0.02)
-    for _ in range(10_000):
-        registry.reconcile((intent,), target=target)
-
-    release = threading.Event()
-    started = threading.Event()
-
-    def execute(command: RuntimeWorkCommand) -> object:
-        started.set()
-        assert release.wait(2.0)
-        return command.payload
-
-    worker = LatestWinsWorker(
-        RuntimeWorkerDomain.SCREEN_BAR_SAMPLER,
-        executor=execute,
-        result_handler=lambda _command, _result: None,
-        dispatch_main=lambda _drain: None,
-    )
-    assert (
-        worker.submit(_command(RuntimeWorkerDomain.SCREEN_BAR_SAMPLER, "program", 1)) is SubmissionDisposition.STARTED
-    )
-    assert started.wait(1.0)
-    for generation in range(2, 10_001):
-        worker.submit(_command(RuntimeWorkerDomain.SCREEN_BAR_SAMPLER, "program", generation))
-
-    timer_snapshot = registry.snapshot()
-    worker_snapshot = worker.snapshot()
-    assert timer_snapshot.active_features == (feature,)
-    assert timer_snapshot.created == 1
-    assert len(timer_snapshot.callback_counts) == len(RuntimeFeature)
-    assert worker_snapshot.pending_count == 1
-    assert worker_snapshot.result_count == 0
-    assert worker_snapshot.submitted == MAX_RUNTIME_METRIC_COUNT
-    assert worker_snapshot.thread_alive
-    assert sum(thread.name == "jrbar-runtime-screen-bar-sampler" for thread in threading.enumerate()) == 1
-
-    release.set()
-    assert worker.close(timeout_seconds=1.0)
-

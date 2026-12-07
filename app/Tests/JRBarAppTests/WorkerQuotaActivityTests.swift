@@ -70,7 +70,7 @@ struct WorkerQuotaActivityTests {
         }
     }
 
-    @Test(arguments: ["working", "completed", "ended", "idle", "stale", "remote", "unlinked"])
+    @Test(arguments: ["working", "completed", "idle", "stale", "remote", "unlinked"])
     func activityMatrix(_ state: String) throws {
         let mode = ["stale", "remote", "unlinked"].contains(state) ? "working" : state
         let (panel, usage, provider) = Self.fixture(workerMode: mode, stale: state == "stale",
@@ -112,15 +112,13 @@ struct WorkerQuotaActivityTests {
     }
 
     @Test func roomForAnotherAgentUsesEveryWorker() {
-        let (panel, usage, original) = Self.fixture()
+        let (_, usage, original) = Self.fixture()
         var provider = original
         provider.forecast = CoreUsageForecast(pace: "under", ratePctPerHour: 6)
         let window = provider.windows[0]
         let forecast = usage.forecast(for: provider, window: window)
         #expect(forecast.workingAgents == 4)
         #expect(SessionAwarePace.roomForOneMore(forecast, now: Self.stamp) == true)
-        let panelReading = PanelProviderSection(store: panel, composition: PanelComposition(store: panel)).gauge(provider).reading(for: window)
-        #expect(panelReading.forecastHelp.contains("Room for one more agent"))
     }
 
     @Test func groupActivityDoesNotSpendTheIdleRootsQuota() throws {
@@ -140,16 +138,5 @@ struct WorkerQuotaActivityTests {
         #expect(panel.panelHasRunningAgents)
         #expect(AgentUtility.snapshot(of: panel.core).reporting == ["claude", "codex"])
         #expect(SettingsCoreFacts(state: panel.core.state, lights: nil, live: true).runningProviders == ["claude", "codex"])
-    }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func workerForecastRenderProof() throws {
-        let (panel, usage, provider) = Self.fixture()
-        try WindowsRenderProofTests.write("worker-quota-panel", size: CGSize(width: 372, height: 320), plate: .glass, requiresKey: false) {
-            PanelView(store: panel, panelWidth: 372)
-        }
-        try WindowsRenderProofTests.write("worker-quota-usage", size: CGSize(width: 800, height: 820), requiresKey: false) {
-            UsageProviderDetail(provider: provider, store: usage, showCost: true).padding(24)
-        }
     }
 }

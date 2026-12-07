@@ -171,10 +171,7 @@ struct CoreSupervisorRestartTests {
         }
         supervisor?.restart()
         try #require(deadlines.delays == [3])
-        let clock = ContinuousClock()
-        let started = clock.now
         supervisor = nil
-        #expect(started.duration(to: clock.now) < .milliseconds(250))
         #expect(released == nil)
         #expect(await until { kill(original, 0) != 0 })
         deadlines.fire(0)

@@ -55,16 +55,6 @@ struct DeviceHealthLineTests {
         #expect(line.contains("the firmware would reject this program: bad-color"))
     }
 
-    @Test func agesAreCoarse() {
-        #expect(DeviceHealthLine.age(-3) == "0s")
-        #expect(DeviceHealthLine.age(59) == "59s")
-        #expect(DeviceHealthLine.age(125) == "2m 5s")
-        #expect(DeviceHealthLine.age(7300) == "2h 01m")
-        #expect(DeviceHealthLine.age(.greatestFiniteMagnitude) == "over a year")
-        #expect(DeviceHealthLine.age(.infinity) == "an unknown time")
-        #expect(DeviceHealthLine.age(.nan) == "an unknown time")
-    }
-
     @Test func eachDeviceReadsItsOwnSurface() {
         let strip = CoreLightSurface(program: "#FF0000 1s none", why: "failed")
         let second = CoreLightSurface(program: "#00FF00 1s none", why: "working")

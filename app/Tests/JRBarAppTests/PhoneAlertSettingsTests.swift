@@ -18,12 +18,6 @@ import Testing
     }
 
     @Test func theKeysAreRemoteSettingsTheDaemonServes() {
-        let enabled = SettingsKey.all.first { $0.path == "ntfy_enabled" }
-        let topic = SettingsKey.all.first { $0.path == "ntfy_topic" }
-        let away = SettingsKey.all.first { $0.path == "ntfy_only_when_away" }
-        #expect(enabled?.page == .remote && enabled?.kind == .bool)
-        #expect(topic?.page == .remote && topic?.kind == .string)
-        #expect(away?.page == .remote && away?.kind == .bool)
         // A page reset writes the daemon's defaults back: off, no topic.
         let document = SettingsDocument(.object(["ntfy_enabled": .bool(true), "ntfy_topic": .string("mine")]))
         let paths = SettingsKey.resetPaths(on: .remote, in: document)
@@ -52,11 +46,5 @@ import Testing
             if text.contains("testPhoneAlert()") { callers.append(url.lastPathComponent) }
         }
         #expect(Set(callers) == ["SettingsStore.swift", "SettingsAdvancedSheet.swift"])
-    }
-
-    @Test func theSettingsSearchFindsIt() {
-        let titles = SettingsSearch.rows.filter { $0.chapter == .notifications }.map(\.title)
-        #expect(titles.contains("ntfy topic"))
-        #expect(titles.contains("Send phone alerts"))
     }
 }

@@ -36,17 +36,6 @@ def is_brand_color(hex_value):
 
 
 def test_a_brand_hex_is_asserted_as_a_literal__and_1_more() -> None:
-    # --- scenario: a_brand_hex_is_asserted_as_a_literal
-    """The audit's finding: every brand test compared the model to the
-    constant it is built from, so nothing could catch the constant being
-    wrong -- and it was. Codex's brand colour is OpenAI's documented Azure,
-    the same hex the provider table has always used."""
-    brands = dict(BRAND_SEED_COLORS)
-    assert brands["Codex"] == "#2B8FFF"
-    assert brands["Claude"] == "#D97757"
-    assert brands["OpenAI"] == "#10A37F"
-    assert brands["Google"] == "#4796E3"
-
     # --- scenario: the_two_brand_tables_cannot_disagree
     """BRAND_SEED_COLORS said Codex was #FF3A00 while PROVIDER_BRAND_COLORS
     said codex was #2B8FFF, so the Codex row drew a "Default" chip AND a

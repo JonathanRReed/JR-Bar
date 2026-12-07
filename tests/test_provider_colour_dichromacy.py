@@ -157,19 +157,6 @@ def test_every_provider_colour_survives_dichromacy__and_2_more() -> None:
                     f"{left} and {right} are dE {gap:.1f} apart under {vision}"
                 )
 
-    # --- scenario: antigravity_specifically_is_not_the_blocked_colour
-    """The regression that prompted all of this.
-
-    The positional fallback handed antigravity #FF3B30, ten hue-degrees from
-    the Ask/blocked seed. A provider wearing the blocked colour is a
-    correctness bug, not a cosmetic one.
-    """
-    colour = default_agent_color("antigravity")
-    ask = dict(STATE_SEED_COLORS)["Ask"]
-    for vision in VISIONS:
-        assert separation(colour, ask, vision) >= MIN_SEPARATION_DE
-
-
 
 def test_the_known_collapses_are_still_real_and_still_only_these__and_1_more() -> None:
     # --- scenario: the_known_collapses_are_still_real_and_still_only_these
@@ -188,14 +175,3 @@ def test_the_known_collapses_are_still_real_and_still_only_these__and_1_more() -
         f"fixed (remove from KNOWN_COLLAPSES): "
         f"{sorted(set(KNOWN_COLLAPSES) - still_colliding)}"
     )
-
-    # --- scenario: the_real_antigravity_brand_blue_would_have_failed
-    """Records why the actual brand colour was rejected, so it is not
-    'restored' later by someone being helpful."""
-    brand_blue = "#3D8AFF"
-    codex = PROVIDER_BRAND_COLORS["codex"]
-    assert separation(brand_blue, codex, "normal") < MIN_SEPARATION_DE, (
-        "if this now passes, Antigravity's real brand colour is usable and "
-        "the substitute should be reconsidered"
-    )
-

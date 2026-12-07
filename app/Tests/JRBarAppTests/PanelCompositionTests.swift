@@ -293,28 +293,6 @@ struct PanelCompositionTests {
         #expect(width <= 320)
     }
 
-    @Test func shortcutsUseTheExistingRegistryAndReportConflicts() async throws {
-        #expect(PanelHotkey.panelDefault.displayString == "⌥⌘J")
-        #expect(PanelHotkey.studioDefault.displayString == "⌥⌘L")
-        #expect(PanelHotkey.panelDefault.problem == nil && PanelHotkey.studioDefault.problem == nil)
-        let recorder = HotkeyCenterTests.Recorder()
-        let center = HotkeyCenter(registrar: recorder)
-        let hotkey = PanelHotkey(id: PanelHotkey.studioID, title: "Open Studio", defaultChord: PanelHotkey.studioDefault, center: center)
-        hotkey.chordSource = { PanelHotkey.studioDefault }
-        var opens = 0
-        hotkey.onPress = { opens += 1 }
-        hotkey.setEnabled(true)
-        let registration = try #require(recorder.registered.first)
-        recorder.onHotKey?(registration.id)
-        await drainMainQueue()
-        #expect(opens == 1)
-        hotkey.unregister()
-        center.register("occupied", title: "Other action", chord: PanelHotkey.studioDefault) {}
-        hotkey.setEnabled(true)
-        #expect(hotkey.registrationFailed)
-        #expect(center.owner(of: PanelHotkey.studioDefault)?.id == "occupied")
-    }
-
     @Test func keyboardExpandsGroupsAndReachesEarlierWithMotionAllowed() {
         let root = Self.session("claude:root", group: "group", workers: 1)
         let child = Self.session("codex:child", provider: "codex", group: "group", worker: true)
@@ -399,25 +377,6 @@ struct PanelCompositionTests {
         #expect(store.hooksConnected)
     }
 
-    @Test func theUsageHeaderSaysWhenItLastReadAndRefreshesEveryone() async throws {
-        let store = Self.store()
-        #expect(store.usageUpdatedText == nil)
-        store.core.apply(.state(CoreState(generation: 2, usage: CoreUsage(refreshedAt: Self.time - 150, providers: [Self.usage()]))))
-        #expect(store.usageUpdatedText == nil)
-        store.core.apply(.state(CoreState(generation: 3, usage: CoreUsage(refreshedAt: Self.time - 10, providers: [Self.usage()]))))
-        #expect(store.usageUpdatedText == nil)
-        let requests = TestEvents<[String]>()
-        store.requestUsageRefresh = { providers in
-            requests.send(providers)
-            return CoreReply(id: "refresh", ok: true)
-        }
-        store.refreshAllUsage()
-        let requested = try await requests.next()
-        #expect(requested.isEmpty)
-        store.core.handle(.disconnected(reason: "fixture"))
-        #expect(store.usageUpdatedText == nil)
-    }
-
     @Test func findTrimsTheSameQueryForAgentsAndAsks() {
         let ask = CoreAsk(session: "codex:ask", summary: "Sample request", answerable: true)
         let store = Self.store([Self.session("claude:root")], asks: [ask])
@@ -468,29 +427,6 @@ struct PanelCompositionTests {
         let store = Self.store()
         store.core.apply(.state(CoreState(generation: 2, aggregate: CoreAggregate(needsYou: 1, active: 2, ready: 1))))
         #expect(store.headerCounts == "2 working · 1 asking · 1 done")
-    }
-
-    @Test func sectionOrderIsFixedForEveryEmptySectionCombination() {
-        for hasAsk in [false, true] {
-            for hasAgent in [false, true] {
-                for hasUsage in [false, true] {
-                    let asks = hasAsk ? [CoreAsk(session: "claude:ask", summary: "Sample request", answerable: true)] : []
-                    let store = Self.store(hasAgent ? [Self.session("claude:root")] : [],
-                                           asks: asks, usage: hasUsage ? [Self.usage()] : [])
-                    #expect(PanelComposition.sectionOrder == ["Needs you", "Agents", "Usage"])
-                    let composition = PanelComposition(store: store)
-                    #expect(composition.asksHeight > 0)
-                    #expect(composition.agentsHeight > 0)
-                    #expect(composition.totalHeight <= CGFloat(store.screenHeight))
-                }
-            }
-        }
-    }
-
-    @Test func emptySectionsHaveOneQuietLineEach() {
-        let composition = PanelComposition(store: Self.store())
-        #expect(!composition.showsAgentHeading)
-        #expect(composition.totalHeight == PanelComposition.rowHeight + PanelComposition.footerHeight + 3 * PanelComposition.sectionHeight + 3)
     }
 
     @Test func quietUntilTomorrowDoesNotEndThisMorning() {

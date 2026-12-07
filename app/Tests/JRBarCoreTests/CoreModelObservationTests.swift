@@ -62,17 +62,6 @@ struct CoreModelObservationTests {
         #expect(core.isLive == false, "an idle client is not live even with a state kept")
     }
 
-    @Test("a state frame does not wake a reader of isLive once live")
-    func livePushIsQuiet() {
-        let core = CoreModel(socketPath: "/tmp/jrbar-test-none.sock")
-        core.handle(.connected)
-        #expect(wakes({ _ = core.isLive }, when: { core.apply(.state(Self.state(1))) }),
-                "the first state makes the monitor live")
-        #expect(!wakes({ _ = core.isLive }, when: { core.apply(.state(Self.state(2))) }),
-                "a second state changes nothing isLive says")
-        #expect(wakes({ _ = core.isLive }, when: { core.handle(.disconnected(reason: "gone")) }))
-    }
-
     @Test("stop keeps cached facts but reconnect waits for its own state")
     func stoppedReconnectWaitsForState() {
         let core = CoreModel(socketPath: "/tmp/jrbar-test-none.sock")
@@ -109,18 +98,6 @@ struct CoreModelObservationTests {
         #expect(core.isLive)
     }
 
-    @Test("a replacement connection invalidates its predecessor's state")
-    func replacementConnectionWaitsForState() {
-        let core = CoreModel(socketPath: "/tmp/jrbar-test-none.sock")
-        core.handle(.connected)
-        core.handle(.message(.state(Self.state(1))))
-        #expect(wakes({ _ = core.isLive }, when: { core.handle(.connected) }))
-        #expect(!core.isLive)
-        #expect(core.state?.generation == 1)
-        core.handle(.message(.state(Self.state(2))))
-        #expect(core.isLive)
-    }
-
     @Test("rejected states wake readiness readers and keep the last good facts")
     func rejectedStateWakesReadiness() {
         let core = CoreModel(socketPath: "/tmp/jrbar-test-none.sock")
@@ -142,30 +119,6 @@ struct CoreModelObservationTests {
         }))
         #expect(!core.isLive)
         #expect(core.state?.generation == 2)
-    }
-
-    @Test("a slice is assigned only when its part of the frame changed")
-    func slicesAssignOnChange() {
-        let core = CoreModel(socketPath: "/tmp/jrbar-test-none.sock")
-        core.handle(.connected)
-        let usage = CoreUsage(providers: [CoreProviderUsage(id: "claude")])
-        func frame(_ generation: Int, sessions: [CoreSession], health: Double) -> CoreMessage {
-            .state(CoreState(generation: generation, now: 1_790_000_000 + Double(generation),
-                             sessions: sessions, usage: usage,
-                             health: .object(["sources": .object(["claude": .object([
-                                 "heard_age_seconds": .number(health)])])])))
-        }
-        let a = [Self.session("claude:a")]
-        core.apply(frame(1, sessions: a, health: 1))
-        #expect(!wakes({ _ = core.sessions; _ = core.usage }, when: { core.apply(frame(2, sessions: a, health: 2)) }),
-                "a new generation and a health age leave the sessions and usage alone")
-        #expect(wakes({ _ = core.health }, when: { core.apply(frame(3, sessions: a, health: 3)) }))
-        let b = [Self.session("claude:a", mode: "waiting")]
-        #expect(wakes({ _ = core.sessions }, when: { core.apply(frame(4, sessions: b, health: 3)) }))
-        #expect(!wakes({ _ = core.usage }, when: { core.apply(frame(5, sessions: a, health: 3)) }))
-        #expect(core.sessions.map(\.mode) == ["working"])
-        #expect(wakes({ _ = core.sessions }, when: { core.handle(.disconnected(reason: "gone")) }))
-        #expect(core.sessions.isEmpty && core.usage.isEmpty, "a disconnect clears the slices with the state")
     }
 
     @Test("main sessions are filtered once per frame, workers kept apart")

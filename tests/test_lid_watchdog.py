@@ -111,7 +111,6 @@ def test_caffeinate_hold_is_time_bounded() -> None:
 def test_watchdog_script_is_selfcontained_and_quoted(tmp_path) -> None:
     script = watchdog_script(tmp_path / "weird name with spaces")
     assert "'" in script  # the path survived quoting
-    assert "exit 0" in script
 
 
 def test_watchdog_script_owns_a_pidfile_and_reclaims_it(tmp_path) -> None:

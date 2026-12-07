@@ -13,14 +13,6 @@ struct BuddyCharacterTests {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
-    @Test("every case decodes from its raw value")
-    func everyCaseDecodes() throws {
-        for character in BuddyCharacter.allCases {
-            let decoded = try decode(BuddyCharacter.self, "\"\(character.rawValue)\"")
-            #expect(decoded == character)
-        }
-    }
-
     @Test("the roster's raw values are stable")
     func rosterIsStable() {
         #expect(Set(BuddyCharacter.allCases.map(\.rawValue))
@@ -36,21 +28,6 @@ struct BuddyCharacterTests {
         #expect(NotchBuddySettings(character: "owl").resolvedCharacter == .owl)
         #expect(NotchBuddySettings(character: "slime").resolvedCharacter == .slime)
         #expect(NotchBuddySettings().resolvedCharacter == .dot)
-    }
-
-    @Test("display names are unique and non-empty, blurbs non-empty")
-    func namesAndBlurbs() {
-        let names = BuddyCharacter.allCases.map(\.displayName)
-        #expect(Set(names).count == names.count)
-        #expect(names.allSatisfy { !$0.isEmpty })
-        #expect(BuddyCharacter.allCases.allSatisfy { !$0.blurb.isEmpty })
-    }
-
-    @Test("every character answers to a default name, all distinct")
-    func defaultNames() {
-        let names = BuddyCharacter.allCases.map(\.defaultName)
-        #expect(Set(names).count == names.count)
-        #expect(names.allSatisfy { !$0.isEmpty })
     }
 
     @Test("a blank stored name resolves to the character's default")

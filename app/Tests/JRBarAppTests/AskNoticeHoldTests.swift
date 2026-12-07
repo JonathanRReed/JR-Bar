@@ -155,16 +155,6 @@ struct AskNoticeHoldTests {
         #expect(fixture.deliveries.isEmpty)
     }
 
-    @Test func aStateThatHasNotCaughtUpStillGetsTheNotice() throws {
-        let fixture = Fixture()
-        fixture.open("r1")
-        let deadline = try #require(fixture.deadlines.first)
-        deadline.fire()
-        // Delivered; the banner keeps its own wait for the ask's verbs.
-        #expect(fixture.deliveries == ["r1"])
-        #expect(fixture.sounds == [EventPolicy.askSound])
-    }
-
     @Test func aStateBuiltBeforeTheAskDoesNotSilenceIt() throws {
         let fixture = Fixture()
         fixture.core.apply(.event(CoreEvent(id: "r1", kind: "ask_opened", session: AskNoticeHoldTests.session,

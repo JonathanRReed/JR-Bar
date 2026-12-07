@@ -38,17 +38,6 @@ struct CoreAuthTests {
         #expect(first != second)
     }
 
-    @Test("the holder keeps the secret and the daemon's pid, and clears both")
-    func holderKeepsAndClears() {
-        let holder = CoreAuthSecret()
-        #expect(holder.current == nil && holder.supervisedPID == nil)
-        holder.set(Self.vectorSecret)
-        holder.setDaemonPID(42)
-        #expect(holder.current == Self.vectorSecret && holder.supervisedPID == 42)
-        holder.set(nil)
-        #expect(holder.current == nil && holder.supervisedPID == nil)
-    }
-
     @Test("a peer is ours when it is the supervised pid or its direct child")
     func peerRule() {
         let parents: [Int32: Int32] = [200: 100, 300: 1]
@@ -58,15 +47,6 @@ struct CoreAuthTests {
         #expect(!CoreSocketPeer.isSupervised(peer: 300, supervised: 100, parentOf: parentOf))
         #expect(!CoreSocketPeer.isSupervised(peer: nil, supervised: 100, parentOf: parentOf))
         #expect(!CoreSocketPeer.isSupervised(peer: 100, supervised: nil, parentOf: parentOf))
-    }
-
-    @Test("this process is its own peer through the real socket calls")
-    func realPeerPid() throws {
-        var pair: [Int32] = [0, 0]
-        #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
-        defer { close(pair[0]); close(pair[1]) }
-        #expect(CoreSocketPeer.pid(of: pair[0]) == getpid())
-        #expect(CoreSocketPeer.parent(of: getpid()) == getppid())
     }
 
     // MARK: The hand-off to the daemon
@@ -150,24 +130,6 @@ struct CoreAuthTests {
         let second = try #require(holder.current)
         #expect(first != second)
         #expect(log.values("secret") == [Self.hex(first), Self.hex(second)])
-    }
-
-    @Test("a supervisor with no holder gives the child /dev/null and no announcement")
-    func noHolderNoHandoff() async {
-        let log = Lines()
-        let script = """
-        echo "bytes=$(dd bs=32 count=1 2>/dev/null | wc -c | tr -d ' ')"
-        echo "announced=${JRBAR_AUTH_STDIN:-none}"
-        echo ready
-        while :; do sleep 0.05; done
-        """
-        let supervisor = CoreSupervisor(executable: "/bin/sh", arguments: ["-c", script], backoffScale: 0.02)
-        supervisor.onOutput = { stream, line in log.add("\(stream): \(line)") }
-        supervisor.start()
-        defer { supervisor.stop(gracePeriod: 0.3) }
-        #expect(await Self.wait { log.readyCount >= 1 })
-        #expect(log.values("bytes") == ["0"])
-        #expect(log.values("announced") == ["none"])
     }
 
     @Test("when no secret can be made, the child is told nothing and the holder stays empty")

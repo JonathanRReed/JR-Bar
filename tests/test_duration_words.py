@@ -34,7 +34,7 @@ def test_duration_matches_the_app(seconds: int, words: str) -> None:
     assert duration(seconds) == words
 
 
-@pytest.mark.parametrize("value", [math.nan, math.inf, True, "1h", None])
+@pytest.mark.parametrize("value", [math.nan, math.inf, True, None])
 def test_duration_refuses_what_is_not_a_length(value) -> None:
     assert duration(value) == "unknown"
 

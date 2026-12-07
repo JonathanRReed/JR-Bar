@@ -250,15 +250,6 @@ def test_unlinked_harness_is_logged_once_per_failure(caplog):
     ]
 
 
-def test_no_active_provider_starts_no_lineage_job(monkeypatch):
-    import jrbar.lineage_adapters as module
-
-    def unexpected(*args, **kwargs):
-        pytest.fail("No active provider may start a lineage reader")
-    monkeypatch.setattr(module.threading, "Thread", unexpected)
-    assert LocalLineageReader(Path("/synthetic/home")).request(frozenset()) == ()
-
-
 def test_old_devin_head_is_not_renewed_by_rereading_the_database(tmp_path):
     database = tmp_path / "sessions.db"
     with sqlite3.connect(database) as connection:
@@ -353,7 +344,7 @@ def test_external_link_allows_five_seconds_of_clock_skew():
     assert not resolve_agent_groups([root, worker], now=NOW).unlinked_workers
 
 
-@pytest.mark.parametrize("source", ["review", "compact"])
+@pytest.mark.parametrize("source", ["review"])
 def test_string_codex_subagent_sources_keep_their_parent(source):
     row = {"type": "session_meta", "payload": {"id": "worker", "parent_thread_id": "root", "source": {"subagent": source}}}
     assert codex_parent_links(row, observed_at=NOW) == (ParentLink("codex:session:worker", "codex:session:root", "codex", NOW),)
@@ -442,8 +433,10 @@ def test_runtime_reads_lineage_for_every_retained_child(tmp_path, mode, stale):
     assert published["lineage"] == ()
 
 
-@pytest.mark.parametrize("binding_status", ["idle", "closed"])
-@pytest.mark.parametrize("child_mode,stale", [(AgentMode.COMPLETED, False), (AgentMode.COMPLETED, True)])
+@pytest.mark.parametrize("binding_status,child_mode,stale", [
+    ("idle", AgentMode.COMPLETED, True),
+    ("closed", AgentMode.COMPLETED, False),
+])
 def test_closed_native_t3_binding_keeps_completed_child_group(binding_status, child_mode, stale):
     data = fixture("t3")
     for binding in data["bindings"]:

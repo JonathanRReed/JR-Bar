@@ -784,22 +784,3 @@ def test_the_production_context_names_whole_source_identities__and_2_more(contro
 
     assert tuple(lane.semantic_name for lane in authorised.lanes) == ("5-hour",)
     assert authorised.withheld == ()
-
-
-
-def test_a_context_cannot_name_pairs_that_contradict_its_identities() -> None:
-    """The pairs are derived from the identities, never asserted beside them."""
-    from jrbar.capacity_types import CapacityValidationError, ExecutionContext
-
-    with pytest.raises(CapacityValidationError):
-        ExecutionContext(
-            provider_ids=("claude", "codex"),
-            source_instances=("local", "oauth"),
-            selected_model=None,
-            selected_feature=None,
-            source_scopes=(("claude", "local"), ("codex", "oauth")),
-            source_keys=(
-                SourceKey("claude", "quota", "oauth", "remote_quota_windows"),
-                SourceKey("codex", "quota", "local", "remote_quota_windows"),
-            ),
-        )

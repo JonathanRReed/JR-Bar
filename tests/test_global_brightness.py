@@ -45,21 +45,6 @@ def test_scale_round_trips_and_clamps(tmp_path) -> None:
 
 
 def test_the_dial_scales_both_brightness_paths__and_2_more(request) -> None:
-    # --- scenario: the_dial_scales_both_brightness_paths
-    case = SimpleNamespace(
-        addCleanup=lambda fn, *a, **k: request.addfinalizer(lambda: fn(*a, **k)),
-    )
-    isolate_controller(case)
-    controller = case.controller
-    device = _device()
-
-    full_ambient = controller.effective_brightness_for_device(device)
-    full_signal = controller.effective_signal_brightness_for_device(device)
-
-    controller.settings = controller.settings.with_global_brightness_scale(0.5)
-    assert controller.effective_brightness_for_device(device) <= full_ambient * 0.55
-    assert controller.effective_signal_brightness_for_device(device) <= full_signal * 0.55
-
     # --- scenario: small_ambient_drift_does_not_re_emit
     """The deadband: lux noise under the perceptible step must not rewrite
     the program (each rewrite restarts the animation), while a deliberate

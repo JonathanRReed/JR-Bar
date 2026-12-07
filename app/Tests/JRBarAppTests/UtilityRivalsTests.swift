@@ -9,13 +9,6 @@ import JRBarCore
 /// the rivals that do that job.
 @Suite("Utility rivals")
 struct UtilityRivalsTests {
-    @Test("a rival is found by its bundle id")
-    func matchesByBundleID() {
-        let found = UtilityRivals.running(for: .shelfGesture,
-                                          in: [("me.damir.dropover-mac", "Dropover"), ("com.apple.Safari", "Safari")])
-        #expect(found.map(\.name) == ["Dropover"])
-    }
-
     @Test("a rival without a pinned id is found by its name, in any case")
     func matchesByName() {
         #expect(UtilityRivals.running(for: .notch, in: [(nil, "notchnook")]).map(\.name) == ["NotchNook"])

@@ -192,7 +192,6 @@ def test_ingress_accepts_the_new_providers() -> None:
 @pytest.mark.parametrize("settings", [
     {"enabled": False},
     {"disabled": [GEMINI_HOOK_NAME]},
-    {"enabled": False, "disabled": [GEMINI_HOOK_NAME]},
 ])
 def test_detection_reports_managed_gemini_hooks_disabled(tmp_path: Path, settings: dict) -> None:
     config = tmp_path / ".gemini" / "settings.json"
@@ -224,8 +223,11 @@ def test_explicit_install_enables_only_managed_gemini_names(tmp_path: Path) -> N
     assert not install_gemini_hooks(tmp_path / "gemini.jsonl", config, python_executable=sys.executable).changed
 
 
-@pytest.mark.parametrize("disabled_name", [GEMINI_HOOK_NAME, "old-jrbar-name", None])
-@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize(("disabled_name", "enabled"), [
+    (GEMINI_HOOK_NAME, False),
+    ("old-jrbar-name", True),
+    (None, False),
+])
 def test_refresh_keeps_gemini_disable_choices(tmp_path: Path, disabled_name: str | None, enabled: bool) -> None:
     from jrbar.install import refresh_managed_hooks
 

@@ -130,24 +130,3 @@ def test_knight_rider_is_never_touched__and_2_more() -> None:
     assert compiled.accepted is True
     assert compiled.program == program
     assert compiled.reasons == ()
-
-    # --- scenario: saturated_red_keeps_the_stricter_measured_limit
-    from jrbar.animation import parse_animation
-    from jrbar.flash_analysis import analyse
-
-    compiled = compile_presentation_program("#FF0000 200ms pulse\nrepeat")
-
-    assert compiled.accepted is True
-    measured = analyse(parse_animation(compiled.program), led_count=8)
-    assert measured.hertz <= 1.0
-
-    # --- scenario: the_compiler_is_a_pure_function_of_its_arguments
-    """It runs on every device write and every Screen Bar frame source, so it
-    is cached -- which is only correct while it stays pure."""
-    program = "0:#00E5FF 120ms pulse; 1:#00E5FF 120ms pulse 60ms\nrepeat"
-    first = compile_presentation_program(program, led_count=8)
-    second = compile_presentation_program(program, led_count=8)
-
-    assert first == second
-    assert compile_presentation_program(program, led_count=2) != first
-

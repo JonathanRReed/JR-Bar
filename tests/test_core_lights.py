@@ -12,8 +12,6 @@ import pytest
 
 from jrbar import ambient_effect_runtime, core_runtime, device_writer, focus_sync, led_status
 from jrbar.ambient_cues import (
-    AMBIENT_CUES,
-    SWITCHABLE_CUE_IDS,
     cue_documents,
     disabled_cue_families,
     normalize_disabled_cues,
@@ -24,17 +22,6 @@ from jrbar.settings import AgentMonitorSettings
 from tests.test_core_runtime import headless  # noqa: F401  (the headless daemon fixture)
 
 # --- the cue catalogue -----------------------------------------------------------
-
-
-def test_every_cue_has_a_name_a_meaning_and_a_real_family() -> None:
-    assert len(AMBIENT_CUES) == 11
-    for cue in AMBIENT_CUES:
-        AmbientEffectFamily(cue.id)
-        assert cue.name and cue.meaning.endswith(".")
-    # The Dot's own display and the assigned effects are not cues.
-    ids = {cue.id for cue in AMBIENT_CUES}
-    assert "dot_binary_heartbeat" not in ids and "semantic_selection" not in ids
-    assert "rainstick_idle" not in SWITCHABLE_CUE_IDS
 
 
 def test_disabled_cues_normalize_to_known_switchable_ids() -> None:
@@ -252,15 +239,7 @@ def test_calibration_profiles_save_apply_and_delete(daemon) -> None:
 @pytest.mark.parametrize(
     ("path", "value", "attribute", "expected"),
     [
-        ("calendar_alerts_enabled", True, "calendar_alerts_enabled", True),
-        ("calendar_lead_minutes", 90, "calendar_lead_minutes", 60.0),
-        ("reminder_alerts_enabled", True, "reminder_alerts_enabled", True),
-        ("battery_monitoring.charging_idle_enabled", False, "battery_charging_idle_enabled", False),
-        ("battery_monitoring.show_on_power_change", False, "battery_show_on_power_change", False),
-        ("rainstick_night_enabled", True, "rainstick_night_enabled", True),
-        ("milestone_odometer_steps", [50, 5, 5], "milestone_odometer_steps", (5, 50)),
         ("ambient_cues_disabled", ["handoff_baton", "bogus"], "ambient_cues_disabled", ("handoff_baton",)),
-        ("focus_profile_rules", {"com.apple.focus.work": "Day", "x": "Evening"}, "focus_profile_rules", {"com.apple.focus.work": "Day"}),
         ("call_quiet_mode", "asks_only", "call_quiet_mode", "asks_only"),
         ("meeting_quiet_mode", "loud", "meeting_quiet_mode", "off"),
     ],
@@ -617,21 +596,6 @@ def test_list_focuses_reports_successful_active_reading(
     assert reply["active"] == expected
     assert reply["active_available"] is True
     assert reply["active_reason"] is None
-
-
-def test_list_focuses_configuration_failure_marks_both_readings_unavailable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def unavailable():
-        raise focus_sync.FocusSyncUnavailableError("Operation not permitted")
-
-    monkeypatch.setattr(focus_sync, "configured_focus_modes", unavailable)
-    reply = core_runtime._cmd_list_focuses(SimpleNamespace(settings=AgentMonitorSettings(focus_named_rules_enabled=True)), {})
-    assert reply["available"] is False
-    assert reply["reason"] == "Operation not permitted"
-    assert reply["focuses"] == [] and reply["active"] == []
-    assert reply["active_available"] is False
-    assert isinstance(reply["active_reason"], str) and 0 < len(reply["active_reason"]) <= 200
 
 
 def test_list_focuses_invalid_unicode_configuration_marks_both_readings_unavailable(

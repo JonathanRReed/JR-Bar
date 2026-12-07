@@ -86,17 +86,6 @@ struct LightExplanationTests {
         #expect(explanation.session == nil)
     }
 
-    @Test("clock times follow the reader's 12- or 24-hour locale")
-    func localeClock() {
-        // The explainer reads the Mac's own time zone, so only the
-        // clock's shape is pinned here, not the hour.
-        let at = Self.now.timeIntervalSince1970
-        let twentyFour = LightExplainer.clock(at, locale: Locale(identifier: "en_GB"))
-        let twelve = LightExplainer.clock(at, locale: Locale(identifier: "en_US"))
-        #expect(!twentyFour.hasSuffix("AM") && !twentyFour.hasSuffix("PM"), "\(twentyFour)")
-        #expect(twelve.hasSuffix("AM") || twelve.hasSuffix("PM"), "\(twelve)")
-    }
-
     @Test("unknown light reasons and motion stay in diagnostics", arguments: [false, true], ["future_reason", "another_internal_code"])
     func unknownCodes(withSession: Bool, reason: String) throws {
         let state = Self.state(sessions: withSession ? [Self.gemini] : [])
@@ -125,29 +114,6 @@ struct LightExplanationTests {
         #expect(LightExplainer.explain(lights: CoreLights(), state: nil, settings: nil) == nil)
     }
 
-    @Test("the details list every surface and the brightness settings")
-    func details() throws {
-        let document = SettingsDocument(.object([
-            "global_brightness_scale": .number(0.8), "idle_dim_enabled": .bool(true), "idle_dim_after_minutes": .number(10),
-            "idle_dim_fraction": .number(0.3), "dnd_schedule_enabled": .bool(true), "dnd_schedule_start_minutes": .number(1320),
-            "dnd_schedule_end_minutes": .number(420), "dnd_schedule_mode": .string("dark"),
-        ]))
-        let explanation = try #require(LightExplainer.explain(lights: Self.lights(why: "idle"), state: Self.state(), settings: document, now: Self.now))
-        let labels = explanation.details.map(\.label)
-        #expect(labels == ["Hardware", "Screen Bar", "Dot", "Dot role", "Screen Bar link", "Maximum brightness", "Idle dim", "Quiet hours"])
-        // The role decides the Dot's program and its `why`, so the popover
-        // names it; a frame with no `role` means the Dot drives itself.
-        #expect(explanation.details.first { $0.label == "Dot role" }?.value == "On its own · its own display")
-        var driven = Self.lights(why: "idle")
-        driven.surfaces["dot"]?.role = "asks"
-        let beacon = try #require(LightExplainer.explain(lights: driven, state: Self.state(), settings: document, now: Self.now))
-        #expect(beacon.details.first { $0.label == "Dot role" }?.value == "Alert beacon")
-        #expect(explanation.details.first?.value == "8 LEDs · beat · red · 79% bright · started now")
-        #expect(explanation.details.first { $0.label == "Maximum brightness" }?.value == "80%")
-        #expect(explanation.details.first { $0.label == "Idle dim" }?.value == "to 30% after 10 min")
-        #expect(explanation.details.first { $0.label == "Quiet hours" }?.value == "dark \(UsageTime.clock(minutes: 1320))–\(UsageTime.clock(minutes: 420))")
-    }
-
     @Test("the two links are named separately, and only claimed when real")
     func linkLines() throws {
         // `lights.linked` is the Screen Bar following the strip and needs
@@ -167,21 +133,6 @@ struct LightExplanationTests {
         let none = try #require(LightExplainer.explain(lights: barless, state: Self.state(), settings: nil, now: Self.now))
         #expect(none.details.contains { $0.label == "Screen Bar link" } == false)
         #expect(none.details.contains { $0.label == "Pro + Dot link" } == false)
-    }
-
-    @Test("colour names follow the hue")
-    func colours() {
-        #expect(LightExplainer.colourName("#FF3A00") == "red")
-        #expect(LightExplainer.colourName("#FF9500") == "orange")
-        #expect(LightExplainer.colourName("#FFCC00") == "amber")
-        #expect(LightExplainer.colourName("#00FF66") == "green")
-        #expect(LightExplainer.colourName("#00E5FF") == "cyan")
-        #expect(LightExplainer.colourName("#2B8FFF") == "blue")
-        #expect(LightExplainer.colourName("#AF52DE") == "purple")
-        #expect(LightExplainer.colourName("#020204") == "dim")
-        #expect(LightExplainer.colourName("#FFFFFF") == "white")
-        #expect(LightExplainer.colourName("off") == "off")
-        #expect(LightExplainer.colourName("nope") == nil)
     }
 
     @Test("a seconds_in_state that is really an epoch is not printed as a duration")

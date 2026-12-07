@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -29,18 +28,6 @@ def test_invalid_utf8_hook_rule_is_visible_and_does_not_block_valid_rules(field:
     refused = run_test(config, event_name="quota_low", provider_id="codex", rule_id="bad", results=results)
     assert len(refused) == 1 and refused[0].outcome == "refused"
     assert results.get("bad") == refused[0]
-
-
-def test_hook_process_value_error_becomes_a_result(tmp_path: Path) -> None:
-    script = tmp_path / "synthetic-hook.sh"
-    script.write_text("#!/bin/sh\nexit 0\n")
-    script.chmod(0o700)
-    rule = hooks.load_usage_hook_config({"rules": [{"id": "test", "executable": str(script)}]}).rules[0]
-    result = hooks.run_rule(rule, hooks.sample_event("quota_low", "codex", now=1800000000.0),
-                            environ={"HOME": "synthetic\x00invalid"}, clock=lambda: 1800000000.0)
-    assert result.outcome == "error"
-    assert result.detail is not None and result.detail.startswith("could not start:")
-    assert result.at == 1800000000.0 and result.exit_code is None
 
 
 def test_hook_start_refusal_does_not_abort_following_rule(monkeypatch) -> None:

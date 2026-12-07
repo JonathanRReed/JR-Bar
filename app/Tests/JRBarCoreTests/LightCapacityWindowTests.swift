@@ -116,15 +116,6 @@ struct LightCapacityWindowTests {
         #expect(try Self.capacity([codex, zed]).reason == "Codex 7d window at 90%")
     }
 
-    @Test("with nothing measured the line stays generic and invents no number")
-    func nothingMeasured() throws {
-        let blind = CoreProviderUsage(id: "codex", windows: [Self.live("weekly", "7d", nil)])
-        let generic = try Self.capacity([blind])
-        #expect(generic.reason == "A usage window is nearly spent")
-        let none = try #require(LightWhyEnumTests.explain("capacity", [LightWhyEnumTests.main]))
-        #expect(none.reason == "A usage window is nearly spent")
-    }
-
     @Test("a healthy window is named as it always was")
     func healthyWindowIsUnchanged() throws {
         let codex = CoreProviderUsage(

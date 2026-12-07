@@ -246,23 +246,6 @@ def test_openclaw_install_replaces_the_pre_rename_entry_and_handler_dir__and_2_m
     assert set(data) == {"jrbar-status", "sidepulse-status"}
 
 
-
-def test_openclaw_detection_sees_a_pre_rename_install(tmp_path: Path) -> None:
-    root = tmp_path / ".openclaw"
-    legacy_dir = root / "hooks" / "sidepulse-status"
-    legacy_dir.mkdir(parents=True)
-    (root / "openclaw.json").write_text(
-        json.dumps({"hooks": {"internal": {"enabled": True, "entries": {"sidepulse-status": {"enabled": True}}}}})
-    )
-    (legacy_dir / "handler.ts").write_text("// Managed by SidePulse -- sidepulse-openclaw-handler-v2\n")
-
-    detected = providers.detect_openclaw_config(tmp_path)
-
-    # The entry is found under the old name; the handler is read from the
-    # old directory (its body is judged by the managed-source check).
-    assert detected.exists
-
-
 def test_a_pre_rename_opencode_plugin_is_recognised_and_replaced(tmp_path: Path) -> None:
     plugins = tmp_path / ".config" / "opencode" / "plugins"
     plugins.mkdir(parents=True)

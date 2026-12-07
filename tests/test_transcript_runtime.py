@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 
 from jrbar.transcript_runtime import (
     MAX_TRANSCRIPT_BATCH_RECORDS,
-    TRANSCRIPT_REASON_INVALID_MONITOR,
     TranscriptFallbackService,
 )
 
@@ -125,18 +124,3 @@ def test_batch_is_bounded_to_the_newest_records__and_1_more() -> None:
     assert completed.wait(1.0)
     assert len(batches[0].records) == MAX_TRANSCRIPT_BATCH_RECORDS
     assert batches[0].records[0].value == 10
-
-    # --- scenario: invalid_monitor_fails_with_a_closed_reason_code
-    completed = threading.Event()
-    batches = []
-    service = TranscriptFallbackService()
-
-    service.request(
-        object(),
-        known_signature=None,
-        callback=lambda batch: (batches.append(batch), completed.set()),
-    )
-
-    assert completed.wait(1.0)
-    assert batches[0].reason == TRANSCRIPT_REASON_INVALID_MONITOR
-

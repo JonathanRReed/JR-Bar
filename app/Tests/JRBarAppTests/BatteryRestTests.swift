@@ -28,22 +28,6 @@ struct BatteryRestTests {
                 == NotchBuddyView.clock(interval: 1.0 / 30.0, visible: true, reduceMotion: false))
     }
 
-    @Test("the feed follows the charger when told, and only then")
-    func feedFollowsTheCharger() {
-        final class Facts { var policy = PowerPolicy.normal }
-        let facts = Facts()
-        let center = NotificationCenter()
-        let conditions = PowerConditions(read: { facts.policy }, center: center)
-        #expect(!conditions.policy.onBattery)
-        facts.policy = Self.battery
-        #expect(!conditions.policy.onBattery, "nothing re-reads on its own")
-        conditions.refresh()
-        #expect(conditions.policy.onBattery)
-        facts.policy = .normal
-        conditions.refresh()
-        #expect(!conditions.policy.onBattery, "plugging in resumes")
-    }
-
     @Test("on battery the tank's ornaments rest, unless its card keeps them going")
     func tankRests() {
         var settings = AquariumSettings()

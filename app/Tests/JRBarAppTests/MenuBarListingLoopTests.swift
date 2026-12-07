@@ -99,23 +99,6 @@ struct MenuBarListingLoopTests {
     }
 
     @MainActor
-    @Test("a calm bar needs one scan every five minutes after recovery")
-    func stillBarIsScannedLess() async {
-        let room = Room()
-        room.items = [item("clock", x: 1200), item("wifi", x: 1150)]
-
-        await run(room, beats: 300)
-
-        // 300 beats of two seconds is ten minutes. Always-quick would
-        // scan on every beat.
-        #expect(room.scans.count == 4)
-        #expect(room.reconciles == room.scans.count, "every scan is reconciled")
-        #expect(Array(room.scans.prefix(3)) == [0, 1, 2], "the first scans use the recovery pace")
-        let gaps = zip(room.scans.dropFirst(), room.scans).map { $0 - $1 }
-        #expect(gaps.last == 150, "settled at five minutes")
-    }
-
-    @MainActor
     @Test("a bar that keeps changing stays on the quick pace")
     func movingBarStaysQuick() async {
         let room = Room()

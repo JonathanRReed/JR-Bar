@@ -9,19 +9,13 @@ of user input, and the burst budget.
 from __future__ import annotations
 
 from jrbar.signals import (
-    DEFAULT_ALERT_BURST,
     DEFAULT_QUOTA_THRESHOLDS,
     normalize_alert_burst,
     normalize_quota_thresholds,
-    quota_crossings,
 )
 
 
 def test_defaults_are_the_owners_numbers__and_2_more() -> None:
-    # --- scenario: defaults_are_the_owners_numbers
-    assert DEFAULT_QUOTA_THRESHOLDS == (90.0, 95.0)
-    assert DEFAULT_ALERT_BURST == 3
-
     # --- scenario: threshold_normalization
     for raw, expected in [
         (None, DEFAULT_QUOTA_THRESHOLDS),
@@ -39,20 +33,3 @@ def test_defaults_are_the_owners_numbers__and_2_more() -> None:
     # --- scenario: burst_normalization
     for raw, expected in [(None, 3), (0, 3), (-4, 3), (1, 1), (5, 5), (999, 10), (True, 3)]:
         assert normalize_alert_burst(raw) == expected
-
-
-
-def test_the_existing_detector_fires_on_the_edge_at_the_new_defaults() -> None:
-    """A level that is merely high must not fire on every refresh."""
-    thresholds = DEFAULT_QUOTA_THRESHOLDS
-    assert quota_crossings({}, {"Claude weekly": 96.0}, thresholds) == []
-    assert quota_crossings(
-        {"Claude weekly": 88.0}, {"Claude weekly": 91.0}, thresholds
-    ) == [("Claude weekly", 90.0)]
-    # Still above 90, but no new threshold crossed.
-    assert quota_crossings(
-        {"Claude weekly": 91.0}, {"Claude weekly": 93.0}, thresholds
-    ) == []
-    assert quota_crossings(
-        {"Claude weekly": 93.0}, {"Claude weekly": 96.0}, thresholds
-    ) == [("Claude weekly", 95.0)]

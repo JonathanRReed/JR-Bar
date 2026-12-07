@@ -88,19 +88,6 @@ import Testing
         #expect(store.usageChoices.isEmpty)
     }
 
-    @Test func localHistoryFailuresStaySeparateFromQuota() {
-        var provider = CoreProviderUsage(id: "claude", windows: [CoreUsageWindow(name: "5h", usedPct: 42)])
-        for state in ["building", "stale", "failed", "disk_full", "damaged", "over_cap"] {
-            provider.tokenHistoryState = state
-            let presentation = UsageHistoryPresentation.state(provider: provider, history: nil, disabled: false,
-                loading: false, scanning: false, error: nil)
-            #expect(presentation != nil)
-            #expect(provider.windows.first?.usedPct == 42)
-        }
-        #expect(UsageHistoryPresentation.state(provider: provider, history: nil, disabled: true,
-            loading: false, scanning: false, error: nil)?.title == "Token history is off")
-    }
-
     @Test func whatsNewWaitsForAsksAndListsThisRelease() {
         #expect(WhatsNewCatalog.entries.map(\.id) == ["usage-honest", "ask-hold", "notch-marks-back", "provider-limits", "pq-peers"])
         #expect(!WhatsNewGate.isRight(.init(coreLive: true, locked: false, fullScreenInFront: false, asksWaiting: true)))

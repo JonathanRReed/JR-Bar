@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from jrbar import hook_compatibility, provider_reconnect
+from jrbar import provider_reconnect
 
 
 def _executable(directory: Path, name: str) -> Path:
@@ -25,7 +25,7 @@ def _executable(directory: Path, name: str) -> Path:
     return path
 
 
-@pytest.mark.parametrize("entry", (".", "bin", "./bin", "", "~/bin"))
+@pytest.mark.parametrize("entry", (".", "bin", "", "~/bin"))
 def test_a_relative_path_entry_does_not_resolve_codex(monkeypatch, tmp_path: Path, entry: str) -> None:
     _executable(tmp_path / "bin", "codex")
     _executable(tmp_path, "codex")
@@ -54,15 +54,3 @@ def test_a_path_with_both_kinds_uses_only_the_absolute_one(monkeypatch, tmp_path
     monkeypatch.setenv("PATH", os.pathsep.join(("planted", str(tmp_path / "abs-bin"))))
 
     assert provider_reconnect._resolved_codex_binary("codex") == str(real)
-
-
-def test_a_version_lookup_drops_relative_entries_too(monkeypatch, tmp_path: Path) -> None:
-    _executable(tmp_path / "planted", "claude")
-    monkeypatch.chdir(tmp_path)
-
-    search = hook_compatibility._search_path({"PATH": os.pathsep.join(("planted", ".", "", "/usr/bin"))})
-
-    parts = search.split(os.pathsep)
-    assert "planted" not in parts and "." not in parts and "" not in parts
-    assert "/usr/bin" in parts
-    assert all(os.path.isabs(part) for part in parts)

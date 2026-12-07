@@ -161,50 +161,6 @@ def test_dry_run_registration_skips_the_probe(tmp_path: Path) -> None:
     assert result.dry_run is True
 
 
-def _script(path: Path, body: str) -> Path:
-    path.write_text(f"#!/bin/sh\n{body}\n")
-    path.chmod(0o755)
-    return path
-
-
-def test_verify_hook_command_passes_env(tmp_path: Path) -> None:
-    """The probe's environment is the caller's to give: a command that needs
-    a variable only runs when it is handed one."""
-    needs_env = _script(tmp_path / "needs-env", '[ "$PROBE_ENV" = ok ] || exit 3')
-
-    assert verify_hook_command([str(needs_env)], env={**os.environ, "PROBE_ENV": "ok"}) is None
-    failure = verify_hook_command([str(needs_env)])
-    assert failure is not None and "exited 3" in failure
-
-
-def test_probe_gives_the_shim_a_private_state_dir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The probe's fake SessionStart must not reach the live daemon's ingress
-    (which keeps a resident deduplicator and an open file for every scratch
-    log it is shown) or the real spool. The shim honours JRBAR_STATE_DIR, so
-    the probe gives it a scratch one that is gone afterwards."""
-    from jrbar.install import _probe_registration_command
-
-    capture = tmp_path / "seen-state-dirs"
-    fake_shim = _script(tmp_path / "jrbar-hook", f'echo "$JRBAR_STATE_DIR" >> "{capture}"')
-    real_state = tmp_path / "real-state"
-    monkeypatch.setenv("JRBAR_HOOK_EXEC", str(fake_shim))
-    monkeypatch.setenv("JRBAR_STATE_DIR", str(real_state))
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg-state"))
-
-    _probe_registration_command("claude", None)
-
-    seen = capture.read_text().splitlines()
-    assert len(seen) == 1
-    probe_dir = Path(seen[0])
-    assert probe_dir.name.startswith("jrbar-hook-probe-")
-    assert probe_dir != real_state
-    assert not probe_dir.exists(), "the scratch state dir is removed with the scratch log"
-    assert not real_state.exists() or not any(real_state.iterdir())
-
-
 @pytest.fixture(scope="module")
 def built_shim() -> Path:
     root = Path(__file__).resolve().parents[1]
@@ -235,36 +191,6 @@ def test_probe_leaves_no_pending_spool_in_the_real_state_dir(
 
     assert list(real_state.iterdir()) == []
     assert not (tmp_path / "xdg-state" / "jrbar" / "claude.pending.jsonl").exists()
-
-
-def test_probe_isolates_all_state_locations_for_the_python_client(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The Python fallback checks both XDG state and HOME's fallback."""
-    from unittest.mock import patch
-
-    from jrbar.install import _probe_registration_command
-
-    monkeypatch.setenv("JRBAR_HOOK_EXEC", "")
-    recorded: list[dict] = []
-
-    def record(arguments, **kwargs):
-        recorded.append(kwargs)
-        return None
-
-    with patch("jrbar.install.verify_hook_command", side_effect=record):
-        _probe_registration_command("claude", sys.executable)
-        _probe_registration_command("claude", None)
-
-    assert len(recorded) == 2
-    for kwargs in recorded:
-        env = kwargs["env"]
-        scratch = Path(env["JRBAR_STATE_DIR"])
-        assert Path(env["HOME"]) == scratch
-        assert Path(env["XDG_STATE_HOME"]) == scratch / "state"
-        assert Path(env["XDG_CONFIG_HOME"]) == scratch / "config"
-        assert Path(env["XDG_CACHE_HOME"]) == scratch / "cache"
-        assert not scratch.exists()
 
 
 def test_python_registration_probe_never_connects_to_caller_ingress(

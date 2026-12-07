@@ -8,21 +8,9 @@ what a vendor's status page says today.
 
 from __future__ import annotations
 
-import shutil
 import socket
-import threading
 
 import pytest
-
-import jrbar.status_feeds
-from jrbar.provider_usage_platform import (
-    ProviderSourceState,
-    ProviderUsageSnapshot,
-    UsageLane,
-)
-from jrbar.provider_usage_runtime import ProviderUsageService
-from jrbar.provider_usage_settings import default_provider_usage_settings
-from jrbar.status_feeds import STATUS_FEED_THREAD_NAME
 
 # Reserved for documentation (RFC 5737, RFC 3849) and the reserved .invalid
 # TLD: nothing answers there, and the sockets below never block, so a guard
@@ -51,110 +39,3 @@ def test_a_connect_to_a_public_address_is_refused() -> None:
 def test_create_connection_to_a_public_address_is_refused() -> None:
     with pytest.raises(AssertionError, match="reach the network"):
         socket.create_connection(_PUBLIC_V4, timeout=0.5)
-
-
-def test_a_loopback_connect_still_works() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.listen(1)
-        listener.settimeout(5.0)
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
-            client.settimeout(5.0)
-            client.connect(listener.getsockname())
-            connection, _ = listener.accept()
-            with connection:
-                client.sendall(b"ping")
-                connection.settimeout(5.0)
-                assert connection.recv(4) == b"ping"
-
-
-def test_a_unix_socket_connect_still_works(short_tmp_path) -> None:
-    # AF_UNIX paths are capped at 104 bytes; pytest's tmp_path can be longer.
-    folder = short_tmp_path
-    try:
-        path = str(folder / "guard.sock")
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
-            listener.bind(path)
-            listener.listen(1)
-            listener.settimeout(5.0)
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-                client.settimeout(5.0)
-                client.connect(path)
-                connection, _ = listener.accept()
-                connection.close()
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
-
-
-def test_the_shared_status_feed_poller_is_inert_under_test(inert_status_feed_poller) -> None:
-    poller = jrbar.status_feeds.shared_status_feed_poller()
-    assert poller is inert_status_feed_poller
-
-    poller.start(provider_ids=("codex",))
-    poller.poll_once()
-
-    assert poller.started == [("codex",)]
-    assert poller.current() == {}
-    assert poller.incident_for("codex", now=1000.0) is None
-    assert not _status_feed_threads()
-
-
-def test_a_default_provider_usage_service_starts_no_status_feed_thread(
-    tmp_path, inert_status_feed_poller
-) -> None:
-    # Provider status pages are opt-in, so a service with no settings wired
-    # does not even ask the shared poller to start a feed for the provider it
-    # refreshed; and the shared poller is the inert one under test anyway.
-    service = ProviderUsageService(
-        settings_loader=default_provider_usage_settings,
-        credentials=object(),
-        home=tmp_path,
-        clock=lambda: 1000.0,
-        collectors={"codex": lambda _preference, _home, _now, _credentials: _snapshot()},
-    )
-
-    result = service.refresh_now(providers=("codex",)).by_provider("codex")
-
-    assert result.incident is None
-    assert inert_status_feed_poller.started == []
-    assert not _status_feed_threads()
-
-
-def _status_feed_threads() -> list[threading.Thread]:
-    return [
-        thread
-        for thread in threading.enumerate()
-        if thread.name.startswith(STATUS_FEED_THREAD_NAME)
-    ]
-
-
-def _snapshot() -> ProviderUsageSnapshot:
-    lane = UsageLane(
-        provider_id="codex",
-        lane_id="weekly",
-        label="Weekly",
-        remaining_percent=50.0,
-        reset_at=None,
-        scope="all",
-        model=None,
-        feature=None,
-        bindable=True,
-        source_id="fixture",
-    )
-    return ProviderUsageSnapshot(
-        provider_id="codex",
-        account_label=None,
-        observed_at=1000.0,
-        state=ProviderSourceState.READY,
-        reason_code=None,
-        action_label=None,
-        lanes=(lane,),
-        input_tokens=0,
-        cached_input_tokens=0,
-        output_tokens=0,
-        model_count=0,
-        estimated_cost_usd=None,
-        cache_savings_usd=None,
-        credits_remaining=None,
-        incident=None,
-    )

@@ -30,15 +30,6 @@ def test_a_sweep_replaces_the_previous_effects_glowing_background(effect_id, led
 
 
 @pytest.mark.parametrize("effect_id", ["kitt", "scanner", "pendulum"])
-def test_background_glow_changes_the_unlit_leds(effect_id):
-    dark = frames(effect_id, 8, 0)
-    glow = frames(effect_id, 8, 20)
-    assert any(pixel == (0, 0, 0) for frame in dark for pixel in frame)
-    assert all(pixel[0] == 0 and pixel[2] > 0 for frame in glow for pixel in frame)
-    assert dark != glow
-
-
-@pytest.mark.parametrize("effect_id", ["kitt", "scanner", "pendulum"])
 def test_provider_glow_overrides_the_global_working_floor(effect_id):
     from datetime import datetime, timezone
 

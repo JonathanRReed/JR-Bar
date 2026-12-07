@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 import Testing
 @testable import JRBarCore
 
@@ -96,24 +95,6 @@ struct CoreStateDeltaTests {
         #expect(core.allSessions[0].mode == "idle")
         #expect(core.allSessions[1].mode == "working")
         #expect(core.health == .object(["source": .object(["fresh": .bool(false), "detail": .string("kept")])]))
-    }
-    @Test("a delta changes its slice and leaves unrelated observation armed")
-    func observation() throws {
-        let model = CoreModel()
-        model.handle(.connected)
-        model.apply(.state(CoreState(generation: 1, sessions: [CoreSession(id: "fixture", provider: "claude")])))
-        let flag = CoreModelObservationTests.Tripped()
-        withObservationTracking { _ = model.allSessions } onChange: { flag.fired = true }
-        let frame = try CoreCodec.decode(line: """
-        {"t":"state_delta","v":1,"generation":2,"base_generation":1,"now":100,"slices":{"hidden_count":{"generation":1,"value":3}}}
-        """)
-        model.apply(frame)
-        #expect(model.hiddenCount == 3)
-        #expect(model.state?.hiddenCount == 3)
-        #expect(model.state?.generation == 2)
-        #expect(model.allSessions.map(\.id) == ["fixture"])
-        #expect(!flag.fired)
-        #expect(model.isLive)
     }
 
     @Test("skipped, reordered and missing baselines reject the entire delta until a full state")

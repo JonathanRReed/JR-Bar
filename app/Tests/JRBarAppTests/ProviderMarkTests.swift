@@ -32,19 +32,6 @@ struct ProviderMarkTests {
         }
     }
 
-    @Test func theDefaultsFollowTheRequest() {
-        // Codex and the OpenAI API wear the OpenAI blossom; OpenClaw its
-        // menu-bar critter; JR-Bar its own notch cap.
-        #expect(ProviderStyle.style(for: "codex").glyph == .logo("openai"))
-        #expect(ProviderStyle.style(for: "openai-api").glyph == .logo("openai"))
-        #expect(ProviderStyle.style(for: "openclaw").glyph == .logo("openclaw"))
-        #expect(ProviderStyle.style(for: "jrbar").glyph == .logo("jrbar"))
-        // The alternatives stay in the data, so a default can flip.
-        for alternative in ["codex", "xai", "openclaw.molty", "gemini.lobe"] {
-            #expect(ProviderLogo.named(alternative) != nil, "\(alternative)")
-        }
-    }
-
     @Test func anUnknownProviderKeepsANeutralSymbol() {
         let style = ProviderStyle.style(for: "Mystery")
         #expect(style.glyph == .symbol(ProviderStyle.unknownSymbol))

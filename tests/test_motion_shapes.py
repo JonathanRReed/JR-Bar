@@ -184,31 +184,6 @@ def test_every_shape_moves_in_small_steps__and_2_more() -> None:
 
 
 def test_knight_rider_sweeps_out_and_back_without_going_dark__and_2_more() -> None:
-    # --- scenario: knight_rider_sweeps_out_and_back_without_going_dark
-    """The head reaches both ends, reverses, and never leaves the strip dark.
-
-    This is the whole complaint the redesign started from: the old shape was a
-    one-way stagger that blanked the strip to start over, which is a blink,
-    not a scanner.
-    """
-    lines = shapes.bounce(COLOR, FLOOR, led_count=8, step_ms=140)
-    cycle_frames = int(2520 / FRAME_MS) + 1
-    frames = sample(program(lines), 8, frames=cycle_frames, start_ms=2520)
-    positions = head_positions(frames)
-    assert min(positions) == 0 and max(positions) == 7, positions
-    steps = [
-        second - first for first, second in pairwise(positions)
-    ]
-    assert all(abs(step) == 1 for step in steps), (
-        f"the head skipped LEDs: {positions}"
-    )
-    assert any(first * second < 0 for first, second in pairwise(steps)), (
-        f"the head never reversed: {positions}"
-    )
-    # And something is always lit, which the staggered-pulse version was not.
-    strip = [sum(frame) for frame in luminance(frames)]
-    assert min(strip) > 0.01, "the strip went dark mid-sweep"
-
     # --- scenario: a_travelling_wave_never_seams
     """A rolled profile keeps its total light constant all the way round.
 
@@ -255,22 +230,9 @@ def test_no_shape_writes_two_segments_for_one_led_on_a_line__and_2_more() -> Non
     assert len(beats) == 2
     assert beats[0].split()[0] != beats[1].split()[0], "both beats are equal"
 
-    # --- scenario: shades_stay_on_the_identity
-    for fraction in (0.0, 0.25, 0.5, 1.0):
-        shaded = shapes.shade("#00E5FF", fraction)
-        assert shaded.startswith("#00")
-    assert shapes.shade("#00E5FF", 1.0) == "#00E5FF"
-    assert shapes.shade("#00E5FF", 0.0) == "#000000"
-
 
 
 def test_a_profile_resamples_onto_a_shorter_strip__and_2_more() -> None:
-    # --- scenario: a_profile_resamples_onto_a_shorter_strip
-    fitted = shapes._fitted_tail(shapes.CHASE_TAIL, 4)
-    assert len(fitted) == 4
-    assert fitted[0] == 1.0
-    assert fitted[-1] < fitted[0]
-
     # --- scenario: ember_burns_hottest_in_the_middle
     """The centre pair crests well above the rim, and nothing goes dark."""
     frames = sample(program(shapes.ember(COLOR, FLOOR, led_count=8, cycle_ms=3200)), 8,
@@ -532,15 +494,9 @@ def test_the_relay_on_a_dot_travels_the_way_its_travel_row_says() -> None:
     from jrbar.models import AgentMode, AgentStatus
 
     wipe = rolling_program(COLOR, led_count=2)
-    fade = rolling_program(COLOR, led_count=2, dot_travel="crossfade")
     assert wipe == rolling_program(COLOR, led_count=2, dot_travel="wipe")
     assert wipe == rolling_program(COLOR, led_count=2, dot_travel="from a newer build")
     assert "roll" not in wipe and wipe.startswith("0:") and "\n1:" in wipe
-    assert fade == program(
-        shapes.travelling_wave(
-            COLOR, led_count=2, lap_ms=2200, tail=shapes.DOT_TAIL, laps=shapes.MAX_PROGRAM_LINES // 3
-        )
-    )
     assert rolling_program(COLOR, led_count=8, dot_travel="crossfade") == rolling_program(COLOR, led_count=8)
 
     # On the firmware the wipe shows a direction: LED 0 lights before LED 1.

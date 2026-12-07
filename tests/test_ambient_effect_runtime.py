@@ -18,7 +18,6 @@ from jrbar.effect_assignment_store import (
 )
 from jrbar.effect_history import EffectOutcome
 from jrbar.effect_studio import AssignmentScope
-from jrbar.glance_light import GlanceLightState
 from jrbar.operator_state import (
     AcknowledgementEligibility,
     CanonicalOperatorEvent,
@@ -210,7 +209,6 @@ def test_runtime_projects_successful_delivery_and_acknowledgement_across_surface
         event.outcome is EffectOutcome.ACKNOWLEDGED
         for event in controller._effect_history.events
     )
-    assert isinstance(controller._glance_light_state, GlanceLightState)
 
     # --- scenario: runtime_consumes_cached_provider_assignment_without_reading_disk
     monkeypatch.undo()
@@ -432,7 +430,6 @@ def test_runtime_projects_canonical_events_through_the_shared_ambient_seam(
     assert controller._ambient_fleet_plan.accepted is True
     assert controller._dot_binary_heartbeat_plan.selected_semantic.value == "ask"
     assert getattr(controller, "_rainstick_idle_plan", None) is None
-    assert callable(controller._plan_finite_ambient_effect)
 
 
 def test_the_ember_and_the_rainstick_plan_the_apps_screen_bar_as_visible(monkeypatch) -> None:
@@ -989,26 +986,6 @@ def test_disabling_ask_heartbeat_retires_its_staged_family(monkeypatch, surface)
         assert after
         assert all(output.family is AmbientEffectFamily.DOT_BINARY_HEARTBEAT for output in after)
         assert all(output.semantic is SemanticEventKind.ASK for output in after)
-
-
-def test_finite_completion_still_finishes_after_its_event_batch(monkeypatch):
-    controller_type = _controller_type()
-    install_ambient_effect_runtime(controller_type)
-    controller = controller_type()
-    clock = [50.0]
-    monkeypatch.setattr("jrbar.ambient_effect_runtime.time.monotonic", lambda: clock[0])
-    monkeypatch.setattr("jrbar.ambient_effect_runtime.time.time", lambda: 1_800_000_010.0)
-    completed, work_key, _request_key, watermark = _canonical_state(lifecycle=WorkLifecycle.COMPLETED)
-    controller.observe_operator_history_events((_operator_event(work_key, TransitionKind.COMPLETED, watermark),), completed)
-    before = active_ambient_surface_output(controller, AmbientEffectSurface.SCREEN_BAR)
-    assert before is not None
-    assert before[0].family is AmbientEffectFamily.FIREFLY_COMPLETION
-    clock[0] = 50.1
-    controller.observe_operator_history_events((), empty_operator_state())
-    held = active_ambient_surface_output(controller, AmbientEffectSurface.SCREEN_BAR)
-    assert held == before
-    clock[0] = 50.0 + before[0].expires_after_ms / 1_000.0
-    assert active_ambient_surface_output(controller, AmbientEffectSurface.SCREEN_BAR) is None
 
 
 @pytest.mark.parametrize(

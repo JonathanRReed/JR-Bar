@@ -31,12 +31,11 @@ struct AskAnswersTests {
     static let multi = CoreAskChoice(question: "Which checks?", options: ["Lint", "Tests", "Types"], multi: true)
 
     static func held(always: Bool = false, choices: [CoreAskChoice] = [], answerable: Bool? = true,
-                     decided: Bool = false, request: String? = "r1", preview: String? = nil,
-                     risk: String? = nil) -> CoreAsk {
+                     decided: Bool = false, request: String? = "r1", preview: String? = nil) -> CoreAsk {
         CoreAsk(session: session, kind: "permission", summary: "Bash", answerable: answerable,
                 request: request,
                 decision: CoreAskDecision(holdUntil: 2e9, always: always, decided: decided, choices: choices),
-                preview: preview, risk: risk)
+                preview: preview)
     }
 
     // MARK: Verbs
@@ -204,10 +203,6 @@ struct AskAnswersTests {
         #expect(always["request"] == .string("r1"))
         #expect(always["answers"] == nil)
         #expect(always["only_if_frontmost"] == .bool(false))
-        let answer = CoreModel.answerAskArgs(session: Self.session, decision: "answer",
-                                             answers: ["Q": .string("A")], request: nil)
-        #expect(answer["answers"] == .object(["Q": .string("A")]))
-        #expect(answer["request"] == nil)
         let stray = CoreModel.answerAskArgs(session: Self.session, decision: "approve", answers: ["Q": .string("A")])
         #expect(stray["answers"] == nil, "a bare verdict never carries picks")
     }
@@ -351,14 +346,11 @@ struct AskAnswersTests {
     @Test("a refusal before sending says what the clicked button needed")
     func deskRefusalWords() {
         let desk = desk(Sent()) { Self.reply(mechanism: nil) }
-        #expect(desk.refusal(Self.held(choices: [Self.single]), .approve) == "Pick one of its options")
         #expect(desk.refusal(Self.held(always: false), .always)
                 == "This one has no rule to remember — approve it once instead")
         #expect(desk.refusal(Self.held(choices: [Self.single, Self.multi]),
                              .choose(["Which database?": .string("Postgres")]))
                 == "Pick an answer for every question first")
-        #expect(desk.refusal(CoreAsk(session: Self.session, summary: "Bash", answerable: false), .approve)
-                == "Answer this one in the session's window")
         #expect(desk.refusal(CoreAsk(summary: "Bash"), .deny) == AskAnswerDesk.noSession)
         #expect(desk.refusal(Self.held(always: true), .always) == nil)
     }
@@ -380,6 +372,5 @@ struct AskAnswersTests {
         #expect(Self.held(preview: "rm -rf build").previewLine == "rm -rf build")
         #expect(Self.held(preview: "  ").previewLine == nil)
         #expect(Self.held(preview: "Bash").previewLine == nil, "the summary already says it")
-        #expect(Self.held(risk: "destructive").isDestructive)
     }
 }

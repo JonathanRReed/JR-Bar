@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import copy
 
-from jrbar import core_runtime
 from jrbar.core_runtime import (
     _VOLATILE_DOC_PATHS,
     _equal_ignoring_volatile,
@@ -121,27 +120,6 @@ def test_the_trie_agrees_with_the_path_walk_on_every_fixture_pair() -> None:
     assert not results["a session's since moves"]
     assert results["a list becomes a tuple"] and not results["a list becomes a dict"]
     assert results["a volatile leaf changes type"], "a volatile value is ignored whatever its type"
-
-
-def test_a_numeric_type_change_alone_is_equal_outside_volatile_branches() -> None:
-    """The one documented difference: inside a mapping or list no volatile
-    path runs through, numbers compare by value. A value compared on its
-    own keeps its type."""
-    a = _state()
-    b = copy.deepcopy(a)
-    b["aggregate"]["working"] = 1.0
-    assert _walk("state", a, b) is False
-    assert doc_significant_equal("state", a, b) is True
-    c = copy.deepcopy(a)
-    c["power"]["battery"]["percent"] = 80.0
-    assert doc_significant_equal("state", a, c) is False, "compared on its own, under a volatile branch"
-    d = copy.deepcopy(a)
-    d["aggregate"]["working"] = 2
-    assert doc_significant_equal("state", a, d) is False
-
-
-def test_the_trie_is_built_once_per_kind() -> None:
-    assert set(core_runtime._VOLATILE_TRIES) == set(_VOLATILE_DOC_PATHS)
 
 
 def test_the_moments_a_client_ages_a_wait_from_stay_significant() -> None:

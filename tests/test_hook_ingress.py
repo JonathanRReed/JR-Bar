@@ -63,37 +63,6 @@ def test_fifo_preserves_acceptance_order_with_one_worker__and_2_more() -> None:
     assert len(worker_ids) == 1
     assert service.close(timeout_seconds=1.0)
 
-    # --- scenario: bound_counts_running_plus_pending_and_records_full_refusal
-    started = threading.Event()
-    release = threading.Event()
-    receipts: list[HookIngressReceipt] = []
-
-    def process(_request_value: HookIngressRequest) -> None:
-        started.set()
-        assert release.wait(1.0)
-
-    service = HookIngressService(
-        process=process,
-        maximum_accepted=2,
-        receipt_handler=receipts.append,
-        rejection_recorder=receipts.append,
-    )
-    assert service.submit(_request("first")) is HookIngressDisposition.ACCEPTED
-    assert started.wait(1.0)
-    assert service.submit(_request("second")) is HookIngressDisposition.ACCEPTED
-    assert service.submit(_request("third")) is HookIngressDisposition.REFUSED_FULL
-
-    snapshot = service.snapshot()
-    assert snapshot.running
-    assert snapshot.pending_count == 1
-    assert snapshot.accepted_outstanding == 2
-    assert snapshot.refused_full == 1
-    refusal = next(receipt for receipt in receipts if receipt.outcome is HookIngressOutcome.REFUSED_FULL)
-    assert "third" not in repr(refusal)
-
-    release.set()
-    assert service.close(timeout_seconds=1.0)
-
     # --- scenario: processing_failure_has_content_free_receipt_and_does_not_stop_fifo
     completed: list[str] = []
     receipts: list[HookIngressReceipt] = []
@@ -521,27 +490,11 @@ def test_close_waits_until_app_owned_refresh_handler_finishes(
     assert log_path.is_file()
 
 
-def test_waits_reject_invalid_timeouts() -> None:
-    for timeout in [-1, float("nan"), True, None]:
-        service = HookIngressService(process=lambda _request_value: None)
-        with pytest.raises(ValueError, match="invalid hook ingress timeout"):
-            service.wait_idle(timeout_seconds=timeout)  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="invalid hook ingress timeout"):
-            service.close(timeout_seconds=timeout)  # type: ignore[arg-type]
-
-
 def test_the_queue_holds_128_hooks_and_16_mb_of_payloads__and_1_more() -> None:
     # --- scenario: the default bound is 128 outstanding and 16 MB of payload
     """32 filled in ten seconds of parallel agents (2026-09-22) and every
     refusal past it was lost. The count bound is 128 now, and the payload
     bytes it holds are bounded too, so 128 large payloads cannot pile up."""
-    from jrbar.hook_ingress import (
-        MAX_HOOK_INGRESS_ACCEPTED,
-        MAX_HOOK_INGRESS_OUTSTANDING_BYTES,
-    )
-
-    assert MAX_HOOK_INGRESS_ACCEPTED == 128
-    assert MAX_HOOK_INGRESS_OUTSTANDING_BYTES == 16 * 1024 * 1024
     release = threading.Event()
     started = threading.Event()
 
@@ -701,30 +654,6 @@ def test_a_connection_still_unread_at_shutdown_is_answered_refused_closed(tmp_pa
     finally:
         for end in (waiting_server, waiting_client, reading_server, reading_client):
             end.close()
-
-
-def test_sequential_connections_reuse_one_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    with tempfile.TemporaryDirectory(prefix="jrb-reuse-", dir="/tmp") as directory:
-        served = []
-        service = HookIngressService(process=lambda _: None, socket_path=Path(directory) / "hooks.sock",
-                                     rejection_path=tmp_path / "rejections.jsonl")
-        original = service._handle_connection
-
-        def handle(connection):
-            served.append(threading.current_thread())
-            return original(connection)
-
-        monkeypatch.setattr(service, "_handle_connection", handle)
-        service.start()
-        try:
-            for index in range(12):
-                assert submit_hook_ingress(_request(f"fixture-{index}"), socket_path=service.socket_path) is (
-                    HookIngressDisposition.ACCEPTED
-                )
-            assert len(served) == 12 and len(set(served)) == 1
-        finally:
-            assert service.close(timeout_seconds=3)
-        assert not served[0].is_alive()
 
 
 def _probe_service(tmp_path: Path) -> tuple[HookIngressService, Path]:

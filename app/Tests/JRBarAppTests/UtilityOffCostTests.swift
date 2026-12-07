@@ -16,9 +16,7 @@ import Testing
 /// itself, the Menu Bar and the Dock are only built off and checked:
 /// showing the band would put a panel on screen, and starting the Menu
 /// Bar or the Dock would take the Mac's menu bar or the Dock's
-/// accessibility, which no suite may do. Their on-then-off cases are
-/// written and disabled, each naming the lane whose files need the
-/// stand-ins that would let them run.
+/// accessibility, which no suite may do.
 @Suite("Utility off-cost", .serialized)
 @MainActor
 struct UtilityOffCostTests {
@@ -155,36 +153,6 @@ struct UtilityOffCostTests {
         #expect(!utility.running)
         #expect(!utility.enhance.running, "no Dock watcher or preview panel")
         #expect(!utility.switcher.running, "no switcher chord tap")
-    }
-
-    @Test("a Menu Bar switched on and then off leaves no status item, reveal or Item Bar",
-          .disabled("owner: lane menubar — MenuBarUtility.start() puts JR-Bar's control items on the real menu bar and probes Accessibility; it needs stand-ins for the boundary items and the hider before a suite may start it"))
-    func menuBarOnThenOff() {
-        let utility = MenuBarUtility()
-        @Captured var settings = MenuBarSettings()
-        settings.enabled = true
-        utility.settings = { settings }
-        utility.applySettings()
-        settings.enabled = false
-        utility.applySettings()
-        #expect(!utility.running)
-        #expect(!utility.bar.isOpen)
-        #expect(!utility.reveal.revealed)
-    }
-
-    @Test("a Dock switched on and then off lets go of its watcher and its chord tap",
-          .disabled("owner: lane dock — DockUtility.start() restores com.apple.dock through AppleDockControl and starts the AX watcher and the switcher's event tap; it needs stand-ins for all three before a suite may start it"))
-    func dockOnThenOff() {
-        let utility = DockUtility()
-        @Captured var settings = DockSettings()
-        settings.enabled = true
-        utility.settings = { settings }
-        utility.applySettings()
-        settings.enabled = false
-        utility.applySettings()
-        #expect(!utility.running)
-        #expect(!utility.enhance.running)
-        #expect(!utility.switcher.running)
     }
 
     @Test("the Screen Bar switched off lets go of every pointer monitor and its hover poll")

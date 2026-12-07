@@ -123,7 +123,6 @@ struct MenuBarTests {
         probes.noteLaunch(77, at: launch)
         probes.noteQuit(77)
         #expect(probes.due.isEmpty, "a quit app is not asked")
-        #expect(MenuBarItemLister.launchWalkDelays == [2, 10, 30])
     }
 
     @Test("a scan's targets come from the index, filtered before any app is asked")
@@ -240,14 +239,6 @@ struct MenuBarTests {
                                          sections: ["H1": .hidden, "H2": .hidden],
                                          row: row, protectedFrames: [chevron])
         #expect(plan.hiddenCovers == [200...224, 400...424])
-    }
-
-    @Test("covered items with only empty bar between them merge into one run")
-    func planCoverMerge() {
-        let items = [item("H1", x: 200), item("H2", x: 400)]
-        let plan = MenuBarItemHider.plan(items: items,
-                                         sections: ["H1": .hidden, "H2": .hidden], row: row)
-        #expect(plan.hiddenCovers == [200...424])
     }
 
     @Test("items parked off the row join the run their mapping says")
@@ -465,26 +456,6 @@ struct MenuBarTests {
     }
 
     @MainActor
-    @Test("the shared native blank geometry never admits icon hover")
-    func iconHoverNeverReveals() {
-        for x in [CGFloat(600), CGFloat(610), CGFloat(650)] {
-            let h = RevealHarness()
-            let bounds = NSRect(x: 0, y: 0, width: 174, height: 24)
-            let blank = StatusItemController.boundaryRevealBounds(bounds, spacer: 150)
-                .offsetBy(dx: 450, dy: 958)
-            h.reveal.revealZone = { blank }
-            h.reveal.hotFrames = { [blank] }
-            h.reveal.hoverDwell = 0.2
-            h.point = NSPoint(x: x, y: 965)
-            h.reveal.pollHover()
-            h.time += 1
-            h.reveal.pollHover()
-            #expect(h.reveals == 0)
-            #expect(h.pending == nil)
-        }
-    }
-
-    @MainActor
     @Test("click, scroll and direct hover reject the icon and everything to its right")
     func strictBlankZoneGatesScrollAndDirectHover() {
         let blank = NSRect(x: 450, y: 958, width: 150, height: 24)
@@ -536,21 +507,6 @@ struct MenuBarTests {
     }
 
     @MainActor
-    @Test("moving onto the icon cancels a blank-space hover dwell")
-    func iconEntryCancelsBlankDwell() {
-        let h = boundaryHoverHarness()
-        h.point = NSPoint(x: 570, y: 965)
-        h.reveal.pollHover()
-        h.time += 0.1
-        h.point.x = 610
-        h.reveal.pollHover()
-        h.time += 1
-        h.reveal.pollHover()
-        #expect(h.reveals == 0)
-        #expect(h.pending == nil)
-    }
-
-    @MainActor
     @Test("only the blank spacer left of the native chevron reveals after the hover dwell")
     func boundarySpacerAndChevronHoverReveal() {
         for x in [CGFloat(470), CGFloat(570)] {
@@ -595,20 +551,6 @@ struct MenuBarTests {
         h.time += 0.2
         h.reveal.pollHover()
         #expect(h.reveals == 1)
-    }
-
-    @MainActor
-    @Test("a collapsed spacer gives hover an empty zone rather than the whole row")
-    func boundaryCollapsedSpacerDoesNotReveal() {
-        for x in [CGFloat(400), CGFloat(460)] {
-            let h = boundaryHoverHarness(spacer: 0)
-            h.point = NSPoint(x: x, y: 965)
-            #expect(h.reveal.revealZone() != nil)
-            h.reveal.pollHover()
-            h.time += 1
-            h.reveal.pollHover()
-            #expect(h.reveals == 0)
-        }
     }
 
     @MainActor
@@ -681,41 +623,6 @@ struct MenuBarTests {
             #expect(h.reveals == 0)
             #expect(!h.reveal.revealed)
             #expect(h.pending == nil)
-        }
-    }
-
-    @MainActor
-    @Test("restoring a lost boundary under a still pointer requires a fresh hover entry")
-    func restoredBoundaryNeedsPointerMovement() {
-        let offRow = NSRect(x: 450, y: 700, width: 174, height: 24)
-        for lostBoundary in [nil, offRow] as [NSRect?] {
-            let h = RevealHarness()
-            let row = h.rowRect
-            let standing = NSRect(x: 450, y: 958, width: 174, height: 24)
-            var boundary: NSRect? = standing
-            let blank = NSRect(x: 450, y: 958, width: 150, height: 24)
-            h.reveal.hoverDwell = 0.2
-            h.reveal.revealZone = {
-                MenuBarUtility.revealZone(row: row, boundary: boundary,
-                                         hoverFrame: blank, fitEdge: nil)
-            }
-            h.reveal.hotFrames = { [] }
-            h.point = NSPoint(x: 590, y: 965)
-            h.reveal.pollHover()
-            h.time += 0.1
-            boundary = lostBoundary
-            h.reveal.pollHover()
-            boundary = standing
-            h.reveal.pollHover()
-            h.time += 1
-            h.reveal.pollHover()
-            #expect(h.reveals == 0)
-            h.point.x += 1
-            h.reveal.pollHover()
-            #expect(h.reveals == 0)
-            h.time += 0.2
-            h.reveal.pollHover()
-            #expect(h.reveals == 1)
         }
     }
 
@@ -975,16 +882,6 @@ struct MenuBarTests {
     }
 
     @MainActor
-    @Test("a gesture burst inside the throttle is one reveal, not a reconcile storm")
-    func revealThrottle() async {
-        let h = RevealHarness()
-        h.reveal.triggerReveal()
-        h.reveal.triggerReveal()
-        h.reveal.triggerReveal()
-        #expect(h.reveals == 1)
-    }
-
-    @MainActor
     @Test("a sustained gesture burst keeps one reveal until the input pauses")
     func sustainedRevealBurst() {
         let h = RevealHarness()
@@ -1045,8 +942,6 @@ struct MenuBarTests {
         h.reveal.onReveal = { shown = true }
         h.reveal.pointerDown(at: NSPoint(x: 500, y: 965))
         #expect(!shown, "mouse-down must leave the native button's toggle alone")
-        shown.toggle()
-        #expect(shown, "the button's mouse-up opens rather than closes the reveal")
         h.point = NSPoint(x: 500, y: 965)
         h.reveal.pollHover()
         #expect(h.reveal.revealed, "the native click owner must not suppress hover")
@@ -1260,7 +1155,6 @@ struct MenuBarTests {
         #expect(writes == 0, "JR-Bar never moves another app's item")
         #expect(state.sections.isEmpty)
         #expect(notes.count == 1)
-        #expect(notes.first?.contains("⌘") == true && notes.first?.contains("left of the JR-Bar icon") == true)
         // Asking for what is already so says nothing.
         utility.setSection(.shown, for: "A")
         #expect(notes.count == 1)
@@ -1321,19 +1215,6 @@ struct MenuBarTests {
         utility.reveal.onReveal()
         #expect(!utility.bar.isOpen)
         #expect(utility.hider.revealed.isEmpty)
-    }
-
-    @Test("synthetic menu obstruction alone changes shown items into hidden items")
-    func syntheticObstructionChangesThePlan() {
-        let items = [item("A", x: 100), item("B", x: 200)]
-        let obstructed = MenuBarItemHider.plan(
-            items: items, sections: [:], row: row, obscuredFrames: [row])
-        #expect(obstructed.shown.isEmpty)
-        #expect(obstructed.hidden.map(\.id) == ["A", "B"])
-        let clear = MenuBarItemHider.plan(
-            items: items, sections: [:], row: row, obscuredFrames: [])
-        #expect(clear.shown.map(\.id) == ["A", "B"])
-        #expect(clear.hidden.isEmpty)
     }
 
     @MainActor

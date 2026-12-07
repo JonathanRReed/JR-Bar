@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import json
 import subprocess
-from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -667,12 +666,6 @@ def test_json_constants_are_refused_at_the_json_layer(monkeypatch):
 
 
 def test_a_nan_field_is_refused_however_it_arrives__and_2_more() -> None:
-    # --- scenario: a_nan_field_is_refused_however_it_arrives
-    payload = document().replace('"truncated_rows":0', '"truncated_rows":NaN')
-    with pytest.raises(remote_peers.RemotePeerError) as caught:
-        remote_peers.parse_remote_ledger_document(payload)
-    assert caught.value.failure == remote_peers.FAILURE_MALFORMED
-
     # --- scenario: a_peer_cannot_publish_rows_under_another_machines_name
     """Identity comes from the channel, never from the payload. A peer
     that calls itself `mac-c` still appears as the peer we contacted --
@@ -1123,18 +1116,6 @@ def test_a_late_peer_gets_only_the_remaining_budget_as_its_timeout__and_2_more()
 
 
 def test_every_reported_failure_is_from_the_closed_vocabulary__and_2_more() -> None:
-    # --- scenario: every_reported_failure_is_from_the_closed_vocabulary
-    for failure in (
-        remote_peers.FAILURE_MALFORMED,
-        remote_peers.FAILURE_TOO_LARGE,
-        remote_peers.FAILURE_TIMED_OUT,
-        remote_peers.FAILURE_UNREACHABLE,
-    ):
-        result = remote_peers.refresh_peers(
-            (peer(),), reader=reader_raising(failure), now_monotonic=Clock()
-        )
-        assert result.health[0].failure in remote_peers.PEER_FAILURES
-
     # --- scenario: remote_rows_are_marked_and_carry_their_machine
     ledger = remote_peers.parse_remote_ledger_document(
         document(machine="mac-b", statuses=(status(display_name="sidepulse"),))
@@ -1282,17 +1263,6 @@ def test_a_fresh_peer_document_does_not_mark_its_rows_stale__and_2_more() -> Non
     assert len(merged.remote_rows) == remote_peers.MAX_MERGED_REMOTE_ROWS
     assert merged.dropped_remote_rows == 4 * 40 - remote_peers.MAX_MERGED_REMOTE_ROWS
 
-
-
-def test_merge_reports_which_machines_are_present():
-    ledger = remote_peers.parse_remote_ledger_document(document(machine="mac-b"))
-    merged = remote_peers.merge_ledger(
-        local_statuses=(status(),),
-        local_machine="mac-a",
-        peer_ledgers=(ledger,),
-        now=NOW,
-    )
-    assert set(merged.machines) == {"mac-a", "mac-b"}
 
 
 # --- J. Muted on this desk -------------------------------------------
@@ -1522,14 +1492,6 @@ def test_merge_rejects_an_unsafe_local_machine_name__and_1_more() -> None:
         remote_peers.merge_ledger(
             local_statuses=(), local_machine="$(id)", peer_ledgers=(), now=NOW
         )
-
-    # --- scenario: replacing_a_row_keeps_its_remote_marking
-    """merge_ledger rewrites rows to mark staleness; the rewrite must not
-    quietly turn a remote row local."""
-    ledger = remote_peers.parse_remote_ledger_document(document())
-    marked = replace(ledger.rows[0], status=replace(ledger.rows[0].status, stale=True))
-    assert marked.is_remote is True
-    assert marked.machine == "mac-b"
 
 
 

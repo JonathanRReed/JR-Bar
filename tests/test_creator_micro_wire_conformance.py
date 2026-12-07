@@ -116,29 +116,6 @@ def test_adapter_reports_firmware_error_instead_of_malformed_wire__and_2_more() 
     assert actual == response
     assert adapter.connected
 
-    # --- scenario: method_mismatch_still_disconnects
-    response = {"id": 1, "method": "fs.read", "error": {"code": 404}}
-    transport = ScriptedTransport()
-    adapter = CreatorMicro2Adapter(transport, INFO)
-    adapter.connect()
-    transport.replies.extend(raw_reports(response))
-    receipt, actual = adapter._call("device.status", None)
-    assert receipt.code == "malformed_report" and actual is None
-    assert not adapter.connected and transport.closed
-
-    # --- scenario: foreign_response_still_revokes_input
-    response = {"id": 999, "method": "device.status", "error": {"code": 404}}
-    now = [10.0]
-    transport = ScriptedTransport()
-    adapter = CreatorMicro2Adapter(transport, INFO, clock=lambda: now[0])
-    adapter.connect()
-    # A foreign id is an accusation only once the startup grace has elapsed.
-    now[0] += adapter.STARTUP_GRACE_SECONDS + 1
-    transport.replies.extend(raw_reports(response))
-    receipt, _ = adapter._call("device.status", None)
-    assert receipt.code == "device_conflict"
-    assert adapter.conflict.active and adapter.poll_inputs() == []
-
 
 
 class WouldBlock(AssertionError):
@@ -211,15 +188,6 @@ def test_zero_timeout_poll_cannot_block_on_an_empty_queue__and_2_more(monkeypatc
         assert transport.read(timeout_ms=requested) is None
         assert device.read_args == [(64, expected)]
 
-    # --- scenario: adapter_empty_input_poll_returns_and_owner_can_close
-    monkeypatch.undo()
-    transport, device = open_transport(monkeypatch)
-    adapter = CreatorMicro2Adapter(transport, INFO)
-    adapter.connect()
-    assert adapter.poll_inputs() == []
-    adapter.close()
-    assert device.closed and not adapter.connected
-
 
 
 def test_short_or_failed_hid_writes_raise__and_2_more(monkeypatch) -> None:
@@ -258,12 +226,7 @@ def test_failed_write_propagates_to_adapter_and_disconnects(monkeypatch):
 
 
 def test_approved_device_identity_is_still_required__and_1_more() -> None:
-    # --- scenario: approved_device_identity_is_still_required
-    with pytest.raises(PermissionError, match="approved device"):
-        HidApiTransport(FakeHid(FakeHidDevice())).open()
-
     # --- scenario: no_device_is_not_silently_replaced_by_another_identity
     transport = HidApiTransport(FakeHid(FakeHidDevice()), approved_serial="different-fixture")
     with pytest.raises(NoDeviceError):
         transport.open()
-

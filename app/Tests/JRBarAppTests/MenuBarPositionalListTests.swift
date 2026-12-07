@@ -37,13 +37,6 @@ struct MenuBarPositionalListTests {
         #expect(list == ["h.app": .hidden, "z.app": .alwaysHidden])
     }
 
-    @Test("an app with an item still shown is not on the positional list")
-    func splitApp() {
-        let plan = makePlan(shown: [item("a2", app: "a.app", x: 1100)],
-                            hidden: [item("a1", app: "a.app", x: 900)])
-        #expect(MenuBarUtility.positionalList(plan: plan).isEmpty)
-    }
-
     @Test("Apple's apps and the overflow control stay off the list")
     func notRecorded() {
         let plan = makePlan(hidden: [item("h", app: "com.apple.h", x: 900),

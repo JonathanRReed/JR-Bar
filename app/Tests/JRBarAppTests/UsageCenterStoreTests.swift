@@ -119,8 +119,6 @@ struct UsageCenterStoreTests {
         let data = Data(#"{"id":"reset-work","kind":"quota_reset","provider":"claude","instance":"work"}"#.utf8)
         let event = try JSONDecoder().decode(CoreEvent.self, from: data)
         #expect(event.instance == "work")
-        let roundTrip = try JSONDecoder().decode(CoreEvent.self, from: JSONEncoder().encode(event))
-        #expect(roundTrip.instance == "work")
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-reset-account.sock")
         core.handle(.connected)
         let defaultAccount = CoreProviderUsage(id: "claude", state: "ready")

@@ -15,7 +15,6 @@ import pytest
 
 from jrbar import core_runtime, daemon_controller, firmware_hold
 from jrbar.core_server import CommandError
-from jrbar.firmware_update import DeviceRef
 from tests.firmware_fakes import pro_status
 from tests.test_core_runtime import headless  # noqa: F401  (the headless daemon fixture)
 from tests.test_firmware_update import Rig
@@ -180,7 +179,3 @@ def test_the_hold_pauses_the_hardware_writer_through_the_daemons_gate(daemon) ->
     assert controller._hardware_write_should_run(inputs) is False
     firmware_hold.release(rig.root)
     assert controller._hardware_write_should_run(inputs) is True
-
-
-def test_the_unused_device_ref_type_is_the_one_the_daemon_builds() -> None:
-    assert DeviceRef("a", "b", Path("/x")).connected is True

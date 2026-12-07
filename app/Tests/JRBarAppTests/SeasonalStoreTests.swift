@@ -71,7 +71,7 @@ struct SeasonalStoreTests {
     }
 
     @Test("permission actions and returning from Settings reread seasonal content",
-          arguments: PermissionRequestTests.permissions)
+          arguments: [SetupPermission.calendar])
     func permissionRefresh(permission: SetupPermission) async {
         let (store, settings, counter, center) = make()
         settings.value.enabled = true
@@ -222,34 +222,5 @@ struct SeasonalStoreTests {
         let open = NSRect(x: 560, y: 600, width: 400, height: 300)
         #expect(SeasonalBandOverlay.frame(strip: strip, island: open, notchDepth: 32) == nil)
         #expect(SeasonalBandOverlay.frame(strip: nil, island: island, notchDepth: 32) == nil)
-    }
-
-    @Test("the card's strip is an overlay: the card is the same size with a set on")
-    func cardKeepsItsSize() {
-        let plain = SeasonalCardStripProbe(occasion: nil)
-        let dressed = SeasonalCardStripProbe(occasion: SeasonalOccasion(holiday: .christmas))
-        let a = NSHostingView(rootView: plain).fittingSize
-        let b = NSHostingView(rootView: dressed).fittingSize
-        #expect(a == b)
-    }
-}
-
-/// A card-shaped stand-in with the strip laid over it as the card lays it.
-private struct SeasonalCardStripProbe: View {
-    let occasion: SeasonalOccasion?
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Text("Sample task")
-            Text("Now · Shelf")
-        }
-        .padding(16)
-        .padding(.bottom, 20)
-        .frame(width: 320)
-        .overlay(alignment: .bottom) {
-            if let occasion {
-                SeasonalCardStrip(occasion: occasion).frame(height: 36)
-            }
-        }
     }
 }

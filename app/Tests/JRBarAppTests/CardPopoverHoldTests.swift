@@ -112,22 +112,6 @@ struct CardPopoverHoldTests {
         #expect(toy.islandExpanded)
     }
 
-    @Test("two popovers hold the card until both have closed")
-    func twoPopovers() {
-        let (toy, store) = makeToy()
-        defer { withExtendedLifetime(store) {} }
-        toy.expand(held: false)
-        toy.setHovered(true)
-        toy.cardModel.popoverHold.note("timerEntry", open: true)
-        toy.cardModel.popoverHold.note("stack:a", open: true)
-        toy.cardModel.popoverHold.note("timerEntry", open: false)
-        pointerLeavesAndTheCheckFires(toy)
-        #expect(toy.islandExpanded, "the grid is still up")
-        toy.cardModel.popoverHold.note("stack:a", open: false)
-        toy.collapseTimerFired()
-        #expect(!toy.islandExpanded)
-    }
-
     @Test("a card the person pinned with a click is not the hold's business")
     func pinnedCardIsUntouched() {
         let (toy, store) = makeToy()

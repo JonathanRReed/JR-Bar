@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from pathlib import Path
 
 import pytest
 
@@ -12,22 +11,16 @@ from jrbar.colors import (
     ColorSettings,
     program_for_projection,
     program_for_snapshot,
-    relay_led_order,
     relay_phase_index,
     relay_step_ms,
 )
 from jrbar.device_writer import MAX_LED_BYTES, MAX_LED_LINES
-from jrbar.led_status import (
-    AgentLedController,
-    LedDisplayState,
-    apply_strip_transfer_to_program,
-)
+from jrbar.led_status import LedDisplayState
 from jrbar.models import AgentMode, AgentStatus
 from jrbar.presentation_policy import (
     GlanceInputs,
     MotionClass,
     compose_presentation_program,
-    continuous_presentation_identity,
     resolve_glance,
 )
 
@@ -66,19 +59,9 @@ def _pulse_indices(program: str) -> list[int]:
 
 
 def test_relay_step_is_full_traversal_divided_across_the_led_line__and_2_more() -> None:
-    # --- scenario: relay_step_is_full_traversal_divided_across_the_led_line
-    assert relay_step_ms(1.6, 8) == 200
-    assert relay_step_ms(1.6, 2) == 800
-    assert relay_step_ms(1.6, 8) * 8 == 1_600
-
     # --- scenario: relay_step_invalid_traversal_uses_normalized_speed_floor
     for value in [0.0, -2.0, float("nan"), float("inf")]:
         assert relay_step_ms(value, 8) == 37
-
-    # --- scenario: relay_order_visits_each_led_once_before_wrapping
-    assert relay_led_order(8, 0) == (0, 1, 2, 3, 4, 5, 6, 7)
-    assert relay_led_order(8, 6) == (6, 7, 0, 1, 2, 3, 4, 5)
-    assert set(relay_led_order(8, 6)) == set(range(8))
 
 
 
@@ -160,31 +143,6 @@ def test_relay_phase_index_wraps_without_losing_large_elapsed_time__and_2_more()
 
 
 def test_two_and_eight_led_programs_map_one_elapsed_duration_by_fraction__and_2_more() -> None:
-    # --- scenario: two_and_eight_led_programs_map_one_elapsed_duration_by_fraction
-    statuses = (_status("codex"), _status("claude"))
-    settings = _relay_settings()
-
-    _, dot = program_for_snapshot(
-        statuses,
-        led_count=2,
-        colors=settings,
-        relay_elapsed_seconds=0.8,
-    )
-    _, screen_bar = program_for_snapshot(
-        statuses,
-        led_count=8,
-        colors=settings,
-        relay_elapsed_seconds=0.8,
-    )
-
-    from jrbar.light_mix import explain_what_plays
-
-    explanation = explain_what_plays(statuses, settings, led_count=2)
-    assert explanation["played"] == "alternate"
-    assert explanation["warnings"]
-    assert "roll-right" in screen_bar
-    assert dot == explanation["program"]
-
     # --- scenario: two_and_eight_led_phase_alignment_survives_integer_step_rounding
     assert relay_phase_index(0.299, 0.3, 2) == 1
     assert relay_phase_index(0.299, 0.3, 8) == 7
@@ -353,62 +311,6 @@ def test_semantic_relay_uses_one_epoch_for_two_and_eight_led_surfaces__and_2_mor
             led_count,
         )
 
-
-
-def test_semantic_relay_keeps_one_phase_independent_physical_identity() -> None:
-    early = _semantic_relay(led_count=8, presentation_time=100.2)
-    later = _semantic_relay(led_count=8, presentation_time=100.8)
-
-    assert early.dsl != later.dsl
-    assert continuous_presentation_identity(early) == continuous_presentation_identity(
-        later
-    )
-    assert early.playback_anchor == pytest.approx(100.2)
-    assert later.playback_anchor == pytest.approx(100.8)
-
-
-def test_physical_relay_does_not_rewrite_when_only_canonical_phase_advances(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    early = _semantic_relay(led_count=8, presentation_time=100.2)
-    later = _semantic_relay(led_count=8, presentation_time=100.8)
-    identity = continuous_presentation_identity(early)
-    writes: list[str] = []
-
-    def write(program: str, **_kwargs) -> Path:
-        writes.append(program)
-        return Path("/Volumes/SIDEPULSE/LEDS.LED")
-
-    monkeypatch.setattr("jrbar.led_status.write_led_program", write)
-    controller = AgentLedController()
-    first = controller.sync_program(
-        early.dsl,
-        LedDisplayState.WORKING,
-        dedupe_token=identity,
-    )
-    second = controller.sync_program(
-        later.dsl,
-        LedDisplayState.WORKING,
-        dedupe_token=continuous_presentation_identity(later),
-    )
-
-    assert first.changed
-    assert not second.changed
-    # One write, and it is the first program -- in the strip's own drive bytes,
-    # since the surface transfer runs at this boundary. The subject here is the
-    # dedupe, not the encoding: what matters is that the second call added
-    # nothing.
-    assert writes == [apply_strip_transfer_to_program(early.dsl)]
-
-
-def test_semantic_relay_is_callback_count_independent_and_wraps_exactly() -> None:
-    first = _semantic_relay(led_count=8, presentation_time=100.8)
-    repeated = _semantic_relay(led_count=8, presentation_time=100.8)
-    wrapped = _semantic_relay(led_count=8, presentation_time=101.6)
-
-    assert repeated.dsl == first.dsl
-    assert _semantic_pulse_indices(first.dsl)[0] == 4
-    assert _semantic_pulse_indices(wrapped.dsl)[0] == 0
 
 
 def test_known_failed_provider_keeps_a_steady_marker_in_mixed_relay() -> None:

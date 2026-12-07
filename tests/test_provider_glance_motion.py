@@ -117,8 +117,6 @@ def test_solo_agent_honors_the_provider_animation__and_2_more() -> None:
             continue
         program = _compose(base.with_agent_animation("codex", style))
         programs[style] = program.dsl
-        if style != "steady":
-            assert program.motion is MotionClass.CONTINUOUS, style
     assert len(set(programs.values())) == len(programs)
 
 

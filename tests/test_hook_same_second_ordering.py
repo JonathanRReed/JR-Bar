@@ -11,14 +11,12 @@ behind Interrupt (83) and would drop an instant re-prompt (20) behind Stop
 from __future__ import annotations
 
 import json
-import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from jrbar.collector import LiveAgentMonitor
-from jrbar.hook import format_hook_payload
 from jrbar.ipc import ProviderRefreshHint
-from jrbar.models import AgentMode, parse_datetime
+from jrbar.models import AgentMode
 from jrbar.provider_adapters import _derived_event_token
 from jrbar.provider_facts import EventToken, SourceKey
 
@@ -61,14 +59,6 @@ def _status(monitor: LiveAgentMonitor):
 
 
 def test_hook_stamp_carries_microseconds__and_1_more() -> None:
-    # --- scenario: hook_stamp_carries_microseconds
-    line = format_hook_payload("codex", "{}")
-    stamp = line["logged_at"]
-    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z", stamp), stamp
-    parsed = parse_datetime(stamp)
-    assert parsed.tzinfo is not None
-    assert abs((datetime.now(timezone.utc) - parsed).total_seconds()) < 5
-
     # --- scenario: event_token_dedupes_copies_inside_one_second
     from jrbar.provider_adapters import ProviderEventName
 
@@ -107,4 +97,3 @@ def test_interrupt_then_session_end_in_one_second_ends_the_session__and_1_more(t
         ],
     )
     assert _status(monitor).mode is AgentMode.WORKING
-

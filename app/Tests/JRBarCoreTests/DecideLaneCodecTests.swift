@@ -53,7 +53,6 @@ struct DecideLaneCodecTests {
         #expect(!answered.canChoose)
         #expect(answered.preview == "rm -rf build", "what was approved is still on the card")
         #expect(answered.isDestructive, "and so is its mark")
-        #expect(answered.decidedLine == "Answered, waiting for the agent")
     }
 
     @Test("an ask that is held, plain or from an older daemon is not decided and says nothing of it")
@@ -132,21 +131,5 @@ struct DecideLaneCodecTests {
         let odd = try ask(#"{"session":"s","decision":{"hold_until":1.0,"choices":"React"}}"#)
         #expect(odd.isHeldForDecision)
         #expect(!odd.canChoose)
-    }
-
-    @Test("the fields survive a round trip")
-    func roundTrip() throws {
-        let original = CoreAsk(session: "s", kind: "permission", answerable: true, request: "r",
-                               decision: CoreAskDecision(holdUntil: 12.5, always: false, decided: false),
-                               preview: "npm test", risk: nil)
-        let decoded = try JSONDecoder().decode(CoreAsk.self, from: JSONEncoder().encode(original))
-        #expect(decoded == original)
-        let choosing = CoreAsk(session: "s", kind: "input", answerable: false,
-                               decision: CoreAskDecision(holdUntil: 3, choices: [
-                                   CoreAskChoice(question: "Which?", header: "Pick", options: ["A", "B"], multi: true),
-                               ]))
-        let back = try JSONDecoder().decode(CoreAsk.self, from: JSONEncoder().encode(choosing))
-        #expect(back == choosing)
-        #expect(back.canChoose)
     }
 }

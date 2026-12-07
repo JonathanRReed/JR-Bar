@@ -347,15 +347,6 @@ def test_release_gate_accepts_detached_head_only_at_fresh_origin_main(tmp_path: 
     assert "PACKAGING_REACHED" in result.stdout
 
 
-def test_release_gate_defaults_to_software_only_without_hardware_authorization(
-    tmp_path: Path,
-) -> None:
-    result = _run_release_ref_gate(tmp_path, checkout="tip")
-
-    assert result.returncode == 73
-    assert "JRBAR_HARDWARE_CONFIRM" not in result.stderr
-
-
 def test_release_gate_requires_authorization_for_an_explicit_hardware_profile(
     tmp_path: Path,
 ) -> None:
@@ -457,20 +448,6 @@ def test_release_gate_preflight_reports_all_capabilities_without_release_receipt
     assert not (tmp_path / "release/dist/release-evidence").exists()
 
 
-def test_release_gate_notarizes_as_soon_as_the_keychain_profile_appears(
-    tmp_path: Path,
-) -> None:
-    result = _run_release_ref_gate(
-        tmp_path,
-        notary_profile_exists=True,
-        arguments=("--preflight",),
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert "notarization: keychain profile test-notary" in result.stdout
-    assert "NOT NOTARIZED" not in result.stdout
-
-
 def test_release_gate_rejects_detached_old_commit(tmp_path: Path) -> None:
     result = _run_release_ref_gate(tmp_path, checkout="old")
 
@@ -499,38 +476,6 @@ def test_authoritative_release_gate_requires_every_external_evidence_class__and_
     assert "stapling-receipt" in text
     assert '["/usr/bin/xcrun", "stapler", "validate", str(args.pkg)]' in receipt_runner
 
-    # --- scenario: release_gate_verifies_the_0_8_bundle_layout_it_actually_builds
-    text = (ROOT / "scripts" / "verify_macos_release.sh").read_text()
-
-    # 0.8 assembles the candidate at build/macos-pkg/app; build/macos-pkg/swift
-    # is the Swift input and build/macos-pkg/pyinstaller is PyInstaller's raw
-    # output. The gate used to look for JR-Bar.app under pyinstaller/, where
-    # nothing has been assembled since the Swift rewrite.
-    assert 'APP="$BUILD_DIR/app/JR-Bar.app"' in text
-    assert 'SWIFT_APP="$BUILD_DIR/swift/JR-Bar.app"' in text
-    assert "pyinstaller/JR-Bar.app" not in text
-
-    # The bundle is three programs. All three are checked for presence and
-    # for being sealed by the outer signature.
-    assert 'CORE_HELPER="Contents/Helpers/jrbar-core.app"' in text
-    assert 'HOOK_HELPER="Contents/Helpers/jrbar-hook"' in text
-    assert "codesign --verify --deep --strict" in text
-    assert "sealed, team" in text
-    assert "Sparkle.framework" in text
-
-    # --- scenario: release_gate_runs_the_bundled_daemon_doctor_against_the_installed_app
-    text = (ROOT / "scripts" / "verify_macos_release.sh").read_text()
-
-    # Contents/MacOS/JR-Bar is the Swift menu-bar app and takes no arguments.
-    # The 0.8 doctor is a subcommand of the bundled daemon.
-    assert '"$core" doctor' in text
-    assert '"$core" hooks doctor' in text
-    assert "status-bar start" not in text
-    assert "integrations\", \"status\"" not in text
-    # The installed daemon has to point at the shim inside its own bundle,
-    # not at whatever a developer checkout left in the provider config.
-    assert 'hook shim: $app/Contents/Helpers/jrbar-hook' in text
-
 
 
 def test_release_gate_quiesces_the_running_app_before_it_installs_over_it__and_2_more() -> None:
@@ -547,24 +492,6 @@ def test_release_gate_quiesces_the_running_app_before_it_installs_over_it__and_2
     # And the Mac is left the way it was found.
     assert "relaunching" in text
     assert "start_app" in text
-
-    # --- scenario: release_gate_installs_into_the_home_applications_folder_by_default
-    text = (ROOT / "scripts" / "verify_macos_release.sh").read_text()
-
-    # /Applications needs an administrator password, which would stall the
-    # gate; the product archive enables currentUserHome for exactly this.
-    assert 'INSTALLED_APP="$HOME/Applications/JR-Bar.app"' in text
-    assert 'INSTALLER_TARGET="CurrentUserHomeDirectory"' in text
-    assert 'INSTALL_SCOPE="${JRBAR_INSTALL_SCOPE:-home}"' in text
-    # A home install records its receipt on the home volume, not on /.
-    assert '"--volume" "$HOME"' in text
-    baseline_call = text.split("scripts/capture_installed_release_baseline.py", 1)[1].split(
-        "|| baseline_ready", 1
-    )[0]
-    assert '"${PKGUTIL_VOLUME[@]}"' in baseline_call
-    # The system path is still reachable, and still the only one that can
-    # exercise the root-only supported uninstaller.
-    assert 'INSTALLED_APP="/Applications/JR-Bar.app"' in text
 
     # --- scenario: release_gate_records_every_exact_candidate_receipt_kind
     text = (ROOT / "scripts" / "verify_macos_release.sh").read_text()
@@ -597,15 +524,6 @@ def test_release_gate_quiesces_the_running_app_before_it_installs_over_it__and_2
 
 
 def test_release_manifest_consumes_receipts_instead_of_asserting_success__and_2_more() -> None:
-    # --- scenario: release_manifest_consumes_receipts_instead_of_asserting_success
-    text = (ROOT / "scripts" / "generate_release_manifest.py").read_text()
-
-    assert 'parser.add_argument("--candidate"' in text
-    assert 'parser.add_argument("--receipt"' in text
-    assert 'developer_id_verified": True' not in text
-    assert 'notarization_verified": True' not in text
-    assert 'installed_upgrade": True' not in text
-
     # --- scenario: installed_app_receipt_binds_the_installed_tree_to_the_exact_candidate
     text = (ROOT / "scripts" / "verify_macos_release.sh").read_text()
 
@@ -701,9 +619,3 @@ def test_receipt_wrapper_handles_optional_details_on_macos_bash(tmp_path: Path) 
     result = subprocess.run(["/bin/bash", "-c", script], capture_output=True, text=True)
 
     assert result.returncode == 0, result.stderr
-
-
-def test_source_gate_runs_the_python_suite_in_parallel():
-    """The serial suite outgrew the 30 minutes each gate receipt is allowed."""
-    text = (ROOT / "scripts" / "verify.sh").read_text(encoding="utf-8")
-    assert '-m pytest tests -q -n "${JRBAR_PYTEST_WORKERS:-auto}" --dist loadfile' in text

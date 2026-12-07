@@ -158,15 +158,6 @@ def test_the_generator_samples_the_raw_engine_not_the_safety_facade(generator) -
     _needs_firmware(lambda: generator.sample(refused, 8, [0, 100]))
 
 
-def test_the_generator_reads_no_device_volume() -> None:
-    """Fixtures come from embedded programs, never from whatever a mounted
-    strip happens to show, so regenerating is reproducible and reads no
-    device. It also no longer names the package it was renamed from."""
-    source = GENERATOR.read_text().lower()
-    assert "/volumes" not in source
-    assert "sidepulse" not in source
-
-
 def test_the_builders_write_nothing(generator, monkeypatch) -> None:
     def tree(directory: Path) -> dict[str, tuple[int, int]]:
         return {

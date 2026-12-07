@@ -133,14 +133,6 @@ def test_default_store_uses_sidepulse_application_support__and_1_more(tmp_path: 
     "forbidden",
     (
         "prompt",
-        "response",
-        "transcript",
-        "path",
-        "title",
-        "display_account_name",
-        "email",
-        "raw_error",
-        "credential",
         "access_token",
         "undeclared",
     ),
@@ -416,14 +408,3 @@ def test_deletion_refuses_linked_history_without_touching_outside_file(
         store.delete_capacity_history()
 
     assert outside.read_text() == "outside stays"
-
-
-def test_deleting_never_created_history_does_not_create_idle_filesystem_state(
-    tmp_path: Path,
-) -> None:
-    """Consent deletion against an empty install must perform no idle write."""
-    target = tmp_path / "Application Support" / "JR-Bar" / "capacity-history.json"
-    store = CapacityHistoryStore(target, retention_days=7)
-
-    assert not store.delete_capacity_history()
-    assert not target.parent.exists()

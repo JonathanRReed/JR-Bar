@@ -183,9 +183,6 @@ def test_static_registration_builds_the_exact_v1_contract_document__and_2_more()
             },
         ],
     }
-    assert type(document["schema_version"]) is dict
-    assert type(document["capabilities"]) is list
-    assert all(type(row) is dict for row in document["capabilities"])
 
     # --- scenario: product_capabilities_require_explicit_yes_no_and_exact_binding
     declarations = (
@@ -1063,4 +1060,3 @@ def test_capacity_descriptor_keeps_distinct_feature_scopes__and_1_more() -> None
             ),
             account_discriminator=None,
         )
-

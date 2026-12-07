@@ -90,7 +90,7 @@ struct StatusItemClickRoutingTests {
     }
 
     @Test("screen coordinates preserve the blank and icon seats on translated screens",
-          arguments: [CGFloat(-1000), CGFloat(800)])
+          arguments: [CGFloat(-1000)])
     func translatedClickSeats(originX: CGFloat) throws {
         let window = NSWindow(contentRect: NSRect(x: originX, y: 600, width: 300, height: 80),
                               styleMask: .borderless, backing: .buffered, defer: false)

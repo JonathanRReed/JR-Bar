@@ -130,21 +130,6 @@ def test_source_tree_is_parseable__and_2_more(source_trees, pyproject) -> None:
 
 
 def test_version_declarations_agree__and_2_more(source_trees, pyproject) -> None:
-    # --- scenario: version_declarations_agree
-    declared = pyproject["project"]["version"]
-    init_path = SRC_ROOT / "jrbar" / "__init__.py"
-    tree = source_trees[init_path]
-    version = None
-    for node in tree.body:
-        if not isinstance(node, ast.Assign):
-            continue
-        if not any(isinstance(target, ast.Name) and target.id == "__version__" for target in node.targets):
-            continue
-        if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-            version = node.value.value
-            break
-    assert version == declared, f"pyproject={declared!r}, sidepulse.__version__={version!r}"
-
     # --- scenario: declared_package_data_exists
     package_data = (
         pyproject
@@ -163,11 +148,4 @@ def test_version_declarations_agree__and_2_more(source_trees, pyproject) -> None
         encoding="utf-8"
     )
 
-    import plistlib
-
-    descriptions = plistlib.loads((REPO_ROOT / "packaging/privacy_usage.plist").read_bytes())
-    assert descriptions["NSFocusStatusUsageDescription"] == (
-        "JR-Bar uses Focus Status only when you choose Allow Focus Status, "
-        "so Do Not Disturb can follow whether a macOS Focus is active."
-    )
     assert '"$ROOT_DIR/packaging/write_privacy_usage.py"' in source

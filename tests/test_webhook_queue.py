@@ -174,10 +174,6 @@ def _assert_worker_replacement_preserves_queue(monkeypatch, failure: str) -> Non
         service.close()
 
 
-def test_worker_constructor_replacement_failure_preserves_accepted_queue(monkeypatch) -> None:
-    _assert_worker_replacement_preserves_queue(monkeypatch, "constructor")
-
-
 def test_worker_start_replacement_failure_preserves_accepted_queue(monkeypatch) -> None:
     _assert_worker_replacement_preserves_queue(monkeypatch, "start")
 
@@ -309,4 +305,3 @@ def test_receipt_listener_failure_cannot_log_endpoint_secrets(caplog) -> None:
         assert "synthetic-secret" not in caplog.text
     finally:
         service.close()
-

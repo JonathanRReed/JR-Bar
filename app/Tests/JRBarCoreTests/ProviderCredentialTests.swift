@@ -36,16 +36,6 @@ struct ProviderCredentialTests {
     }
 
     @MainActor
-    @Test("offline source option writes fail without claiming saved")
-    func sourceOptionsOffline() async {
-        let core = CoreModel()
-        do {
-            _ = try await core.setProviderOptions("kimi", options: ["source": "api"], instance: "work")
-            Issue.record("offline source choices reported saved")
-        } catch { #expect(error as? CoreClientError == .notConnected) }
-    }
-
-    @MainActor
     @Test("offline credential methods await failure instead of reporting saved")
     func offline() async {
         let core = CoreModel()

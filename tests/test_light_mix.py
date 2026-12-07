@@ -16,7 +16,7 @@ from jrbar.colors import (
     _active_agents,
     program_for_snapshot,
 )
-from jrbar.led_status import AgentLedController, LedDisplayState, _steady_state_variant
+from jrbar.led_status import AgentLedController, LedDisplayState
 from jrbar.led_wasm import RawSdLedWasmController
 from jrbar.light_mix import explain_what_plays, plan_agent_mix
 from jrbar.models import AgentMode, AgentStatus
@@ -145,21 +145,6 @@ def test_share_programs_keep_studio_values_in_the_played_bytes(mix, family):
     assert mix == "cycle" or changed_plan.program != plan.program or changed_plan.warnings
 
 
-def test_kitt_moves_inside_each_split_in_the_firmware():
-    settings = settings_for("spatial_split", "kitt")
-    plan = plan_agent_mix(_active_agents(statuses(2), settings), settings)
-    assert plan.played == "spatial_split", plan.warnings
-    firmware = RawSdLedWasmController(8)
-    assert firmware.parse(plan.program, 0).ok
-    visited = [set(), set()]
-    for frame in firmware.step_batch(0, 40, 150):
-        for group in range(2):
-            levels = [sum(pixel) for pixel in frame[group * 4:group * 4 + 4]]
-            if max(levels) > 0:
-                visited[group].add(levels.index(max(levels)))
-    assert visited == [set(range(4)), set(range(4))]
-
-
 def test_heartbeat_keeps_both_beats_in_every_share():
     settings = settings_for("spatial_split", "heartbeat")
     plan = plan_agent_mix(_active_agents(statuses(2), settings), settings)
@@ -222,13 +207,6 @@ def test_ember_is_bounded_and_kitt_wins_for_one_codex_agent(monkeypatch):
     assert explanation["cue"] is None
     assert "Knight Rider" in explanation["cue_reason"]
     assert explanation["program"] == program_for_snapshot(statuses(1), colors=settings)[1]
-
-
-def test_reassert_keeps_unmarked_breath_halves():
-    program = "#050505 3s cosine\n#808080 3s cosine\nrepeat"
-    assert _steady_state_variant(program) == program
-    marked = "// approach\n#000000 100ms cosine\n" + program
-    assert _steady_state_variant(marked) == program
 
 
 def test_a_solo_provider_does_not_take_the_mix_tempo():

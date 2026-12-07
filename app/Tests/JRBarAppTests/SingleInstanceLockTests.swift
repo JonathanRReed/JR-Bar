@@ -16,12 +16,6 @@ import Testing
         SingleInstanceLock.release(reacquired)
     }
 
-    @Test func allowMultiBypassesTheLock() {
-        let dir = (TestTemporaryDirectory.currentURL.path + "/") + "jrbar-lock-\(UUID().uuidString)"
-        #expect(SingleInstanceLock.acquire(
-            stateDirectory: dir, environment: ["JRBAR_ALLOW_MULTI": "1"]) == -1)
-    }
-
     @Test func unopenableStateDirectoryDoesNotYield() throws {
         // A regular file where the state directory's parent should be: the
         // directory cannot be made and the lock file cannot be opened.

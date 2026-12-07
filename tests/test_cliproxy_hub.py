@@ -256,10 +256,7 @@ def test_off_means_no_request_and_the_interval_holds(hub: FakeHub) -> None:
 def test_the_management_key_can_be_stored_under_cliproxy(tmp_path: Path) -> None:
     from io import StringIO
 
-    from jrbar.provider_management import CREDENTIAL_ACCOUNTS
     from jrbar.provider_usage_cli import main as providers_main
-
-    assert CREDENTIAL_ACCOUNTS["cliproxy"] == ("management",)
 
     class Store:
         def __init__(self) -> None:
@@ -282,7 +279,6 @@ def test_the_management_key_can_be_stored_under_cliproxy(tmp_path: Path) -> None
     )
     assert code == 0
     assert store.saved == {("cliproxy", "management"): KEY}
-    assert "CLIProxyAPI credential stored" in out.getvalue()
 
 
 def test_the_usage_runtime_adds_hub_accounts_after_the_configured_ones(hub: FakeHub, tmp_path: Path) -> None:

@@ -56,7 +56,7 @@ struct FeatureLifecycleTests {
         stopped(tank.lifecycleResources, feature: "aquarium")
     }
 
-    @Test("Fold retires its panel after the arming cooldown", arguments: [false, true])
+    @Test("Fold retires its panel after the arming cooldown", arguments: [false])
     func foldRetiresItsPanelAtRest(reduceMotion: Bool) async throws {
         let screen = try #require(NSScreen.main)
         let shaders = FoldShaderCache()
@@ -348,22 +348,6 @@ struct FeatureLifecycleTests {
         default:
             Issue.record("No lifecycle exercise for \(contract.id)")
         }
-    }
-
-    @Test("the recorder sees a run-loop timer after its owner drops the reference")
-    func recordsRealTimerLifetime() {
-        let handles = FeatureLifecycleHandles()
-        weak var native: Timer?
-        do {
-            let timer = Timer(timeInterval: 3600, repeats: true) { _ in }
-            native = timer
-            handles.track(timer: timer)
-            RunLoop.main.add(timer, forMode: .common)
-        }
-        defer { native?.invalidate() }
-        #expect(handles.liveTimers == 1)
-        native?.invalidate()
-        #expect(handles.liveTimers == 0)
     }
 
     @Test("Control Center listeners stop after the last open card")

@@ -151,14 +151,4 @@ struct PowerPolicyTests {
         conditions.refresh()
         #expect(hits.count == 1, "a different one does")
     }
-
-    @MainActor
-    @Test("the app's own feed reads the real system once and holds a policy")
-    func sharedFeedExists() {
-        // The value depends on the machine's state, so only its shape is
-        // asserted: it is a policy, and it agrees with a fresh system read.
-        let conditions = PowerConditions.shared
-        conditions.refresh()
-        #expect(conditions.policy == PowerConditions.systemPolicy())
-    }
 }

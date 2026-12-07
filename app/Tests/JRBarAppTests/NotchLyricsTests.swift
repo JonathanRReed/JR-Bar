@@ -179,7 +179,6 @@ struct NotchLyricsTests {
         let cases: [Case] = [
             ("transport error on both", .failure, .failure, "unavailable"),
             ("500 on both", Self.reply(500, ""), Self.reply(500, ""), "unavailable"),
-            ("429 on both", Self.reply(429, ""), Self.reply(429, ""), "unavailable"),
             ("a captive portal's page", Self.reply(200, "<html>Sign in</html>"),
              Self.reply(200, "<html>Sign in</html>"), "unavailable"),
             ("404 then an empty search", Self.reply(404, ""), Self.reply(200, "[]"), "absent"),

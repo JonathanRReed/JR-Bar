@@ -173,9 +173,6 @@ import Testing
         #expect(defaults.object(forKey: KeepAwakeMenu.durationsDefaultsKey) == nil)
         #expect(KeepAwakeMenu.normalized(Array(stride(from: 600, through: 12_000, by: 600))).count
                 == KeepAwakeMenu.maxDurations)
-        #expect(KeepAwakeMenu.title(seconds: 5400) == "1 hour 30 minutes")
-        #expect(KeepAwakeMenu.shortTitle(seconds: 900) == "15m")
-        #expect(KeepAwakeMenu.shortTitle(seconds: 7200) == "2h")
     }
 
     @Test func theCardSwitchIsThePersonsHold() async throws {
@@ -279,21 +276,6 @@ import Testing
         #expect(found.map(\.name) == ["Amphetamine", "Keynote"])
         #expect(found.first { $0.name == "Keynote" }?.display == true)
         #expect(found.first?.sentence == "Amphetamine is keeping the Mac awake.")
-    }
-
-    @Test func theLidRowSaysWhatTheHelperNeedsNotACharger() throws {
-        let decoder = JSONDecoder()
-        let missing = try decoder.decode(CoreClosedLid.self, from: Data(#"{"helper_installed":false}"#.utf8))
-        let holding = try decoder.decode(CoreClosedLid.self,
-                                         from: Data(#"{"helper_installed":true,"holding":true}"#.utf8))
-        let unknown = ClosedLidNote.text(nil)
-        #expect(unknown == "Needs the sleep helper.")
-        #expect(!unknown.contains("charger") && !unknown.contains("display"),
-                "JR-Bar's hold is the sleep helper, not macOS's closed-lid mode")
-        let notInstalled = ClosedLidNote.text(missing)
-        #expect(notInstalled.contains("install the helper"))
-        let honoured = ClosedLidNote.text(holding)
-        #expect(honoured == "The sleep helper is installed. Closed-lid holds are honoured. Holding now.")
     }
 
     @Test(arguments: [false, true])

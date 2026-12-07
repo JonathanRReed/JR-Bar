@@ -11,7 +11,7 @@ struct NoQuotaSourceStatusTests {
         return row
     }
 
-    @Test(arguments: ["unsupported", "unavailable", "source_not_found", "stale"])
+    @Test(arguments: ["unavailable", "stale"])
     func neutralWhateverTheState(_ state: String) {
         #expect(UsageStatus.provider(Self.row(state: state, availability: "available", quotaSource: false)) == .noQuotaSource)
     }

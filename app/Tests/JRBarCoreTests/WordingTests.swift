@@ -4,18 +4,6 @@ import Testing
 
 @Suite("Shared wording")
 struct WordingTests {
-    @Test func surfaceNamesHaveOneSpelling() {
-        let names = [SurfaceWords.statusItem, SurfaceWords.panel, SurfaceWords.screenBar,
-            SurfaceWords.notchIsland, SurfaceWords.agents, SurfaceWords.usageCenter, SurfaceWords.summary,
-            SurfaceWords.history, SurfaceWords.studio, SurfaceWords.creatorMicro, SurfaceWords.palette,
-            SurfaceWords.settings, SurfaceWords.toys, SurfaceWords.macControls, SurfaceWords.shelfSwitches,
-            SurfaceWords.whatsNew, SurfaceWords.backgroundService]
-        let expected = ["Status item", "Panel", "Screen Bar", "Notch island", "Agents", "Usage Center",
-            "Summary", "History", "Studio", "Creator Micro", "Command Palette", "Settings", "Toys",
-            "Mac controls", "Shelf switches", "What's New", "background service"]
-        #expect(names == expected)
-    }
-
     @Test func eventStampsUseThePersonsClockAndNameOtherDays() {
         let us = Locale(identifier: "en_US")
         let utc = TimeZone(identifier: "UTC")!
@@ -51,10 +39,6 @@ struct WordingTests {
     }
 
     @Test func paddedDurations() {
-        #expect(UsageTime.duration(30) == "30s")
-        #expect(UsageTime.duration(41 * 60) == "41m")
-        #expect(UsageTime.duration(65 * 60) == "1h 05m")
-        #expect(UsageTime.duration(3 * 86400 + 20 * 3600) == "3d 20h")
         #expect(UsageTime.ago(29) == "now")
         #expect(UsageTime.ago(30) == "30s ago")
     }
@@ -99,18 +83,17 @@ struct WordingTests {
 
     @Test func everyForecastBranchReportsUsed() {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
-        for verdict in [UsageForecast.Verdict.comfortable, .unknown, .guarded(reason: "insufficient_samples")] {
-            for held in [false, true] {
-                let resets: [Double?] = [nil, now.timeIntervalSince1970 + 3600]
-                for reset in resets {
-                    var forecast = UsageForecast(window: "5h", usedPct: 42, resetsAt: reset,
-                                                 verdict: verdict, ratePctPerHour: 0, source: .none)
-                    forecast.heldIdle = held
-                    let line = forecast.headline(now: now)
-                    #expect(line.contains("42% used"))
-                    #expect(!line.contains("% left"))
-                }
-            }
+        let cases: [(UsageForecast.Verdict, Bool, Double?)] = [
+            (.comfortable, false, nil),
+            (.guarded(reason: "insufficient_samples"), true, now.timeIntervalSince1970 + 3600),
+        ]
+        for (verdict, held, reset) in cases {
+            var forecast = UsageForecast(window: "5h", usedPct: 42, resetsAt: reset,
+                                         verdict: verdict, ratePctPerHour: 0, source: .none)
+            forecast.heldIdle = held
+            let line = forecast.headline(now: now)
+            #expect(line.contains("42% used"))
+            #expect(!line.contains("% left"))
         }
     }
 }

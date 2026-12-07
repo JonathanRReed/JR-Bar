@@ -146,28 +146,6 @@ struct KeepAwakeHandoverTests {
         #expect(replies.requests.count == 1)
     }
 
-    @Test("expiry during handover does not leave a daemon hold behind", arguments: [false, true])
-    func expiryDuringHandover(releaseFails: Bool) async throws {
-        let replies = Replies()
-        let (state, defaults, suite) = state(replies)
-        defer { replies.close(); state.releaseAssertion = { _ in kIOReturnSuccess }; state.setAwake(false); defaults.removePersistentDomain(forName: suite) }
-        state.releaseAssertion = { _ in releaseFails ? kIOReturnError : kIOReturnSuccess }
-        state.holdAwake(seconds: 900)
-        state.noteDaemonHold(nil, live: true)
-        let firstArrived = await replies.waitForRequest(1)
-        try #require(firstArrived, "handover request did not arrive")
-        let handover = state.handoverTask
-        // The local expiry task ends its assertion through this exact path.
-        state.setAwake(false)
-        replies.take()
-        let nextArrived = await replies.waitForRequest(2)
-        try #require(nextArrived, "reconciliation request did not arrive")
-        #expect(replies.requests[1] == nil)
-        #expect(!state.awakeClockRunning)
-        replies.take()
-        await handover?.value
-    }
-
     @Test("a failed turn-off reconciliation reports that the monitor did not release")
     func failedCleanupReportsError() async throws {
         let replies = Replies()

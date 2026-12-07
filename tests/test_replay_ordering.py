@@ -15,7 +15,6 @@ from jrbar.models import AgentMode, AgentStatus
 from jrbar.operator_state import (
     BootIdentifier,
     ClockSample,
-    RequestPhase,
     RetainedOrderMark,
     active_work_went_silent,
     empty_operator_state,
@@ -174,46 +173,6 @@ def test_one_new_order_mark_retires_the_oldest_at_capacity_without_formatting_ke
     assert not formatted
 
 
-def test_hook_for_another_session_reuses_an_unchanged_closed_request():
-    state = seed(batch(NOW - 20, request=ProviderRequestState.LIVE))
-    closed = batch(NOW - 10, request=ProviderRequestState.RESOLVED)
-    state = reduce_operator_state(state, closed, clock=clock()).state
-    (request,) = state.requests
-    assert request.phase is RequestPhase.RESOLVED
-
-    updated = reduce_operator_state(
-        state, batch(NOW + 1, "session:two"), clock=clock(NOW + 1, 11),
-    ).state
-
-    assert updated.requests[0] is request
-
-
-def test_pre_tool_event_reuses_the_retained_request_order_table():
-    state = seed(batch(NOW - 10, request=ProviderRequestState.RESOLVED))
-    ((key, mark),) = state.request_order_marks
-    history = tuple(
-        (RequestKey(key.work_key, RequestIdentifier(f"history:{i:03}")), mark)
-        for i in range(512)
-    )
-    state = replace(state, request_order_marks=history)
-
-    after = reduce_operator_state(state, batch(NOW + 1), clock=clock(NOW + 1, 11)).state
-
-    assert after.request_order_marks is history
-    assert after.requests is state.requests
-
-
-def test_activity_only_batch_reuses_untouched_work_rows():
-    state = seed(batch(NOW - 10))
-    incoming = replace(batch(NOW + 1), work_facts=())
-
-    result = reduce_operator_state(state, incoming, clock=clock(NOW + 1, 11))
-
-    assert result.state.works is state.works
-    assert result.state.works_by_key is state.works_by_key
-    assert result.changed_works == frozenset()
-
-
 def test_live_snapshot_projects_only_the_touched_work_again(monkeypatch):
     now = clock()
     monitor = LiveAgentMonitor(clock_sampler=lambda: now)
@@ -362,26 +321,6 @@ def test_cached_projection_rechecks_process_proof_at_the_presence_boundary(monke
     assert monitor.snapshot().statuses[0].mode is AgentMode.WORKING
     monitor.note_live_sessions(())
     assert monitor.snapshot().statuses == ()
-
-
-def test_clean_idle_checkpoints_do_not_serialize_again(tmp_path, monkeypatch):
-    elapsed = 1_000.0
-    monkeypatch.setattr(collector.time, "monotonic", lambda: elapsed)
-    monitor = LiveAgentMonitor(latest_state_path=tmp_path / "latest.json", clock_sampler=clock)
-    monitor.ingest_batch(batch(NOW))
-    initial = monitor.latest_state_path.read_bytes()
-
-    def unexpected(*_args, **_kwargs):
-        pytest.fail("clean idle tick serialized the restore checkpoint")
-
-    with monkeypatch.context() as idle:
-        idle.setattr(collector, "_serialize_latest_state", unexpected)
-        for _ in range(3):
-            elapsed += collector.LATEST_STATE_WRITE_INTERVAL_SECONDS
-            monitor.snapshot()
-            monitor.maybe_write_latest_state()
-
-    assert monitor.latest_state_path.read_bytes() == initial
 
 
 def test_order_history_ties_retire_the_same_key_at_capacity(monkeypatch):

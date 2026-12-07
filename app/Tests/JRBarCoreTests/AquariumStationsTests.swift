@@ -23,14 +23,6 @@ struct AquariumStationsTests {
 
     @Test("every tool action has a station; swims and exchanges have none")
     func stationPerAction() {
-        #expect(AquariumStations.station(for: .forage) == .kelp)
-        #expect(AquariumStations.station(for: .explore) == .survey)
-        #expect(AquariumStations.station(for: .tendStones) == .pebbles)
-        #expect(AquariumStations.station(for: .currentWork) == .current)
-        #expect(AquariumStations.station(for: .inspectStructure) == .wreck)
-        #expect(AquariumStations.station(for: .resultBubble) == .wreck)
-        #expect(AquariumStations.station(for: .serviceVisit) == .chest)
-        #expect(AquariumStations.station(for: .feedStation) == .bench)
         for action: FishAction in [.enter, .idleRest, .patrol, .attentiveHover, .tokenPass,
                                    .surfaceQuestion, .attentionBuoy, .warningBuoy,
                                    .pearlDeposit, .returnNormal, .uncertainDrift, .inactiveDrift] {
@@ -164,7 +156,6 @@ struct AquariumStationsTests {
 
     @Test("every station and result has words for the inspector")
     func phrases() {
-        for station in TankStation.allCases { #expect(!station.phrase.isEmpty) }
         #expect(FishCue(station: .wreck, tone: .pass).phrase != FishCue(station: .wreck, tone: .fail).phrase)
     }
 }

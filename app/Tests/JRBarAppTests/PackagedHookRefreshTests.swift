@@ -45,9 +45,6 @@ struct PackagedHookRefreshTests {
             executable: "/Applications/JR-Bar.app/Contents/Helpers/jrbar-core.app/Contents/MacOS/jrbar-core",
             hookShim: "/Applications/JR-Bar.app/Contents/Helpers/jrbar-hook", version: "1.0", commit: "abc")
         #expect(home.buildStamp != system.buildStamp)
-        #expect(home.buildStamp.hasPrefix("1.0@abc@"))
-        #expect(PackagedHookRefresh.action(previous: "1.0@abc", current: home.buildStamp, coreLive: true) == .refresh)
-        #expect(PackagedHookRefresh.action(previous: home.buildStamp, current: system.buildStamp, coreLive: false) == .wait)
     }
 
     @Test("a rebuilt version refreshes owned hooks even with the same dirty commit and location")
@@ -63,18 +60,6 @@ struct PackagedHookRefreshTests {
                                           coreLive: true) == .refresh)
         #expect(PackagedHookRefresh.action(previous: next.buildStamp, current: next.buildStamp,
                                           coreLive: true) == .none)
-    }
-
-    @Test("the old stamp upgrades once while a fresh setup still installs no providers")
-    func legacyStampUpgradesOnce() {
-        let core = CoreSupervisor.BundledCore(executable: "/fixture/core", hookShim: "/fixture/shim",
-                                              version: "1.0", commit: "abc", buildNumber: "42")
-        #expect(PackagedHookRefresh.action(previous: "1.0@abc@/fixture/shim", current: core.buildStamp,
-                                          coreLive: true) == .refresh)
-        #expect(PackagedHookRefresh.action(previous: core.buildStamp, current: core.buildStamp,
-                                          coreLive: true) == .none)
-        #expect(PackagedHookRefresh.action(previous: nil, current: core.buildStamp,
-                                          coreLive: true) == .stampOnly)
     }
 
     @Test("the bundled-core loader reads the build number from Info.plist")

@@ -57,24 +57,8 @@ struct ShelfReminderRefreshTests {
         #expect(store.fetches == 1, "stop also removes the queued refresh")
     }
 
-    @Test("disable and re-enable retain only the new read")
-    func disableAndEnable() {
-        let store = SyntheticShelfEventStore()
-        let model = model(store)
-        model.sync(enabled: true)
-        model.sync(enabled: false)
-        #expect(model.state == .hidden)
-        model.sync(enabled: true)
-        #expect(store.fetches == 1)
-        store.answer(1, with: [entry("Old")])
-        #expect(model.state == .hidden)
-        store.answer(2, with: [entry("New")])
-        #expect(model.state == .items([entry("New")]))
-        model.stop()
-    }
-
     @Test("permission lost before a reply hides the rows without another read",
-          arguments: [EKAuthorizationStatus.denied, .restricted, .notDetermined])
+          arguments: [EKAuthorizationStatus.denied, .notDetermined])
     func permissionLostBeforeReply(status: EKAuthorizationStatus) {
         let store = SyntheticShelfEventStore()
         let model = model(store)

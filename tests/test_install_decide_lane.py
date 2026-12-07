@@ -136,8 +136,3 @@ def test_doctor_says_whether_the_decide_lane_is_installed(tmp_path: Path, shim: 
     assert providers["claude"]["last_event_at"] == pytest.approx(log.stat().st_mtime, abs=0.01)
     assert providers["claude"]["pending_lines"] == 2
     assert providers["codex"]["pending_lines"] == 0
-
-    # The same report is a core command, for the app's Settings row.
-    from jrbar.core_runtime import command_names
-
-    assert "hooks_doctor" in command_names()

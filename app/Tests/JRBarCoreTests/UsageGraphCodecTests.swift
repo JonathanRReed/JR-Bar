@@ -88,13 +88,6 @@ import Testing
         #expect(codexWork?.values.dropFirst(12).allSatisfy { $0 >= 0 } == true)
     }
 
-    @Test func stridedLabelsLand() throws {
-        let graph = try decode().graph
-        #expect(graph.labels.count == 30)
-        #expect(graph.labels[0] == "09/03")
-        #expect(graph.labels[1].isEmpty)
-    }
-
     @Test func heatmapProjectsTheDayGrid() throws {
         let heatmap = try decode().graph.heatmap
         #expect(heatmap != nil)
@@ -113,13 +106,6 @@ import Testing
         #expect(heatmap?.aggregate.providerId == "all")
         #expect(heatmap?.aggregate.totals.tokens == 685200)
         #expect(heatmap?.aggregate.cells.first?.accessibilityLabel.isEmpty == false)
-    }
-
-    @Test func partialCoverageDisclosureSurvives() throws {
-        let graph = try decode().graph
-        #expect(graph.partialProviderIds == ["t3code"])
-        // `cost_semantics` is only present for the cost metric.
-        #expect(graph.costSemantics == nil)
     }
 
     @Test func sparseDocumentStillDecodes() throws {

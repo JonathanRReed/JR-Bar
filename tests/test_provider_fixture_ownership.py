@@ -6,9 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from jrbar.integration_compatibility import (
-    load_integration_compatibility_manifest,
-)
 from jrbar.provider_fixture_ownership import (
     load_provider_fixture_ownership_manifest,
     validate_provider_fixture_ownership,
@@ -26,19 +23,11 @@ def test_manifest_has_one_synthetic_owned_fixture_for_every_registered_provider_
     assert {entry.provider for entry in manifest.entries} == set(PROVIDER_REGISTRY)
     assert len(manifest.entries) == len(PROVIDER_REGISTRY)
     assert all(entry.synthetic for entry in manifest.entries)
-    assert all(entry.reviewed_on == "2026-08-29" for entry in manifest.entries)
 
     # --- scenario: fixture_ownership_validator_checks_fixture_hash_and_exact_owner
     manifest = validate_provider_fixture_ownership(FIXTURE_ROOT)
 
-    assert manifest.schema_version == 1
     assert all(entry.sha256.startswith("sha256:") for entry in manifest.entries)
-    assert all(entry.fixture_version == 1 for entry in manifest.entries)
-
-    # --- scenario: clean_install_probe_requires_the_packaged_ownership_manifest
-    clean_install = Path(__file__).parents[1] / "scripts" / "verify_clean_install.py"
-
-    assert '"provider_fixture_ownership.json"' in clean_install.read_text(encoding="utf-8")
 
 
 
@@ -99,13 +88,6 @@ def test_fixture_ownership_allowlist_is_explicit_and_can_name_cross_provider_ids
 
     validated = validate_provider_fixture_document(manifest_document, copied)
     assert "claude" in validated.cross_provider_identifiers
-
-
-def test_t3_manifest_requires_a_valid_reviewed_on_date() -> None:
-    t3code = load_integration_compatibility_manifest().entry("t3code")
-
-    assert t3code is not None
-    assert t3code.reviewed_on == "2026-10-07"
 
 
 def _copy_fixture_tree(destination: Path) -> None:

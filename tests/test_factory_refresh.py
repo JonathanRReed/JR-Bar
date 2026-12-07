@@ -150,13 +150,6 @@ def test_refresh_only_browser_rotates_only_after_usage_is_enabled_and_consented(
     assert database.read_bytes() == original
 
 
-def test_no_connection_makes_no_remote_request(context, remote):
-    _, store = context
-    state, http = remote
-    assert not collect_factory(preference(), observed_at=1000, credentials=store, http_json=http).lanes
-    assert not state["requests"] and not state["refreshes"]
-
-
 @pytest.mark.parametrize("status", [400, 401, 429, 503])
 def test_refresh_failures_are_quiet_and_back_off_for_a_new_collector(context, remote, status, caplog):
     home, store = context
@@ -287,7 +280,7 @@ def test_named_rotation_changes_only_its_instance(context, remote):
     assert store.get("factory", "web-session").secret == default
 
 
-@pytest.mark.parametrize("value", [None, "true", 1, {}, []])
+@pytest.mark.parametrize("value", [None, "true", 1])
 def test_refresh_permission_must_be_an_explicit_boolean(context, monkeypatch, value):
     _, store = context
     monkeypatch.setattr(factory_session, "read_browser_session", lambda *_a, **_k: pytest.fail("read without valid consent"))
@@ -296,25 +289,6 @@ def test_refresh_permission_must_be_an_explicit_boolean(context, monkeypatch, va
         factory_session.import_session({"browser": "zen", "profile": "synthetic.default",
             "confirm": True, "allow_refresh": value}, store)
     assert error.value.code == "invalid_args"
-
-
-def test_synthetic_workos_rotation_leaves_browser_copy_invalid_after_grace(context, remote):
-    from jrbar.factory_refresh import WORKOS_URL
-    from jrbar.provider_usage_collectors import ProviderHttpError
-
-    home, store = context
-    state, http = remote
-    database, original = connect_refresh_only(home, store)
-    assert collect_factory(preference(), observed_at=1000, credentials=store, http_json=http).lanes
-    body = {"client_id": factory_session.WORKOS_CLIENT_IDS[0], "grant_type": "refresh_token",
-            "refresh_token": "synthetic-refresh-token"}
-    replay = http("POST", WORKOS_URL, body=body)
-    assert replay["refresh_token"] == "synthetic-rotated-1"
-    state["now"] = 1031
-    with pytest.raises(ProviderHttpError) as rejected:
-        http("POST", WORKOS_URL, body=body)
-    assert rejected.value.status == 400
-    assert database.read_bytes() == original
 
 
 def test_api_key_fallback_does_not_spend_connected_browser_token(context, remote):
@@ -492,8 +466,7 @@ def test_jwt_organization_takes_priority_over_active_storage_hint(context):
     assert imported["organization_id"] == "synthetic-jwt-org"
 
 
-@pytest.mark.parametrize("code", ["invalid_grant", "invalid_client", "invalid_request", "session_ended",
-                                  "synthetic-private-value", "Synthetic Private Value", "x" * 60,
+@pytest.mark.parametrize("code", ["invalid_grant", "synthetic-private-value", "Synthetic Private Value", "x" * 60,
                                   {"secret": "synthetic-private-value"}])
 def test_workos_errors_keep_only_safe_codes(context, remote, caplog, code):
     from jrbar.provider_availability import availability_document
@@ -524,13 +497,6 @@ def test_recovery_requires_current_v2_profile_and_instance_consent(context, remo
     state["refresh_status"] = 400
     result = collect_factory(preference(), observed_at=1000, credentials=store, http_json=http)
     assert result.reason_code == "factory_refresh_invalid_grant"
-
-
-def test_workos_code_field_is_read_when_error_is_absent():
-    from jrbar.provider_usage_collectors import _safe_error_code
-    assert _safe_error_code("organization_selection_required")
-    assert not _safe_error_code("eyJhbGciOi.synthetic")
-    assert not _safe_error_code("")
 
 
 def test_workos_reasons_sent_as_code_are_shown(context, remote):

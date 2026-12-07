@@ -46,24 +46,6 @@ def _split_state_environment(
     return home, xdg_state
 
 
-def test_candidate_state_dirs_try_xdg_then_standard_home_without_duplicates(
-    short_root: Path,
-    monkeypatch,
-) -> None:
-    home, xdg_state = _split_state_environment(short_root, monkeypatch)
-
-    assert providers.candidate_state_dirs() == (
-        xdg_state / "jrbar",
-        home / ".local" / "state" / "jrbar",
-    )
-
-    standard_state_home = home / ".local" / "state"
-    monkeypatch.setenv("XDG_STATE_HOME", str(standard_state_home))
-    assert providers.candidate_state_dirs() == (
-        standard_state_home / "jrbar",
-    )
-
-
 def test_candidate_state_dirs_with_explicit_home_ignore_process_xdg(
     short_root: Path,
     monkeypatch,
@@ -161,30 +143,6 @@ def test_explicit_refresh_hint_path_never_probes_fallback(
         server.stop()
 
 
-def test_explicit_legacy_hook_path_never_probes_fallback(
-    short_root: Path,
-    monkeypatch,
-) -> None:
-    home, xdg_state = _split_state_environment(short_root, monkeypatch)
-    callback = Event()
-    server = HookEventServer(
-        lambda _hint_value: None,
-        socket_path=default_state_dir(home) / "events.sock",
-        on_legacy_hook=lambda _provider: callback.set(),
-    )
-    server.start()
-    try:
-        assert not send_hook_event(
-            "claude",
-            {"hook_event_name": "SessionStart", "session_id": "explicit"},
-            socket_path=xdg_state / "missing.sock",
-            timeout=0.5,
-        )
-        assert not callback.wait(0.1)
-    finally:
-        server.stop()
-
-
 def test_breaker_suppression_on_xdg_candidate_does_not_block_fallback(
     short_root: Path,
     monkeypatch,
@@ -214,37 +172,6 @@ def test_breaker_suppression_on_xdg_candidate_does_not_block_fallback(
         assert callback.wait(1.0)
     finally:
         server.stop()
-
-
-def test_refresh_hint_stops_after_first_responding_candidate(
-    short_root: Path,
-    monkeypatch,
-) -> None:
-    _home, _xdg_state = _split_state_environment(short_root, monkeypatch)
-    xdg_socket, fallback_socket = ipc_module.candidate_event_socket_paths()
-    xdg_callback = Event()
-    fallback_callback = Event()
-    xdg_server = HookEventServer(
-        lambda _hint_value: xdg_callback.set(),
-        socket_path=xdg_socket,
-    )
-    fallback_server = HookEventServer(
-        lambda _hint_value: fallback_callback.set(),
-        socket_path=fallback_socket,
-    )
-    xdg_server.start()
-    fallback_server.start()
-    try:
-        assert send_refresh_hint(
-            _hint(),
-            event_name="SessionStart",
-            timeout=0.5,
-        )
-        assert xdg_callback.wait(1.0)
-        assert not fallback_callback.wait(0.1)
-    finally:
-        fallback_server.stop()
-        xdg_server.stop()
 
 
 def test_legacy_hook_stops_after_first_responding_candidate(

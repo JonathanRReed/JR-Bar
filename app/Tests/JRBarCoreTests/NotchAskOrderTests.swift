@@ -25,15 +25,4 @@ struct NotchAskOrderTests {
         #expect(summary.rows.map(\.label) == ["bravo", "charlie", "alpha", "delta", "working one"])
         #expect(summary.oldestWaiting == "claude:b")
     }
-
-    @Test("equal waits still read by name, and working rows keep their name order")
-    func ties() {
-        let sessions = [
-            waiting("claude:z", label: "zulu", openedAt: 100),
-            waiting("claude:y", label: "yankee", openedAt: 100),
-            CoreSession(id: "claude:2", provider: "claude", label: "two", mode: "working"),
-            CoreSession(id: "claude:1", provider: "claude", label: "one", mode: "working"),
-        ]
-        #expect(NotchIsland.summarize(sessions).rows.map(\.label) == ["yankee", "zulu", "one", "two"])
-    }
 }

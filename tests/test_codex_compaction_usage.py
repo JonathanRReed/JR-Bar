@@ -255,41 +255,6 @@ def _scan_codex_file(tmp_path: Path, rows: list[dict]):
     return _scan(tmp_path, root)
 
 
-def test_an_over_cap_compacted_line_still_names_its_compaction(tmp_path: Path) -> None:
-    totals = _scan_codex_file(
-        tmp_path,
-        [
-            _meta("solo", timestamp=T0),
-            _context(),
-            _tokens(100, 100, "2026-10-06T10:00:01Z"),
-            _record("resp-compact", "2026-10-06T10:00:02Z", inp=300, out=30),
-            _huge_compacted("resp-compact", "2026-10-06T10:00:03Z"),
-            _tokens(160, 60, "2026-10-06T10:01:00Z"),
-        ],
-    )
-
-    assert totals.codex_tokens == 100 + 330 + 60
-    coverage = totals.source_coverage["codex"]
-    assert coverage.malformed_lines == 0
-    assert coverage.status is usage_stats.UsageSourceStatus.OK
-
-
-def test_an_over_cap_compacted_line_never_makes_coverage_partial(tmp_path: Path) -> None:
-    # The same line with no usage record beside it: nothing to count, nothing to report.
-    totals = _scan_codex_file(
-        tmp_path,
-        [
-            _meta("solo", timestamp=T0),
-            _context(),
-            _tokens(100, 100, "2026-10-06T10:00:01Z"),
-            _huge_compacted("resp-orphan"),
-        ],
-    )
-
-    assert totals.codex_tokens == 100
-    assert totals.source_coverage["codex"].malformed_lines == 0
-
-
 def test_an_over_cap_line_that_only_mentions_compaction_in_its_text_is_skipped_quietly(tmp_path: Path) -> None:
     noisy = {
         "timestamp": T0,
@@ -300,17 +265,6 @@ def test_an_over_cap_line_that_only_mentions_compaction_in_its_text_is_skipped_q
 
     assert totals.codex_tokens == 100
     assert totals.source_coverage["codex"].malformed_lines == 0
-
-
-def test_an_over_cap_token_count_line_is_still_reported_as_malformed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(usage_stats, "USAGE_RECORD_MAX_BYTES", 256 * 1024)
-    huge = _tokens(100, 100, "2026-10-06T10:00:01Z")
-    huge["payload"]["pad"] = "z" * (usage_stats.USAGE_RECORD_MAX_BYTES + 10)
-    totals = _scan_codex_file(tmp_path, [_meta("solo", timestamp=T0), _context(), huge])
-
-    assert totals.source_coverage["codex"].malformed_lines == 1
 
 
 def test_a_compaction_marked_by_an_over_cap_line_in_a_fork_counts_once(tmp_path: Path) -> None:

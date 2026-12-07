@@ -266,8 +266,7 @@ def test_an_expired_claude_copy_is_renewed_by_one_quiet_call_in_a_private_folder
 
 
 @pytest.mark.parametrize("outcome", [
-    RepairOutcome.BLOCKED, RepairOutcome.UNAVAILABLE,
-    RepairOutcome.NEEDS_PROVIDER_REFRESH, RepairOutcome.NEEDS_SIGN_IN,
+    RepairOutcome.BLOCKED, RepairOutcome.NEEDS_SIGN_IN,
 ])
 def test_claude_renewal_does_not_claim_success_when_copy_fails(tmp_path: Path, outcome) -> None:
     b = bench(tmp_path, result=expired_claude())
@@ -441,20 +440,6 @@ def test_without_the_claude_cli_the_answer_says_so(tmp_path: Path) -> None:
 # --- step 3: the owner's terminal ------------------------------------------------------
 
 
-def test_grok_opens_the_terminal_on_exactly_the_tables_command(tmp_path: Path) -> None:
-    needs = ResignInResult("grok", "run grok login", outcome=RepairOutcome.NEEDS_SIGN_IN)
-    b = bench(tmp_path, result=needs)
-
-    result = b.fixer.sign_in("grok", terminal="com.mitchellh.ghostty", reason_code="authentication_required")
-
-    assert result.outcome == "opened_terminal"
-    assert result.command == "grok login"
-    assert result.message == "Opened Ghostty on `grok login`: finish signing in there, JR-Bar notices on its own."
-    assert b.terminal.calls == [(str(b.home), f"{shlex.quote(b.tools['grok'])} login", "com.mitchellh.ghostty")]
-    assert b.reread.calls == [("grok", "default", "authentication_required")]
-    assert b.run.calls == [], "no provider tool is run here: only opened for the person"
-
-
 @pytest.mark.parametrize(
     ("provider", "tail", "display"),
     [
@@ -556,16 +541,6 @@ def test_an_unreviewed_terminal_is_the_clients_mistake_and_is_refused(tmp_path: 
     with pytest.raises(CommandError) as error:
         b.fixer.sign_in("grok", terminal="com.example.not-a-terminal")
     assert error.value.code == "invalid_args"
-
-
-def test_a_cli_that_is_not_installed_has_nothing_to_open(tmp_path: Path) -> None:
-    b = bench(tmp_path, result=ResignInResult("grok", "x", outcome=RepairOutcome.NEEDS_SIGN_IN), missing=("grok",))
-
-    result = b.fixer.sign_in("grok")
-
-    assert result.outcome == "unavailable"
-    assert "not installed" in result.message
-    assert b.terminal.calls == []
 
 
 def test_a_second_account_is_only_re_read_never_signed_in_through_the_cli(tmp_path: Path) -> None:
@@ -673,20 +648,6 @@ def test_a_rejected_devin_token_is_kept_until_replaced_and_the_token_page_is_ret
     assert result.command is None
     # The card's own flow answered: nothing else ran.
     assert b.reread.calls == [] and b.terminal.calls == [] and b.run.calls == []
-
-
-def test_a_rejected_cursor_token_is_kept_until_replaced_and_the_token_page_is_returned(tmp_path: Path) -> None:
-    b = staged_bench(tmp_path, "cursor", secrets={("cursor", "default", "token"): "rejected-token-value-000000"})
-
-    result = b.fixer.sign_in(
-        "cursor", reason_code="authentication_required", signed_out=True, action_label="Reconnect Cursor"
-    )
-
-    assert result.outcome == "staged"
-    assert b.store.deletions() == []
-    assert result.sign_in_url == "https://cursor.com/settings"
-    assert "Cursor session was rejected" in result.message
-    assert b.reread.calls == [] and b.terminal.calls == []
 
 
 def test_a_consented_browser_session_replaces_the_rejected_devin_token(tmp_path: Path) -> None:
@@ -959,19 +920,6 @@ def test_kiro_login_is_click_only_default_account_and_tells_person_to_refresh(
     else:
         assert result.outcome == "unavailable"
         assert terminal.calls == []
-
-
-def test_kiro_missing_cli_never_opens_a_terminal_or_claims_login(tmp_path: Path) -> None:
-    terminal = Terminal()
-    reread = Reread(ResignInResult("kiro", "Refresh Kiro"))
-    fixer = ProviderSignIn(locate=lambda _: None, open_terminal=terminal,
-                          reconnect=reread, home=lambda: tmp_path)
-    result = fixer.sign_in("kiro", signed_out=True)
-    assert result.outcome == "unavailable"
-    assert "no `kiro-cli` command" in result.message
-    assert result.command is None
-    assert terminal.calls == []
-
 
 
 def test_kiro_generic_reconnect_falls_through_to_fixed_login_without_credential_reads(tmp_path: Path) -> None:

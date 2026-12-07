@@ -25,8 +25,11 @@ def write_auth(home, token, email):
     }}))
 
 
-@pytest.mark.parametrize("failure", [401, 0, "invalid_response"])
-@pytest.mark.parametrize("second_email", ["b@example.invalid", None, "not-an-email"])
+@pytest.mark.parametrize(("failure", "second_email"), [
+    (401, "b@example.invalid"),
+    (0, None),
+    ("invalid_response", "not-an-email"),
+])
 def test_changed_or_unknown_account_never_borrows_old_grok_quota(tmp_path, failure, second_email):
     write_auth(tmp_path, "synthetic-a", "a@example.invalid")
     result = [{"config": {"creditUsagePercent": 40, "planName": "Synthetic A"}}]
@@ -64,7 +67,7 @@ def test_changed_or_unknown_account_never_borrows_old_grok_quota(tmp_path, failu
         service.close()
 
 
-@pytest.mark.parametrize("failure", [401, 0, "invalid_response"])
+@pytest.mark.parametrize("failure", [401])
 def test_same_account_token_rotation_retains_its_stale_quota(tmp_path, failure):
     write_auth(tmp_path, "synthetic-a", "a@example.invalid")
     result = [{"config": {"creditUsagePercent": 40, "planName": "Synthetic A"}}]

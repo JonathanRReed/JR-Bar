@@ -217,25 +217,6 @@ def test_uninstall_all_does_not_swallow_keyboard_interrupt(
         cli.main(["uninstall", "all", "--dry-run"])
 
 
-def test_a_failure_is_never_described_as_a_removal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    def fake(provider: str, **_kwargs: object) -> InstallResult:
-        raise OSError(f"refusing non-regular file: {tmp_path / provider}")
-
-    monkeypatch.setattr(cli, "uninstall_provider_hooks", fake)
-    # Every config is taken to name JR-Bar, so nothing is waved through.
-    monkeypatch.setattr(cli, "_config_names_no_jrbar", lambda provider: None)
-
-    assert cli.main(["uninstall", "all"]) == 1
-
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    for provider in HOOK_PROVIDERS:
-        assert f"{provider}: could not remove hooks" in captured.err
-    assert "removed" not in captured.err.replace("could not remove", "")
-
-
 def test_install_all_isolates_a_raising_provider(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

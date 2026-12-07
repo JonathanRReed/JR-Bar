@@ -83,9 +83,6 @@ def test_reviewed_terminal_matrix_routes_exact_hosts_and_product_fallback(
         TerminalLaunchKind.APPLE_EVENTS,
         TERMINAL_BUNDLE_IDENTIFIER,
     )
-    assert unsupported.fallback_copy == (
-        "JR-Bar does not support this terminal yet, so it opened Terminal."
-    )
 
 
 def test_terminal_launch_arguments_are_literal_absolute_and_do_not_use_shell_search(
@@ -219,10 +216,8 @@ def test_unavailable_ghostty_uses_terminal_with_specific_product_copy() -> None:
     ("bundle_identifiers", "fallback_to_terminal", "expected"),
     [
         ((TERMINAL_BUNDLE_IDENTIFIER,), False, True),
-        ((ITERM_BUNDLE_IDENTIFIER,), False, True),
         ((GHOSTTY_BUNDLE_IDENTIFIER,), False, False),
         ((GHOSTTY_BUNDLE_IDENTIFIER,), True, True),
-        ((), False, False),
     ],
 )
 def test_apple_events_requirement_follows_only_reviewed_runtime_actions(

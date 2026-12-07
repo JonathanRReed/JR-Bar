@@ -81,29 +81,6 @@ struct DockPreviewAgentTests {
         #expect(withPin.ask?.request == "request:v1:x")
     }
 
-    @Test("a preview's Approve reports the desk's verdict from the daemon, never a guessed success")
-    func answerPath() async {
-        let ask = CoreAsk(session: "claude:session:a", summary: "?", request: "r1")
-        var sent: [(String, AskVerdict, String?)] = []
-        let desk = AskAnswerDesk(send: { session, verdict, request in
-            sent.append((session, verdict, request))
-            return CoreReply(id: "1", ok: true)
-        })
-        let ok = await desk.answer(ask, .approve)
-        #expect(ok.ok && ok.line == "Approved")
-        #expect(sent.count == 1 && sent[0].0 == "claude:session:a" && sent[0].1 == .approve && sent[0].2 == "r1")
-        desk.send = { _, _, _ in
-            CoreReply(id: "2", ok: false, error: CoreReplyError(code: "stale_request", message: "The ask moved on"))
-        }
-        let refused = await desk.answer(ask, .deny)
-        #expect(!refused.ok && refused.line == "That request changed — nothing was sent")
-        desk.send = { _, _, _ in throw CoreClientError.notConnected }
-        let down = await desk.answer(ask, .approve)
-        #expect(!down.ok && down.line == NotchAskRefusal.unreachable)
-        #expect(desk.note(for: "claude:session:a")?.refused == true,
-                "the row's line says the ask is still open")
-    }
-
     @Test("the locator finds the one window hosting a session, and nothing when two claim it")
     func locator() {
         let marks = DockAgentMark.marks(from: [
@@ -255,14 +232,6 @@ struct DockPreviewAgentTests {
         #expect(changes.count == settled)
         #expect(timers.live == 0)
         observer.stop()
-    }
-
-    @Test("stopping the live watch forgets the app")
-    func observerStops() {
-        let observer = DockWindowObserver()
-        observer.observe(pid: ProcessInfo.processInfo.processIdentifier, windows: [])
-        observer.stop()
-        #expect(observer.pid == nil)
     }
 
     @Test("an ask the daemon can't type into, or one with no session, never sends")

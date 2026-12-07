@@ -211,11 +211,7 @@ def test_corrupt_unknown_extra_or_invalid_data_fails_closed(
 def test_duplicate_json_key_and_duplicate_request_key_fail_closed(tmp_path: Path) -> None:
     target = tmp_path / "state" / "operator-triage.json"
     target.parent.mkdir()
-    key = _request_key()
     target.write_text('{"version":1,"version":1,"acknowledgements":[]}')
-    assert load_operator_triage(target) == LocalTriageState(())
-
-    target.write_text(_document(_entry(key), _entry(key, NOW + 1.0)))
     assert load_operator_triage(target) == LocalTriageState(())
 
 

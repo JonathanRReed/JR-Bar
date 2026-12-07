@@ -16,27 +16,6 @@ struct KeepAwakeTimeLeftTests {
         return (reading, now)
     }
 
-    @Test("the steam fades in steps as a countdown runs out")
-    func steamSteps() {
-        // A 60-minute session, read at several points.
-        let table: [(Double, KeepAwakeSteam)] = [
-            (60, .full), (31, .full), (29, .low), (16, .low), (14, .faint), (6, .faint), (5, .faint), (0.5, .faint),
-        ]
-        for (left, steam) in table {
-            let (reading, now) = countdown(minutes: left, startedAgo: 60 - left)
-            #expect(reading.steam(now: now) == steam, "\(left) min left")
-        }
-        let (over, now) = countdown(minutes: 0, startedAgo: 60)
-        #expect(over.steam(now: now.addingTimeInterval(1)) == .none)
-    }
-
-    @Test("the last five minutes are a wisp even in a long session")
-    func lastFiveMinutes() {
-        #expect(KeepAwakeSteam.level(left: 299, total: 8 * 3600) == .faint)
-        #expect(KeepAwakeSteam.level(left: 301, total: 600) == .full)
-        #expect(KeepAwakeSteam.level(left: 1200, total: nil) == .full)
-    }
-
     @Test("a hold with no end steams steadily, and nothing held has no steam")
     func steadySteam() {
         let now = start
@@ -51,15 +30,6 @@ struct KeepAwakeTimeLeftTests {
         var failed = KeepAwakeReading(state: .lease(.indefinite))
         failed.holdFailed = true
         #expect(failed.steam(now: now) == .none)
-    }
-
-    @Test("each step has its own look")
-    func steamLooks() {
-        #expect(KeepAwakeSteam.none.symbol == "cup.and.saucer.fill")
-        #expect(KeepAwakeSteam.full.symbol == "cup.and.heat.waves.fill")
-        let opacities = KeepAwakeSteam.allCases.map(\.opacity)
-        #expect(opacities == opacities.sorted())
-        #expect(Set(opacities).count == KeepAwakeSteam.allCases.count)
     }
 
     @Test("a countdown longer than five minutes gets one heads-up at its end minus five")

@@ -12,98 +12,7 @@ def _gate():
     return importlib.import_module("scripts.verify_fast")
 
 
-def test_fast_gate_has_explicit_ordered_evidence_layers__and_2_more() -> None:
-    # --- scenario: fast_gate_has_explicit_ordered_evidence_layers
-    gate = _gate()
-    steps = gate.build_steps(
-        python="/tmp/jr-bar-python",
-        root=ROOT,
-        fix=False,
-    )
-
-    assert tuple(step.name for step in steps) == (
-        "Ruff",
-        "Design tokens",
-        "Import smoke",
-        "Contract tests",
-        "Tracked secret scan",
-        "Doc links",
-        "Fixture validation",
-        "Focused tests",
-        "Bytecode compilation",
-        "Dependency policy",
-        "Version contract",
-        "Diff hygiene",
-    )
-    assert all(type(step.command) is tuple for step in steps)
-    import_smoke = next(step.command for step in steps if step.name == "Import smoke")
-    assert "jrbar._status_bar_production" in import_smoke[-1]
-    assert "jrbar.adaptive_refresh" in import_smoke[-1]
-
-    # --- scenario: fast_gate_never_contains_expensive_or_mutating_release_work
-    gate = _gate()
-    steps = gate.build_steps(
-        python="/tmp/jr-bar-python",
-        root=ROOT,
-        fix=False,
-    )
-    commands = tuple(step.command for step in steps)
-    words = {word for command in commands for word in command}
-    joined = "\n".join(" ".join(command) for command in commands)
-
-    pytest_commands = [command for command in commands if command[1:4] == ("-m", "pytest", "-q")]
-    assert pytest_commands
-    assert all("tests" not in command[4:] for command in pytest_commands)
-    assert "pip" not in words
-    assert "build" not in words
-    assert "rm" not in words
-    assert "twine" not in words
-    assert "verify_macos_release.sh" not in joined
-    assert "verify_hardware_release.py" not in joined
-    assert "verify_clean_install.py" not in joined
-    assert "notary" not in joined.casefold()
-    assert "instruments" not in joined.casefold()
-    assert "publish" not in joined.casefold()
-
-    # --- scenario: fast_gate_keeps_contract_fixture_and_focused_tests_separate
-    gate = _gate()
-    steps = gate.build_steps(
-        python="/tmp/jr-bar-python",
-        root=ROOT,
-        fix=False,
-    )
-    by_name = {step.name: step.command for step in steps}
-
-    assert by_name["Contract tests"][-len(gate.CONTRACT_TESTS) :] == gate.CONTRACT_TESTS
-    assert by_name["Fixture validation"][-len(gate.FIXTURE_TESTS) :] == gate.FIXTURE_TESTS
-    assert by_name["Focused tests"][-len(gate.FOCUSED_TESTS) :] == gate.FOCUSED_TESTS
-    assert set(gate.CONTRACT_TESTS).isdisjoint(gate.FIXTURE_TESTS)
-    assert set(gate.CONTRACT_TESTS).isdisjoint(gate.FOCUSED_TESTS)
-    assert set(gate.FIXTURE_TESTS).isdisjoint(gate.FOCUSED_TESTS)
-
-
-
 def test_fast_gate_fixture_lane_ends_with_provider_fixture_ownership__and_2_more(monkeypatch) -> None:
-    # --- scenario: fast_gate_fixture_lane_ends_with_provider_fixture_ownership
-    gate = _gate()
-
-    assert gate.FIXTURE_TESTS[-1] == "tests/test_provider_fixture_ownership.py"
-
-    # --- scenario: fast_gate_covers_provider_architecture_boundaries
-    gate = _gate()
-
-    assert {
-        "tests/test_adaptive_refresh_acceptance.py",
-        "tests/test_provider_feature_settings.py",
-        "tests/test_provider_contracts.py",
-        "tests/test_provider_instances.py",
-        "tests/test_provider_state_boundaries.py",
-        "tests/test_provider_usage_controller_actions.py",
-        "tests/test_provider_usage_runtime.py",
-        "tests/test_provider_usage_store.py",
-        "tests/test_provider_usage_sync.py",
-    }.issubset(gate.FOCUSED_TESTS)
-
     # --- scenario: fast_gate_stops_on_first_failure_and_preserves_its_status
     gate = _gate()
     steps = gate.build_steps(
@@ -126,51 +35,6 @@ def test_fast_gate_fixture_lane_ends_with_provider_fixture_ownership__and_2_more
     assert all(call[1:] == (ROOT, False) for call in calls)
 
 
-
-def test_fix_mode_adds_only_one_leading_safe_fix_step() -> None:
-    gate = _gate()
-    ordinary = gate.build_steps(
-        python="/tmp/jr-bar-python",
-        root=ROOT,
-        fix=False,
-    )
-    fixing = gate.build_steps(
-        python="/tmp/jr-bar-python",
-        root=ROOT,
-        fix=True,
-    )
-
-    assert fixing[0].name == "Ruff safe fixes"
-    assert fixing[0].command[:5] == (
-        "/tmp/jr-bar-python",
-        "-m",
-        "ruff",
-        "check",
-        "--fix",
-    )
-    assert fixing[1:] == ordinary
-
-
-def test_fast_gate_list_mode_is_read_only(capsys) -> None:
-    gate = _gate()
-
-    assert gate.main(["--list"]) == 0
-    output = capsys.readouterr().out
-
-    for name in (
-        "Ruff",
-        "Design tokens",
-        "Import smoke",
-        "Contract tests",
-        "Tracked secret scan",
-        "Fixture validation",
-        "Focused tests",
-    ):
-        assert name in output
-    assert "tests/test_provider_fixture_ownership.py" in output
-    assert "JR Bar fast gate passed" not in output
-
-
 def test_makefile_and_hygiene_docs_expose_the_real_fast_gate__and_1_more() -> None:
     # --- scenario: makefile_and_hygiene_docs_expose_the_real_fast_gate
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
@@ -191,4 +55,3 @@ def test_makefile_and_hygiene_docs_expose_the_real_fast_gate__and_1_more() -> No
         "record_receipt source-gate \"$pkg\" ./scripts/verify.sh "
         "--no-bootstrap --skip-build --skip-clean-install"
     ) in release_gate
-

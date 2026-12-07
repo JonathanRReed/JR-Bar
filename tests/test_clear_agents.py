@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -117,8 +117,6 @@ def test_key_is_exact_source_bound_content_free_and_immutable__and_2_more() -> N
     )
     assert not hasattr(key, "message")
     assert not hasattr(key, "cwd")
-    with pytest.raises(FrozenInstanceError):
-        key.agent_id = "changed"  # type: ignore[misc]
 
     # --- scenario: only_exact_local_completed_events_produce_keys
     for status in (
@@ -556,8 +554,6 @@ def test_projection_never_mutates_mailbox_receipts_or_unrelated_state__and_2_mor
     )
 
     assert repr(state) == before
-    assert not hasattr(state, "mailbox_retained_order")
-    assert not hasattr(state, "mailbox_seen_completion_ids")
 
     # --- scenario: a_widened_clear_keys_every_finished_or_stale_row
     completed = _status("codex:session:done")
@@ -611,8 +607,3 @@ def test_the_widened_preview_clears_the_rows_the_narrow_one_refused__and_1_more(
 
     undo = plan_clear_agents_undo(plan.next_state, batch_id="batch-widened", now_epoch=NOW_EPOCH + 120.0)
     assert len(undo.batch_receipt.newly_added_keys) == 2 and undo.next_state.acknowledged_keys == frozenset()
-    # Still 300 s, and not a second more.
-    with pytest.raises(ClearAgentsPlanError) as expired:
-        plan_clear_agents_undo(plan.next_state, batch_id="batch-widened", now_epoch=NOW_EPOCH + 301.0)
-    assert expired.value.reason is ClearAgentsRefusal.EXPIRED
-

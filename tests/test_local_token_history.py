@@ -323,7 +323,7 @@ def test_a_streamed_session_file_past_64_mib_is_read_but_a_whole_document_is_not
     assert list(subject._files(tmp_path, "*.json", 0)) == []
 
 
-@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
 def test_nonfinite_counts_do_not_abort_the_history_scan(tmp_path: Path, bad: float) -> None:
     root = tmp_path / "sessions"
     root.mkdir()

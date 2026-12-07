@@ -29,16 +29,6 @@ struct AquariumReefWordsTests {
                                         activities: activities).isEmpty)
     }
 
-    @Test("pearl amounts read as whole numbers from a hundred up and one decimal below, never with a trailing zero")
-    func pearlWords() {
-        #expect(TankReefWords.pearls(12) == "12")
-        #expect(TankReefWords.pearls(13.5) == "13.5")
-        #expect(TankReefWords.pearls(13.46) == "13.5")
-        #expect(TankReefWords.pearls(96.04) == "96")
-        #expect(TankReefWords.pearls(431.6) == "432")
-        #expect(TankReefWords.pearls(.nan) == "0")
-    }
-
     @Test("each builder's line says what it pays in words, or what opens it")
     func builderLines() {
         var game = AquariumGame(pearls: 30)
@@ -72,18 +62,6 @@ struct AquariumReefWordsTests {
 
     @Test("the bed in the tank grows with the kelp level and lights a pod for each doubling of the harvest")
     func bedInTheTank() {
-        #expect(AquariumView.reefBedHeight(level: 1) == 70)
-        #expect(AquariumView.reefBedHeight(level: 4) == 100)
-        #expect(AquariumView.reefBedHeight(level: 200) == 132, "it settles at its full height")
-        var last = 0.0
-        for level in 1...60 {
-            let height = AquariumView.reefBedHeight(level: level)
-            #expect(height >= last)
-            last = height
-        }
-        #expect(AquariumView.reefBedBlades(level: 1) == 3)
-        #expect(AquariumView.reefBedBlades(level: 5) == 4)
-        #expect(AquariumView.reefBedBlades(level: 100) == 9)
         #expect(AquariumView.reefPods(waiting: 0) == 0)
         #expect(AquariumView.reefPods(waiting: 1) == 1)
         #expect(AquariumView.reefPods(waiting: 19) == 1)

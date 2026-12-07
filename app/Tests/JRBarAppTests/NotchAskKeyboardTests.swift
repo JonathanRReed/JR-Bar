@@ -281,22 +281,6 @@ struct NotchAskKeyboardTests {
         #expect(sent.answers.isEmpty)
     }
 
-    @Test("a keyboard nobody uses lets go by itself")
-    func idleReleases() {
-        let (toy, store, sent, timers) = makeToy(state: state())
-        defer { withExtendedLifetime(store) {} }
-        toy.offer(notice())
-        toy.engageAskKeyboard()
-        timers.advance(by: NotchToy.askKeyIdle - 1)
-        #expect(toy.askKeyboardEngaged)
-        toy.askKey(.tab)
-        timers.advance(by: NotchToy.askKeyIdle - 1)
-        #expect(toy.askKeyboardEngaged, "a key keeps it for another stretch")
-        timers.advance(by: 2)
-        #expect(!toy.askKeyboardEngaged)
-        #expect(sent.answers.isEmpty)
-    }
-
     @Test("a verb no longer on the face cannot be pressed from any door")
     func staleVerbRefused() {
         let (toy, store, sent, _) = makeToy(state: state())

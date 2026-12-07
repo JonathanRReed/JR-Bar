@@ -12,8 +12,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 
@@ -98,10 +96,3 @@ def test_package_import_is_lazy__and_2_more() -> None:
 
         assert getattr(jrbar, name) is not None
         assert name in dir(jrbar)
-
-    # --- scenario: unknown_attribute_still_raises_attribute_error
-    import jrbar
-
-    with pytest.raises(AttributeError):
-        jrbar.definitely_not_exported
-

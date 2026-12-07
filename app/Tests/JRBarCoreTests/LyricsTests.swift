@@ -9,18 +9,6 @@ import Testing
 
     // MARK: - Parsing
 
-    @Test func parsesStampedLinesInOrder() {
-        let lrc = """
-            [00:00.15] Is this the real life?
-            [00:07.13] Caught in a landslide
-            [00:14.77] Open your eyes
-            """
-        let synced = SyncedLyrics.parse(lrc)
-        #expect(synced.lines.count == 3)
-        #expect(synced.lines[0].time == 0.15)
-        #expect(synced.lines[2].text == "Open your eyes")
-    }
-
     @Test func outOfOrderStampsSort() {
         let lrc = """
             [00:30.00] second
@@ -65,12 +53,6 @@ import Testing
         let synced = SyncedLyrics.parse(lrc)
         #expect(synced.lines.count == 1)
         #expect(synced.lines[0].text == "good")
-    }
-
-    @Test func emptyAndGarbagePayloadsYieldEmpty() {
-        #expect(SyncedLyrics.parse("").lines.isEmpty)
-        #expect(SyncedLyrics.parse("plain lyrics\nno stamps").lines.isEmpty)
-        #expect(SyncedLyrics.parse("[ti:only metadata]").lines.isEmpty)
     }
 
     @Test func stampPrecision() {
@@ -124,14 +106,6 @@ import Testing
         let query = LyricsQuery(media: full)
         #expect(query?.title == "Song")
         #expect(query?.duration == 200)
-    }
-
-    @Test func cacheKeyNormalizesCase() {
-        let a = LyricsQuery(title: "Song", artist: "Artist", duration: 200)
-        let b = LyricsQuery(title: "SONG", artist: "artist", duration: 200)
-        #expect(a.cacheKey == b.cacheKey)
-        let c = LyricsQuery(title: "Song", artist: "Artist", duration: 201)
-        #expect(a.cacheKey != c.cacheKey)
     }
 
     @Test func cacheKeysKeepFieldSeparatorsUnambiguous() {

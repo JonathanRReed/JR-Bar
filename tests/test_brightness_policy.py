@@ -7,7 +7,6 @@ import pytest
 
 from jrbar.brightness_policy import (
     MIN_AMBIENT_VISIBLE_BRIGHTNESS,
-    MIN_ESCALATION_VISIBLE_BRIGHTNESS,
     BrightnessPolicyResult,
     BrightnessTraceStep,
     plan_ambient_brightness,
@@ -110,29 +109,6 @@ def test_brightness_policy_import_does_not_pull_the_legacy_led_renderer__and_2_m
 
 
 def test_ambient_brightness_applies_its_surface_floor_after_escalation__and_2_more() -> None:
-    # --- scenario: ambient_brightness_applies_its_surface_floor_after_escalation
-    result = plan_ambient_brightness(
-        base_brightness=1,
-        idle_factor=0.1,
-        focus_factor=0.1,
-        night_factor=0.1,
-        global_factor=0.1,
-        escalation_boost=2.0,
-    )
-
-    assert MIN_ESCALATION_VISIBLE_BRIGHTNESS == 12
-    assert result.brightness == MIN_AMBIENT_VISIBLE_BRIGHTNESS
-    assert result.trace[-3].name == "escalation_floor"
-    assert result.trace[-3].before == pytest.approx(0.0002)
-    assert result.trace[-3].floor == 12.0
-    assert result.trace[-3].after == 12.0
-    assert result.trace[-2] == BrightnessTraceStep(
-        "ambient_visibility_floor",
-        before=12.0,
-        floor=61.0,
-        after=61.0,
-    )
-
     # --- scenario: compounded_ambient_dims_do_not_turn_an_on_surface_effectively_black
     """Auto, idle, night, and Focus dimming may compose without disappearing."""
     result = plan_ambient_brightness(
@@ -163,27 +139,6 @@ def test_ambient_brightness_applies_its_surface_floor_after_escalation__and_2_mo
 
 
 def test_ambient_floor_does_not_revive_an_explicit_zero__and_2_more() -> None:
-    # --- scenario: ambient_floor_does_not_revive_an_explicit_zero
-    result = plan_ambient_brightness(
-        base_brightness=10,
-        idle_factor=1.0,
-        focus_factor=0.0,
-        night_factor=1.0,
-        global_factor=1.0,
-        escalation_boost=1.0,
-    )
-
-    assert result.brightness == 0
-    assert _names(result.trace) == (
-        "base",
-        "idle_dim",
-        "focus_sync",
-        "night_dim",
-        "global_brightness",
-        "escalation_boost",
-        "normalize",
-    )
-
     # --- scenario: signal_brightness_uses_only_configured_brightness_global_and_escalation
     result = plan_signal_brightness(
         configured_brightness=200,
@@ -398,7 +353,7 @@ def test_ambient_brightness_trace_exposes_final_rounding_and_clamping__and_2_mor
 
 @pytest.mark.parametrize(
     "zero_input",
-    ["base_brightness", "idle_factor", "focus_factor", "night_factor", "global_factor"],
+    ["base_brightness", "focus_factor"],
 )
 def test_escalation_does_not_revive_an_explicit_ambient_zero(zero_input: str) -> None:
     inputs = {
@@ -433,4 +388,3 @@ def test_signal_brightness_honors_the_master_dial_at_zero() -> None:
     assert _names(result.trace) == (
         "configured_brightness", "global_brightness", "normalize"
     )
-

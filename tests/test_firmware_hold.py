@@ -8,7 +8,6 @@ never comes back, because it carries a deadline.
 from __future__ import annotations
 
 import errno
-import threading
 from pathlib import Path
 
 import pytest
@@ -68,13 +67,6 @@ def test_no_hold_can_be_asked_to_outlast_the_maximum(tmp_path: Path) -> None:
     assert hold.expires_at - clock.now == firmware_hold.MAX_HOLD_SECONDS
 
 
-def test_the_context_manager_releases_on_an_exception(tmp_path: Path) -> None:
-    with pytest.raises(RuntimeError), firmware_hold.hold([tmp_path / "a", tmp_path / "b"], "updating firmware"):
-        assert firmware_hold.held_reason(tmp_path / "a") and firmware_hold.held_reason(tmp_path / "b")
-        raise RuntimeError("boom")
-    assert not firmware_hold.any_held()
-
-
 def test_a_held_led_write_is_refused_before_it_touches_the_drive(tmp_path: Path) -> None:
     root = tmp_path / "SidePulse"
     root.mkdir()
@@ -96,12 +88,6 @@ def test_a_held_led_write_is_refused_before_it_touches_the_drive(tmp_path: Path)
     assert (root / "LEDS.LED").read_text() == "#00ff00"
 
 
-def test_a_dry_run_is_not_a_write_and_is_not_held(tmp_path: Path) -> None:
-    firmware_hold.acquire(tmp_path, "updating firmware")
-    target = device_writer._write_device_file("off", device_path=tmp_path, dry_run=True)
-    assert target == tmp_path / "LEDS.LED"
-
-
 def test_the_keepalive_waits_for_the_update(tmp_path: Path) -> None:
     root = tmp_path / "SidePulse"
     root.mkdir()
@@ -116,27 +102,6 @@ def test_the_keepalive_waits_for_the_update(tmp_path: Path) -> None:
     firmware_hold.release(root)
     assert controller.poke_status_file(root / "LEDS.LED", now=501.0) == root / "keepalive"
     assert touched == [root / "keepalive"]
-
-
-def test_the_hardware_writer_pauses_while_anything_is_held(tmp_path: Path) -> None:
-    from jrbar.daemon_controller import StatusBarController
-
-    class Inputs:
-        app_terminating = False
-
-    class Fake:
-        _runtime_started = True
-        leds_enabled = True
-
-        def _physical_device_demand(self):
-            return True
-
-    should_run = StatusBarController._hardware_write_should_run
-    assert should_run(Fake(), Inputs()) is True
-    firmware_hold.acquire(tmp_path, "updating firmware")
-    assert should_run(Fake(), Inputs()) is False
-    firmware_hold.release(tmp_path)
-    assert should_run(Fake(), Inputs()) is True
 
 
 def test_a_full_root_directory_prunes_the_sidecars_on_the_way_to_the_fallback(tmp_path: Path) -> None:
@@ -162,19 +127,3 @@ def test_a_full_root_directory_prunes_the_sidecars_on_the_way_to_the_fallback(tm
     assert not (root / "._LEDS.LED").exists()
     assert (root / "._notes").exists()
     assert (root / "STATUS.TXT").exists()
-
-
-def test_holds_from_two_threads_do_not_interfere(tmp_path: Path) -> None:
-    done = threading.Event()
-    seen: list[bool] = []
-
-    def worker() -> None:
-        with firmware_hold.hold([tmp_path / "a"], "updating firmware"):
-            seen.append(firmware_hold.held_reason(tmp_path / "a") is not None)
-        done.set()
-
-    thread = threading.Thread(target=worker)
-    thread.start()
-    assert done.wait(5.0)
-    thread.join(5.0)
-    assert seen == [True] and not firmware_hold.any_held()

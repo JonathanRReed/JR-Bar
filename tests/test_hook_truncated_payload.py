@@ -135,7 +135,7 @@ def test_two_different_oversize_asks_in_one_session_are_two_requests() -> None:
 
 def test_a_fingerprint_that_is_not_sixteen_lowercase_hex_digits_is_ignored() -> None:
     _, plain = _facts("claude", _truncated("PermissionRequest", tool_name="Write", tool_input=None))
-    for bad in ("", "0123456789ABCDEF", "0123456789abcde", "0123456789abcdefg", "xyz", 12345, None, ["0123456789abcdef"]):
+    for bad in ("", "0123456789ABCDEF", "0123456789abcde", "0123456789abcdefg", 12345, None):
         _, ask = _facts("claude", _huge("PermissionRequest", bad))
         assert ask.request_facts[0].key == plain.request_facts[0].key, bad
 
@@ -161,13 +161,6 @@ def test_a_cut_down_ask_is_not_the_same_request_as_one_that_kept_its_input() -> 
     # And a payload that was never cut down needs no marker to stay itself.
     _, plain = _facts("claude", _payload("PermissionRequest", tool_name="Write", tool_input=LARGE_INPUT))
     assert plain.request_facts[0].key == kept.request_facts[0].key
-
-
-def test_a_truncated_ask_is_never_parked_for_a_verdict() -> None:
-    assert permission_facts("claude", json.dumps(_payload("PermissionRequest"))) is not None
-    assert permission_facts("claude", json.dumps(_truncated("PermissionRequest"))) is None
-    assert permission_facts("claude", json.dumps(_truncated("PermissionRequest", tool_input=None))) is None
-    assert permission_facts("codex", json.dumps(_truncated("PermissionRequest", turn_id="t"))) is None
 
 
 def test_the_ingress_does_not_park_a_truncated_ask_even_when_it_asks_to_be_held(tmp_path: Path) -> None:

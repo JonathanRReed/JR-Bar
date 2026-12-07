@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import fields, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from jrbar.attention import LifecycleMode
@@ -588,14 +588,6 @@ def test_woke_ids_use_current_stable_mailbox_order__and_1_more() -> None:
 
     assert result.retained_preferences == ()
     assert result.woke_agent_ids == ()
-    assert tuple(field.name for field in fields(MailboxPreference)) == (
-        "agent_id",
-        "mode",
-        "pin_order",
-        "snoozed_at",
-        "snoozed_until",
-        "last_visited_at",
-    )
 
 
 
@@ -869,22 +861,3 @@ def test_one_runs_quiet_never_hides_its_familys_shelf() -> None:
     (retained,) = result.retained_preferences
     assert retained.mode is MailboxPreferenceMode.PINNED
     assert retained.snoozed_until is None, "the shelf reads no snooze of its own"
-
-
-def test_canonical_preference_dtos_expose_only_source_scoped_fields() -> None:
-    assert tuple(field.name for field in fields(CanonicalMailboxPreference)) == (
-        "work_key",
-        "mode",
-        "pin_order",
-        "snoozed_at",
-        "snoozed_until",
-        "last_visited_at",
-        # What the snooze quiets: the family, or one run's exact key.
-        "snooze_scope",
-    )
-    assert tuple(field.name for field in fields(CanonicalMailboxPreferenceProjection)) == (
-        "projection",
-        "retained_preferences",
-        "next_wake_epoch",
-        "woke_work_keys",
-    )

@@ -88,14 +88,6 @@ import Testing
         #expect(settings.searchHit == entry)
     }
 
-    @Test func everySidebarPageHasItsOwnGlyph() {
-        let symbols = SettingsStore.Page.sidebarPages.map(\.symbol)
-        #expect(Set(symbols).count == symbols.count, "no two pages share a sidebar icon")
-        #expect(SettingsStore.Chapter.advanced.symbol == "slider.horizontal.3")
-        let chapterSymbols = SettingsStore.Chapter.allCases.map(\.symbol)
-        #expect(Set(chapterSymbols).count == chapterSymbols.count, "no two chapters share an icon either")
-    }
-
     @Test func aPartialWordStillFindsIt() {
         #expect(SettingsSearch.search("webho", in: entries).first?.title == "Webhook URL")
         #expect(SettingsSearch.search("calib", in: entries).contains { $0.title == "Colour calibration" })
@@ -231,17 +223,6 @@ import Testing
         #expect(fixture.core.settings?.document == coreDocument)
         #expect(fixture.utilities.state == utilities)
         #expect(fixture.toys.state == toys)
-    }
-
-    @Test func aRowThatIsOnlySometimesDrawnSaysWhenItAppears() {
-        let corner = SettingsSearch.rows.first { $0.title == "Corner radius" }
-        #expect(corner?.hint == "Shown when Notch shape is Custom.")
-        let banner = corner.map(SettingsSearch.banner(for:))
-        #expect(banner == "“Corner radius” is under Screen Bar. Shown when Notch shape is Custom.")
-        let always = SettingsSearch.rows.first { $0.title == "Show the panel" }
-        #expect(always.map(SettingsSearch.banner(for:)) == "“Show the panel” is on this page.")
-        let page = SettingsSearchEntry(.general, "", "General")
-        #expect(SettingsSearch.banner(for: page) == "“General” is on this page.")
     }
 
     @Test func everyConditionalHintNamesARowTheListHas() {

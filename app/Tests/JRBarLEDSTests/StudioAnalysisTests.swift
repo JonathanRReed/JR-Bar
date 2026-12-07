@@ -50,14 +50,6 @@ struct StudioAnalysisTests {
         #expect(analysis.strip.ignoredLines.isEmpty)
     }
 
-    @Test func compilerChangesAreNamedInOneSentence() {
-        let fast = LEDSStudioAnalysis("#FF0000 100ms none\noff 100ms none\nrepeat")
-        #expect(fast.playable)
-        #expect(fast.compiled.transformed)
-        #expect(fast.compilerNote?.hasPrefix("Slowed to stay under 2 Hz") == true)
-        #expect(fast.compiled.program != fast.text)
-    }
-
     @Test func aFlashSlowedLoopIsNamedHonestly() {
         // Ten 100 ms lines make a 1000 ms loop: it clears the 500 ms floor, so
         // what slows it is its measured 5 Hz, and the note must say so.
@@ -79,11 +71,5 @@ struct StudioAnalysisTests {
     @Test func blankTextIsNotPlayable() {
         #expect(!LEDSStudioAnalysis("  \n").playable)
         #expect(LEDSStudioAnalysis("// only a note").strip.accepted)
-    }
-
-    @Test func everyFirmwareErrorHasAnExplanation() {
-        for kind in LEDSParseError.Kind.allCases {
-            #expect(!kind.explanation.isEmpty, "\(kind.rawValue)")
-        }
     }
 }

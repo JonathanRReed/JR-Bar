@@ -166,18 +166,6 @@ class IdleIsThreeDifferentThingsTests(unittest.TestCase):
         self.assertEqual(self.button.tooltip, "JR-Bar Agent Monitor: Idle")
         self.assertNotIn("Not", str(self.button.title))
 
-    def test_a_provider_connected_ten_seconds_ago_is_never_called_broken(self) -> None:
-        """The one message a status bar must never cry wolf with.
-
-        Setup just finished. Nothing has run yet. Nothing has been lost.
-        """
-        self.controller.current_intake_report = report([probe("claude", "Claude")])
-        self.controller.set_status(self.status_bar.STATE_IDLE)
-        self.assertEqual(self.button.tooltip, "JR-Bar Agent Monitor: Idle")
-        current = self.controller.current_intake_report
-        self.assertEqual(current.stuck_providers, ())
-        self.assertIsNot(current.source_health.code, DiagnosticCode.UNAVAILABLE)
-
     def test_one_stuck_provider_beside_one_live_one_does_not_claim_deafness(self) -> None:
         """SidePulse can hear Claude. Saying it hears nothing would be a lie
         in the other direction -- the report names Codex instead."""

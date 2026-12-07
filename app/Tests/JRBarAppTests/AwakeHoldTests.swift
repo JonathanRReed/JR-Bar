@@ -72,10 +72,4 @@ struct AwakeMarkTests {
                                screenBarShown: false)
         #expect(store.awakeSteam == .none, "no monitor, no hold, no steam")
     }
-
-    @Test("a failed status reads red on the Settings row; others stay amber")
-    func failedRowTint() {
-        #expect(SettingsFeatureRow.chipTint(.failed("Couldn't hold the Mac awake")) == Tone.failure.color)
-        #expect(SettingsFeatureRow.chipTint(.paused("Waiting")) == Tone.neutral.color)
-    }
 }

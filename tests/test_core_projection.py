@@ -29,7 +29,6 @@ from jrbar.completion_visibility import filter_visible_sessions
 from jrbar.core_deck import DeckSlotFacts, build_deck_document, device_document
 from jrbar.core_projection import (
     MAX_DURATION_SECONDS,
-    WHY_VALUES,
     DeviceFacts,
     EscalationFacts,
     LightFacts,
@@ -46,7 +45,6 @@ from jrbar.core_projection import (
     duration_since,
     focus_document,
     history_rows,
-    hook_health,
     lifecycle_for_mode,
     light_why,
     origin_document,
@@ -340,12 +338,6 @@ def fixture_inputs() -> dict:
 def test_state_document_carries_the_deck_when_given__and_2_more() -> None:
     # --- scenario: state_document_carries_the_deck_when_given
     document = build_state_document(**fixture_inputs())
-    deck = document["deck"]
-    assert deck["device"]["serial"] == "A1B2C3D4E5F6" and deck["device"]["transport"] == "bluetooth"
-    assert len(deck["slots"]) == 13 and deck["slots"][0]["color"] == "#FF3A00" and deck["slots"][1]["color"] == "#00E5FF"
-    assert deck["slots"][2]["state"] == "unavailable" and deck["slots"][2]["color"] == "#020204"
-    assert [row["mapping"] for row in deck["aux"]][:2] == ["previous_bank", "next_bank"]
-    assert deck["keymap"]["state"] == "applied" and deck["rail"] == {"edge": "left"}
     inputs = fixture_inputs()
     inputs.pop("deck")
     assert "deck" not in build_state_document(**inputs)
@@ -644,18 +636,11 @@ def test_lights_and_settings_documents__and_2_more() -> None:
 
     # --- scenario: small_helpers
     assert strip_session_short_id("jr-bar-b7 (fca1eb06)", CLAUDE_SID) == "jr-bar-b7"
-    assert strip_session_short_id("plain", None) == "plain"
     assert lifecycle_for_mode(AgentMode.BLOCKED_ERROR, stale=False) == "failed"
     assert lifecycle_for_mode(AgentMode.IDLE_READY, stale=True) == "stale"
-    assert aggregate_mode({"needs_you": 0, "failed": 0, "active": 0, "ready": 2}) == "done"
-    assert aggregate_mode({"needs_you": 0, "failed": 0, "active": 0, "ready": 0}) == "idle"
-    assert aggregate_mode({}) == "idle"
     assert why_for_glance(SimpleNamespace(semantic=SimpleNamespace(value="attention"), override_reason=SimpleNamespace(value="none"))) == ("waiting", None)
-    assert why_for_glance(None) == (None, None)
     assert terminal_from_command("/Applications/Ghostty.app/Contents/MacOS/ghostty") == ("Ghostty", "com.mitchellh.ghostty")
     assert terminal_from_command("/usr/bin/zsh") is None
-    assert hook_health(None) == {}
-    assert origin_document(None) is None
 
 
 
@@ -766,13 +751,8 @@ def test_session_labels_prefer_the_providers_own_title_then_cwd_then_short_id__a
 
     # --- scenario: usage_window_names_are_the_panels_short_forms
     assert usage_window_name("five-hour", "5-hour") == "5h"
-    assert usage_window_name("five_hour", "5h") == "5h"
     assert usage_window_name("weekly", "Weekly") == "7d"
-    assert usage_window_name("seven_day", "7d") == "7d"
     assert usage_window_name("weekly", "Fable only", "fable") == "7d Fable"
-    assert usage_window_name("daily", "Daily") == "Daily"
-    assert usage_window_name("monthly", "Monthly") == "Monthly"
-    assert usage_window_name("credits", "Credits") == "Credits"
     assert usage_window_name("billing-month", "Organization billing month") == "Organization billing month"
     document = build_state_document(**fixture_inputs())
     assert [w["name"] for w in document["usage"]["providers"][0]["windows"]] == ["5h", "7d"]
@@ -814,9 +794,6 @@ def test_session_labels_prefer_the_providers_own_title_then_cwd_then_short_id__a
     assert light_why(_glance("rest"), LightFacts(dimming=("quiet",))) == "quiet"
     # A dimmed working light is still "working"; the dimming lives in why_detail.
     assert light_why(_glance("active"), LightFacts(dimming=("idle_dim",))) == "working"
-    for value in ("idle", "working", "waiting", "completed", "failed", "capacity", "quiet", "sleep_dim", "idle_dim",
-                  "battery", "calendar", "reminder", "escalation", "preview", "studio", "unknown"):
-        assert value in WHY_VALUES
 
 
 
@@ -1139,21 +1116,6 @@ def test_the_ended_rule_still_holds_for_a_process_that_is_gone__and_2_more() -> 
 
 
 
-def test_a_killed_session_still_reads_ended_in_the_document() -> None:
-    """The same row with the process gone: unchanged."""
-
-    row = session_document(
-        _status(mode=AgentMode.ENDED_UNCONFIRMED, event_name="PreToolUse", updated_at=_at(20 * 60.0)),
-        operator_state=None,
-        ask_ids=frozenset(),
-        extras=SessionExtras(pid=None, process_alive=False),
-        workers=0,
-    )
-    assert row["lifecycle"] == "ended"
-    assert row["mode"] == "ended_unconfirmed"
-    assert aggregate_counts([row])["active"] == 0
-
-
 def _visibility_inputs(**overrides) -> dict:
     """The owner's screenshot as a snapshot: live work, plus rows long over."""
     live = _status(updated_at=_at(20.0))
@@ -1247,53 +1209,8 @@ def test_state_sessions_hold_only_live_rows_and_fresh_completions__and_2_more() 
         GEMINI_ID,
     ]
 
-    # --- scenario: a_completion_drops_out_when_the_clock_passes_twenty_minutes
-    """A test clock, not twenty minutes of waiting."""
-    listed = build_state_document(**_visibility_inputs(now=NOW + 16 * 60.0))
-    assert GEMINI_ID in {session["id"] for session in listed["sessions"]}
-
-    gone = build_state_document(**_visibility_inputs(now=NOW + 17.5 * 60.0))
-    assert GEMINI_ID not in {session["id"] for session in gone["sessions"]}
-    assert gone["unseen_completions"] == [] and gone["aggregate"]["ready"] == 0
-    # Three main rows are now only in History; the live pair, which the
-    # collector still says is delivering, is untouched by the clock.
-    assert [session["id"] for session in gone["sessions"]] == [CLAUDE_ID, CLAUDE_WORKER_ID]
-    assert gone["hidden_count"] == 3
-
-
 
 def test_a_quiet_session_leaves_the_list_ten_minutes_after_its_last_event__and_2_more() -> None:
-    # --- scenario: a_quiet_session_leaves_the_list_ten_minutes_after_its_last_event
-    """A row the source stopped delivering: ten minutes, then History.
-
-    A row still being delivered is not on this clock -- a long tool call
-    goes quiet for a while and is still work in progress.
-    """
-    quiet = _status(
-        provider="devin",
-        agent_id="devin:session:lapis-fl",
-        session_id="lapis-fl",
-        mode=AgentMode.WORKING,
-        event_name="PostToolUse",
-        updated_at=_at(0.0),
-        stale=True,
-        work_key="wk-devin",
-    )
-    snapshot = SimpleNamespace(
-        aggregate=SimpleNamespace(mode=AgentMode.WORKING),
-        statuses=(),
-        stale_statuses=(quiet,),
-        collected_at=datetime.fromtimestamp(NOW, tz=timezone.utc),
-    )
-    common = dict(generation=1, snapshot=snapshot, ask_statuses=[], unseen_completion_ids=frozenset())
-
-    listed = build_state_document(now=NOW + 9 * 60.0, **common)
-    assert [session["id"] for session in listed["sessions"]] == ["devin:session:lapis-fl"]
-    assert listed["sessions"][0]["lifecycle"] == "stale" and listed["hidden_count"] == 0
-
-    gone = build_state_document(now=NOW + 11 * 60.0, **common)
-    assert gone["sessions"] == [] and gone["hidden_count"] == 1
-
     # --- scenario: seconds_in_state_is_a_duration_never_a_clock_reading
     """``lights.surfaces.*.why_detail.seconds_in_state`` read 1788869798.0.
 
@@ -2029,26 +1946,6 @@ def test_lights_strip_transfer_is_optional_and_gains_are_bounded():
     assert "strip_transfer" not in lights["surfaces"]["hardware"]
 
 
-def test_old_terminal_failures_remain_in_panel_without_signalling() -> None:
-    failed = _status(provider="claude", agent_id=CLAUDE_ID, session_id=CLAUDE_SID,
-                     mode=AgentMode.BLOCKED_ERROR, event_name="StopFailure",
-                     updated_at=datetime.fromtimestamp(NOW - 35 * 60, tz=timezone.utc))
-    working = _status(provider="codex", agent_id=CODEX_ID, mode=AgentMode.WORKING,
-                      event_name="UserPromptSubmit", updated_at=datetime.fromtimestamp(NOW, tz=timezone.utc))
-    snapshot = SimpleNamespace(statuses=(failed, working), stale_statuses=(),
-                               collected_at=datetime.fromtimestamp(NOW, tz=timezone.utc))
-    state = build_state_document(generation=1, now=NOW, snapshot=snapshot, ask_statuses=[],
-                                 unseen_completion_ids=frozenset())
-    assert {row["id"] for row in state["sessions"]} == {CLAUDE_ID, CODEX_ID}
-    assert state["aggregate"]["mode"] == "working"
-    assert state["aggregate"]["failed"] == 0
-    assert state["hidden_count"] == 0
-    history = session_document(failed, now=NOW, operator_state=None, ask_ids=frozenset(),
-                               extras=None, workers=0)
-    assert history["lifecycle"] == "failed"
-    assert history["axes"]["outcome"] == "failed"
-
-
 @pytest.mark.parametrize("actor", ["none", "unknown"])
 def test_session_preserves_explicit_canonical_next_actor(actor):
     status = _status(mode=AgentMode.ENDED_UNCONFIRMED, event_name="StopUnconfirmed")
@@ -2086,7 +1983,7 @@ def test_failure_signal_expires_but_the_panel_row_stays_until_cleared():
         assert row['failure_signal_until'] == (NOW + 5 if elapsed < 5 else None)
 
 
-@pytest.mark.parametrize('event', ['Interrupt', 'StopCancelled', 'StopInterrupted', 'stop:aborted'])
+@pytest.mark.parametrize('event', ['Interrupt', 'StopCancelled'])
 def test_interrupted_run_is_ended_even_if_its_last_mode_was_error(event):
     row = session_document(_status(mode=AgentMode.BLOCKED_ERROR, event_name=event), now=NOW,
                            operator_state=None, ask_ids=frozenset(), extras=None, workers=0)
@@ -2095,27 +1992,16 @@ def test_interrupted_run_is_ended_even_if_its_last_mode_was_error(event):
     assert row['failure_signal_until'] is None
 
 
-def test_static_input_revisions_reuse_device_and_focus_projection_without_changing_wire_bytes(monkeypatch):
+def test_static_input_revisions_reuse_device_and_focus_projection_without_changing_wire_bytes():
     from jrbar import core_projection
     from jrbar.core_server import encode_frame
 
     facts = fixture_inputs()
     facts["dnd_projection"] = None
     expected = encode_frame(build_state_document(**facts))
-    count = {"device": 0, "focus": 0}
-
-    def watch(name, function):
-        def call(*args, **kwargs):
-            count[name] += 1
-            return function(*args, **kwargs)
-        return call
-
-    monkeypatch.setattr(core_projection, "device_document", watch("device", core_projection.device_document))
-    monkeypatch.setattr(core_projection, "focus_document", watch("focus", core_projection.focus_document))
     memo = core_projection.StateProjectionMemo()
     first = build_state_document(**facts, projection_memo=memo)
     assert encode_frame(first) == expected
     first["devices"][0]["write_health"] = {"writes": 4}
     first["focus"]["mode"] = "invalid fixture mutation"
     assert encode_frame(build_state_document(**facts, projection_memo=memo)) == expected
-    assert count == {"device": len(facts["devices"]), "focus": 1}

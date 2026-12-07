@@ -159,9 +159,6 @@ struct ScreenBarAwakeMarkTests {
         #expect(ScreenBarEarMarks.awake(power: armed) == nil)
         let unknown = CorePower(closedLid: CoreClosedLid(policy: "agents", holding: true))
         #expect(ScreenBarEarMarks.awake(power: unknown) == nil, "an unread lid is not a shut one")
-        // The moon means quiet and nothing else.
-        #expect(!ScreenBarEarMarks.lidSymbol.hasPrefix("moon"))
-        #expect(!ScreenBarEarMarks.leaseSymbol.hasPrefix("moon"))
     }
 
     @Test func aShortRunwayIsAnAmberMarkThatOutranksTheHold() throws {
@@ -242,7 +239,5 @@ struct ScreenBarAwakeMarkTests {
         var bare = meter
         bare.sensors = watched.sensors
         #expect(ScreenBarView.contentWidth(watched) == ScreenBarView.contentWidth(bare) + ScreenBarWingAccessory.width)
-        #expect(ScreenBarWingAccessory.width > ScreenBarWingAccessory.size,
-                "the cup's measured slice includes room around its glyph")
     }
 }

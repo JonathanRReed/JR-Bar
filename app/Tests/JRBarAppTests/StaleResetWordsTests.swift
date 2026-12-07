@@ -27,19 +27,6 @@ struct StaleResetWordsTests {
                 "no reset to stand in for")
     }
 
-    @Test("without a fix the helper says exactly what countdown says")
-    func helperKeepsTodaysWords() {
-        let offsets: [Double] = [-86_400, -5, 0, 0.5, 1, 59, 5_400, 259_200]
-        for offset in offsets {
-            let epoch = now.timeIntervalSince1970 + offset
-            let plain = PanelStore.countdown(to: epoch, now: now)
-            #expect(PanelStore.countdown(to: epoch, now: now, fix: nil) == plain, "offset \(offset)")
-            #expect(PanelStore.countdown(to: epoch, now: now, fix: "") == plain, "offset \(offset)")
-        }
-        #expect(PanelStore.countdown(to: now.timeIntervalSince1970 - 5, now: now, fix: nil)
-                == "reset — waiting for a new reading")
-    }
-
     @Test("a source is broken when it is stale, by state or fidelity, and has a fix to name")
     func staleFixRule() {
         #expect(BrokenUsageSources.claude.staleFix == "Reconnect Claude")

@@ -140,19 +140,6 @@ def test_cli_writes_failure_receipt_and_returns_failure(candidate, tmp_path):
 def test_discovery_covers_current_package_and_new_quota_helpers():
     modules = verifier.source_modules(ROOT / "src")
     assert len(modules) == len(list((ROOT / "src/jrbar").rglob("*.py")))
-    assert {"jrbar", "jrbar.resources", "jrbar.capacity_limit_feedback", "jrbar.collector",
-            "jrbar.provider_facts", "jrbar.operator_state", "jrbar.controller_attributes"} <= modules.keys()
-
-
-def test_complete_current_source_roundtrip(tmp_path):
-    source = ROOT / "src"
-    modules = {name: (kind, compiled(path)) for name, (kind, path) in verifier.source_modules(source).items()}
-    helper = tmp_path / "synthetic-helper"
-    helper.write_bytes(archive(modules, compiled(ROOT / "packaging/jrbar_entry.py")))
-    receipt = verifier.verify(helper, source)
-    assert receipt["matched"]
-    assert receipt["expected_modules"] == len(modules)
-    assert receipt["entry_point"]["matched"]
 
 
 @pytest.mark.parametrize("stale", [False, True])

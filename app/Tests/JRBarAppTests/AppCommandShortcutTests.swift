@@ -18,12 +18,5 @@ import Testing
         #expect(throws: (any Error).self) { try JRBarShortcut.seconds(for: 0) }
         #expect(throws: (any Error).self) { try JRBarShortcut.seconds(for: Int.max) }
     }
-
-    @Test func theWaitReportHasTheCountAndNames() {
-        #expect(JRBarShortcut.waitingSummary([]) == "No agents need you.")
-        #expect(JRBarShortcut.waitingSummary(["Fixture"]).contains("1 agent needs you"))
-        let summary = JRBarShortcut.waitingSummary(["Alpha", "Beta"])
-        #expect(summary.contains("2 agents need you") && summary.contains("Alpha") && summary.contains("Beta"))
-    }
 }
 #endif

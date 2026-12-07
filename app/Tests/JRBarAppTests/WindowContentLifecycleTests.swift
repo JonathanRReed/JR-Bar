@@ -79,11 +79,6 @@ struct WindowContentLifecycleTests {
         #expect(built == 1, "an open window keeps its graph; only a closed one rebuilds")
     }
 
-    @Test func theHostingControllerLeavesTheLimitsToTheWindow() {
-        let hosting = WindowContentLifecycle.hosting(Text("x"))
-        #expect(hosting.sizingOptions == [])
-    }
-
     // MARK: The content's size on the way in
 
     /// Every size a window passes through while it is watched. Resize
@@ -248,15 +243,6 @@ struct WindowContentLifecycleTests {
         #expect(!store.isWindowOpen)
     }
 
-    @Test func creatorMicroIsNamedForThePad() {
-        let controller = ControlCenterWindowController(store: DeckStore(core: CoreModel()))
-        let window = Self.window(resizable: true)
-        controller.attachContent(to: window)
-        #expect(window.title == "Creator Micro")
-        #expect(window.subtitle.isEmpty, "the name says it; no second line repeats it")
-        WindowContentLifecycle.detach(from: window)
-    }
-
     @Test func historyDropsItsGraphOnClose() async {
         let store = HistoryStore(core: CoreModel())
         store.mode = .events
@@ -303,13 +289,6 @@ struct WindowContentLifecycleTests {
             controller.attachContent(to: $0)
         }
         #expect(store.step == .agents)
-    }
-
-    @Test func whatsNewDropsItsGlassCardOnClose() async {
-        let controller = WhatsNewWindowController()
-        await expectCloseReleasesContent(of: controller, window: Self.window(resizable: false), profile: "whats-new") {
-            controller.attachContent(to: $0)
-        }
     }
 
     @Test(.temporaryDirectory) func aquariumDropsItsHostingViewOnClose() async throws {

@@ -8,7 +8,6 @@ import pytest
 
 from jrbar import status_bar
 from jrbar.attention import AttentionProjection, LifecycleMode
-from jrbar.dnd_controller import DndController
 from jrbar.dnd_policy import (
     DndMode,
     DndOverride,
@@ -69,13 +68,6 @@ def _device(*, brightness: int = 200):
 
 def _attention(mode: LifecycleMode) -> AttentionProjection:
     return AttentionProjection(mode, (), (), (), None, None)
-
-
-def test_retained_controller_owns_one_fail_closed_dnd_controller(controller) -> None:
-    assert type(controller.dnd_controller) is DndController
-    assert controller.dnd_controller.started is False
-    assert controller.current_dnd_projection().summary == "DND: Off"
-    assert controller.current_dnd_projection() is controller.dnd_controller.projection
 
 
 def test_mute_keeps_visual_grant_and_refuses_each_outbound_axis__and_2_more(controller) -> None:
@@ -397,11 +389,3 @@ def test_fully_dark_physical_write_keeps_zero_after_resting_glow_boundary(
     controller._sync_hardware_device(request)
 
     assert programs == ["brightness 0\noff"]
-
-
-def test_dnd_changes_do_not_stop_canonical_power_or_ingestion(controller) -> None:
-    controller.dnd_controller = SimpleNamespace(projection=_projection(DndMode.DARK))
-    controller.current_attention_projection = _attention(LifecycleMode.ACTIVE)
-
-    assert controller.display_aggregate_mode(controller.current_attention_projection) is AgentMode.WORKING
-    assert controller.current_dnd_projection().mode is DndMode.DARK

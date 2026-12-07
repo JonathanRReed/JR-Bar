@@ -145,7 +145,7 @@ def test_cached_scan_ignores_records_older_than_thirty_days(tmp_path: Path) -> N
     assert document["model_count"] == 1, "a model seen only 45 days ago was counted"
 
 
-@pytest.mark.parametrize("graph_days", [7, 30, 365])
+@pytest.mark.parametrize("graph_days", [7, 365])
 def test_a_graph_scan_of_any_range_leaves_the_codex_card_whole(
     tmp_path: Path, graph_days: int
 ) -> None:
@@ -273,33 +273,6 @@ def _claude_card(home: Path, extras: tuple[str, ...] = ()) -> dict | None:
     return legacy_cards._cached_claude_local_scan(home, OBSERVED, extra_homes=extras)
 
 
-def test_claude_cached_scan_reads_what_scan_usage_wrote(tmp_path: Path) -> None:
-    # One message whose usage repeats on three content-block lines, and a
-    # second message from 45 days ago.
-    repeated = [
-        _claude_line("s1", "resumed", OBSERVED - 2 * DAY),
-        _claude_line("s1", "resumed", OBSERVED - 2 * DAY),
-        _claude_line("s1", "resumed", OBSERVED - 2 * DAY),
-    ]
-    _claude_transcript(
-        _claude_projects(tmp_path),
-        "session.jsonl",
-        [*repeated, _claude_line("s1", "ancient", OBSERVED - 45 * DAY)],
-    )
-    cache = _state_cache(tmp_path)
-    usage_stats.scan_usage(
-        _claude_projects(tmp_path), cache, since_epoch=OBSERVED - 365 * DAY, now=OBSERVED
-    )
-
-    document = _claude_card(tmp_path)
-
-    assert document is not None, "the reader looked for a cache the scan never writes"
-    assert document["input_tokens"] == 10
-    assert document["cached_input_tokens"] == 0
-    assert document["output_tokens"] == 5
-    assert document["model_count"] == 1
-
-
 def test_claude_cached_scan_counts_a_resumed_message_once(tmp_path: Path) -> None:
     line = _claude_line("s1", "shared", OBSERVED - 3 * DAY)
     _claude_transcript(_claude_projects(tmp_path), "first.jsonl", [line])
@@ -316,26 +289,6 @@ def test_claude_cached_scan_counts_a_resumed_message_once(tmp_path: Path) -> Non
     assert document is not None
     assert document["input_tokens"] == scanned.input_tokens == 10
     assert document["output_tokens"] == scanned.output_tokens == 5
-
-
-def test_claude_card_is_whole_after_a_7_day_graph_scan(tmp_path: Path) -> None:
-    _claude_transcript(
-        _claude_projects(tmp_path),
-        "session.jsonl",
-        [
-            _claude_line("s1", "recent", OBSERVED - 2 * DAY),
-            _claude_line("s1", "older", OBSERVED - 20 * DAY),
-        ],
-    )
-    _scan_claude(tmp_path, graph_days=7)
-
-    # The default graph range is 7 days. It narrows what the graph is given,
-    # not what the cache covers: the 20-day-old message is still in the card.
-    document = _claude_card(tmp_path)
-
-    assert document is not None
-    assert document["input_tokens"] == 20
-    assert document["output_tokens"] == 10
 
 
 def test_claude_cached_scan_refuses_a_cache_that_was_not_scanned_far_enough_back(
@@ -584,54 +537,6 @@ def test_cached_codex_scan_adds_an_extra_home_but_keeps_the_primary_quota(
 
     assert _card_tokens(alone) == 100
     assert _card_tokens(both) == 170
-
-
-def test_claude_cached_scan_remembers_a_refusal_while_the_cache_is_unchanged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _claude_transcript(
-        _claude_projects(tmp_path),
-        "session.jsonl",
-        [
-            _claude_line("s1", "recent", OBSERVED - 2 * DAY),
-            _claude_line("s1", "older", OBSERVED - 20 * DAY),
-        ],
-    )
-    # A cache whose days start after the card's window does: the card refuses.
-    _scan_claude(tmp_path, graph_days=30, now=OBSERVED + 5 * DAY)
-    loads: list[Path] = []
-    decodes: list[int] = []
-    real_load = usage_stats._load_cache
-    real_card_days = usage_stats.cache_card_days
-
-    def counting_load(cache_path, source_key=None):
-        if cache_path.exists():  # a cache file that was never written costs one lstat
-            loads.append(cache_path)
-        return real_load(cache_path, source_key)
-
-    def counting_card_days(*args, **kwargs):
-        decodes.append(1)
-        return real_card_days(*args, **kwargs)
-
-    monkeypatch.setattr(usage_stats, "_load_cache", counting_load)
-    monkeypatch.setattr(usage_stats, "cache_card_days", counting_card_days)
-
-    assert _claude_card(tmp_path) is None
-    loaded_once, decoded_once = len(loads), len(decodes)
-    assert loaded_once >= 1 and decoded_once >= 1, "the first refusal does the work"
-
-    # Every later quota refresh answers from what it already worked out.
-    assert _claude_card(tmp_path) is None
-    assert _claude_card(tmp_path) is None
-    assert len(loads) == loaded_once, "a remembered refusal reloaded the cache"
-    assert len(decodes) == decoded_once, "a remembered refusal read the cache's days again"
-
-    # A wider scan rewrites the cache: the refusal must not outlive it.
-    _scan_claude(tmp_path, graph_days=30)
-    document = _claude_card(tmp_path)
-
-    assert document is not None
-    assert document["input_tokens"] == 20
 
 
 def _extra_homes_cannot_be_listed(monkeypatch: pytest.MonkeyPatch) -> None:

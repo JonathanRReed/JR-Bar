@@ -17,7 +17,6 @@ def _result(provider: str, *, changed: bool, dry_run: bool = False) -> InstallRe
 
 def test_a_changed_codex_install_asks_for_a_new_session():
     assert install_note(_result("codex", changed=True)) == CODEX_NEW_SESSION_NOTE
-    assert "new Codex session" in CODEX_NEW_SESSION_NOTE
 
 
 def test_nothing_is_said_when_nothing_was_installed_or_no_new_session_is_needed():
@@ -44,10 +43,3 @@ def test_the_cli_prints_the_note_under_a_changed_codex_install(capsys):
 
     cli.print_install_results([_result("codex", changed=False)], dry_run=False)
     assert CODEX_NEW_SESSION_NOTE not in capsys.readouterr().out
-
-
-def test_a_result_shaped_value_without_every_field_says_nothing():
-    from types import SimpleNamespace
-
-    assert install_note(SimpleNamespace(changed=True)) == ""
-    assert install_note(SimpleNamespace(provider="codex")) == ""

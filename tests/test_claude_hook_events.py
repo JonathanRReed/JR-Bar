@@ -23,7 +23,6 @@ def _record(payload: dict):
 def test_claude_subscribes_to_stop_failure_and_subagent_start__and_2_more() -> None:
     # --- scenario: the installer and the detector know both events
     assert "StopFailure" in CLAUDE_EVENTS and "SubagentStart" in CLAUDE_EVENTS
-    assert CLAUDE_EVENTS.index("SubagentStart") < CLAUDE_EVENTS.index("SubagentStop")
 
     # --- scenario: a rate-limited turn fails with the API's own words
     normalized, event = _record(

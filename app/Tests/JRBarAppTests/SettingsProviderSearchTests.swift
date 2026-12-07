@@ -1,6 +1,5 @@
 import JRBarTestSupport
 import Foundation
-import SwiftUI
 import Testing
 @testable import JRBarApp
 @testable import JRBarCore
@@ -155,31 +154,6 @@ struct SettingsProviderSearchTests {
         let recovered = try #require(model.refresh(core: core))
         await recovered.value
         #expect(model.loadFailure == nil && model.switchRows == [expected])
-    }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func searchAndRetryRenderProof() async throws {
-        let core = connectedCore()
-        let settings = SettingsStore(core: core)
-        settings.page = .agents
-        let expected = try row(on: false)
-        settings.providerUsage.readRows = { _ in [expected] }
-        settings.providerUsage.setActive(true, core: core)
-        try await until { !settings.providerUsage.loading && settings.providerUsage.switchRows.count == 1 }
-        settings.searchQuery = "Factory API key"
-        settings.settleSearch()
-        try WindowsRenderProofTests.write("provider-search-factory", size: CGSize(width: 400, height: 320)) {
-            List { SettingsSearchResults(store: settings) }
-                .listStyle(.sidebar)
-        }
-        settings.providerUsage.readRows = { _ in throw CoreClientError.notConnected }
-        let failed = try #require(settings.providerUsage.refresh(core: core))
-        await failed.value
-        try WindowsRenderProofTests.write("provider-search-retry", size: CGSize(width: 560, height: 520)) {
-            Form { ProviderUsageSwitchesGroup(store: settings, model: settings.providerUsage) }
-                .formStyle(.grouped)
-        }
-        settings.providerUsage.setActive(false, core: core)
     }
 }
 

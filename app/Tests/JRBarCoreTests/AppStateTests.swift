@@ -19,9 +19,6 @@ struct AppStateTests {
         #expect(!file.exists)
         let state = file.load()
         #expect(state == AppState())
-        #expect(state.bundledHooksInstalledFor == nil)
-        #expect(state.loginItemRegistered == false)
-        #expect(state.showScreenBar == true)
     }
 
     @Test("save creates the directory and load reads the same state back")

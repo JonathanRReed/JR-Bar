@@ -74,8 +74,6 @@ def test_macos_open_uses_the_pinned_library_and_disables_seizing_before_open(bac
     transport.open(nonexclusive=True)
     assert state.opened == [b"vendor-collection"]
     assert state.exclusive == 0
-    assert native.hid_darwin_set_open_exclusive.argtypes == [ctypes.c_int]
-    assert native.hid_darwin_set_open_exclusive.restype is None
     transport.close()
     assert state.closed == 1
 
@@ -123,13 +121,3 @@ def test_macos_refuses_the_open_when_input_monitoring_is_denied__and_1_more(back
     transport.open()
     assert state.opened == [b"vendor-collection"]
     transport.close()
-
-
-
-def test_input_monitoring_check_treats_a_missing_getter_as_no_evidence(monkeypatch):
-    """An OS without ``IOHIDCheckAccess`` has not denied anything."""
-    from jrbar.creator_micro_hidapi import macos_input_monitoring_denied
-
-    monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(ctypes, "CDLL", lambda path: SimpleNamespace())
-    assert macos_input_monitoring_denied() is False

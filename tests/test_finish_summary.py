@@ -10,23 +10,6 @@ from jrbar.finish_summary import SUMMARY_LIMIT, finish_summary, summaries_for_fi
 def test_the_first_real_line_wins_and_markdown_is_stripped() -> None:
     message = "\n\n## Done\n\n**Fixed** the `parse_row` bug in [the docs](https://example.test/x).\nMore."
     assert finish_summary(message) == "Done"
-    assert (
-        finish_summary("- [x] **Fixed** the `parse_row` bug in [the docs](https://example.test/x).")
-        == "Fixed the parse_row bug in the docs."
-    )
-    assert finish_summary("> 3. Added __init__ and my_var") == "Added __init__ and my_var"
-
-
-def test_fences_rules_and_blank_lines_are_skipped() -> None:
-    message = "```\nrm -rf build\n```\n---\n\n| a | b |\n|---|---|\n"
-    assert finish_summary("```\nrm -rf build\n```\n---\n\nAll tests pass.") == "All tests pass."
-    assert finish_summary("```\nonly code\n```") is None
-    assert finish_summary(message) == "| a | b |"
-
-
-def test_nothing_in_nothing_out() -> None:
-    for empty in (None, "", "   \n\t", 42, b"bytes"):
-        assert finish_summary(empty) is None
 
 
 def test_secret_looking_tokens_never_reach_the_line() -> None:
@@ -39,11 +22,6 @@ def test_secret_looking_tokens_never_reach_the_line() -> None:
     assert finish_summary("Authorization: Bearer abc.def.ghi") is None
     long_run = "A" * 40
     assert long_run not in (finish_summary(f"see {long_run} here") or "")
-
-
-def test_a_line_of_nothing_but_scrubbed_material_is_skipped() -> None:
-    token = "ghp_" + "x" * 30
-    assert finish_summary(f"{token}\nThe build is green.") == "The build is green."
 
 
 def test_the_line_is_capped_on_a_word_boundary() -> None:

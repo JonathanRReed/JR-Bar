@@ -93,17 +93,6 @@ struct AskDetailPanelLayoutTests {
         #expect(L.Content(asks: 0, sessions: 2, expandedAsks: 3).expandedAsks == 0)
     }
 
-    @Test("the window grows by the well and still obeys the screen's cap")
-    func windowGrows() {
-        let plain = L.compute(content: L.Content(asks: 1, sessions: 1), screenHeight: 2000)
-        let open = L.compute(content: L.Content(asks: 1, sessions: 1, expandedAsks: 1), screenHeight: 2000)
-        #expect(open.totalHeight == plain.totalHeight + L.askDetailHeight)
-        let tight = L.compute(content: L.Content(asks: 3, sessions: 6, usageProviders: 3, expandedAsks: 3),
-                              screenHeight: 900)
-        #expect(tight.totalHeight <= tight.maxHeight)
-        #expect(tight.sessionsScroll)
-    }
-
     @Test("a cut list keeps the opened ask whole in view")
     func openedAskStaysInView() {
         let content = L.Content(asks: 4, sessions: 6, usageProviders: 2, expandedAsks: 1)

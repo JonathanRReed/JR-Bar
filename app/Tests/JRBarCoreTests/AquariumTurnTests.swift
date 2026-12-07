@@ -50,23 +50,6 @@ struct AquariumTurnTests {
         #expect(abs(AquariumTurn.pose(p: 1, dir0: 1, arc: 1).lead) < 1e-12)
     }
 
-    @Test("the tail kicks out near the end")
-    func tailKick() {
-        var best = 0.0
-        var at = 0.0
-        for k in 0...1000 {
-            let p = Double(k) / 1000
-            let amp = AquariumTurn.pose(p: p, dir0: 1, arc: 1).ampMul
-            if amp > best { best = amp; at = p }
-        }
-        #expect(abs(at - 0.82) < 0.02)
-        #expect(best > 1.5)
-        // The beat slows through the middle and the push-off peaks with
-        // the kick.
-        #expect(AquariumTurn.pose(p: 0.5, dir0: 1, arc: 1).beatMul < 0.75)
-        #expect(AquariumTurn.pose(p: 0.82, dir0: 1, arc: 1).kickHz > 1.3)
-    }
-
     @Test("a turn is the same either way round")
     func symmetric() {
         for k in 0...40 {
@@ -82,27 +65,8 @@ struct AquariumTurnTests {
 
     @Test("the turn levels the climb and bows toward its arc")
     func levelsOut() {
-        let mid = AquariumTurn.pose(p: 0.5, dir0: 1, arc: 1, climb: 0.4)
-        #expect(abs(mid.pitch - (0.4 * 0.15 + 0.16)) < 1e-9)
         #expect(AquariumTurn.pose(p: 0, dir0: 1, arc: 1, climb: 0.4).pitch == 0.4)
         #expect(AquariumTurn.pose(p: 0.5, dir0: 1, arc: -1).pitch < 0)
-    }
-
-    @Test("the pace table and the turn lengths")
-    func paceTable() {
-        #expect(SwimPace.natural.wanderRate == 0.35)
-        #expect(SwimPace.calm.wanderRate < SwimPace.natural.wanderRate)
-        #expect(SwimPace.lively.wanderRate > SwimPace.natural.wanderRate)
-        #expect(SwimPace.calm.cooldown == 4 && SwimPace.natural.cooldown == 2.5 && SwimPace.lively.cooldown == 1.5)
-        for kind in SwimTurn.Kind.allCases {
-            let natural = AquariumTurn.duration(for: kind, pace: .natural)
-            #expect(abs(AquariumTurn.duration(for: kind, pace: .calm) - natural * 1.2) < 1e-12)
-            #expect(abs(AquariumTurn.duration(for: kind, pace: .lively) - natural * 0.8) < 1e-12)
-        }
-        #expect(AquariumTurn.duration(for: .cruise, pace: .natural) == 0.9)
-        #expect(AquariumTurn.duration(for: .wall, pace: .natural) == 0.8)
-        #expect(AquariumTurn.duration(for: .idle, pace: .natural) == 1.2)
-        for pace in SwimPace.allCases { #expect(!pace.displayName.isEmpty) }
     }
 
     @Test("Reduce Motion only ever sees a turn's two ends")

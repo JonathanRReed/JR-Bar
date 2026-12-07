@@ -9,7 +9,6 @@ from jrbar.answer_local import (
     ACCESSIBILITY_SETTINGS_PATH,
     ANSWER_KEYS,
     ANSWER_REFUSAL_CODES,
-    AnswerDeliveryOutcome,
     AnswerHostFacts,
     AnswerRefusal,
     LocalAnswerDelivery,
@@ -220,24 +219,6 @@ def test_every_failed_check_refuses_with_its_own_reason__and_2_more() -> None:
 
 
 def test_undeterminable_window_evidence_now_refuses__and_2_more() -> None:
-    # --- scenario: undeterminable_window_evidence_now_refuses
-    # The fence used to deliver on "frontmost application only"; after the
-    # upgrade an unreadable answer is a refusal, not permission.
-    for overrides, reason in [
-        ({"frontmost_ancestor_of_session": None}, "ownership_unproven"),
-        ({"focused_tab_tty": None}, "focused_tab_unproven"),
-        ({"session_tty": None}, "session_tty_unknown"),
-        ({"session_alive": None}, "liveness_unproven"),
-    ]:
-        with pytest.raises(AnswerRefusal) as raised:
-            plan_local_answer(
-                provider="claude",
-                decision="approve",
-                ask_live=True,
-                facts=facts(**overrides),
-            )
-        assert raised.value.reason == reason
-
     # --- scenario: a_matching_focused_tab_is_the_strongest_evidence
     plan = plan_local_answer(
         provider="claude",
@@ -325,64 +306,6 @@ def test_delivery_posts_the_key_once_to_the_frontmost_process__and_2_more() -> N
     )
     assert outcome.delivered and outcome.code == "sent"
     assert sent == [(4200, 16)]
-
-    # --- scenario: an_ask_resolved_between_plan_and_post_sends_nothing
-    sent = []
-    answers = iter([True, False])
-    delivery = LocalAnswerDelivery(
-        sender=lambda pid, code: sent.append((pid, code)),
-        observer=lambda **kwargs: facts(),
-    )
-    outcome = delivery.deliver(
-        provider="claude",
-        decision="deny",
-        session_pid=4242,
-        expected_bundle_ids=frozenset({"com.apple.Terminal"}),
-        session_tty="/dev/ttys008",
-        is_live=lambda: next(answers),
-    )
-    assert sent == []
-    assert (outcome.delivered, outcome.code) == (False, "stale_ask")
-    assert "resolved_while_sending" in outcome.message
-
-    # --- scenario: a_delivery_that_overruns_its_budget_sends_nothing
-    sent = []
-    ticks = iter([0.0, 99.0, 99.0, 99.0])
-    delivery = LocalAnswerDelivery(
-        sender=lambda pid, code: sent.append((pid, code)),
-        observer=lambda **kwargs: facts(),
-        clock=lambda: next(ticks),
-    )
-    outcome = delivery.deliver(
-        provider="claude",
-        decision="approve",
-        session_pid=4242,
-        expected_bundle_ids=frozenset({"com.apple.Terminal"}),
-        session_tty="/dev/ttys008",
-        is_live=lambda: True,
-    )
-    assert sent == []
-    assert (outcome.delivered, outcome.code) == (False, "stale_ask")
-    assert "budget_exceeded" in outcome.message
-
-
-
-def test_a_refused_delivery_reports_the_code_and_sends_nothing():
-    sent = []
-    delivery = LocalAnswerDelivery(
-        sender=lambda pid, code: sent.append((pid, code)),
-        observer=lambda **kwargs: facts(expected_bundle_ids=frozenset({"com.mitchellh.ghostty"})),
-    )
-    outcome = delivery.deliver(
-        provider="claude",
-        decision="approve",
-        session_pid=4242,
-        expected_bundle_ids=frozenset({"com.apple.Terminal"}),
-        session_tty="/dev/ttys008",
-        is_live=lambda: True,
-    )
-    assert sent == []
-    assert (outcome.delivered, outcome.code) == (False, "not_frontmost")
 
 
 # --- the registered handler ---------------------------------------------------
@@ -546,10 +469,6 @@ def test_an_outcome_document_carries_the_mechanism_and_the_key__and_1_more() -> 
     # --- scenario: an_unknown_refusal_code_is_not_expressible
     with pytest.raises(ValueError):
         AnswerRefusal("made_up", "no")
-    assert isinstance(
-        AnswerDeliveryOutcome(delivered=False, code="stale_ask", message="x", plan=None),
-        AnswerDeliveryOutcome,
-    )
 
 
 

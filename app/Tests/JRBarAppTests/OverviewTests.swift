@@ -201,15 +201,6 @@ import JRBarCore
 
     // MARK: Ordering and keyboard
 
-    @Test func attentionSortsFirstByDefault() {
-        let store = Self.store(with: [
-            Self.entry("plain"),
-            Self.entry("ask", ask: CoreAsk(session: "ask", summary: "?")),
-        ])
-        store.filter = OverviewFilter(preset: .all)
-        #expect(store.rows.first?.id == "ask")
-    }
-
     @Test func selectionWalksTheVisibleRowsOnly() {
         let store = Self.store(with: [
             Self.entry("a", ask: CoreAsk(session: "a", summary: "?")),
@@ -228,17 +219,6 @@ import JRBarCore
         #expect(store.selectedID == "a")
     }
 
-    @Test func columnSortReordersDeterministically() {
-        let store = Self.store(with: [
-            Self.entry("z", label: "zed"),
-            Self.entry("a", label: "alpha"),
-            Self.entry("m", label: "mid"),
-        ])
-        store.filter = OverviewFilter(preset: .all)
-        store.sortOrder = [KeyPathComparator(\CoreRosterEntry.labelSortKey)]
-        #expect(store.rows.map(\.id) == ["a", "m", "z"])
-    }
-
     // MARK: Saved filters
 
     @Test func savedFiltersRoundTripAsDefinitions() {
@@ -252,14 +232,6 @@ import JRBarCore
         // predicate, not the session ids it happened to see.
         let row = Self.entry("new", cwd: "/Users/x/Code/JR-Bar")
         #expect(loaded[0].filter.matches(row))
-    }
-
-    @Test func applyingASavedFilterMarksItActive() {
-        let store = Self.store(with: [])
-        let saved = SavedOverviewFilter(name: "mine", filter: OverviewFilter(preset: .unreviewed))
-        store.apply(saved)
-        #expect(store.filter.preset == .unreviewed)
-        #expect(store.activeSavedFilter == "mine")
     }
 }
 
@@ -422,27 +394,6 @@ import JRBarCore
         #expect(OverviewStore.matchesSearch(worker, "main-session-9"))
     }
 
-    // MARK: Memoization
-
-    @Test func derivedRowsAndCountsComputeOncePerInputSet() {
-        let store = Self.store(with: [Self.entry("a"), Self.entry("b")])
-        store.filter = OverviewFilter(preset: .all)
-        let before = store.derivedComputations
-        _ = store.rows
-        _ = store.rows
-        _ = store.stripCounts
-        #expect(store.derivedComputations == before + 1)
-        // An input change invalidates once, not per accessor.
-        store.search = "a"
-        _ = store.rows
-        _ = store.stripCounts
-        #expect(store.derivedComputations == before + 2)
-        // The 1 s clock tick must NOT invalidate: `now` is not an input.
-        store.now = Date()
-        _ = store.rows
-        #expect(store.derivedComputations == before + 2)
-    }
-
     @Test func workerFilterNarrowsRowsToChildren() {
         let store = Self.store(with: [
             Self.entry("parent"),
@@ -492,32 +443,6 @@ import JRBarCore
         // merged.events.count — the merged page must carry only the
         // NEWEST page's slice or a refresh silently drops loaded history.
         #expect(merged.events.map(\.seq) == page.events.map(\.seq))
-    }
-
-    @Test func refreshOlderPrefixMathKeepsLoadedHistory() {
-        // The exact invariant refreshTimeline depends on: after a merge,
-        // timeline.count - page.events.count == the older prefix length.
-        let store = Self.store(with: [])
-        store.timelineSessionID = "s"
-        store.timeline = [
-            CoreTimelineItem(seq: 3, kind: "message"),
-            CoreTimelineItem(seq: 4, kind: "message"),
-            CoreTimelineItem(seq: 8, kind: "message"),
-            CoreTimelineItem(seq: 9, kind: "message"),
-        ]
-        let newest = CoreTimelinePage(
-            events: [CoreTimelineItem(seq: 8, kind: "message"),
-                     CoreTimelineItem(seq: 9, kind: "message")],
-            hasMore: true, nextBefore: 8, total: 9, gaps: [])
-        let older = CoreTimelinePage(
-            events: [CoreTimelineItem(seq: 3, kind: "message"),
-                     CoreTimelineItem(seq: 4, kind: "message")],
-            hasMore: false, nextBefore: nil, total: 9, gaps: [])
-        store.timelinePage = OverviewStore.mergeTimelinePage(
-            older: older, into: newest, events: store.timeline)
-        let olderCount = max(0, store.timeline.count - (store.timelinePage?.events.count ?? 0))
-        #expect(olderCount == 2)
-        #expect(store.timeline.prefix(olderCount).map(\.seq) == [3, 4])
     }
 
     // MARK: Accessibility strings

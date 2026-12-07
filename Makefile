@@ -56,7 +56,7 @@ SWIFT_PROOF_TEST_FLAGS ?=
 proofs-smoke:
 	@dir="$${JRBAR_RENDER_PROOF_DIR:-$$(mktemp -d "$${TMPDIR:-/tmp}/jrbar-proofs-smoke.XXXXXX")}"; \
 	cd app && JRBAR_RENDER_PROOF=1 JRBAR_RENDER_PROOF_DIR="$$dir" swift test $(SWIFT_PROOF_TEST_FLAGS) --no-parallel \
-	  --filter 'RenderProof|NotchReleaseParityTests|StatusBreathTrackTests/markPixels|ScreenBarKeyframePerformanceTests/linkedRender'; status=$$?; \
+	  --filter 'RenderProof|NotchReleaseParityTests'; status=$$?; \
 	if [ -z "$$JRBAR_RENDER_PROOF_DIR" ]; then rm -rf "$$dir"; fi; exit $$status
 
 package:

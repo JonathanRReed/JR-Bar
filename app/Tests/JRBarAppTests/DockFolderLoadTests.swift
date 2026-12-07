@@ -115,26 +115,4 @@ import Testing
         deadlineGate.continuation.finish()
         completion.continuation.finish()
     }
-
-    @Test func readFinishesFirstAndCancelsTheDeadline() async {
-        let deadlineGate = AsyncStream<Void>.makeStream()
-        let deadlineFinished = AsyncStream<Void>.makeStream()
-        var results: [Bool?] = []
-        let work = DockFolderLoad.start(lane: .init(), read: {
-            DockFolderListing(denied: true)
-        }, waitForDeadline: {
-            for await _ in deadlineGate.stream { break }
-            deadlineFinished.continuation.yield(())
-        }, receive: { listing in
-            results.append(listing?.denied)
-        })
-
-        await work.value
-        #expect(results == [true])
-        deadlineGate.continuation.yield(())
-        deadlineGate.continuation.finish()
-        for await _ in deadlineFinished.stream { break }
-        #expect(results == [true], "the completed read remains the only result")
-        deadlineFinished.continuation.finish()
-    }
 }

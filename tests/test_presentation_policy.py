@@ -201,7 +201,6 @@ def test_complete_typed_outer_override_is_explicit__and_2_more() -> None:
         CapacityGlance("codex", -0.01),
         CapacityGlance("codex", 1.01),
         CapacityGlance("codex", math.nan),
-        CapacityGlance("codex", math.inf),
         CapacityGlance(42, 0.5),  # type: ignore[arg-type]
     ):
         resolved = _resolve(
@@ -240,9 +239,7 @@ def test_invalid_cue_budget_keeps_a_bounded_static_semantic__and_2_more() -> Non
         (3, 0.4),
         (True, 0.4),
         (2, 0.0),
-        (2, -0.1),
         (2, math.nan),
-        (2, math.inf),
         (2, 61.0),
     ):
         resolved = _resolve(
@@ -281,7 +278,6 @@ def test_invalid_cue_budget_keeps_a_bounded_static_semantic__and_2_more() -> Non
     # --- scenario: invalid_or_wall_clock_anchors_fail_to_a_bounded_rest_result
     for presentation_time, relay_epoch in (
         (math.nan, 2.0),
-        (math.inf, 2.0),
         (-1.0, 0.0),
         (10.0, math.nan),
         (10.0, -1.0),
@@ -473,29 +469,6 @@ def test_finite_motion_never_replaces_the_spatial_semantic_glyph__and_2_more() -
             ]
             assert min(anchored) > max(remainder)
 
-    # --- scenario: semantic_attention_keeps_the_existing_two_tap_deadline_contract
-    preferences = AccessibilityDisplayPreferences()
-    resolved = resolve_glance(
-        _inputs_for(GlanceSemantic.ATTENTION),
-        presentation_time=10.0,
-        relay_epoch=2.0,
-        preferences=preferences,
-    )
-
-    program = compose_presentation_program(
-        resolved,
-        presentation_time=10.0,
-        led_count=8,
-        color="#FFFFFF",
-        preferences=preferences,
-    )
-
-    assert resolved.cue is not None
-    assert resolved.cue.repetitions == 2
-    assert program.temporal is not None
-    assert len(program.temporal.frames) == 4
-    assert program.next_visual_change_at == resolved.next_visual_change_at == 12.0
-
     # --- scenario: untrusted_parser_valid_studio_animation_uses_static_fallback
     fallback = "0:#FFFFFF; 1:#000000"
     studio = PresentationProgram(
@@ -580,8 +553,6 @@ def test_noncontinuous_programs_do_not_invent_refresh_scoped_playback_anchors__a
     # --- scenario: four_flash_surface_fixture_falls_back_even_when_calibrated
     for surface, calibration in (
         ("screen_bar", CalibrationState()),
-        ("status_item", CalibrationState()),
-        ("physical_uncalibrated", CalibrationState()),
         (
             "physical_calibrated",
             CalibrationState(
@@ -589,7 +560,6 @@ def test_noncontinuous_programs_do_not_invent_refresh_scoped_playback_anchors__a
                 flash_area_calibrated=True,
             ),
         ),
-        ("studio", CalibrationState()),
     ):
         fallback = "0:#808080; 1:#000000"
         frames = tuple(

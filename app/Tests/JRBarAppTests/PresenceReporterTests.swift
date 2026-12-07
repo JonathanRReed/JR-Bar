@@ -291,23 +291,6 @@ struct FocusReadCacheTests {
                    focused: { probes.focusReads += 1; return probes.focused })
     }
 
-    @Test("a granted answer is asked for once a minute, the Focus on every read")
-    func grantedAnswerLives() {
-        let probes = Probes()
-        let cache = FocusReadCache(clock: { probes.now })
-        for beat in 0..<4 {
-            probes.now = Date(timeIntervalSince1970: 1_800_000_000 + Double(beat) * 15)
-            probes.focused = beat >= 2
-            #expect(read(cache, probes) == (beat >= 2))
-        }
-        #expect(probes.authorizationReads == 1)
-        #expect(probes.focusReads == 4)
-
-        probes.now = Date(timeIntervalSince1970: 1_800_000_000 + FocusReadCache.authorizationLifetime)
-        _ = read(cache, probes)
-        #expect(probes.authorizationReads == 2, "the minute's end asks the system again")
-    }
-
     @Test("not being authorized is asked every time and reads nothing")
     func deniedIsNotRemembered() {
         let probes = Probes()

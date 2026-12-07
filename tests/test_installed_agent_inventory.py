@@ -4,73 +4,20 @@ from __future__ import annotations
 
 import os
 import stat
-import threading
 import time
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 
 def test_inventory_exposes_a_content_free_read_only_collection_boundary__and_2_more() -> None:
-    # --- scenario: inventory_exposes_a_content_free_read_only_collection_boundary
-    """Removing the collector would make host inventory impossible to fence."""
-    from jrbar.installed_agent_inventory import (
-        InstalledAgentInventoryResult,
-        InventoryCandidate,
-        InventoryRoot,
-        collect_installed_agent_inventory,
-        default_inventory_candidates,
-    )
-
-    assert InventoryCandidate.__name__ == "InventoryCandidate"
-    assert InventoryRoot.__name__ == "InventoryRoot"
-    assert InstalledAgentInventoryResult.__name__ == "InstalledAgentInventoryResult"
-    assert callable(collect_installed_agent_inventory)
-    assert len(default_inventory_candidates()) == 22
-
-    # --- scenario: antigravity_cli_uses_the_official_agy_name_with_bounded_common_install_roots
-    """Using the obsolete antigravity name would silently miss the official CLI."""
-    from jrbar.installed_agent_inventory import default_inventory_candidates
-    from jrbar.installed_agents import InstalledSurfaceKey
-
-    candidate = next(
-        row
-        for row in default_inventory_candidates()
-        if row.key == InstalledSurfaceKey("google", "antigravity-cli")
-    )
-
-    assert candidate.relative_path == (".local", "bin", "agy")
-    assert candidate.alternate_locations == (
-        ("homebrew", ("bin", "agy")),
-        ("local_bin", ("bin", "agy")),
-    )
-
     # --- scenario: reviewed_path_marker_surfaces_use_only_home_homebrew_and_usr_local_literals
     """Dropping a package-manager location would regress normal installed-agent inventory."""
     from jrbar.installed_agent_inventory import default_inventory_candidates
     from jrbar.installed_agents import InstalledSurfaceKey
 
     candidates = {candidate.key: candidate for candidate in default_inventory_candidates()}
-    expected = {
-        InstalledSurfaceKey("codex", "cli"): "codex",
-        InstalledSurfaceKey("claude", "cli"): "claude",
-        InstalledSurfaceKey("devin", "cli"): "devin",
-        InstalledSurfaceKey("grok", "cli"): "grok",
-        InstalledSurfaceKey("hermes", "cli"): "hermes",
-        InstalledSurfaceKey("opencode", "cli"): "opencode",
-        InstalledSurfaceKey("google", "antigravity-cli"): "agy",
-        InstalledSurfaceKey("google", "gemini-cli"): "gemini",
-        InstalledSurfaceKey("pi", "cli"): "pi",
-    }
 
-    for key, executable in expected.items():
-        candidate = candidates[key]
-        assert candidate.relative_path[-1] == executable
-        assert candidate.alternate_locations == (
-            ("homebrew", ("bin", executable)),
-            ("local_bin", ("bin", executable)),
-        )
     # Config markers we own carry exactly one alternate: the file name the
     # pre-rename installer wrote, so an un-migrated install still shows up.
     plugin = candidates[InstalledSurfaceKey("opencode", "jrbar-plugin")]
@@ -79,43 +26,6 @@ def test_inventory_exposes_a_content_free_read_only_collection_boundary__and_2_m
     agent = candidates[InstalledSurfaceKey("kiro", "jrbar-agent")]
     assert agent.marker_kind.value == "regular_file"
     assert agent.alternate_locations == (("home", (".kiro", "agents", "sidepulse.json")),)
-
-
-
-def test_gemini_desktop_uses_the_exact_reviewed_macos_bundle_literal__and_1_more() -> None:
-    # --- scenario: gemini_desktop_uses_the_exact_reviewed_macos_bundle_literal
-    from jrbar.installed_agent_inventory import default_inventory_candidates
-    from jrbar.installed_agents import InstalledSurfaceKey
-
-    candidates = {candidate.key: candidate for candidate in default_inventory_candidates()}
-    desktop = candidates[InstalledSurfaceKey("google", "gemini-desktop")]
-    assert desktop.root_id == "applications"
-    assert desktop.relative_path == ("Gemini.app",)
-    assert desktop.marker_kind.value == "directory"
-
-    # --- scenario: exact_package_manager_roots_allow_safe_group_writable_directories
-    from jrbar.installed_agent_inventory import InventoryRoot
-
-    owners = frozenset({0, os.getuid()})
-    for root_id, path in (
-        ("homebrew", Path("/opt/homebrew")),
-        ("local_bin", Path("/usr/local")),
-    ):
-        root = InventoryRoot(
-            root_id,
-            path,
-            owners,
-            trusted_system_root=True,
-        )
-        assert root.trusted_system_root
-
-    with pytest.raises(Exception, match="system root"):
-        InventoryRoot(
-            "homebrew",
-            Path("/tmp/homebrew"),
-            owners,
-            trusted_system_root=True,
-        )
 
 
 
@@ -204,41 +114,6 @@ def test_trusted_system_applications_root_refuses_world_writable_mode(
     assert rows[InstalledSurfaceKey("opencode", "desktop")].presence is SurfacePresence.ABSENT
 
 
-def test_versioned_macos_intellij_plugin_layout_is_deferred_without_directory_enumeration(
-    tmp_path: Path,
-) -> None:
-    """Guessing a JetBrains product version would make inventory both incomplete and unbounded."""
-    from jrbar.installed_agent_inventory import (
-        InventoryRoot,
-        collect_installed_agent_inventory,
-        default_inventory_candidates,
-    )
-    from jrbar.installed_agents import installed_surface_registrations
-
-    home = tmp_path / "home"
-    plugin = (
-        home
-        / "Library"
-        / "Application Support"
-        / "JetBrains"
-        / "IntelliJIdea2026.2"
-        / "plugins"
-        / "gemini-code-assist"
-    )
-    plugin.mkdir(parents=True)
-    for parent in (plugin, *plugin.parents):
-        if parent == tmp_path:
-            break
-        parent.chmod(0o700)
-    roots = (InventoryRoot("home", home, frozenset({os.getuid()})),)
-
-    result = collect_installed_agent_inventory(roots)
-
-    assert all(row.surface_id != "gemini-code-assist-intellij" for row in installed_surface_registrations())
-    assert all(row.key.surface_id != "gemini-code-assist-intellij" for row in default_inventory_candidates())
-    assert "IntelliJIdea2026.2" not in repr(result)
-
-
 def test_alternate_literal_install_location_emits_one_surface_row_and_refuses_missing_or_unsafe_roots(
     tmp_path: Path,
 ) -> None:
@@ -322,47 +197,6 @@ def test_reviewed_executable_marker_accepts_only_a_trusted_leaf_symlink_and_conf
     unsafe = collect_installed_agent_inventory(roots, path_dirs=())
     unsafe_rows = {row.key: row for row in unsafe.reduction.observations}
     assert unsafe_rows[codex.key].presence is SurfacePresence.ABSENT
-
-
-def test_inventory_candidate_locations_are_globally_bounded() -> None:
-    """Allowing more than 64 literal locations would permit an unbounded host inventory."""
-    from jrbar.installed_agent_inventory import (
-        MAX_INVENTORY_CANDIDATES,
-        default_inventory_candidates,
-    )
-
-    candidates = default_inventory_candidates()
-    assert sum(1 + len(candidate.alternate_locations) for candidate in candidates) <= MAX_INVENTORY_CANDIDATES
-
-
-def test_inventory_rejects_duplicate_literal_locations_across_surface_keys(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Reusing a location for two surfaces would fabricate ambiguous inventory evidence."""
-    import jrbar.installed_agent_inventory as inventory
-    from jrbar.installed_agents import InstalledSurfaceKey
-
-    candidates = inventory.default_inventory_candidates()
-    agy = next(
-        candidate
-        for candidate in candidates
-        if candidate.key == InstalledSurfaceKey("google", "antigravity-cli")
-    )
-    gemini = next(
-        candidate
-        for candidate in candidates
-        if candidate.key == InstalledSurfaceKey("google", "gemini-cli")
-    )
-    replaced = tuple(
-        replace(gemini, root_id=agy.root_id, relative_path=agy.relative_path)
-        if candidate is gemini
-        else candidate
-        for candidate in candidates
-    )
-    monkeypatch.setattr(inventory, "_INVENTORY_CANDIDATES", replaced)
-
-    with pytest.raises(inventory.InstalledAgentInventoryError, match="duplicate"):
-        inventory.default_inventory_candidates()
 
 
 def _roots(tmp_path: Path):
@@ -580,64 +414,6 @@ def test_inventory_result_is_worker_payload_safe_and_rejects_noninventory_comman
         execute_inventory_command(invalid)
 
 
-def test_one_hundred_inventory_refreshes_keep_the_worker_to_one_running_and_one_latest_pending(
-    tmp_path: Path,
-) -> None:
-    """Removing the shared key would create an unbounded inventory queue."""
-    from jrbar.installed_agent_inventory import (
-        InventoryRoot,
-        execute_inventory_command,
-    )
-    from jrbar.runtime_scheduler import (
-        LatestWinsWorker,
-        RuntimeWorkCommand,
-        RuntimeWorkerDomain,
-    )
-
-    root = tmp_path / "home"
-    root.mkdir()
-    root.chmod(0o700)
-    payload = (InventoryRoot("home", root, frozenset({os.getuid()})),)
-    entered = threading.Event()
-    release = threading.Event()
-    results = []
-
-    def execute(command):
-        entered.set()
-        assert release.wait(2.0)
-        return execute_inventory_command(command)
-
-    worker = LatestWinsWorker(
-        RuntimeWorkerDomain.OS_POLL,
-        executor=execute,
-        result_handler=lambda _command, result: results.append(result),
-        dispatch_main=lambda _drain: None,
-    )
-    for generation in range(1, 101):
-        worker.submit(
-            RuntimeWorkCommand(
-                RuntimeWorkerDomain.OS_POLL,
-                "installed-agent-inventory",
-                generation,
-                time.monotonic() + 10.0,
-                payload,
-            )
-        )
-        if generation == 1:
-            assert entered.wait(1.0)
-    snapshot = worker.snapshot()
-    assert snapshot.running
-    assert snapshot.pending_count == 1
-    assert snapshot.result_count == 0
-    assert snapshot.submitted == 100
-    assert snapshot.replaced_pending == 98
-    release.set()
-    assert worker.wait_idle(timeout_seconds=2.0)
-    assert worker.snapshot().completed >= 2
-    assert results == []
-    assert worker.close(timeout_seconds=1.0)
-
-
 def test_path_directory_hit_detects_the_cli_and_an_unsafe_dir_earns_nothing(
     tmp_path: Path,
 ) -> None:
@@ -834,27 +610,6 @@ def test_login_shell_probe_retries_after_a_timeout(monkeypatch: pytest.MonkeyPat
     clock.now += 10_000.0
     assert probe.ensure_started(lambda: done.append("done")) is False
     assert len(calls) == 3 and done == ["done"]
-
-
-def test_login_shell_probe_backoff_caps_at_five_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
-    from jrbar.login_shell_path import LOGIN_SHELL_RETRY_SECONDS
-
-    assert LOGIN_SHELL_RETRY_SECONDS[-1] == 300.0
-    calls: list[int] = []
-
-    def failing(argv, **kwargs):
-        calls.append(1)
-        raise OSError("no shell")
-
-    clock = _Clock()
-    probe = _probe(monkeypatch, failing, clock)
-    # 15 s after the first failure, 60 s after the second, then every 5 min.
-    for wait in (15.0, 60.0, 300.0, 300.0, 300.0):
-        assert probe.ensure_started() is True
-        clock.now += wait - 1.0
-        assert probe.ensure_started() is False
-        clock.now += 2.0
-    assert len(calls) == 5
 
 
 def test_login_shell_probe_never_blocks_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:

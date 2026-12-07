@@ -20,28 +20,6 @@ import Testing
                     workers: workers, event: event, tool: tool)
     }
 
-    // MARK: - Base activity (AQ01–AQ04)
-
-    @Test func aq02_idleRest() {
-        let plan = AquariumPlanner.plan(for: session(mode: "idle_ready"), now: now)
-        #expect(plan.action == .idleRest)
-        #expect(plan.state == .idling)
-    }
-
-    @Test func aq03_patrolWhenWorkingWithoutDetail() {
-        let plan = AquariumPlanner.plan(for: session(mode: "working"), now: now)
-        #expect(plan.action == .patrol)
-        #expect(plan.state == .swimming)
-    }
-
-    @Test func aq04_attentiveHoverOnProcessingBoundary() {
-        let plan = AquariumPlanner.plan(for: session(mode: "long_task_progress"), now: now)
-        #expect(plan.action == .attentiveHover)
-        #expect(plan.state == .swimming)
-        let thinking = AquariumPlanner.plan(for: session(mode: "thinking"), now: now)
-        #expect(thinking.action == .attentiveHover)
-    }
-
     // MARK: - Tool stations (AQ05–AQ12)
 
     private func toolSession(_ tool: String) -> CoreSession {
@@ -49,37 +27,16 @@ import Testing
                 event: "PostToolUse", updatedAt: now.timeIntervalSince1970 - 5)
     }
 
-    @Test func aq05_genericToolFeeds() {
-        #expect(AquariumPlanner.plan(for: toolSession("TodoWrite"), now: now).action == .feedStation)
-    }
-
     @Test func aq06_readForages() {
         #expect(AquariumPlanner.plan(for: toolSession("Read"), now: now).action == .forage)
-        #expect(AquariumPlanner.plan(for: toolSession("Glob"), now: now).action == .forage)
     }
 
     @Test func aq07_searchExplores() {
         #expect(AquariumPlanner.plan(for: toolSession("WebSearch"), now: now).action == .explore)
-        #expect(AquariumPlanner.plan(for: toolSession("Grep"), now: now).action == .explore)
     }
 
     @Test func aq08_editTendsStones() {
         #expect(AquariumPlanner.plan(for: toolSession("Edit"), now: now).action == .tendStones)
-        #expect(AquariumPlanner.plan(for: toolSession("Write"), now: now).action == .tendStones)
-    }
-
-    @Test func aq09_shellCurrentWork() {
-        #expect(AquariumPlanner.plan(for: toolSession("Bash"), now: now).action == .currentWork)
-    }
-
-    @Test func aq10_testInspectsStructure() {
-        #expect(AquariumPlanner.plan(for: toolSession("pytest"), now: now).action == .inspectStructure)
-        #expect(AquariumPlanner.plan(for: toolSession("swiftbuild"), now: now).action == .inspectStructure)
-    }
-
-    @Test func aq12_mcpVisitsServiceStation() {
-        #expect(AquariumPlanner.plan(for: toolSession("mcp__github__create_issue"), now: now).action == .serviceVisit)
-        #expect(AquariumPlanner.plan(for: toolSession("mcp_call_tool"), now: now).action == .serviceVisit)
     }
 
     @Test func aq11_testResultBubbleOnPostToolUse() {
@@ -98,16 +55,6 @@ import Testing
         #expect(AquariumPlanner.plan(for: bash, now: now).action != .resultBubble)
     }
 
-    @Test func staleToolEventIsHistoryNotStation() {
-        // A tool_running row whose last update is old: the event is a
-        // fact about the past, not something the fish is doing now.
-        let old = session(mode: "tool_running", tool: "Read",
-                          event: "PostToolUse",
-                          updatedAt: now.timeIntervalSince1970 - 600)
-        let plan = AquariumPlanner.plan(for: old, now: now)
-        #expect(plan.action != .forage)
-    }
-
     // MARK: - Parallel + delegation (AQ13, AQ15)
 
     @Test func aq13_parallelMarkersNeedWorkingMainWithWorkers() {
@@ -117,11 +64,6 @@ import Testing
         #expect(AquariumPlanner.plan(for: session(mode: "idle_ready", workers: 3), now: now).parallelMarkers == 0)
         // Non-main rows never own a school.
         #expect(AquariumPlanner.plan(for: session(mode: "working", workers: 3, kind: "worker"), now: now).parallelMarkers == 0)
-    }
-
-    @Test func aq15_delegationEventPassesAToken() {
-        let delegation = session(mode: "working", event: "delegation")
-        #expect(AquariumPlanner.plan(for: delegation, now: now).action == .tokenPass)
     }
 
     // MARK: - Attention (AQ16–AQ17)

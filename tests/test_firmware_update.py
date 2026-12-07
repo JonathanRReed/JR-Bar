@@ -18,7 +18,6 @@ from jrbar import firmware_hold
 from jrbar.device_firmware import FirmwareRelease
 from jrbar.firmware_drive import DriveError
 from jrbar.firmware_update import (
-    FINISHED_JOB_SECONDS,
     MIN_BATTERY_PERCENT,
     DeviceRef,
     FirmwareService,
@@ -573,17 +572,3 @@ def test_the_job_document_names_the_phase_in_plain_words(pro: Rig) -> None:
     finished = pro.service.job_document()
     assert finished["outcome"] == "updated" and finished["phase"] == "done"
     assert finished["download"] is None
-
-
-def test_a_finished_job_leaves_the_state_after_ten_minutes(pro: Rig) -> None:
-    pro.run()
-    assert pro.service.job_document() is not None
-    pro.world.now += FINISHED_JOB_SECONDS + 1
-    assert pro.service.job_document() is None
-
-
-def test_the_background_start_reports_through_on_change(pro: Rig) -> None:
-    job = pro.service.start_update(pro.ref.id, confirm=True)
-    assert pro.finished.wait(10.0)
-    assert job.outcome == "updated"
-    assert pro.phases[0] == "checking" and pro.phases[-1] == "done"

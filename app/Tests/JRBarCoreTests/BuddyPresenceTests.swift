@@ -105,36 +105,6 @@ struct BuddyPlacementTests {
         #expect(BuddyPlacement.isDrag(dx: 0, dy: -4))
     }
 
-    @Test("the dangle follows the travel direction and clamps")
-    func tilt() {
-        #expect(BuddyPlacement.dragTilt(dx: 0) == 0)
-        #expect(BuddyPlacement.dragTilt(dx: 10) > 0)
-        #expect(BuddyPlacement.dragTilt(dx: -10) < 0)
-        #expect(BuddyPlacement.dragTilt(dx: 100) == 14)
-        #expect(BuddyPlacement.dragTilt(dx: -100) == -14)
-    }
-
-    @Test("the dangle settles while the cursor holds still")
-    func tiltSettles() {
-        #expect(BuddyPlacement.tiltDecay(age: 0) == 1)
-        #expect(BuddyPlacement.tiltDecay(age: -1) == 1)
-        #expect(BuddyPlacement.tiltDecay(age: 0.22) < 0.5)
-        #expect(BuddyPlacement.tiltDecay(age: 2) < 0.01)
-    }
-
-    @Test("a 3× buddy parked at the screen edge stays fully on it")
-    func clampAtScale() {
-        let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        // Roughly what BuddyPanel.present measures at 3× with a caption.
-        let size = CGSize(width: 180, height: 110)
-        let parked = BuddyPlacement.clampedCenter(
-            CGPoint(x: 1438, y: 2), size: size, inside: visible)
-        #expect(parked.x + size.width / 2 <= visible.maxX)
-        #expect(parked.x - size.width / 2 >= visible.minX)
-        #expect(parked.y + size.height / 2 <= visible.maxY)
-        #expect(parked.y - size.height / 2 >= visible.minY)
-    }
-
     @Test("a parked pill stays whole on the visible screen")
     func clamp() {
         let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)

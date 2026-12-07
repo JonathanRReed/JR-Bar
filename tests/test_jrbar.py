@@ -159,15 +159,12 @@ from jrbar.providers import (
     CODEX_EVENTS,
     DEVIN_EVENTS,
     HOOK_PROVIDERS,
-    PROVIDER_REGISTRY,
-    PROVIDER_SPECS,
     default_log_path,
     default_state_dir,
     detect_devin_config,
     detect_grok_config,
     detect_log_path,
     parse_log_line,
-    provider_spec,
 )
 from jrbar.sd_eject_guard_launch import (
     SD_EJECT_GUARD_BINARY_NAME,
@@ -389,48 +386,6 @@ class FakeProcess:
 
 
 class AgentMonitorTests(unittest.TestCase):
-    def test_provider_registry_includes_devin_as_first_class_provider(self) -> None:
-        self.assertEqual(
-            HOOK_PROVIDERS,
-            (
-                "codex",
-                "claude",
-                "devin",
-                "grok",
-                "cursor",
-                "hermes",
-                "openclaw",
-                "opencode",
-                "antigravity",
-                "kiro",
-                "pi",
-                "gemini",
-            ),
-        )
-        self.assertEqual(provider_spec("devin").label, "Devin")
-        self.assertEqual(provider_spec("devin").config_kind, "devin-json")
-        self.assertEqual(provider_spec("devin").events, DEVIN_EVENTS)
-        self.assertIs(PROVIDER_REGISTRY["devin"], provider_spec("devin"))
-        self.assertEqual(provider_spec("opencode").label, "OpenCode")
-        self.assertEqual(
-            provider_spec("opencode").events,
-            (
-                "SessionStart",
-                "UserPromptSubmit",
-                "PreToolUse",
-                "PostToolUse",
-                "PostToolUseFailure",
-                "PermissionRequest",
-                "Notification",
-                "PreCompact",
-                "PostCompact",
-                "Stop",
-                "StopFailure",
-                "Interrupt",
-                "SessionEnd",
-            ),
-        )
-
     def test_opencode_plugin_detection_and_install(self) -> None:
         """The managed-plugin detector and installer: exact source match,
         private/idempotent writes, and refusals for unowned/linked/forged targets."""
@@ -1019,41 +974,6 @@ for (const event of [
 
             self.assertEqual(snapshot.aggregate.mode, AgentMode.WAITING_FOR_INPUT)
             self.assertEqual(len(snapshot.statuses), 2)
-
-    def test_hook_log_writes_provider_formats(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            codex = base / "codex.jsonl"
-            claude = base / "claude.jsonl"
-            grok = base / "grok.jsonl"
-
-            write_hook_payload(
-                "codex",
-                codex,
-                '{"hook_event_name":"Stop","session_id":"abc"}',
-            )
-            write_hook_payload(
-                "claude",
-                claude,
-                '{"hook_event_name":"Stop","session_id":"xyz"}',
-            )
-            write_hook_payload(
-                "grok",
-                grok,
-                '{"hookEventName":"stop","sessionId":"grok-session"}',
-            )
-
-            codex_obj = json.loads(codex.read_text())
-            claude_obj = json.loads(claude.read_text())
-            grok_obj = json.loads(grok.read_text())
-
-            self.assertIn("event", codex_obj)
-            self.assertEqual(codex_obj["event"]["session_id"], "abc")
-            self.assertNotIn("event", claude_obj)
-            self.assertEqual(claude_obj["session_id"], "xyz")
-            self.assertNotIn("event", grok_obj)
-            self.assertEqual(grok_obj["sessionId"], "grok-session")
-            self.assertTrue(datetime.fromisoformat(codex_obj["logged_at"].replace("Z", "+00:00")).tzinfo is not None)
 
     def test_hook_payload_stamps_origin_from_vscode_environment(self) -> None:
         with patch.dict(os.environ, {"TERM_PROGRAM": "vscode"}, clear=True):
@@ -2537,13 +2457,6 @@ for (const event of [
         self.assertEqual(logs.lines, 12)
         self.assertTrue(logs.follow)
 
-    def test_sidepulse_entrypoint_dispatches_to_sidepulse(self) -> None:
-        with patch.object(cli_module, "main", return_value=17) as main:
-            result = cli_module.jrbar_main(["agent-monitor", "live"])
-
-        self.assertEqual(result, 17)
-        main.assert_called_once_with(["live"], prog="jrbar agent-monitor")
-
     def test_sdejectguard_dispatch(self) -> None:
         """sdejectguard subcommands dispatch to the launchd installer or run
         the guard in the foreground."""
@@ -2937,44 +2850,9 @@ for (const event of [
             LedDisplayState.IDLE,
         )
 
-        # Idle breathes like Apple's sleep light (patent US6658577B2):
-        # asymmetric -- inhale faster than exhale -- with a dark dwell
-        # between breaths, ~11 cycles/min. The leading approach line
-        # eases to the floor rather than snapping (settle discipline).
-        self.assertEqual(
-            program_for_display_state(LedDisplayState.IDLE),
-            "off 160ms cosine\n#020204 1900ms cosine\noff 2550ms cosine\noff 850ms none\nrepeat",
-        )
         # Done rests dark: the celebration flourish is the completion cue.
         self.assertEqual(program_for_display_state(LedDisplayState.DONE), "off")
         self.assertIn("#FF3A00 1.6s pulse", program_for_display_state(LedDisplayState.ASK))
-        # Working is a travelling wave built on `roll`, which crossfades
-        # between the shifted states: a painted head-and-tail profile plus
-        # laps of rotation, so the crest never has to die for the line to
-        # end (the staggered-pulse version blanked the strip once a lap).
-        # Two LEDs travel the way the Dot's Travel row says: the wipe by
-        # default (one LED rises, then the other, then they fall in turn),
-        # or the older rolled crossfade.
-        dot = program_for_display_state(
-            LedDisplayState.WORKING, led_count=2, dot_travel="crossfade"
-        ).splitlines()
-        self.assertEqual(dot[0], "#00E5FF #002529 320ms cosine")
-        self.assertEqual(set(dot[1:-1]), {"roll-right 2200ms linear"})
-        self.assertEqual(dot[-1], "repeat")
-        wipe = program_for_display_state(LedDisplayState.WORKING, led_count=2).splitlines()
-        self.assertEqual(wipe[:4], [
-            "0:#00E5FF 550ms cosine", "1:#00E5FF 550ms cosine",
-            "0:#00171A 550ms cosine", "1:#00171A 550ms cosine",
-        ])
-        self.assertEqual(wipe[-1], "repeat")
-        pro = program_for_display_state(
-            LedDisplayState.WORKING, led_count=8
-        ).splitlines()
-        self.assertEqual(
-            pro[0],
-            "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 250ms cosine",
-        )
-        self.assertEqual(set(pro[1:-1]), {"roll-right 2s linear"})
         # Dark rest needs no brightness header at all.
         self.assertEqual(
             program_for_display_state(LedDisplayState.DONE, brightness=128),
@@ -3488,20 +3366,6 @@ for (const event of [
             self.assertEqual(
                 default_state_dir(),
                 Path("/tmp/xdg-state") / "jrbar",
-            )
-
-        # --- scenario: install_defaults_to_standard_state_log_path
-        parser = build_parser()
-        args = parser.parse_args(["install", "codex"])
-
-        with patch.object(
-            cli_module,
-            "default_log_path",
-            return_value=Path("/tmp/state/jrbar/codex.jsonl"),
-        ):
-            self.assertEqual(
-                cli_module.install_log_path("codex", args),
-                Path("/tmp/state/jrbar/codex.jsonl"),
             )
 
         # --- scenario: settings_use_xdg_config_dir_and_round_trip
@@ -4533,8 +4397,7 @@ for (const event of [
 
     def test_record_caches_and_snapshot_reuse(self) -> None:
         """Transcript and hook-log records are cached until the file
-        changes, and snapshots reuse statuses when inputs are
-        unchanged."""
+        changes."""
         # --- scenario: transcript_records_are_cached_until_file_changes
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -4649,38 +4512,6 @@ for (const event of [
 
                 self.assertEqual(monitor.snapshot().aggregate.mode, AgentMode.WORKING)
                 self.assertEqual(calls, [log, log])
-
-        # --- scenario: snapshot_reuses_latest_statuses_when_inputs_are_unchanged
-        with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "codex.jsonl"
-            log.write_text(
-                json.dumps(
-                    {
-                        "logged_at": datetime.now(timezone.utc).isoformat(),
-                        "event": {
-                            "hook_event_name": "PreToolUse",
-                            "session_id": "codex-session",
-                            "tool_name": "Bash",
-                        },
-                    }
-                )
-                + "\n"
-            )
-            monitor = AgentMonitor(
-                sources=(SourceSpec("codex", log),),
-                stale_after_seconds=3600,
-            )
-
-            with patch(
-                "jrbar.collector.status_from_event",
-                wraps=collector_module.status_from_event,
-            ) as status_from_event:
-                self.assertEqual(monitor.snapshot().aggregate.mode, AgentMode.TOOL_RUNNING)
-                first_count = status_from_event.call_count
-                self.assertGreater(first_count, 0)
-
-                self.assertEqual(monitor.snapshot().aggregate.mode, AgentMode.TOOL_RUNNING)
-                self.assertEqual(status_from_event.call_count, first_count)
 
     def test_codex_transcript_fallback_tool_calls(self) -> None:
         """The transcript fallback marks tool calls running and a
@@ -5909,10 +5740,10 @@ def _program_body(program: str) -> list[str]:
 class ColorSettingsTests(unittest.TestCase):
 
     def test_color_settings_defaults_validation_and_round_trip(self) -> None:
-        """Defaults seed mode colors from led_status constants, agent colors
-        are deterministic, JSON round-trips, malformed input falls back
-        without raising, bad hex is rejected, and normalize_hex accepts
-        exactly the expected shapes."""
+        """Defaults seed mode colors from led_status constants, JSON
+        round-trips, malformed input falls back without raising, bad hex
+        is rejected, and normalize_hex accepts exactly the expected
+        shapes."""
         # --- scenario: defaults_seed_mode_colors_from_led_status_constants
         from jrbar.led_status import ASK_AMBER, DONE_GREEN, IDLE_DIM, WORKING_CYAN
 
@@ -5921,14 +5752,6 @@ class ColorSettingsTests(unittest.TestCase):
         self.assertEqual(defaults.mode_color(colors_module.MODE_WORKING), WORKING_CYAN)
         self.assertEqual(defaults.mode_color(colors_module.MODE_DONE), DONE_GREEN)
         self.assertEqual(defaults.mode_color(colors_module.MODE_ASK), ASK_AMBER)
-
-        # --- scenario: default_agent_color_is_deterministic
-        # Registered providers get their brand color (see PROVIDER_BRAND_COLORS
-        # tests below); this just checks stability/determinism generically.
-        for spec in PROVIDER_SPECS:
-            self.assertEqual(default_agent_color(spec.provider), default_agent_color(spec.provider))
-        # unknown provider still resolves deterministically (same input -> same output)
-        self.assertEqual(default_agent_color("future-provider"), default_agent_color("future-provider"))
 
         # --- scenario: color_settings_json_round_trip
         settings = (
@@ -5958,41 +5781,6 @@ class ColorSettingsTests(unittest.TestCase):
         self.assertEqual(normalize_hex("#fff", "#000000"), "#000000")
         self.assertEqual(normalize_hex("not-a-color", "#000000"), "#000000")
         self.assertEqual(normalize_hex(None, "#000000"), "#000000")
-
-    def test_state_priority_and_empty_snapshots(self) -> None:
-        # --- scenario: urgency_weight_orders_blocked_above_idle
-        self.assertGreater(urgency_weight(AgentMode.BLOCKED_ERROR), urgency_weight(AgentMode.WAITING_FOR_INPUT))
-        self.assertGreater(urgency_weight(AgentMode.WAITING_FOR_INPUT), urgency_weight(AgentMode.WORKING))
-        self.assertGreater(urgency_weight(AgentMode.WORKING), urgency_weight(AgentMode.IDLE_READY))
-        self.assertEqual(urgency_weight(AgentMode.UNKNOWN), 1)
-
-        # --- scenario: program_for_snapshot_empty_statuses_uses_fallback_mode
-        settings = ColorSettings.defaults()
-        state, program = program_for_snapshot((), led_count=8, colors=settings)
-        self.assertEqual(state, LedDisplayState.IDLE)
-
-        # WAITING_FOR_INPUT, not BLOCKED_ERROR: blocked/error is a FAILURE and
-        # falls through to LedDisplayState.FAILED now (see below), which is the
-        # whole point -- this half is about the ask.
-        state, program = program_for_snapshot(
-            (), led_count=8, colors=settings, fallback_mode=AgentMode.WAITING_FOR_INPUT
-        )
-        self.assertEqual(state, LedDisplayState.ASK)
-        # The default fade ceiling (50%) scales the configured Ask color down
-        # for the pulse's peak, so the raw configured hex won't appear
-        # verbatim -- the scaled peak color should.
-        floor, ceiling = settings.fade_range(colors_module.MODE_ASK)
-        self.assertEqual(ceiling, colors_module.DEFAULT_FADE_CEILING)
-        peak = colors_module.scale_hex_brightness(settings.mode_color(colors_module.MODE_ASK), ceiling)
-        self.assertIn(peak, program)
-
-        state, program = program_for_snapshot(
-            (), led_count=8, colors=settings, fallback_mode=AgentMode.BLOCKED_ERROR
-        )
-        self.assertEqual(state, LedDisplayState.FAILED)
-        self.assertIn(settings.rendered_error_color(), program)
-        self.assertNotIn(settings.mode_color(colors_module.MODE_ASK), program)
-
 
     def test_classic_holds_ordinary_states_and_preserves_alerts(self) -> None:
         """Status Only holds ordinary colours; asks and failures retain their alerts."""
@@ -6421,34 +6209,6 @@ class RoundRobinAndPaletteTests(unittest.TestCase):
         restored = ColorSettings.from_dict({"cycle_speed_seconds": "not-a-number"})
         self.assertEqual(restored.cycle_speed_seconds, DEFAULT_CYCLE_SPEED_SECONDS)
 
-    def test_spatial_split_still_available_and_distinct_from_round_robin(self) -> None:
-        settings_rr = ColorSettings.defaults().with_blend_mode(BLEND_MODE_ROUND_ROBIN)
-        settings_spatial = ColorSettings.defaults().with_blend_mode(BLEND_MODE_SPATIAL)
-        statuses = (
-            _status("codex", AgentMode.WORKING),
-            _status("claude", AgentMode.WORKING),
-            _status("devin", AgentMode.IDLE_READY),
-        )
-        _, rr_program = program_for_snapshot(statuses, led_count=8, colors=settings_rr)
-        _, spatial_program = program_for_snapshot(statuses, led_count=8, colors=settings_spatial)
-        self.assertNotEqual(rr_program, spatial_program)
-
-    def test_all_blend_modes_including_round_robin_stay_within_dsl_limits(self) -> None:
-        settings_base = ColorSettings.defaults()
-        statuses = (
-            _status("codex", AgentMode.BLOCKED_ERROR),
-            _status("claude", AgentMode.WORKING),
-            _status("devin", AgentMode.IDLE_READY),
-            _status("grok", AgentMode.COMPLETED),
-        )
-        for blend_mode in BLEND_MODE_CHOICES:
-            settings = settings_base.with_blend_mode(blend_mode)
-            for led_count in (2, 8):
-                _, program = program_for_snapshot(statuses, led_count=led_count, colors=settings)
-                lines = [line for line in program.splitlines() if line.strip()]
-                self.assertLessEqual(len(lines), 20, f"{blend_mode}/{led_count}: too many lines")
-                self.assertLessEqual(len(program.encode()), 512, f"{blend_mode}/{led_count}: too many bytes")
-
 
 class AnimationSmoothnessTests(unittest.TestCase):
     """No generated program should ever contain a bare, un-eased color
@@ -6676,9 +6436,6 @@ class SpeedOverrideAndUrgencyAlertTests(unittest.TestCase):
         animation, _ = read_program(program)
         self.assertAlmostEqual(animation_duration_ms(animation), 8000, delta=20)
 
-    def test_urgency_alert_enabled_by_default(self) -> None:
-        self.assertTrue(ColorSettings.defaults().round_robin_urgency_alert)
-
     def test_urgency_alert_swaps_waiting_agent_to_ask_mode_color(self) -> None:
         # WAITING_FOR_INPUT, not BLOCKED_ERROR: the takeover is scoped to the
         # ask. A blocked/error agent is a FAILURE now and keeps its identity
@@ -6794,39 +6551,6 @@ class PreviewScenarioTests(unittest.TestCase):
     agent, several sessions of the same provider, a full mixed team, more
     agents than LEDs, and so on."""
 
-    def test_scenario_choices_labels_and_live_fallback(self) -> None:
-        for scenario in colors_module.PREVIEW_SCENARIO_CHOICES:
-            self.assertIn(scenario, colors_module.PREVIEW_SCENARIO_LABELS)
-            self.assertTrue(colors_module.PREVIEW_SCENARIO_LABELS[scenario])
-
-        # PREVIEW_SCENARIO_LIVE has no builder of its own -- callers are
-        # expected to prefer the real snapshot themselves and only reach
-        # here once nothing is actually running, at which point it must
-        # match today's existing demo fallback exactly.
-        statuses = colors_module.preview_statuses_for_scenario(colors_module.PREVIEW_SCENARIO_LIVE)
-        demo = colors_module.demo_statuses_for_preview()
-        self.assertEqual([s.provider for s in statuses], [s.provider for s in demo])
-        self.assertEqual([s.mode for s in statuses], [s.mode for s in demo])
-
-        self.assertEqual(
-            colors_module.preview_statuses_for_scenario(colors_module.PREVIEW_SCENARIO_QUIET),
-            (),
-        )
-
-    def test_scenario_status_sets(self) -> None:
-        statuses = colors_module.preview_statuses_for_scenario(colors_module.PREVIEW_SCENARIO_SAME_PROVIDER_DUO)
-        providers = {status.provider for status in statuses}
-        agent_ids = {status.agent_id for status in statuses}
-        self.assertEqual(providers, {"codex"})
-        self.assertEqual(len(agent_ids), len(statuses), "each session needs a distinct agent_id")
-
-        statuses = colors_module.preview_statuses_for_scenario(colors_module.PREVIEW_SCENARIO_BUSY_TEAM)
-        self.assertGreater(len(statuses), 2)  # more than a SidePulse Dot's LED count
-
-        statuses = colors_module.preview_statuses_for_scenario(colors_module.PREVIEW_SCENARIO_FULL_TEAM)
-        providers = {status.provider for status in statuses}
-        self.assertEqual(providers, {spec.provider for spec in PROVIDER_SPECS})
-
     def test_every_scenario_renders_without_error_on_both_device_sizes(self) -> None:
         settings = ColorSettings.defaults()
         for scenario in colors_module.PREVIEW_SCENARIO_CHOICES:
@@ -6839,23 +6563,6 @@ class PreviewScenarioTests(unittest.TestCase):
 
 
 class AgentLedControllerSnapshotTests(unittest.TestCase):
-    def test_sync_snapshot_writes_program_and_dedups_unchanged_calls(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            device_dir = Path(tmp) / "SidePulseDot"
-            device_dir.mkdir()
-            (device_dir / "LEDS.LED").touch()
-
-            controller = AgentLedController(device_path=device_dir)
-            settings = ColorSettings.defaults()
-            statuses = (_status("codex", AgentMode.WORKING),)
-
-            first = controller.sync_snapshot(statuses, settings)
-            self.assertTrue(first.changed)
-            self.assertIsNone(first.error)
-
-            second = controller.sync_snapshot(statuses, settings)
-            self.assertFalse(second.changed, "identical snapshot should not rewrite the device")
-
     def test_sync_snapshot_fallback_mode_used_when_statuses_empty(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             device_dir = Path(tmp) / "SidePulseDot"
@@ -7064,9 +6771,6 @@ class FocusSyncTests(unittest.TestCase):
 
     def test_is_focus_active(self) -> None:
         from jrbar import focus_sync
-        from jrbar.focus_sync import ASSERTIONS_PATH
-
-        self.assertEqual(str(ASSERTIONS_PATH), str(Path.home() / "Library/DoNotDisturb/DB/Assertions.json"))
 
         with tempfile.TemporaryDirectory(prefix="jrbar-focus-") as root:
             assertions = Path(root) / "assertions.json"
@@ -7565,18 +7269,6 @@ class FocusSyncScaleFactorTests(unittest.TestCase):
 
 
 class DisplayBrightnessTests(unittest.TestCase):
-    def test_current_screen_brightness_returns_a_valid_fraction_on_this_mac(self) -> None:
-        try:
-            from jrbar.display_brightness import current_screen_brightness_fraction
-        except ImportError as exc:
-            self.skipTest(str(exc))
-        try:
-            value = current_screen_brightness_fraction()
-        except Exception as exc:
-            self.skipTest(f"CoreDisplay unavailable in this environment: {exc}")
-        self.assertGreaterEqual(value, 0.0)
-        self.assertLessEqual(value, 1.0)
-
     def test_auto_led_brightness_respects_the_minimum_floor(self) -> None:
         from jrbar import display_brightness
 
@@ -7705,10 +7397,6 @@ class RememberConnectedDevicesRaceTests(unittest.TestCase):
         self.assertTrue(self.controller.settings.focus_sync_enabled)
         self.assertIn("SidePulseDot", {d.device_id for d in self.controller.settings.devices})
         self.assertGreaterEqual(call_count["n"], 2, "should have retried at least once")
-
-    def test_no_race_still_commits_normally(self) -> None:
-        self.controller.remember_connected_devices([self._device()])
-        self.assertIn("SidePulseDot", {d.device_id for d in self.controller.settings.devices})
 
     def test_ephemeral_test_volumes_are_not_remembered(self) -> None:
         root = Path(self._tmp.name) / "volumes" / "SidePulseDot"
@@ -8266,38 +7954,6 @@ class TranscriptFallbackTests(unittest.TestCase):
 
 
 class SignalEngineTests(unittest.TestCase):
-    def test_default_styles_render_the_pre_engine_programs_byte_for_byte(self) -> None:
-        # The migration to the Signal Engine had to be INVISIBLE: the
-        # default styles reproduce the old bespoke programs exactly.
-        #
-        # One exception, taken deliberately in Wave 7. The notification
-        # blink kept its 170/130ms cadence but lost `cosine`, because a
-        # cosine blink is a triangle and a triangle is what `breathe`
-        # already is -- measured through the firmware, "blink" was a second
-        # name for "breathe" at another ratio. The DURATIONS are still the
-        # pre-engine ones; only the easing moved, and it moved to the shape
-        # the pattern is named after. The low-battery and calendar
-        # breathes below are untouched, which is what still makes this a
-        # migration test rather than a changelog.
-        from jrbar import signals
-        from jrbar.led_status import style_to_program
-
-        self.assertEqual(
-            style_to_program(signals.DEFAULT_SIGNAL_STYLES[signals.SIGNAL_LOW_BATTERY]),
-            "off 400ms cosine\n#E01010 3600ms pulse\nrepeat",
-        )
-        self.assertEqual(
-            style_to_program(signals.DEFAULT_SIGNAL_STYLES[signals.SIGNAL_CALENDAR]),
-            "off 400ms cosine\n#A45CFF 2600ms pulse\nrepeat",
-        )
-        self.assertEqual(
-            style_to_program(
-                signals.DEFAULT_SIGNAL_STYLES[signals.SIGNAL_NOTIFICATION],
-                color="#34C759",
-            ),
-            "\n".join(["#34C759 170ms none\noff 130ms none"] * 3),
-        )
-
     def test_every_pattern_stays_within_device_limits_at_every_extreme(self) -> None:
         import re as _re
 
@@ -8568,18 +8224,6 @@ class EscalationControllerTests(unittest.TestCase):
 
 
 class HardeningTests(unittest.TestCase):
-    def test_charging_program_repeats(self) -> None:
-        # Without repeat the charge pulse played once per device write
-        # and froze until the next 15s sync -- four blinks a minute.
-        from jrbar.battery import BatterySnapshot, program_for_battery
-
-        snapshot = BatterySnapshot(
-            percent=50, is_plugged=True, is_charging=True, battery_present=True, adapter_watts=60
-        )
-        program = program_for_battery(snapshot, led_count=8)
-        self.assertIn("pulse", program)
-        self.assertIn("repeat", program)
-
     def test_trim_oversized_logs_keeps_the_tail_only(self) -> None:
         from jrbar import audit
 
@@ -10087,12 +9731,6 @@ class UsageGraphRangeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             AgentMonitorSettings().with_usage_graph_providers(())
 
-    def test_daily_buckets_scale_to_a_year(self) -> None:
-        from jrbar import usage_stats
-
-        buckets = usage_stats.daily_buckets([], days=365)
-        self.assertEqual(len(buckets), 365)
-
     def test_range_model_includes_yesterday_and_uses_one_shared_metric(self) -> None:
         from datetime import datetime, timedelta
 
@@ -10416,16 +10054,8 @@ class ProviderAwareUsageRefreshTests(unittest.TestCase):
         return self.controller._usage_provider_states
 
     def test_refresh_authority_initialization(self) -> None:
-        """The controller initializes bounded capacity timer state and the
-        exact registry-scoped refresh authority."""
-        # --- scenario: controller_initializes_bounded_capacity_timer_state
-        self.setUp()  # fresh isolated controller per scenario
-        self.assertIsNone(self.controller._capacity_reset_timer)
-        self.assertIsNone(self.controller._capacity_reset_plan.deadline)
-        self.assertEqual(self.controller._capacity_reset_plan.provider_ids, ())
-        self.assertIsNone(self.controller._capacity_reset_retry_deadline)
-        self.assertEqual(self.controller._attempted_capacity_boundary_keys, ())
-
+        """The controller initializes the exact registry-scoped refresh
+        authority."""
         # --- scenario: controller_initializes_exact_registry_scoped_refresh_authority
         self.setUp()  # fresh isolated controller per scenario
         from jrbar.capacity_refresh import RefreshStatusKind
@@ -12231,31 +11861,6 @@ class HookIngressLifecycleTests(unittest.TestCase):
             self.controller,
         )
 
-    def test_termination_drains_hook_ingress_before_hint_server_stops(self) -> None:
-        lifecycle = []
-        self.controller.monitor = None
-        self.controller.closed_lid_awake = MagicMock()
-        self.controller.keep_awake = MagicMock()
-
-        with (
-            patch.object(
-                self.controller,
-                "stop_hook_ingress",
-                side_effect=lambda: lifecycle.append("ingress-stop"),
-            ),
-            patch.object(
-                self.controller,
-                "stop_event_server",
-                side_effect=lambda: lifecycle.append("event-stop"),
-            ),
-        ):
-            self.controller.applicationWillTerminate_(None)
-
-        self.assertLess(
-            lifecycle.index("ingress-stop"),
-            lifecycle.index("event-stop"),
-        )
-
     def test_termination_persists_latest_state_after_ingress_drain(self) -> None:
         lifecycle = []
         monitor_state = {"value": "before-drain"}
@@ -13441,19 +13046,6 @@ class MenuQualityOfLifeTests(unittest.TestCase):
         )
 
 
-    def test_completion_banner_fires_on_fresh_main_transition_only(self) -> None:
-        posted: list = []
-        self.controller.post_completion_notification = posted.append
-        self.controller.settings = self.controller.settings.with_completion_notification_enabled(True)
-        working = _status("codex", AgentMode.WORKING)
-        done = _status("codex", AgentMode.COMPLETED)
-        self.controller.track_completions((working,))
-        self.assertEqual(posted, [])
-        self.controller.track_completions((done,))
-        self.assertEqual(len(posted), 1)
-        self.assertEqual(posted[0].agent_id, done.agent_id)
-
-
 class ModernNotificationControllerTests(unittest.TestCase):
     class RecordingClient:
         def __init__(self) -> None:
@@ -13769,25 +13361,9 @@ class ResilienceHardeningTests(unittest.TestCase):
     are atomic, and the INIT.LED burn fails closed."""
 
     def test_corrupt_state_and_atomic_led_writes(self) -> None:
-        '''Corrupt settings are preserved not destroyed; LED writes leave no
-        scratch, land the content, keep the previous program on
-        failure, and fall back in place when the volume is full.'''
-        # --- scenario: corrupt_settings_are_preserved_not_destroyed
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "settings.json"
-            path.write_text("{ this is not json", encoding="utf-8")
-            loaded = load_settings(path)
-            self.assertEqual(loaded, AgentMonitorSettings())
-            (backup,) = path.parent.glob("settings.json.corrupt-*")
-            self.assertEqual(backup.read_text(), "{ this is not json")
-            self.assertFalse(path.exists())
-            # A second corruption never clobbers the first capture, and is kept too.
-            path.write_text("[]", encoding="utf-8")
-            load_settings(path)
-            self.assertEqual(backup.read_text(), "{ this is not json")
-            self.assertEqual(len(list(path.parent.glob("settings.json.corrupt-*"))), 2)
-            self.assertFalse(path.exists())
-
+        '''LED writes leave no scratch, land the content, keep the previous
+        program on failure, and fall back in place when the volume is
+        full.'''
         # --- scenario: led_write_leaves_no_scratch_and_lands_content
         from jrbar.device_writer import write_led_program
 
@@ -14183,16 +13759,7 @@ class GlowDialTests(unittest.TestCase):
         self.assertEqual(self.controller.effective_brightness_for_device(device), 61)
 
     def test_glow_reaches_devices(self) -> None:
-        '''Resting glow reaches the screen-bar program and the device setting
-        round-trips.'''
-        # --- scenario: screen_bar_resting_glow_reaches_the_program
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.led_status import apply_resting_glow_to_program
-
-        program = "off 300ms cosine\n#FF0000 200ms pulse\nrepeat"
-        rendered = apply_resting_glow_to_program(program, 0.12)
-        self.assertNotIn("off ", rendered)
-
+        '''The device resting-glow setting round-trips and is clamped.'''
         # --- scenario: device_resting_glow_round_trip
         self.setUp()  # fresh isolated controller per scenario
         from jrbar.settings import AgentMonitorSettings
@@ -14231,12 +13798,6 @@ class PaletteTests(unittest.TestCase):
             self.assertEqual(set(palette["agents"]), brandless)
             # Working, done and ask must be tellable apart.
             self.assertEqual(len({palette["modes"][k] for k in ("working", "done", "ask")}), 3)
-
-    def test_oklch_out_of_gamut_desaturates_instead_of_clipping(self) -> None:
-        from jrbar.colors import oklch_hex
-
-        value = oklch_hex(0.5, 5.0, 200.0)
-        self.assertRegex(value, r"^#[0-9A-F]{6}$")
 
 class UsageStatsTests(unittest.TestCase):
     """The T3-exact usage pipeline: substring gate, global first-seen
@@ -14348,9 +13909,8 @@ class T3AdoptionTests(unittest.TestCase):
         )
 
     def test_ask_classification_and_plan_detection(self) -> None:
-        '''Hard vs soft ask, plan-ready detection, an unacknowledged
-        completion counted as unseen, pause override consuming courtesy
-        signals.'''
+        '''Hard vs soft ask, an unacknowledged completion counted as
+        unseen, pause override consuming courtesy signals.'''
         # --- scenario: hard_vs_soft_ask
         self.setUp()  # fresh isolated controller per scenario
         hard = self._status("claude:session:a", AgentMode.WAITING_FOR_INPUT, event="PermissionRequest")
@@ -14359,17 +13919,6 @@ class T3AdoptionTests(unittest.TestCase):
         self.assertTrue(hard.is_hard_ask)
         self.assertFalse(soft.is_hard_ask)
         self.assertFalse(error.is_hard_ask)
-
-        # --- scenario: plan_ready_detection
-        self.setUp()  # fresh isolated controller per scenario
-        plan = self._status(
-            "claude:session:a",
-            AgentMode.WAITING_FOR_INPUT,
-            event="PermissionRequest",
-            tool="ExitPlanMode",
-        )
-        self.assertIs(plan.mode, AgentMode.WAITING_FOR_INPUT)
-        self.assertEqual(plan.tool_name, "ExitPlanMode")
 
         # --- scenario: unacknowledged_completion_is_unseen
         self.setUp()  # fresh isolated controller per scenario

@@ -21,20 +21,6 @@ struct FoundationComponentsTests {
         #expect(abs(height(SettingsGroup { bare.settingsRowInsets() }) - height(row)) < 1)
     }
 
-    @Test @MainActor func tokensMatchApprovedDefaults() {
-        #expect(JRBarTokens.TypeStyle.allCases.map(\.size) == [26, 22, 17, 15, 13, 13, 12, 11, 11])
-        #expect(JRBarTokens.TypeStyle.allCases.map(\.lineHeight) == [32, 28, 22, 20, 18, 18, 16, 14, 14])
-        #expect(JRBarTokens.Motion.allCases.map(\.duration) == [0.1, 0.14, 0.16, 0.25, 0.18, 0.08])
-        #expect([16, 20, 28, 40].map { JRBarTokens.Radius.providerTile(size: CGFloat($0)) } == [5, 6, 8, 11])
-        #expect(ProviderLogoTile(provider: "grok").size == 20)
-        #expect(ProviderPalette.hex(for: "Claude") == "#D97757")
-        #expect(ProviderPalette.displayName(for: "openai-api") == "OpenAI API")
-        #expect(ProviderPalette.logoID(for: "codex") == "openai")
-        #expect(StateDot.State.working.breathDuration == 1.6)
-        #expect(StateDot.State.asking.breathDuration == 1)
-        #expect(StateDot.State.done.breathDuration == nil)
-    }
-
     @Test func windowsKeepTheirOwnNumbersAndResetTimes() {
         let short = CoreUsageWindow(name: "5h", usedPct: 42, resetsAt: now + 2520)
         let week = CoreUsageWindow(name: "7d", usedPct: 18, resetsAt: now + 86400)

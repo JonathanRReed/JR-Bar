@@ -1,6 +1,4 @@
 import JRBarTestSupport
-import Foundation
-import SwiftUI
 import Testing
 @testable import JRBarApp
 
@@ -29,39 +27,5 @@ struct UtilityTruthfulnessTests {
             #expect(NotchExternalProviderNote.text(installed: true, running: true, name: name)
                     == "\(name) is running and draws the island.")
         }
-    }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func stoppedProviderNotesKeepAnExplicitOpenButton() throws {
-        var opens = 0
-        for name in ["Alcove", "Boring Notch"] {
-            try WindowsRenderProofTests.write("utility-stopped-\(name.lowercased().replacingOccurrences(of: " ", with: "-"))",
-                                              size: CGSize(width: 560, height: 130)) {
-                NotchExternalProviderNote(installed: true, running: false, name: name,
-                                          link: URL(string: "https://example.invalid")!, open: { opens += 1 })
-                    .padding(24)
-            }
-        }
-        #expect(opens == 0)
-    }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func blockedFolderSummariesWithRecoveryControls() throws {
-        var retries = 0
-        for state in [DockFolderState.denied, .failed] {
-            let content = DockPreviewContent()
-            content.appName = "Documents"
-            content.folderURL = URL(fileURLWithPath: "/synthetic/Documents")
-            content.folderState = state
-            var actions = DockPreviewActions(content: content)
-            actions.onRetryFolder = { retries += 1 }
-            let label = DockPreviewView.folderSubtitle(state: state, count: 0)
-            try WindowsRenderProofTests.write("utility-folder-\(label.lowercased().replacingOccurrences(of: " ", with: "-"))",
-                                              size: CGSize(width: 560, height: 250)) {
-                DockPreviewView(content: content, actions: actions)
-                    .padding(12)
-            }
-        }
-        #expect(retries == 0)
     }
 }

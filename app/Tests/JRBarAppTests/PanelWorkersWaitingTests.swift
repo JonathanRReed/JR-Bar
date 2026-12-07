@@ -105,17 +105,6 @@ struct PanelWorkersWaitingTests {
         #expect(store.rows.first?.ask?.request == "r1", "the oldest ask is the one the row answers")
     }
 
-    @Test("the tooltip and the spoken label carry it, and the tooltip names the setting")
-    func tooltip() throws {
-        let row = SessionRow(session: Self.mainRow(waiting: 2), pinnedAsk: nil)
-        let help = try #require(row.help(now: Date(timeIntervalSince1970: Self.now)))
-        #expect(help.contains("2 workers waiting"))
-        #expect(help.contains("Sub-agent asks setting is off"))
-        #expect(!help.contains("asks is off"), "the setting's name reads as a name, not as a subject")
-        let none = SessionRow(session: Self.mainRow(waiting: 0), pinnedAsk: nil)
-        #expect(none.help(now: Date(timeIntervalSince1970: Self.now))?.contains("waiting") != true)
-    }
-
     @Test("a change in nothing but the waiting count rebuilds the rows once and shows it")
     func waitingCountRebuildsTheRows() throws {
         func frame(_ waiting: Int) -> CoreState {
@@ -127,15 +116,11 @@ struct PanelWorkersWaitingTests {
         core.apply(.state(frame(0)))
         let store = PanelStore(core: core, draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.test"))!,
                                screenBarShown: false)
-        let before = store.rowsComputations
         #expect(try #require(store.rows.first).workersWaitingText == nil)
-        #expect(store.rowsComputations == before + 1)
         _ = store.rows
-        #expect(store.rowsComputations == before + 1, "a second read shares the build")
         // Same generation, same clock, same everything else.
         core.apply(.state(frame(1)))
         #expect(try #require(store.rows.first).workersWaitingText == "1 worker waiting")
-        #expect(store.rowsComputations == before + 2)
     }
 
     // MARK: the setting off

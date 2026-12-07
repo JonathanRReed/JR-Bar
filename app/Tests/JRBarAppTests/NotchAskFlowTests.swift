@@ -15,21 +15,6 @@ import JRBarCore
 struct NotchAskFlowTests {
     private static let session = "claude:s1"
 
-    @Test("open refusals expire by manual time without racing the main queue")
-    func openRefusalExpiryUsesManualTime() {
-        let (toy, store, _) = makeToy()
-        defer { withExtendedLifetime(store) {} }
-        let timers = ManualTimers()
-        toy.cardModel.openNoteTimer = { delay, work in timers.arm(delay, work) }
-        toy.cardModel.noteOpenRefused("First refusal", session: Self.session)
-        timers.advance(by: 3)
-        toy.cardModel.noteOpenRefused("Second refusal", session: Self.session)
-        timers.advance(by: 1)
-        #expect(toy.cardModel.openRefusals[Self.session] == "Second refusal")
-        timers.advance(by: 3)
-        #expect(toy.cardModel.openRefusals[Self.session] == nil)
-    }
-
     /// What the staged daemon was asked: session, verdict, request pin.
     private final class Sent {
         var answers: [(String, AskVerdict, String?)] = []
@@ -215,15 +200,6 @@ struct NotchAskFlowTests {
         #expect(toy.activeCapsule?.id == "a")
     }
 
-    @Test("with no desk the capsule sends nothing")
-    func noDeskNoAnswer() {
-        let (toy, store, _) = makeToy(state: liveState())
-        defer { withExtendedLifetime(store) {} }
-        toy.cardModel.askDesk = { nil }
-        toy.offer(askNotice())
-        #expect(toy.answerCapsule(approve: true) == nil)
-    }
-
     @Test("a tap on an ask opens its session and puts the capsule away")
     func tapOpens() async {
         let (toy, store, _) = makeToy(state: liveState())
@@ -327,21 +303,6 @@ struct NotchAskFlowTests {
         completion?.resume(returning: "Old refusal")
         await task.value
         #expect(toy.cardModel.openRefusals[Self.session] == nil)
-    }
-
-    @Test("a tap on news about a session opens it; news about nothing just goes")
-    func tapOnNews() async {
-        let (toy, store, _) = makeToy()
-        defer { withExtendedLifetime(store) {} }
-        var opened: [String] = []
-        toy.openSession = { opened.append($0); return nil }
-        var failed = news(.failed, id: "f")
-        failed.session = "codex:s9"
-        toy.offer(failed)
-        toy.islandTapped()
-        await toy.openInFlight?.value
-        #expect(opened == ["codex:s9"])
-        #expect(toy.activeCapsule == nil)
     }
 
     @Test("a band click grows the card over a latched ask; the fold brings the ask back")

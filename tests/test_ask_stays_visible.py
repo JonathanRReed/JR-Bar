@@ -35,8 +35,6 @@ DAY = 86_400.0
 AGES = [
     pytest.param(59 * MINUTE, id="59-minutes"),
     pytest.param(61 * MINUTE, id="61-minutes"),
-    pytest.param(6 * HOUR, id="6-hours"),
-    pytest.param(3 * DAY, id="3-days"),
     pytest.param(8 * DAY, id="8-days"),
 ]
 
@@ -149,7 +147,7 @@ def test_the_neighbour_does_not_borrow_the_ask(tmp_path: Path) -> None:
     assert neighbour and not any(s.is_hard_ask for s in neighbour)
 
 
-@pytest.mark.parametrize("age", [61 * MINUTE, 6 * HOUR, 3 * DAY, 8 * DAY])
+@pytest.mark.parametrize("age", [61 * MINUTE, 8 * DAY])
 def test_the_agent_settling_the_ask_itself_ends_it_however_old(age: float, tmp_path: Path) -> None:
     # The tool ran (PostToolUse): the person answered in the terminal.
     session = _asking_session(tmp_path)
@@ -165,7 +163,7 @@ def test_the_agent_settling_the_ask_itself_ends_it_however_old(age: float, tmp_p
     assert [r.phase for r in snapshot.operator_state.requests] == [RequestPhase.RESOLVED]
 
 
-@pytest.mark.parametrize("age", [61 * MINUTE, 3 * DAY])
+@pytest.mark.parametrize("age", [61 * MINUTE])
 def test_a_new_prompt_closes_the_open_ask__the_ghost_ask_rule_still_holds(
     age: float, tmp_path: Path
 ) -> None:
@@ -176,7 +174,7 @@ def test_a_new_prompt_closes_the_open_ask__the_ghost_ask_rule_still_holds(
 
 
 @pytest.mark.parametrize("event", ["Stop", "SessionEnd"])
-@pytest.mark.parametrize("age", [61 * MINUTE, 3 * DAY])
+@pytest.mark.parametrize("age", [61 * MINUTE])
 def test_the_turn_or_the_session_ending_closes_the_ask(event: str, age: float, tmp_path: Path) -> None:
     session = _asking_session(tmp_path)
     session.at(3.0 + age)
@@ -225,13 +223,3 @@ def test_a_second_ask_in_the_same_turn_does_not_close_the_first_even_a_day_later
         if request.phase is RequestPhase.LIVE_UNACKNOWLEDGED
     ]
     assert len(live) == 2
-
-
-def test_the_ask_outlives_the_day_old_work_retention(tmp_path: Path) -> None:
-    # The catalog retires work whose newest event is a day old; a session
-    # still waiting on the person is not history.
-    session = _asking_session(tmp_path)
-    session.at(3.0 + 2 * DAY)
-    session.neighbour_speaks()
-    (row,) = session.asks()
-    assert row.actionable

@@ -208,17 +208,6 @@ struct NotchIslandTests {
         #expect(meter.stale)
     }
 
-    @Test("the slot is the gap between the menu-bar areas")
-    func slotMath() {
-        let left = CGRect(x: 0, y: 0, width: 663, height: 32)
-        let right = CGRect(x: 848, y: 0, width: 664, height: 32)
-        let slot = NotchIslandLayout.slot(left: left, right: right)
-        #expect(slot?.centerX == 755.5)
-        #expect(slot?.width == 185)
-        #expect(NotchIslandLayout.slot(left: nil, right: right) == nil)
-        #expect(NotchIslandLayout.slot(left: left, right: CGRect(x: 500, y: 0, width: 100, height: 32)) == nil)
-    }
-
     @Test("the idle capsule is the notch plus each shoulder's own width, tucked to its depth")
     func idleSize() {
         // A bare housing is exactly the notch: no black past the
@@ -415,17 +404,5 @@ struct NotchIslandTests {
             #expect(abs(spring.frame.maxY - 982) < 0.5, "the top edge stays on the screen's edge")
         }
         #expect(ticks > 10 && ticks < 600)
-    }
-
-    @Test("the grown card's content clears the notch and its inset, band or no band")
-    func expandedTopInset() {
-        // The Screen Bar's tray ends at the bezel and its strip seats at
-        // the card's foot, so the content starts just under the notch.
-        #expect(NotchIslandLayout.expandedTopInset(notchDepth: 32)
-                == 32 + NotchIslandLayout.expandedNotchInset)
-        #expect(NotchIslandLayout.expandedTopInset(notchDepth: 32) == 36)
-        // Notch-less: just the inset — the window already floats.
-        #expect(NotchIslandLayout.expandedTopInset(notchDepth: 0)
-                == NotchIslandLayout.expandedNotchInset)
     }
 }

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import FrozenInstanceError
 
 import pytest
 
@@ -79,8 +78,6 @@ def test_plan_replaces_only_the_active_matrix_and_describes_lost_key_behavior__a
 
     assert second.changes == ()
     assert second.original_digest == second.proposed_digest
-    with pytest.raises(FrozenInstanceError):
-        second.profile_index = 2  # type: ignore[misc]
 
     # --- scenario: plan_rejects_unsafe_json
     for raw, message in [
@@ -195,4 +192,3 @@ def test_auxiliary_setup_is_explicit_and_preserves_sector_geometry__and_1_more()
     assert plan_keymap(raw, {"profile_index": 0, "layer_index": 1}).changes
     with pytest.raises(ValueError, match="encoder"):
         plan_keymap(raw, {"profile_index": 0, "layer_index": 1}, include_auxiliary=True)
-

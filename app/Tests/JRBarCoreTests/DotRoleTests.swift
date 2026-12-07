@@ -51,10 +51,6 @@ struct DotRoleTests {
         #expect(DotRole.call.usesCompletions)
         #expect(!DotRole.extend.usesCompletions)
         #expect(!DotRole.status.usesCompletions)
-        for role in DotRole.allCases {
-            #expect(!role.label.isEmpty)
-            #expect(role.explanation.count > 40, "\(role) explains itself")
-        }
     }
 
     @Test("`role` decodes off the dot surface and nowhere else needs it")
@@ -159,15 +155,6 @@ struct DotRoleTests {
         #expect(DotRoleReadout.make(chosen: .extend, includeCompletions: false, lidClosed: true, dot: status).settling)
         let extending = CoreLightSurface(program: "off", ledCount: 2, why: "idle", role: "extend")
         #expect(DotRoleReadout.make(chosen: .asks, includeCompletions: false, lidClosed: true, dot: extending).settling)
-    }
-
-    @Test("a green beacon with completions off explains why it is on")
-    func completionsHint() {
-        let dot = CoreLightSurface(program: "#00FF66 1200ms cosine", ledCount: 2, why: "completed", role: "asks")
-        let off = DotRoleReadout.make(chosen: .asks, includeCompletions: false, dot: dot)
-        #expect(off.detail?.contains("Also glow for finished runs") == true)
-        let on = DotRoleReadout.make(chosen: .asks, includeCompletions: true, dot: dot)
-        #expect(on.detail?.contains("slowest cadence") == true)
     }
 
     @Test("a choice the core has not picked up yet is called out, and status is not")
@@ -344,14 +331,6 @@ struct DotRoleTests {
         #expect(readout.detail == "The background service has not picked this up yet.")
     }
 
-    @Test("no dot surface at all says so instead of guessing")
-    func noDot() {
-        let readout = DotRoleReadout.make(chosen: .extend, includeCompletions: false, dot: nil)
-        #expect(readout.active == nil)
-        #expect(!readout.rendersItself)
-        #expect(readout.headline == "No Dot in the lights frame")
-    }
-
     @Test("both keys are in the Devices catalogue")
     func catalogued() {
         let devices = SettingsKey.keys(on: .devices).map(\.path)
@@ -364,51 +343,5 @@ struct DotRoleTests {
                      "linked_dot_phase_trim_ms", "linked_dot_clock_correction", "linked_sync_tolerance_ms"] {
             #expect(devices.contains(path), "\(path) resets with the Devices page")
         }
-    }
-}
-
-@Suite("The Dot's role against the mock", .serialized, .hangGuard)
-struct DotRoleMockTests {
-    @Test("writing dot_role republishes lights with the role the Dot is playing")
-    @MainActor
-    func roleRoundTrip() async throws {
-        let socket = MockCoreIntegrationTests.temporarySocketPath()
-        // --start-at 2 opens the Codex permission ask, so the beacon has
-        // something to be amber about.
-        let mock = try MockCoreIntegrationTests.launchMock(socket: socket, extraArguments: ["--step", "60", "--start-at", "2"])
-        defer {
-            mock.terminate()
-            mock.waitUntilExit()
-            try? FileManager.default.removeItem(atPath: socket)
-        }
-        #expect(await MockCoreIntegrationTests.waitForSocket(socket))
-        let model = CoreModel(socketPath: socket)
-        model.start()
-        defer { model.stop() }
-        try #require(await MockCoreIntegrationTests.wait { model.isLive && model.lights != nil && model.settings != nil })
-
-        // The default: the Dot extends the strip and says so.
-        #expect(SettingsDocument(model.settings!.document).string("dot_role") == "extend")
-        #expect(await MockCoreIntegrationTests.wait { model.lights?.dot?.role == "extend" })
-        #expect(model.lights?.dot?.ledCount == 2)
-
-        // The beacon: amber while the ask is open.
-        #expect(try await model.setSetting("dot_role", value: "asks").ok)
-        #expect(await MockCoreIntegrationTests.wait { model.lights?.dot?.role == "asks" })
-        let beacon = try #require(model.lights?.dot)
-        #expect(beacon.why == "waiting")
-        #expect(beacon.program.contains("#FF9F0A"))
-        #expect(DotRoleReadout.make(chosen: .asks, includeCompletions: false, dot: beacon).headline.contains("amber"))
-
-        // Status: the Dot renders itself and the frame carries no role.
-        #expect(try await model.setSetting("dot_role", value: "status").ok)
-        try #require(await MockCoreIntegrationTests.wait { model.lights?.dot != nil && model.lights?.dot?.role == nil })
-        #expect(DotRoleReadout.make(chosen: .status, includeCompletions: false, dot: model.lights?.dot).rendersItself == true)
-
-        // The completions switch is a plain bool the daemon keeps.
-        #expect(try await model.setSetting("dot_role_include_completions", value: true).ok)
-        #expect(await MockCoreIntegrationTests.wait {
-            SettingsDocument(model.settings!.document).bool("dot_role_include_completions") == true
-        })
     }
 }

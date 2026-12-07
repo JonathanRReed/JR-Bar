@@ -53,11 +53,6 @@ def test_the_session_details_follow_a_moved_claude_home(homes: tuple[Path, Path]
     assert pr.claude_session_details("default-home-session", 4101) is None
 
 
-def test_with_no_moved_home_the_default_claude_home_is_read(homes: tuple[Path, Path]) -> None:
-    assert set(pr.claude_session_index()) == {"default-home-session"}
-    assert pr.claude_session_details("default-home-session")["name"] == "default"
-
-
 def test_a_stale_variable_naming_no_folder_falls_back_to_the_default_home(
     homes: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

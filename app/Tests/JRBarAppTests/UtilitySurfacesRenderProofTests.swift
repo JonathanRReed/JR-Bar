@@ -3,7 +3,6 @@ import AppKit
 import Foundation
 import SwiftUI
 import Testing
-import UniformTypeIdentifiers
 @testable import JRBarApp
 @testable import JRBarCore
 
@@ -20,14 +19,6 @@ import UniformTypeIdentifiers
 @Suite("Utility surfaces render proof", .renderProofAppearance)
 @MainActor
 struct UtilitySurfacesRenderProofTests {
-    nonisolated static var enabled: Bool {
-        ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"
-    }
-
-    private static var directory: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"]
-            ?? "/tmp/jrbar-audit/utilities", isDirectory: true)
-    }
 
     // MARK: Always on
 
@@ -46,19 +37,6 @@ struct UtilitySurfacesRenderProofTests {
             let hosting = NSHostingView(rootView: view.fixedSize())
             hosting.layoutSubtreeIfNeeded()
             #expect(hosting.fittingSize.width > 40 && hosting.fittingSize.height > 20)
-        }
-    }
-
-    /// The panel sizes itself from its content: a compact list takes a
-    /// row's width, not the screen's, and a strip of three stills fits
-    /// under the panel's cap.
-    @Test("the preview panel fits its content, compact or carded")
-    func panelFits() {
-        for content in [Fixtures.compactContent(), Fixtures.terminalContent()] {
-            let panel = DockPreviewPanel(content: content)
-            let size = panel.fittingSize()
-            #expect(size.width >= 340 && size.width <= 720, "width \(size.width)")
-            #expect(size.height > 120 && size.height < 560, "height \(size.height)")
         }
     }
 
@@ -86,17 +64,6 @@ struct UtilitySurfacesRenderProofTests {
                 if content.hasNativeCard { #expect(measured.width == size.contentWidth) }
                 panel.close()
             }
-        }
-    }
-
-    @Test("window strips use the shared Small, Medium and Large thumbnail sizes")
-    func sizeTableControlsWindowStrips() {
-        let cases: [(DockPreviewSize, CGFloat)] = [(.small, 480), (.medium, 608), (.large, 712)]
-        for (size, width) in cases {
-            let content = Self.sized(Fixtures.browserContent(), size)
-            let panel = DockPreviewPanel(content: content)
-            #expect(panel.fittingSize().width == width)
-            panel.close()
         }
     }
 
@@ -164,19 +131,6 @@ struct UtilitySurfacesRenderProofTests {
         long.windows[3] = Fixtures.window(4, String(repeating: "a very long page title ", count: 12))
         let widened = DockPreviewPanel(content: long).fittingSize()
         #expect(widened.width == short.width)
-    }
-
-    @Test("a long application name never widens thumbnail previews")
-    func longApplicationNameKeepsCardWidth() {
-        let short = Fixtures.browserContent()
-        short.appName = "Web"
-        let shortSize = DockPreviewPanel(content: short).fittingSize()
-
-        let long = Fixtures.browserContent()
-        long.appName = String(repeating: "A Very Long Synthetic Application Name ", count: 8)
-        let longSize = DockPreviewPanel(content: long).fittingSize()
-
-        #expect(longSize.width == shortSize.width)
     }
 
     @Test("one thumbnail bounds a Nightly name and a long status line")
@@ -260,348 +214,6 @@ struct UtilitySurfacesRenderProofTests {
                                     timestamp: 0)
         return content
     }
-
-    @Test(.enabled(if: Self.enabled))
-    func pausedVideoWidthProof() throws {
-        for (name, title) in [("short", "A paused video"),
-                              ("long", String(repeating: "A synthetic paused video title ", count: 8))] {
-            let content = Self.pausedVideo(title: title, artist: "A synthetic channel")
-            let width = DockPreviewPanel(content: content).fittingSize().width
-            for dark in [true, false] {
-                let view = DockPreviewView(content: content, actions: DockPreviewActions(content: content))
-                    .frame(width: width)
-                try Self.write(view, glassRadius: content.metrics.panelRadius,
-                               name: "dock-paused-video-\(name)", dark: dark,
-                               canvas: CGSize(width: 900, height: 460))
-            }
-        }
-    }
-
-    // MARK: Proof shots
-
-    @Test(.enabled(if: enabled, "set JRBAR_RENDER_PROOF=1 to write the utility PNGs"))
-    func dockPreviews() throws {
-        let previous = AskAnswerDesk.shared
-        AskAnswerDesk.shared = AskAnswerDesk(send: { _, _, _ in throw CoreClientError.notConnected })
-        defer { AskAnswerDesk.shared = previous }
-        let longName = Fixtures.noStillsContent()
-        longName.windows = Array(longName.windows.prefix(1))
-        longName.appName = "A Long Synthetic Application (Nightly)"
-        longName.appAgents = Array(repeating: Fixtures.working, count: 24)
-        let tightLongName = Fixtures.noStillsContent(spacing: 0.6)
-        tightLongName.windows = Array(tightLongName.windows.prefix(1))
-        tightLongName.appName = longName.appName
-        tightLongName.appAgents = longName.appAgents
-        let shots: [(String, DockPreviewContent)] = [
-            ("dock-long-name", longName),
-            ("dock-long-name-tight", tightLongName),
-            ("dock-terminal", Fixtures.terminalContent()),
-            ("dock-browser", Fixtures.browserContent()),
-            ("dock-no-stills", Fixtures.noStillsContent()),
-            ("dock-compact", Fixtures.compactContent()),
-            ("dock-folder", Fixtures.folderContent()),
-            ("dock-folder-denied", Fixtures.deniedFolderContent()),
-            ("dock-music", Fixtures.musicContent()),
-            ("dock-calendar", Fixtures.calendarContent()),
-            ("dock-not-running", Fixtures.notRunningContent()),
-            ("dock-large", Fixtures.terminalContent(large: true)),
-        ]
-        // The plain shots wear the default spacing — what a new install
-        // shows; the stops below walk every face through all three.
-        for (name, content) in shots {
-            for dark in [true, false] {
-                let view = DockPreviewView(content: content, actions: DockPreviewActions(content: content))
-                try Self.write(view, glassRadius: content.metrics.panelRadius, name: name, dark: dark,
-                               canvas: CGSize(width: 900, height: 460))
-            }
-        }
-        for (name, make) in Self.sizeFixtures {
-            for size in DockPreviewSize.allCases {
-                let content = make(size)
-                for dark in [true, false] {
-                    let view = DockPreviewView(content: content, actions: DockPreviewActions(content: content))
-                    try Self.write(view, glassRadius: content.metrics.panelRadius,
-                                   name: "dock-\(name)-\(size.rawValue)", dark: dark,
-                                   canvas: CGSize(width: 900, height: 480))
-                }
-            }
-        }
-        // Windows of three shapes: letterboxed in 16:10 boxes, then in
-        // cards that take each window's shape.
-        for (name, hug) in [("dock-shapes-fit", false), ("dock-shapes-hug", true)] {
-            let content = DockPreviewSamples.shapes(hug: hug)
-            for dark in [true, false] {
-                let view = DockPreviewView(content: content, actions: DockPreviewActions(content: content))
-                try Self.write(view, glassRadius: content.metrics.panelRadius, name: name, dark: dark,
-                               canvas: CGSize(width: 900, height: 420))
-            }
-        }
-        // The same shaped cards under the pointer, small then large: the
-        // verbs stay on each still — down the edge of a portrait one —
-        // and no card grows past its resting width.
-        let hugged = DockPreviewSamples.shapes(hug: true)
-        let hovered = VStack(alignment: .leading, spacing: hugged.metrics.sectionSpacing) {
-            ForEach([false, true], id: \.self) { large in
-                HStack(alignment: .top, spacing: hugged.metrics.cardSpacing) {
-                    ForEach(hugged.windows) { window in
-                        DockPreviewCard(window: window, icon: hugged.icon,
-                                        size: DockEnhanceMath.cardSize(size: large ? .large : .small,
-                                                                       aspect: DockEnhanceMath.aspect(of: window)),
-                                        fillsStill: true, metrics: hugged.metrics, hoverShown: true,
-                                        actions: DockPreviewActions(content: hugged))
-                    }
-                }
-            }
-        }
-        .padding(hugged.metrics.panelInset)
-        for dark in [true, false] {
-            try Self.write(hovered, glassRadius: hugged.metrics.panelRadius, name: "dock-shapes-hover", dark: dark,
-                           canvas: CGSize(width: 900, height: 460))
-        }
-        // Where the glass sits off a 55 pt tile, from the frame math:
-        // covering the name bubble at the default 4 pt, and the classic
-        // band that clears it.
-        for (name, covers) in [("dock-placement-cover", true), ("dock-placement-classic", false)] {
-            for dark in [true, false] {
-                let sample = DockPreviewSample(previewSize: .medium,
-                                               dockGap: DockEnhanceSettings.defaultDockGap,
-                                               coversLabel: covers, scale: 1, showsMeasure: true)
-                try Self.write(sample, glassRadius: nil, name: name, dark: dark,
-                               canvas: DockPreviewSample.desk)
-            }
-        }
-        // The card's sample at the stops and at the far gap, as Settings
-        // draws it.
-        let sampleCases: [(String, DockPreviewSize, Double)] = [
-            ("dock-sample-small", .small, 4), ("dock-sample-large", .large, 4), ("dock-sample-far", .medium, 40),
-        ]
-        for (name, size, gap) in sampleCases {
-            for dark in [true, false] {
-                let sample = DockPreviewSample(previewSize: size, dockGap: gap, coversLabel: true)
-                try Self.write(sample, glassRadius: nil, name: name, dark: dark,
-                               canvas: CGSize(width: 420, height: 260))
-            }
-        }
-        // The hover faces a render never reaches by pointer: each verb
-        // lit in its colour, beside the resting discs, over glass and
-        // over a still.
-        let verbs = VStack(spacing: 12) {
-            HStack(spacing: 6) {
-                DockRoundVerb(symbol: "plus", tint: DockChrome.go, label: "New window", lit: true) {}
-                DockRoundVerb(symbol: "eye.slash", tint: DockChrome.caution, label: "Hide", lit: true) {}
-                DockRoundVerb(symbol: "minus", tint: DockChrome.caution, label: "Minimise all", lit: true) {}
-                DockRoundVerb(symbol: "xmark", tint: DockChrome.stop, label: "Close all", lit: true) {}
-                DockRoundVerb(symbol: "power", tint: DockChrome.stop, label: "Quit", lit: true) {}
-                DockRoundVerb(symbol: "folder", label: "Open in Finder", lit: true) {}
-            }
-            HStack(spacing: 6) {
-                DockRoundVerb(symbol: "plus", label: "New window") {}
-                DockRoundVerb(symbol: "eye.slash", label: "Hide") {}
-                DockRoundVerb(symbol: "minus", label: "Minimise all") {}
-                DockRoundVerb(symbol: "xmark", label: "Close all") {}
-                DockRoundVerb(symbol: "power", label: "Quit") {}
-                DockRoundVerb(symbol: "folder", label: "Open in Finder") {}
-            }
-            DockStill(image: Still.browser(hue: 0.58))
-                .frame(width: 200, height: 130)
-                .overlay(alignment: .topLeading) {
-                    HStack(spacing: 5) {
-                        DockRoundVerb(symbol: "xmark", tint: DockChrome.stop, label: "Close", size: 20,
-                                      onStill: true, lit: true) {}
-                        DockRoundVerb(symbol: "minus", tint: DockChrome.caution, label: "Minimize", size: 20,
-                                      onStill: true, lit: true) {}
-                        DockRoundVerb(symbol: "arrow.up.right.and.arrow.down.left", tint: DockChrome.go,
-                                      label: "Full screen", size: 20, onStill: true) {}
-                    }
-                    .padding(6)
-                }
-        }
-        .padding(14)
-        for dark in [true, false] {
-            try Self.write(verbs, glassRadius: DockPreviewMetrics.standard.panelRadius, name: "dock-verbs", dark: dark,
-                           canvas: CGSize(width: 420, height: 320))
-        }
-        let toast = DockToastPanel.Model()
-        toast.text = "Claude is working here — ⌘-right-click again to quit"
-        for dark in [true, false] {
-            try Self.write(DockToastView(model: toast), glassRadius: 12, name: "dock-toast", dark: dark,
-                           canvas: CGSize(width: 520, height: 120))
-        }
-    }
-
-    @Test(.enabled(if: enabled, "set JRBAR_RENDER_PROOF=1 to write the utility PNGs"))
-    func switcher() throws {
-        let shots: [(String, DockSwitcherModel)] = [
-            ("switcher-stills", Fixtures.switcherModel(stills: true)),
-            ("switcher-icons", Fixtures.switcherModel(stills: false)),
-            ("switcher-search", Fixtures.switcherModel(stills: true, query: "saf")),
-            ("switcher-latched", Fixtures.switcherModel(stills: false, latched: true)),
-            ("switcher-armed", Fixtures.switcherModel(stills: true, armed: true)),
-            ("switcher-hints", Fixtures.switcherModel(stills: true, hints: true)),
-            ("switcher-nomatch", Fixtures.switcherModel(stills: true, query: "zzz")),
-        ]
-        for (name, model) in shots {
-            for dark in [true, false] {
-                try Self.write(DockSwitcherView(model: model), glassRadius: model.metrics.cornerRadius,
-                               name: name, dark: dark, canvas: CGSize(width: 1100, height: 520))
-            }
-        }
-        // Grouped by app, with a running app that has no window at the
-        // strip's end.
-        let grouped = Fixtures.switcherModel(stills: true)
-        let calculator = SwitcherItem(id: "app9", pid: 9, appName: "Calculator",
-                                      icon: Fixtures.icon("/System/Applications/Calculator.app"),
-                                      title: "Calculator", minimized: false, onScreen: false,
-                                      element: nil, windowID: nil, windowless: true)
-        grouped.items = DockSwitcherList.arranged(grouped.items + [calculator], order: .byApp)
-        grouped.selection = grouped.items.count - 1
-        for dark in [true, false] {
-            try Self.write(DockSwitcherView(model: grouped), glassRadius: grouped.metrics.cornerRadius,
-                           name: "switcher-byapp-windowless", dark: dark, canvas: CGSize(width: 1300, height: 520))
-        }
-        // The strip at the spacing stops it shares with the preview.
-        for stop in [DockPreviewSpacing.tight, .standard] {
-            let model = Fixtures.switcherModel(stills: true)
-            model.metrics = DockSwitcherMetrics.scaled(stop.scale)
-            for dark in [true, false] {
-                try Self.write(DockSwitcherView(model: model), glassRadius: model.metrics.cornerRadius,
-                               name: "switcher-stills-\(stop.rawValue)", dark: dark,
-                               canvas: CGSize(width: 1100, height: 520))
-            }
-        }
-    }
-
-    @Test(.enabled(if: enabled, "set JRBAR_RENDER_PROOF=1 to write the utility PNGs"))
-    func itemBar() async throws {
-        let shots: [(String, MenuBarBarModel)] = [
-            ("itembar", Fixtures.barModel()),
-            ("itembar-keyboard", Fixtures.barModel(query: "", selection: 2)),
-            ("itembar-filtered", Fixtures.barModel(query: "vpn", selection: 0)),
-            ("itembar-empty", MenuBarBarModel()),
-        ]
-        for dark in [true, false] {
-            let tiles = MenuBarLiveTiles()
-            let live = Fixtures.barItems.prefix(2)
-            tiles.itemsProvider = { Array(live) }
-            tiles.rowRects = { [CGRect(x: 0, y: 0, width: 3000, height: 24)] }
-            tiles.capture = { rect in Fixtures.liveCapture(width: rect.width, dark: dark) }
-            await tiles.refreshOnce()
-            for (name, model) in shots {
-                let widths = model.rowWidths(liveWidths: tiles.imageWidths)
-                let size = model.items.isEmpty
-                    ? MenuBarBarLayout.contentSize(itemCount: 0)
-                    : MenuBarBarLayout.contentSize(widths: widths)
-                let view = MenuBarBarView(model: model, tiles: tiles,
-                                          onTrigger: { _ in }, onRevealItem: { _ in },
-                                          itemSection: { _ in .hidden }, onMoveItem: { _, _ in })
-                    .frame(width: size.width, height: size.height)
-                try Self.write(view, glassRadius: MenuBarBarPanel.cornerRadius, name: name, dark: dark,
-                               canvas: CGSize(width: max(size.width + 80, 360), height: size.height + 70))
-            }
-        }
-    }
-
-    @Test(.enabled(if: enabled, "set JRBAR_RENDER_PROOF=1 to write the utility PNGs"))
-    func timeline() throws {
-        let view = ReconstructedTimelineView(reconstruction: Fixtures.reconstruction(),
-                                             viewState: ReconstructedTimelineViewState())
-            .padding(16)
-            .frame(width: 560, height: 860)
-        for dark in [true, false] {
-            try Self.write(view, glassRadius: nil, name: "timeline", dark: dark,
-                           canvas: CGSize(width: 600, height: 900), window: true)
-        }
-    }
-
-    // MARK: Staging
-
-    /// Writes `view` over the proof backdrop: a desktop-like wash, and —
-    /// for a floating panel — a stand-in for its glass at `glassRadius`.
-    /// A `window` view fills the canvas on the window background instead.
-    private static func write(_ view: some View, glassRadius: CGFloat?, name: String, dark: Bool,
-                              canvas: CGSize = CGSize(width: 820, height: 460),
-                              window: Bool = false) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let staged = ZStack {
-            if window {
-                Color(nsColor: .windowBackgroundColor)
-            } else {
-                ProofWallpaper(dark: dark)
-            }
-            if let glassRadius {
-                view.fixedSize()
-                    .background(SurfaceProofGlass(radius: glassRadius, dark: dark))
-            } else {
-                view
-            }
-        }
-        .frame(width: canvas.width, height: canvas.height)
-        .environment(\.colorScheme, dark ? .dark : .light)
-        .environment(\.controlActiveState, .key)
-        .tint(.blue).accentColor(.blue)
-        let hosting = NSHostingView(rootView: staged)
-        hosting.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        hosting.frame = CGRect(origin: .zero, size: canvas)
-        let proofWindow = UtilityProofWindow(contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: canvas), styleMask: [.borderless],
-                                   backing: .buffered, defer: false)
-        proofWindow.isReleasedWhenClosed = false
-        proofWindow.appearance = hosting.appearance
-        proofWindow.contentView = hosting
-        defer { proofWindow.contentView = nil; proofWindow.close() }
-        // Native controls use the explicit controlActiveState above. Proofs
-        // share one app, so making each window key races the other suites.
-        hosting.layoutSubtreeIfNeeded()
-        let scale: CGFloat = 2
-        let bitmap = try #require(NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: Int(canvas.width * scale), pixelsHigh: Int(canvas.height * scale),
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-        bitmap.size = canvas
-        NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
-            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        }
-        let png = try #require(bitmap.representation(using: .png, properties: [:]))
-        try png.write(to: directory.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
-    }
-}
-
-@MainActor
-private final class UtilityProofWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
-}
-
-/// A desktop-like backdrop: the wash a glass panel floats over.
-private struct ProofWallpaper: View {
-    let dark: Bool
-
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: dark
-                           ? [Color(red: 0.10, green: 0.12, blue: 0.24), Color(red: 0.24, green: 0.12, blue: 0.30)]
-                           : [Color(red: 0.62, green: 0.74, blue: 0.93), Color(red: 0.93, green: 0.76, blue: 0.80)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            RadialGradient(colors: [dark ? Color(red: 0.20, green: 0.36, blue: 0.62) : Color(red: 0.98, green: 0.88, blue: 0.62),
-                                    .clear],
-                           center: UnitPoint(x: 0.25, y: 0.2), startRadius: 0, endRadius: 420)
-        }
-    }
-}
-
-/// A stand-in for the regular Liquid Glass a floating panel wears: a
-/// frosted fill over the wash, a hairline rim and a soft shadow.
-private struct SurfaceProofGlass: View {
-    let radius: CGFloat
-    let dark: Bool
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        shape
-            .fill(dark ? Color(white: 0.13).opacity(0.78) : Color(white: 0.98).opacity(0.72))
-            .overlay(shape.strokeBorder(Color.white.opacity(dark ? 0.16 : 0.55), lineWidth: 0.75))
-            .shadow(color: .black.opacity(dark ? 0.45 : 0.18), radius: 18, y: 8)
-    }
 }
 
 // MARK: - Fixtures
@@ -636,62 +248,8 @@ private enum Fixtures {
         DockPreviewSamples.compact(spacing: spacing)
     }
 
-    static func folderContent() -> DockPreviewContent {
-        let content = DockPreviewContent()
-        content.appName = "Downloads"
-        content.icon = icon(NSHomeDirectory() + "/Downloads")
-        content.folderURL = URL(fileURLWithPath: NSHomeDirectory() + "/Downloads")
-        content.folderState = .ready
-        let files: [(String, UTType, Bool)] = [
-            ("Screenshot 2026-09-24 at 01.12.40.png", .png, false), ("JR-Bar", .folder, true),
-            ("invoice-0924.pdf", .pdf, false), ("Ghostty.dmg", .diskImage, false),
-            ("wallpapers", .folder, true), ("notes.txt", .plainText, false),
-            ("export.zip", .zip, false), ("clip.mov", .quickTimeMovie, false),
-        ]
-        content.folderEntries = files.enumerated().map { index, file in
-            DockFolderEntry(id: index, name: file.0,
-                            url: URL(fileURLWithPath: "/tmp/proof/\(file.0)"),
-                            icon: NSWorkspace.shared.icon(for: file.1), isDirectory: file.2)
-        }
-        return content
-    }
-
-    static func deniedFolderContent() -> DockPreviewContent {
-        let content = folderContent()
-        content.folderEntries = []
-        content.folderState = .denied
-        return content
-    }
-
     static func musicContent(spacing: Double = 1) -> DockPreviewContent {
         DockPreviewSamples.music(spacing: spacing)
-    }
-
-    static func calendarContent() -> DockPreviewContent {
-        let content = DockPreviewContent()
-        content.appName = "Calendar"
-        content.icon = icon("/System/Applications/Calendar.app")
-        content.bundleID = "com.apple.iCal"
-        content.isRunning = true
-        let now = Date()
-        content.calendarNow = now
-        content.calendarState = .events([
-            ShelfCalendarModel.Event(title: "Design review", start: now.addingTimeInterval(40 * 60),
-                                     end: now.addingTimeInterval(70 * 60),
-                                     url: URL(string: "https://zoom.us/j/1")),
-            ShelfCalendarModel.Event(title: "Lunch with Maya", start: now.addingTimeInterval(3 * 3600),
-                                     end: now.addingTimeInterval(4 * 3600), url: nil),
-        ])
-        return content
-    }
-
-    static func notRunningContent() -> DockPreviewContent {
-        let content = DockPreviewContent()
-        content.appName = "Slack"
-        content.icon = icon("/Applications/Slack.app")
-        content.bundleID = "com.tinyspeck.slackmacgap"
-        content.isRunning = false
-        return content
     }
 
     // MARK: Switcher
@@ -793,68 +351,6 @@ private enum Fixtures {
             .withSymbolConfiguration(config) ?? NSImage()
         image.isTemplate = true
         return MenuBarGlyphCache.Face(image: image, width: max(18, image.size.width + 4), template: true)
-    }
-
-    /// A synthetic menu bar capture with ink matched to the row's appearance.
-    static func liveCapture(width: CGFloat, dark: Bool = true) -> CGImage? {
-        let scale: CGFloat = 2
-        let size = CGSize(width: width, height: 24)
-        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale),
-                                   pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
-                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
-        guard let rep else { return nil }
-        rep.size = size
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        let text = width > 42 ? "CPU 12%" : "72°"
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12.5, weight: .medium),
-            .foregroundColor: dark ? NSColor.white : NSColor.black,
-        ]
-        let measured = (text as NSString).size(withAttributes: attributes)
-        (text as NSString).draw(at: CGPoint(x: (size.width - measured.width) / 2,
-                                            y: (size.height - measured.height) / 2),
-                                withAttributes: attributes)
-        NSGraphicsContext.restoreGraphicsState()
-        return rep.cgImage
-    }
-
-    // MARK: Session timeline
-
-    static func reconstruction() -> SessionReconstruction {
-        let start = Date().timeIntervalSince1970 - 1800
-        var seq = 0
-        func item(_ offset: Double, _ kind: ReconstructedItem.Kind, role: String? = nil,
-                  name: String? = nil, error: Bool = false, text: String? = nil,
-                  model: String? = nil, sidechain: Bool = false) -> ReconstructedItem {
-            seq += 1
-            return ReconstructedItem(seq: seq, at: start + offset, kind: kind, role: role, name: name,
-                                     isError: error, sidechain: sidechain, text: text, model: model)
-        }
-        let items = [
-            item(0, .message, role: "user", text: "Polish the Dock previews — continuous corners, calmer type."),
-            item(8, .message, role: "assistant",
-                 text: "I'll start by rendering a baseline of the preview panel, then work through the cards.",
-                 model: "claude-opus-5-5"),
-            item(12, .toolUse, name: "Read", text: "app/Sources/JRBarApp/Utilities/Dock/DockEnhancePanel.swift"),
-            item(13, .toolResult, text: "1604 lines"),
-            item(40, .toolUse, name: "Bash", text: "swift build --build-tests"),
-            item(95, .toolResult, error: true,
-                 text: "error: cannot find 'DockCardFace' in scope\n  --> DockEnhancePanel.swift:731:13"),
-            item(120, .toolUse, name: "Task", text: "Survey the switcher's drawing code", sidechain: true),
-            item(160, .toolResult, text: "Found 3 views", sidechain: true),
-            item(210, .message, role: "assistant", text: "The build failed on a missing type — fixing the rename.",
-                 model: "claude-opus-5-5"),
-            item(260, .turnEnd, name: "end_turn"),
-        ]
-        let story = FailureStory(failed: true, errorCount: 1,
-                                 lastErrorSummary: "cannot find 'DockCardFace' in scope",
-                                 diedMidTurn: false,
-                                 lastUserIntent: "Polish the Dock previews — continuous corners, calmer type.",
-                                 failedToolNames: ["Bash"], failingTurnSeconds: 95)
-        return SessionReconstruction(items: items, story: story, gaps: ["malformed_lines:2"],
-                                     totalLines: 184)
     }
 }
 

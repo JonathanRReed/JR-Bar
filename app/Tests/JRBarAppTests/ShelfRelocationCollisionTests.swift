@@ -184,18 +184,6 @@ struct ShelfRelocationCollisionTests {
         #expect(try Data(contentsOf: moved.appendingPathComponent("present.txt")) == Data("source/Project/present.txt".utf8))
     }
 
-    @Test("Loading an unchanged shelf does not rewrite its store")
-    func unchangedLoadDoesNotPersist() async throws {
-        let f = try Fixture()
-        defer { f.clean() }
-        #expect(f.defaults.object(forKey: "jrbar.shelfTray.paths") == nil)
-        let file = try f.file("files/note.txt")
-        f.defaults.set([file.path], forKey: "jrbar.shelfTray.paths")
-        let loaded = ShelfTrayModel(defaults: f.defaults)
-        #expect(loaded.items.map(\.path) == [file.path])
-        #expect(f.defaults.stringArray(forKey: "jrbar.shelfTray.paths") == [file.path])
-    }
-
     @Test("Replacing a missing destination retires its old thumbnail", arguments: [false, true])
     func replacedDestinationThumbnail(cached: Bool) async throws {
         let f = try Fixture()

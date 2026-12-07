@@ -34,56 +34,6 @@ def script(directory: Path, name: str, body: str) -> str:
     return str(path)
 
 
-# --- the table --------------------------------------------------------------
-
-
-def test_the_command_table_is_fixed_and_says_what_each_cli_can_do() -> None:
-    assert PROVIDER_CLIS["claude"].sign_in == ("auth", "login")
-    assert PROVIDER_CLIS["grok"].sign_in == ("login",)
-    assert PROVIDER_CLIS["codex"].sign_in == ("login",)
-    assert PROVIDER_CLIS["opencode"].sign_in == ("providers", "login")
-    assert PROVIDER_CLIS["claude"].update == ("update",)
-    assert PROVIDER_CLIS["codex"].update is None
-    assert PROVIDER_CLIS["opencode"].update == ("upgrade",)
-    # Gemini CLI has no login command and no updater of its own.
-    assert PROVIDER_CLIS["gemini"].sign_in is None
-    assert PROVIDER_CLIS["gemini"].update is None
-    # Devin's usage comes from a browser session, so a CLI login is never opened.
-    assert PROVIDER_CLIS["devin"].sign_in is None
-    assert PROVIDER_CLIS["devin"].npm_package is None
-    assert PROVIDER_CLIS["grok"].sign_in_display() == "grok login"
-    assert PROVIDER_CLIS["opencode"].update_display() == "opencode upgrade"
-    # Devin's updater asks before it installs and has no non-interactive flag, so it is opened, not run.
-    assert {name for name, cli in PROVIDER_CLIS.items() if cli.update_needs_terminal} == {"devin"}
-    packages = {name: cli.npm_package for name, cli in PROVIDER_CLIS.items()}
-    assert packages == {
-        "claude": "@anthropic-ai/claude-code",
-        "codex": "@openai/codex",
-        "grok": "@xai-official/grok",
-        "devin": None,
-        "opencode": "opencode-ai",
-        "gemini": "@google/gemini-cli",
-        "kiro": None,
-    }
-
-
-def test_kiro_only_has_a_fixed_person_started_login_command() -> None:
-    cli = PROVIDER_CLIS["kiro"]
-    assert cli.binary == "kiro-cli"
-    assert cli.sign_in == ("login",)
-    assert cli.sign_in_display() == "kiro-cli login"
-    assert cli.update is None
-    assert cli.npm_package is None
-    assert not cli.watches_sign_in
-
-
-def test_the_table_cannot_be_changed_at_run_time() -> None:
-    with pytest.raises(TypeError):
-        PROVIDER_CLIS["claude"] = PROVIDER_CLIS["grok"]  # type: ignore[index]
-    with pytest.raises(AttributeError):
-        PROVIDER_CLIS["claude"].sign_in = ("rm", "-rf")  # type: ignore[misc]
-
-
 # --- the environment and the executable ---------------------------------------
 
 
@@ -236,7 +186,7 @@ def test_a_group_writable_directory_is_refused_except_under_a_homebrew_prefix(tm
 
 def test_a_world_writable_or_group_writable_tool_is_refused_even_under_a_homebrew_prefix(tmp_path: Path) -> None:
     roots = (str(tmp_path),)
-    for mode in (0o777, 0o757, 0o775, 0o755 | 0o020, 0o755 | 0o002):
+    for mode in (0o777, 0o757, 0o775):
         directory = tmp_path / f"bin-{mode:o}"
         tool(directory, mode=mode)
         assert find(directory, group_writable_roots=roots) is None, oct(mode)

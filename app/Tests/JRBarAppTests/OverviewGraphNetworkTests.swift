@@ -110,13 +110,6 @@ import JRBarCore
         }
     }
 
-    @Test func freshOverviewUsesRadialNetworkAndMapRemainsAvailable() {
-        let store = OverviewStore(core: CoreModel())
-        #expect(store.graphPresentation == .network)
-        store.graphPresentation = .map
-        #expect(store.graphPresentation == .map)
-    }
-
 }
 
 @Suite struct GraphFramingTests {

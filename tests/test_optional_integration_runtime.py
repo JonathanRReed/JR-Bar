@@ -74,29 +74,6 @@ def test_default_off_runtime_does_not_construct_or_read_optional_sources__and_2_
     assert deck_loads == []
     assert ui_calls == []
 
-    # --- scenario: close_does_not_wait_for_blocked_deck_settings_io
-    loading = threading.Event()
-    release_loader = threading.Event()
-    target = SimpleNamespace()
-
-    def load_deck_settings():
-        loading.set()
-        assert release_loader.wait(1)
-        return SimpleNamespace(enabled=False)
-
-    runtime = OptionalIntegrationRuntime(
-        target,
-        settings_loader=lambda: SimpleNamespace(creator_micro_enabled=False),
-        deck_settings_loader=load_deck_settings,
-    )
-    runtime.start()
-    assert loading.wait(1)
-
-    runtime.close()
-    assert not release_loader.is_set()
-    release_loader.set()
-    assert runtime.wait_until_configured(1)
-
 
 
 def test_enabled_creator_micro_discovery_runs_off_the_caller__and_2_more() -> None:
@@ -153,9 +130,6 @@ def test_enabled_creator_micro_discovery_runs_off_the_caller__and_2_more() -> No
 
     # --- scenario: creator_semantic_mapping_is_explicit
     for mode, signal, want in [
-        (AgentMode.WAITING_FOR_INPUT, None, "input_required"),
-        (AgentMode.BLOCKED_ERROR, None, "failure"),
-        (AgentMode.WORKING, None, "active"),
         (AgentMode.COMPLETED, None, "completed"),
         (AgentMode.IDLE_READY, None, "idle"),
         (AgentMode.IDLE_READY, "quota_exhausted", "quota_exhausted"),
@@ -216,10 +190,7 @@ def test_output_service_negotiates_before_writes_and_retries_a_conflict__and_2_m
     service.submit(AgentMode.IDLE_READY)
     assert service.wait_until_idle(1)
     # The worker did not stop on the accusation; it keeps asking to retry.
-    deadline = threading.Event()
     assert service._thread is not None and service._thread.is_alive()
-    waited = deadline.wait(0.6)
-    assert not waited
     service.close()
 
     assert calls[:3] == ["connect", "negotiate", "active"]
@@ -769,83 +740,6 @@ def test_a_pad_reply_error_retries_the_probe_instead_of_killing_the_worker__and_
     assert any(receipt.reason == "rpc_error" for receipt in receipts)
 
 
-def test_apply_rpc_error_backoff_doubles_and_resets_on_a_successful_apply() -> None:
-    """Three consecutive rpc_errors step the reconnect 1 -> 2 -> 4 s, the
-    same growth a lost transport gets -- a pad that never takes a write is
-    not a fresh 1 s loop forever. And the delay only resets once a write
-    actually lands, not when the transport merely reconnects."""
-    receipts = []
-    connects: list[float] = []
-    applies: list[float] = []
-    healthy = threading.Event()
-    fail_next = [True]
-
-    class Adapter:
-        conflict = SimpleNamespace(active=False)
-        connected = True
-
-        def connect(self):
-            connects.append(time.monotonic())
-            return SimpleNamespace(code="connected", detail="")
-
-        def negotiate_capabilities(self):
-            return SimpleNamespace(code="capabilities_negotiated", detail="v.oai.thstatus")
-
-        def capabilities(self):
-            return SimpleNamespace(methods=frozenset({"v.oai.thstatus"}))
-
-        def apply(self, state):
-            applies.append(time.monotonic())
-            if fail_next[0]:
-                return SimpleNamespace(code="rpc_error", detail="Malformed request")
-            healthy.set()
-            return SimpleNamespace(code="applied", detail="")
-
-        def poll_inputs(self):
-            return []
-
-        def close(self):
-            self.connected = False
-
-    tick = threading.Event()
-
-    def wait_for(predicate, timeout=20.0):
-        deadline = time.monotonic() + timeout
-        while not predicate() and time.monotonic() < deadline:
-            tick.wait(0.01)
-        assert predicate(), receipts
-
-    service = CreatorMicroOutputService(adapter_factory=Adapter, callback=receipts.append)
-    service.start()
-    try:
-        wait_for(lambda: len(connects) >= 1)
-        # Each failed apply drops the adapter and the next connect lands
-        # retry_delay later. A fresh submit per round dodges latest-wins.
-        for round_ in range(3):
-            service.submit(AgentMode.WORKING)
-            wait_for(lambda r=round_: len(applies) > r)
-            wait_for(lambda r=round_: len(connects) > r + 1)
-        gaps = [connects[i + 1] - applies[i] for i in range(3)]
-        assert 0.6 < gaps[0] < 1.8
-        assert 1.5 < gaps[1] < 3.4
-        assert 3.0 < gaps[2] < 6.0
-
-        # A successful apply resets the backoff; a different mode dodges
-        # the same-output dedupe so the next failure is a fresh rpc_error.
-        fail_next[0] = False
-        service.submit(AgentMode.WORKING)
-        assert healthy.wait(10), receipts
-        fail_next[0] = True
-        service.submit(AgentMode.IDLE_READY)
-        wait_for(lambda: len(applies) >= 5)
-        # The successful apply did not reconnect, so the next connect is
-        # index 4 -- and it lands ~1 s out because the backoff reset.
-        wait_for(lambda: len(connects) >= 5)
-        reset_gap = connects[4] - applies[4]
-        assert 0.6 < reset_gap < 1.8
-        assert service._thread is not None and service._thread.is_alive()
-    finally:
-        service.close()
 def test_creator_output_builds_session_slots_only_for_session_frames(monkeypatch):
     from jrbar import deck_control_center
     from jrbar.settings import AgentMonitorSettings

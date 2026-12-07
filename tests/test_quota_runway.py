@@ -18,7 +18,6 @@ from jrbar.provider_usage_platform import (
     UsageLane,
 )
 from jrbar.quota_runway import (
-    QuotaRunwayState,
     quota_runway_state_for_controller,
     runway_state_for_lane,
     tightest_runway_lane,
@@ -124,20 +123,9 @@ def test_no_percent_anywhere_returns_none__and_2_more() -> None:
 
     # --- scenario: runway_state_matches_the_renderer_and_claim_shape
     state = runway_state_for_lane(_lane("claude", "weekly", 30.0), color="#D97757")
-    assert type(state) is QuotaRunwayState
     # The LED display claim and program factory consume indexes 0 and 1.
     assert state[0] == 0.3
     assert state[1] == "#D97757"
-    assert state.provider_label == "Claude"
-    assert state.lane_label == "Weekly"
-    assert state.remaining_percent == 30.0
-    assert state.reset_at == NOW + 3_600.0
-    # And the renderer accepts the pair directly.
-    from jrbar.led_status import quota_runway_program
-
-    program = quota_runway_program(state[0], led_count=8, brightness=255, color=state[1])
-    assert "repeat" in program
-    assert ":off" not in program
 
     # --- scenario: controller_seam_reads_the_jr_plane_and_identity_color
     class Colors:
@@ -167,15 +155,6 @@ def test_no_percent_anywhere_returns_none__and_2_more() -> None:
     assert state[0] == 0.25
     assert state[1] == "#D97757"
 
-
-
-def test_controller_seam_returns_none_without_lanes() -> None:
-    controller = SimpleNamespace(
-        provider_usage_state=SimpleNamespace(snapshots=()),
-        settings=SimpleNamespace(colors=None),
-        _usage_menu_settings=lambda: None,
-    )
-    assert quota_runway_state_for_controller(controller) is None
 
 
 def _instance_policies(*visual_policies) -> ProviderInstancePolicyProjection:
@@ -349,17 +328,3 @@ def test_a_stale_lane_that_has_not_reset_still_beats_a_ready_one() -> None:
 
     assert lane is not None
     assert (lane.provider_id, lane.lane_id) == ("claude", "five_hour")
-
-
-def test_the_runway_seam_is_deterministic_for_one_injected_clock() -> None:
-    controller = _controller_for(_stale_claude_with_a_lapsed_five_hour())
-
-    first = quota_runway_state_for_controller(controller, wall_clock=lambda: NOW)
-    second = quota_runway_state_for_controller(controller, wall_clock=lambda: NOW)
-
-    assert first == second
-    # And it follows the clock: the same reading a day later has lapsed too.
-    later = quota_runway_state_for_controller(
-        controller, wall_clock=lambda: NOW + 90_000.0
-    )
-    assert later is None

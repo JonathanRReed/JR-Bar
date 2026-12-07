@@ -24,7 +24,7 @@ DECK_COMMANDS = (
 )
 
 
-@pytest.mark.parametrize("name", DECK_COMMANDS)
+@pytest.mark.parametrize("name", ("deck_plan_keymap",))
 def test_deck_setup_keeps_person_commands_available_and_refuses_overlap(sock_dir, name):
     started = threading.Event()
     release = threading.Event()

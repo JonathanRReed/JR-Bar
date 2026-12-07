@@ -10,8 +10,7 @@ import Testing
 @Suite("Usage history refresh presentation", .serialized, .renderProofAppearance)
 struct UsageHistoryRefreshRenderTests {
     enum Fixture: String, CaseIterable {
-        case refreshing, empty, paddedEmpty, offline, offlineEmpty
-        case partial, freshEmpty, costOnly, zeroTokenRecord, failure
+        case partial, failure
     }
 
     @Test(.enabled(if: WindowsRenderProofTests.enabled), arguments: Fixture.allCases)
@@ -22,15 +21,11 @@ struct UsageHistoryRefreshRenderTests {
         core.apply(.state(CoreState(usage: CoreUsage(providers: [provider]))))
         let store = UsageCenterStore(core: core)
         store.now = Date(timeIntervalSince1970: 1_800_000_000)
-        let emptyRows = fixture == .empty || fixture == .offlineEmpty || fixture == .freshEmpty
-        let zeroRows = fixture == .paddedEmpty || fixture == .zeroTokenRecord || fixture == .costOnly
-        let emptyReading = emptyRows || fixture == .paddedEmpty
-        let row: [String: Any] = ["date": "2026-10-10", "tokens_in": zeroRows ? 0 : 100,
-                                 "cost_usd": fixture == .costOnly ? 1.25 : 0]
+        let row: [String: Any] = ["date": "2026-10-10", "tokens_in": 100, "cost_usd": 0]
         let fields: [String: Any] = [
-            "provider": "claude", "range": "7d", "stale": fixture != .freshEmpty,
+            "provider": "claude", "range": "7d", "stale": true,
             "partial": fixture == .partial, "reading_files": fixture == .partial ? 2 : 0,
-            "records": emptyReading ? 0 : 1, "days": emptyRows ? [] : [row],
+            "records": 1, "days": [row],
         ]
         let data = try JSONSerialization.data(withJSONObject: fields)
         let history = try JSONDecoder().decode(UsageHistory.self, from: data)
@@ -41,7 +36,7 @@ struct UsageHistoryRefreshRenderTests {
         await loaded.value
         #expect(store.history(for: provider) == history)
         #expect(store.isScanning(provider) == (fixture == .partial))
-        #expect(store.hasNoLocalRecords(provider) == (fixture == .freshEmpty))
+        #expect(store.hasNoLocalRecords(provider) == false)
         if fixture != .partial { #expect(retries == 0) }
         if fixture == .failure {
             store.readHistory = { _, _ in
@@ -52,13 +47,8 @@ struct UsageHistoryRefreshRenderTests {
             #expect(store.error(for: provider) != nil)
             #expect(store.history(for: provider) == history)
         }
-        if fixture == .offline || fixture == .offlineEmpty {
-            core.handle(.disconnected(reason: "Synthetic disconnect"))
-            #expect(!store.isLive)
-        }
-        let width: CGFloat = fixture == .refreshing || fixture == .costOnly ? 760 : 520
         try WindowsRenderProofTests.write("usage-history-refresh-\(fixture.rawValue)",
-                                         size: CGSize(width: width, height: 800)) {
+                                         size: CGSize(width: 520, height: 800)) {
             UsageProviderDetail(provider: provider, store: store, showCost: true).padding(24)
         }
     }

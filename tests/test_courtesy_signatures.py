@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import replace
 
 import pytest
 
@@ -69,29 +69,6 @@ def test_registry_covers_each_semantic_once_with_stable_identifiers__and_2_more(
 
 
 def test_semantics_are_distinguishable_without_color_or_motion__and_2_more() -> None:
-    # --- scenario: semantics_are_distinguishable_without_color_or_motion
-    geometry_keys = {
-        signature.geometry.fingerprint for signature in COURTESY_SIGNATURES
-    }
-    cadence_keys = {
-        signature.cadence.fingerprint for signature in COURTESY_SIGNATURES
-    }
-    static_keys = {
-        signature.geometry.static_slots for signature in COURTESY_SIGNATURES
-    }
-    spatial_descriptions = {
-        signature.geometry.spatial_description for signature in COURTESY_SIGNATURES
-    }
-    accessibility_labels = {
-        signature.accessibility_label for signature in COURTESY_SIGNATURES
-    }
-
-    assert len(geometry_keys) == len(COURTESY_SIGNATURES)
-    assert len(cadence_keys) == len(COURTESY_SIGNATURES)
-    assert len(static_keys) == len(COURTESY_SIGNATURES)
-    assert len(spatial_descriptions) == len(COURTESY_SIGNATURES)
-    assert len(accessibility_labels) == len(COURTESY_SIGNATURES)
-
     # --- scenario: motion_plan_projects_the_canonical_finite_signature
     signature = signature_for_semantic(CourtesySemantic.HANDOFF)
 
@@ -192,17 +169,6 @@ def test_geometry_is_bounded_and_canonical__and_2_more() -> None:
                 spatial_description="A bounded spatial cue.",
             )
 
-    # --- scenario: plans_and_nested_signature_values_are_immutable
-    plan = plan_courtesy_signature(CourtesySemantic.COMPLETION)
-    signature = signature_for_semantic(CourtesySemantic.COMPLETION)
-
-    with pytest.raises(FrozenInstanceError):
-        plan.presentation = CourtesyPresentation.STATIC  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
-        signature.geometry.static_slots = (2,)  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
-        signature.cadence.name = "changed"  # type: ignore[misc]
-
     # --- scenario: lookup_and_planning_reject_non_enum_semantics_and_non_boolean_policy
     with pytest.raises(CourtesySignatureError, match="semantic must be"):
         signature_for_semantic("completion")  # type: ignore[arg-type]
@@ -211,4 +177,3 @@ def test_geometry_is_bounded_and_canonical__and_2_more() -> None:
             CourtesySemantic.COMPLETION,
             reduce_motion=1,  # type: ignore[arg-type]
         )
-

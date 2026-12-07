@@ -38,13 +38,10 @@ def verdict(program: str, led_count: int = 8) -> str | None:
         "; a note\n#ffffff",
         "#\n#ffffff",
         "# a note\n#ffffff",
-        "#\ta note\n#ffffff",
         # Empty segments are ignored.
         "0:#ff0000 1s;; 1:#00ff00 1s",
         # Separate segments for a colour list and indexes.
         "#ff0000; 0:#00ff00",
-        # Three fraction digits kept, the rest dropped.
-        "#ff00ff 0.3333s",
         # A repeat after a lit line, with or without a count.
         "#ff0000 200ms none\nrepeat 10",
         "#ff0000 200ms none\nrepeat 65535",

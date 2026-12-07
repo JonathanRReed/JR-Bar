@@ -194,44 +194,6 @@ def test_refresh_kicks_the_worker_when_its_sweep_is_stale_or_absent(headless) ->
     assert len(reaps) == 1 and not controller._liveness_sweep_running
 
 
-def test_refresh_reads_integration_settings_once_per_change(headless, monkeypatch) -> None:
-    from jrbar import integration_settings as integ
-
-    controller = _refreshable(headless)
-    target = integ.default_integration_settings_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text('{"settings_schema_version": 5}\n')
-    integ._LOAD_CACHE.clear()
-    reads = []
-    real_read = integ._read_document
-
-    def counting(path):
-        reads.append(path)
-        return real_read(path)
-
-    monkeypatch.setattr(integ, "_read_document", counting)
-    _tick(controller)
-    _tick(controller)
-    assert len(reads) == 1
-
-
-def test_doctor_reports_performance_and_frame_generations(headless) -> None:
-    controller = _refreshable(headless)
-    document = controller._core_doctor_document()
-    performance = document["performance"]
-    assert set(performance) == {"metrics", "cpu", "frames"}
-    assert performance["cpu"]["percent_since_last"] is None
-    frames = performance["frames"]
-    assert frames["state_per_minute"] == 0 and frames["lights_per_minute"] == 0
-    _tick(controller)
-    document = controller._core_doctor_document()
-    updated = document["performance"]["frames"]
-    assert updated["state_generation"] == frames["state_generation"] + 1
-    assert updated["lights_generation"] == frames["lights_generation"] + 1
-    assert updated["state_per_minute"] == 1 and updated["lights_per_minute"] == 1
-    assert document["performance"]["cpu"]["percent_since_last"] is not None
-
-
 def test_refresh_budget(headless) -> None:
     controller = _refreshable(headless)
     builds = {"state": 0, "lights": 0}

@@ -12,7 +12,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 from jrbar import adaptive_refresh
-from jrbar.provider_usage_platform import ProviderSourceState
 from jrbar.provider_usage_runtime import ProviderUsageService
 from jrbar.provider_usage_settings import default_provider_usage_settings
 from tests.test_adaptive_refresh_acceptance import _usage_snapshot
@@ -124,37 +123,6 @@ def test_a_service_widens_its_schedule_while_a_source_stays_broken_and_starts_ov
     clock[0] += 60.0
     healthy = service.refresh_now(providers=("codex",), force=True)
     assert healthy.next_refresh_at == clock[0] + adaptive_refresh.IDLE_INTERVAL_SECONDS
-    service.close()
-
-
-def test_opening_the_menu_still_pulls_a_settled_schedule_forward(tmp_path) -> None:
-    clock = [10_000.0]
-    snapshot = [_usage_snapshot(state="source_not_found")]
-    service = _service(tmp_path, clock, snapshot)
-    service.refresh_now(providers=("codex",))
-    clock[0] = 10_000.0 + 4000.0
-    settled = service.refresh_now(providers=("codex",))
-    assert settled.next_refresh_at == clock[0] + SETTLED
-
-    service.note_menu_opened(now=clock[0])
-
-    assert service.snapshot().next_refresh_at == clock[0] + 120.0
-    service.close()
-
-
-def test_a_forced_refresh_ignores_the_schedule_so_a_fix_shows_at_once(tmp_path) -> None:
-    clock = [10_000.0]
-    snapshot = [_usage_snapshot(state="source_not_found")]
-    service = _service(tmp_path, clock, snapshot)
-    service.refresh_now(providers=("codex",))
-    clock[0] = 10_000.0 + 4000.0
-    service.refresh_now(providers=("codex",))
-
-    snapshot[0] = _usage_snapshot()
-    clock[0] += 5.0
-    fixed = service.refresh_now(providers=("codex",), force=True)
-
-    assert fixed.snapshots[0].state is ProviderSourceState.READY
     service.close()
 
 

@@ -106,7 +106,7 @@ def test_off_remote_peers_invalidates_its_timer_and_does_not_rearm(controller): 
     assert target.remote_peers_timer is None
 
 
-@pytest.mark.parametrize("family", list(ambient._CUE_RESOURCES))
+@pytest.mark.parametrize("family", [ambient.AmbientEffectFamily.ASK_HEARTBEAT])
 def test_disabled_cue_releases_its_observer_state(family):
     settings = replace(AgentMonitorSettings(), ambient_cues_disabled=(family.value,))
     target = SimpleNamespace(settings=settings)

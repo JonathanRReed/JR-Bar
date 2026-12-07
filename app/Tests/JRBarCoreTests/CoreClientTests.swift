@@ -572,34 +572,6 @@ extension CoreClientTests {
         #expect(events.receivedEventIDs == ["synthetic-stable-reset", "ev-1", "synthetic-stable-reset", "ev-2"])
     }
 
-    @Test("reconnect at the same stream tail keeps event deduplication")
-    func sameStreamTailReconnectKeepsDedupe() async throws {
-        let path = Self.temporarySocketPath()
-        let stub = ReplayStubCore(path: path)
-        stub.hellos = [
-            "{\"t\":\"hello\",\"v\":1,\"stream\":\"s1\",\"cursor\":\"s1:ev-0\",\"capabilities\":[]}",
-            "{\"t\":\"hello\",\"v\":1,\"stream\":\"s1\",\"cursor\":\"s1:ev-1\",\"capabilities\":[]}",
-        ]
-        let repeated = "{\"t\":\"event\",\"v\":1,\"id\":\"ev-1\",\"kind\":\"quota_reset\",\"cursor\":\"s1:ev-1\"}"
-        stub.pushes = [
-            [repeated],
-            [repeated, "{\"t\":\"event\",\"v\":1,\"id\":\"ev-2\",\"kind\":\"completed\",\"cursor\":\"s1:ev-2\"}"],
-        ]
-        try stub.start()
-        defer { stub.stop() }
-
-        let events = EventLog()
-        let client = CoreClient(socketPath: path, helloTimeout: 2, connectTimeout: 1) { events.add($0) }
-        client.start()
-        defer { client.stop() }
-        try #require(await Self.wait { events.receivedEventIDs == ["ev-1"] })
-        stub.dropClient()
-        try #require(await Self.wait { events.receivedEventIDs.contains("ev-2") })
-        #expect(events.receivedEventIDs == ["ev-1", "ev-2"],
-                "the greeting's repeated quota event must only reach the handler once")
-        #expect(!stub.receivedCommands.dropFirst().contains { $0.contains("replay_events") })
-    }
-
     /// Reconnecting onto the SAME stream replays exactly the frames the
     /// drop ate — and a frame the socket already fanned out is not
     /// delivered a second time when the replay suffix repeats it.

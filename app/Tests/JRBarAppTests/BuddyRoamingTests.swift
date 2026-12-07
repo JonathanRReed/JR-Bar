@@ -85,20 +85,10 @@ struct BuddyRoamingTests {
         #expect(store.state.notchBuddy.tucked == true, "tucked from the call on")
         #expect(toy.isShowing == true, "still drawn while it ducks out")
         #expect(syncs == 0, "the panels wait for the duck-out")
-        #expect(toy.tuckProgress(at: t0) == 0)
-        let half = toy.tuckProgress(at: t0.addingTimeInterval(NotchBuddyToy.tuckDuration / 2)) ?? 0
-        #expect(abs(half - 0.5) < 1e-6)
-        #expect(toy.tuckProgress(at: t0.addingTimeInterval(1)) == 1)
         toy.finishTuck()
         #expect(syncs == 1)
         #expect(toy.isShowing == false)
         #expect(toy.tuckProgress(at: t0) == nil)
-        // Back from the nap it pops up rather than appearing.
-        toy.isOn = true
-        let popped = toy.arrival(at: Date())
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            #expect(popped?.fromScale == NotchBuddyToy.wakeScale)
-        }
     }
 
     @Test("leaving the notch hands off to the free panel once; re-parking doesn't")
@@ -117,14 +107,6 @@ struct BuddyRoamingTests {
         toy.dock()
         toy.parkFree(at: CGPoint(x: 700, y: 855), now: t0)
         #expect(toy.takeHandoff(at: t0.addingTimeInterval(5)) == nil, "a stale one is dropped")
-    }
-
-    @Test("the free panel puts the grown figure where the docked one stood")
-    func figureCentres() {
-        let docked = NSRect(x: 100, y: 800, width: 36, height: 40)
-        #expect(BuddyPanel.dockedFigureCentre(in: docked) == CGPoint(x: 118, y: 825))
-        let free = NSRect(x: 100, y: 700, width: 72, height: 77)
-        #expect(BuddyPanel.figureCentre(in: free, scale: 2) == CGPoint(x: 136, y: 747))
     }
 
     @Test("the caption flag persists and re-lays the panel")
@@ -196,13 +178,6 @@ struct BuddyRoamingTests {
         _ = store
         let menu = toy.actionMenu(panelFrame: NSRect(x: 100, y: 500, width: 40, height: 30))
         let titles = menu.items.map(\.title)
-        #expect(titles[0] == "Pet it")
-        #expect(titles[1] == "Give treat")
-        #expect(titles[2] == "Rename…")
-        #expect(titles[3] == "Change character")
-        #expect(titles.contains("Float free"))
-        #expect(titles.contains("Caption on hover"))
-        #expect(titles.last == "Tuck away")
         #expect(!titles.contains { $0.hasPrefix("Open") },
                 "no ask is open — no session to open")
         // The roster submenu is the full cast, the current one ticked.

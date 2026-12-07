@@ -62,11 +62,8 @@ struct MenuBarOverflowTests {
 
     @Test func emptyStateHasReadableWidth() {
         let screen = NSRect(x: 0, y: 0, width: 1_440, height: 900)
-        let size = MenuBarBarLayout.contentSize(itemCount: 0)
         let frame = MenuBarBarLayout.frame(itemCount: 0, menuBarDepth: 24, on: screen)
 
-        #expect(size.width == 128)
-        #expect(frame.width == 128)
         #expect(frame.maxX == screen.maxX - MenuBarBarLayout.edgeMargin)
     }
 

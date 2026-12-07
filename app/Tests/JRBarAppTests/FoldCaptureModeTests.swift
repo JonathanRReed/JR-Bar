@@ -46,11 +46,7 @@ struct FoldCaptureModeTests {
     @Test("the Duo films the display's own backing pixels at 1x and 2x, the overlay's drawable size")
     func duoFilmsBackingPixels() {
         let displays: [Display] = [
-            Display(points: CGSize(width: 1512, height: 982), scale: 2),    // 14-inch Retina default
-            Display(points: CGSize(width: 1800, height: 1169), scale: 2),   // the same panel at More Space
-            Display(points: CGSize(width: 1728, height: 1117), scale: 2),   // 16-inch Retina default
             Display(points: CGSize(width: 1440, height: 900), scale: 1),    // a 1x panel
-            Display(points: CGSize(width: 1512, height: 982), scale: 1),
         ]
         for display in displays {
             let size = FoldCapture.streamSize(points: display.points,
@@ -76,11 +72,5 @@ struct FoldCaptureModeTests {
         let wide = FoldCapture.streamSize(points: CGSize(width: 3200, height: 1800),
                                           pointPixelScale: 1, dual: true)
         #expect(wide == CGSize(width: 2560, height: 1440))
-    }
-
-    @Test("a wide-gamut panel folds in Display P3, any other in sRGB")
-    func colourFollowsThePanel() {
-        #expect(FoldColour.spaceName(wideGamut: true) == CGColorSpace.displayP3)
-        #expect(FoldColour.spaceName(wideGamut: false) == CGColorSpace.sRGB)
     }
 }

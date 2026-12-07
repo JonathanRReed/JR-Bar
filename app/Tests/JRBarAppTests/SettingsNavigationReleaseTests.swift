@@ -58,11 +58,6 @@ struct SettingsNavigationReleaseTests {
         try await closeReleasesRealSettings(keyed: false)
     }
 
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func nativeKeyWindowReleasesRealSettingsHostingGraph() async throws {
-        try await closeReleasesRealSettings(keyed: true)
-    }
-
     private func closeReleasesRealSettings(keyed: Bool) async throws {
         let app = NSApplication.shared
         let previousPolicy = app.activationPolicy()
@@ -100,59 +95,6 @@ struct SettingsNavigationReleaseTests {
         #expect(root == nil)
         #expect(captured.hosts.allSatisfy { $0.value == nil },
                 "surviving Settings hosts: \(captured.hosts.compactMap { $0.value }.map { String(reflecting: type(of: $0)) })")
-        #expect(captured.storage.allSatisfy { $0.value == nil })
-    }
-
-    private struct LegacyGroupedForm: View {
-        var body: some View {
-            NavigationSplitView {
-                List { Text("Synthetic sidebar") }
-            } detail: {
-                Form {
-                    Section("Synthetic group") {
-                        Toggle("Synthetic switch", isOn: .constant(false)).help("Synthetic switch help")
-                        TextField("Synthetic field", text: .constant("Synthetic value")).help("Synthetic field help")
-                    }
-                }
-                .formStyle(.grouped)
-            }
-        }
-    }
-
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func legacyGroupedFormReleasesActualRevealStorageAfterNativeClose() async throws {
-        let app = NSApplication.shared
-        let previousPolicy = app.activationPolicy()
-        app.setActivationPolicy(.regular)
-        defer { app.setActivationPolicy(previousPolicy) }
-        let window = NavigationProofWindow(contentRect: NSRect(x: -20000, y: -20000, width: 820, height: 620),
-                                           styleMask: SettingsWindowController.windowStyle, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let delegate = NavigationCloseDelegate()
-        window.delegate = delegate
-        defer {
-            if window.contentViewController != nil { window.close() }
-            withExtendedLifetime(delegate) {}
-        }
-        weak var root: NSViewController?
-        autoreleasepool {
-            let attached = WindowContentLifecycle.attach(to: window, title: "Synthetic legacy form") {
-                SettingsHostingController(rootView: AnyView(CheckedContent(content: LegacyGroupedForm())))
-            }
-            root = attached
-            attached.view.layoutSubtreeIfNeeded()
-            window.recalculateKeyViewLoop()
-        }
-        try await renderOffscreen(window)
-        let captured = autoreleasepool { graph(in: window) }
-        print("Legacy grouped Form: hosts=\(captured.hosts.count), actualRevealStorage=\(captured.storage.count), key=\(window.isKeyWindow)")
-        #expect(captured.hosts.count > 1)
-        #expect(!captured.storage.isEmpty, "the legacy fixture must create actual SwiftUI reveal storage")
-        autoreleasepool { window.close() }
-        await drainMainQueue()
-        flushWindowUpdates()
-        #expect(root == nil)
-        #expect(captured.hosts.allSatisfy { $0.value == nil })
         #expect(captured.storage.allSatisfy { $0.value == nil })
     }
 
@@ -194,11 +136,4 @@ private final class NavigationProofWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
-}
-
-@MainActor
-private final class NavigationCloseDelegate: NSObject, NSWindowDelegate {
-    func windowWillClose(_ notification: Notification) {
-        if let window = notification.object as? NSWindow { WindowContentLifecycle.detach(from: window) }
-    }
 }

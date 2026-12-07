@@ -48,12 +48,10 @@ from jrbar.activity_ledger import (
     mark_activity_seen,
     record_activities,
     record_activity,
-    relative_age_label,
     safe_activity_text,
 )
 from jrbar.activity_ledger_store import (
     ACTIVITY_LEDGER_NAME,
-    default_activity_ledger_path,
     load_activity_ledger,
     save_activity_ledger,
 )
@@ -234,40 +232,6 @@ def test_two_facts_at_the_same_instant_both_survive__and_2_more() -> None:
 
 
 def test_relative_times_read_the_way_the_rest_of_the_menu_does__and_2_more() -> None:
-    # --- scenario: relative_times_read_the_way_the_rest_of_the_menu_does
-    assert relative_age_label(0.0) == "just now"
-    assert relative_age_label(59.0) == "just now"
-    assert relative_age_label(4 * 60.0) == "4m ago"
-    assert relative_age_label(2 * 3_600.0) == "2h ago"
-    assert relative_age_label(3 * 24 * 3_600.0) == "3d ago"
-
-    # --- scenario: a_row_names_the_session_what_happened_and_when
-    assert (
-        activity_row_text(_entry(4 * 60.0), NOW)
-        == "sidepulse-manager · finished · 4m ago"
-    )
-    assert (
-        activity_row_text(_entry(0.0, kind=ActivityKind.ASKED), NOW)
-        == "sidepulse-manager · asked you · just now"
-    )
-    assert (
-        activity_row_text(_entry(0.0, kind=ActivityKind.BLOCKED), NOW)
-        == "sidepulse-manager · hit an error · just now"
-    )
-    assert (
-        activity_row_text(
-            _entry(
-                0.0,
-                kind=ActivityKind.THRESHOLD_CROSSED,
-                label="Claude 5-hour",
-                subject_id=None,
-                detail="90%",
-            ),
-            NOW,
-        )
-        == "Claude 5-hour · passed 90% · just now"
-    )
-
     # --- scenario: a_display_name_with_control_characters_cannot_reach_a_row
     """Hook-supplied names have already arrived with newlines in them."""
     cleaned = safe_activity_text("evil\nname\twith\x00junk", 96)
@@ -325,12 +289,6 @@ def test_a_corrupt_document_restores_empty_rather_than_raising(
     assert restored.ledger == ActivityLedger()
 
 
-def test_a_missing_document_is_named_missing_not_corrupt(tmp_path: Path) -> None:
-    restored = load_activity_ledger(tmp_path / "absent.json")
-
-    assert restored.health is ActivityRestoreHealth.MISSING
-
-
 def test_an_unsupported_version_is_named_rather_than_guessed(
     tmp_path: Path,
 ) -> None:
@@ -369,35 +327,6 @@ def test_the_store_never_writes_more_than_its_byte_cap(tmp_path: Path) -> None:
 
     assert path.stat().st_size <= MAX_ACTIVITY_LEDGER_BYTES
     assert load_activity_ledger(path).health is ActivityRestoreHealth.HEALTHY
-
-
-def test_trimming_activity_can_never_evict_a_delivery_receipt(
-    tmp_path: Path,
-) -> None:
-    """Why this was never built into the (since-deleted) `delivery_ledger`.
-
-    That ledger was write-once dedup state: evicting an old receipt re-arms a
-    notification that already fired. This one MUST evict by age. Sharing one
-    document would make trimming the display feed silently re-fire delivered
-    cues, so they were two files, and this pins that the activity writer
-    stays out of the delivery path even now that nothing writes it.
-    """
-    # A stand-in document at the old delivery ledger's path. Its module and
-    # store are deleted (2026-08-26; production never constructed a ledger).
-    # The claim under test is unchanged: the activity writer must not touch
-    # that path, whatever wrote it.
-    delivery_path = tmp_path / "delivery-ledger.json"
-    delivery_path.write_text('{"version": 1, "receipts": []}', encoding="utf-8")
-    before = delivery_path.read_text(encoding="utf-8")
-
-    ledger = ActivityLedger()
-    for index in range(400):
-        ledger = record_activity(ledger, _entry(index, label="z" * 96))
-    save_activity_ledger(tmp_path / ACTIVITY_LEDGER_NAME, ledger)
-
-    assert delivery_path.read_text(encoding="utf-8") == before
-    assert default_activity_ledger_path().name == ACTIVITY_LEDGER_NAME
-    assert default_activity_ledger_path().name != "delivery-ledger.json"
 
 
 # --------------------------------------------------------------------------

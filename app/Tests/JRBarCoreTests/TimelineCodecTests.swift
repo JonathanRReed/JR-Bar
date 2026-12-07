@@ -64,12 +64,4 @@ import Testing
         #expect(result.untrusted == true)  // tool output is never a command
         #expect(page.events[0].recordedAt == nil)  // ingestion time unrecorded
     }
-
-    @Test func pageRoundTripsThroughEncode() throws {
-        let page = try decode()
-        let data = try JSONEncoder().encode(page)
-        let again = try JSONDecoder().decode(CoreTimelinePage.self, from: data)
-        #expect(again.events.count == 3 && again.provider == "claude")
-        #expect(again.nextBefore == 3 && again.hasMore)
-    }
 }

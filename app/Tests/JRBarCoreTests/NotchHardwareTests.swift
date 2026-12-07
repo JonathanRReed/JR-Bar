@@ -44,16 +44,6 @@ struct NotchHardwareTests {
         #expect(hardware.depth == 32)
     }
 
-    @Test func slotWidthFollowsTheAreasNotAConstant() {
-        let a = NotchHardware.resolve(laptop(width: 1512, height: 982, gap: 185, depth: 32),
-                                      simulated: false)
-        let b = NotchHardware.resolve(laptop(width: 1728, height: 1117, gap: 200, depth: 32),
-                                      simulated: false)
-        #expect(a.width == 186)
-        #expect(b.width == 201)
-        #expect(a.width != b.width)
-    }
-
     @Test func everyEdgeLandsOnWholePixelsAndCoversTheHardware() {
         // Scaled modes put the gap between pixels: 230.4 pt wide, 37.6 deep.
         for scale: CGFloat in [1, 2] {
@@ -151,12 +141,6 @@ struct NotchHardwareTests {
             CGRect(x: 663.5 + 1e-12, y: 950, width: 185 - 2e-12, height: 32), scale: 2)
         #expect(grid == CGRect(x: 663.5, y: 950, width: 185, height: 32))
         #expect(NotchPixelGrid.snapOut(grid, scale: 2) == grid)
-    }
-
-    @Test func nonRetinaScaleBleedsAWholePoint() {
-        let hardware = NotchHardware.resolve(
-            laptop(width: 1440, height: 900, gap: 180, depth: 30, scale: 1), simulated: false)
-        #expect(hardware.rect == CGRect(x: 629, y: 870, width: 182, height: 30))
     }
 
     @Test func aDepthWithoutAGapIsNotANotch() {

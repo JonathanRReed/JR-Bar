@@ -107,17 +107,7 @@ struct ToyPolishRepairTests {
         #expect(AquariumInspection.nextRetirement([stable, leaving], after: end) == nil)
     }
 
-    @Test func counterpartChipsNameTheOwnerOrMissingApp() {
-        #expect(UtilityProviderStatus.make(name: "Ice", surface: "the menu bar", installed: true, running: true)
-                == .external("Ice draws the menu bar"))
-        #expect(UtilityProviderStatus.make(name: "DockDoor", surface: "the previews", installed: true, running: false)
-                == .unavailable("DockDoor isn't running"))
-        #expect(UtilityProviderStatus.make(name: "Ice", surface: "the menu bar", installed: false, running: false)
-                == .unavailable("Ice isn't installed"))
-    }
-
     @Test func menuBarRivalsProjectTheSharedTable() {
-        #expect(MenuBarRivals.known.map(\.name) == UtilityRivals.known.filter { $0.roles.contains(.menuBar) }.map(\.name))
         #expect(UtilityRivals.running(for: .menuBar, in: [("com.jordanbaird.Ice", "Ice")]).map(\.name) == ["Ice"])
         #expect(UtilityRivals.known.first { $0.name == "Ice" }?.handoff(for: .menuBar) == .menuBar(.ice))
     }

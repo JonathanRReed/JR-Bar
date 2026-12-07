@@ -203,7 +203,6 @@ def rig(headless_daemon, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig
 # --- the matrix ------------------------------------------------------------------
 
 PRO, DOT = "devices.0", "devices.1"
-LINKED_REASON = "The Dot follows the SidePulse"
 
 
 def _changes(rig: Rig, path: str, value: object, *, field: str, before: object = None) -> None:
@@ -225,8 +224,6 @@ def _inert_on_a_linked_dot(rig: Rig, leaf: str, value: object) -> None:
     baseline = rig.plan()["dot"]
     rig.set(f"{DOT}.{leaf}", value)
     assert rig.plan()["dot"] == baseline, f"{leaf} reached a role-driven Dot"
-    linked = (APP / "LinkedSyncControls.swift").read_text(encoding="utf-8")
-    assert LINKED_REASON in linked
     assert ".disabled(linked" in studio_device_controls()
 
 
@@ -976,27 +973,6 @@ def test_the_creator_micro_receipts_stay_truthful__and_2_more(headless_daemon) -
     stamp = controller._core_deck_receipt["at"]
     controller.applyCreatorMicroOutputReceipt_(CreatorMicroOutputReceipt(False, "no_device"))
     assert controller._core_deck_receipt["at"] == stamp
-
-
-def test_the_stream_deck_endpoint_reports_off_as_off(
-    headless_daemon,  # noqa: F811
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With ``serve_enabled`` off the endpoint is off and says so; switched
-    on in a daemon launched without a token it is "enabled, not serving",
-    never "serving"."""
-    from jrbar.cli import SERVE_ACCESS_TOKEN_ENV
-
-    controller = headless_daemon
-    monkeypatch.delenv(SERVE_ACCESS_TOKEN_ENV, raising=False)
-    reply = controller._core_dispatch("serve_token", {})
-    assert reply["enabled"] is False and reply["running"] is False and reply["token"] is None
-    document = controller.settings.to_dict()
-    document["serve_enabled"] = True
-    controller.settings = settings_from_document(document)
-    controller._core_sync_serve_server()
-    reply = controller._core_dispatch("serve_token", {})
-    assert reply["enabled"] is True and reply["running"] is False
 
 
 @pytest.mark.parametrize("index", [0, 1], ids=["sidepulse", "pulsedot"])

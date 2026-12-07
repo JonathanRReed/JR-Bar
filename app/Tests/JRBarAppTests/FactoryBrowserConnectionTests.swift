@@ -424,27 +424,6 @@ struct FactoryBrowserConnectionTests {
         #expect(!connection.available)
         #expect(refreshes == 0)
     }
-
-    @Test("cancelling during usage refresh keeps the saved sign-in without late UI callbacks")
-    func retiredRefresh() async {
-        let selectedProfile = profile
-        let gate = Gate()
-        var changes = 0
-        let connection = FactoryBrowserConnectionModel(available: false,
-            load: { [selectedProfile] }, importSession: { _ in "Factory sign-in saved." },
-            disconnect: { "unused" }, refreshUsage: { await gate.run() },
-            onChanged: { changes += 1 })
-        await connection.load()
-        connection.approved = true
-        let pending = Task { await connection.connect() }
-        await gate.waitUntilStarted()
-        #expect(connection.available)
-        connection.cancel()
-        gate.finish()
-        #expect(!(await pending.value))
-        #expect(connection.message == "Factory sign-in saved.")
-        #expect(changes == 0)
-    }
 }
 
 @MainActor

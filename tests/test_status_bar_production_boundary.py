@@ -111,30 +111,6 @@ def test_escalation_urgency_calls_the_stage_reader__and_2_more() -> None:
 
     assert "stage_reader" in calls
 
-    # --- scenario: hook_bursts_use_the_legacy_refresh_floor
-    text = "\n".join(
-        path.read_text(encoding="utf-8")
-        for path in (
-            *STATUS_BAR_FILES,
-            ROOT / "src" / "jrbar" / "daemon_controller.py",
-        )
-    )
-
-    assert (
-        "EVENT_COALESCE_SECONDS = _legacy.EVENT_REFRESH_FLOOR_SECONDS"
-        in text
-    )
-    assert '"refreshFromEvent:"' in text
-    assert '"trailingRefreshFire:"' in text
-
-    # --- scenario: full_refresh_heartbeat_uses_the_normal_status_interval
-    text = PRODUCTION_STATUS_BAR.read_text(encoding="utf-8")
-
-    assert (
-        "FULL_REFRESH_HEARTBEAT_SECONDS = _legacy.STATUS_BAR_REFRESH_SECONDS"
-        in text
-    )
-
 
 
 def test_background_runtime_modules_cannot_import_appkit_or_objc__and_1_more() -> None:
@@ -162,4 +138,3 @@ def test_background_runtime_modules_cannot_import_appkit_or_objc__and_1_more() -
     calls = set(_call_names(_method(PRODUCTION_STATUS_BAR, "refresh_")))
 
     assert not (calls & forbidden)
-

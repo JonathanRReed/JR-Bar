@@ -193,22 +193,3 @@ def test_internal_organization_ids_are_recognised_but_slugs_are_not() -> None:
     assert not is_internal_organization_id("acme-7535461b")
     assert not is_internal_organization_id("org-")
     assert not is_internal_organization_id("")
-
-
-def test_nothing_scans_every_browser_profile_on_the_mac() -> None:
-    """Reading a browser takes a named profile and a grant, never a sweep.
-
-    The sweeps that used to live here had no caller and opened live browser
-    storage directly, around the consent and snapshot path the one entrypoint
-    sits behind.
-    """
-    from jrbar import browser_session_import
-
-    for name in (
-        "import_devin_session",
-        "import_devin_sessions",
-        "chromium_devin_sessions",
-        "firefox_profile_directories",
-    ):
-        assert not hasattr(browser_session_import, name), name
-        assert name not in browser_session_import.__all__

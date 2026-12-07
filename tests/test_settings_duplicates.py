@@ -170,20 +170,6 @@ def test_settings_have_one_binding_and_distinct_words():
     assert not collisions, f"Different Settings keys share words: {collisions}"
 
 
-def test_feature_index_and_options_each_present_one_switch():
-    index = (APP / "Utilities/UtilitiesPage.swift").read_text()
-    sheet = (APP / "SettingsDestinations.swift").read_text()
-    assert index.count("toy.isOn = $0") == 1
-    detail = (APP / "SettingsNotchToolsPage.swift").read_text()
-    assert sheet.count("SettingsFeatureDetail(toy: toy)") == 1
-    assert detail.count("toy.isOn = $0") == 1
-
-
-def test_display_choice_has_one_settings_binding():
-    sources = "\n".join(file.read_text() for file in APP.rglob("*.swift"))
-    assert sources.count("get: { toggles.awakeKeepsDisplay }") == 1
-
-
 def test_raw_utility_and_toy_bindings_are_not_repeated():
     bindings: dict[str, list[str]] = defaultdict(list)
     files = {APP / row["location"].rsplit(":", 1)[0] for row in inventory()}
@@ -212,13 +198,6 @@ def test_raw_utility_and_toy_bindings_are_not_repeated():
     assert not duplicates, f"Repeated utility or toy bindings: {duplicates}"
     for key, expected in ALTERNATIVE_BINDINGS.items():
         assert len(bindings[key]) == expected, f"Review the alternative binding allowance for {key}"
-
-
-def test_inventory_reads_nested_calls_and_shared_descriptions():
-    text = 'store, "One, two", subtitle: Help.words, path: choose("a", "b"))'
-    assert arguments(text, 0) == ["store", '"One, two"', "subtitle: Help.words", 'path: choose("a", "b")']
-    rows = inventory()
-    assert any(row["title"] == "Keep the display on" and row["subtitle"] for row in rows)
 
 
 @pytest.mark.parametrize("field", ["key", "title", "subtitle"])

@@ -77,9 +77,6 @@ struct MenuBarOverlayTests {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         #expect(MenuBarLayers.overlayNote(nil, now: now) == nil)
-        let forever = MenuBarOverlay(kind: .showEverything, sinceEpoch: 0)
-        #expect(MenuBarLayers.overlayNote(forever, now: now, calendar: calendar)
-                == "Everything is showing — your picks are kept for when you restore.")
         let timed = MenuBarOverlay(kind: .hideEverything, sinceEpoch: 0,
                                    untilEpoch: now.addingTimeInterval(3600).timeIntervalSince1970)
         #expect(MenuBarLayers.overlayNote(timed, now: now, calendar: calendar)

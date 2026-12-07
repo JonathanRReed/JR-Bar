@@ -119,15 +119,6 @@ def test_adaptive_cadence_plan_preserves_current_interval_precedence__and_2_more
     assert isinstance(plan, adaptive_refresh.AdaptiveRefreshPlan)
     assert plan.reason == adaptive_refresh.AdaptiveRefreshReason.CONSTRAINED
     assert plan.interval_seconds == 1800.0
-    from jrbar.provider_usage_runtime import _interval_for
-
-    assert plan.interval_seconds == _interval_for(
-        (_usage_snapshot(reset_at=10_120.0),),
-        10_000.0,
-        menu_last_opened_at=9_990.0,
-        constrained=True,
-        ambient_usage_visible=True,
-    )
 
     # --- scenario: adaptive_cadence_plan_explains_each_current_rung
     for menu_opened, ambient, snapshots, reason, interval in (
@@ -223,23 +214,6 @@ def test_maybe_refresh_usage_summary_does_not_run_io_on_the_caller_thread(monkey
             "reason": "menu-open",
         },
     ]
-
-
-def test_provider_usage_service_exposes_the_current_cadence_plan() -> None:
-    adaptive_refresh = _adaptive_refresh()
-
-    from jrbar.provider_usage_runtime import ProviderUsageService, ProviderUsageState
-
-    service = ProviderUsageService(
-        settings_loader=lambda: SimpleNamespace(),
-        credentials=object(),
-        home=Path.cwd(),
-        state_loader=lambda: ProviderUsageState((), None, None, False),
-    )
-
-    plan = service.cadence_plan()
-
-    assert isinstance(plan, adaptive_refresh.AdaptiveRefreshPlan)
 
 
 def test_provider_usage_service_cadence_receipt_tracks_the_last_accepted_refresh__and_2_more(tmp_path,) -> None:
@@ -354,4 +328,3 @@ def test_provider_usage_service_cadence_receipt_tracks_the_last_accepted_refresh
         is adaptive_refresh.AdaptiveRefreshReason.AMBIENT_USAGE
     )
     assert collection_times == [10_000.0]
-

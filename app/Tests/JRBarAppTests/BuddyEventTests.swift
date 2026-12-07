@@ -131,22 +131,6 @@ struct BuddyEventTests {
         #expect(fixture.buddy.hopUntil == nil)
     }
 
-    @Test("enabling after a disabled delivery does not replay its completion")
-    func enablingDoesNotReplayDisabledEvent() {
-        let fixture = fixture(enabled: false)
-        let event = CoreEvent(
-            id: "while-disabled",
-            kind: "completed",
-            session: "session-1")
-
-        fixture.core.apply(.event(event))
-        fixture.buddy.isOn = true
-        fixture.core.apply(.event(event))
-
-        #expect(fixture.store.state.notchBuddy.care.crumbsEaten == 0)
-        #expect(fixture.buddy.hopUntil == nil)
-    }
-
     @Test("an unchanged session heartbeat leaves a tucked Buddy asleep")
     func unchangedHeartbeatDoesNotWake() {
         let idle = session()

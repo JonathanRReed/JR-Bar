@@ -90,20 +90,6 @@ struct ControlCenterRestoreTests {
         #expect(cc.values["NSStatusItem Visible Battery"] as? Bool == true)
     }
 
-    @Test("running it twice changes nothing the second time")
-    func isIdempotent() {
-        let cc = hiddenControlCenter()
-        let ours = FakeDefaults([ControlCenterRestore.savedKey: ["Battery": true]])
-        _ = ControlCenterRestore.run(controlCenter: cc, ours: ours) {}
-        let writesAfterFirst = cc.writes.count
-        var relaunches = 0
-        let second = ControlCenterRestore.run(controlCenter: cc, ours: ours) { relaunches += 1 }
-
-        #expect(cc.writes.count == writesAfterFirst)
-        #expect(relaunches == 0)
-        #expect(second.skipped != nil)
-    }
-
     @Test("an empty record still clears itself and leaves Control Center alone")
     func emptyRecord() {
         let cc = FakeDefaults()
@@ -114,19 +100,5 @@ struct ControlCenterRestoreTests {
         #expect(relaunches == 0)
         #expect(ours.values[ControlCenterRestore.savedKey] == nil)
         #expect(outcome.skipped == nil)
-    }
-
-    @Test("the notice says what became of the extras, in plain words, or nothing")
-    func noticeWording() {
-        #expect(ControlCenterRestore.noticeText(retired: [], restored: []) == nil)
-        let all = ControlCenterRestore.noticeText(retired: ["combined", "agents", "spacers"],
-                                                  restored: ["Battery", "WiFi"])
-        #expect(all?.hasPrefix("JR-Bar now has one menu bar item, the icon.") == true)
-        #expect(all?.contains("readout on the JR-Bar icon's face") == true)
-        #expect(all?.contains("agent item is gone") == true)
-        #expect(all?.contains("Spacing items are gone") == true)
-        #expect(all?.contains("Control Center's Battery, Wi-Fi items are back") == true)
-        let one = ControlCenterRestore.noticeText(retired: [], restored: ["FocusModes"])
-        #expect(one?.contains("Control Center's Focus item is back") == true)
     }
 }

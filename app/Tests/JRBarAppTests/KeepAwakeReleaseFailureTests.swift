@@ -1,9 +1,7 @@
 import JRBarTestSupport
-import JRBarUI
 import Foundation
 import IOKit.pwr_mgt
 import JRBarCore
-import SwiftUI
 import Testing
 @testable import JRBarApp
 
@@ -109,39 +107,5 @@ import Testing
         #expect(state.handoverTask == nil)
         #expect(state.awake.held)
         #expect(state.awakeReading.chipTitle(now: .distantPast) == "Still held")
-    }
-
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1",
-                   "set JRBAR_RENDER_PROOF=1 to write Keep Awake PNGs"))
-    func failedReleaseRender() throws {
-        let (state, defaults, suite) = try state()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        state.takeAssertion = { _ in Issue.record("render must not take an assertion"); return nil }
-        let hold = try JSONDecoder().decode(CoreAwakeHold.self, from: Data(
-            #"{"state":"off","active":true,"release_failed":true}"#.utf8))
-        state.noteDaemonHold(hold, live: true)
-        let utility = KeepAwakeUtility(toggles: SystemTogglesStore(state: state))
-        #expect(utility.isOn)
-        #expect(utility.status.text == "Still held")
-        for width: CGFloat in [430, 580] {
-            let scene = Form {
-                Section {
-                    HStack {
-                        Text(utility.name).font(.body.weight(.semibold))
-                        StatusBadge(utility.status.text, tint: utility.status.tint)
-                        Spacer()
-                        Toggle("Manual session", isOn: .constant(utility.isOn)).toggleStyle(.switch)
-                    }
-                    KeepAwakeUtilityControls(utility: utility, holders: [], now: .distantPast).cardBodyStyle()
-                }
-            }
-            .formStyle(.grouped)
-            .frame(width: width)
-            .background(Color(nsColor: .windowBackgroundColor))
-            for dark in [false, true] {
-                try ProofRender.write(scene, size: CGSize(width: width, height: 850),
-                                      name: "keepawake-release-failed-\(Int(width))-\(dark ? "dark" : "light")", dark: dark)
-            }
-        }
     }
 }

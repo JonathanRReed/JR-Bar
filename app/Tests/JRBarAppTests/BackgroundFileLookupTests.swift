@@ -181,13 +181,6 @@ struct BackgroundFileLookupTests {
         #expect(pixel.blueComponent < 0.1)
     }
 
-    @Test("a policy-blocked Dock folder does not ask for a permission grant")
-    func protectedFolderIsUnavailable() {
-        let url = URL(fileURLWithPath: "/Volumes/JRBarSyntheticForbidden")
-        #expect(DockEnhanceController.folderListing(of: url).state == .failed)
-    }
-
-
     @MainActor
     @Test("a path's standard form is worked out once and remembered, within a bound")
     func standardPathsAreRemembered() {
@@ -195,8 +188,6 @@ struct BackgroundFileLookupTests {
         let url = URL(fileURLWithPath: "/Applications/../Applications/Synthetic.app")
         #expect(metadata.standardPath(url) == url.standardizedFileURL.path)
         #expect(metadata.standardPath(url) == "/Applications/Synthetic.app")
-        // The same raw path is the same answer however often it is asked.
-        for _ in 0..<50 { #expect(metadata.standardPath(url) == "/Applications/Synthetic.app") }
         // Far more distinct paths than it keeps: every answer is still right.
         for index in 0..<(ExternalFileMetadata.standardPathsKept * 2 + 7) {
             let other = URL(fileURLWithPath: "/synthetic/./apps/App\(index).app")

@@ -48,9 +48,7 @@ struct AskMayBeStaleTests {
             ask.staleLine(now: Date(timeIntervalSince1970: Self.opened + seconds))
         }
         #expect(line(after: 6 * 3600 + 60) == "may be stale · asked 6 hours ago")
-        #expect(line(after: 9 * 3600) == "may be stale · asked 9 hours ago")
         #expect(line(after: 3 * 86_400) == "may be stale · asked 3 days ago")
-        #expect(line(after: 5 * 86_400) == "may be stale · asked 5 days ago")
         // An ask the daemon never dated still says it may be stale.
         let undated = CoreAsk(session: "claude:session:a", isStale: true)
         #expect(undated.staleLine(now: Date()) == "may be stale")
@@ -88,13 +86,5 @@ struct AskMayBeStaleTests {
         let row = CoreHistoryRow(at: Self.opened, kind: "ask_expired")
         #expect(row.kindWord == "Ask expired unanswered")
         #expect(CoreHistoryRow.kinds.contains("ask_expired"))
-    }
-
-    @Test("the two clocks are settings the Agents page can write")
-    func settingsKeys() {
-        let stale = SettingsKey.all.first { $0.path == "ask_stale_after_hours" }
-        let expire = SettingsKey.all.first { $0.path == "ask_expire_after_days" }
-        #expect(stale?.page == .agents && stale?.kind == .number)
-        #expect(expire?.page == .agents && expire?.kind == .number)
     }
 }

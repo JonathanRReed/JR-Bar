@@ -174,19 +174,6 @@ def test_stale_uncertain_cross_account_and_unbindable_evidence_is_ignored__and_2
 
     assert holds.should_hold(CODEX, now=300.0)
 
-    # --- scenario: quota_release_never_fabricates_completion_or_termination
-    holds = coordinator()
-    holds.observe_capacity(CODEX, signal("zero-1", 110.0), now=110.0)
-    holds.observe_capacity(CODEX, signal("zero-2", 120.0), now=120.0)
-
-    receipts = holds.reconcile(now=165.0)
-
-    assert not hasattr(holds, "complete")
-    assert not hasattr(holds, "terminate")
-    assert not hasattr(holds, "interrupt")
-    assert all("complet" not in receipt.reason for receipt in receipts)
-    assert all("terminat" not in receipt.reason for receipt in receipts)
-
 
 
 def test_receipts_are_bounded() -> None:

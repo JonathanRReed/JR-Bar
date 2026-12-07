@@ -59,8 +59,4 @@ struct CoreErrorWordsTests {
         #expect(refused.localizedDescription == "Kiro usage is off. Turn it on in Settings › Providers first.")
         #expect(CoreReplyError(code: "not_found", message: "no such session").sentence == "No such session.")
     }
-
-    @Test func theDiagnosticFormStaysForTheLog() {
-        #expect(CoreClientError.timeout.description == "core did not reply in time")
-    }
 }

@@ -95,12 +95,4 @@ struct NotchSoundsTests {
             #expect(plays.allSatisfy { !$0.onMain })
         }
     }
-
-    @Test("Tink's player finds the system's sound and loads without playing")
-    func tinkLoads() {
-        // Prepare only: it loads the file and never starts it.
-        let player = TinkPlayer(volume: 0)
-        NotchSounds.queue.sync { player.prepare() }
-        #expect(TinkPlayer.candidates.contains { FileManager.default.fileExists(atPath: $0) })
-    }
 }

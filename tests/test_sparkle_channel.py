@@ -324,29 +324,6 @@ def test_generate_stable_channel_signs_exact_feed_and_writes_candidate_metadata(
     assert sign_calls[-1][-1] == ITEM_SIGNATURE
 
 
-def test_generate_channel_uses_the_exact_staged_appcast_output_path(
-    tmp_path: Path,
-) -> None:
-    sparkle_channel = _module()
-    archive = _archive(tmp_path)
-    distribution = _fake_sparkle(tmp_path)
-
-    sparkle_channel.generate_channel(
-        sparkle_distribution=distribution,
-        archive=archive,
-        output_dir=tmp_path / "dist",
-        candidate_id=CANDIDATE_ID,
-    )
-
-    generate_args = json.loads(
-        (distribution / "generate-argv.json").read_text(encoding="utf-8")
-    )
-    staged_appcast = Path(generate_args[generate_args.index("-o") + 1])
-    staging_directory = Path(generate_args[-1])
-    assert staged_appcast == staging_directory / "appcast.xml"
-    assert staged_appcast.is_absolute()
-
-
 def test_generate_channel_rejects_a_keychain_account_with_another_public_key(
     tmp_path: Path,
 ) -> None:

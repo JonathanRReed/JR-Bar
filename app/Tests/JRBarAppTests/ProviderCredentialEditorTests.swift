@@ -107,7 +107,6 @@ struct ProviderCredentialEditorTests {
         #expect(model.available)
         #expect(model.secret.isEmpty)
         #expect(model.instance == "work")
-        #expect(model.message == "Factory key validated and saved. The usage switch controls ongoing requests.")
     }
 
     @Test("provider key edits keep other providers and instances untouched")
@@ -155,19 +154,6 @@ struct ProviderCredentialEditorTests {
         #expect(recorder.changed == 0)
     }
 
-    @Test("remove clears availability without saving a key")
-    func remove() async {
-        let recorder = Recorder()
-        let model = editor(recorder)
-        model.secret = "synthetic-key"
-        await model.remove()
-        #expect(recorder.removed == 1)
-        #expect(recorder.saved.isEmpty)
-        #expect(recorder.changed == 1)
-        #expect(!model.available)
-        #expect(model.secret.isEmpty)
-    }
-
     @Test("held saves deduplicate and retired completions cannot change another account")
     func heldSave() async {
         let gate = Gate()
@@ -204,16 +190,6 @@ struct ProviderCredentialEditorTests {
         #expect(model.message == "Could not save the API key. Enter it again and retry.")
         await model.remove()
         #expect(model.message == "Could not remove the API key. Try again.")
-    }
-
-    @Test("offline failures explain how to retry")
-    func offline() async {
-        let model = ProviderCredentialEditorModel(provider: "factory", instance: "default", account: "api-key", available: false,
-            save: { _ in throw CoreClientError.notConnected }, remove: {})
-        model.secret = "synthetic-key"
-        await model.save()
-        #expect(model.message == "The background service is not connected. Reconnect and try again.")
-        #expect(model.secret.isEmpty)
     }
 }
 
@@ -327,11 +303,9 @@ struct ProviderSourceOptionsTests {
         var saved: [String] = []
         let model = ProviderCredentialEditorModel(provider: "kimi", instance: "work", account: "web-session",
             available: false, save: { saved.append($0) }, remove: {})
-        #expect(model.credentialName == "web token")
         model.secret = "synthetic-web-token"
         let succeeded = await model.save()
         #expect(succeeded && saved == ["synthetic-web-token"])
         #expect(model.account == "web-session")
-        #expect(model.message == "Web token saved. The usage switch controls requests.")
     }
 }

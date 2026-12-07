@@ -39,26 +39,6 @@ def _round_trip(tmp_path: Path, path: str, value: object) -> dict:
     return settings.to_dict()
 
 
-def test_every_swift_light_path_exists_in_the_daemon_document() -> None:
-    document = _document_with_device()
-    for path in (
-        "calendar_alerts_enabled",
-        "calendar_lead_minutes",
-        "reminder_alerts_enabled",
-        "battery_monitoring.charging_idle_enabled",
-        "battery_monitoring.show_on_power_change",
-        "rainstick_night_enabled",
-        "milestone_odometer_steps",
-        "devices.0.blend_mode",
-        "calibration_profiles",
-        "focus_profile_rules",
-        "studio_program",
-        "studio_library",
-    ):
-        _value, found = core_runtime.get_path(document, path)
-        assert found, path
-
-
 def test_glow_battery_and_rainstick_toggles_round_trip(tmp_path: Path) -> None:
     for path in (
         "calendar_alerts_enabled",
@@ -88,13 +68,6 @@ def test_milestone_ladder_normalises_the_way_the_swift_field_shows(tmp_path: Pat
     assert tuple(empty["milestone_odometer_steps"]) == DEFAULT_MILESTONE_ODOMETER_STEPS
     many = _round_trip(tmp_path, "milestone_odometer_steps", list(range(1, 40)))
     assert len(many["milestone_odometer_steps"]) == MAX_MILESTONE_ODOMETER_STEP_COUNT == 16
-
-
-def test_device_blend_mode_is_per_device_and_nullable(tmp_path: Path) -> None:
-    own = _round_trip(tmp_path, "devices.0.blend_mode", "round_robin")
-    assert own["devices"][0]["blend_mode"] == "round_robin"
-    follows = _round_trip(tmp_path, "devices.0.blend_mode", None)
-    assert follows["devices"][0]["blend_mode"] is None
 
 
 def test_calibration_profile_slots_and_focus_rules_round_trip(tmp_path: Path) -> None:
@@ -130,15 +103,6 @@ def test_studio_shelf_keeps_named_pairs_only(tmp_path: Path) -> None:
     shelf = [["Glow", "#FF7A00"], ["  ", "#000000"], ["Wave", "roll 2s"], "junk"]
     kept = _round_trip(tmp_path, "studio_library", shelf)["studio_library"]
     assert kept == [["Glow", "#FF7A00"], ["Wave", "roll 2s"]]
-
-
-def test_focus_dim_rules_survive_only_as_a_whole_object(tmp_path: Path) -> None:
-    """The same path trap as the profile rules: a per-focus dotted write
-    nests and is dropped, the whole-object write the rows send is kept."""
-    dotted = _round_trip(tmp_path, "focus_dim_rules.com.apple.focus.work", 0.3)
-    assert dotted["focus_dim_rules"] == {}
-    whole = _round_trip(tmp_path, "focus_dim_rules", {"com.apple.focus.work": 0.3})
-    assert whole["focus_dim_rules"] == {"com.apple.focus.work": 0.3}
 
 
 def test_ambient_marks_land_only_as_one_object(tmp_path: Path) -> None:

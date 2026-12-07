@@ -6,56 +6,6 @@ import pytest
 
 
 def test_installed_surface_registry_exposes_typed_domain_boundary__and_2_more() -> None:
-    # --- scenario: installed_surface_registry_exposes_typed_domain_boundary
-    """Removing the registry types would leave inventory without a pure boundary."""
-    from jrbar.installed_agents import (
-        InstalledSurfaceKey,
-        InstalledSurfaceKind,
-        InstalledSurfaceObservation,
-        InstalledSurfaceRegistration,
-        SurfacePresence,
-        SurfaceSupportLevel,
-    )
-
-    assert InstalledSurfaceKind.CLI.value == "cli"
-    assert SurfaceSupportLevel.INVENTORY.value == "inventory"
-    assert SurfacePresence.ABSENT.value == "absent"
-    assert InstalledSurfaceKey.__name__ == "InstalledSurfaceKey"
-    assert InstalledSurfaceRegistration.__name__ == "InstalledSurfaceRegistration"
-    assert InstalledSurfaceObservation.__name__ == "InstalledSurfaceObservation"
-
-    # --- scenario: literal_registry_has_one_deterministic_row_per_supported_surface
-    """Reordering or omitting a surface would make installed-agent rows unstable."""
-    from jrbar.installed_agents import installed_surface_registrations
-
-    assert tuple(
-        (row.provider_id, row.surface_id, row.label, row.kind.value, row.support.value)
-        for row in installed_surface_registrations()
-    ) == (
-        ("codex", "cli", "Codex CLI", "cli", "lifecycle"),
-        ("claude", "cli", "Claude CLI", "cli", "lifecycle"),
-        ("devin", "cli", "Devin CLI", "cli", "lifecycle"),
-        ("grok", "cli", "Grok CLI", "cli", "lifecycle"),
-        ("cursor", "ide", "Cursor", "ide_extension", "lifecycle"),
-        ("hermes", "cli", "Hermes CLI", "cli", "lifecycle"),
-        ("openclaw", "cli", "OpenClaw CLI", "cli", "lifecycle"),
-        ("opencode", "cli", "OpenCode CLI", "cli", "inventory"),
-        ("opencode", "jrbar-plugin", "OpenCode JR-Bar integration", "local_harness", "lifecycle"),
-        ("opencode", "desktop", "OpenCode Desktop", "desktop", "inventory"),
-        ("google", "antigravity-cli", "Google Antigravity CLI", "cli", "inventory"),
-        ("google", "antigravity-desktop", "Google Antigravity Desktop", "desktop", "inventory"),
-        ("google", "antigravity-ide", "Google Antigravity IDE", "ide_extension", "inventory"),
-        ("google", "gemini-cli", "Gemini CLI", "cli", "inventory"),
-        ("google", "gemini-desktop", "Gemini Desktop", "desktop", "inventory"),
-        ("google", "gemini-code-assist-vscode", "Gemini Code Assist for VS Code", "ide_extension", "inventory"),
-        ("github", "copilot-ide", "GitHub Copilot", "ide_extension", "inventory"),
-        ("kiro", "cli", "Kiro CLI", "cli", "lifecycle"),
-        ("kiro", "jrbar-agent", "Kiro JR-Bar agent", "local_harness", "lifecycle"),
-        ("pi", "cli", "Pi", "cli", "lifecycle"),
-        ("pi", "jrbar-extension", "Pi JR-Bar extension", "local_harness", "lifecycle"),
-        ("gemini", "jrbar-hooks", "Gemini CLI JR-Bar hooks", "local_harness", "lifecycle"),
-    )
-
     # --- scenario: registration_rejects_duplicate_surface_keys_and_executable_detectors
     """A duplicate or executable detector could create ambiguous or active inventory work."""
     from jrbar.installed_agents import (

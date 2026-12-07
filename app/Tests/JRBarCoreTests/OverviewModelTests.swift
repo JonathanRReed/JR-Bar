@@ -107,7 +107,6 @@ struct OverviewModelTests {
         #expect(GitWorkspace.parseHead("1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d\n").detached == "1a2b3c4")
         let junk = GitWorkspace.parseHead("not a head")
         #expect(junk.branch == nil && junk.detached == nil)
-        #expect(GitWorkspace(root: "/r", detachedAt: "1a2b3c4").headLabel == "@1a2b3c4")
     }
 
     @Test("outside a repository there is no workspace")

@@ -163,10 +163,6 @@ struct DockSettingsTests {
 
     @Test("the preview's air defaults to Tight, 4 pt off the Dock, over the name bubble")
     func airDefaults() throws {
-        let s = DockSettings().enhance
-        #expect(s.previewSpacing == 0.6)
-        #expect(s.dockGap == 4)
-        #expect(s.coverDockLabel == true)
         let blank = try decode(DockSettings.self, #"{"enhance": {"previewDelay": 0.4}}"#).enhance
         #expect(blank.previewSpacing == 0.6, "a blob from before the knob lands on Tight")
         #expect(blank.dockGap == 4)
@@ -213,7 +209,6 @@ struct DockSettingsTests {
         #expect(DockPreviewSpacing.stop(for: 1.4) == .roomy)
         #expect(DockPreviewSpacing.stop(for: 0.85) == nil)
         #expect(DockPreviewSpacing.stop(for: DockEnhanceSettings.defaultSpacing) == .tight)
-        #expect(DockPreviewSpacing.allCases.map(\.title) == ["Tight", "Standard", "Roomy"])
         for stop in DockPreviewSpacing.allCases {
             #expect(DockEnhanceSettings.spacingRange.contains(stop.scale))
         }

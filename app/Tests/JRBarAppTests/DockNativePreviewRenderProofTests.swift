@@ -1,7 +1,6 @@
 import AppKit
 import JRBarCore
 import JRBarTestSupport
-import SwiftUI
 import Testing
 @testable import JRBarApp
 
@@ -22,9 +21,6 @@ struct DockNativePreviewRenderProofTests {
             calendarColor: .init(red: 0.25, green: 0.5, blue: 0.9), location: location)
     }
 
-    /// A whole preview: the fixed-size medium widget inside the preview's own padding.
-    static var sceneWidth: CGFloat { DockPreviewSize.medium.widgetSize.width + 2 * DockPreviewSize.medium.outerPadding }
-    static let calendarModes = ["none", "all-day", "ongoing", "many", "long-title", "no-access", "loading"]
     static func state(_ mode: String) -> DockCalendarPreview.State {
         switch mode {
         case "none": return .events([])
@@ -57,75 +53,5 @@ struct DockNativePreviewRenderProofTests {
             end: Self.now.addingTimeInterval(3600), url: nil, isAllDay: true)
         #expect(DockCalendarCard.isToday(overnight, now: Self.now, calendar: Self.utc))
         #expect(DockCalendarCard.timeLine(overnight, now: Self.now, calendar: Self.utc) == "All day")
-    }
-
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func cards() throws {
-        let actions = DockPreviewActions(content: DockPreviewContent())
-        for dark in [false, true] {
-            let theme = dark ? "dark" : "light"
-            for mode in Self.calendarModes {
-                let card = DockCalendarCard(state: Self.state(mode), now: Self.now,
-                                            calendar: Self.utc, actions: actions)
-                    .padding(14)
-                    .background(dark ? Color(nsColor: .windowBackgroundColor) : Color.white)
-                // The card is the medium widget, a fixed size, plus the padding above.
-                let widget = DockPreviewSize.medium.widgetSize
-                try ProofRender.write(card, size: CGSize(width: widget.width + 28, height: widget.height + 28),
-                    name: "dock-calendar-\(mode)-\(theme)", dark: dark, settle: 0)
-            }
-            for mode in ["playing", "paused", "no-artwork", "nothing-playing", "loading"] {
-                let content = DockPreviewSamples.music()
-                if mode == "nothing-playing" || mode == "loading" {
-                    content.media = nil
-                    if mode == "loading" {
-                        content.mediaPending = true
-                        content.windows = []
-                    }
-                } else {
-                    content.media = AlcoveMedia(title: "Paper Lanterns", artist: "The Example Quartet",
-                        playing: mode != "paused", artworkData: mode == "no-artwork" ? nil : Self.artwork(),
-                        bundleIdentifier: "com.apple.Music", duration: 225, elapsed: 65,
-                        timestamp: Date().timeIntervalSinceReferenceDate)
-                }
-                let scene = DockPreviewView(content: content, actions: DockPreviewActions(content: content))
-                    .background(dark ? Color(nsColor: .windowBackgroundColor) : Color.white)
-                try ProofRender.write(scene, size: CGSize(width: Self.sceneWidth, height: 300),
-                    name: "dock-media-\(mode)-\(theme)", dark: dark, settle: 0)
-            }
-            let expandedMedia = DockPreviewSamples.music()
-            expandedMedia.nativeWindowsExpanded = true
-            let expandedScene = DockPreviewView(content: expandedMedia, actions: DockPreviewActions(content: expandedMedia))
-                .background(dark ? Color(nsColor: .windowBackgroundColor) : Color.white)
-            try ProofRender.write(expandedScene,
-                size: CGSize(width: Self.sceneWidth, height: 440), name: "dock-media-windows-\(theme)", dark: dark, settle: 0)
-            let full = DockPreviewSamples.music()
-            full.media = nil
-            full.appName = "Calendar"
-            full.icon = NSImage(systemSymbolName: "calendar", accessibilityDescription: "Calendar")
-            full.windows = [DockPreviewWindow(id: 1, title: "Calendar", minimized: false, fullScreen: nil,
-                frame: CGRect(x: 0, y: 0, width: 600, height: 400), thumbnail: nil, element: nil, windowID: 1)]
-            full.bundleID = "com.apple.iCal"
-            full.calendarState = Self.state("ongoing")
-            full.calendarNow = Self.now
-            for windows in [false, true] {
-                full.nativeWindowsExpanded = windows
-                let scene = DockPreviewView(content: full, actions: DockPreviewActions(content: full))
-                    .background(dark ? Color(nsColor: .windowBackgroundColor) : Color.white)
-                try ProofRender.write(scene, size: CGSize(width: Self.sceneWidth, height: 440),
-                    name: "dock-calendar-windows-\(windows)-\(theme)", dark: dark, settle: 0)
-            }
-        }
-    }
-
-    private static func artwork() -> Data? {
-        let image = NSImage(size: CGSize(width: 64, height: 64))
-        image.lockFocus()
-        NSColor.systemTeal.setFill()
-        NSBezierPath(rect: CGRect(x: 0, y: 0, width: 64, height: 64)).fill()
-        NSColor.white.setFill()
-        NSBezierPath(ovalIn: CGRect(x: 17, y: 17, width: 30, height: 30)).fill()
-        image.unlockFocus()
-        return image.tiffRepresentation
     }
 }

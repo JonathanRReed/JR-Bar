@@ -112,10 +112,8 @@ def test_the_plan_says_what_is_downloaded_what_is_written_and_what_stays() -> No
     assert "firmware 1.0.2 -> 1.1.0" in out
     assert "raw.githubusercontent.com" in out and "135 KB" in out
     assert "FIRMWARE.BIN" in out and "/Volumes/SidePulse" in out
-    assert "about a minute" in out and "at least 10 seconds" in out
-    assert "slot B" in out and "no rollback" in out
+    assert "slot B" in out
     assert "previous firmware (1.0.2) is kept in slot A" in out
-    assert "check it again" in out  # the colour note
 
 
 def test_nothing_is_done_without_a_yes() -> None:

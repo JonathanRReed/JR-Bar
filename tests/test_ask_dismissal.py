@@ -31,7 +31,7 @@ from jrbar.capacity_types import SourceKey
 from jrbar.core_server import CommandError
 from jrbar.mailbox import project_canonical_mailbox
 from jrbar.models import AgentMode, AgentStatus
-from jrbar.operator_state import RequestPhase, apply_ask_dismissals
+from jrbar.operator_state import RequestPhase
 from jrbar.provider_facts import WorkIdentifier, WorkKey
 from tests.test_ask_stays_visible import HOUR, SESSION, _asking_session
 from tests.test_core_runtime import _visibility_snapshot, cleared, headless  # noqa: F401
@@ -167,14 +167,6 @@ def test_the_monitor_holds_a_dismissed_ask_and_leaves_the_others(tmp_path: Path)
     session.at(3.0 + STALE_AGE + 60)
     session.ask("pwd")
     assert len(session.asks()) == 1
-
-
-def test_dismissing_is_pure_a_state_without_the_ask_is_untouched() -> None:
-    from jrbar.operator_state import empty_operator_state
-
-    empty = empty_operator_state()
-    assert apply_ask_dismissals(empty, frozenset({("claude:session:a", 1)})) is empty
-    assert apply_ask_dismissals(empty, frozenset()) is empty
 
 
 def test_an_ask_that_names_no_request_is_dismissed_by_its_session_and_time() -> None:

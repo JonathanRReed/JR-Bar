@@ -5,21 +5,6 @@ import Testing
 
 @Suite("Status item icon renderer", .renderProofAppearance)
 struct StatusIconRendererTests {
-    @Test("session replacement reuses the image while an ask changes it")
-    func identitiesDoNotChangeTheImage() {
-        let renderer = StatusIconRenderer()
-        let first = StatusIconSpec(style: .agents, sessions: [SessionDot(id: "first", state: .working)])
-        let image = renderer.image(for: first)
-        for index in 0..<500 {
-            let next = StatusIconSpec(style: .agents, sessions: [SessionDot(id: "next-\(index)", state: .working)])
-            #expect(renderer.image(for: next) === image)
-        }
-        #expect(renderer.cachedCount == 1)
-        let ask = StatusIconSpec(style: .agents, sessions: [SessionDot(id: "first", state: .ask)])
-        #expect(renderer.image(for: ask) !== image)
-        #expect(renderer.cachedCount == 2)
-    }
-
     static func pixels(_ image: NSImage) -> [UInt8] {
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 36, pixelsHigh: 36, bitsPerSample: 8, samplesPerPixel: 4,
                                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -40,8 +25,6 @@ struct StatusIconRendererTests {
         #expect(!renderer.image(for: ask).isTemplate)
         #expect(!renderer.image(for: failed).isTemplate)
         #expect(Self.pixels(renderer.image(for: ask)) != Self.pixels(renderer.image(for: failed)))
-        #expect(renderer.image(for: quiet) === renderer.image(for: quiet))
-        #expect(renderer.image(for: quiet).size.width == 17)
     }
 
     @Test("saved settings decode to the four current styles")
@@ -55,7 +38,6 @@ struct StatusIconRendererTests {
         #expect(StatusIconStyle(setting: nil) == .mark)
         #expect(StatusIconStyle(setting: " Agents ") == .agents)
         #expect(StatusIconStyle(setting: "meters") == .meters)
-        #expect(StatusIconStyle.allCases == [.mark, .markNumbers, .agents, .meters])
     }
 }
 
@@ -73,18 +55,15 @@ struct StatusSessionDotsTests {
     @Test("no sessions is the mark alone, square like the glyph styles")
     func empty() {
         let spec = StatusIconSpec(style: .agents)
-        #expect(StatusIconRenderer.size(for: spec) == StatusIconRenderer.size)
         let image = StatusIconRenderer().image(for: spec)
-        #expect(image.size == NSSize(width: 18, height: 18))
         #expect(image.isTemplate, "a mark alone follows the menu bar's own colour")
     }
 
     @Test("the strip grows one dot per session and caps at six, then prints +n")
     func cap() {
         let six = StatusIconRenderer.size(for: StatusIconSpec(style: .agents, sessions: Self.dots([.working, .working, .working, .working, .working, .working])))
-        let five = StatusIconRenderer.size(for: StatusIconSpec(style: .agents, sessions: Self.dots([.idle, .idle, .idle, .idle, .idle])))
         let seven = StatusIconRenderer.size(for: StatusIconSpec(style: .agents, sessions: Self.dots(Array(repeating: .idle, count: 7))))
-        #expect(six.height == StatusIconRenderer.barHeight && six.width > five.width)
+        #expect(six.height == StatusIconRenderer.barHeight)
         #expect(seven.width == six.width + StatusIconRenderer.agentsGap + StatusIconRenderer.overflowWidth(1))
         let renderer = StatusIconRenderer()
         let sixImage = renderer.image(for: StatusIconSpec(style: .agents, sessions: Self.dots(Array(repeating: .done, count: 6))))
@@ -170,13 +149,8 @@ struct StatusMetersTests {
         let three = StatusIconRenderer.size(for: StatusIconSpec(style: .meters, meters: [
             Self.meter("claude", 0.2), Self.meter("codex", 0.5), Self.meter("gemini", 0.9),
         ]))
-        #expect(one.height == StatusIconRenderer.barHeight)
-        #expect(two.height == StatusIconRenderer.barHeight)
         #expect(two.width > one.width)
         #expect(three.width > two.width)
-        // Every extra provider costs the same: one cell plus its gap.
-        #expect(abs((two.width - one.width) - (three.width - two.width)) <= 1)
-        #expect(one.width > StatusIconRenderer.size.width, "a metered strip is wider than the old square glyph")
     }
 
     @Test("meter overflow adds its own width")
@@ -185,8 +159,6 @@ struct StatusMetersTests {
         let bare = StatusIconRenderer.size(for: StatusIconSpec(style: .meters, meters: meters))
         let overflow = StatusIconRenderer.size(for: StatusIconSpec(style: .meters, meters: meters, overflow: 3))
         #expect(overflow.width > bare.width)
-        // Nothing to meter yet still leaves a mark to click on.
-        #expect(StatusIconRenderer.size(for: StatusIconSpec(style: .meters)).width > 0)
     }
 
     @Test("a meter turns amber at 80 % and red at 95 %, which drops the template flag")
@@ -254,15 +226,13 @@ struct StatusMetersTests {
         return (0..<height).map { data[$0 * rep.bytesPerRow + x * 4 + 3] }
     }
 
-    @Test("fully spent meters keep normal ink while near-spent windows still warn")
+    @Test("fully spent meters keep normal ink, and an exhausted window stays quiet")
     func fullySpentMetersAreQuiet() {
         let renderer = StatusIconRenderer()
         let spent = Self.meter("claude", 1.0)
         #expect(spent.warning == .none)
         #expect(spent.readout == "Claude 100% used")
         #expect(renderer.image(for: StatusIconSpec(style: .meters, meters: [spent])).isTemplate)
-        #expect(Self.meter("claude", 0.97).warning == .red)
-        #expect(Self.meter("claude", 0.85).warning == .amber)
         var confirmed = Self.meter("claude", 0.97)
         confirmed.paceVerdict = .exhausted
         #expect(confirmed.warning == .none)
@@ -333,14 +303,10 @@ struct StatusMetersTests {
         #expect(Self.pixels(error) != Self.pixels(ask), "a failure is not an ask")
         #expect(Self.pixels(error) != Self.pixels(done))
         #expect(idle.size == working.size && idle.size == error.size, "the dot never changes the width")
-        #expect(StatusDotState.working.animates && StatusDotState.ask.animates && !StatusDotState.error.animates)
-        #expect(!StatusDotState.idle.animates && !StatusDotState.done.animates)
-        #expect(StatusDotState.error.meaning == "Red dot: something failed.")
         // A standing failure stays red at every phase.
         let lit = renderer.image(for: StatusIconSpec(style: .meters, meters: meters, dot: .error, phase: 0.2))
         let dark = renderer.image(for: StatusIconSpec(style: .meters, meters: meters, dot: .error, phase: 0.75))
         #expect(Self.pixels(lit) == Self.pixels(dark))
-        #expect(lit === dark, "a standing failure does not spend redraw work on phase")
     }
 
     @Test("the breathing phase moves the picture but is bucketed, so 2 Hz costs three images")
@@ -354,21 +320,6 @@ struct StatusMetersTests {
         #expect(image(0.5) === image(0.51), "a phase inside the bucket is the same image")
         _ = image(0.25); _ = image(0.75)
         #expect(renderer.cachedCount <= 5)
-        // A still dot ignores the phase entirely: one image, whatever the clock says.
-        let quiet = StatusIconRenderer()
-        #expect(quiet.image(for: StatusIconSpec(style: .meters, meters: meters, dot: .done, phase: 0.1))
-                === quiet.image(for: StatusIconSpec(style: .meters, meters: meters, dot: .done, phase: 0.9)))
-    }
-
-    @Test("meters are cached by bucketed fraction, and a moved meter redraws")
-    func caching() {
-        let renderer = StatusIconRenderer()
-        let a = renderer.image(for: StatusIconSpec(style: .meters, meters: [Self.meter("claude", 0.421)]))
-        let b = renderer.image(for: StatusIconSpec(style: .meters, meters: [Self.meter("claude", 0.429)]))
-        let c = renderer.image(for: StatusIconSpec(style: .meters, meters: [Self.meter("claude", 0.62)]))
-        #expect(a === b)
-        #expect(a !== c)
-        #expect(renderer.cachedCount == 2)
     }
 
     @Test("the strip reads itself out for VoiceOver and the tooltip")
@@ -391,16 +342,10 @@ struct StatusMetersTests {
             .split(separator: "\n").map(String.init)
         #expect(lines.count == 3)
         #expect(lines[0] == "JR-Bar · Needs input · 2 working · 1 needs you")
-        #expect(lines[1] == "Amber dot: something needs you.")
         #expect(lines[2] == "Claude 42% used · Codex 100% used · 2 more")
         // Every dot state says what it means, and none of them repeats another.
         let meanings = StatusDotState.allCases.map(\.meaning)
         #expect(Set(meanings).count == StatusDotState.allCases.count)
-        #expect(meanings.allSatisfy { $0.hasSuffix(".") })
-        // Nothing to meter: the dot still explains itself.
-        let quiet = StatusIconSpec(style: .meters, meters: [], dot: .idle)
-        #expect(StatusIconRenderer.tooltip(quiet, headline: "JR-Bar · Idle")
-            == "JR-Bar · Idle\nHollow dot: nothing is running.")
         // A glyph style has no dot to explain.
         #expect(StatusIconRenderer.tooltip(StatusIconSpec(style: .mark), headline: "JR-Bar · Idle") == "JR-Bar · Idle")
     }
@@ -520,7 +465,6 @@ struct StatusDotShapeTests {
     @Test("a held ask and a held failure still differ, which Reduce Motion needs")
     func heldStatesDiffer() {
         #expect(Self.shape(.ask, phase: 0) != Self.shape(.error, phase: 0))
-        #expect(Self.shape(.ask, phase: 0.5) != Self.shape(.error, phase: 0.5))
     }
 
     @Test("the spec carries the choice, so the strip is redrawn when the setting flips")

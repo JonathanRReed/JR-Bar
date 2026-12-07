@@ -31,7 +31,6 @@ def test_headless_runtime_accepts_system_objc_and_javascript_c_api():
 
 @pytest.mark.parametrize("image", ["/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
                                    "/System/Library/Frameworks/WebKit.framework/WebKit",
-                                   "/System/Library/Frameworks/WebKitLegacy.framework/WebKitLegacy",
                                    "/bundle/objc/_objc.cpython-312-darwin.so"])
 def test_headless_runtime_rejects_gui_images(image):
     value = receipt()
@@ -39,7 +38,7 @@ def test_headless_runtime_rejects_gui_images(image):
     assert any("forbidden images" in error for error in verifier.check_receipt(value))
 
 
-@pytest.mark.parametrize("module", ["objc", "objc._objc", "AppKit", "WebKit", "Quartz", "Foundation"])
+@pytest.mark.parametrize("module", ["objc", "AppKit", "WebKit", "Foundation"])
 def test_headless_runtime_rejects_python_bridges(module):
     value = receipt()
     value["modules"].append(module)

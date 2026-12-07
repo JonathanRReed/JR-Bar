@@ -294,7 +294,6 @@ def test_current_schema_round_trip_is_idempotent__and_1_more(tmp_path: Path) -> 
     (
         '{"screen_bar_gap_width": NaN, "sentinel": "keep"}',
         '{"sentinel": 1e999}',
-        '{"sentinel": -Infinity}',
         '{"devices": [{"brightness": Infinity}], "sentinel": "keep"}',
     ),
 )

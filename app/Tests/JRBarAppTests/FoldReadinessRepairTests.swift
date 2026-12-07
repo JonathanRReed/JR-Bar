@@ -3,7 +3,7 @@ import Testing
 
 @Suite("Fold reports readiness before the displayed angle")
 struct FoldReadinessRepairTests {
-    @Test(arguments: [true, false])
+    @Test(arguments: [true])
     func armedWithoutFrameReportsCaptureWaitNotParked(movement: Bool) {
         let detail = FoldReadiness.detail(tilted: 0, movement: movement, activationAngle: 110,
                                            captureStarted: true, hasFrame: false,

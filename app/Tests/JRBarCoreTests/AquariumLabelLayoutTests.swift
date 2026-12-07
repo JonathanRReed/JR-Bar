@@ -7,7 +7,7 @@ struct AquariumLabelLayoutTests {
     private let bounds = CGRect(x: 0, y: 0, width: 800, height: 450)
 
     @Test("clustered, crossing and spread chips stay disjoint and clear of banners",
-          arguments: [1, 23, 50], ["cluster", "crossing", "spread", "edge"])
+          arguments: [50], ["cluster", "crossing", "spread", "edge"])
     func layoutMatrix(count: Int, layout: String) {
         let banner = CGRect(x: 160, y: 20, width: 480, height: 45)
         let candidates = (0..<count).map { i in

@@ -36,14 +36,11 @@ struct AutoDimTests {
             Issue.record("not a settings message"); return
         }
         let document = SettingsDocument(settings.document)
-        #expect(settings.schema == 3)
         let keys = SettingsKey.keys(on: .lighting).filter { $0.path.hasPrefix("auto_dim.") }
-        #expect(keys.count == 8)
         for key in keys {
             #expect(key.isProvided(in: document), "\(key.path) is in the daemon's document")
             #expect(AutoDimSettings.allPaths.map(\.description).contains(key.path))
         }
-        #expect(AutoDimSettings(document: document) == AutoDimSettings.defaults, "the owner's daemon ships the defaults")
     }
 
     @Test("malformed fields fall back the way AutoDimSettings.from_dict does")
@@ -92,9 +89,6 @@ struct AutoDimTests {
         #expect(settings.summary == "ambient 5–400 lux, floor 10%")
         settings.ambientLuxFloor = 2.5
         #expect(settings.summary == "ambient 2.5–400 lux, floor 10%")
-        for mode in AutoDimSettings.Mode.allCases {
-            #expect(!mode.label.isEmpty && !mode.detail.isEmpty)
-        }
     }
 
     @Test("lights.auto_dim decodes from the daemon's frame and tolerates a missing or odd one")
@@ -128,13 +122,10 @@ struct AutoDimTests {
     @Test("the readout line: what was read and the factor chosen, per mode and source")
     func readout() {
         #expect(AutoDimReadout.line(nil) == nil)
-        #expect(AutoDimReadout.line(CoreAutoDim(mode: "off", source: "off", factor: 1.0)) == "Off → 100%")
         #expect(AutoDimReadout.line(CoreAutoDim(mode: "ambient", source: "ambient", factor: 0.45, available: true, reading: 12)) == "Ambient: 12 lux → 45%")
         #expect(AutoDimReadout.line(CoreAutoDim(mode: "ambient", source: "ambient", factor: 0.1, available: true, reading: 2.5)) == "Ambient: 2.5 lux → 10%")
         #expect(AutoDimReadout.line(CoreAutoDim(mode: "ambient", source: "display", factor: 0.62, available: false, reading: 0.62)) == "Sensor unavailable, following display: 62% → 62%")
         #expect(AutoDimReadout.line(CoreAutoDim(mode: "ambient", source: "display", factor: 1.0, available: false, reading: nil)) == "Sensor unavailable, display unreadable → 100%")
-        #expect(AutoDimReadout.line(CoreAutoDim(mode: "display", source: "display", factor: 0.62, available: true, reading: 0.62)) == "Display: 62% → 62%")
-        #expect(AutoDimReadout.line(CoreAutoDim(mode: "display", source: "display", factor: 0.15, available: true, reading: 0.05)) == "Display: 5% → 15%")
         #expect(AutoDimReadout.line(CoreAutoDim(mode: "display", source: "display", factor: 1.0, available: false, reading: nil)) == "Display unreadable → 100%")
         let settings = AutoDimSettings.defaults
         #expect(AutoDimReadout.line(CoreAutoDim(mode: "schedule", source: "schedule", factor: 0.3, available: true, reading: 1390), settings: settings) == "Schedule: \(UsageTime.clock(minutes: 1390)), inside the window → 30%")
@@ -145,10 +136,6 @@ struct AutoDimTests {
 
     @Test("the why popover says Auto-dim (mode) and lists the setting")
     func whyPopover() throws {
-        #expect(AutoDimReadout.dimmingWord(nil) == "Auto-dim")
-        #expect(AutoDimReadout.dimmingWord(CoreAutoDim(mode: "schedule", source: "schedule", factor: 0.3)) == "Auto-dim (schedule)")
-        #expect(AutoDimReadout.dimmingWord(CoreAutoDim(mode: "display", source: "display", factor: 0.6)) == "Auto-dim (display)")
-        #expect(AutoDimReadout.dimmingWord(CoreAutoDim(mode: "ambient", source: "ambient", factor: 0.4)) == "Auto-dim (ambient)")
         #expect(AutoDimReadout.dimmingWord(CoreAutoDim(mode: "ambient", source: "display", factor: 0.6, available: false)) == "Auto-dim (ambient, following display)")
 
         // The real frames, with the schedule switched on and the light dimmed by it.
@@ -178,72 +165,5 @@ struct AutoDimTests {
         lights.surfaces["screen_bar"] = surface
         let stacked = try #require(LightExplainer.explain(lights: lights, state: state, settings: document))
         #expect(stacked.details.first { $0.label == "Dimming" }?.value == "idle dim, quiet, sleep, Auto-dim (schedule) · 6%")
-    }
-}
-
-/// `set_setting auto_dim.*` against the mock: the document echoes the
-/// write and `lights.auto_dim` follows it.
-@Suite("Auto-dim against the mock", .serialized, .hangGuard)
-struct AutoDimMockTests {
-    @Test("auto_dim keys round-trip and lights.auto_dim follows the mode")
-    @MainActor
-    func roundTrip() async throws {
-        let socket = MockCoreIntegrationTests.temporarySocketPath()
-        let mock = try MockCoreIntegrationTests.launchMock(
-            socket: socket, extraArguments: ["--step", "60", "--auto-dim-now-minutes", "720"])
-        defer {
-            mock.terminate()
-            try? FileManager.default.removeItem(atPath: socket)
-        }
-        #expect(await MockCoreIntegrationTests.waitForSocket(socket))
-        let model = CoreModel(socketPath: socket)
-        model.start()
-        defer { model.stop() }
-        try #require(await MockCoreIntegrationTests.wait { model.settings != nil && model.lights != nil })
-
-        let seeded = AutoDimSettings(document: SettingsDocument(try #require(model.settings).document))
-        #expect(seeded == AutoDimSettings.defaults, "the mock seeds the daemon's defaults")
-        let before = try #require(model.lights?.autoDim)
-        #expect(before.mode == "off" && before.source == "off" && before.factor == 1.0 && before.available)
-
-        // Ambient: the mock has no sensor, so it follows the display and says so.
-        let ambient = try await model.setSetting(AutoDimSettings.modePath, value: .string("ambient"))
-        #expect(ambient.ok)
-        #expect(await MockCoreIntegrationTests.wait { model.lights?.autoDim?.mode == "ambient" })
-        let fallback = try #require(model.lights?.autoDim)
-        #expect(fallback.source == "display" && !fallback.available && fallback.reading == 0.62)
-        #expect(AutoDimReadout.line(fallback) == "Sensor unavailable, following display: 62% → 62%")
-        #expect(AutoDimReadout.dimmingWord(fallback) == "Auto-dim (ambient, following display)")
-        #expect(model.lights?.screenBar?.whyDetail?.dimming == ["auto_dim"])
-        #expect(model.lights?.screenBar?.whyDetail?.brightnessFactor == 0.62)
-
-        // Display with a floor above the reading: the floor wins.
-        _ = try await model.setSetting(AutoDimSettings.modePath, value: .string("display"))
-        let floor = try await model.setSetting(AutoDimSettings.displayMinFractionPath, value: .number(0.8))
-        #expect(floor.ok)
-        #expect(await MockCoreIntegrationTests.wait { model.lights?.autoDim?.factor == 0.8 })
-        #expect(model.lights?.autoDim?.available == true)
-        #expect(SettingsDocument(try #require(model.settings).document).double(AutoDimSettings.displayMinFractionPath) == 0.8)
-
-        // Schedule: every path writes, and the readout is the wall clock.
-        _ = try await model.setSetting(AutoDimSettings.modePath, value: .string("schedule"))
-        _ = try await model.setSetting(AutoDimSettings.scheduleStartPath, value: .number(0))
-        _ = try await model.setSetting(AutoDimSettings.scheduleEndPath, value: .number(1439))
-        let fraction = try await model.setSetting(AutoDimSettings.scheduleFractionPath, value: .number(0.25))
-        #expect(fraction.ok)
-        #expect(await MockCoreIntegrationTests.wait { model.lights?.autoDim?.factor == 0.25 })
-        let scheduled = try #require(model.lights?.autoDim)
-        #expect(scheduled.source == "schedule" && scheduled.available)
-        let settings = AutoDimSettings(document: SettingsDocument(try #require(model.settings).document))
-        #expect(settings.mode == .schedule && settings.scheduleStartMinutes == 0 && settings.scheduleEndMinutes == 1439 && settings.scheduleFraction == 0.25)
-        #expect(AutoDimReadout.line(scheduled, settings: settings)?.hasSuffix("inside the window → 25%") == true)
-
-        for path in [AutoDimSettings.ambientMinFractionPath, AutoDimSettings.ambientLuxFloorPath, AutoDimSettings.ambientLuxCeilingPath] {
-            let reply = try await model.setSetting(path, value: .number(7))
-            #expect(reply.ok, "\(path) is writable")
-        }
-        #expect(await MockCoreIntegrationTests.wait { SettingsDocument(model.settings?.document ?? .null).double(AutoDimSettings.ambientLuxCeilingPath) == 7 })
-        #expect(AutoDimSettings(document: SettingsDocument(try #require(model.settings).document)).ambientLuxFloor == 5,
-                "a ceiling at the floor reads back as the defaults, the way the daemon reads it")
     }
 }

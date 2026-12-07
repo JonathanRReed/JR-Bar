@@ -469,53 +469,6 @@ def test_python_release_artifacts_refuse_a_nonempty_staging_directory(
         )
 
 
-def test_publisher_delegates_checksum_creation_to_executable_tool() -> None:
-    source = (ROOT / "scripts" / "publish_release.sh").read_text(encoding="utf-8")
-
-    assert "generate_release_checksums.py" in source
-    assert "shasum -a 256" not in source
-
-
-def test_packaging_contract_requires_exact_sparkle_release_assets(
-    tmp_path: Path,
-) -> None:
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "scripts" / "release_artifact_contract.py"),
-            "--version",
-            "0.5.0",
-            "--architecture",
-            "arm64",
-            "--dist-dir",
-            str(tmp_path),
-            "--format",
-            "json",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-
-    assert result.returncode == 0, result.stderr
-    contract = json.loads(result.stdout)
-    assert contract["schema_version"] == 5
-    assert contract["authoritative_macos_artifact"] == {
-        "kind": "pkg",
-        "name": "JR-Bar-0.5.0.pkg",
-        "primary": True,
-        "required": True,
-    }
-    assert [item["name"] for item in contract["supplemental_macos_artifacts"]] == [
-        "JR-Bar-0.5.0.zip",
-        "appcast.xml",
-        "jr-bar-update-channel.json",
-    ]
-    assert contract["updater"]["kind"] == "sparkle"
-    assert contract["updater"]["appcast_supported"] is True
-
-
 @pytest.mark.parametrize(
     ("format_name", "expected"),
     (

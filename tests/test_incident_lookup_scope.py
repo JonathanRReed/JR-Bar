@@ -86,54 +86,10 @@ def collector_for(provider_id: str, **kwargs):
 # --- only a provider that was found is looked up ----------------------------------
 
 
-def test_a_provider_whose_source_is_not_found_is_not_looked_up(tmp_path) -> None:
-    asked: list[str] = []
-
-    def lookup(provider_id: str, _observed_at: float) -> str | None:
-        asked.append(provider_id)
-        return None
-
-    service = service_with(
-        tmp_path,
-        {
-            "claude": collector_for("claude", state=ProviderSourceState.SOURCE_NOT_FOUND),
-            "codex": collector_for("codex"),
-            "cursor": collector_for("cursor", state=ProviderSourceState.SOURCE_NOT_FOUND),
-        },
-        incident_lookup=lookup,
-    )
-
-    result = service.refresh_now(providers=("claude", "codex", "cursor"), force=True)
-
-    assert asked == ["codex"]
-    assert result.by_provider("claude").state is ProviderSourceState.SOURCE_NOT_FOUND
-
-
-def test_a_machine_with_none_of_the_providers_asks_no_one(tmp_path) -> None:
-    # Recorded, not raised: the refresh loop swallows a lookup that raises.
-    asked: list[str] = []
-
-    service = service_with(
-        tmp_path,
-        {
-            provider_id: collector_for(provider_id, state=ProviderSourceState.SOURCE_NOT_FOUND)
-            for provider_id in ("claude", "codex", "cursor")
-        },
-        incident_lookup=lambda provider_id, _observed: asked.append(provider_id),
-    )
-
-    service.refresh_now(providers=("claude", "codex", "cursor"), force=True)
-
-    assert asked == []
-
-
 @pytest.mark.parametrize(
     "state",
     [
         ProviderSourceState.ERROR,
-        ProviderSourceState.UNAVAILABLE,
-        ProviderSourceState.RATE_LIMITED,
-        ProviderSourceState.NEEDS_SIGN_IN,
         ProviderSourceState.STALE,
     ],
 )

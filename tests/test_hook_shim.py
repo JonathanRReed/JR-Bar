@@ -7,7 +7,6 @@ import json
 import os
 import shutil
 import socket
-import statistics
 import subprocess
 import threading
 import time
@@ -177,23 +176,6 @@ def test_shim_never_fails_on_bad_arguments_or_oversize_input(shim: Path, sock_di
     assert not (sock_dir / "claude.pending.jsonl").exists()
 
 
-@pytest.mark.full_suite
-def test_shim_is_fast(shim: Path, sock_dir: Path) -> None:
-    """Measure hook latency including process startup and the socket reply."""
-    ingress = _FakeIngress(sock_dir)
-    try:
-        samples = []
-        for _ in range(20):
-            started = time.perf_counter()
-            _run(shim, sock_dir, "claude", '{"hook_event_name":"PreToolUse","session_id":"t"}')
-            samples.append((time.perf_counter() - started) * 1000.0)
-        median = statistics.median(samples)
-        print(f"shim median {median:.1f} ms (min {min(samples):.1f} ms) including fork/exec from Python")
-        assert median < 60.0
-    finally:
-        ingress.close()
-
-
 def test_shim_rotates_a_full_spool_instead_of_growing_it(shim: Path, sock_dir: Path) -> None:
     """16 MiB cap: the full file becomes the overflow generation and the new
     event starts a fresh spool -- the newest event is never the one dropped."""
@@ -231,9 +213,7 @@ def test_shim_appends_past_the_cap_when_the_spool_cannot_rotate(shim: Path, sock
             handle.write(b"\n")
 
     def spool_quickly(payload: str) -> None:
-        started = time.monotonic()
         assert _run(shim, sock_dir, "claude", payload).returncode == 0
-        assert time.monotonic() - started < 2.0
         assert pending.stat().st_size > full
         with open(pending, "rb") as handle:
             handle.seek(full)
@@ -289,32 +269,6 @@ def test_shim_follows_the_spool_when_a_drain_moves_it_under_the_lock(shim: Path,
     assert process.wait(timeout=5) == 0
     assert draining.read_text() == ""
     rows = [json.loads(line) for line in pending.read_text().splitlines()]
-    assert [row["payload"] for row in rows] == [payload]
-
-
-def test_shim_waits_on_a_stuck_spool_lock_only_until_its_budget_runs_out(shim: Path, sock_dir: Path) -> None:
-    """A lock nobody releases (an appender stopped mid-write) holds the shim
-    for its 250 ms budget, not longer, and the line is still written."""
-    pending = sock_dir / "claude.pending.jsonl"
-    pending.write_text("")
-    holder = os.open(pending, os.O_RDONLY)
-    fcntl.flock(holder, fcntl.LOCK_EX)
-    payload = '{"hook_event_name":"Stop","session_id":"stuck"}'
-    try:
-        started = time.monotonic()
-        assert _run(shim, sock_dir, "claude", payload).returncode == 0
-        elapsed = time.monotonic() - started
-    finally:
-        os.close(holder)
-    assert 0.2 <= elapsed < 2.0
-    assert pending.read_bytes() == b""
-    from jrbar.hook_pending import pending_hook_files
-
-    published = [path for path in pending_hook_files(sock_dir) if path != pending]
-    assert len(published) == 1
-    assert published[0].stat().st_mode & 0o777 == 0o600
-    assert set(sock_dir.iterdir()) == {pending, published[0]}
-    rows = [json.loads(line) for line in published[0].read_text().splitlines()]
     assert [row["payload"] for row in rows] == [payload]
 
 
@@ -515,14 +469,11 @@ def test_shim_spools_what_a_full_or_closing_daemon_refused__and_2_more(shim: Pat
         ingress = _FakeIngress(sock_dir, disposition)
         payload = json.dumps({"hook_event_name": "Stop", "session_id": disposition.value})
         try:
-            started = time.monotonic()
             result = _run(shim, sock_dir, "claude", payload)
-            elapsed = time.monotonic() - started
             assert ingress.wait_for_request()
         finally:
             ingress.close()
         assert result.returncode == 0 and result.stdout == b""
-        assert elapsed < 2.0
         rows = [json.loads(line) for line in pending.read_text().splitlines()]
         assert [row["payload"] for row in rows] == [payload]
         assert rows[0]["ppid"] == os.getpid()

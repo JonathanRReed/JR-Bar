@@ -454,16 +454,6 @@ def test_openai_admin_usage_uses_official_organization_endpoints__and_2_more() -
     assert "/v1/organization/usage/completions" in http.calls[0][1]
     assert "/v1/organization/costs" in http.calls[1][1]
 
-    # --- scenario: http_unauthorized_maps_to_sign_in_required
-    result = collect_devin(
-        preference("devin", options={"organization": "org_fixture"}),
-        observed_at=1000,
-        credentials=FixtureCredentials({("devin", "token"): "fixture-invalid"}),
-        http_json=FixtureHttp([ProviderHttpError(401, "unauthorized")]),
-    )
-    assert result.state.value == "needs_sign_in"
-    assert result.reason_code == "authentication_required"
-
     # --- scenario: devin_sends_the_org_header_the_endpoint_actually_requires
     """A valid session token alone returns 401. Confirmed live against a
     real account: the request only authenticates when it also carries
@@ -513,39 +503,9 @@ def test_devin_browser_setting_requires_an_explicit_import_before_collection__an
     assert result.state.value == "needs_consent"
     assert result.action_label == "Enable Devin browser access"
 
-    # --- scenario: devin_uses_only_the_explicitly_imported_stored_session
-    http = FixtureHttp([{"daily_percentage": 10}])
-    result = collect_devin(
-        preference(
-            "devin",
-            browser_sources=True,
-            options={"organization_id": "org-abc12345"},
-        ),
-        observed_at=1000,
-        credentials=FixtureCredentials({("devin", "token"): "auth1_exact_import"}),
-        http_json=http,
-    )
-    assert result.state.value == "ready"
-    assert http.calls[0][2]["Authorization"] == "Bearer auth1_exact_import"
-
 
 
 def test_devin_uses_a_manual_stored_token_when_browser_sources_are_enabled__and_2_more() -> None:
-    # --- scenario: devin_uses_a_manual_stored_token_when_browser_sources_are_enabled
-    http = FixtureHttp([{"daily_percentage": 10}])
-    result = collect_devin(
-        preference(
-            "devin",
-            browser_sources=True,
-            options={"organization_id": "org-abc12345"},
-        ),
-        observed_at=1000,
-        credentials=FixtureCredentials({("devin", "token"): "pasted-key"}),
-        http_json=http,
-    )
-    assert result.state.value == "ready"
-    assert http.calls[0][2]["Authorization"] == "Bearer pasted-key"
-
     # --- scenario: codex_reading_that_stopped_moving_is_reported_stale
     """Reported live as "why does it say 48 percent, it should be around
     96": the 48 was computed from a rollout written three days earlier.

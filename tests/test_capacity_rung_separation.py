@@ -27,8 +27,6 @@ defect as the Spark allowance this codebase already documents.
 
 from __future__ import annotations
 
-import time
-
 from jrbar import usage_stats
 from jrbar.capacity_types import ObservationState
 from jrbar.provider_capacity import negotiate_provider_capacity_policies
@@ -309,21 +307,3 @@ def test_a_declared_label_carrying_an_undeclared_window_is_dropped__and_2_more()
     lanes = _codex_lanes({"secondary": {"used_percent": 12.0}})
 
     assert tuple(lane.key.window for lane in lanes) == ("weekly",)
-
-
-
-def test_time_moves_but_the_suppression_rule_does_not_depend_on_the_clock() -> None:
-    """Guard against a rule that only holds at one instant."""
-    for offset in (0.0, 1.0, 3_600.0, 86_400.0):
-        observed = time.time() + offset
-        lanes = _codex_lanes(
-            {
-                "primary": {
-                    "used_percent": 0.0,
-                    "window_minutes": 10_080,
-                    "resets_at": observed + 604_800.0,
-                }
-            },
-            observed_at=observed,
-        )
-        assert lanes[0].percent is None

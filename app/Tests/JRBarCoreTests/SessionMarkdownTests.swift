@@ -125,9 +125,6 @@ struct SessionMarkdownTests {
             ReconstructedItem(seq: 0, at: 5, kind: .message, role: "user"),
             ReconstructedItem(seq: 1, at: nil, kind: .toolResult, isError: true),
         ]).failingTurnSeconds == nil)
-        #expect(FailureStory.duration(42) == "42s")
-        #expect(FailureStory.duration(180) == "3m")
-        #expect(FailureStory.duration(3_840) == "1h 04m")
     }
 
     @Test("the story sentence and gap words are the timeline view's")

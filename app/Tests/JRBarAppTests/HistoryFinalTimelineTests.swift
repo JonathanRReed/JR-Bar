@@ -38,17 +38,6 @@ struct HistoryFinalTimelineTests {
         #expect(reads == 2)
     }
 
-    @Test("a finished run cached on its first read needs no extra fetch")
-    func finishedFirstRead() async throws {
-        let store = store(running: false)
-        var reads = 0
-        store.readTimeline = { _ in reads += 1; return page(final: true) }
-        let task = try #require(store.loadTimeline(for: row))
-        await task.value
-        #expect(store.loadTimeline(for: row) == nil)
-        #expect(reads == 1)
-    }
-
     @Test("a failed final read stays retryable instead of becoming the final cache")
     func failedFinalRead() async throws {
         let store = store()

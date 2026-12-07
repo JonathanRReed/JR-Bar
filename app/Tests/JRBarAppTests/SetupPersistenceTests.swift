@@ -6,44 +6,6 @@ import Testing
 @MainActor
 @Suite("Setup persistence", .temporaryDirectory, .serialized)
 struct SetupPersistenceTests {
-    nonisolated static var isolatedDefaultPersistence: Bool {
-        ProcessInfo.processInfo.environment["JRBAR_SETUP_PERSISTENCE_PROBE"] == "1"
-    }
-
-    @Test(.enabled(if: SetupPersistenceTests.isolatedDefaultPersistence), arguments: [false, true])
-    func failedDefaultSaveKeepsSetupOpenAndAllowsRetry(openToys: Bool) throws {
-        let root = try #require(ProcessInfo.processInfo.environment["XDG_STATE_HOME"])
-        let directory = URL(fileURLWithPath: root)
-        try #require(directory.deletingLastPathComponent().resolvingSymlinksInPath().path
-                     == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path)
-        try #require(directory.lastPathComponent.hasPrefix("jrbar-setup-persistence-v305-"))
-        let file = SetupStateFile()
-        try #require(file.url == directory.appending(path: "jrbar/setup.json"))
-        try FileManager.default.createDirectory(at: file.url, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: file.url) }
-
-        let store = SetupStore(model: SetupModel(), load: { SetupState() })
-        var finished = 0
-        var openedToys = 0
-        store.onFinished = { finished += 1 }
-        store.onOpenToys = { openedToys += 1 }
-        if openToys { store.finishToToys() } else { store.finish() }
-
-        #expect(!store.hasFinished)
-        #expect(!store.completedSteps.contains(.done))
-        #expect(finished == 0)
-        #expect(openedToys == 0)
-        #expect(file.load().finishedAt == nil)
-
-        try FileManager.default.removeItem(at: file.url)
-        if openToys { store.finishToToys() } else { store.finish() }
-        #expect(store.hasFinished)
-        #expect(store.completedSteps.contains(.done))
-        #expect(finished == 1)
-        #expect(openedToys == (openToys ? 1 : 0))
-        #expect(file.load().finishedAt != nil)
-    }
-
     @Test(arguments: [false, true])
     func failedFinishRetainsDurableStateAndRunOutcomesUntilRetry(openToys: Bool) throws {
         let directory = TestTemporaryDirectory.currentURL.appending(path: UUID().uuidString)

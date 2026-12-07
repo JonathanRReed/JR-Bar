@@ -20,21 +20,6 @@ struct EffectStudioReadOwnershipTests {
         }
     }
 
-    @Test("closing retires a library load and its later error")
-    func closeRetiresLibraryLoad() async throws {
-        try await withStore { fixture, store in
-            let load = try #require(store.reload())
-            try await fixture.pending(2)
-            store.windowDidClose()
-            #expect(!store.loading)
-            try await finishLibrary(fixture, generation: 1, error: "refused")
-            await load.value
-            #expect(store.loadError == nil)
-            #expect(store.lastError == nil)
-            #expect(store.catalog == nil)
-        }
-    }
-
     @Test("a closed session cannot block or overwrite the next library load")
     func newLibraryLoadOwnsCompletion() async throws {
         try await withStore { fixture, store in

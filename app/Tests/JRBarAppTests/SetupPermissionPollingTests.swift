@@ -71,41 +71,6 @@ struct SetupPermissionPollingTests {
         #expect(!scheduled.isValid)
     }
 
-    @Test("the initial permission scan owns the poll until it settles")
-    func initialScanCoalescesWithPoll() async throws {
-        let gate = Gate()
-        var model = SetupModel()
-        model.refreshPermissions = { _ in await gate.read() }
-        let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in }, schedulePermissionPoll: Self.manualPoll)
-        defer { store.stopPermissionUpdates(); gate.finish() }
-        let initial = try #require(store.startPermissionUpdates())
-        try await gate.waitForCall(1)
-        let duplicate = store.pollPermissions()
-        #expect(duplicate == nil, "The initial scan must own the poll")
-        if let duplicate {
-            try await gate.waitForCall(2)
-            gate.finish()
-            await duplicate.value
-        } else {
-            gate.finish()
-        }
-        await initial.value
-    }
-
-    @Test("stopping updates before the initial task starts prevents its probe")
-    func stoppedQueuedInitialScanDoesNotProbe() async throws {
-        var reads = 0
-        var model = SetupModel()
-        model.refreshPermissions = { _ in reads += 1; return [.camera: .granted] }
-        let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in }, schedulePermissionPoll: Self.manualPoll)
-        defer { store.stopPermissionUpdates() }
-        let initial = try #require(store.startPermissionUpdates())
-        store.stopPermissionUpdates()
-        await initial.value
-        #expect(reads == 0)
-        #expect(store.status(of: .camera) == .unknown)
-    }
-
     @Test("repeated starts share the initial permission scan")
     func repeatedStartCoalesces() async throws {
         let gate = Gate()
@@ -204,27 +169,6 @@ struct SetupPermissionPollingTests {
         await next.value
         #expect(reads == 1)
         #expect(store.status(of: .camera) == .granted)
-    }
-
-    @Test("repeated stop calls leave a later cycle able to poll without overlap")
-    func repeatedStopKeepsPollingAvailable() async throws {
-        let gate = Gate()
-        defer { gate.finish() }
-        var model = SetupModel()
-        model.refreshPermissions = { _ in await gate.read() }
-        let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in }, schedulePermissionPoll: Self.manualPoll)
-        store.stopPermissionUpdates()
-        store.stopPermissionUpdates()
-        let read = try #require(store.pollPermissions())
-        try await gate.waitForCall(1)
-        #expect(store.pollPermissions() == nil)
-        gate.answer(1, [.camera: .granted])
-        await read.value
-        let retry = try #require(store.pollPermissions())
-        try await gate.waitForCall(2)
-        gate.answer(2, [.camera: .denied])
-        await retry.value
-        #expect(store.status(of: .camera) == .denied)
     }
 
     @Test("stopping the UI poll does not suppress an independent lost-permission review")

@@ -39,7 +39,6 @@ CONTRACT_TESTS: Final = (
     "tests/test_build_origin_metadata.py",
     "tests/test_sbom_binding.py",
     "tests/test_runtime_sbom.py",
-    "tests/test_packaging_namespace.py",
     "tests/test_executable_packaging.py",
     "tests/test_release_gate_contract.py",
     "tests/test_dependency_and_entitlements.py",

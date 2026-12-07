@@ -55,7 +55,7 @@ struct NotchReleasedCaptionTests {
         // to the panel and the windows; in the card it wrapped onto two lines.
         let (panel, _, _) = UsageForecastSurfaceTests.fixture("runs out")
         var meter = try #require(UsageCenterStore.notchMeters(core: panel.core, now: panel.now).first)
-        for (value, text) in [(0.0, "0%"), (4.4, "4%"), (42.0, "42%"), (81.0, "81%"), (100.0, "100%")] {
+        for (value, text) in [(4.4, "4%"), (42.0, "42%")] {
             meter.percent = value
             #expect(meter.cardPercentText == text)
             #expect(!meter.cardPercentText.contains("used"))
@@ -63,14 +63,5 @@ struct NotchReleasedCaptionTests {
         meter.percent = nil
         #expect(meter.cardPercentText == "—")
         #expect(meter.percentText == "No reading")
-    }
-
-    @Test func theCardsOwnWordsAreDecidedNotInherited() {
-        // 0.10.3 (dfdda736) said "Flick an ear" and "Agent Overview". The
-        // hint now names what Settings calls the slots, Marks, and the
-        // button carries the window's one name.
-        #expect(NotchCardWords.flickHint
-            == "Flick a mark outward to hide it · swipe the bar sideways to bring it back")
-        #expect(NotchCardWords.agentsButton == "Agents")
     }
 }

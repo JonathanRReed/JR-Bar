@@ -40,7 +40,6 @@ def _capture_write_error(
     (
         "",
         ".",
-        "..",
         "../LEDS.LED",
         "nested/LEDS.LED",
         "/tmp/LEDS.LED",

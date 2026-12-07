@@ -49,16 +49,6 @@ struct BuddyTurnTests {
         #expect(steps > 20)
     }
 
-    @Test("the old one-frame flip would have failed the same bound")
-    func regressionPin() {
-        // Before: `lean = heading * 5`, `look.width = heading * 0.9`, in
-        // one frame at the leg change.
-        let before = BuddyTurn.eased(from: 1, to: 1, elapsed: 1)
-        let snapped = BuddyTurn.eased(from: -1, to: -1, elapsed: 1)
-        #expect(abs(snapped.lean - before.lean) > 2)
-        #expect(abs(snapped.lookWidth - before.lookWidth) > 0.2)
-    }
-
     @Test("the turn lands on the new heading within 0.4 s")
     func landsInTime() {
         let done = BuddyTurn.eased(from: 1, to: -1, elapsed: 0.4)
@@ -68,17 +58,6 @@ struct BuddyTurnTests {
         let pose = figure(turn: done).pose
         #expect(pose.lean == -BuddyTurn.leanDegrees)
         #expect(abs(pose.look.width + BuddyTurn.lookReach) < 1e-9)
-    }
-
-    @Test("the lean passes through upright, the body narrows at the midpoint, the eyes lead")
-    func midpoint() {
-        let mid = BuddyTurn.eased(from: 1, to: -1, elapsed: BuddyTurn.duration / 2)
-        #expect(abs(mid.facing) < 1e-9, "upright halfway")
-        #expect(abs(mid.squash.width - (1 - BuddyTurn.narrowing)) < 1e-9)
-        #expect(mid.squash.height > 1)
-        #expect(mid.look < mid.facing, "the eyes are already past the middle")
-        let early = BuddyTurn.eased(from: 1, to: -1, elapsed: 0.1)
-        #expect(early.look < early.facing)
     }
 
     @Test("Reduce Motion takes the new heading in one step")

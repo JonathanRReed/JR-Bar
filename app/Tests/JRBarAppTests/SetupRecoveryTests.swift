@@ -88,26 +88,6 @@ struct SetupRecoveryTests {
         #expect(await store.reviewPermissionHealth() == [.camera])
     }
 
-    @Test("an older denied health probe cannot erase a newer UI grant")
-    func healthUsesLatestAcceptedSnapshot() async throws {
-        let gate = PermissionGate()
-        defer { gate.finish() }
-        var model = SetupModel()
-        model.permissionPlan = { SetupPermissionPlan(active: [.camera]) }
-        model.refreshPermissions = { _ in await gate.read() }
-        let store = SetupStore(model: model, load: { SetupState(grantedPermissions: ["camera"]) }, persist: { _ in })
-        let health = Task { await store.reviewPermissionHealth() }
-        try await gate.waitForCall(1)
-        let ui = Task { await store.refreshPermissions() }
-        try await gate.waitForCall(2)
-        gate.answer(2, [.camera: .granted])
-        await ui.value
-        gate.answer(1, [.camera: .denied])
-        #expect(await health.value == [])
-        #expect(store.state.grantedPermissions == ["camera"])
-        #expect(store.status(of: .camera) == .granted)
-    }
-
     @Test("only the newest overlapping health review records grants")
     func newerHealthReviewOwnsBookkeeping() async throws {
         let gate = PermissionGate()
@@ -148,30 +128,6 @@ struct SetupRecoveryTests {
         #expect(await health.value == [])
         #expect(store.state.grantedPermissions == ["camera"])
         #expect(store.status(of: .camera) == .unknown)
-    }
-
-    @Test("a health review uses the newest of several overlapping UI probes")
-    func severalUIReadsKeepNewestSnapshot() async throws {
-        let gate = PermissionGate()
-        defer { gate.finish() }
-        var model = SetupModel()
-        model.permissionPlan = { SetupPermissionPlan(active: [.camera]) }
-        model.refreshPermissions = { _ in await gate.read() }
-        let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
-        let health = Task { await store.reviewPermissionHealth() }
-        try await gate.waitForCall(1)
-        let older = Task { await store.refreshPermissions() }
-        try await gate.waitForCall(2)
-        let newer = Task { await store.refreshPermissions() }
-        try await gate.waitForCall(3)
-        gate.answer(3, [.camera: .granted])
-        await newer.value
-        gate.answer(2, [.camera: .denied])
-        await older.value
-        gate.answer(1, [.camera: .denied])
-        #expect(await health.value == [])
-        #expect(store.state.grantedPermissions == ["camera"])
-        #expect(store.status(of: .camera) == .granted)
     }
 
     @Test("UI probes leave launch-health bookkeeping to the health review")
@@ -222,29 +178,5 @@ struct SetupRecoveryTests {
         #expect(store.usageOffers.first?.isOn == false)
         #expect(reads == 2 && writes == 0)
         withExtendedLifetime(host) {}
-    }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func reconnectStatesRenderProof() async throws {
-        let connection = Connection()
-        var model = SetupModel()
-        model.monitorLive = { connection.live }
-        model.agents = { [SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "ok")] }
-        model.usageOffers = {
-            connection.live ? [SetupUsageOffer(id: "claude", name: "Claude", question: "Show Claude usage?",
-                summary: "Asks the provider for subscription usage only after you turn it on.", isOn: false)] : []
-        }
-        let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
-        for live in [false, true] {
-            connection.live = live
-            await store.refreshUsageOffers()
-            try WindowsRenderProofTests.write(live ? "setup-reconnected-usage" : "setup-waiting-monitor",
-                                               size: CGSize(width: 560, height: 390)) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Connect your agents").font(.title2.weight(.semibold)).padding(.horizontal, 24)
-                    SetupAgentsStep(store: store)
-                }.padding(.vertical, 24)
-            }
-        }
     }
 }

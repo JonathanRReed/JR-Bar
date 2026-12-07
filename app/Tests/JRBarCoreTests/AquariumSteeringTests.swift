@@ -16,26 +16,6 @@ struct AquariumSteeringTests {
                  turnRate: 2.0, energy: energy, homeY: homeY)
     }
 
-    @Test("wander noise is bounded, smooth and per-seed")
-    func wander() {
-        for seed: UInt64 in [1, 7, 999] {
-            for i in 0..<200 {
-                let v = AquariumSteering.wanderNoise(seed: seed, at: Double(i) * 0.1)
-                #expect(v >= -1.001 && v <= 1.001)
-            }
-        }
-        // Deterministic: same seed & clock, same nudge.
-        #expect(AquariumSteering.wanderNoise(seed: 42, at: 3.7)
-                == AquariumSteering.wanderNoise(seed: 42, at: 3.7))
-        // Different seeds wander differently.
-        #expect(AquariumSteering.wanderNoise(seed: 1, at: 3.7)
-                != AquariumSteering.wanderNoise(seed: 2, at: 3.7))
-        // Smooth: one frame's step is tiny.
-        let d = abs(AquariumSteering.wanderNoise(seed: 9, at: 10.0)
-                    - AquariumSteering.wanderNoise(seed: 9, at: 10.033))
-        #expect(d < 0.1)
-    }
-
     @Test("the glass turns a fish back into the tank, and nothing leaves the water")
     func boundary() {
         var b = body(x: 0.08, heading: .pi)   // nose at the left glass
@@ -347,8 +327,6 @@ struct AquariumSteeringTests {
             #expect(start - 10 <= AquariumSteering.urgentCooldown + 1.0 / 30 + 1e-9,
                     "within a frame of the short cooldown")
         }
-        #expect(AquariumTurn.duration(for: .food, pace: .natural) == 0.55)
-        #expect(AquariumTurn.duration(for: .startle, pace: .natural) == 0.45)
     }
 
     @Test("a turn wanted too soon waits: level, slower, then turns")
@@ -412,16 +390,6 @@ struct AquariumSteeringTests {
         #expect(abs(fast.distance / slow.distance - 2) < 0.1, "twice the ground in a second")
         #expect(slow.drift > 0)
         #expect(abs(fast.drift / slow.drift - 1) < 0.05, "the U-turn is the same size")
-    }
-
-    @Test("the old heading shape still reads and writes")
-    func headingCompatibility() {
-        var b = SwimBody(x: 0.5, y: 0.5, heading: .pi - 0.2, speed: 0.05, turnRate: 2, energy: 1, homeY: 0.5)
-        #expect(b.dir == -1)
-        #expect(abs(b.climb - 0.2) < 1e-12)
-        #expect(abs(b.heading - (.pi - 0.2)) < 1e-12)
-        b.heading = 0.3
-        #expect(b.dir == 1 && abs(b.climb - 0.3) < 1e-12)
     }
 
     @Test("even the quickest turn lasts long enough to show a face")

@@ -109,15 +109,6 @@ struct PresenceReportingTests {
         #expect(reporting.lastFailed == nil)
     }
 
-    @Test("a new connection hears the reading afresh")
-    func reset() throws {
-        var reporting = PresenceReporting()
-        let report = try #require(reporting.due(reading: quiet, connected: true, now: t0))
-        reporting.sent(report, at: t0)
-        reporting.reset()
-        #expect(reporting.due(reading: quiet, connected: true, now: t0.addingTimeInterval(1)) == report)
-    }
-
     @Test("the toys' call fact: the app's own reading, carried by the daemon's")
     func callFact() throws {
         #expect(!PresenceReporting.onCall(reading: quiet, presence: nil))

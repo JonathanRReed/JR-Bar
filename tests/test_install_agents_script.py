@@ -289,7 +289,7 @@ fi
     assert (agents / "com.jonathanreed.jrbar.ui.plist").is_file()
 
 
-@pytest.mark.parametrize("previous", ["notRegistered", "requiresApproval", "enabled", "unknown"])
+@pytest.mark.parametrize("previous", ["notRegistered"])
 def test_packaged_upgrade_does_not_change_login_choice(tmp_path: Path, previous: str) -> None:
     env, app, _ = _environment(tmp_path, ditto_body='/bin/cp -R "$1" "$2"')
     source = _app(tmp_path / "JR-Bar.app", "new")

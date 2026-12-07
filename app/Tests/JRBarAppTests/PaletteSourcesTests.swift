@@ -237,29 +237,6 @@ struct PaletteSourcesTests {
 
     // MARK: Typed arguments
 
-    @Test("the buddy and Fold have their card's verbs in the palette")
-    func toyRows() throws {
-        var calls: [String] = []
-        let verbs = BuddyPaletteVerbs(pet: { calls.append("pet") }, floatFree: { calls.append("float") },
-                                      dock: { calls.append("dock") }, setOn: { calls.append("on:\($0)") })
-        let docked = try #require(ToyPaletteRows.buddy(isOn: true, isFree: false, verbs: verbs).first)
-        #expect(docked.actions.map(\.id) == ["pet", "float", "toggle"])
-        let floating = try #require(ToyPaletteRows.buddy(isOn: true, isFree: true, verbs: verbs).first)
-        #expect(floating.actions.map(\.id) == ["pet", "dock", "toggle"])
-        #expect(floating.subtitle == "Floating on the desktop")
-        let off = try #require(ToyPaletteRows.buddy(isOn: false, isFree: false, verbs: verbs).first)
-        #expect(off.actions.map(\.id) == ["toggle"], "a buddy that is off offers only its switch")
-        for action in docked.actions + floating.actions.filter({ $0.id == "dock" }) { _ = action.run() }
-        _ = off.actions[0].run()
-        #expect(calls == ["pet", "float", "on:false", "dock", "on:true"])
-
-        var tried = 0
-        #expect(ToyPaletteRows.fold(isOn: false) { tried += 1 }.isEmpty, "the demo needs the toy on")
-        let fold = try #require(ToyPaletteRows.fold(isOn: true) { tried += 1 }.first)
-        _ = fold.actions.first?.run()
-        #expect(tried == 1)
-    }
-
     @Test("the rival table knows the newer menu bar, notch and keep-awake apps")
     func rivalsCatchUp() {
         func names(_ role: UtilityRivals.Role, running: [(String?, String?)]) -> [String] {
@@ -271,8 +248,6 @@ struct PaletteSourcesTests {
                 == ["Vibe Island", "Vibe Notch", "Notchi"])
         #expect(names(.keepAwake, running: [(nil, "Keepresso")]) == ["Keepresso"])
         #expect(names(.menuBar, running: [(nil, "Finder")]).isEmpty)
-        let known = UtilityRivals.known.map(\.name)
-        #expect(Set(known).count == known.count, "each rival once")
     }
 
     @Test("awake takes a length or a time of day, and nothing vaguer")
@@ -544,52 +519,6 @@ struct PaletteSourcesTests {
         #expect(log.calls == ["claude"])
     }
 
-    // MARK: Aquarium
-
-    @Test("Feed the tank shows only with a fish to feed; the tank's switch reads its state")
-    func aquariumRows() {
-        let log = Log()
-        let verbs = AquariumPaletteVerbs(feed: { log.calls.append("feed"); return "Fed 3 fish" },
-                                         setOpen: { log.calls.append("open:\($0)") })
-        let fed = AquariumPaletteRows.items(fishCount: 3, isOn: false, verbs: verbs)
-        #expect(fed.first?.title == "Feed the tank")
-        #expect(fed.first?.subtitle == "A pellet for each of 3 fish")
-        #expect(fed.first?.primary?.run() == "Fed 3 fish")
-        #expect(fed.last?.primary?.title == "Show Aquarium")
-        _ = fed.last?.primary?.run()
-        #expect(log.calls == ["feed", "open:true"])
-        let empty = AquariumPaletteRows.items(fishCount: 0, isOn: true, verbs: verbs)
-        #expect(empty.map(\.id) == ["aquarium.window"])
-        #expect(empty.first?.primary?.title == "Show Aquarium")
-        _ = empty.first?.primary?.run()
-        #expect(log.calls.last == "open:true")
-        #expect(empty.first?.actions.last?.title == "Turn Aquarium off")
-        _ = empty.first?.actions.last?.run()
-        #expect(log.calls.last == "open:false")
-    }
-
-    // MARK: Confetti
-
-    @Test("Confetti fires on Return whatever the toy's switch says; ⌘↩ flips the automatic bursts")
-    func confettiRow() {
-        let log = Log()
-        let verbs = ConfettiPaletteVerbs(fire: { log.calls.append("fire") },
-                                         setAutomatic: { log.calls.append("auto:\($0)") })
-        let off = ConfettiPaletteRows.items(automatic: false, verbs: verbs)
-        #expect(off.map(\.id) == ["toys.confetti"])
-        #expect(off[0].section == .toys)
-        #expect(off[0].tags.isEmpty, "no Off tag on a row that still fires")
-        #expect(off[0].primary?.title == "Fire confetti")
-        #expect(off[0].primary?.run() == nil, "the burst is its own proof")
-        #expect(off[0].secondary?.title == "Turn On Automatic Bursts")
-        #expect(off[0].secondary?.run() == "Automatic confetti on")
-        let on = ConfettiPaletteRows.items(automatic: true, verbs: verbs)
-        #expect(on[0].secondary?.title == "Turn Off Automatic Bursts")
-        _ = on[0].secondary?.run()
-        #expect(log.calls == ["fire", "auto:true", "auto:false"])
-        #expect(PaletteRanking.rank(off, query: "tada", usage: PaletteUsage(), now: now).count == 1)
-    }
-
     // MARK: History
 
     private func historyVerbs(_ log: Log) -> HistoryPaletteVerbs {
@@ -675,17 +604,6 @@ struct PaletteSourcesTests {
     }
 
     // MARK: The frontmost app's menus
-
-    @Test("a key equivalent reads the way the menu draws it")
-    func menuShortcutText() {
-        #expect(AppMenuReader.shortcutText(char: "s", modifiers: 0, glyph: nil) == "⌘S")
-        #expect(AppMenuReader.shortcutText(char: "S", modifiers: 1, glyph: nil) == "⇧⌘S")
-        #expect(AppMenuReader.shortcutText(char: "f", modifiers: 4 | 2, glyph: nil) == "⌃⌥⌘F")
-        #expect(AppMenuReader.shortcutText(char: "q", modifiers: 8 | 4, glyph: nil) == "⌃Q", "no-command bit")
-        #expect(AppMenuReader.shortcutText(char: nil, modifiers: 0, glyph: 0x17) == "⌘⌫")
-        #expect(AppMenuReader.shortcutText(char: nil, modifiers: 0, glyph: 0x999) == nil)
-        #expect(AppMenuReader.shortcutText(char: nil, modifiers: nil, glyph: nil) == nil)
-    }
 
     /// The pressed paths, for a menu source's verbs.
     final class PressLog: @unchecked Sendable {
@@ -785,7 +703,6 @@ struct PaletteSourcesTests {
         #expect(PaletteRanking.rank(with, query: "overview", usage: PaletteUsage(), now: now).first?.id == "open.overview")
         #expect(PaletteRanking.rank(with, query: "control center", usage: PaletteUsage(), now: now).first?.id == "open.deck")
         #expect(PaletteRanking.rank(with, query: "effect studio", usage: PaletteUsage(), now: now).first?.id == "open.effects")
-        #expect(with.first { $0.id == "open.overview" }?.title == "Agents")
         #expect(PaletteRanking.rank(with, query: "usage overview", usage: PaletteUsage(), now: now).first?.id == "open.usage")
         _ = with.first { $0.id == "open.overview" }?.primary?.run()
         let whatsNew = PaletteRanking.rank(with, query: "release notes", usage: PaletteUsage(), now: now).first
@@ -814,7 +731,6 @@ struct PaletteSourcesTests {
         windows.whatsNew()
         _ = await yieldUntil { !opened.isEmpty }
         #expect(opened == [.whatsNew])
-        #expect(AppCommand.parse(URL(string: "jrbar://window/whats-new")!) == .window(.whatsNew))
     }
 
     // MARK: Live rows

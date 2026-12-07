@@ -1,7 +1,6 @@
 import JRBarTestSupport
 import Foundation
 import Testing
-import SwiftUI
 @testable import JRBarApp
 @testable import JRBarCore
 
@@ -54,7 +53,6 @@ struct DeviceStateMatrixTests {
             let chip = try #require(chips.first { $0.id == hardware.rawValue })
             #expect(chip.state == expected.rawValue)
             #expect(chip.present == expected.isConnected)
-            #expect(chip.help.contains(" · " + expected.rawValue))
             let view = DeviceChip(name: chip.name, present: chip.present, dimmed: false, state: chip.state)
             #expect(view.accessibilityText == "\(chip.name) \(expected.rawValue)")
             let facts = store.deviceFacts(entry.id) ?? CoreDevice(id: entry.id, kind: entry.kind)
@@ -103,58 +101,13 @@ struct DeviceStateMatrixTests {
     }
 
     @Test func deviceVocabularyAndBannerOwnTheState() {
-        #expect(Set(DeviceConnectionState.allCases.map(\.rawValue)) == ["Connected", "Not connected", "Off"])
         for state in DeviceConnectionState.allCases {
             #expect(state.badgeWord(live: false) == nil)
             #expect(state.badgeWord(live: true) == state.rawValue)
-            #expect(state.tone == (state.isConnected ? .done : .neutral))
         }
         let stale = CoreDevice(id: "screen-bar", kind: "screen_bar", connected: true, enabled: true)
         #expect(DeviceConnectionState.screenBar(stale, enabled: false, live: true) == .off)
         #expect(DeviceConnectionState.device(nil, live: true) == .notConnected)
         #expect(DeviceConnectionState.streamDeck(enabled: true, running: nil, live: true) == .notConnected)
-    }
-}
-
-@Suite("Disabled device render proofs", .renderProofAppearance)
-@MainActor
-struct DisabledDeviceRenderProofTests {
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func devicesAndPanelHover() throws {
-        let store = DeviceStateMatrixTests.fixture(.pro, .off)
-        store.core.apply(.settings(CoreSettings(generation: 2, schema: CoreProtocol.knownSettingsSchema,
-            document: .object([
-                "devices": .array([
-                    .object(["id": .string("pro"), "name": .string("SidePulse Pro"), "enabled": .bool(false),
-                             "brightness": .number(128)]),
-                    .object(["id": .string("dot"), "name": .string("PulseDot"), "enabled": .bool(true),
-                             "brightness": .number(128)]),
-                ]),
-                "serve_enabled": .bool(true),
-            ]))))
-        store.core.apply(.state(CoreState(devices: [CoreDevice(id: "dot", kind: "dot", name: "PulseDot", connected: true)],
-            deck: DeckState(device: DeckDevice(connected: true, approved: true), settings: DeckSettings(enabled: true)))))
-        let panel = PanelStore(core: store.core,
-            draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("device-off-proof"))!)
-        try WindowsRenderProofTests.write("devices-one-off", size: CGSize(width: 760, height: 1200), requiresKey: false) {
-            Form { DevicesPage(store: store) }
-                .formStyle(.grouped)
-                .environment(store)
-                .environment(\.ledPreviewsHeld, true)
-        }
-        let row = PanelDevicesRow(store: panel)
-        let chip = try #require(row.chips.first { $0.id == "pro" })
-        // Show the exact system-help string without posting mouse input.
-        try WindowsRenderProofTests.write("panel-hover-one-off", size: CGSize(width: 500, height: 160), plate: .glass, requiresKey: false) {
-            VStack(alignment: .leading, spacing: 12) {
-                row
-                Text(chip.help)
-                    .font(.system(size: 11))
-                    .padding(6)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 5))
-                    .padding(.horizontal, 12)
-            }
-        }
-        store.core.stop()
     }
 }

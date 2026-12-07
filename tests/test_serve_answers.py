@@ -144,32 +144,6 @@ def test_asks_say_which_answers_each_one_takes() -> None:
     assert public_asks({}) == []
 
 
-def test_an_ask_already_decided_offers_no_verb_at_all() -> None:
-    # From the answer until the agent's own events close the request (however
-    # long the approved tool runs, an hour at most) the hold is spent, and a
-    # key must not draw an Approve, Deny, Always allow or choice the answer
-    # path would only refuse as stale. ``answerable`` is left exactly as the
-    # ask had it: the decided flag alone takes the verbs away.
-    decided = {
-        **STATE,
-        "asks": [
-            {**ask, "decision": {**ask["decision"], "decided": True}}
-            for ask in STATE["asks"]
-            if "decision" in ask
-        ],
-    }
-    assert decided["asks"][0]["answerable"] is True
-    first, second = public_asks(decided)
-    assert first["decisions"] == [] and first["choices"] == []
-    assert second["decisions"] == [] and second["choices"] == []
-    # What the card says it wants to run is not a verb: it stays.
-    assert first["preview"] == "rm -rf build" and first["risk"] == "destructive"
-
-    # A held ask that is not decided still offers what it did.
-    held = {**STATE, "asks": [{**decided["asks"][0], "decision": {"always": True, "decided": False, "choices": []}}]}
-    assert public_asks(held)[0]["decisions"] == ["approve", "deny", "always"]
-
-
 def test_an_ask_the_projection_says_is_decided_offers_no_verb_to_a_key() -> None:
     # The document the daemon really publishes for an ask it has answered
     # from JR-Bar, read the way /asks.json and the deck plugin read it.

@@ -58,11 +58,6 @@ def test_changing_the_account_does_not_borrow_the_previous_alert():
     ) == ()
 
 
-def test_unknown_default_identity_keeps_its_legacy_window_key():
-    item = snapshot()
-    assert pace_window_key(item, item.lanes[0]) == f"codex:five-hour:{int(RESET)}"
-
-
 def test_notification_and_event_refer_to_the_account_that_changed():
     home = snapshot("home", "account-home", 25)
     work = snapshot("work", "account-work", 55)

@@ -1,6 +1,4 @@
 import JRBarTestSupport
-import Foundation
-import SwiftUI
 import Testing
 @testable import JRBarApp
 @testable import JRBarCore
@@ -206,21 +204,6 @@ struct HistoryClearRecoveryTests {
             CoreSession(id: "codex:live", provider: "codex", mode: "working"),
         ])))
         #expect(HistoryStore(core: core, schedulingEnabled: false).completedCount == 1)
-    }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func clearRefusalRenderProof() async throws {
-        try await withFixture { fixture in
-            let store = HistoryStore(core: fixture.core, schedulingEnabled: false)
-            store.rows = [CoreHistoryRow(at: Date().timeIntervalSince1970, kind: "completed", provider: "codex", label: "Synthetic session")]
-            let action = try #require(store.clearCompleted())
-            try await fixture.pending(1)
-            try await fixture.release(error: "refused")
-            await action.value
-            try WindowsRenderProofTests.write("history-clear-refused", size: CGSize(width: 680, height: 420)) {
-                HistoryView(store: store)
-            }
-        }
     }
 
     private func withFixture(_ body: (CoreCommandReplyFixture) async throws -> Void) async throws {

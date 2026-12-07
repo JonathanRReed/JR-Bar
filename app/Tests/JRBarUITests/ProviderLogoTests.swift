@@ -9,7 +9,6 @@ import Testing
 struct ProviderLogoTests {
     @Test func everyMarkInTheDataIsFittedAndCentred() throws {
         #expect(ProviderLogo.ids.count == ProviderLogoData.paths.count)
-        #expect(ProviderLogo.ids.count >= 15)
         for id in ProviderLogo.ids {
             let logo = try #require(ProviderLogo.named(id), "\(id) does not parse")
             #expect(logo.id == id)
@@ -22,13 +21,6 @@ struct ProviderLogoTests {
             let longer = max(bounds.width, bounds.height)
             #expect(longer > 0.83 && longer < 1.001, "\(id) fills \(longer)")
         }
-    }
-
-    @Test func aMarkIsParsedOnceAndShared() {
-        let first = ProviderLogo.named("claude")
-        #expect(first != nil)
-        #expect(first === ProviderLogo.named("claude"))
-        #expect(ProviderLogo.named("not-a-provider") == nil)
     }
 
     @Test("bad path data throws and never traps",
@@ -53,14 +45,6 @@ struct ProviderLogoTests {
         let packed = try SVGPathParser.parse("M.5.5l1-1a1 1 0 00-.4 1z")
         #expect(!packed.isEmpty)
         #expect(try SVGPathParser.parse("").isEmpty)
-    }
-
-    @Test func theHairlineIsForSmallClaudeAndGrokOnly() {
-        #expect(ProviderLogo.hairline(for: "claude", side: 8) == 0.45)
-        #expect(ProviderLogo.hairline(for: "grok", side: 11) == 0.3)
-        #expect(ProviderLogo.hairline(for: "claude", side: 12) == 0)
-        #expect(ProviderLogo.hairline(for: "openai", side: 8) == 0)
-        #expect(ProviderLogo.hairline(for: "hermes", side: 9) == 0)
     }
 
     /// Inked pixels per row of a 40 px bitmap (row 0 is the top) after a

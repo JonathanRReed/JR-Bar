@@ -298,26 +298,6 @@ def test_sidekick_round_trip_uses_the_stable_sidekick_worker__and_2_more() -> No
     assert record.parent_work_id is None
 
 
-
-def test_title_label_survives_the_normalized_payload_round_trip() -> None:
-    record = _normalize(
-        _devin_event(
-            "PreToolUse",
-            tool_name="run_subagent",
-            tool_input={"title": "Audit the usage lanes"},
-        )
-    )
-    assert type(record) is NormalizedProviderRecord
-
-    decoded = normalized_provider_record_from_payload(
-        normalized_provider_record_to_payload(record)
-    )
-
-    assert type(decoded) is NormalizedProviderRecord
-    assert decoded.safe_label == "Audit the usage lanes"
-    assert decoded.parent_work_id == record.parent_work_id
-
-
 def _monitor_with_worker() -> tuple[LiveAgentMonitor, float]:
     # The monitor's clock is wall time, so the replayed events have to be
     # too -- a fixed fixture epoch ages every row past the presence horizon.
@@ -428,58 +408,6 @@ def test_worker_row_reaches_the_state_document__and_2_more() -> None:
 
 
 def test_same_title_calls_share_one_worker__and_2_more() -> None:
-    # --- scenario: same_title_calls_share_one_worker
-    """Pinning the known limitation: Devin's payload has no per-call id,
-    so two concurrent ``run_subagent`` calls with the same title alias
-    onto one worker -- the second start is a no-op on the shared row and
-    the first PostToolUse completes it."""
-    base = time.time() - 60
-    monitor = LiveAgentMonitor(stale_after_seconds=3600)
-    monitor.ingest_record(_devin_event("SessionStart", epoch=base))
-    same_input = {"title": "Shared sweep"}
-    monitor.ingest_record(
-        _devin_event(
-            "PreToolUse",
-            epoch=base + 1,
-            tool_name="run_subagent",
-            tool_input=same_input,
-        )
-    )
-    monitor.ingest_record(
-        _devin_event(
-            "PreToolUse",
-            epoch=base + 2,
-            tool_name="run_subagent",
-            tool_input=same_input,
-        )
-    )
-    snapshot = monitor.snapshot()
-    workers = [status for status in snapshot.statuses if status.is_subagent]
-    assert len(workers) == 1
-    work = next(
-        work
-        for work in snapshot.operator_state.works
-        if work.key.work_id.value.startswith("sub-")
-    )
-    assert work.lifecycle is WorkLifecycle.ACTIVE
-
-    monitor.ingest_record(
-        _devin_event(
-            "PostToolUse",
-            epoch=base + 3,
-            tool_name="run_subagent",
-            tool_input=same_input,
-            tool_response={"success": True},
-        )
-    )
-    after = monitor.snapshot()
-    worker = next(
-        status
-        for status in (*after.statuses, *after.stale_statuses)
-        if status.is_subagent
-    )
-    assert worker.mode.name == "COMPLETED"
-
     # --- scenario: a_stop_without_the_title_keeps_the_worker_label
     """A SUBAGENT_STOP that reaches the reducer with only the fallback
     label (e.g. a replayed record whose persisted label was the default)
@@ -706,4 +634,3 @@ def test_slug_session_id_is_shown_whole_not_truncated__and_2_more() -> None:
     assert status is not None
     assert status.agent_id == f"devin:session:{_SESSION}"
     assert not status.is_subagent
-

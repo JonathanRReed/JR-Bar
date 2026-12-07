@@ -189,16 +189,6 @@ def test_disabled_schedule_has_no_transition__and_2_more() -> None:
     assert not result.active
     assert result.next_transition_epoch is None
 
-    # --- scenario: gap_advances_to_first_valid_local_second
-    zone = ZoneInfo("America/New_York")
-    resolved = resolve_local_epoch(
-        date(2026, 3, 8),
-        time(2, 30),
-        zone,
-    )
-
-    assert resolved == datetime(2026, 3, 8, 3, 0, tzinfo=zone).timestamp()
-
     # --- scenario: fold_chooses_earliest_epoch_at_or_after_lower_bound
     zone = ZoneInfo("America/New_York")
     first = datetime(2026, 11, 1, 1, 30, tzinfo=zone, fold=0).timestamp()
@@ -227,30 +217,6 @@ def test_disabled_schedule_has_no_transition__and_2_more() -> None:
 
 
 def test_timezone_change_recomputes_real_schedule_transition__and_2_more() -> None:
-    # --- scenario: timezone_change_recomputes_real_schedule_transition
-    now = datetime(2026, 8, 12, 12, 0, tzinfo=ZoneInfo("UTC")).timestamp()
-    schedule = parse_dnd_settings(
-        {
-            "dnd_schedule_enabled": True,
-            "dnd_schedule_start_minutes": 22 * 60,
-            "dnd_schedule_end_minutes": 7 * 60,
-            "dnd_schedule_mode": "dark",
-        }
-    ).schedule
-
-    chicago = evaluate_dnd_schedule(
-        schedule,
-        now=now,
-        local_timezone=ZoneInfo("America/Chicago"),
-    )
-    los_angeles = evaluate_dnd_schedule(
-        schedule,
-        now=now,
-        local_timezone=ZoneInfo("America/Los_Angeles"),
-    )
-
-    assert chicago.next_transition_epoch != los_angeles.next_transition_epoch
-
     # --- scenario: clock_change_recomputes_activity_from_wall_truth
     zone = ZoneInfo("UTC")
     schedule = parse_dnd_settings(

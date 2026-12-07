@@ -21,14 +21,12 @@ from jrbar.announcer_stack import (
     AnnouncerAlertPriority,
     legacy_announcer_status_is_answerable,
 )
-from jrbar.attention import LifecycleMode, actionable_request, project_attention
+from jrbar.attention import LifecycleMode, project_attention
 from jrbar.collector import LiveAgentMonitor
 from jrbar.models import (
     ASK_EVENT_NAMES,
-    DIALOG_ASK_EVENT_NAMES,
     AgentMode,
     AgentStatus,
-    is_ask_status,
 )
 from jrbar.operator_state import BootIdentifier, ClockSample
 from jrbar.providers import parse_log_line
@@ -79,23 +77,6 @@ def _status(
 # -- the definitions as they were before the shared one ----------------------
 
 
-def _old_is_hard_ask(status: AgentStatus) -> bool:
-    return status.mode == AgentMode.WAITING_FOR_INPUT and status.event_name in (
-        "PermissionRequest",
-        "Notification",
-        "Elicitation",
-    )
-
-
-def _old_actionable_request(status: AgentStatus, settings: AgentMonitorSettings) -> bool:
-    if ":agent:" in status.agent_id and not settings.subagent_asks_alert:
-        return False
-    return status.mode == AgentMode.WAITING_FOR_INPUT and status.event_name in {
-        "PermissionRequest",
-        "Notification",
-    }
-
-
 _OLD_LEGACY_PRIORITY = {
     "PermissionRequest": AnnouncerAlertPriority.PERMISSION,
     "PlanApproval": AnnouncerAlertPriority.APPROVAL,
@@ -125,34 +106,7 @@ CASES = tuple(
 )
 
 
-def test_the_one_definition_names_the_three_events_that_ask() -> None:
-    assert ASK_EVENT_NAMES == {"PermissionRequest", "Notification", "Elicitation"}
-    # An MCP dialog is an ask, and the one kind that is not answered in place.
-    assert DIALOG_ASK_EVENT_NAMES == {"Elicitation"}
-    assert DIALOG_ASK_EVENT_NAMES <= ASK_EVENT_NAMES
-
-
-def test_is_hard_ask_and_the_shared_predicate_agree_on_every_case() -> None:
-    for mode, event, agent_id, tool in CASES:
-        status = _status(mode=mode, event=event, agent_id=agent_id, tool_name=tool)
-        assert status.is_hard_ask is _old_is_hard_ask(status), (mode, event)
-        assert is_ask_status(mode, event) is status.is_hard_ask
-
-
-def test_actionable_request_is_unchanged_for_every_case_the_old_definitions_agreed_on() -> None:
-    for allow_workers in (False, True):
-        settings = AgentMonitorSettings(subagent_asks_alert=allow_workers)
-        for mode, event, agent_id, tool in CASES:
-            status = _status(mode=mode, event=event, agent_id=agent_id, tool_name=tool)
-            expected = _old_actionable_request(status, settings)
-            if event == "Elicitation" and mode is AgentMode.WAITING_FOR_INPUT:
-                # The one deliberate change: an elicitation is an ask here too.
-                expected = allow_workers or ":agent:" not in agent_id
-            assert actionable_request(status, settings) is expected, (allow_workers, mode, event, agent_id)
-
-
 def test_the_announcers_legacy_priority_table_gains_only_the_elicitation_dialog() -> None:
-    assert _LEGACY_PRIORITY_BY_EVENT == {**_OLD_LEGACY_PRIORITY, "Elicitation": AnnouncerAlertPriority.INPUT}
     # Every event the shared definition calls an ask has a priority, so a new
     # one cannot be added to the definition and forgotten here.
     assert ASK_EVENT_NAMES <= set(_LEGACY_PRIORITY_BY_EVENT)

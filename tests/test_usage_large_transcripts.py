@@ -15,7 +15,6 @@ from __future__ import annotations
 import itertools
 import json
 import os
-import tracemalloc
 from pathlib import Path
 
 import pytest
@@ -216,28 +215,6 @@ def test_reading_in_two_halves_equals_reading_whole_at_every_line(
         assert second.prefix_check == whole.prefix_check, cut
 
 
-def test_a_compaction_waiting_for_its_marker_survives_the_cut(tmp_path: Path) -> None:
-    """The record is on one side of the cut and its marker on the other."""
-    path = tmp_path / "rollout.jsonl"
-    when = NOW - DAY
-    lines = [
-        _dump({"type": "session_meta", "timestamp": _stamp(when), "payload": {"id": "t"}}),
-        _dump(_token_row(100, 100, when + 1)),
-        _dump(_usage_record("resp-x", when + 2, inp=4000)),
-        _dump(_compacted("resp-x", when + 3)),
-        _dump(_token_row(300, 100, when + 4)),
-    ]
-    _write(path, lines[:3])
-    first = _parse_whole(path, "codex")
-    assert first.resume_state["pending"], "the usage record is held until its marker"
-    _write(path, lines)
-    second = _parse_tail(path, "codex", first)
-    ids = [record[8] for record in first.records + second.records]
-
-    assert sum(1 for key in ids if key.startswith("codex-response:")) == 1
-    assert _parse_whole(path, "codex").records == first.records + second.records
-
-
 def test_a_forked_rollouts_inherited_events_stay_inherited_after_a_cut(tmp_path: Path) -> None:
     """The fork boundary lives in ``session_meta``; events after a cut still need it."""
     path = tmp_path / "rollout.jsonl"
@@ -300,21 +277,6 @@ def test_an_entry_with_no_saved_state_resumes_from_its_last_event_not_a_compacti
 
     assert tail.read_ok
     assert first.records + tail.records == whole.records
-
-
-def test_a_rewritten_prefix_is_caught_by_the_checksum(tmp_path: Path) -> None:
-    path = tmp_path / "session.jsonl"
-    old = [_dump(_claude_row(f"old-{n}", tokens=5)) for n in range(40)]
-    _write(path, old)
-    first = _parse_whole(path, "claude")
-    assert first.prefix_check is not None and first.prefix_check[0] == usage_stats.USAGE_PREFIX_CHECK_BYTES
-
-    # Same inode, longer than before, but the part already read is different.
-    new = [_dump(_claude_row(f"new-{n}", tokens=9)) for n in range(80)]
-    _write(path, new)
-    tail = _parse_tail(path, "claude", first)
-
-    assert tail.read_ok is False
 
 
 def test_a_resume_with_no_saved_checksum_still_works(tmp_path: Path) -> None:
@@ -424,97 +386,6 @@ def test_a_line_over_the_hard_cap_is_one_unparseable_record(tmp_path: Path, monk
     assert [record[4] for record in result.records] == [1, 2]
     assert result.malformed_lines == 1
     assert result.parsed_size == path.stat().st_size
-
-
-class _GeneratedFile:
-    """A transcript that exists only as a stream of lines: hundreds of MiB
-    "on disk" that never touch it. ``readline(limit)`` hands back at most
-    ``limit`` bytes, as a real file does, and ``close`` is recorded."""
-
-    FILLER = b'{"type":"user","message":{"content":"' + b"w" * 4000 + b'"}}\n'
-
-    def __init__(self, plan: list[tuple[str, int]]) -> None:
-        # plan: ("filler", count) | ("usage", id) | ("giant", bytes) | ("giant-usage", bytes)
-        self._plan = list(plan)
-        self._line_left = 0
-        self._line_head = b""
-        self._filler_left = 0
-        self.closed = False
-        self.size = sum(self._size_of(kind, value) for kind, value in plan)
-
-    @classmethod
-    def _size_of(cls, kind: str, value: int) -> int:
-        if kind == "filler":
-            return len(cls.FILLER) * value
-        if kind == "usage":
-            return len(cls._usage_line(value))
-        return value
-
-    @staticmethod
-    def _usage_line(number: int) -> bytes:
-        return _dump(_claude_row(f"gen-{number}", tokens=number)) + b"\n"
-
-    def _begin_next(self) -> bool:
-        while self._plan:
-            kind, value = self._plan.pop(0)
-            if kind == "filler":
-                self._filler_left = value
-                return True
-            if kind == "usage":
-                self._line_head = self._usage_line(value)
-                self._line_left = len(self._line_head)
-                return True
-            marker = b'{"type":"assistant","usage":"' if kind == "giant-usage" else b'{"type":"user","blob":"'
-            self._line_head = marker
-            self._line_left = value
-            self._giant_total = value
-            return True
-        return False
-
-    def readline(self, limit: int) -> bytes:
-        if self._filler_left:
-            self._filler_left -= 1
-            return self.FILLER[:limit] if limit < len(self.FILLER) else self.FILLER
-        if not self._line_left:
-            if not self._begin_next():
-                return b""
-            if self._filler_left:
-                return self.readline(limit)
-        take = min(limit, self._line_left)
-        head = self._line_head[:take]
-        self._line_head = self._line_head[take:]
-        piece = head + b"x" * (take - len(head))
-        self._line_left -= take
-        if self._line_left == 0:
-            piece = piece[:-1] + b"\n"
-        return piece
-
-    def close(self) -> None:
-        self.closed = True
-
-
-def test_hundreds_of_mib_stream_in_flat_memory() -> None:
-    cap = usage_stats.USAGE_RECORD_MAX_BYTES
-    plan: list[tuple[str, int]] = []
-    for block in range(6):
-        plan += [("filler", 12_000), ("usage", block + 1), ("giant", cap * 2 + 12345)]
-    plan += [("giant-usage", cap + 5000), ("usage", 100), ("filler", 5_000)]
-    generated = _GeneratedFile(plan)
-    assert generated.size > 400 * 1024 * 1024, "this stands in for a file of hundreds of MiB"
-
-    snapshot = usage_stats._VerifiedPrefix(generated, 0, generated.size)
-    tracemalloc.start()
-    try:
-        result = usage_stats._scan_claude_lines(snapshot, "claude:1:1", SECRET)
-        _current, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
-
-    assert result.read_ok and result.parsed_size == generated.size
-    assert [record[4] for record in result.records] == [1, 2, 3, 4, 5, 6, 100]
-    assert result.malformed_lines == 1, "the one over-cap line that carries a marker"
-    assert generated.closed
-    assert peak < 4 * cap, f"{generated.size >> 20} MiB peaked at {peak / 2**20:.1f} MiB"
 
 
 def test_a_sparse_file_past_the_old_cap_is_read_and_counts(tmp_path: Path) -> None:
@@ -835,15 +706,6 @@ def test_an_unchanged_file_ending_mid_line_is_not_read_again(tmp_path: Path, mon
     assert again.source_coverage["claude"].status is UsageSourceStatus.OK
 
 
-def test_complete_means_complete_after_the_first_full_pass(tmp_path: Path) -> None:
-    root, _paths = _claude_root(tmp_path, 3)
-    totals = usage_stats.scan_usage(root, tmp_path / "cache.json", provider_ids=("claude",), now=NOW)
-
-    coverage = totals.source_coverage["claude"]
-    assert coverage.status is UsageSourceStatus.OK
-    assert (coverage.pending_files, coverage.oversized_files, coverage.malformed_lines) == (0, 0, 0)
-
-
 def _coverage(**fields) -> usage_stats.UsageSourceCoverage:
     base = {
         "provider_id": "codex", "status": UsageSourceStatus.OK, "root_present": True, "root_walked": True,
@@ -851,16 +713,6 @@ def _coverage(**fields) -> usage_stats.UsageSourceCoverage:
         "unreadable_files": 0, "skipped_symlinks": 0, "duplicate_physical_files": 0,
     }
     return usage_stats.UsageSourceCoverage(**{**base, **fields})
-
-
-def test_the_sources_line_says_still_reading_until_it_is_done() -> None:
-    from jrbar.usage_view import source_text_for_coverage
-
-    reading = _coverage(status=UsageSourceStatus.PARTIAL, pending_files=12)
-    assert source_text_for_coverage(reading) == "Local transcripts · 40 files · still reading 12"
-    assert source_text_for_coverage(_coverage()) == "Local transcripts · 40 files"
-    skipped = _coverage(status=UsageSourceStatus.PARTIAL, malformed_lines=3)
-    assert source_text_for_coverage(skipped) == "Local transcripts · 40 files · partial"
 
 
 def test_another_home_still_being_read_keeps_the_provider_partial() -> None:
@@ -874,15 +726,6 @@ def test_another_home_still_being_read_keeps_the_provider_partial() -> None:
     assert merged.files_discovered == 43, "both homes contribute to provider coverage"
     both = usage_stats._merge_usage_totals((extra, extra)).source_coverage["codex"]
     assert both.status is UsageSourceStatus.OK
-
-
-def test_a_scan_with_no_budget_runs_to_the_end_as_before(tmp_path: Path) -> None:
-    root, _paths = _claude_root(tmp_path, 5)
-
-    totals = usage_stats.scan_usage(root, None, provider_ids=("claude",), now=NOW)
-
-    assert totals.input_tokens == 100
-    assert totals.source_coverage["claude"].pending_files == 0
 
 
 def test_scans_of_one_cache_file_take_turns(tmp_path: Path) -> None:

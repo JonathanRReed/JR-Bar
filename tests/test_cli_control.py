@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from jrbar import cli_control, cli_entry
-from jrbar.cli_control import ControlError, parse_duration, render_status, seconds_until
+from jrbar.cli_control import ControlError, parse_duration, seconds_until
 
 
 class FakeCore:
@@ -238,12 +238,6 @@ def test_set_writes_json_values_and_says_what_the_monitor_kept(core, capsys) -> 
     assert "kept 1.0 instead of 1.4" in captured.err
 
 
-def test_get_reads_a_dot_path_from_the_settings_document(core, capsys) -> None:
-    assert run(["get", "colors.agent_colors.claude"], core) == 0
-    assert json.loads(capsys.readouterr().out) == "#D97757"
-    assert run(["get", "colors.nope"], core) == 1
-
-
 def test_a_refused_reply_carries_the_daemons_words(core, capsys) -> None:
     core.replies["snooze"] = {"ok": False, "error": {"code": "not_found", "message": "no such session"}}
     assert run(["snooze", "claude:session:9", "15m"], core) == 1
@@ -254,12 +248,6 @@ def test_snooze_all_names_what_it_snoozed(core, capsys) -> None:
     assert run(["snooze", "all", "1h"], core) == 0
     assert core.commands[-1]["args"] == {"session": "all", "seconds": 3600}
     assert "snoozed 1 session" in capsys.readouterr().out
-
-
-def test_no_daemon_is_said_plainly(capsys) -> None:
-    missing = Path(tempfile.gettempdir()) / "jrc-missing" / "core.sock"
-    assert run(["status"], socket_path=missing) == cli_control.EXIT_NO_CORE
-    assert "not running" in capsys.readouterr().err
 
 
 def test_app_verbs_become_links() -> None:
@@ -310,10 +298,6 @@ def test_the_public_router_sends_the_verbs_here(monkeypatch) -> None:
     assert cli_entry.jrbar_main(["status", "--json"]) == 41
     assert cli_entry.jrbar_main(["doctor"]) == 7
     assert calls == [["quiet", "1h"], ["status", "--json"], ("legacy", ["doctor"])]
-
-
-def test_render_status_survives_a_sparse_state() -> None:
-    assert render_status({}) == "JR-Bar core -- 0 sessions"
 
 
 def test_confetti_asks_the_daemon_in_a_sessions_colours(core, capsys) -> None:

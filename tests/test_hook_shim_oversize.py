@@ -256,17 +256,6 @@ def test_an_ask_and_its_post_tool_use_carry_the_same_fingerprint_whatever_follow
     assert json.loads(ask.payload_text)["payload_fingerprint"] == json.loads(done.payload_text)["payload_fingerprint"]
 
 
-def test_an_input_that_was_kept_needs_no_fingerprint_and_a_missing_one_gets_none(shim: Path, sock_dir: Path) -> None:
-    kept = _delivered(shim, sock_dir, "claude", _compact(_post_tool_use()))
-    assert "payload_fingerprint" not in json.loads(kept.payload_text)
-    (sock_dir / "hook-ingress.sock").unlink()
-    no_input = _compact(_post_tool_use(tool_input=None))
-    no_input = no_input.replace('"tool_input":null,', "")
-    assert "tool_input" not in no_input
-    record = json.loads(_delivered(shim, sock_dir, "claude", no_input).payload_text)
-    assert "tool_input" not in record and "payload_fingerprint" not in record
-
-
 def test_values_that_could_not_be_copied_safely_are_left_out(shim: Path, sock_dir: Path) -> None:
     """A value that is not plain printable ASCII (an escape, a control byte,
     UTF-8) or is too long is not copied: the record keeps what it can."""

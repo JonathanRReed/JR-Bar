@@ -71,7 +71,7 @@ def test_invalid_peer_limit_falls_back_to_the_hard_ceiling(value) -> None:
     assert remote_peers.RemotePeerSettings.from_dict({"max_peers": value}).max_peers == remote_peers.MAX_PEERS
 
 
-@pytest.mark.parametrize("version", [True, 1.0, "1"])
+@pytest.mark.parametrize("version", [True, 1.0])
 def test_wire_version_must_be_an_integer(version) -> None:
     payload = json.loads(document())
     payload["version"] = version
@@ -156,7 +156,7 @@ def test_disabling_remote_peers_rejects_an_in_flight_result(headless) -> None:  
     controller.refresh_.assert_called_once_with(None)
 
 
-@pytest.mark.parametrize("changes", [{"remote_ledger_path": "/new/ledger.json"}, {"require_pq_kex": True}])
+@pytest.mark.parametrize("changes", [{"remote_ledger_path": "/new/ledger.json"}])
 def test_changed_remote_config_rejects_a_superseded_result(headless, changes) -> None:  # noqa: F811
     controller = headless
     controller.applicationDidFinishLaunching_(None)

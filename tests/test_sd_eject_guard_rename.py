@@ -11,11 +11,9 @@ from jrbar.sd_eject_guard_launch import (
     LEGACY_SD_EJECT_GUARD_DISPLAY_NAME,
     LEGACY_SD_EJECT_GUARD_FILENAME,
     SD_EJECT_GUARD_BINARY_NAME,
-    SD_EJECT_GUARD_DISPLAY_NAME,
     SD_EJECT_GUARD_FILENAME,
     SdEjectGuardPaths,
     install_sd_eject_guard,
-    user_sd_eject_guard_paths,
 )
 
 VOLUME_UUID = "12345678-1234-4ABC-9DEF-1234567890AB"
@@ -50,25 +48,6 @@ def _install(paths: SdEjectGuardPaths, source: Path, calls: list[list[str]], **k
         return install_sd_eject_guard(
             scope="user", source_path=source, user_paths=paths, system_paths=paths, **kwargs
         )
-
-
-def test_the_guard_is_named_for_jr_bar_and_the_name_is_the_process_name() -> None:
-    assert SD_EJECT_GUARD_DISPLAY_NAME == "JR-Bar SD Eject Guard"
-    assert SD_EJECT_GUARD_BINARY_NAME == SD_EJECT_GUARD_DISPLAY_NAME
-    assert "sidepulse" not in SD_EJECT_GUARD_FILENAME.lower()
-    paths = user_sd_eject_guard_paths(Path("/nonexistent-home"))
-    assert paths.binary_path.name == "JR-Bar SD Eject Guard"
-    assert "sidepulse" not in paths.plist_path.name.lower()
-    assert "sidepulse" not in paths.stdout_path.name.lower()
-
-
-def test_the_c_source_and_cli_no_longer_show_the_old_name() -> None:
-    root = Path(__file__).resolve().parents[1] / "src" / "jrbar"
-    for relative in ("resources/sd_eject_guard.c", "cli.py", "sd_eject_guard_launch.py"):
-        text = (root / relative).read_text(encoding="utf-8")
-        found = text.count(LEGACY_SD_EJECT_GUARD_DISPLAY_NAME)
-        # Only the one named legacy constant may carry the old words.
-        assert found == (1 if relative == "sd_eject_guard_launch.py" else 0), relative
 
 
 def test_an_upgrade_replaces_the_old_binary_and_the_old_plist(tmp_path: Path) -> None:

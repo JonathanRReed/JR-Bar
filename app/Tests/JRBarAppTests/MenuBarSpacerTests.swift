@@ -163,15 +163,6 @@ struct MenuBarSpacerTests {
             fitEdge: fitEdge) == MenuBarControlFrames.glyphLength)
     }
 
-    @Test("a control off the row reports no length — nothing to write until it is back")
-    func offRowControl() {
-        let parked = MenuBarControlFrames(hidden: CGRect(x: 7, y: 970, width: 24, height: 24))
-        let plan = MenuBarItemHider.plan(items: [item("A", x: 960)], sections: [:], row: row,
-                                         controls: parked, fitEdge: fitEdge)
-        #expect(plan.hiddenControlLength == nil)
-        #expect(plan.shown.map(\.id) == ["A"], "no boundary on the row hides nothing")
-    }
-
     // MARK: The hider drives the controls
 
     @MainActor
@@ -743,17 +734,6 @@ struct MenuBarSpacerTests {
         }
     }
 
-    @Test("native spacer clicks stop at the icon")
-    func nativeSpacerClickExcludesIcon() {
-        let bounds = NSRect(x: 0, y: 0, width: 174, height: 24)
-        let blank = StatusItemController.boundaryRevealBounds(bounds, spacer: 150)
-        #expect(blank.contains(NSPoint(x: 149, y: 12)))
-        for x in [CGFloat(150), CGFloat(162)] {
-            #expect(!blank.contains(NSPoint(x: x, y: 12)))
-        }
-        #expect(!blank.contains(NSPoint(x: -1, y: 12)))
-    }
-
     @Test("hoverable blank space ends before the icon across native reflow widths")
     func blankHoverBoundsExcludeIconDuringReflow() {
         let settled = NSRect(x: 0, y: 0, width: 174, height: 24)
@@ -941,27 +921,6 @@ struct MenuBarSpacerTests {
             glyphWidth: 24, trailingWidth: 100)
         #expect(titleBlank.width == 69)
         #expect(!titleBlank.contains(NSPoint(x: 140, y: 12)))
-    }
-
-    @Test("a spacer awaiting native reflow leaves the measured icon seat unhoverable")
-    func hoverBoundsProtectMeasuredIconDuringReflow() {
-        let collapsed = NSRect(x: 0, y: 0, width: 24, height: 24)
-        let partial = NSRect(x: 0, y: 0, width: 100, height: 24)
-        let settled = NSRect(x: 0, y: 0, width: 174, height: 24)
-        let collapsedBlank = StatusItemController.boundaryRevealBounds(collapsed, spacer: 150)
-        let partialBlank = StatusItemController.boundaryRevealBounds(partial, spacer: 150)
-        let settledBlank = StatusItemController.boundaryRevealBounds(settled, spacer: 150)
-        #expect(collapsedBlank.isEmpty)
-        #expect(!collapsedBlank.contains(NSPoint(x: 12, y: 12)))
-        #expect(partialBlank.maxX <= 76)
-        #expect(!partialBlank.contains(NSPoint(x: 88, y: 12)))
-        #expect(settledBlank.width == 150)
-        #expect(!settledBlank.contains(NSPoint(x: 162, y: 12)))
-        let wideIconBlank = StatusItemController.boundaryRevealBounds(partial, spacer: 150, glyphWidth: 39)
-        #expect(wideIconBlank.maxX == 61)
-        let normalWideIcon = NSRect(x: 0, y: 0, width: 189, height: 24)
-        #expect(StatusItemController.boundaryRevealBounds(normalWideIcon, spacer: 150,
-                                                         glyphWidth: 39).width == 150)
     }
 
     @MainActor

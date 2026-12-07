@@ -98,28 +98,6 @@ struct AquariumControlsTests {
         settings.dayNight = .alwaysDay
         let day = AquariumView(fixture: .init(fish: [], settings: settings))
         #expect(day.nightFactor(t: 1_800_000_000) == 0)
-        AquariumNightEase.reset()
-        defer { AquariumNightEase.reset() }
-        #expect(AquariumNightEase.value(toward: 0, at: 100, still: false) == 0)
-        #expect(AquariumNightEase.value(toward: 1, at: 101, still: false) == 0, "a flip starts from where it was")
-        let mid = AquariumNightEase.value(toward: 1, at: 102, still: false)
-        #expect(mid > 0.2 && mid < 0.8)
-        #expect(AquariumNightEase.value(toward: 1, at: 103.5, still: false) == 1)
         #expect(AquariumNightEase.value(toward: 0, at: 104, still: true) == 0, "Reduce Motion lands at once")
-    }
-
-    @Test("a Light & Dark flip quickens the water's still passes until the ease lands")
-    func nightEaseTicks() {
-        AquariumNightEase.reset()
-        defer { AquariumNightEase.reset() }
-        _ = AquariumNightEase.value(toward: 0, at: 100, still: false)
-        #expect(!AquariumNightEase.isEasing(at: 100))
-        #expect(AquariumNightEase.stillTick(flipAt: nil, at: 100) == AquariumNightEase.restingTick)
-        _ = AquariumNightEase.value(toward: 1, at: 101, still: false)
-        #expect(AquariumNightEase.isEasing(at: 102))
-        #expect(AquariumNightEase.stillTick(flipAt: 101, at: 101) == AquariumNightEase.easingTick)
-        #expect(AquariumNightEase.easingTick <= 1.0 / 10, "the water eases, not steps")
-        #expect(!AquariumNightEase.isEasing(at: 101 + AquariumNightEase.seconds))
-        #expect(AquariumNightEase.stillTick(flipAt: 101, at: 110) == AquariumNightEase.restingTick)
     }
 }

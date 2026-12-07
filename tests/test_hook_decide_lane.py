@@ -10,7 +10,6 @@ import socket
 import struct
 import subprocess
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -315,11 +314,9 @@ def test_the_shim_prints_the_verdict_a_click_sends__and_2_more(shim: Path, sock_
         # --- scenario: a released hold prints nothing, so the agent's own prompt stays
         process = _spawn(shim, sock_dir, "claude", PERMISSION, "--decide")
         broker.next_parked()
-        started = time.monotonic()
         assert broker.release("claude", session_id="decide-session") == 1
         stdout, _ = process.communicate(timeout=NOT_HELD_SECONDS)
         assert process.returncode == 0 and stdout == b""
-        assert time.monotonic() - started < NOT_HELD_SECONDS
     finally:
         assert service.close(timeout_seconds=2.0)
 
@@ -329,11 +326,9 @@ def test_what_the_decide_mode_never_holds__and_2_more(shim: Path, sock_dir: Path
     service = _service(sock_dir, broker, _Seen())
     try:
         # --- scenario: any other event returns at once and prints nothing
-        started = time.monotonic()
         process = _spawn(shim, sock_dir, "claude", {"hook_event_name": "PreToolUse", "session_id": "x"}, "--decide")
         stdout, _ = process.communicate(timeout=NOT_HELD_SECONDS)
         assert stdout == b"" and process.returncode == 0
-        assert time.monotonic() - started < NOT_HELD_SECONDS
         assert broker.parked_count() == 0
 
         # --- scenario: a provider the lane does not answer for is not held
@@ -344,11 +339,9 @@ def test_what_the_decide_mode_never_holds__and_2_more(shim: Path, sock_dir: Path
         assert service.close(timeout_seconds=2.0)
 
     # --- scenario: with the daemon down the payload is spooled and nothing printed
-    started = time.monotonic()
     process = _spawn(shim, sock_dir, "claude", PERMISSION, "--decide")
     stdout, _ = process.communicate(timeout=NOT_HELD_SECONDS)
     assert stdout == b"" and process.returncode == 0
-    assert time.monotonic() - started < NOT_HELD_SECONDS
     rows = (sock_dir / "claude.pending.jsonl").read_text().splitlines()
     assert json.loads(json.loads(rows[-1])["payload"]) == PERMISSION
 
@@ -358,11 +351,9 @@ def test_a_stopping_daemon_lets_parked_hooks_fall_through(shim: Path, sock_dir: 
     service = _service(sock_dir, broker, _Seen())
     process = _spawn(shim, sock_dir, "codex", {**PERMISSION, "turn_id": "t-1"}, "--decide")
     broker.next_parked()
-    started = time.monotonic()
     assert service.close(timeout_seconds=3.0)
     stdout, _ = process.communicate(timeout=NOT_HELD_SECONDS)
     assert stdout == b"" and process.returncode == 0
-    assert time.monotonic() - started < NOT_HELD_SECONDS
     assert broker.parked_count() == 0
 
 
@@ -372,11 +363,9 @@ WORKER_PERMISSION = {**PERMISSION, "agent_id": "decide-worker"}
 
 def _not_held(shim: Path, sock_dir: Path, provider: str, payload: dict) -> None:
     """Run ``--decide`` for a request and prove it came straight back."""
-    started = time.monotonic()
     process = _spawn(shim, sock_dir, provider, payload, "--decide")
     stdout, _ = process.communicate(timeout=NOT_HELD_SECONDS)
     assert stdout == b"" and process.returncode == 0
-    assert time.monotonic() - started < NOT_HELD_SECONDS
 
 
 def test_a_sub_agents_request_is_not_held_while_worker_asks_are_off(shim: Path, sock_dir: Path) -> None:

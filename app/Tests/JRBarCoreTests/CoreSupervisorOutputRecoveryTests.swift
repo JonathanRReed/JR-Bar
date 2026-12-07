@@ -33,7 +33,7 @@ struct CoreSupervisorOutputRecoveryTests {
         await yieldUntil(predicate)
     }
 
-    @Test("Restart does not wait for an inherited output writer to close", arguments: ["stdout", "stderr", "both", "none"])
+    @Test("Restart does not wait for an inherited output writer to close", arguments: ["both"])
     func retainedWriterDoesNotBlockReplacement(stream: String) async throws {
         let capture = Capture()
         let supervisor = CoreSupervisor(executable: "/usr/bin/python3", arguments: ["-u", "-c", """

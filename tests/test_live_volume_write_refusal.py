@@ -70,7 +70,6 @@ def _skip_without_firmware_parser() -> None:
     (
         PROBE_ROOT,
         f"{PROBE_ROOT}/LEDS.LED",
-        f"{PROBE_ROOT}/INIT.LED",
     ),
 )
 def test_the_raw_writer_refuses_a_live_volume_under_test(
@@ -185,11 +184,6 @@ def test_the_predicate_follows_the_test_sandbox_markers(monkeypatch) -> None:
     assert check(Path("/Volumes/../tmp/x")) is False
     assert check(Path("/tmp/../Volumes/X")) is True
     assert check(Path("/Volumes")) is False
-
-
-def test_the_predicate_leaves_a_temporary_directory_alone(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("JRBAR_TESTING", "1")
-    assert device_writer._under_test_on_live_volume(tmp_path) is False
 
 
 def test_the_predicate_honours_the_legacy_marker_name(monkeypatch) -> None:

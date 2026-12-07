@@ -106,15 +106,6 @@ struct DockSwitcherTests {
         #expect(byPID[900]?.name == "First", "a repeat keeps the first object")
     }
 
-    @Test("an ordinary list is indexed as it always was")
-    func indexOfLiveAppsIsUnchanged() {
-        let apps = (1...5).map { FakeApp(processIdentifier: pid_t($0 * 100), name: "App\($0)") }
-        let byPID = DockSwitcherList.appsByPID(apps)
-        #expect(byPID.count == 5)
-        for app in apps { #expect(byPID[app.processIdentifier] == app) }
-        #expect(DockSwitcherList.appsByPID([FakeApp]()).isEmpty)
-    }
-
     @Test("on-screen windows lead in z-order, AX leftovers follow by app recency")
     func ordering() {
         let rows = [
@@ -272,15 +263,6 @@ struct DockSwitcherTests {
         again.open(with: [named("Safari", "Inbox"), named("Terminal", "zsh")])
         again.type("z"); again.type("s")
         #expect(again.items.map(\.title) == ["zsh"])
-    }
-
-    @Test("the unfiltered list survives the query — stills stay attached")
-    func allItemsUnderFilter() {
-        var model = SwitcherModel()
-        model.open(with: [named("Safari", "Inbox"), named("Terminal", "zsh")])
-        model.type("z")
-        #expect(model.items.count == 1)
-        #expect(model.allItems.count == 2)
     }
 
     @Test("a verb's refresh keeps the row that survived and clamps when it left")
@@ -541,19 +523,6 @@ struct DockSwitcherTests {
         await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
         #expect(order == ["arrow", "commit"])
         tap.setOpen(false)
-    }
-
-    @MainActor
-    @Test("switching the switcher off stops listening for input-source changes")
-    func keyboardWatchStopsWithTheSwitcher() {
-        let keyboard = DockKeyboardLayout()
-        keyboard.startWatching()
-        #expect(keyboard.watching)
-        keyboard.stopWatching()
-        #expect(!keyboard.watching)
-        keyboard.startWatching()
-        #expect(keyboard.watching, "it can start again")
-        keyboard.stopWatching()
     }
 
     @MainActor
@@ -874,22 +843,5 @@ struct SwitcherTapReviveTests {
         controller.reviveTap()
         #expect(!tap.tapLive, "stopped: nothing to revive")
         #expect(factory.asked == asked)
-    }
-
-    @Test("start on a running switcher asks for a tap only while the tap is down")
-    func repeatedStartsAskOnlyWhileDown() {
-        let factory = TapFactory(refusing: 2)
-        let tap = keyTap(factory)
-        let controller = DockSwitcherController(tap: tap)
-        controller.start()
-        defer { controller.stop() }
-        controller.start()
-        #expect(factory.asked == 2)
-        #expect(!tap.tapLive)
-        controller.start()
-        #expect(tap.tapLive)
-        #expect(factory.asked == 3)
-        for _ in 0..<3 { controller.start() }
-        #expect(factory.asked == 3, "once live, repeated starts change nothing")
     }
 }

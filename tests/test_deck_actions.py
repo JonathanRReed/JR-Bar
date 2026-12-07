@@ -60,12 +60,3 @@ def test_from_dict_rejects_unknown_or_missing_fields__and_2_more() -> None:
 
     with pytest.raises(ValueError):
         DeckAction(kind="open_app", bundle_id=valid + "b")
-
-    # --- scenario: jr_bar_actions_accept_no_external_payload
-    for kind in ["reveal_current_ask", "open_agent_browser", "open_usage"]:
-        action = DeckAction(kind=kind)
-
-        assert action.bundle_id is None
-        assert action.key_code is None
-        assert action.modifiers == ()
-

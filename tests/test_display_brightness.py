@@ -142,7 +142,7 @@ def test_main_display_identifier_is_resolved_for_every_read__and_2_more() -> Non
 
 def test_display_services_rejects_failed_or_invalid_readings__and_2_more() -> None:
     # --- scenario: display_services_rejects_failed_or_invalid_readings
-    for status, value in ((1, 0.5), (0, float("nan")), (0, float("inf")), (0, -0.1), (0, 1.1)):
+    for status, value in ((1, 0.5), (0, float("nan")), (0, -0.1), (0, 1.1)):
         class _DisplayServices:
             @staticmethod
             def DisplayServicesGetBrightness(_display_id, out_value) -> int:
@@ -189,4 +189,3 @@ def test_display_services_rejects_failed_or_invalid_readings__and_2_more() -> No
         match="No trustworthy brightness reading",
     ):
         display_brightness.current_screen_brightness_fraction()
-

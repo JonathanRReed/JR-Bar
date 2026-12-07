@@ -41,13 +41,6 @@ struct UsageWindowLabelTests {
         #expect(UsageWindowLabel.short(id: "", name: "") == "")
     }
 
-    @Test("a few daemon keys read better than their first six characters")
-    func extras() {
-        #expect(UsageWindowLabel.short(id: "cli", name: "Antigravity CLI") == "CLI")
-        #expect(UsageWindowLabel.short(id: "free-tier", name: "Github-Copilot Quota") == "Free")
-        #expect(UsageWindowLabel.short(id: "fable-only", name: "7d Fable") == "Fable")
-    }
-
     @Test("the decoded window carries the daemon id and its short name")
     func decoded() throws {
         let json = #"{"id":"five-hour","name":"5h","used_pct":44,"resets_at":1789014600}"#

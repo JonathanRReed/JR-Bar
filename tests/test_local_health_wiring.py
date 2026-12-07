@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -137,19 +136,3 @@ def test_production_shutdown_records_latency_without_changing_close_order__and_2
     assert metric is not None
     assert metric.count == 1
     assert metric.error_count == 1
-
-    # --- scenario: refresh_records_duration_before_sampling_local_health
-    source = (
-        Path(__file__).parents[1]
-        / "src"
-        / "jrbar"
-        / "_status_bar_production.py"
-    )
-    text = source.read_text(encoding="utf-8")
-    refresh_block = text[text.index("        def refresh_(self, sender):") :]
-    refresh_block = refresh_block[: refresh_block.index("        def refreshFromEvent_", 1)]
-
-    assert refresh_block.index('"refresh",') < refresh_block.index(
-        "self.local_health_snapshot()"
-    )
-

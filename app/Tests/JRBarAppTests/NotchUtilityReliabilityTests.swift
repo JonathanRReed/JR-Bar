@@ -255,41 +255,6 @@ struct NotchTimerRowRenderProofTests {
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func clearedShelf() throws {
-        let defaults = try #require(UserDefaults(suiteName: "jrbar-proof-shelf-\(UUID().uuidString)"))
-        let tray = ShelfTrayModel(defaults: defaults)
-        tray.add([URL(fileURLWithPath: "/tmp/jrbar-fixture-one/a.txt")])
-        tray.removeAll()
-        let row = ShelfTrayRow(tray: tray, style: .island)
-            .padding(12)
-            .frame(width: 350, height: 60)
-            .background(Color.black)
-        try ProofRender.write(row, size: CGSize(width: 350, height: 60), name: "notch-shelf-undo-clear")
-    }
-
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func timerRows() throws {
-        for (name, count, done) in [("notch-timers-running", 2, false),
-                                    ("notch-timers-many", 8, false),
-                                    ("notch-timers-done", 2, true)] {
-            let now = Date()
-            let model = ShelfTimerModel(storeURL: URL(fileURLWithPath: (TestTemporaryDirectory.currentURL.path + "/")
-                + "jrbar-proof-timers-\(UUID().uuidString).json"), schedulingEnabled: false)
-            for index in 0..<count {
-                let entry = model.add(label: index == 0 ? "Tea" : "Review \(index)", duration: 300,
-                                      now: done ? now.addingTimeInterval(-600) : now)
-                if index == 1 && !done { model.pause(entry) }
-            }
-            if done { model.sweep() }
-            let row = ShelfTimersRow(timers: model, style: .island)
-                .padding(12)
-                .frame(width: 350, height: 60)
-                .background(Color.black)
-            try ProofRender.write(row, size: CGSize(width: 350, height: 60), name: name)
-        }
-    }
-
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
     func shelfAccessibilityTiles() throws {
         let folder = TestTemporaryDirectory.currentURL
             .appendingPathComponent("jrbar-shelf-keys-\(UUID().uuidString)", isDirectory: true)

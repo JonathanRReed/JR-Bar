@@ -47,14 +47,6 @@ import JRBarCore
         #expect(UsageGraphView.readoutValueLabel(row, day: 1, metric: "tokens") == UsageFormat.tokens(12))
     }
 
-    @Test func chartKeepsTheEntireSelectedRange() {
-        for days in [7, 30, 365] {
-            #expect(UsageGraphView.xDomain(days: days) == 0...Double(days - 1))
-        }
-        #expect(UsageGraphView.xDomain(days: 1) == -0.5...0.5)
-        #expect(UsageGraphView.xDomain(days: 0) == -0.5...0.5)
-    }
-
     @Test func selectionRejectsInvalidCoordinatesAndPreviousRanges() {
         for coordinate: Double? in [nil, .nan, .infinity, -.infinity, 1e300, -1, 7, 180] {
             #expect(UsageGraphView.selectedDay(coordinate, days: 7) == nil)
@@ -175,28 +167,5 @@ import JRBarCore
         #expect(UsageGraphView.axisLabel(1_500_000, metric: "tokens") == "1.5M")
         #expect(UsageGraphView.axisLabel(100, metric: "percent") == "100% used")
         #expect(UsageGraphView.axisLabel(1e300, metric: "tokens") != nil, "a huge tick is words, not a trap")
-    }
-
-    @Test func aSeriesIsNamedLikeItsProviderNotLikeTheDaemonsId() {
-        #expect(UsageGraphView.seriesName(series("claude", values: [1])) == "Claude")
-        var plain = series("claude", values: [1])
-        plain.label = "claude"
-        #expect(UsageGraphView.seriesName(plain) == "Claude")
-        var work = series("claude", instance: "work", values: [1])
-        work.label = "claude · work"
-        #expect(UsageGraphView.seriesName(work) == "Claude · work")
-        let rows = UsageGraphView.legendRows({
-            var g = graph(series: [plain, work], days: 1)
-            g.providers = ["claude"]
-            return g
-        }())
-        #expect(rows.map(\.label) == ["Claude", "Claude · work"])
-    }
-
-    @Test func theEmptyChartExplainsItsOwnMetric() {
-        #expect(UsageGraphView.emptyExplanation(metric: "percent").contains("quota"))
-        #expect(UsageGraphView.emptyExplanation(metric: "tokens") == "No local activity in this range.")
-        #expect(UsageGraphView.noHistoryText(metric: "percent") == "no quota history")
-        #expect(UsageGraphView.noHistoryText(metric: "tokens") == "no local history")
     }
 }

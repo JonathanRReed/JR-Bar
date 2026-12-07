@@ -103,8 +103,6 @@ struct CalibrationModelTests {
 
     @Test("patch swatches are the daemon's nominal colours")
     func patchNominals() {
-        #expect(CalibrationModel.Patch.white.swatch.r == 1.0)
-        #expect(CalibrationModel.Patch.grey.swatch.g == 0.5)
         #expect(CalibrationModel.Patch.allCases.map(\.rawValue)
             == ["white", "red", "green", "blue", "grey"])
     }

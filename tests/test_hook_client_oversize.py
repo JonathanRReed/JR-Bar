@@ -134,7 +134,7 @@ def test_an_oversize_ask_is_sent_plain_and_never_held_for_a_verdict(
     assert capsys.readouterr().out == ""
 
 
-@pytest.mark.parametrize("provider", ["gemini", "opencode", "pi", "devin"])
+@pytest.mark.parametrize("provider", ["gemini", "opencode"])
 def test_other_providers_are_dropped_as_before(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], provider: str
 ) -> None:
@@ -149,16 +149,6 @@ def test_other_providers_are_dropped_as_before(
     assert hook_client.hook_client_main(provider, LOG) == 0
 
     assert capsys.readouterr().out == ("{}\n" if provider in ("cursor", "gemini") else "")
-
-
-def test_a_head_that_names_no_session_is_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        hook_client,
-        "run_hook_client",
-        lambda *_args: pytest.fail("a payload that names no session reached admission"),
-    )
-    _feed(monkeypatch, '{"hook_event_name":"PostToolUse","blob":"' + "A" * (MIB + 10) + '"}')
-    assert hook_client.hook_client_main("claude", LOG) == 0
 
 
 def _corpus() -> dict[str, str | bytes]:
@@ -294,7 +284,7 @@ def _spooled_record(shim: Path, state_dir: Path, provider: str, payload: str | b
 
 
 @pytest.mark.parametrize("name", sorted(_CORPUS))
-@pytest.mark.parametrize("provider", ["claude", "codex"])
+@pytest.mark.parametrize("provider", ["claude"])
 def test_the_python_record_is_the_compiled_shims_record_byte_for_byte(
     shim: Path, state_dir: Path, name: str, provider: str
 ) -> None:

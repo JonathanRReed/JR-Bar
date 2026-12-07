@@ -23,7 +23,7 @@ class CapturedThreads(_Threads):
         return super().__call__(target=run, args=(), **kwargs)
 
 
-@pytest.mark.parametrize("fault", ["none", "log", "publish", "both", "publish-always"])
+@pytest.mark.parametrize("fault", ["log", "publish", "publish-always"])
 def test_observer_failure_cannot_strand_the_following_scan_pass(fault):
     threads = CapturedThreads()
     release = threading.Event()

@@ -191,23 +191,4 @@ struct PanelUsageFitTests {
                                             now: Self.now, locale: Self.locale, timeZone: Self.zone)
         #expect(weekReading.resetForms.last == "Wed")
     }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func renderTheMatrix() async throws {
-        let pairs: [[State]] = [[.resetsSoon, .resetsThisWeek], [.resetsToday, .resetsLater], [.runsOut, .resetsThisWeek],
-                                [.runsOutClock, .resetsLater], [.usedUp, .resetsThisWeek], [.elapsed, .resetsThisWeek],
-                                [.noReading, .noReset], [.stale], [.staleUnknownAge]]
-        let cases = pairs.flatMap { states in
-            [Self.makeCase(provider: "claude", names: ["5h", "7d"], states: states, used: 81),
-             Self.makeCase(provider: "codex", names: ["7d"], states: states, used: 100)]
-        }
-        for width in Self.widths {
-            for dark in [false, true] {
-                let view = VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(cases.enumerated()), id: \.offset) { _, value in row(value) }
-                }
-                try await U5Proof.render(view, name: "panel-usage-fit-\(Int(width))", width: width, dark: dark)
-            }
-        }
-    }
 }

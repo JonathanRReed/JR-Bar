@@ -49,14 +49,6 @@ import Testing
         #expect(review.lost.isEmpty)
     }
 
-    @Test func theNoticeNamesWhatStopped() {
-        #expect(PermissionHealth.notice(for: []) == nil)
-        #expect(PermissionHealth.notice(for: [.screenRecording])
-                == "Screen Recording was turned off and Fold cannot see the desktop.")
-        #expect(PermissionHealth.notice(for: [.screenRecording, .accessibility, .camera])
-                == "Screen Recording, Accessibility and Camera were turned off.")
-    }
-
     @Test func lostFocusGrantsNameTheirSeparateEffects() throws {
         let names = ["fullDiskAccess", "focusStatus"]
         let namedRules = PermissionHealth.review(remembered: names,
@@ -95,14 +87,6 @@ import Testing
         let writes = persisted.count
         #expect(await store.reviewPermissionHealth().isEmpty)
         #expect(persisted.count == writes, "nothing changed, nothing written")
-    }
-
-    @Test func jumpLandsOnAStepWithoutMarkingAnything() {
-        let store = SetupStore(model: SetupModel(), load: { SetupState() }, persist: { _ in })
-        store.jump(to: .permissions)
-        #expect(store.step == .permissions)
-        #expect(store.completedSteps.isEmpty)
-        #expect(store.skippedSteps.isEmpty)
     }
 
     @Test func setupLaunchWithAllOptionalFeaturesOffDoesNotProbe() async {

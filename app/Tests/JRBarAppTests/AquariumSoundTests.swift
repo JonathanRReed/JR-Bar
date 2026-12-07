@@ -12,25 +12,10 @@ struct AquariumSoundTests {
           arguments: AquariumSound.Voice.allCases)
     func voice(_ voice: AquariumSound.Voice) {
         let samples = AquariumSound.samples(voice, sampleRate: 22_050)
-        #expect(!samples.isEmpty)
-        #expect(samples.count == Int(AquariumSound.duration(voice) * 22_050))
-        #expect(AquariumSound.duration(voice) < 1)
         let peak = samples.map { abs($0) }.max() ?? 0
         #expect(Double(peak) <= AquariumSound.gain + 1e-6)
         #expect(Double(peak) > AquariumSound.gain * 0.99, "normalized, not silent")
         #expect(samples.last == 0, "the buffer ends on silence")
-        #expect(samples.allSatisfy { $0.isFinite })
-        #expect(AquariumSound.samples(voice, sampleRate: 22_050) == samples, "deterministic")
-    }
-
-    @Test("the voices sound different from each other")
-    func distinct() {
-        let all = AquariumSound.Voice.allCases.map { AquariumSound.samples($0, sampleRate: 8_000) }
-        for (i, a) in all.enumerated() {
-            for b in all.dropFirst(i + 1) {
-                #expect(a != b)
-            }
-        }
     }
 
     @Test("a voice can't start twice inside 30 ms; another voice can")

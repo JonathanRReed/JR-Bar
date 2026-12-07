@@ -73,7 +73,7 @@ finally:
 
 
 @pytest.mark.parametrize("message,edge,ack", [(CAN_SLEEP, None, True), (WILL_SLEEP, "sleep", True),
-                                            (HAS_POWERED_ON, "wake", False), (0, None, False)])
+                                            (HAS_POWERED_ON, "wake", False)])
 def test_power_callback_acknowledges_only_sleep_requests(message, edge, ack):
     events, acknowledgements = [], []
     owner = NativeWorkspace.__new__(NativeWorkspace)

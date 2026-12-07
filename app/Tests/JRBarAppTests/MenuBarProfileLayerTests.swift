@@ -190,60 +190,6 @@ struct MenuBarProfileLayerTests {
     }
 
     @MainActor
-    @Test("renaming through the utility keeps saved rule targets and unrelated settings")
-    func renameKeepsRuleTargets() {
-        let utility = MenuBarUtility()
-        var state = MenuBarSettings(enabled: false)
-        state.profiles = [profile("work"), profile("travel")]
-        state.sections = ["Base": .hidden]
-        state.concealedApps = ["base-app": .alwaysHidden]
-        state.displayProfiles = ["display": "work"]
-        state.triggerRules = [
-            MenuBarTriggerRule(id: "active", trigger: .focusEnabled,
-                               action: .applyProfile(name: "work")),
-            MenuBarTriggerRule(id: "disabled", enabled: false, trigger: .focusDisabled,
-                               action: .applyProfile(name: "WORK")),
-            MenuBarTriggerRule(id: "other", trigger: .screenLocked,
-                               action: .applyProfile(name: "Travel")),
-            MenuBarTriggerRule(id: "unknown", trigger: .screenUnlocked,
-                               action: .applyProfile(name: "Missing")),
-        ]
-        state.curation.stateRules = [
-            MenuBarStateRule(id: "hold", condition: .microphoneLive,
-                             effects: [.quietBar, .useProfile(name: "Work")]),
-            MenuBarStateRule(id: "disabled-hold", enabled: false, condition: .microphoneLive,
-                             effects: [.useProfile(name: "WORK")]),
-            MenuBarStateRule(id: "other-hold", condition: .microphoneLive,
-                             effects: [.useProfile(name: "Travel"), .useProfile(name: "Missing")]),
-        ]
-        utility.settings = { state }
-        utility.onSettingsChange = { state = $0 }
-        let before = state
-        for name in ["Travel", "travel", "None", "", "   "] {
-            utility.renameProfile(id: "work", to: name)
-            #expect(state == before)
-        }
-        utility.renameProfile(id: "missing", to: "Office")
-        #expect(state == before)
-        utility.actions.commandBar.onAction(.renameProfile(id: "work", name: " Office "))
-
-        var expected = before
-        expected.profiles[0].name = "Office"
-        expected.triggerRules[0].action = .applyProfile(name: "Office")
-        expected.triggerRules[1].action = .applyProfile(name: "Office")
-        expected.curation.stateRules[0].effects = [.quietBar, .useProfile(name: "Office")]
-        expected.curation.stateRules[1].effects = [.useProfile(name: "Office")]
-        #expect(state == expected)
-        if case .applyProfile(let name) = state.triggerRules[0].action {
-            utility.menuBarActions(utility.actions, applyProfile: name)
-        }
-        #expect(state.curation.activeProfileID == "work")
-        let selected = state
-        utility.menuBarActions(utility.actions, applyProfile: "Missing")
-        #expect(state == selected)
-    }
-
-    @MainActor
     @Test("renaming a malformed None profile leaves built-in None rule targets alone")
     func renameMalformedNone() {
         let utility = MenuBarUtility()

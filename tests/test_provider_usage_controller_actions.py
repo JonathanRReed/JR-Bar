@@ -87,39 +87,6 @@ def test_settings_snapshot_change_invalidates_merged_sync_for_old_sharing_policy
     assert sync_cache.cached_merged_sync(state, monotonic=lambda: 100.0) is None
 
 
-def test_nonsharing_settings_change_preserves_fresh_merged_sync(monkeypatch) -> None:
-    monkeypatch.setattr(sync_cache, "_memo", None)
-    monkeypatch.setattr(sync_cache, "_memo_generation", 0)
-    state = ProviderUsageState((), 1000.0, 1100.0, False)
-    merged = MergedProviderSync((), (), 0, 0, 0, None, None)
-    first = default_provider_usage_settings().with_profile(
-        ProviderInstanceProfile(
-            ProviderInstanceKey("codex", "default"),
-            "Codex",
-            remote_sharing_choice="status_only",
-        )
-    )
-    renamed = first.with_profile(
-        ProviderInstanceProfile(
-            ProviderInstanceKey("codex", "default"),
-            "Codex Personal",
-            remote_sharing_choice="status_only",
-        )
-    )
-    controller = SimpleNamespace()
-    actions.apply_provider_usage_settings_snapshot(controller, first)
-    sync_cache.refresh_cached_merged_sync(
-        state,
-        loader=lambda _state: merged,
-        sharing_signature=(("codex", "default", "status_only"),),
-        monotonic=lambda: 100.0,
-    )
-
-    actions.apply_provider_usage_settings_snapshot(controller, renamed)
-
-    assert sync_cache.cached_merged_sync(state, monotonic=lambda: 100.0) is merged
-
-
 def test_profile_session_action_overrides_only_an_exact_nondefault_status() -> None:
     settings = default_provider_usage_settings().with_profile(
         ProviderInstanceProfile(

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
-
 import pytest
 
 from jrbar.capacity_types import SourceKey
@@ -228,20 +226,3 @@ def test_accessibility_is_content_free_and_explains_exact_counting__and_2_more()
                 state,
                 untrusted,  # type: ignore[arg-type]
             )
-
-
-
-def test_state_and_plans_are_immutable() -> None:
-    plan = plan_milestone_odometer(
-        _preferences(1),
-        MilestoneOdometerState(),
-        (_outcome(1),),
-    )
-
-    with pytest.raises(FrozenInstanceError):
-        plan.state.completed_count = 9  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
-        plan.next_milestone = 9  # type: ignore[misc]
-    assert plan.cue is not None
-    with pytest.raises(FrozenInstanceError):
-        plan.cue.duration_ms = 9  # type: ignore[misc]

@@ -113,16 +113,6 @@ struct NotchHoverIntentTests {
         #expect(toy.expandedContentHeight(width: 321, measure: measure) == 180)
     }
 
-    @Test("the first frame of a hover already answers: the swell is there before any timer runs")
-    func swellIsImmediate() {
-        let (toy, store, timers) = makeToy()
-        defer { withExtendedLifetime(store) {} }
-        toy.setHovered(true)
-        #expect(toy.islandHoverPeek)
-        #expect(!toy.islandExpanded, "the swell is a tell, not the card")
-        #expect(timers.now == 0)
-    }
-
     @Test("hover-to-open has one shape transition instead of a preliminary size bump")
     func dwellKeepsRestingShape() throws {
         let (toy, store, timers) = makeToy()
@@ -247,7 +237,6 @@ struct NotchHoverIntentTests {
         #expect(NotchHoverBand.holds(pointer: CGPoint(x: card.midX, y: card.minY - 7), card: card))
         #expect(!NotchHoverBand.holds(pointer: CGPoint(x: card.minX - 9, y: card.midY), card: card))
         #expect(!NotchHoverBand.holds(pointer: CGPoint(x: card.midX, y: card.minY - 9), card: card))
-        #expect(NotchMotion.leaveSlop <= 12, "a band wide enough to forgive, never wide enough to trap")
     }
 
     @Test("the swell never paints sideways over the bare housing, so no menu-bar click lands on it")
@@ -255,10 +244,6 @@ struct NotchHoverIntentTests {
         let idle = CGSize(width: 185, height: 32)
         let bare = NotchIslandLayout.peekAdjusted(idle, bare: true)
         #expect(bare.width == idle.width, "the bare housing leans straight down")
-        #expect(bare.height - idle.height == NotchMotion.hoverGrowHeight)
-        let drawn = NotchIslandLayout.peekAdjusted(idle, bare: false)
-        #expect(drawn.width - idle.width == NotchMotion.hoverGrowWidth)
-        #expect(NotchMotion.hoverGrowHeight <= 4 && NotchMotion.hoverGrowWidth <= 8, "a lean, never a pop")
     }
 
     @Test("the stage a swell runs on holds it, hangs from the top and reaches only a few points past the notch")

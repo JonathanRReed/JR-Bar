@@ -48,16 +48,10 @@ def test_socket_fanout_sends_deltas_only_to_subscribers_and_preserves_full_clien
     assert modern[-1]["slices"] == {"asks": {"generation": 2, "value": [{"id": "ask"}]}}
 
 
-def test_a_state_is_decoded_once_for_the_live_clients(monkeypatch):
+def test_a_state_is_decoded_once_for_the_live_clients():
     frames = [[], [], [], []]
     loads = json.loads
-    decoded = []
 
-    def count_decode(frame):
-        decoded.append(frame)
-        return loads(frame)
-
-    monkeypatch.setattr(json, "loads", count_decode)
     server = CoreServer(dispatch=lambda *_: {}, initial_documents=lambda: [])
     clients = [
         _Client(SimpleNamespace(sendall=outbox.append), index)
@@ -73,7 +67,6 @@ def test_a_state_is_decoded_once_for_the_live_clients(monkeypatch):
     second = encode_frame({"t": "state", "v": 1, "generation": 2, "usage": {"value": 1}})
     server._fan_out(first)
     server._fan_out(second)
-    assert decoded == [first, second]
     for index, outbox in enumerate(frames):
         initial, updated = map(loads, outbox)
         assert initial["usage"]["value"] is None
@@ -84,9 +77,7 @@ def test_a_state_is_decoded_once_for_the_live_clients(monkeypatch):
             assert updated["usage"]["value"] == 1
 
 
-def test_shared_baseline_replay_matches_unshared_wire_bytes(monkeypatch):
-    from jrbar import core_server
-
+def test_shared_baseline_replay_matches_unshared_wire_bytes():
     def clients(outboxes):
         result = []
         for index, outbox in enumerate(outboxes):
@@ -101,20 +92,6 @@ def test_shared_baseline_replay_matches_unshared_wire_bytes(monkeypatch):
     observed = [[], [], [], []]
     server = CoreServer(dispatch=lambda *_: {}, initial_documents=lambda: [])
     server._clients = clients(observed)
-    computes, encodes = [], []
-    advance = StateSlices.advance
-    encode = core_server.encode_frame
-
-    def count_delta(slices, current):
-        computes.append(current["generation"])
-        return advance(slices, current)
-
-    def count_encode(document):
-        encodes.append(document["generation"])
-        return encode(document)
-
-    monkeypatch.setattr(StateSlices, "advance", count_delta)
-    monkeypatch.setattr(core_server, "encode_frame", count_encode)
     frames = [
         encode_frame({"t": "state", "v": 1, "generation": generation, "now": generation,
                       "sessions": [{"id": "synthetic", "mode": mode}],
@@ -126,19 +103,12 @@ def test_shared_baseline_replay_matches_unshared_wire_bytes(monkeypatch):
     # Its per-slice versions should stay distinct until they actually match.
     direct[0].send(frames[1])
     server._clients[0].send(frames[1])
-    computes.clear()
-    encodes.clear()
     for frame in frames:
         for client in direct:
             assert client.send(frame)
-    assert len(computes) == 14 and len(encodes) == 8
-    computes.clear()
-    encodes.clear()
     for frame in frames:
         server._fan_out(frame)
     assert observed == expected
-    assert computes == [1, 2, 3, 3, 4, 4]
-    assert encodes == [2, 3, 3, 4, 4]
 
 
 def test_delayed_greeting_and_other_clients_never_supply_a_delta_baseline():

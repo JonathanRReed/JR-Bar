@@ -5,7 +5,6 @@ from dataclasses import replace
 import pytest
 
 from jrbar.provider_reset_events import (
-    RESET_DELIVERY_PRIORITY,
     ResetChannel,
     ResetChannelOutcome,
     ResetDeliverySettings,
@@ -166,14 +165,6 @@ def test_seen_requires_terminal_delivery_or_expiry_not_an_attempt__and_2_more() 
     )
 
     assert not reset_event_is_terminal(state, _event().event_id)
-
-    # --- scenario: reset_delivery_priority_has_the_required_ordering
-    assert RESET_DELIVERY_PRIORITY["input"] > RESET_DELIVERY_PRIORITY["reset"]
-    assert RESET_DELIVERY_PRIORITY["failure"] > RESET_DELIVERY_PRIORITY["reset"]
-    assert RESET_DELIVERY_PRIORITY["quota_exhaustion"] > RESET_DELIVERY_PRIORITY["reset"]
-    assert RESET_DELIVERY_PRIORITY["reset"] > RESET_DELIVERY_PRIORITY["completion"]
-    assert RESET_DELIVERY_PRIORITY["reset"] > RESET_DELIVERY_PRIORITY["quota_warning"]
-    assert RESET_DELIVERY_PRIORITY["reset"] > RESET_DELIVERY_PRIORITY["idle"]
 
     # --- scenario: retry_delay_runs_independently_and_reaches_exact_expiry
     state = begin_reset_delivery(

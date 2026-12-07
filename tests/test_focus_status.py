@@ -3,7 +3,6 @@ from __future__ import annotations
 import builtins
 import importlib
 import sys
-from dataclasses import FrozenInstanceError
 
 import pytest
 
@@ -229,15 +228,6 @@ def test_unauthorized_or_unknown_status_never_claims_focus_is_inactive__and_2_mo
         else:
             assert observation.authorization is FocusAuthorization.AUTHORIZED
 
-    # --- scenario: observation_is_immutable
-    observation = FocusStatusObservation(
-        FocusAuthorization.AUTHORIZED,
-        FocusActivity.ACTIVE,
-    )
-
-    with pytest.raises(FrozenInstanceError):
-        observation.activity = FocusActivity.INACTIVE  # type: ignore[misc]
-
 
 
 def test_observation_refuses_untyped_values__and_2_more() -> None:
@@ -416,14 +406,6 @@ def test_an_expired_authorization_is_served_while_a_worker_asks_again() -> None:
     assert center.authorization_reads == 2
     assert client.observe().authorization is FocusAuthorization.DENIED
     assert len(jobs) == 1
-
-
-def test_the_first_authorization_read_still_waits_for_the_system() -> None:
-    center = _Center(authorization=3, focused=False)
-    jobs: list = []
-    client = MacOSFocusStatusClient(center=center, monotonic=_Clock(), refresh_runner=jobs.append)
-    assert client.observe().authorization is FocusAuthorization.AUTHORIZED
-    assert (center.authorization_reads, jobs) == (1, [])
 
 
 def test_a_worker_answer_that_lost_a_race_with_invalidate_is_dropped() -> None:

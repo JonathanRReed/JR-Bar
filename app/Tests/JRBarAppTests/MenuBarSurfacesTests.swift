@@ -22,19 +22,6 @@ struct MenuBarSurfacesTests {
 
     // MARK: Live tiles — rect math and throttle
 
-    @Test("an on-row item's capture rect is its bounds clipped to the row band")
-    func tileCaptureRect() {
-        let item = item("A", x: 200)
-        #expect(MenuBarTileMath.captureRect(of: item, row: row)
-                == CGRect(x: 200, y: 0, width: 24, height: 24))
-    }
-
-    @Test("a parked item has no pixels to capture — nil, not a fake")
-    func tileCaptureRectParked() {
-        let parked = item("P", x: 7, y: 970)
-        #expect(MenuBarTileMath.captureRect(of: parked, row: row) == nil)
-    }
-
     @Test("an item half off the row's band still clips to a capturable sliver")
     func tileCaptureRectClipped() {
         // Straddles the band's bottom edge — the overlap is what shows.
@@ -98,28 +85,6 @@ struct MenuBarSurfacesTests {
     }
 
     // MARK: Appearance — settings → cover look
-
-    @Test("defaults reproduce the shipping cover — menubar material, no tint, square, no separator")
-    func appearanceDefaults() {
-        let a = MenuBarCoverAppearance(settings: MenuBarSettings())
-        #expect(a.material == .blend)
-        #expect(a.effectMaterial == .menu)
-        #expect(a.tintColor == nil)
-        #expect(a.roundness == 0)
-        #expect(!a.separator)
-    }
-
-    @Test("materials map to real visual-effect materials")
-    func appearanceMaterials() {
-        func material(_ m: MenuBarSettings.CoverMaterial) -> NSVisualEffectView.Material {
-            MenuBarCoverAppearance(settings: MenuBarSettings(coverMaterial: m)).effectMaterial
-        }
-        #expect(material(.blend) == .menu)
-        #expect(material(.menu) == .menu)
-        #expect(material(.hud) == .hudWindow)
-        #expect(material(.popover) == .popover)
-        #expect(material(.sheet) == .sheet)
-    }
 
     @Test("hex parsing is exact and garbage is no tint")
     func appearanceHex() {
@@ -244,20 +209,6 @@ struct MenuBarSurfacesTests {
         #expect(MenuBarProfiles.saveCurrent(as: "   ", in: &settings) == nil)
         #expect(MenuBarProfiles.saveCurrent(as: "none", in: &settings) == nil)
         #expect(settings.profiles.count == 1)
-    }
-
-    @Test("rename keeps the profile, delete drops it, and a missing id is a no-op")
-    func profileRenameDelete() {
-        var settings = MenuBarSettings(enabled: true,
-                                       profiles: [MenuBarSettings.Profile(id: "p1", name: "One")])
-        MenuBarProfiles.rename(id: "p1", to: "Renamed", in: &settings)
-        #expect(settings.profiles[0].name == "Renamed")
-        MenuBarProfiles.rename(id: "p1", to: "", in: &settings)
-        #expect(settings.profiles[0].name == "Renamed", "a bad rename is a no-op")
-        MenuBarProfiles.delete(id: "missing", in: &settings)
-        #expect(settings.profiles.count == 1)
-        MenuBarProfiles.delete(id: "p1", in: &settings)
-        #expect(settings.profiles.isEmpty)
     }
 
     @Test("rename rejects another profile's name without changing settings")

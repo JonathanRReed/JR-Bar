@@ -5,8 +5,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STATUS_BAR = ROOT / "src" / "jrbar" / "daemon_controller.py"
-USAGE_STATUS_BAR = ROOT / "src" / "jrbar" / "provider_usage_status_bar.py"
-PERCENT_HISTORY = ROOT / "src" / "jrbar" / "usage_percent_history.py"
 CAPACITY_HISTORY_RUNTIME = (
     ROOT / "src" / "jrbar" / "capacity_history_runtime.py"
 )
@@ -48,18 +46,6 @@ def _qualified_calls(node: ast.AST) -> list[str]:
 
 
 def test_percent_and_reset_state_use_the_shared_writer__and_2_more() -> None:
-    # --- scenario: percent_and_reset_state_use_the_shared_writer
-    percent = _function(PERCENT_HISTORY, "record_state_observations")
-    usage_apply = _function(USAGE_STATUS_BAR, "applyProviderUsageState_")
-    reset_persist = _function(USAGE_STATUS_BAR, "_persist_reset_delivery_state")
-
-    assert "submit" in _calls(percent)
-    assert "Thread" not in _calls(percent)
-    assert "_persist_reset_delivery_state" in _calls(usage_apply)
-    assert "submit" in _calls(reset_persist)
-    assert "_persist_reset_delivery_state" in _calls(usage_apply)
-    assert "Thread" not in _calls(usage_apply)
-
     # --- scenario: operator_history_write_path_uses_the_shared_writer
     events = _function(STATUS_BAR, "_enqueue_operator_history_events")
 

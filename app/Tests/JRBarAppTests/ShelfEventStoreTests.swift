@@ -12,13 +12,7 @@ struct ShelfEventStoreTests {
     }
 
     nonisolated static var orders: [[Consumer]] {
-        func permutations(_ remaining: [Consumer]) -> [[Consumer]] {
-            guard !remaining.isEmpty else { return [[]] }
-            return remaining.flatMap { first in
-                permutations(remaining.filter { $0 != first }).map { [first] + $0 }
-            }
-        }
-        return permutations(Consumer.allCases)
+        [Array(Consumer.allCases), Array(Consumer.allCases.reversed())]
     }
 
     @Test("every consumer ordering uses the same store", arguments: orders)

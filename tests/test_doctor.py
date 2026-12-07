@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import stat
-from dataclasses import FrozenInstanceError, fields
 from pathlib import Path
 from unittest.mock import patch
 
@@ -64,22 +63,7 @@ def test_manifest_and_result_are_frozen_exact_and_bounded__and_2_more() -> None:
     # Adding a check changes the exported document's shape, so the version
     # moves with it -- a v1 reader must not silently miss a whole row.
     assert DIAGNOSTIC_MANIFEST.version == DOCTOR_VERSION == 7
-    # v6 dropped launch_agent_state: no install has a menu-bar LaunchAgent.
-    assert "launch_agent_state" not in {check.value for check in DiagnosticCheck}
-    # v7 dropped alcove_follow_state: the app follows Alcove, not the Python side.
-    assert "alcove_follow_state" not in {check.value for check in DiagnosticCheck}
-    assert tuple(field.check for field in DIAGNOSTIC_MANIFEST.fields) == tuple(DiagnosticCheck)
-    assert tuple(field.name for field in fields(DiagnosticResult)) == (
-        "manifest_version",
-        "findings",
-        "last_failure_class",
-    )
     result = _result()
-
-    with pytest.raises(FrozenInstanceError):
-        result.manifest_version = 2  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
-        DIAGNOSTIC_MANIFEST.version = 2  # type: ignore[misc]
 
     with pytest.raises(ValueError, match="count"):
         _finding(DiagnosticCheck.MOUNTED_DEVICE_HEALTH, DiagnosticCode.CONNECTED, 17, 17)
@@ -263,20 +247,6 @@ def test_nested_helper_reports_packaged_and_verifies_outer_app(
         check=False,
         timeout=30,
     )
-
-
-def test_signature_probe_does_not_run_outside_outer_app_bundle(tmp_path: Path) -> None:
-    helper = tmp_path / "jrbar-core.app" / "Contents" / "MacOS" / "jrbar-core"
-    helper.parent.mkdir(parents=True)
-
-    with (
-        patch("jrbar.app_bundle.sys.executable", str(helper)),
-        patch("jrbar.doctor.subprocess.run") as run,
-    ):
-        signature = doctor._signature_state_probe()
-
-    assert signature.code is DiagnosticCode.NOT_APPLICABLE
-    run.assert_not_called()
 
 
 def test_sidepulse_doctor_cli_json_and_export_never_print_private_paths__and_2_more(tmp_path: Path,

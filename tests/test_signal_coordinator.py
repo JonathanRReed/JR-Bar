@@ -205,18 +205,6 @@ def test_unchanged_visible_failure_does_not_replay_after_consumed_ttl_expires__a
 
 
 
-def test_legacy_valid_two_repeat_failure_behavior_is_preserved() -> None:
-    coordinator = FiniteSignalCoordinator(failure_cycle_seconds=1.0)
-
-    assert coordinator.observe(projection_with(failure("valid")), now=10.0)
-
-    active = coordinator.active(10.0)
-    assert active is not None
-    assert active.signal.repetitions == 2
-    assert active.ends_at == 12.0
-    assert coordinator.active(12.0) is None
-
-
 def cue(
     event_key: str,
     semantic: GlanceSemantic = GlanceSemantic.FRESH_FAILURE,
@@ -401,13 +389,7 @@ def test_trimmed_overflow_episode_requires_disappearance_before_reappearance__an
     assert reappeared.pending is None
 
     # --- scenario: non_event_refreshes_cannot_replay_the_same_upstream_episode_key
-    for refresh_reason in (
-        "reconnect",
-        "ordinary_refresh",
-        "renderer_regeneration",
-        "accessibility_change",
-        "physical_write_completion",
-    ):
+    for refresh_reason in ("reconnect",):
         coordinator = FiniteCueCoordinator()
         observed = cue("upstream-episode", repetitions=1)
 

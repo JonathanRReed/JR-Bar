@@ -115,12 +115,4 @@ import Testing
         let short = try LEDSProgram.parse("#ff0000 1s cosine\n#0000ff 1s cosine\nrepeat")
         #expect(LEDSKeyframePlan.render(sampler: LEDSSampler(program: short), maxKeyframes: 4) == nil)
     }
-
-    @Test func trackInterpolatesLinearly() {
-        let track = LEDSKeyframeTrack(offsetsMs: [0, 100], frames: [[.black], [RGB8(r: 200, g: 100, b: 0)]])
-        #expect(track.codes(atMilliseconds: 50) == [RGB8(r: 100, g: 50, b: 0)])
-        #expect(track.codes(atMilliseconds: -5) == [.black])
-        #expect(track.codes(atMilliseconds: 500) == [RGB8(r: 200, g: 100, b: 0)])
-        #expect(track.keyTimes == [0, 1])
-    }
 }

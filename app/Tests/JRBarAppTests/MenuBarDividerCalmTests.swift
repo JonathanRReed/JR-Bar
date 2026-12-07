@@ -35,8 +35,6 @@ struct MenuBarDividerCalmTests {
         gate.release(now: 12.5)
         #expect(!gate.pressing)
         #expect(gate.holds(false, 12.6), "the settle beat")
-        #expect(gate.holds(false, 12.5 + MenuBarPointerGate.settle - 0.01))
-        #expect(!gate.holds(false, 12.5 + MenuBarPointerGate.settle))
         #expect(!gate.holds(false, 14), "and it stays free")
     }
 

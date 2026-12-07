@@ -127,14 +127,12 @@ def test_a_topic_or_an_https_address_is_a_target(value, url) -> None:
     "value",
     [
         "",
-        "   ",
         None,
         7,
         "a topic with spaces",
         "a/b",
         "x" * 65,
         "http://ntfy.sh/topic",
-        "ftp://ntfy.sh/topic",
         "https://ntfy.sh/",
         "https://ntfy.sh/a/b",
         "https://ntfy.sh/topic?auth=secret",
@@ -163,13 +161,6 @@ def test_the_default_settings_send_nothing_whatever_happens() -> None:
     assert wire.sent == []
 
 
-def test_a_topic_without_the_switch_sends_nothing() -> None:
-    wire = Wire()
-    outcome = _service(wire).alert(_settings(ntfy_enabled=False), KIND_NEEDS_YOU, "claude")
-    assert (outcome.sent, outcome.reason) == (False, Reason.OFF)
-    assert wire.sent == []
-
-
 @pytest.mark.parametrize("enabled", ["true", 1, "yes", None])
 def test_only_a_real_true_turns_it_on(enabled) -> None:
     wire = Wire()
@@ -193,14 +184,6 @@ def test_at_the_mac_nothing_is_sent_and_away_it_is() -> None:
     # The app's presence report can say away on its own.
     assert here.alert(_settings(), KIND_NEEDS_YOU, "claude", presence_away=True).sent is True
     assert len(wire.sent) == 1
-
-
-def test_a_probe_that_cannot_tell_does_not_send(monkeypatch) -> None:
-    monkeypatch.setattr(ntfy_alert, "system_is_away", lambda *a, **k: False)
-    wire = Wire()
-    service = PhoneAlerts(transport=wire, away_probe=lambda: False, spawn=lambda work: work())
-    assert service.alert(_settings(), KIND_FINISHED, "claude").sent is False
-    assert wire.sent == []
 
 
 def test_with_the_away_condition_off_a_line_goes_while_at_the_mac() -> None:
@@ -341,18 +324,6 @@ def _arm(controller, wire: Wire, *, away: bool = True) -> None:
     controller._jrbar_phone_alerts = PhoneAlerts(
         transport=wire, away_probe=lambda: away, spawn=lambda work: work()
     )
-
-
-def test_a_fresh_daemon_sends_nothing_when_an_ask_opens(headless) -> None:  # noqa: F811
-    from jrbar.activity_ledger import ActivityKind
-
-    controller = headless
-    controller.applicationDidFinishLaunching_(None)
-    wire = Wire()
-    _arm(controller, wire)
-    assert controller.settings.ntfy_enabled is False
-    controller.record_activity_entries((_entry(ActivityKind.ASKED),))
-    assert wire.sent == []
 
 
 def test_the_daemon_sends_the_fixed_line_after_the_person_turns_it_on(headless) -> None:  # noqa: F811

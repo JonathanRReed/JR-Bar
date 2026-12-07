@@ -68,17 +68,6 @@ struct NotchCardPageTests {
         #expect(toy.cardModel.page == .now)
     }
 
-    @Test("a turn remembers which side the page came from")
-    func turnDirection() {
-        let card = makeTestCardModel()
-        #expect(card.flipPage(toShelf: true))
-        #expect(card.turnDirection == .fromRight, "the shelf follows Now, so it arrives from the right")
-        #expect(card.flipPage(toShelf: false))
-        #expect(card.turnDirection == .fromLeft, "back to Now arrives from the left")
-        card.show(.shelf)
-        #expect(card.turnDirection == .fromRight)
-    }
-
     @Test("a swipe toward a page that is not there turns nothing and nudges the way the fingers went")
     func edgeBump() {
         let card = makeTestCardModel()

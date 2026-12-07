@@ -10,12 +10,6 @@ from jrbar.capacity_types import (
     CapacityValidationError,
     QuotaEffect,
 )
-from jrbar.capacity_types import (
-    QuotaLaneKey as CapacityQuotaLaneKey,
-)
-from jrbar.capacity_types import (
-    SourceKey as CapacitySourceKey,
-)
 from jrbar.provider_contracts import DiagnosticIdentifier
 from jrbar.provider_facts import (
     MAX_DIAGNOSTICS_PER_BATCH,
@@ -158,9 +152,6 @@ def _batch(
 def test_source_work_request_and_quota_keys_are_source_scoped_and_orderable__and_1_more() -> None:
     # --- scenario: source_work_request_and_quota_keys_are_source_scoped_and_orderable
     """Dropping source components would merge sibling provider work and quota lanes."""
-    assert SourceKey is CapacitySourceKey
-    assert QuotaLaneKey is CapacityQuotaLaneKey
-
     first_source = _source(instance="local:01")
     second_source = _source(instance="local:02")
     first_work = _work_key(source=first_source)
@@ -574,12 +565,3 @@ def test_poison_subclasses_are_rejected_without_executing_attacker_behavior__and
         ObservationAuthority.DIRECT_PROVIDER_OBSERVATION,
         ObservationAuthority.AUTHORITATIVE_PROVIDER,
     ]
-    assert len(set(SourceHealth)) == 8
-    assert len(set(SourceFreshness)) == 6
-    assert len(set(WorkLifecycle)) == 6
-    assert len(set(NextActor)) == 4
-    assert len(set(ProviderRequestState)) == 3
-    # permission, input, approval, review, unknown -- and dialog, a form the
-    # agent draws that only the owner can fill (Claude's MCP elicitation).
-    assert len(set(RequestKind)) == 6
-

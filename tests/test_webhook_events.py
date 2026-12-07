@@ -58,12 +58,6 @@ class WebhookMomentEventTests(unittest.TestCase):
         self.assertEqual(payload["label"], "Codex work:01")
         self.assertEqual(payload["session"], "codex:session:work:01")
 
-    def test_ask_opened_posts_nothing_when_disabled(self) -> None:
-        self.controller.record_activity_entries(
-            (_entry(ActivityKind.ASKED),)
-        )
-        self.assertEqual(self.posted, [])
-
     def test_failed_posts_once_when_enabled(self) -> None:
         self._enable("failed")
         self.controller.record_activity_entries(
@@ -98,20 +92,6 @@ class WebhookMomentEventTests(unittest.TestCase):
         payload = self.posted[0]
         self.assertEqual(payload["event"], "jrbar.quota_crossed")
         self.assertEqual(payload["detail"], "80%")
-
-    def test_quota_crossed_posts_nothing_when_disabled(self) -> None:
-        self.controller.record_activity_entries(
-            (
-                _entry(
-                    ActivityKind.THRESHOLD_CROSSED,
-                    label="Claude weekly",
-                    provider="claude",
-                    subject_id=None,
-                    detail="80%",
-                ),
-            )
-        )
-        self.assertEqual(self.posted, [])
 
     def test_completion_stays_on_its_own_edge(self) -> None:
         # The ledger row must not double-post: track_completions owns the

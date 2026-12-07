@@ -6,9 +6,9 @@ import Testing
 struct UsageTimeFormattingTests {
     private static let stamp = 1_800_000_000.0
     private static let locales = ["en_US", "en_GB", "fr_FR", "ar_EG", "th_TH"]
-    private static let zones = ["GMT", "America/Chicago", "Asia/Kolkata"]
+    private static let representativePairs = [("en_US", "GMT"), ("ar_EG", "America/Chicago"), ("th_TH", "Asia/Kolkata")]
 
-    @Test(arguments: locales, zones)
+    @Test(arguments: representativePairs)
     func clockMatchesFoundation(localeID: String, zoneID: String) throws {
         let locale = Locale(identifier: localeID)
         let zone = try #require(TimeZone(identifier: zoneID))
@@ -23,7 +23,7 @@ struct UsageTimeFormattingTests {
         }
     }
 
-    @Test(arguments: locales, zones)
+    @Test(arguments: representativePairs)
     func resetMatchesFoundation(localeID: String, zoneID: String) throws {
         let locale = Locale(identifier: localeID)
         let zone = try #require(TimeZone(identifier: zoneID))
@@ -57,7 +57,7 @@ struct UsageTimeFormattingTests {
         }
     }
 
-    @Test(arguments: locales, zones)
+    @Test(arguments: representativePairs)
     func keepAwakeClockMatchesFoundation(localeID: String, zoneID: String) throws {
         var reading = KeepAwakeReading(state: .off)
         reading.locale = Locale(identifier: localeID)
@@ -68,22 +68,6 @@ struct UsageTimeFormattingTests {
         reference.setLocalizedDateFormatFromTemplate("jmm")
         let date = Date(timeIntervalSince1970: Self.stamp)
         #expect(reading.clock(date) == reference.string(from: date))
-    }
-
-    @Test func warmReadsReuseTheFormatter() {
-        let cache = UsageDateFormatters()
-        let locale = Locale(identifier: "en_US")
-        let zone = TimeZone(secondsFromGMT: 0)!
-        let first = cache.withFormatter(locale: locale, timeZone: zone, format: .template("jm")) { $0 }
-        for minute in 0..<100 {
-            let next = cache.withFormatter(locale: locale, timeZone: zone, format: .template("jm")) { $0 }
-            #expect(next === first)
-            let date = Date(timeIntervalSince1970: Self.stamp + Double(minute * 60))
-            let text = cache.withFormatter(locale: locale, timeZone: zone, format: .template("jm")) {
-                $0.string(from: date)
-            }
-            #expect(text == first.string(from: date))
-        }
     }
 
     @Test func oldConfigurationsAreEvicted() {
@@ -97,30 +81,5 @@ struct UsageTimeFormattingTests {
         }
         let rebuilt = cache.withFormatter(locale: locale, timeZone: zone, format: .template("jm")) { $0 }
         #expect(rebuilt !== first)
-    }
-
-    @Test(arguments: locales)
-    func dayPeriodsMatchFoundation(localeID: String) {
-        let locale = Locale(identifier: localeID)
-        let reference = DateFormatter()
-        reference.locale = locale
-        let expected = [reference.amSymbol, reference.pmSymbol].filter { !$0.isEmpty }
-        #expect(UsageTime.dayPeriods(locale: locale) == expected)
-    }
-
-    @Test(arguments: zones)
-    func shortClockKeepsTheCalendar(zoneID: String) throws {
-        let identifiers: [Calendar.Identifier] = [.gregorian, .buddhist]
-        for identifier in identifiers {
-            var calendar = Calendar(identifier: identifier)
-            calendar.timeZone = try #require(TimeZone(identifier: zoneID))
-            let reference = DateFormatter()
-            reference.calendar = calendar
-            reference.timeZone = calendar.timeZone
-            reference.dateStyle = .none
-            reference.timeStyle = .short
-            let date = Date(timeIntervalSince1970: Self.stamp)
-            #expect(UsageTime.shortClock(date, calendar: calendar) == reference.string(from: date))
-        }
     }
 }

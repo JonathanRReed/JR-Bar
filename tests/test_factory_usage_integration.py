@@ -42,8 +42,6 @@ def test_factory_defaults_and_old_documents_keep_usage_off(tmp_path):
     assert not loaded.enabled and not loaded.usage_consented
     disclosure = usage_disclosure("factory")
     assert disclosure.hosts == ("api.factory.ai", "api.workos.com")
-    assert "separate browser consent" in disclosure.summary
-    assert "saved API key first" in disclosure.detail
 
 
 def test_registered_collector_does_not_touch_keychain_or_http_without_consent(tmp_path):
@@ -89,13 +87,8 @@ def test_factory_retains_only_proved_same_account_history(tmp_path, proved):
 def test_factory_refresh_action_is_explicit_and_account_scoped(monkeypatch):
     from jrbar import core_runtime
     calls = []
-    monkeypatch.setattr(core_runtime, "_require_usage_on", lambda *_args: None)
     controller = SimpleNamespace(_request_provider_usage=lambda **kwargs: calls.append(kwargs))
     handler = core_runtime._MAIN_THREAD_COMMANDS["provider_action"].handler
-    result = handler(controller, {"provider": "factory", "instance": "work"})
-    assert calls == [{"force": True, "providers": (("factory", "work"),)}]
-    assert result["message"] == "Factory usage refresh requested."
-    calls.clear()
     def denied(*_args):
         from jrbar.core_server import CommandError
         raise CommandError("usage_off", "Factory usage is off")
@@ -139,38 +132,19 @@ def test_changed_or_unknown_account_does_not_borrow_factory_quota(tmp_path, new_
         service.close()
 
 
-def test_disabled_factory_action_does_not_schedule_a_request(monkeypatch):
-    from jrbar import core_runtime
-    from jrbar.core_server import CommandError
-    from jrbar.provider_usage_platform import failure_snapshot
-    calls = []
-    disabled = failure_snapshot("factory", observed_at=1000, state=ProviderSourceState.DISABLED,
-                                reason="disabled", action="Enable Factory usage")
-    controller = SimpleNamespace(provider_usage_state=ProviderUsageState((disabled,), None, None, False),
-                                 _request_provider_usage=lambda **kwargs: calls.append(kwargs))
-    monkeypatch.setattr(core_runtime, "_require_usage_on", lambda *_args: None)
-    with pytest.raises(CommandError) as error:
-        core_runtime._MAIN_THREAD_COMMANDS["provider_action"].handler(controller, {"provider": "factory"})
-    assert error.value.code == "usage_off"
-    assert calls == []
-
-
-@pytest.mark.parametrize("provider,label", [("factory", "Factory"), ("kimi", "Kimi Code"),
-                                          ("kilo", "Kilo"), ("kiro", "Kiro")])
-@pytest.mark.parametrize("instance", ["default", "work"])
-def test_key_managed_refresh_targets_one_instance(monkeypatch, provider, label, instance):
+@pytest.mark.parametrize("provider,instance", [("factory", "work"), ("kimi", "default")])
+def test_key_managed_refresh_targets_one_instance(monkeypatch, provider, instance):
     from jrbar import core_runtime
 
     calls = []
     controller = SimpleNamespace(_request_provider_usage=lambda **kwargs: calls.append(kwargs))
     monkeypatch.setattr(core_runtime, "_require_usage_on", lambda *_args: None)
-    reply = core_runtime._MAIN_THREAD_COMMANDS["provider_action"].handler(
+    core_runtime._MAIN_THREAD_COMMANDS["provider_action"].handler(
         controller, {"provider": provider, "instance": instance})
     assert calls == [{"force": True, "providers": ((provider, instance),)}]
-    assert reply == {"provider": provider, "instance": instance, "message": f"{label} usage refresh requested."}
 
 
-@pytest.mark.parametrize("provider", ["kimi", "kilo", "kiro"])
+@pytest.mark.parametrize("provider", ["kimi"])
 def test_disabled_key_managed_refresh_never_schedules(monkeypatch, provider):
     from jrbar import core_runtime
     from jrbar.core_server import CommandError

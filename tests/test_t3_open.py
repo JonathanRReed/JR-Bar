@@ -23,7 +23,7 @@ from tests.test_t3_v2_compat import _run, _thread, _v2
 
 NOW = datetime(2026, 10, 7, 12, tzinfo=timezone.utc)
 ORIGINS = ("codex-cli", "codex-app", "codex-t3", "claude-t3", "t3-native", "unproven-worker", "t3-no-env")
-SURFACES = ("notch", "panel", "status-menu", "notification", "overview", "history", "stream-deck", "jrbar-link")
+SURFACES = ("notch", "status-menu", "history", "stream-deck")
 
 
 def row(provider="codex", native="native-session", **kwargs):

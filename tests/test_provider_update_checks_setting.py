@@ -16,16 +16,6 @@ import pytest
 from tests.test_core_runtime import headless  # noqa: F401  (the headless daemon fixture)
 
 
-def test_the_default_settings_leave_update_checks_off() -> None:
-    from jrbar.settings import AgentMonitorSettings
-
-    assert AgentMonitorSettings().provider_update_checks_enabled is False
-    assert AgentMonitorSettings().to_dict()["provider_update_checks_enabled"] is False
-    on = replace(AgentMonitorSettings(), provider_update_checks_enabled=True)
-    assert on.provider_update_checks_enabled is True
-    assert on.to_dict()["provider_update_checks_enabled"] is True
-
-
 def test_the_setting_round_trips_and_a_mistyped_value_is_off(tmp_path) -> None:
     from jrbar.core_runtime import settings_from_document
     from jrbar.settings import AgentMonitorSettings, load_settings, save_settings

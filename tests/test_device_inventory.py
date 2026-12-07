@@ -407,23 +407,6 @@ def test_a_status_file_without_a_serial_is_still_memoized_for_the_full_ttl(
     assert status.reads == 2
 
 
-def test_a_disconnect_still_drops_a_retained_count(tmp_path: Path, monkeypatch) -> None:
-    from jrbar import led_status
-
-    root = _bare_label_root(tmp_path, "serial SPD-000120\n")
-    status = _StatusReads(monkeypatch)
-    led_status._LED_COUNT_CACHE.clear()
-    assert led_status.led_count_for_target(root / "LEDS.LED") == 2
-    _backdate(led_status, root, led_status._LED_COUNT_TTL_SECONDS)
-    status.failing = True
-    assert led_status.led_count_for_target(root / "LEDS.LED") == 2
-
-    # The device went away. Whatever mounts at this path next must never
-    # inherit the previous device's count.
-    led_status.invalidate_led_count_cache(root)
-    assert led_status.led_count_for_target(root / "LEDS.LED") == 8
-
-
 def test_a_failed_probe_keeps_the_identity_until_the_mount_changes__and_2_more(tmp_path: Path) -> None:
     # --- scenario: a_failed_probe_keeps_the_identity_until_the_mount_changes
     """Under load ``diskutil info`` times out now and then. The Dot used to

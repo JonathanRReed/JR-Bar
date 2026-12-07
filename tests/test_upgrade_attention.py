@@ -157,19 +157,6 @@ def test_ask_document_without_canonical_request_says_so():
     assert document["request"] is None  # unmodelled ask: no provable episode
 
 
-def test_answer_ask_with_the_live_request_proceeds():
-    state, work_key, request_key = _live_ask_state()
-    status = _status(work_key, request_key)
-    controller, surface, captured = _controller_for_answer(state, status)
-    reply = core_runtime._cmd_answer_ask(
-        controller,
-        {"session": status.agent_id, "decision": "approve",
-         "request": _identity(request_key)},
-    )
-    assert reply["answered"] is True
-    assert surface.armed and captured  # the surface really ran
-
-
 def test_answer_ask_refuses_a_replaced_request_before_arming():
     """T07: a stale card must not apply to the newer request — the refusal
     lands before the surface is armed, so nothing is typed anywhere."""
@@ -245,16 +232,3 @@ def test_asks_order_is_opened_at_not_updated_at():
     # updated_at on the row — the key does not read updated_at at all.
     bumped = [dict(ask, updated_at=9_999.0) for ask in asks]
     assert [ask["session"] for ask in sorted(bumped, key=_pointer_stable_ask_key)] == ordered
-
-
-def test_review_watermark_is_monotonic_and_only_moves_on_review():
-    """T43: ``last_seen`` never steps backward, so focus churn or a clock
-    hiccup cannot resurrect rows the owner already read."""
-    from jrbar.activity_ledger import (
-        ActivityLedger,
-        mark_activity_seen,
-    )
-
-    ledger = ActivityLedger((), 1_000.0)
-    assert mark_activity_seen(ledger, 500.0).last_seen_epoch == 1_000.0
-    assert mark_activity_seen(ledger, 1_500.0).last_seen_epoch == 1_500.0

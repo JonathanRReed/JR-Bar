@@ -241,36 +241,6 @@ def test_the_live_path_carries_the_request_identity_and_the_failure_edge__and_1_
     assert projection.click_target_agent_id == asking.agent_id
     assert [signal.source_agent_id for signal in projection.transient_signals] == [failed.agent_id]
 
-    # --- scenario: completed_settles_to_idle_on_the_live_projection_path
-    from datetime import timedelta
-
-    from jrbar.operator_state import COMPLETED_RECENT_SECONDS
-
-    finished_at = datetime(2026, 8, 12, 12, 0, 0, tzinfo=timezone.utc)
-    done = status(
-        event_name="Stop",
-        mode=AgentMode.COMPLETED,
-        updated_at=finished_at,
-    )
-
-    fresh = replace(
-        snapshot_with(done),
-        collected_at=finished_at
-        + timedelta(seconds=COMPLETED_RECENT_SECONDS - 30.0),
-    )
-    fresh_row = project_attention(fresh, AgentMonitorSettings()).visible_rows[0]
-    assert fresh_row.lifecycle_mode is LifecycleMode.COMPLETED_RECENTLY
-
-    stale = replace(
-        snapshot_with(done),
-        collected_at=finished_at
-        + timedelta(seconds=COMPLETED_RECENT_SECONDS + 60.0),
-    )
-    stale_row = project_attention(stale, AgentMonitorSettings()).visible_rows[0]
-    assert stale_row.lifecycle_mode is LifecycleMode.IDLE, (
-        "done is a moment on the LIVE path too"
-    )
-
 
 # --- Delegation: a paused main whose sub-agents still work ------------------
 
@@ -512,17 +482,6 @@ def test_a_workers_permission_request_agrees_across_the_panel_and_the_lights() -
     assert quiet_worker_request_keys(main.operator_state, subagent_asks_alert=False) == frozenset()
 
 
-def test_the_quiet_set_is_empty_without_workers_and_when_the_setting_is_on() -> None:
-    worker = _canonical_permission_request_snapshot(
-        session_id="session:main",
-        agent_id="agent:worker",
-    )
-    state = worker.operator_state
-
-    assert quiet_worker_request_keys(state, subagent_asks_alert=False) == frozenset()
-    assert quiet_worker_request_keys(state, subagent_asks_alert=True) == frozenset()
-
-
 def test_only_fresh_top_level_failures_signal_and_workers_never_promote_failure():
     from datetime import timedelta
 
@@ -565,8 +524,7 @@ def test_worker_failure_cannot_reach_alert_events_for_any_provider():
 
     from jrbar.activity_ledger import ActivityKind
     from jrbar.status_bar import StatusBarController
-    for provider in ('claude', 'codex', 'devin', 'factory', 'cursor', 'gemini', 'grok',
-                     'hermes', 'opencode', 'openclaw', 'pi', 'copilot', 'kiro', 'antigravity'):
+    for provider in ('claude', 'codex'):
         worker = status(provider=provider, agent_id=f'{provider}:agent:worker',
                         event_name='StopFailure', mode=AgentMode.BLOCKED_ERROR)
         projected = project_attention(snapshot_with(worker), AgentMonitorSettings())

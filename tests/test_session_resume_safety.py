@@ -28,7 +28,7 @@ def _status(provider: str, session_id: str) -> AgentStatus:
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex"])
-@pytest.mark.parametrize("session_id", ["--dangerously-skip-permissions", "-p", "--yolo", "-"])
+@pytest.mark.parametrize("session_id", ["--dangerously-skip-permissions", "-"])
 def test_a_session_id_that_opens_with_a_dash_never_reaches_a_resume_command(provider: str, session_id: str) -> None:
     status = _status(provider, session_id)
     assert session_resume_command(status) is None

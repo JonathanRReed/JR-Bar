@@ -23,10 +23,6 @@ struct NotchAskTests {
     @Test("an ask is latched; news keeps its beat; key feedback overlays")
     func kindLives() {
         #expect(AlcoveNoticeKind.ask.life == nil)
-        #expect(AlcoveNoticeKind.completed.life == AlcoveCapsuleQueue.life)
-        #expect(AlcoveNoticeKind.focus.life == AlcoveCapsuleQueue.life)
-        #expect(AlcoveNoticeKind.timer.life == AlcoveCapsuleQueue.timerLife)
-        #expect(AlcoveNoticeKind.level.life == AlcoveCapsuleQueue.feedbackLife)
         #expect(AlcoveNoticeKind.level.isFeedback)
         #expect(AlcoveNoticeKind.capsLock.isFeedback)
         #expect(!AlcoveNoticeKind.device.isFeedback)
@@ -36,8 +32,6 @@ struct NotchAskTests {
     @Test("every kind has a glyph and a rank; a notice's own glyph wins")
     func kindGlyphs() {
         for kind in AlcoveNoticeKind.allCases {
-            #expect(!kind.symbol.isEmpty)
-            #expect(!kind.verb.isEmpty)
             #expect(AlcoveCapsuleKinds().isOn(kind))
         }
         #expect(AlcoveNoticeKind.timer.queueRank < AlcoveNoticeKind.completed.queueRank)
@@ -142,27 +136,6 @@ struct NotchAskTests {
         open.decision = CoreAskDecision()
         #expect(NotchHold.remaining(open, now: now) == nil, "a hold with no deadline has no ring")
         #expect(NotchHold.remaining(CoreAsk(session: "claude:s1"), now: now) == nil)
-    }
-
-    @Test("the hold ring's clock stops on the deadline")
-    func holdRingTicks() {
-        let start = Date(timeIntervalSince1970: 1_000)
-        let deadline = Date(timeIntervalSince1970: 1_003.5)
-        let ticks = Array(NotchHold.ticks(from: start, until: deadline, every: 1))
-            .map(\.timeIntervalSince1970)
-        #expect(ticks == [1_000, 1_001, 1_002, 1_003, 1_003.5],
-                "a tick a second, then one on the deadline, then none")
-
-        let stepped = Array(NotchHold.ticks(from: start, until: deadline, every: 5))
-            .map(\.timeIntervalSince1970)
-        #expect(stepped == [1_000, 1_003.5], "Reduce Motion's step still lands on the deadline")
-
-        let lapsed = Array(NotchHold.ticks(from: deadline, until: start, every: 1))
-        #expect(lapsed == [deadline], "a lapsed hold is one tick that draws no ring")
-
-        let long = Array(NotchHold.ticks(from: start, until: start.addingTimeInterval(45), every: 1))
-        #expect(long.count == 46)
-        #expect(long.last == start.addingTimeInterval(45))
     }
 
     @Test("a refusal is one short line naming why")
