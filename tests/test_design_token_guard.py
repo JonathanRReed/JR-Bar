@@ -94,10 +94,18 @@ def test_usage_overview_uses_shared_window_and_time_words():
 def test_typography_migration_cannot_be_reopened_with_an_allowance():
     root = Path(__file__).resolve().parents[1]
     for file, hits in scan(root).items():
-        # The notch is pinned; the divider lane owns the remaining Menu Bar files.
-        if "/Notch/" in file or "/Utilities/MenuBar/" in file:
+        # The notch is pinned.
+        if "/Notch/" in file:
             continue
-        assert not any(key.startswith(("font-floor:", "semantic-font:", "semantic-small:")) for key in hits), file
+        # The divider lane owns the Menu Bar files' other semantic sizes; callout and
+        # subheadline are 12 and 11 pt, so only the 10 pt ones count there.
+        menu_bar = "/Utilities/MenuBar/" in file
+        assert not any(
+            key.startswith(("font-floor:", "font-floor-arg:", "semantic-font:", "semantic-small:",
+                            "raw-tertiary:", "icon-label:"))
+            and not (menu_bar and key.startswith("semantic-font:") and not key.startswith("semantic-font: .font(.caption"))
+            for key in hits
+        ), file
 
 
 @pytest.mark.parametrize("source,kind", [
@@ -142,6 +150,13 @@ def test_typography_migration_cannot_be_reopened_with_an_allowance():
     ('return provider.reason?.replacingOccurrences(of: "_", with: " ") ?? action', "reason-code-words"),
     ('Button { pin() } label: {\n    Image(systemName: "pin")\n}\n.buttonStyle(.plain)', "icon-label"),
     ('Button(action: next) { Image(systemName: "chevron.right") }.help("Next page")', "icon-label"),
+    ('Button(action: close) {\n    Image(nsImage: glyph)\n        .resizable()\n}\n.buttonStyle(.plain)\n.help("Close")', "icon-label"),
+    ('Button { toggle() } label: {\n    HStack(spacing: 3) {\n        Image(systemName: "chevron.right")\n    }\n}', "icon-label"),
+    ('Text("Age").foregroundStyle(.tertiary)', "raw-tertiary"),
+    ('Image(systemName: "chevron.right").foregroundStyle(expanded ? .secondary : .tertiary)', "raw-tertiary"),
+    ('Text("x").foregroundStyle(AnyShapeStyle(.tertiary))', "raw-tertiary"),
+    ('AskPreviewLine(text: preview, size: 10.5, tint: .secondary)', "font-floor-arg"),
+    ('AskRiskMark(size: 10)', "font-floor-arg"),
 ])
 def test_rejects_ui_drift(source, kind):
     assert any(hit.startswith(kind + ":") for hit in offenders(source))
@@ -154,6 +169,37 @@ def test_rejects_ui_drift(source, kind):
 ])
 def test_named_icon_buttons_pass(source):
     assert not [hit for hit in offenders(source) if hit.startswith("icon-label:")]
+
+
+@pytest.mark.parametrize("source", [
+    'Button("Close") { close() }',
+    'Button(title) { close() }',
+    'Button(action: close) { Label("Close", systemImage: "xmark") }',
+    'Button(action: close) { Image(systemName: "xmark").accessibilityLabel("Close") }',
+    'Button(role: .destructive, action: remove) { Image(systemName: "trash") }\n.accessibilityLabel("Remove")',
+    'Button { fold() } label: { HStack { Image(systemName: "pin"); Text("Pin") } }',
+    'Button(action: choose) { configuration.label }',
+])
+def test_buttons_with_a_name_pass(source):
+    assert not [hit for hit in offenders(source) if hit.startswith("icon-label:")]
+
+
+@pytest.mark.parametrize("source", [
+    'Text("Age").foregroundStyle(JRBarTokens.Ink.tertiary)',
+    'Rectangle().fill(JRBarTokens.Ink.tertiaryFill)',
+    'Text("x").foregroundStyle(.secondary.opacity(0.4))',
+    'AskPreviewLine(text: preview, size: 11, tint: .secondary)',
+    'AskRiskMark(size: 11)',
+    'Text("Age").foregroundStyle(.tertiary) // jrbar-token-exception: sample of the old style in a proof',
+])
+def test_readable_text_passes(source):
+    assert not [hit for hit in offenders(source) if hit.startswith(("raw-tertiary:", "font-floor-arg:"))]
+
+
+def test_the_notch_keeps_its_own_ink():
+    source = 'Text("Age").foregroundStyle(.tertiary)\nAskRiskMark(size: 8.5)'
+    assert any(hit.startswith("raw-tertiary:") for hit in offenders(source, "app/Sources/JRBarApp/Panel.swift"))
+    assert not offenders(source, "app/Sources/JRBarApp/Toys/Notch/NotchCardView.swift")
 
 
 def test_wording_and_notch_exceptions_are_narrow():

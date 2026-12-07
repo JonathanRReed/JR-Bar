@@ -21,6 +21,17 @@ PATTERNS = {
     "semantic-font": re.compile(r"\.font\(\.(?:caption2?|callout|subheadline|headline|body|title[123]?)\b"),
     "semantic-small": re.compile(r"\.system\(\s*\.caption2?\b"),
     "font-floor": re.compile(r"\.system\s*\(\s*size\s*:\s*(?:[0-9](?:\.\d+)?|10(?:\.\d+)?)(?![\d.])"),
+    # The shared ask pieces take a size too: nothing outside the notch sets
+    # the command a person approves, or its risk mark, under 11 pt.
+    "font-floor-arg": re.compile(
+        r"\b(?:AskPreviewLine|AskRiskMark)\s*\([^)]*?\bsize\s*:\s*(?:[0-9](?:\.\d+)?|10(?:\.\d+)?)(?![\d.])"
+    ),
+    # SwiftUI's hierarchical `.tertiary` is about 2:1 on a light plate. Text
+    # uses JRBarTokens.Ink.tertiary, which is held to 4.5:1 by a test.
+    "raw-tertiary": re.compile(
+        r"\.foregroundStyle\([^\n]*?(?<![\w.])\.tertiary\b(?!Fill)"
+        r"|(?:\.foregroundColor\s*:|\.textColor\s*=)\s*(?:NSColor)?\.tertiaryLabelColor\b"
+    ),
     "status-colour": re.compile(r"(?<![\w.\\])(?:Color)?\.(?:orange|red|green)\b"),
     "spaced-percent": re.compile(r"\) %(?: left| used|/h)| %%/h"),
     "elapsed-unit": re.compile(r'\\\([^\n"]*\) (?:min|h)(?![\w=])|" (?:min|h)"|%[\d.*]*[df] (?:min|h)(?![\w=])'),
@@ -56,10 +67,67 @@ PATTERNS = {
         r"\b(?:postToPid|CGEventPost\w*|CGWarpMouseCursorPosition|CGDisplayMoveCursorToPoint)\b|\.post\(tap:"
     ),
 }
-#: A button whose label is a bare SF Symbol: VoiceOver needs a name, and
-#: `.help` is only a hint. Text or Label in the label names it.
-ICON_BUTTON = re.compile(r'(?:\blabel:\s*\{|\bButton\s*(?:\(action:[^)\n]*\))?\s*\{)\s*Image\(systemName:')
-ICON_BUTTON_LINES = 14
+#: A button whose label is only an image: VoiceOver needs a name, and
+#: `.help` is only a hint. Text or Label in the label names it, and so does
+#: an `.accessibilityLabel` on the button or its label.
+ICON_BUTTON_KEY = "icon-label: icon-only button without accessibilityLabel"
+_BUTTON_HEAD = re.compile(r"(?<![\w.])Button\b(?!\s*[:,)])")
+_CLOSURE_HEAD = re.compile(r"\s*(?:(\w+)\s*:\s*)?\{")
+_MODIFIER = re.compile(r"\s*\.\w+")
+
+
+def _balanced(code: str, start: int, opener: str, closer: str) -> int:
+    """Index of the bracket closing the one at `start`, or the end."""
+    depth = 0
+    for index in range(start, len(code)):
+        if code[index] == opener:
+            depth += 1
+        elif code[index] == closer:
+            depth -= 1
+            if depth == 0:
+                return index
+    return len(code) - 1
+
+
+def icon_buttons_without_label(text: str, code: str):
+    """Yield the offset of each `Button` whose label is only an image and
+    that VoiceOver would read with no name. Strings are blanked in `code`."""
+    for head in _BUTTON_HEAD.finditer(code):
+        cursor = head.end()
+        titled = False
+        if cursor < len(code) and code[cursor] == "(":
+            close = _balanced(code, cursor, "(", ")")
+            # `Button("Title", ...)` or `Button(title, ...)` carries its own name.
+            titled = bool(re.match(r"\(\s*(?:\"|[A-Za-z_][\w.]*\s*[,)]|[A-Za-z_][\w.]*\s*\()", text[cursor:close + 1])) \
+                and not re.match(r"\(\s*(?:action|role)\s*:", text[cursor:close + 1])
+            cursor = close + 1
+        closures: list[tuple[str | None, str]] = []
+        while (match := _CLOSURE_HEAD.match(code, cursor)):
+            opening = match.end() - 1
+            closing = _balanced(code, opening, "{", "}")
+            closures.append((match.group(1), text[opening:closing + 1]))
+            cursor = closing + 1
+        if titled or not closures:
+            continue
+        chain_end = cursor
+        while (match := _MODIFIER.match(code, chain_end)):
+            end = match.end()
+            if end < len(code) and code[end] == "(":
+                end = _balanced(code, end, "(", ")") + 1
+            # A trailing closure may follow a space: `.onHover { ... }`.
+            brace = re.compile(r"[ \t]*\{").match(code, end)
+            if brace:
+                end = _balanced(code, brace.end() - 1, "{", "}") + 1
+            chain_end = end
+        label = next((body for name, body in closures if name == "label"), None)
+        if label is None:
+            label = closures[-1][1]
+        # `configuration.label` and a `SettingsRow` title are words too.
+        if not re.search(r"\bImage\s*\(", label) or re.search(r"\b(?:Text|Label|SettingsRow)\s*\(|configuration\.label", label):
+            continue
+        if "accessibilityLabel" in label or "accessibilityLabel" in text[head.start():chain_end]:
+            continue
+        yield head.start()
 
 
 def swift_regions(source: str) -> tuple[str, str]:
@@ -177,16 +245,11 @@ def offenders(source: str, path: str = "") -> Counter[str]:
     for offset, value in raw_ui_codes(text, code):
         if source.count("\n", 0, offset) not in exception_lines:
             found[f"raw-code-words: {value}"] += 1
-    for match in ICON_BUTTON.finditer(text):
-        body = text[match.end():text.find("}", match.end())]
-        following = text[match.start():].split("\n")[:ICON_BUTTON_LINES]
-        if re.search(r"\b(?:Text|Label)\(", body) or any("accessibilityLabel" in line for line in following):
-            continue
-        if source.count("\n", 0, match.start()) in exception_lines:
-            continue
-        found["icon-label: Image(systemName:) button without accessibilityLabel"] += 1
+    for offset in icon_buttons_without_label(text, code):
+        if source.count("\n", 0, offset) not in exception_lines:
+            found[ICON_BUTTON_KEY] += 1
     for kind, pattern in PATTERNS.items():
-        if kind in {"semantic-font", "semantic-small", "font-floor", "status-colour", "elapsed-unit"} and "/Notch/" in path:
+        if kind in {"semantic-font", "semantic-small", "font-floor", "font-floor-arg", "raw-tertiary", "status-colour", "elapsed-unit"} and "/Notch/" in path:
             continue
         if kind == "status-colour" and ("/JRBarCore/" in path or "/Utilities/MenuBar/" in path):
             continue
