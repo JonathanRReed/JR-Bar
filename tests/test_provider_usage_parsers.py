@@ -554,3 +554,13 @@ def test_argon_five_hour_name_can_state_its_cadence(label):
         {"bucketId": "argon-allowance", "displayName": label, "remainingFraction": 0.3},
     ]}]}, observed_at=1000)
     assert [lane.lane_id for lane in reading.lanes] == ["gemini-argon-five-hour"]
+
+
+def test_antigravity_does_not_guess_a_window_for_an_unknown_pool():
+    image = {"displayName": "Image models", "buckets": [
+        {"displayName": "Limit Remaining", "remainingFraction": 0.7}]}
+    reading = parse_antigravity_usage({"response": {"groups": [image]}}, observed_at=1000)
+    lane, = reading.lanes
+    assert lane.label == "Image models"
+    assert lane.remaining_percent == 70
+    assert lane.window_minutes is None

@@ -713,6 +713,11 @@ def parse_antigravity_usage(
             elif stated is None and "session" in str(bucket.get("displayName") or "").lower():
                 window = "session"
                 window_label = "Session"
+            elif scope.startswith("other-") and not re.search(
+                r"(?<![a-z0-9])(?:5|five)[\s_-]*h(?:ours?)?(?![a-z0-9])", bucket_text
+            ):
+                window = "unknown-" + _ascii_slug(bucket_id.lower(), "quota")
+                window_label = ""
             elif scope == "gemini-argon" and not re.search(
                 r"(?<![a-z0-9])(?:5|five)[\s_-]*h(?:ours?)?(?![a-z0-9])", bucket_text
             ):
@@ -730,7 +735,7 @@ def parse_antigravity_usage(
                 UsageLane(
                     provider_id="antigravity",
                     lane_id=f"{scope}-{window}",
-                    label=f"{prefix} {window_label}",
+                    label=f"{prefix} {window_label}".rstrip(),
                     remaining_percent=(
                         None
                         if fraction is None
