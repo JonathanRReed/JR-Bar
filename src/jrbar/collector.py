@@ -2124,7 +2124,10 @@ class LiveAgentMonitor(LiveSessionMemory):
                 calls[call] = _SETTLED_CALL
             else:
                 del calls[call]
-        elif record.provider_request_id and record.provider_request_id.value.startswith("derived:"):
+        elif (
+            event is ProviderEventName.PERMISSION_REQUEST
+            and record.provider_request_id and record.provider_request_id.value.startswith("derived:")
+        ):
             candidates = {call for call, evidence in calls.items()
                           if evidence is not _SETTLED_CALL and evidence[0] in {hint.tool_digest, None}}
             self._permission_admissions.setdefault((owner[0], record.event_token),

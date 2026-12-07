@@ -1735,11 +1735,14 @@ def minimize_hook_event(
     if request_id is None and rule.request_state is not None:
         request_id = _record_request_identifier(record)
     event = rule.event_name
-    if request_id is None and record.provider in {"claude", "codex"} and event in {
-        ProviderEventName.POST_TOOL_USE, ProviderEventName.POST_TOOL_USE_FAILURE,
-    }:
-        request_id = _derived_request_identifier(record)
     tool_result_id = tool_call_request_id(record) if event in _TOOL_CALL_EVENTS else None
+    if (
+        request_id is None and tool_result_id is None
+        and record.provider in {"claude", "codex"}
+        and event in {ProviderEventName.POST_TOOL_USE, ProviderEventName.POST_TOOL_USE_FAILURE}
+    ):
+        # An unkeyed result only orders a late read-only observation.
+        request_id = _derived_request_identifier(record)
     notification_kind = None
     if rule.event_name is ProviderEventName.NOTIFICATION:
         notification_present, notification_kind = _notification_kind(
