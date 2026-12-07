@@ -174,7 +174,9 @@ settled can only quiet it. The daemon sends `quieted: true` on the existing
 ask, both in `asks` and on its session. An absent field means false. A
 quieted ask keeps its request ID and stays in Needs You with Dismiss. The app
 cancels pending banners and tones and withdraws delivered banners. The ask
-earns no alert, escalation or waiting count. Answer routing stays the same.
+earns no alert, escalation or waiting count, and newer activity drives its
+session's mode. A quieted ask offers answers only while JR-Bar holds its
+permission hook. Terminal answers to a quieted ask return `stale_ask`.
 A fresh prompt for that request clears `quieted` and can emit `ask_opened`
 again. Replayed prompts leave it quiet.
 

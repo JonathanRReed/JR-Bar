@@ -925,6 +925,8 @@ def _answer_flags(
         return (False, False)
     if decision_parked:
         return (True, False)
+    if getattr(request, "quieted", False):
+        return (False, False)
     work_key = getattr(getattr(request, "key", None), "work_key", None)
     source_key = getattr(work_key, "source_key", None)
     if source_key is None or not isinstance(contracts_by_source, Mapping):

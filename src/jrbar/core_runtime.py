@@ -846,6 +846,8 @@ def _cmd_answer_ask(self, args):
                 "stale_request",
                 "that request was replaced — the card is stale; answer the current ask",
             )
+    if getattr(request, "quieted", False):
+        raise CommandError("stale_ask", "This ask was probably answered. Open the session to check.")
     from .provider_facts import ObservationAuthority
 
     if getattr(request, "_observation_authority", None) is ObservationAuthority.RESTORED_LAST_KNOWN:

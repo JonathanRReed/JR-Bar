@@ -7402,11 +7402,10 @@ class StatusBarController(NSObject):
         return None
 
     def _request_still_live(self, request: object, generation: int) -> bool:
-        """Whether the daemon's canonical state still names that exact ask.
+        """Whether the daemon still allows terminal input for that exact ask.
 
-        Same request id, still in a live phase, and the state has only moved
-        forward. This is what stops a keystroke from landing on whatever
-        replaced a prompt that was answered in the terminal a moment ago.
+        The request needs a live phase and current attention. Recheck it
+        before typing in case the prompt was replaced or quieted after dispatch.
         """
         state = getattr(self, "current_operator_state", None)
         if state is None or getattr(state, "generation", -1) < generation:
@@ -7415,7 +7414,7 @@ class StatusBarController(NSObject):
         for candidate in getattr(state, "requests", ()):
             if candidate.key != key:
                 continue
-            return str(candidate.phase.value).startswith("live")
+            return str(candidate.phase.value).startswith("live") and not getattr(candidate, "quieted", False)
         return False
 
     def _local_answer_target(self, decision: str) -> LocalAnswerTarget:
@@ -11620,7 +11619,7 @@ def ask_statuses(projection, settings=None, *, include_quieted=False) -> list[Ag
     rows = [row.source_status for row in projection.actionable_attention]
     if include_quieted:
         rows.extend(row.source_status for row in projection.all_rows
-                    if row.source_status.ask_quieted and row.source_status.is_hard_ask
+                    if row.source_status.ask_quieted
                     and (not row.is_subagent or row.unlinked_worker or settings.subagent_asks_alert))
     return rows
 

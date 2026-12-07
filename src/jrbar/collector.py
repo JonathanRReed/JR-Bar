@@ -579,6 +579,8 @@ def agent_status_from_canonical_work(
         and request.phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
         and request.next_actor is NextActor.USER
     )
+    quieted = bool(open_request and request is not None and request.quieted)
+    awaiting_answer = open_request and not quieted
     mode, event_name = {
         WorkLifecycle.IDLE: (AgentMode.IDLE_READY, "SessionStart"),
         WorkLifecycle.ACTIVE: (AgentMode.WORKING, "UserPromptSubmit"),
@@ -606,7 +608,7 @@ def agent_status_from_canonical_work(
         matching_overlay = False
     projected_mode = (
         AgentMode.WAITING_FOR_INPUT
-        if open_request
+        if awaiting_answer
         else mode
         if work.request_keys
         else overlay.status.mode
@@ -615,7 +617,7 @@ def agent_status_from_canonical_work(
     )
     projected_event_name = (
         "PermissionRequest"
-        if open_request
+        if awaiting_answer
         else overlay.status.event_name
         if matching_overlay
         else event_name
@@ -663,7 +665,7 @@ def agent_status_from_canonical_work(
         work_key=work.key,
         parent_links=parent_links,
         request_key=request_key,
-        ask_quieted=bool(open_request and request is not None and request.quieted),
+        ask_quieted=quieted,
         terminal_cause=(work.terminal_cause if projected_mode is AgentMode.BLOCKED_ERROR
                         else ProviderTerminalCause.NONE),
         session_ended=session_ended,
