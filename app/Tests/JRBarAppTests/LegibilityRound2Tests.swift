@@ -151,6 +151,51 @@ struct LegibilityRound2Tests {
         #expect(waitingRatio >= 4.5)
     }
 
+    @Test(arguments: [false, true])
+    func quietedHeldAskAndInspectorHeadings(dark: Bool) throws {
+        let look = dark ? "dark" : "light"
+        let now = WindowsRenderProofTests.t
+        var request = DecidedAskFixture.openAsk()
+        request.openedAt = now - 15
+        request.decision = CoreAskDecision(holdUntil: now + 30, always: true)
+        request.isQuieted = true
+        request.isDismissible = true
+        let store = WindowsRenderProofTests.panelStore(AskDetailSurfaceTests.state([request]))
+        #expect(WindowsRenderProofTests.panelSize(store).width == 372)
+        #expect(store.chordOwner(.deny) == request.session)
+        #expect(store.chordOwner(.approve) == request.session)
+        let panel = try commandBitmap(store, dark: dark, increased: false)
+        try save(panel, name: "quieted-held-ask-372-\(look)")
+
+        let quietedRatio = try contrast(in: panel, x: 28..<360, y: 276..<305)
+        let statusPixels = try pixels(in: panel, x: 430..<708, y: 274..<310)
+        let fill = try #require(TextInk.attention.fill(InkLook(dark: dark, increased: false)))
+        let holdRingPixels = statusPixels.filter {
+            abs($0.red - fill.red) < 0.02 && abs($0.green - fill.green) < 0.02 && abs($0.blue - fill.blue) < 0.02
+        }
+        #expect(holdRingPixels.count >= 6, "The hold ring is on the quieted status row")
+        #expect(quietedRatio >= 4.5)
+
+        var headings: [Double] = []
+        for answered in [false, true] {
+            let ask = answered ? DecidedAskFixture.decidedAsk() : request
+            let session = CoreSession(id: DecidedAskFixture.session, provider: "claude", label: "Fixture cleanup",
+                                      mode: "waiting", lifecycle: "active", ask: ask)
+            let entry = CoreRosterEntry(session: session, schema: 1, pinned: true, visibility: "live")
+            let overview = OverviewStore(core: CoreModel(socketPath: "/nonexistent.sock"))
+            let inspector = OverviewSessionInspector(store: overview, entry: entry) { _ in }
+                .environment(\.renderSnapshot, true)
+                .background(Color(nsColor: .windowBackgroundColor))
+            let bitmap = try SettingsRenderProofTests.snapshot(inspector, size: CGSize(width: 340, height: 320), dark: dark)
+            let heading = answered ? "answered" : "waiting"
+            try save(bitmap, name: "inspector-\(heading)-\(look)")
+            let ratio = try contrast(in: bitmap, x: 92..<315, y: 183..<210)
+            headings.append(ratio)
+            #expect(ratio >= 4.5, "Overview's \(heading) heading")
+        }
+        print("council round 2 \(look) quieted \(quietedRatio) waiting \(headings[0]) answered \(headings[1])")
+    }
+
     private func quotaSheet(dark: Bool, increased: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             quotaCell(used: 75, verdict: .runsOut(exhaustsAt: 3600)).frame(height: 52)
