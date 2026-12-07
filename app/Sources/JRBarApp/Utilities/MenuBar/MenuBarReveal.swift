@@ -123,6 +123,7 @@ final class MenuBarReveal {
     private enum RehideReason { case gesture, rule, focusChange }
     private var rehideReason: RehideReason?
     private var revealMode: MenuBarSettings.RehideMode?
+    private var revealSeconds: TimeInterval?
     private var screenObserver: NSObjectProtocol?
     /// The poll's last inside-ness — entry is the gesture, not presence.
     private var hoverInside = false
@@ -678,11 +679,14 @@ final class MenuBarReveal {
         cancelRehideClock()
     }
 
-    /// Apply a changed rehide mode to the items already revealed.
+    /// Apply a changed rehide setting to the items already revealed.
     func noteRehideSettings() {
         let current = settings()
-        guard current.rehideMode != revealMode else { return }
+        let durationChanged = current.rehideMode == .timed && !revealedByHover
+            && current.rehideSeconds != revealSeconds
+        guard current.rehideMode != revealMode || durationChanged else { return }
         revealMode = current.rehideMode
+        revealSeconds = current.rehideSeconds
         guard revealed, rehideReason != .rule else { return }
         if current.rehideMode == .timed {
             armRehide(revealedByHover ? hoverExitGrace : current.rehideSeconds)
@@ -708,9 +712,10 @@ final class MenuBarReveal {
     /// The settings-driven clock. Click-scoped mode arms none — a
     /// click off the row (`outsideDown`) is the only fold it knows.
     private func armRehide(_ seconds: TimeInterval) {
-        let mode = settings().rehideMode
-        revealMode = mode
-        guard mode == .timed else {
+        let current = settings()
+        revealMode = current.rehideMode
+        revealSeconds = current.rehideSeconds
+        guard current.rehideMode == .timed else {
             if rehideReason == .gesture { cancelRehideClock() }
             return
         }

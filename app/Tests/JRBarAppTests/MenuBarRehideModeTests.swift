@@ -75,4 +75,35 @@ struct MenuBarRehideModeRegressionTests {
         #expect(!fixture.reveal.revealed)
         #expect(fixture.hides == 1)
     }
+
+    enum TimedReveal: CaseIterable { case gesture, hover, rule }
+
+    @Test(arguments: TimedReveal.allCases)
+    func changingTimedDurationUpdatesOnlyTheGestureClock(_ source: TimedReveal) throws {
+        let fixture = Fixture(.timed)
+        defer { fixture.reveal.stop() }
+        fixture.settings.rehideSeconds = 3
+        switch source {
+        case .gesture: fixture.reveal.triggerReveal()
+        case .hover: fixture.reveal.triggerReveal(fromHover: true)
+        case .rule: fixture.reveal.rearm(for: 3)
+        }
+        let oldClock = try #require(fixture.clocks.first)
+        fixture.settings.rehideSeconds = 10
+        fixture.reveal.noteRehideSettings()
+        if source == .gesture {
+            oldClock.fire()
+            #expect(fixture.reveal.revealed)
+            #expect(fixture.cancellations == 1)
+            #expect(fixture.clocks.count == 2)
+            let current = try #require(fixture.clocks.last)
+            #expect(current.seconds == 10)
+            current.fire()
+        } else {
+            #expect(fixture.clocks.count == 1)
+            #expect(fixture.cancellations == 0)
+            oldClock.fire()
+        }
+        #expect(fixture.hides == 1)
+    }
 }
