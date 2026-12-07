@@ -558,7 +558,9 @@ class TokenHistoryIndex:
         stamp = [info.st_size, info.st_mtime_ns, info.st_ctime_ns]
         saved = db.execute("SELECT resume FROM gemini_progress WHERE file=?", (key,)).fetchone()
         resume = json.loads(saved[0]) if saved else None
-        if resume is None or (resume[0] != stamp and info.st_size <= resume[0][0]):
+        # The saved tail hash proves only the bytes near the cursor. Any
+        # change, including growth, may have replaced rows earlier in the file.
+        if resume is None or resume[0] != stamp:
             db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
             db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
             resume = [stamp, 0, None, None, None, 0]
@@ -598,6 +600,16 @@ class TokenHistoryIndex:
             db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
             db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
             return usage._ParseResult([], 0, False)
+        try:
+            current = path.lstat()
+        except OSError:
+            current = None
+        if current is None or (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns) != (
+            info.st_dev, info.st_ino, *stamp,
+        ):
+            db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
+            db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+            return usage._ParseResult([], 0, True, stopped_early=True)
         db.executemany("INSERT OR REPLACE INTO gemini_stage VALUES (?,?,?)",
                        ((key, digest, row) for digest, row in batch.items()))
         progress = [stamp, snapshot.parsed_size, snapshot.prefix_check, session, fallback, index]

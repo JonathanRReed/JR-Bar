@@ -1083,3 +1083,62 @@ def test_gemini_cancellation_does_not_publish_staged_rows(tmp_path, monkeypatch)
         assert not reader.scan(roots, cached_only=True).records
     finally:
         reader.close()
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+def test_gemini_resume_after_file_growth(tmp_path, monkeypatch, rewrite):
+    from jrbar import local_token_history as local
+
+    chats = tmp_path / "root/project/chats"
+    chats.mkdir(parents=True)
+    path = chats / "session-review.jsonl"
+    database = tmp_path / "index.sqlite3"
+    roots = {"gemini": (tmp_path / "root",)}
+    stamp = datetime.now(timezone.utc).isoformat()
+    total = 1200
+    first = json.dumps({"sessionId": "review", "startTime": stamp}) + "\n"
+
+    def message(message_id, tokens):
+        return json.dumps({"id": message_id, "type": "gemini", "tokens": {"input": tokens}}) + "\n"
+
+    original = first + "".join(message(f"row-{i:04}", 1) for i in range(total))
+    path.write_text(original)
+    tick = [0]
+    parse = local._gemini_record
+
+    def counted(*args):
+        tick[0] += 1
+        return parse(*args)
+
+    monkeypatch.setattr(local, "_gemini_record", counted)
+    monkeypatch.setattr("jrbar.token_history_index.time.thread_time", lambda: tick[0])
+    index = TokenHistoryIndex(database, background_build=False, builder=True)
+    try:
+        first_pass = index.scan(roots, budget=usage.ScanBudget(1, lambda: tick[0]))
+        assert 0 < tick[0] < total
+        assert not first_pass.records
+        assert first_pass.source_coverage["gemini"].pending_files == 1
+    finally:
+        index.close()
+
+    added = message("row-0100", 8) + message("row-1200", 2)
+    if rewrite:
+        # Keep the same inode and leave the 4 KiB before the cursor unchanged.
+        new = original.replace(message("row-0000", 1), message("new-0000", 9), 1)
+        path.write_text(new + added)
+    else:
+        with path.open("a") as handle:
+            handle.write(added)
+    index = TokenHistoryIndex(database, background_build=False, builder=True)
+    try:
+        for _ in range(10):
+            result = index.scan(roots, budget=usage.ScanBudget(1, lambda: tick[0]))
+            if not result.source_coverage["gemini"].pending_files:
+                break
+            assert not result.records
+        else:
+            pytest.fail("Gemini did not publish the complete file")
+        assert sum(row[4] for row in result.records) == total + 9 + 8 * rewrite
+        assert index.scan(roots).records == result.records
+    finally:
+        index.close()
