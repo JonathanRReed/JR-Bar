@@ -13,12 +13,12 @@ struct SettingsSealResultTests {
 
     @Test(arguments: Action.allCases)
     func refusalIsVisibleWhereThePersonActed(_ action: Action) async throws {
-        let refusal = "The synthetic settings write was refused."
+        let refusal = "JR-Bar could not finish protecting the settings."
         let keyStore = InMemorySettingsSealKeyStore(problem: action == .retryKeychain ? .denied : nil)
         let holder = SettingsSealKeyHolder(store: keyStore)
         _ = holder.handoff()
         let seal = SettingsSealCoordinator(holder: holder) { _, _ in
-            CoreReply(id: "test", ok: false, error: CoreReplyError(code: "refused", message: refusal))
+            CoreReply(id: "test", ok: false, error: CoreReplyError(code: "refused", message: "The synthetic settings write was refused."))
         }
         let key = action == .keepByUsageSwitch ? SettingsSealStatus.usageConsentKey : "serve_enabled"
         let change: JSONValue = action == .retryKeychain ? .null : .object([
@@ -40,7 +40,7 @@ struct SettingsSealResultTests {
             #expect(Self.text(in: SettingsSealGroup(seal: seal, isLive: true)).contains(refusal))
         case .retryKeychain:
             await seal.tryKeychainAgain()
-            #expect(Self.text(in: SettingsSealBanner(seal: seal)).contains("The Keychain still did not give JR-Bar its key."))
+            #expect(Self.text(in: SettingsSealBanner(seal: seal)).contains("macOS still would not let JR-Bar use its Keychain item."))
         }
         #expect(seal.notice != nil)
         let result = try #require(seal.result)
