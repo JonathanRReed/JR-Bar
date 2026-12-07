@@ -89,15 +89,17 @@ struct LegibilityRound2Tests {
             try save(quotas, name: "round-2-quota-\(look)")
 
             let commandRatio = try contrast(in: panel, x: 96..<615, y: 242..<266)
-            let warningRatio = try contrast(in: quotas, x: 210..<558, y: 65..<96)
-            let exhaustedRatio = try contrast(in: quotas, x: 350..<558, y: 169..<200)
+            let warningPixels = try pixels(in: quotas, x: 210..<558, y: 65..<96, renderedSRGB: true)
+            let exhaustedPixels = try pixels(in: quotas, x: 350..<558, y: 169..<200, renderedSRGB: true)
+            let warningRatio = try contrast(warningPixels)
+            let exhaustedRatio = try contrast(exhaustedPixels)
             print("round-2 \(look) command \(commandRatio) runs out \(warningRatio) used up \(exhaustedRatio)")
             #expect(commandRatio >= 4.5)
             #expect(warningRatio >= 4.5)
             #expect(exhaustedRatio >= 4.5)
 
             let badgeText = TextInk.attention.color(InkLook(dark: dark, increased: increased))
-            let badgePixels = try pixels(in: quotas, x: 38..<132, y: 215..<243)
+            let badgePixels = try pixels(in: quotas, x: 38..<132, y: 215..<243, renderedSRGB: true)
             let matchingPixels = badgePixels.filter {
                 abs($0.red - badgeText.red) < 0.015 && abs($0.green - badgeText.green) < 0.015
                     && abs($0.blue - badgeText.blue) < 0.015
@@ -214,6 +216,7 @@ struct LegibilityRound2Tests {
             .environment(\.displayScale, 2)
             .frame(width: 280, height: 140)
         let renderer = ImageRenderer(content: sheet)
+        renderer.colorMode = .nonLinear
         renderer.scale = 2
         var image: CGImage?
         appearance.performAsCurrentDrawingAppearance { image = renderer.cgImage }
@@ -230,17 +233,24 @@ struct LegibilityRound2Tests {
                               compactCaption: false, help: "")
     }
 
-    private func pixels(in bitmap: NSBitmapImageRep, x: Range<Int>, y: Range<Int>) throws -> [InkRGBA] {
+    private func pixels(in bitmap: NSBitmapImageRep, x: Range<Int>, y: Range<Int>,
+                        renderedSRGB: Bool = false) throws -> [InkRGBA] {
         try y.flatMap { row in
             try x.map { column in
-                let pixel = try #require(bitmap.colorAt(x: column, y: row)?.usingColorSpace(.sRGB))
+                let stored = try #require(bitmap.colorAt(x: column, y: row))
+                // AppKit labels these samples calibrated RGB even for an sRGB ImageRenderer bitmap.
+                let pixel = renderedSRGB ? stored : try #require(stored.usingColorSpace(.sRGB))
                 return InkRGBA(red: pixel.redComponent, green: pixel.greenComponent, blue: pixel.blueComponent)
             }
         }
     }
 
     private func contrast(in bitmap: NSBitmapImageRep, x: Range<Int>, y: Range<Int>) throws -> Double {
-        let histogram = Dictionary(grouping: try pixels(in: bitmap, x: x, y: y), by: { $0 }).mapValues(\.count)
+        try contrast(pixels(in: bitmap, x: x, y: y))
+    }
+
+    private func contrast(_ pixels: [InkRGBA]) throws -> Double {
+        let histogram = Dictionary(grouping: pixels, by: { $0 }).mapValues(\.count)
         let background = try #require(histogram.max { $0.value < $1.value }?.key)
         return histogram.filter { $0.value >= 8 }.keys.map { InkContrast.ratio($0, over: background) }.max() ?? 1
     }
