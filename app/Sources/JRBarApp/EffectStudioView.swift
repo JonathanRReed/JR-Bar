@@ -942,7 +942,7 @@ struct ScenePackRow: View {
 struct EffectLiveOutput: View {
     let lights: CoreLights?
     let connected: Bool
-    var service: String = MonitorWords.label
+    var service: String = MonitorWords.unavailable
 
     var body: some View {
         if let lights, !lights.surfaces.isEmpty {

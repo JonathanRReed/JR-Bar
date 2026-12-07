@@ -290,7 +290,7 @@ import SwiftUI
         #expect(store.agentRows[0].statusWord(monitorLive: true) == "Live")
         #expect(store.agentRows[1].statusWord(monitorLive: true) == "Not installed")
         #expect(store.agentRows[2].statusWord(monitorLive: true) == "Not reported")
-        #expect(store.agentRows[2].statusWord(monitorLive: false) == "Background service stopped")
+        #expect(store.agentRows[2].statusWord(monitorLive: false) == "Background service unavailable")
         #expect(store.canInstall(store.agentRows[0]), "live monitor + detected CLI")
         #expect(!store.canInstall(store.agentRows[1]), "no CLI found disables Install")
         recorder.live = false

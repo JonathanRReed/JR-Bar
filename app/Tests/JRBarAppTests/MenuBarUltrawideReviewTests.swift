@@ -9,7 +9,7 @@ import Testing
 struct MenuBarUltrawideReviewTests {
     @MainActor
     private final class Bar {
-        let hider = MenuBarItemHider()
+        let hider: MenuBarItemHider
         var row = CGRect(x: 0, y: 0, width: 5120, height: 24)
         var clock = Date(timeIntervalSinceReferenceDate: 1000)
         var right: CGFloat = 4930
@@ -23,7 +23,8 @@ struct MenuBarUltrawideReviewTests {
         var complete = true
         var pointerHeld = false
 
-        init() {
+        init(hider: MenuBarItemHider = MenuBarItemHider()) {
+            self.hider = hider
             hider.now = { [unowned self] in self.clock }
             hider.rowRect = { [unowned self] in self.row }
             hider.controlFrames = { [unowned self] in
@@ -76,6 +77,47 @@ struct MenuBarUltrawideReviewTests {
         func settle() {
             for _ in 0..<5 { step() }
         }
+    }
+
+    @Test func secondaryCoverSeatUpdatesTheGlobalClickAndScrollRow() async throws {
+        let utility = MenuBarUtility()
+        let bar = Bar(hider: utility.hider)
+        bar.hider.onPlan = nil
+        bar.hider.onInventoryUpdate = nil
+        bar.hider.protectedFrames = { [] }
+        bar.hider.obscuredFrames = { [] }
+        let reveal = utility.reveal
+        reveal.settings = {
+            var settings = MenuBarSettings()
+            settings.revealOnClick = true
+            settings.revealOnScroll = true
+            settings.rehideMode = .untilClick
+            return settings
+        }
+        reveal.itemFrames = { [] }
+        reveal.revealZone = { nil }
+        reveal.clickHandledFrames = { [] }
+        reveal.gestureOwnedElsewhere = { _ in false }
+        reveal.suppressed = { false }
+        reveal.onReveal = {}
+        reveal.onHide = {}
+        reveal.refreshRowCache()
+        bar.row.origin = CGPoint(x: 1440, y: 208)
+        bar.settle()
+        try #require(bar.hider.usesPositionCovers)
+
+        func checkRow() async throws {
+            let row = try #require(reveal.row())
+            for event in [NSEvent.EventType.leftMouseDown, .scrollWheel] {
+                reveal.cancelReveal()
+                reveal.noteGlobalEvent(event, at: CGPoint(x: row.midX, y: row.midY), flags: [])
+                #expect(await yieldUntil { reveal.revealed }, "\(event) must reach the secondary row")
+            }
+        }
+        try await checkRow()
+        bar.row.origin.y += 180
+        bar.step()
+        try await checkRow()
     }
 
     @Test("A recording shift never changes the divider mode, even on re-hide")

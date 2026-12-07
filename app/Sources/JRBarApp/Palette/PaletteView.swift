@@ -310,8 +310,8 @@ struct PaletteRowView: View {
             PaletteIconView(icon: item.icon, size: 22)
             HStack(spacing: 8) {
                 Text(item.title)
-                    .jrbarType(.body)
                     .foregroundStyle(.primary)
+                    .jrbarType(.body)
                     .lineLimit(1)
                     .layoutPriority(2)
                 if let subtitle = item.subtitle, !subtitle.isEmpty {
@@ -422,7 +422,7 @@ struct PaletteTagView: View {
 
     var body: some View {
         if tag.text.hasPrefix("Quiet ") {
-            Text(tag.text).jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+            Text(tag.text).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
         } else {
             StatusBadge(tag.text, tint: tag.tone.color)
         }

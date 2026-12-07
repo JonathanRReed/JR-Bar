@@ -264,8 +264,8 @@ extension AquariumView {
                     .foregroundStyle(.white.opacity(0.96))
                 if let reward = n.reward {
                     Text(reward)
-                        .jrbarType(.caption).fontWeight(.medium)
                         .foregroundStyle(.white.opacity(0.65))
+                        .jrbarType(.caption).fontWeight(.medium)
                 }
             }
         }
@@ -307,8 +307,8 @@ extension AquariumView {
                 toy?.dismissAwayNotice()
             } label: {
                 Image(systemName: "xmark")
-                    .jrbarType(.caption).fontWeight(.bold)
                     .foregroundStyle(.white.opacity(0.7))
+                    .jrbarType(.caption).fontWeight(.bold)
                     .frame(width: 16, height: 16)
                     .contentShape(Circle())
             }
@@ -417,8 +417,8 @@ extension AquariumView {
         let locked: Bool = { if case .locked = denial { return true }; return false }()
         return HStack(alignment: .center, spacing: 10) {
             Image(systemName: TankReefWords.symbol(builder))
-                .jrbarType(.title3).fontWeight(.semibold)
                 .foregroundStyle(Self.shopAccent)
+                .jrbarType(.title3).fontWeight(.semibold)
                 .frame(width: 30, height: 30)
                 .background(Self.shopAccent.opacity(0.14),
                             in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.control, style: .continuous))
@@ -435,8 +435,8 @@ extension AquariumView {
                     }
                     if best {
                         Text("Pays back soonest")
-                            .jrbarType(.caption)
                             .foregroundStyle(Self.shopAccent)
+                            .jrbarType(.caption)
                     }
                 }
                 Text(TankReefWords.line(builder, game: game))
@@ -791,8 +791,8 @@ extension AquariumView {
     /// The quiet "in use" mark for the surface the tank is wearing.
     private var inUse: some View {
         Text("In use")
-            .jrbarType(.caption).fontWeight(.medium)
             .foregroundStyle(Self.shopAccent)
+            .jrbarType(.caption).fontWeight(.medium)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Self.shopAccent.opacity(0.14), in: Capsule())

@@ -2534,7 +2534,7 @@ struct DockSwitcherView: View {
                             .truncationMode(.tail)
                     }
                     .font(.system(size: 11, weight: agent.isWaiting ? .semibold : .regular))
-                    .foregroundStyle(agent.isWaiting ? AnyShapeStyle(agent.accent) : AnyShapeStyle(JRBarTokens.Ink.secondary))
+                    .foregroundStyle(agent.isWaiting ? Tone.ask.textColor : JRBarTokens.Ink.secondary)
                     .padding(.top, 1)
                 }
             }
@@ -2671,7 +2671,7 @@ struct DockSwitcherView: View {
         return HStack(spacing: 7) {
             Image(systemName: waiting ? "exclamationmark.bubble.fill" : "magnifyingglass")
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(waiting ? AnyShapeStyle(DockChrome.caution) : AnyShapeStyle(JRBarTokens.Ink.secondary))
+                .foregroundStyle(waiting ? Tone.ask.textColor : JRBarTokens.Ink.secondary)
             Text(prompt)
                 .font(.system(size: 12.5, weight: rest.isEmpty ? .regular : .semibold))
                 .foregroundStyle(rest.isEmpty ? JRBarTokens.Ink.secondary : .primary)
@@ -2752,8 +2752,8 @@ struct DockKeyCap: View {
 
     var body: some View {
         Text(key)
-            .jrbarType(.caption).fontWeight(.semibold).fontDesign(.rounded)
             .foregroundStyle(.primary)
+            .jrbarType(.caption).fontWeight(.semibold).fontDesign(.rounded)
             .padding(.horizontal, 5)
             .frame(minWidth: 19, minHeight: 19)
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous)

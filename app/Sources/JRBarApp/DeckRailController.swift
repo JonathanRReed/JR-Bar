@@ -168,7 +168,8 @@ final class DeckRailController {
         // answered ask. An unchanged pill keeps its buttons in place.
         if store.railHoveredCell == nil, pillCell == cell, pillContent == current,
            label?.isVisible == true { return }
-        if store.railHoveredCell == nil, current.ask?.previewLine == nil, !DeckStore.pillAnswers(current.ask) {
+        let canDisclosePreview = current.ask?.isDecided == false && current.ask?.previewLine != nil
+        if store.railHoveredCell == nil, !canDisclosePreview, !DeckStore.pillAnswers(current.ask) {
             pillCell = nil
             pillContent = nil
             store.railPillHovered = false
@@ -484,8 +485,8 @@ struct RailSlotCell: View {
             .minimumScaleFactor(0.6)
             if slot.pinned {
                 Image(systemName: "pin.fill")
-                    .jrbarType(.caption).fontWeight(.bold)
                     .foregroundStyle(lit || glow ? Color.black.opacity(0.6) : Color.primary.opacity(0.5))
+                    .jrbarType(.caption).fontWeight(.bold)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(2)
             }
@@ -513,8 +514,8 @@ struct RailOverflowCell: View {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(Color.primary.opacity(hovered ? 0.2 : 0.1))
             Text("…")
-                .jrbarType(.caption).fontWeight(.bold).fontDesign(.rounded)
                 .foregroundStyle(Color.primary.opacity(0.8))
+                .jrbarType(.caption).fontWeight(.bold).fontDesign(.rounded)
         }
         .padding(1.5)
         .contentShape(Rectangle())

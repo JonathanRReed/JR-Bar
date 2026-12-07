@@ -331,7 +331,7 @@ struct ConnectionDot: View {
         case .live: return "Background service connected"
         case .connecting: return MonitorWords.reconnecting
         case .crashed: return "Background service stopped"
-        case .fileFeeds: return MonitorWords.label
+        case .fileFeeds: return MonitorWords.unavailable
         }
     }
 }

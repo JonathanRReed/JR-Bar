@@ -424,8 +424,8 @@ struct SignInNoteLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: Self.symbol(note.tone))
-                .jrbarType(.caption)
                 .foregroundStyle(Self.tint(note.tone))
+                .jrbarType(.caption)
                 .accessibilityHidden(true)
             Text(note.text)
                 .foregroundStyle(JRBarTokens.Ink.secondary)

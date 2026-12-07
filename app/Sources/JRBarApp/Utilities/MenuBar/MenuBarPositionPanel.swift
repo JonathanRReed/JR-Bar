@@ -228,7 +228,7 @@ struct MenuBarSuggestionsPanel: View {
             ForEach(content.rows.prefix(Self.visibleRows)) { row in
                 HStack(spacing: 6) {
                     Image(systemName: row.state == .shown ? "arrow.left.circle" : "questionmark.circle")
-                        .foregroundStyle(row.state == .shown ? Color.orange : JRBarTokens.Ink.secondary)
+                        .foregroundStyle(row.state == .shown ? Tone.ask.textColor : JRBarTokens.Ink.secondary)
                         .frame(width: 14)
                     Text(MenuBarPositionCopy.suggestionLine(name: row.name, state: row.state))
                         .font(.system(size: 12))

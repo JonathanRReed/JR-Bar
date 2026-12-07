@@ -23,7 +23,7 @@ final class AgentUtility: Toy {
     /// The "Open the Overview" button's target — the delegate wires it
     /// to `OverviewWindowController.show()`. Left unset the button hides,
     /// so the utility stands alone.
-    @ObservationIgnored var connectionDescription: @MainActor () -> String = { MonitorWords.label }
+    @ObservationIgnored var connectionDescription: @MainActor () -> String = { MonitorWords.unavailable }
     @ObservationIgnored var onOpenMonitorDetails: (@MainActor () -> Void)?
     @ObservationIgnored var onOpenOverview: (@MainActor () -> Void)?
 
@@ -36,7 +36,7 @@ final class AgentUtility: Toy {
         var connected = false
         var connecting = false
         var stateRejected: String?
-        var service = MonitorWords.label
+        var service = MonitorWords.unavailable
         var reporting: Set<String> = []
     }
 

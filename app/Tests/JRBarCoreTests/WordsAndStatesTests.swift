@@ -25,9 +25,9 @@ struct WordsAndStatesTests {
     // MARK: The one offline state
 
     private static let stopped: [(CoreModel.Connection, CoreSupervisor.State?)] = [
-        (.idle, nil),
+        (.idle, .stopped),
         (.disconnected(reason: "connection refused"), nil),
-        (.disconnected(reason: "core closed the socket"), nil),
+        (.disconnected(reason: "No such file or directory"), nil),
         (.connecting(attempt: 3), nil),
         (.connecting(attempt: 1), .backingOff(failures: 2, delay: 5)),
         (.connected, .crashed(failures: 5)),
@@ -74,6 +74,16 @@ struct WordsAndStatesTests {
     @Test("nothing is called stopped without evidence that it stopped")
     func stoppedNeedsEvidence() {
         #expect(MonitorWords.headline(.connecting(attempt: 1)) == MonitorWords.starting)
+        #expect(MonitorWords.headline(.idle) == MonitorWords.unavailable)
+        for raw in ["core closed the socket", "Connection reset by peer", "Broken pipe",
+                    "hello uses protocol version 2, expected 1", "stopped", "something new"] {
+            let connection = CoreModel.Connection.disconnected(reason: raw)
+            #expect(MonitorWords.headline(connection, hasState: true) == MonitorWords.unavailable, "\(raw)")
+            #expect(MonitorWords.headline(connection, supervisor: .stopped) == MonitorWords.label, "\(raw)")
+        }
+        #expect(MonitorWords.reason("Connection reset by peer") == "The background service closed the connection.")
+        #expect(MonitorWords.reason("Broken pipe") == "The background service closed the connection.")
+        #expect(MonitorWords.reason("hello uses protocol version 2, expected 1") == MonitorWords.sentence)
         for raw in ["core closed the socket", "connection refused", "something new"] {
             #expect(MonitorWords.headline(.disconnected(reason: raw), supervisor: .running(pid: 7), hasState: true)
                     == "Background service unavailable", "its process is running: \(raw)")

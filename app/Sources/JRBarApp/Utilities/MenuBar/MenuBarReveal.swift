@@ -196,7 +196,9 @@ final class MenuBarReveal {
         // back no flood.
         globalMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .leftMouseUp, .scrollWheel],
-            handler: { [weak self] event in self?.noteGlobalEvent(event) })
+            handler: { [weak self] event in
+                self?.noteGlobalEvent(event.type, at: NSEvent.mouseLocation, flags: event.modifierFlags)
+            })
         watchFocus()
         watchPresence()
         startHoverPoll(initialPresence: DesktopPresence.current())
@@ -446,9 +448,8 @@ final class MenuBarReveal {
         }
     }
 
-    /// The background service's cached rows, recomputed on start and when the
-    /// screens change.
-    private func refreshRowCache() {
+    /// Refresh the rows read by the global monitor when their geometry changes.
+    func refreshRowCache() {
         let rect = row() ?? .zero
         let bars = [rect] + barRows()
         gate.lock.lock()
@@ -478,15 +479,13 @@ final class MenuBarReveal {
     /// The one global tap: click or scroll inside the row band. The
     /// row hit-test happens here on the cached rect so a stray event
     /// never pays a main-actor hop.
-    nonisolated private func noteGlobalEvent(_ event: NSEvent) {
-        let point = NSEvent.mouseLocation
-        let flags = event.modifierFlags
-        let down = event.type == .leftMouseDown
+    nonisolated func noteGlobalEvent(_ type: NSEvent.EventType, at point: NSPoint, flags: NSEvent.ModifierFlags) {
+        let down = type == .leftMouseDown
         // A ⌘-press on a bar is a drag's start: reported, and never a
         // reveal click; its release is its end. Any other press or
         // release costs no hop here.
         let command = down && flags.contains(.command)
-        if down || event.type == .leftMouseUp {
+        if down || type == .leftMouseUp {
             gate.lock.lock()
             let onBar = gate.barRows.contains { $0.contains(point) }
             let forward = Self.forwardsDragEvent(down: down, command: command, onBar: onBar,
@@ -506,12 +505,12 @@ final class MenuBarReveal {
             // Off the row is outside the gesture entirely — except a
             // click, which while a reveal is out is the dismiss, the
             // same rule the Item Bar's own panel follows.
-            if event.type == .leftMouseDown {
+            if down {
                 Task { @MainActor [weak self] in self?.outsideDown(at: point) }
             }
             return
         }
-        switch event.type {
+        switch type {
         case .leftMouseDown:
             guard !command else { return }
             Task { @MainActor [weak self] in self?.pointerDown(at: point) }

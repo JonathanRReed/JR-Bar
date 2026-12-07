@@ -377,6 +377,7 @@ final class MenuBarUtility: Toy {
             return NSRect(x: row.minX, y: height - row.maxY, width: row.width, height: row.height)
                 .insetBy(dx: 0, dy: -MenuBarReveal.rowSlack)
         }
+        hider.onPositionCoverRowChange = { [weak self] in self?.reveal.refreshRowCache() }
         reveal.gestureOwnedElsewhere = { [weak self] point in self?.earAnswersGesture(point) ?? false }
         // The blank spacer reveals items. The icon opens the panel.
         reveal.hotFrames = { [weak self] in

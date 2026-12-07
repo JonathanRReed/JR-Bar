@@ -43,7 +43,7 @@ struct FirmwareSheetContent: View {
     let firmware: FirmwareStore
     let fallbackName: String
     let isLive: Bool
-    var service: String = MonitorWords.label
+    var service: String = MonitorWords.unavailable
     var stateJob: FirmwareJob?
     var onCalibrate: () -> Void = {}
 

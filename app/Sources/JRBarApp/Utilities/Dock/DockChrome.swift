@@ -143,8 +143,8 @@ struct DockStillPlaceholder: View {
 struct DockMinimizedMark: View {
     var body: some View {
         Image(systemName: "arrow.down.right.and.arrow.up.left")
-            .jrbarType(.caption).fontWeight(.bold)
             .foregroundStyle(.white)
+            .jrbarType(.caption).fontWeight(.bold)
             .frame(width: 18, height: 18)
             .background(Circle().fill(Color.black.opacity(0.55)))
             .accessibilityLabel("Minimized")

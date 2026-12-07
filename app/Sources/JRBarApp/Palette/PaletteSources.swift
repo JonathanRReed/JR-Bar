@@ -345,7 +345,7 @@ enum AgentPaletteRows {
         /// Rows the standing undo would put back, while it stands.
         var undoable: Int?
         /// The stopped-service headline every other surface shows now.
-        var headline: String = MonitorWords.label
+        var headline: String = MonitorWords.unavailable
     }
 
     struct CommandVerbs {

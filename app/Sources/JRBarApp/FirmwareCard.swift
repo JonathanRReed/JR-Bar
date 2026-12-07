@@ -8,7 +8,7 @@ struct FirmwareRows: View {
     let device: SettingsStore.DeviceEntry
     /// The background service is connected, so a command can be sent at all.
     let isLive: Bool
-    var service: String = MonitorWords.label
+    var service: String = MonitorWords.unavailable
     /// The first firmware row asks for the status when the page opens
     /// and carries the search anchor.
     var isFirst = true
