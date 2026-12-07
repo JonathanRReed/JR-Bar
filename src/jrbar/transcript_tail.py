@@ -6,10 +6,10 @@ import hashlib
 import json
 import os
 import re
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -57,54 +57,70 @@ class _PositionedLines(list[str]):
 @dataclass
 class TranscriptTail:
     maximum_bytes: int
-    identity: tuple[int, int] | None = None
     size: int = 0
     data: bytes = b""
-    rows: dict[tuple[int, int], TranscriptRow] = field(default_factory=dict)
-    mtime_ns: int | None = None
+    rows: dict[tuple[int, ...], TranscriptRow] = field(default_factory=dict)
     stamp: tuple[int, int, int, int, int] | None = None
     stable: bool = True
     partial_capture: bool = False
     reused_prefix: bool = False
     header_data: bytes | None = None
-    first_seen: Callable[[bytes], datetime] | None = None
+    replay_rows: dict[tuple[int, ...], bytes] | None = None
+    first_seen: Callable[[bytes, bytes | None], tuple[bytes, datetime]] | None = None
     current_key: bytes | None = None
+    header_digest: bytes | None = None
 
-    def update(self, path: Path, *, verify: bool = False, header_bytes: int = 0) -> None:
+    def update(
+        self, path: Path, *, previous_stamp=None, previous_window=None, header_bytes: int = 0,
+    ) -> None:
+        previous_stamp = previous_stamp or self.stamp
+        previous_window = previous_window or self.window()
         with path.open("rb") as handle:
             stat = os.fstat(handle.fileno())
-            identity = (stat.st_dev, stat.st_ino)
-            growth = stat.st_size - self.size
-            self.header_data = handle.readline(header_bytes) if header_bytes else None
-            append = (not verify and self.identity == identity and 0 < growth < self.maximum_bytes
-                      and self.mtime_ns is not None and stat.st_mtime_ns > self.mtime_ns)
-            # A growing in-place rewrite that passes these guards waits for periodic verification if still in the window.
-            if append:
-                guard = self.data[-256:]
-                handle.seek(self.size - len(guard))
-                append = handle.read(len(guard)) == guard
-                if append:
-                    added = handle.read(growth)
-                    self.stable = len(added) == growth
-                    data = self.data + added
-            if not append:
-                handle.seek(max(0, stat.st_size - self.maximum_bytes))
-                expected = min(stat.st_size, self.maximum_bytes)
-                data = handle.read(expected)
-                self.stable = len(data) == expected
+            self.stamp = transcript_stamp(stat)
+            size = stat.st_size
+            previous_size = previous_stamp[3] if previous_stamp is not None else 0
+            length, digest, header_digest = previous_window
+            bound = max(0, size - self.maximum_bytes)
+            growing = (previous_stamp is not None and self.stamp[:2] == previous_stamp[:2]
+                       and 0 < size - previous_size < self.maximum_bytes and length > 0)
+            start = previous_size - length if growing else bound
+            handle.seek(start)
+            data = handle.read(size - start)
+            self.stable = len(data) == size - start
+            if header_bytes:
+                head = data[:header_bytes] if not start else b""
+                if start:
+                    handle.seek(0)
+                    head = handle.readline(min(start, header_bytes))
+                    if len(head) == start and not head.endswith(b"\n"):
+                        head += data[:header_bytes - start]
+                self.header_data = head.split(b"\n", 1)[0]
+                self.header_digest = _digest(self.header_data)
+            else:
+                self.header_data = self.header_digest = None
+
+            append = (growing and _digest(memoryview(data)[:length]) == digest
+                      and self.header_digest == header_digest)
+            if not append and start > bound:
+                # Extend this same window if a rewrite removed line breaks.
+                handle.seek(bound)
+                prefix = handle.read(start - bound)
+                self.stable &= len(prefix) == start - bound
+                data = prefix + data
+            if not append and self.stamp != previous_stamp:
                 self.rows.clear()
             after = os.fstat(handle.fileno())
-            self.stamp = transcript_stamp(stat)
             self.partial_capture = transcript_stamp(after) != self.stamp
             if self.partial_capture:
-                # Reads are bounded by the size captured at open. A growing
-                # writer can leave that prefix readable for this pass.
-                self.stable &= after.st_size > stat.st_size and after.st_mtime_ns >= stat.st_mtime_ns
-            self.reused_prefix = append
+                # A growing writer can leave the captured prefix readable.
+                self.stable &= after.st_size > size and after.st_mtime_ns >= stat.st_mtime_ns
+            self.reused_prefix = append or self.stamp == previous_stamp
             self.data = data[-self.maximum_bytes:]
-            self.identity = identity
-            self.size = stat.st_size
-            self.mtime_ns = stat.st_mtime_ns
+            self.size = size
+
+    def window(self) -> tuple[int, bytes, bytes | None]:
+        return len(self.data), _digest(self.data), self.header_digest
 
     def lines(self, max_lines: int, *, legacy: bool = False) -> list[str]:
         # Match both existing readers' chunk boundaries and byte caps exactly.
@@ -171,53 +187,89 @@ class TranscriptTail:
         self.data = self.data[-min(self.maximum_bytes, used + chunk + 1):]
         return _PositionedLines(lines, positions) if positions else lines
 
-    def parsed(self, lines):
-        if not isinstance(lines, _PositionedLines):
-            # An unusual line separator prevents LF byte positions from
-            # identifying the decoded lines. Parse those lines without memoizing.
-            self.rows.clear()
-            for line in lines:
-                yield TranscriptRow(line)
-            return
-        retained = {}
-        occurrences = Counter()
-        raw = memoryview(self.data)
-        start = self.size - len(self.data)
-        for position, line in zip(lines.positions, lines, strict=True):
-            item = self.rows.get(position)
-            if item is None:
-                item = TranscriptRow(line)
-                if self.first_seen is not None:
-                    offset, length = position
-                    index = offset - start
-                    item.key = hashlib.blake2b(raw[index:index + length], digest_size=16).digest()
-            else:
+    def parsed(self, lines, identify=None, expand=None):
+        positions = lines.positions if isinstance(lines, _PositionedLines) else ()
+        if self.first_seen is None:
+            retained = {}
+            for index, line in enumerate(lines):
+                position = positions[index] if positions else None
+                item = self.rows.get(position) or TranscriptRow(line)
                 item.text = line
-            if self.first_seen is not None:
-                # Match equal rows in order, even when compaction moves them.
-                self.current_key = item.key + occurrences[item.key].to_bytes(4, "big")
-                occurrences[item.key] += 1
-                stamp = self.first_seen(self.current_key)
-                if item.first_seen is not None and item.first_seen != stamp:
-                    item = TranscriptRow(line, key=item.key)
-                item.first_seen = stamp
-            retained[position] = item
+                if position is not None:
+                    retained[position] = item
+                try:
+                    yield item
+                finally:
+                    item.text = None
+            self.rows = retained
+            return
+
+        if not positions:
+            positions = [(-index - 1, 0) for index in range(len(lines))]
+        retained = {}
+        for position, line in zip(positions, lines, strict=True):
+            item = self.rows.get(position) or TranscriptRow(line)
+            item.text = line
+            if expand is None:
+                retained[position] = item
+            else:
+                values = expand(item.value)
+                if values:
+                    for index, value in enumerate(values):
+                        retained[(*position, index)] = TranscriptRow(line, decoded=value, loaded=True)
+                else:
+                    retained[position] = TranscriptRow(line, loaded=True)
+        positions = tuple(retained)
+        for item in retained.values():
+            if item.key is None:
+                row_id = identify(item.value) if identify else None
+                if row_id:
+                    content = "\0" + row_id
+                elif expand is not None and item.decoded is not None:
+                    content = json.dumps(item.decoded, sort_keys=True)
+                else:
+                    content = item.text
+                item.key = _digest(content.encode("utf-8", "surrogatepass"))
+
+        previous = self.replay_rows or {}
+        if self.reused_prefix:
+            matched = {position: key for position, key in previous.items()
+                       if position in retained and retained[position].key == key[:16]}
+        else:
+            # A rewrite can move surviving lines. Match them in order before
+            # assigning keys to new copies of the same line.
+            old_keys = tuple(previous.values())
+            matcher = SequenceMatcher(None, [key[:16] for key in old_keys],
+                                      [item.key for item in retained.values()], autojunk=False)
+            matched = {positions[new + index]: old_keys[old + index]
+                       for old, new, size in matcher.get_matching_blocks() for index in range(size)}
+
+        self.replay_rows = {}
+        for position, item in retained.items():
+            key, stamp = self.first_seen(item.key, matched.get(position))
+            self.replay_rows[position] = key
+            if item.first_seen is not None and item.first_seen != stamp:
+                item.context = None
+            item.first_seen = stamp
+            self.current_key = key
             try:
                 yield item
             finally:
-                # The byte buffer already owns the line. Only the parser
-                # needs its decoded text, while it has this row.
                 item.text = None
                 self.current_key = None
         self.rows = retained
 
 
-def transcript_rows(lines, tail: TranscriptTail | None = None):
+def transcript_rows(lines, tail: TranscriptTail | None = None, identify=None, expand=None):
     if tail is not None:
-        yield from tail.parsed(lines)
+        yield from tail.parsed(lines, identify, expand)
         return
     for line in lines:
         yield TranscriptRow(line)
+
+
+def _digest(data: bytes | memoryview) -> bytes:
+    return hashlib.blake2b(data, digest_size=16).digest()
 
 
 def transcript_stamp(stat: os.stat_result) -> tuple[int, int, int, int, int]:

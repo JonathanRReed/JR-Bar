@@ -105,6 +105,10 @@ def _text_of(content: object) -> str | None:
     return None
 
 
+def _message_id(row):
+    return _string(row.get("id")) if isinstance(row, dict) else None
+
+
 def _event(provider: str, source: str, name: str, *, session_id: str, cwd: str | None, at: datetime, path: Path, **extra: Any) -> HookEvent:
     raw: dict[str, Any] = {
         "hook_event_name": name,
@@ -155,7 +159,7 @@ def iter_pi_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -
     cwd = _string(header.get("cwd"))
     previous = _stamp(header.get("timestamp"), _mtime(path))
     lines = tail.lines(TRANSCRIPT_MAX_LINES, legacy=True) if tail else _recent_lines(path, TRANSCRIPT_MAX_LINES)
-    for item in transcript_rows(lines, tail):
+    for item in transcript_rows(lines, tail, _message_id):
         row = item.value
         if not isinstance(row, dict) or row.get("type") != "message":
             continue
@@ -232,21 +236,9 @@ def iter_gemini_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
     cwd = None
     previous = _stamp(header.get("startTime"), _mtime(path))
     lines = tail.lines(TRANSCRIPT_MAX_LINES, legacy=True) if tail else _recent_lines(path, TRANSCRIPT_MAX_LINES)
-    for item in transcript_rows(lines, tail):
-        row = item.value
-        if not isinstance(row, dict):
-            continue
-        messages: list[Any] = []
-        for op in ("$set", "$push"):
-            patch = row.get(op)
-            if isinstance(patch, dict):
-                value = patch.get("messages")
-                if isinstance(value, list):
-                    messages.extend(value)
-                elif isinstance(value, dict):
-                    messages.append(value)
-        if isinstance(row.get("type"), str) and "id" in row:
-            messages.append(row)
+    replay = tail is not None and tail.first_seen is not None
+    for item in transcript_rows(lines, tail, _message_id, expand=_gemini_messages if replay else None):
+        messages = (item.value,) if replay else _gemini_messages(item.value)
         for message in messages:
             if not isinstance(message, dict):
                 continue
@@ -255,6 +247,23 @@ def iter_gemini_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
             )
             if event is not None:
                 yield event
+
+
+def _gemini_messages(row):
+    messages = []
+    if not isinstance(row, dict):
+        return messages
+    for op in ("$set", "$push"):
+        patch = row.get(op)
+        if isinstance(patch, dict):
+            value = patch.get("messages")
+            if isinstance(value, list):
+                messages.extend(value)
+            elif isinstance(value, dict):
+                messages.append(value)
+    if isinstance(row.get("type"), str) and "id" in row:
+        messages.append(row)
+    return messages
 
 
 __all__ = [

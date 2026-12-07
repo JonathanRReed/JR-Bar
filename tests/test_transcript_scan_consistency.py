@@ -99,10 +99,10 @@ class Replay:
         )
         self.generation = 0
 
-    def scan(self):
+    def scan(self, *, force=False):
         self.generation += 1
         batch = self.service._scan(SimpleNamespace(
-            monitor=self.scanner, generation=self.generation, force=False,
+            monitor=self.scanner, generation=self.generation, force=force,
             cutoff=self.controller.transcript_watermark,
             known_signature=self.controller.transcript_fallback_signature,
         ))
@@ -454,11 +454,11 @@ def test_mixed_transcript_edits_preserve_full_and_delta_frames(tmp_path, monkeyp
         records = []
         # Force the reference to read every selected file. Use the same
         # row identity, time assignment and controller on both arms.
-        reference.controller.transcript_fallback_signature = None
+        reference.scanner._transcript_records_cache.clear()
         for state in reference.scanner._transcript_replay_files.values():
             state.stamp = None
         for replay, server in zip((optimized, reference), clients, strict=True):
-            batch = replay.scan()
+            batch = replay.scan(force=replay is reference)
             assert batch.accepted
             records.append(batch.records)
             snapshot = replay.live.snapshot()
@@ -514,24 +514,6 @@ def test_mixed_transcript_edits_preserve_full_and_delta_frames(tmp_path, monkeyp
     assert [row.session_id for row in step()] == [identity(3)]
 
 
-def test_active_tail_rechecks_a_hidden_prefix_edit_at_the_verification_deadline(tmp_path, monkeypatch):
-    sources, (path, _) = sources_for(tmp_path, "claude")
-    padding = line({"ignore": "x" * 512})
-    original = record("claude", 1, width=384) + padding
-    path.write_bytes(original)
-    touch(path, 1)
-    replay = Replay(tmp_path, sources, cap=8 * 1024**2)
-    timer = [100]
-    monkeypatch.setattr(collector, "time", SimpleNamespace(monotonic=lambda: timer[0]))
-    replay.scan()
-    path.write_bytes(record("claude", 80, ending=True, width=384) + padding + b"\n")
-    touch(path, 20)
-    assert not replay.scan().records  # Only the append guard was sampled.
-    timer[0] += collector.TRANSCRIPT_PREFIX_VERIFY_SECONDS
-    assert [item.event_name for item in replay.scan().records] == ["Stop"]
-    assert replay.mode(1) is AgentMode.COMPLETED
-
-
 def test_recently_displaced_transcript_can_reenter_the_replay_list(tmp_path, monkeypatch):
     sources, (first, second) = sources_for(tmp_path, "claude")
     monkeypatch.setitem(collector._TRANSCRIPT_FILE_LIMITS, "claude-transcripts", 2)
@@ -549,11 +531,6 @@ def test_recently_displaced_transcript_can_reenter_the_replay_list(tmp_path, mon
     assert replay.mode(1) is AgentMode.COMPLETED
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="A growing rewrite can preserve the guards and leave the replay window before the five-minute check.",
-)
 @pytest.mark.parametrize("keep_head_guard", [False, True])
 def test_growing_rewrite_keeps_the_question_in_the_replay_window(tmp_path, monkeypatch, keep_head_guard):
     folder = tmp_path / "claude" / "synthetic"
@@ -580,11 +557,8 @@ def test_growing_rewrite_keeps_the_question_in_the_replay_window(tmp_path, monke
     touch(target, 100)
     replay.wall = 101
     replay.scan()
-    mode_before_verification = replay.mode(1)
+    assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT
 
     append(target, line({"ignore": "new output"}) * 510, 101)
     replay.scan()
-    ticks[0] += collector.TRANSCRIPT_PREFIX_VERIFY_SECONDS
-    replay.scan()
-    assert mode_before_verification is AgentMode.WAITING_FOR_INPUT
     assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT

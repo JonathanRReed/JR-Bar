@@ -186,7 +186,7 @@ def test_rotation_changes_the_scan_signature_even_with_same_size_and_mtime(tmp_p
     assert next(monitor.iter_records()).message == "other"
 
 
-def test_growing_tail_reads_the_append_and_a_bounded_guard(tmp_path, monkeypatch):
+def test_growing_tail_reads_one_window_with_the_append(tmp_path, monkeypatch):
     from pathlib import Path
 
     path = tmp_path / "tail"
@@ -194,6 +194,7 @@ def test_growing_tail_reads_the_append_and_a_bounded_guard(tmp_path, monkeypatch
     tail = TranscriptTail(8 * 1024 * 1024)
     tail.update(path)
     tail.lines(500)
+    old_window_size = len(tail.data)
     with path.open("ab") as stream:
         stream.write(b"new\n")
     original = Path.open
@@ -219,7 +220,7 @@ def test_growing_tail_reads_the_append_and_a_bounded_guard(tmp_path, monkeypatch
     monkeypatch.setattr(Path, "open", lambda self, *args, **kwargs: Reader(original(self, *args, **kwargs)))
     tail.update(path)
     assert tail.lines(500) == ["old"] * 499 + ["new"]
-    assert sum(reads) == 256 + len(b"new\n")
+    assert reads == [old_window_size + len(b"new\n")]
 
 
 def test_reused_rows_keep_one_copy_of_each_line(tmp_path):
