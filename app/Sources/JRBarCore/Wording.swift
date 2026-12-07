@@ -63,6 +63,12 @@ public enum UsageNumber {
         return "\(number)" + unit
     }
 
+    public static func thresholdPercent(_ value: Double) -> String {
+        guard value.isFinite else { return "—" }
+        let number = value.formatted(.number.precision(.fractionLength(0...1)).rounded(rule: .towardZero))
+        return "\(number) %"
+    }
+
     public static func percent(_ used: Double?, showUnit: Bool = true) -> String {
         guard let used, used.isFinite else { return "—" }
         let number = String(UsageWindowLabel.wholeUsed(used))
@@ -328,8 +334,9 @@ public enum UsageFormat {
     }
 
     public static func tokens(_ reading: Double) -> String {
-        guard reading >= 0, let count = Int(clampingFinite: reading) else { return "—" }
-        return tokens(count)
+        guard reading.isFinite, reading >= 0 else { return "—" }
+        if reading >= Double(Int.max) { return String(format: "%.3g", reading) }
+        return tokens(Int(saturating: reading))
     }
 
     /// 1234 → "1.2k", 4_560_000 → "4.6M".

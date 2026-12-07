@@ -4,6 +4,18 @@ import Testing
 
 @Suite("Shared wording")
 struct WordingTests {
+
+    @Test func batteryThresholdKeepsItsFraction() {
+        let decimal = Locale.current.decimalSeparator ?? "."
+        #expect(UsageNumber.thresholdPercent(5.9) == "5\(decimal)9 %")
+        #expect(UsageNumber.thresholdPercent(5.99) == "5\(decimal)9 %")
+        #expect(UsageNumber.thresholdPercent(5) == "5 %")
+    }
+
+    @Test func tokenFormattingKeepsFiniteValuesAboveIntMax() {
+        #expect(UsageFormat.tokens(1e20) == "1e+20")
+        #expect(UsageFormat.tokens(5.9) == "5")
+    }
     @Test func surfaceNamesHaveOneSpelling() {
         let names = [SurfaceWords.statusItem, SurfaceWords.panel, SurfaceWords.screenBar,
             SurfaceWords.notchIsland, SurfaceWords.agents, SurfaceWords.usageCenter, SurfaceWords.summary,
