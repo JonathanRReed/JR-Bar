@@ -76,7 +76,8 @@ enum StatusMenuLines {
         case .backingOff(let failures, let delay)?: return MonitorWords.restarting(failures: failures, delay: delay)
         default: break
         }
-        let status = MonitorWords.connection(connection, hasState: hasState)
+        let status = MonitorWords.connection(connection, hasState: hasState, supervisor: supervisor)
+        if status == MonitorWords.starting { return status }
         if case .disconnected(let reason) = connection {
             return MonitorWords.reason(reason) == MonitorWords.notRunning
                 ? "JR-Bar's background service stopped" : "Background service unavailable"

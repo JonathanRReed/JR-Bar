@@ -88,6 +88,12 @@ struct StatusMenuLinesTests {
                 == "Background service unavailable")
     }
 
+    @Test func aRunningChildWithoutStateShowsStarting() {
+        let refused: CoreModel.Connection = .disconnected(reason: "connect: Connection refused")
+        #expect(StatusMenuLines.monitor(refused, hasState: false, supervisor: .running(pid: 123))
+                == MonitorWords.starting)
+    }
+
     @Test func noLineShowsRawText() {
         let raw = ["core closed the socket", "core sent no hello within 5 s", "Connection refused"]
         for reason in raw {

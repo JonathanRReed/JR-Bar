@@ -22,9 +22,17 @@ public enum MonitorWords {
     public static let notStarted = "Not started"
 
     /// The connection as a short status. `hasState` is whether the first
-    /// state document has arrived on this connection. The first attempt
-    /// reads "Starting the monitor…"; later ones read "Reconnecting…".
-    public static func connection(_ connection: CoreModel.Connection, hasState: Bool = true) -> String {
+    /// state document has arrived on this connection. A supervised child
+    /// waiting for its first state reads as starting.
+    public static func connection(_ connection: CoreModel.Connection, hasState: Bool = true,
+                                  supervisor: CoreSupervisor.State? = nil) -> String {
+        if case .running = supervisor, !hasState {
+            if case .disconnected(let raw) = connection {
+                if reason(raw) == notRunning { return starting }
+            } else {
+                return starting
+            }
+        }
         switch connection {
         case .connected: return hasState ? self.connected : self.waiting
         case .connecting(let attempt): return attempt <= 1 ? self.starting : self.reconnecting

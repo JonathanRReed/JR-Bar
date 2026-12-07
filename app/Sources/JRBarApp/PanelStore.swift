@@ -665,7 +665,8 @@ final class PanelStore {
     /// shared words: "Starting the background service…", "Reconnecting…", "Not connected".
     var connectionTitle: String {
         if case .backingOff = supervisorState { return MonitorWords.reconnecting }
-        return MonitorWords.connection(core.connection, hasState: core.state != nil)
+        return MonitorWords.connection(core.connection, hasState: core.state != nil,
+                                       supervisor: core.stateRejected == nil ? supervisorState : nil)
     }
 
     /// The connection in a plain sentence, for the banner's detail, the
@@ -678,6 +679,9 @@ final class PanelStore {
         if coreCrashed { return coreCrashDetail }
         if core.stateRejected != nil {
             return "Connected, but the background service's last update could not be read. Showing the file feeds until a good one arrives."
+        }
+        if case .running = supervisorState, connectionTitle == MonitorWords.starting {
+            return "Waiting for the first update."
         }
         switch core.connection {
         case .connected where core.state != nil:
