@@ -85,8 +85,7 @@ struct LegibilityRound2Tests {
         try JRBarTokens.Ink.withIncreasedContrast(increased) {
             let panel = try commandBitmap(store, dark: dark, increased: increased)
             try save(panel, name: "round-2-command-\(look)")
-            let quotas = try SettingsRenderProofTests.snapshot(quotaSheet(dark: dark, increased: increased),
-                                                               size: CGSize(width: 280, height: 140), dark: dark)
+            let quotas = try quotaBitmap(dark: dark, increased: increased)
             try save(quotas, name: "round-2-quota-\(look)")
 
             let commandRatio = try contrast(in: panel, x: 96..<615, y: 242..<266)
@@ -205,6 +204,20 @@ struct LegibilityRound2Tests {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .jrbarAccessibility(increaseContrast: increased)
         .background(WindowsRenderProofTests.Plate.glass.color(dark: dark))
+    }
+
+    private func quotaBitmap(dark: Bool, increased: Bool) throws -> NSBitmapImageRep {
+        let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
+        // Draw the glyphs at 2x, even when the runner's window server rasterizes layers at 1x.
+        let sheet = quotaSheet(dark: dark, increased: increased)
+            .environment(\.colorScheme, dark ? .dark : .light)
+            .environment(\.displayScale, 2)
+            .frame(width: 280, height: 140)
+        let renderer = ImageRenderer(content: sheet)
+        renderer.scale = 2
+        var image: CGImage?
+        appearance.performAsCurrentDrawingAppearance { image = renderer.cgImage }
+        return NSBitmapImageRep(cgImage: try #require(image))
     }
 
     private func quotaCell(used: Double, verdict: UsageForecast.Verdict) -> some View {
