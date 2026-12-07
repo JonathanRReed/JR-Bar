@@ -2440,6 +2440,9 @@ public struct CoreState: Codable, Hashable, Sendable {
             case .agentGroups: agentGroups = previous.agentGroups
             case .asks: asks = previous.rosterIsStale ? previous.staleAsks : previous.asks
             case .devices: devices = previous.devices
+            case .deviceInventoryPending: deviceInventoryPending = previous.deviceInventoryPending
+            case .deviceInventorySlow: deviceInventorySlow = previous.deviceInventorySlow
+            case .deviceInventoryError: deviceInventoryError = previous.deviceInventoryError
             case .usage:
                 usage = previous.usage
                 markUsageStale()
