@@ -1495,8 +1495,8 @@ public struct CoreProviderUsage: Codable, Hashable, Sendable, Identifiable {
         tokens = c.optional(CoreUsageTokens.self, forKey: .tokens, malformed: &malformedQuota)
         estimatedCostUSD = c.optional(Double.self, forKey: .estimatedCostUSD, malformed: &malformedQuota)
         creditsRemaining = c.optional(Double.self, forKey: .creditsRemaining, malformed: &malformedQuota)
-        observedAt = c.optional(Double.self, forKey: .observedAt, malformed: &malformedQuota)
-        readAt = c.optional(Double.self, forKey: .readAt, malformed: &malformedQuota)
+        observedAt = c.optional(Double.self, forKey: .observedAt).flatMap { $0.isFinite ? $0 : nil }
+        readAt = c.optional(Double.self, forKey: .readAt).flatMap { $0.isFinite ? $0 : nil }
         constrained = c.optional(CoreConstrainedLane.self, forKey: .constrained, malformed: &malformedQuota)
         incident = c.optional(String.self, forKey: .incident)
         tokenHistoryState = c.optional(String.self, forKey: .tokenHistoryState)
@@ -1508,7 +1508,7 @@ public struct CoreProviderUsage: Codable, Hashable, Sendable, Identifiable {
         panelVisible = c.optional(Bool.self, forKey: .panelVisible) ?? true
         actionKind = c.optional(String.self, forKey: .actionKind)
         hasMalformedQuota = malformedQuota || windows.contains(where: \.hasMalformedQuota)
-            || [observedAt, readAt, estimatedCostUSD, creditsRemaining, lastGoodAgeSeconds].contains { $0?.isFinite == false }
+            || [estimatedCostUSD, creditsRemaining, lastGoodAgeSeconds].contains { $0?.isFinite == false }
         if hasMalformedQuota {
             state = "stale"
             fidelity = "stale"
