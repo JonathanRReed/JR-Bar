@@ -1809,7 +1809,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             return None
         return frozenset(call for call in admission.calls if calls.get(call) is not _SETTLED_CALL)
 
-    def _note_permission_hook(self, record: NormalizedProviderRecord) -> None:
+    def _note_permission_hook(self, record: NormalizedProviderRecord, *, historical: bool) -> str | None:
         hint, work_id = record.permission_transcript, record.provider_work_id
         if hint is None or work_id is None:
             return
@@ -1824,10 +1824,10 @@ class LiveAgentMonitor(LiveSessionMemory):
         calls = self._permission_calls.setdefault(owner, {})
         if len(calls) > MAX_CANONICAL_REQUESTS:
             calls.clear()
-            calls[None] = None
+            calls[None] = (None, False)
         call = record.tool_result_id.value.removeprefix(TOOL_CALL_REQUEST_PREFIX) if record.tool_result_id else None
         if event is ProviderEventName.PRE_TOOL_USE:
-            calls.setdefault(call, hint.tool_digest)
+            calls.setdefault(call, (hint.tool_digest, not historical))
             if hint.spooled:
                 for admission in self._permission_admissions.values():
                     if admission.owner == owner and hint.tool_digest in {admission.tool, None}:
@@ -1839,9 +1839,20 @@ class LiveAgentMonitor(LiveSessionMemory):
             else:
                 del calls[call]
         elif record.provider_request_id and record.provider_request_id.value.startswith("derived:"):
-            self._permission_admissions.setdefault((owner[0], record.event_token), _PermissionAdmission(
-                owner, hint.tool_digest, {call for call, tool in calls.items() if tool in {hint.tool_digest, None}},
-            ))
+            candidates = {call for call, evidence in calls.items()
+                          if evidence is not _SETTLED_CALL and evidence[0] in {hint.tool_digest, None}}
+            self._permission_admissions.setdefault((owner[0], record.event_token),
+                                                   _PermissionAdmission(owner, hint.tool_digest, candidates))
+            prior = self.operator_state.requests_by_key.get(RequestKey(owner[0], record.provider_request_id))
+            if prior and prior.quieted and prior.permission_transcript and not historical and hint.prompts:
+                admission = self._permission_admissions.get((owner[0], prior.watermark.event_token))
+                if admission is not None and hint.prompts[0] in prior.permission_transcript.prompts:
+                    # Scope a repeated delivery to a new call without changing the request ID.
+                    call = next((call for call in calls if call is not None and call not in admission.calls
+                                 and calls[call] == (hint.tool_digest, True)), None)
+                    if call is not None:
+                        return PermissionTranscript.digest(hint.prompts[0], call)
+        return None
 
     def ingest_record(self, record: HookEvent | _TranscriptSettlement) -> None:
         clock = self._clock_sampler()
@@ -1851,7 +1862,9 @@ class LiveAgentMonitor(LiveSessionMemory):
                        for request, remaining in self.transcript_requests()):
                     admission = self._permission_admissions.get((record.key.work_key, record.admission.event_token))
                     if admission is not None:
-                        self._permission_calls[admission.owner].update(dict.fromkeys(record.remaining, _SETTLED_CALL))
+                        calls = self._permission_calls[admission.owner]
+                        calls.update(dict.fromkeys(record.remaining, _SETTLED_CALL))
+                        admission.calls.update(calls)
                     if record.key.request_id.value.startswith(TOOL_CALL_REQUEST_PREFIX):
                         self.ingest_batch(record.batch(clock.wall_epoch), clock=clock)
                     else:
@@ -2085,6 +2098,8 @@ class LiveAgentMonitor(LiveSessionMemory):
         clock = self._clock_sampler()
         batches: list[ProviderFactBatch] = []
         lineage = []
+        with self.lock:
+            retained_watermark = dict(self.operator_state.source_watermarks).get(hint.source_key)
         if lines:
             self._permission_tail[hint.source_key] = lines[-1]
         for index, line in enumerate(lines):
@@ -2123,21 +2138,25 @@ class LiveAgentMonitor(LiveSessionMemory):
                 observation_authority=source.registration.observation_authority,
                 observed_at_epoch=clock.wall_epoch,
             )
-            batches.append(batch)
             if type(normalized) is NormalizedProviderRecord:
-                if index >= permission_overlap:
-                    self._note_permission_hook(normalized)
+                if index >= permission_overlap and normalized.permission_transcript is not None:
+                    historical = retained_watermark is not None and compare_watermarks(
+                        batch.watermark, retained_watermark,
+                    ) is not WatermarkOrder.NEWER
+                    token = self._note_permission_hook(normalized, historical=historical)
+                    if token is not None:
+                        batch = replace(batch, request_facts=tuple(
+                            replace(fact, permission_transcript=replace(fact.permission_transcript, prompts=(token,)))
+                            for fact in batch.request_facts
+                        ))
                 lineage.extend(normalized.parent_links)
+            batches.append(batch)
         if lineage:
             from .lineage_adapters import hook_lineage_statuses
             source_id = f"hook-lineage-{hint.source_key.provider_id}"
             with self.lock:
                 previous = self._external_statuses_by_source.get(source_id, ())
                 self.replace_external_statuses(source_id, hook_lineage_statuses(lineage, previous, now=clock.wall_epoch))
-        with self.lock:
-            retained_watermark = dict(self.operator_state.source_watermarks).get(
-                hint.source_key
-            )
         equal_watermark_confirmed = False
         for batch in sorted(batches, key=_batch_sort_key):
             from .ipc import _admits_replay
