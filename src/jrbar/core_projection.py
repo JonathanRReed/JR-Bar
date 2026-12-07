@@ -808,43 +808,23 @@ def managed_hooks(intake_report: object) -> list[str]:
 # --- documents ----------------------------------------------------------------
 
 
-class _OperatorIndex:
-    """One build's view of the operator state: works and live requests
-    keyed by their work key, so a session or ask row does not rescan the
-    whole state per row. ``first`` wins for duplicate live requests, the
-    order the old scans kept."""
-
-    __slots__ = ("requests_by_key", "works_by_key")
-
-    def __init__(self, operator_state: object) -> None:
-        if type(operator_state) is CanonicalOperatorState:
-            self.works_by_key = operator_state.works_by_key
-            self.requests_by_key = operator_state.requests_by_key
-        else:
-            self.works_by_key = {work.key: work for work in getattr(operator_state, "works", ())}
-            self.requests_by_key = None
-
-
-def _request_for_status(operator_state: object, status: object, index: _OperatorIndex | None = None):
+def _request_for_status(operator_state: object, status: object):
     work_key = getattr(status, "work_key", None)
     if operator_state is None or work_key is None:
         return None
-    requests = (index if index is not None else _OperatorIndex(operator_state)).requests_by_key
     pin = getattr(status, "request_key", None)
-    if requests is None:
-        return select_live_request(request for request in getattr(operator_state, "requests", ())
-                                   if request.key.work_key == work_key and (pin is None or request.key == pin))
-    if pin is not None:
-        return select_live_request((requests.get(pin),))
-    return select_live_request(request for key, request in requests.items() if key.work_key == work_key)
+    if type(operator_state) is CanonicalOperatorState and getattr(pin, "work_key", None) == work_key:
+        return select_live_request((operator_state.requests_by_key.get(pin),))
+    return select_live_request(request for request in getattr(operator_state, "requests", ())
+                               if request.key.work_key == work_key and (pin is None or request.key == pin))
 
 
-def _work_for_status(operator_state: object, status: object, index: _OperatorIndex | None = None):
+def _work_for_status(operator_state: object, status: object):
     work_key = getattr(status, "work_key", None)
     if operator_state is None or work_key is None:
         return None
-    if index is not None:
-        return index.works_by_key.get(work_key)
+    if type(operator_state) is CanonicalOperatorState:
+        return operator_state.works_by_key.get(work_key)
     for work in getattr(operator_state, "works", ()) or ():
         if getattr(work, "key", None) == work_key:
             return work
@@ -953,12 +933,11 @@ def ask_document(
     host_bundle_ids: object = None,
     decision_lane: object = None,
     ask_previews: object = None,
-    operator_index: _OperatorIndex | None = None,
     now: float | None = None,
     stale_after_seconds: float = ASK_MAY_BE_STALE_SECONDS,
     process_alive: bool | None = None,
 ) -> dict[str, Any]:
-    request = _request_for_status(operator_state, status, operator_index)
+    request = _request_for_status(operator_state, status)
     quieted = bool(getattr(request, "quieted", getattr(status, "ask_quieted", False)))
     kind = getattr(getattr(request, "request_kind", None), "value", None)
     if kind in (None, "unknown"):
@@ -1099,7 +1078,6 @@ def session_document(
     answer_contracts: object = None,
     has_answer_handler: object = None,
     acknowledged: bool = False,
-    operator_index: _OperatorIndex | None = None,
     now: float | None = None,
     ask_stale_after_seconds: float = ASK_MAY_BE_STALE_SECONDS,
 ) -> dict[str, Any]:
@@ -1109,7 +1087,7 @@ def session_document(
     agent_id = str(getattr(status, "agent_id", ""))
     stale = bool(getattr(status, "stale", False))
     is_subagent = bool(getattr(status, "is_subagent", False))
-    work = _work_for_status(operator_state, status, operator_index)
+    work = _work_for_status(operator_state, status)
     next_actor = getattr(getattr(work, "next_actor", None), "value", None)
     if next_actor is None:
         next_actor = (
@@ -1227,7 +1205,6 @@ def session_document(
                 answer_contracts=answer_contracts,
                 has_answer_handler=has_answer_handler,
                 host_bundle_ids=_extras_host_bundle_ids(extras),
-                operator_index=operator_index,
                 now=now,
                 stale_after_seconds=ask_stale_after_seconds,
                 process_alive=process_alive,
@@ -1765,7 +1742,6 @@ def project_session_rows(
     ordered = sorted(statuses, key=lambda status: bool(getattr(status, "is_subagent", False)))
     documents_by_id: dict[str, dict[str, Any]] = {}
     acknowledged_at_by_id = acknowledged_epoch_by_session(acknowledged_keys or ())
-    operator_index = _OperatorIndex(operator_state) if operator_state is not None else None
     claude = getattr(operator_state, "claude_observations", None)
     claude_sessions = dict(claude.sessions) if claude is not None else {}
     for status in ordered:
@@ -1785,7 +1761,6 @@ def project_session_rows(
             answer_contracts=answer_contracts,
             has_answer_handler=has_answer_handler,
             acknowledged=agent_id in acknowledged_at_by_id,
-            operator_index=operator_index,
             now=now,
             ask_stale_after_seconds=ask_stale_after_seconds,
         )
@@ -1891,7 +1866,6 @@ def build_state_document(
     # longer carries at all. Pinning cannot save a row that was never
     # projected, and a dangling ask is worse than a dropped one -- it is a
     # amber light with nothing behind it.
-    ask_operator_index = _OperatorIndex(operator_state) if operator_state is not None else None
     asks = [
         ask_document(
             status,
@@ -1902,7 +1876,6 @@ def build_state_document(
             host_bundle_ids=_extras_host_bundle_ids(
                 extras_by_id.get(str(getattr(status, "agent_id", "") or ""))
             ),
-            operator_index=ask_operator_index,
             now=now,
             stale_after_seconds=ask_stale_after_seconds,
             process_alive=getattr(

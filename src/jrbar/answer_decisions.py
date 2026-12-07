@@ -1548,12 +1548,6 @@ _DECISION_NAMES: Final = {
 }
 
 
-def _live_request(controller: object, status: object) -> object | None:
-    from .core_projection import _request_for_status
-
-    return _request_for_status(getattr(controller, "current_operator_state", None), status)
-
-
 def answer_through_decision_lane(
     controller: object,
     status: object,
@@ -1573,13 +1567,14 @@ def answer_through_decision_lane(
     decision, and a bare approve on a held question keeps the keystroke
     path it always had: the question's answer is ``answer``.
     """
+    from .core_projection import _request_for_status
     from .core_server import CommandError
 
     verb = _VERBS.get(str(args.get("decision") or "approve").lower())
     if verb is None or args.get("reply_text") is not None:
         return None
     lane = broker if broker is not None else default_decision_broker()
-    request = _live_request(controller, status)
+    request = _request_for_status(getattr(controller, "current_operator_state", None), status)
     parked = None if request is None else parked_decision_for_request(request, lane)
     if parked is None:
         if verb is DecisionVerb.ALWAYS:

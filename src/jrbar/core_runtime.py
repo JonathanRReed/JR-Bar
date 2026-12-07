@@ -819,14 +819,10 @@ def _cmd_answer_ask(self, args):
                 "invalid_args", "reply_text must be non-empty printable text"
             )
         reply_text = normalized
+    from .core_projection import _request_for_status
+
     state = getattr(self, "current_operator_state", None)
-    work_key = getattr(status, "work_key", None)
-    request = None
-    if state is not None and work_key is not None:
-        for candidate in state.requests:
-            if candidate.key.work_key == work_key and candidate.phase.value.startswith("live"):
-                request = candidate
-                break
+    request = _request_for_status(state, status)
     if request is None:
         raise CommandError("not_found", "no live ask for that session")
     # A card pinned to one request must never answer its replacement: when
@@ -893,7 +889,7 @@ def _cmd_answer_ask(self, args):
                 if raise_application(bundle_id):
                     break
         command_payload = AnswerBrowserCommand(
-            work_key=work_key,
+            work_key=request.key.work_key,
             generation=state.generation,
             request_identity=announcer_alert_identity(request.key),
             action=(
