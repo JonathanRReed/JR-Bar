@@ -2013,6 +2013,7 @@ class LiveAgentMonitor(LiveSessionMemory):
         self.operator_state = empty_operator_state()
         self._canonical_projection = _CanonicalProjection()
         self._pending_operator_events: tuple[CanonicalOperatorEvent, ...] = ()
+        self._startup_events: dict[SemanticEventKey, CanonicalOperatorEvent] | None = None
         self._unusable_hooks: dict[str, int] = {}
         self._status_metadata_by_session: dict[str, StatusMetadata] = {}
         self._status_metadata_by_status: dict[str, StatusMetadata] = {}
@@ -2145,7 +2146,23 @@ class LiveAgentMonitor(LiveSessionMemory):
                         return PermissionTranscript.digest(hint.prompts[0], call)
         return None
 
-    def ingest_record(self, record: HookEvent | _TranscriptSettlement, *, _startup_replay: bool = False) -> None:
+    def replay_startup_records(self, records: Iterable[HookEvent]) -> None:
+        """Reduce the retained suffix before opening ingress and save it once."""
+        with self.lock:
+            events = {event.key: event for event in self._pending_operator_events}
+            self._startup_events = events
+            try:
+                for record in records:
+                    self.ingest_record(record)
+            finally:
+                self._startup_events = None
+                self._pending_operator_events = tuple(
+                    events[key] for key in sorted(events)[:MAX_PENDING_OPERATOR_EVENTS]
+                )
+        if self._latest_state_dirty:
+            self.write_latest_state()
+
+    def ingest_record(self, record: HookEvent | _TranscriptSettlement) -> None:
         clock = self._clock_sampler()
         if type(record) is _TranscriptSettlement:
             with self._hook_reads_lock:
@@ -2172,6 +2189,7 @@ class LiveAgentMonitor(LiveSessionMemory):
         # A fresh process can reread thousands of rows that latest.json already
         # reduced. Filter them before the reducer rebuilds and hashes full state.
         with self.lock:
+            startup_replay = self._startup_events is not None and record.raw.get("record_kind") == "normalized"
             transcript = record.raw.get("transcript_path")
             if isinstance(transcript, str) and Path(transcript).is_absolute() and record.session_id:
                 paths = getattr(self, "lineage_paths_by_session", {})
@@ -2258,7 +2276,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                 self._pending_permissions_by_key.pop(record.status_key, None)
             self.revision += 1
         if batch is not None and not ignored:
-            self.ingest_batch(batch, clock=clock, _startup_replay=_startup_replay)
+            self.ingest_batch(batch, clock=clock, _startup_replay=startup_replay)
 
     def ingest_batch(
         self,
@@ -2282,24 +2300,28 @@ class LiveAgentMonitor(LiveSessionMemory):
             self._canonical_projection.advance(self.operator_state, reduced.state, reduced.changed_works)
             self.operator_state = reduced.state
             self._acknowledged_applied = acknowledged
+            startup_events = self._startup_events
             if self._completion_inbox is not None:
                 activity = tuple(
                     event for event in reduced.events
                     if _durable_activity_edge(event, reduced.state)
                 )
                 try:
-                    self._completion_inbox.remember(activity)
+                    self._completion_inbox.remember(activity, flush=startup_events is None)
                 except (OSError, ValueError):
                     # The event stays queued in memory. A later snapshot
                     # can consume it once the private store is writable.
                     pass
-            events = {
-                event.key: event
-                for event in (*self._pending_operator_events, *reduced.events)
-            }
-            self._pending_operator_events = tuple(
-                event for _key, event in sorted(events.items())
-            )[:MAX_PENDING_OPERATOR_EVENTS]
+            if startup_events is None:
+                events = {
+                    event.key: event
+                    for event in (*self._pending_operator_events, *reduced.events)
+                }
+                self._pending_operator_events = tuple(
+                    event for _key, event in sorted(events.items())
+                )[:MAX_PENDING_OPERATOR_EVENTS]
+            else:
+                startup_events.update((event.key, event) for event in reduced.events)
             self._status_overlays_by_work_key = {
                 key: overlay
                 for key, overlay in self._status_overlays_by_work_key.items()
@@ -2311,7 +2333,8 @@ class LiveAgentMonitor(LiveSessionMemory):
                 # the restore snapshot takes it now, not at the interval.
                 self._latest_state_transition = True
             self.revision += 1
-        self.maybe_write_latest_state()
+        if startup_events is None:
+            self.maybe_write_latest_state()
 
     def _save_permission_presentation(self, requests: tuple[CanonicalRequestTruth, ...]) -> None:
         state = self.operator_state

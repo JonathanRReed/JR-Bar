@@ -1579,10 +1579,11 @@ def replay_recent_debug_logs(
             record.status_key,
         ),
     )
-    for record in selected:
-        monitor.ingest_record(record)
-    for record in unapplied:
-        monitor.ingest_record(record, _startup_replay=record.raw.get("record_kind") == "normalized")
+    if recovering and (selected or unapplied):
+        monitor.replay_startup_records((*selected, *unapplied))
+    else:
+        for record in selected:
+            monitor.ingest_record(record)
     return len(selected) + len(unapplied)
 
 

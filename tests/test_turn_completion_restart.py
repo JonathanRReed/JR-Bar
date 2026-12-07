@@ -8,6 +8,7 @@ import pytest
 from jrbar import daemon_controller, hook_ingress, hook_pending
 from jrbar.activity_ledger import ActivityKind
 from jrbar.activity_ledger_store import load_activity_ledger
+from jrbar.completion_inbox import CompletionInbox
 from jrbar.hook import HookProcessingOutcome, process_live_hook_batch
 from jrbar.operator_state import BootIdentifier, TransitionKind
 from tests.hook_sequence import START, HookSequence
@@ -124,6 +125,36 @@ def test_synced_turns_reach_history_after_restart(run, monkeypatch, interruption
                 refresh(run, recovered)
                 assert sorted(history(recovered)) == expected_history
         run.monitor.write_latest_state()
+
+
+def test_startup_replay_flushes_960_rows_together(tmp_path, monkeypatch):
+    with HookSequence(tmp_path) as run:
+        run.event("claude", "UserPromptSubmit", prompt="Example")
+        run.event("claude", "Stop")
+        log = run.root / "claude.jsonl"
+        prompt, stop = map(json.loads, log.read_text().splitlines())
+        with log.open("w") as stream:
+            for turn in range(480):
+                for index, row in enumerate((prompt, stop)):
+                    stream.write(json.dumps(dict(
+                        row, event_token=f"fixture-{turn}-{index}", occurred_at_epoch=START + turn * 2 + index,
+                        provider_work_id=f"fixture-{turn % 12}", safe_label=f"Claude fixture-{turn % 12}",
+                    )) + "\n")
+        run.tick(960)
+        run.monitor = restart_monitor(run)
+        assert not run.monitor.latest_state_path.exists()
+        monkeypatch.setattr(daemon_controller, "detect_log_path", lambda _: log)
+        saves = []
+        original = CompletionInbox._save
+
+        def count_save(inbox, pending, consumed):
+            saves.append(len(pending))
+            original(inbox, pending, consumed)
+
+        monkeypatch.setattr(CompletionInbox, "_save", count_save)
+        assert daemon_controller.replay_recent_debug_logs(run.monitor, providers=("claude",)) == 960
+        assert saves == [480]
+        assert len(restart_monitor(run)._completion_inbox.ready(run.wall)) == 480
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex"])

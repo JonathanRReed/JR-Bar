@@ -95,7 +95,7 @@ class CompletionInbox:
             raise ValueError("completion inbox exceeds its size limit")
         atomic_private_write(self.path, encoded, full_sync=True)
 
-    def remember(self, events: tuple[CanonicalOperatorEvent, ...]) -> None:
+    def remember(self, events: tuple[CanonicalOperatorEvent, ...], *, flush: bool = True) -> None:
         added = {
             identity: event for event in events
             if (identity := completion_identity(event.key)) not in self.consumed and identity not in self.pending
@@ -103,7 +103,8 @@ class CompletionInbox:
         if added:
             self.pending.update(added)
             self._dirty = True
-        self.flush()
+        if flush:
+            self.flush()
 
     def flush(self) -> None:
         if self._dirty:
