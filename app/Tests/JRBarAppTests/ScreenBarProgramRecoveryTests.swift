@@ -5,6 +5,23 @@ import Testing
 @Suite
 @MainActor
 struct ScreenBarProgramRecoveryTests {
+    @Test(arguments: [false, true])
+    func correctingOnlyTheSourceCountAppliesTheFrame(sameProgram: Bool) throws {
+        let bar = ScreenBarController(reduceMotionOverride: true, nativeNoticesEnabled: false)
+        defer { bar.hide() }
+        let current = "#202020 100ms none"
+        let corrected = sameProgram ? current : "#303030 100ms none"
+        let epoch = Date().timeIntervalSince1970 - 20
+        bar.apply(programText: current, anchorEpoch: epoch + 10)
+        bar.apply(programText: corrected, anchorEpoch: epoch, sourceLedCount: 3)
+        try #require(bar.lastRejection == "unsupported source LED count")
+
+        bar.apply(programText: corrected, anchorEpoch: epoch)
+        #expect(bar.lastRejection == nil)
+        #expect(bar.programAnchorEpoch == epoch)
+        #expect(bar.programText.contains(sameProgram ? "#202020" : "#303030"))
+    }
+
     @Test(arguments: [false, true], [false, true])
     func restoringTheLastGoodProgramClearsTheRejection(hasDaemonAnchor: Bool,
                                                       changesSourceCount: Bool) throws {
