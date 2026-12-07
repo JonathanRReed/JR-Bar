@@ -4,6 +4,18 @@ import Testing
 
 struct AllOrNothingDecodingTests {
 
+    @MainActor @Test func malformedProviderCounterShouldKeepTheLastGoodReading() throws {
+        let model = CoreModel()
+        model.apply(try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":1,"now":100,"usage":{"providers":[{"id":"claude","state":"ready","fidelity":"official","windows":[{"name":"Weekly","used_pct":30}],"tokens":{"input":9,"cached_input":1,"output":2}}]}}"#))
+        model.apply(try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":2,"now":200,"usage":{"providers":[{"id":"claude","state":"ready","fidelity":"official","windows":[{"name":"Weekly","used_pct":90}],"tokens":{"input":false,"cached_input":1,"output":2}}]}}"#))
+        let provider = try #require(model.usage.first)
+        #expect(provider.isStale)
+        #expect(provider.tokens?.input == 9)
+        #expect(provider.windows.first?.usedPct == 30)
+        #expect(model.usageSamples.samples(provider: "claude", window: "Weekly").map(\.usedPct) == [30])
+    }
+
+
     @MainActor
     @Test(arguments: [
         #""fidelity":false,"windows":[{"name":"Weekly","used_pct":90}]"#,

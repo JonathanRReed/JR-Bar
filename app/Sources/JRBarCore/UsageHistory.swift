@@ -405,7 +405,7 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     /// at all, or every record unpriced. The sum is then an absence, and a
     /// "$0.00" beside millions of tokens would read as free.
     public var costIsUnpriced: Bool {
-        (totalCost == 0 || days.allSatisfy { $0.costUsd == nil }) && totalTokens > 0
+        !hasUnreadableRows && (totalCost == 0 || days.allSatisfy { $0.costUsd == nil }) && totalTokens > 0
             && (pricing == nil || unpricedRecords > 0)
     }
 
@@ -426,6 +426,7 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     /// month that happened to be quiet.
     public var hasNoLocalRecords: Bool { records == 0 && !partial && !stale && (isEmpty || totalTokens == 0) }
     public var totalCost: Double? {
+        guard !hasUnreadableRows else { return nil }
         let costs = days.compactMap { UsageNumber.nonnegative($0.costUsd) }
         guard costs.count == days.count else { return nil }
         return UsageNumber.sum(costs)
@@ -438,7 +439,7 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     /// they cost at the cache price; nil without both prices.
     public var cacheSavings: Double? {
         // One headline rate cannot price savings across different models.
-        guard Set(models.map(\.model)).count <= 1, unpricedRecords == 0,
+        guard !hasUnreadableRows, Set(models.map(\.model)).count <= 1, unpricedRecords == 0,
               let pricing, let input = pricing.inputPerMillion, let cache = pricing.cacheReadPerMillion,
               input.isFinite, cache.isFinite, cache >= 0, input > cache else { return nil }
         return Double(totalCacheRead) / 1_000_000 * (input - cache)
@@ -446,6 +447,7 @@ public struct UsageHistory: Codable, Hashable, Sendable {
 
     /// Share of all input-side tokens served from cache, 0...1.
     public var cacheShare: Double? {
+        guard !hasUnreadableRows else { return nil }
         let input = totalInput
         let cache = totalCacheRead
         guard input >= 0, cache >= 0 else { return nil }

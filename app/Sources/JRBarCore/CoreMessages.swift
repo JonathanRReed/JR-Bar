@@ -1318,16 +1318,18 @@ public struct CoreUsageTokens: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // Counters are integers on the wire; a daemon that sends a float
         // loses nothing by having it truncated.
-        func counter(_ key: CodingKeys) -> Int {
-            if let value = try? c.decodeIfPresent(Int.self, forKey: key) { return max(0, value) }
-            if let number = try? c.decodeIfPresent(Double.self, forKey: key) {
-                return Int(clampingFinite: number, to: 0...Int.max) ?? 0
+        func counter(_ key: CodingKeys) throws -> Int {
+            guard c.contains(key) else { return 0 }
+            if let value = try? c.decode(Int.self, forKey: key) { return max(0, value) }
+            let number = try c.decode(Double.self, forKey: key)
+            guard let count = Int(clampingFinite: number, to: 0...Int.max) else {
+                throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "Invalid token count.")
             }
-            return 0
+            return count
         }
-        input = counter(.input)
-        cachedInput = counter(.cachedInput)
-        output = counter(.output)
+        input = try counter(.input)
+        cachedInput = try counter(.cachedInput)
+        output = try counter(.output)
     }
 }
 
@@ -1659,8 +1661,8 @@ public struct CoreUsage: Codable, Hashable, Sendable {
         guard refreshedAt?.isFinite != false else {
             throw DecodingError.dataCorruptedError(forKey: .refreshedAt, in: c, debugDescription: "Invalid quota timestamp.")
         }
-        providers = (c.contains(.providers) ? try c.decode([CoreProviderUsage].self, forKey: .providers) : [])
-            .firstRows(by: \.identity)
+        let rows = c.contains(.providers) ? try c.decode(LenientRows<CoreProviderUsage>.self, forKey: .providers) : nil
+        providers = (rows?.values ?? []).firstRows(by: \.identity)
     }
 }
 

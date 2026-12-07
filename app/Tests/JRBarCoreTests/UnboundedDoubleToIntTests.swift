@@ -26,7 +26,7 @@ struct UnboundedDoubleToIntTests {
     }
 
     @Test func hugeTokenCountersClamp() throws {
-        let data = Data(#"{"input":1e20,"cached_input":-1e20,"output":"nan"}"#.utf8)
+        let data = Data(#"{"input":1e20,"cached_input":-1e20,"output":0}"#.utf8)
         let decoder = JSONDecoder()
         decoder.nonConformingFloatDecodingStrategy = .convertFromString(
             positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
@@ -34,6 +34,8 @@ struct UnboundedDoubleToIntTests {
         #expect(tokens.input == Int.max)
         #expect(tokens.cachedInput == 0)
         #expect(tokens.output == 0)
+        let bad = Data(#"{"output":"nan"}"#.utf8)
+        #expect(throws: DecodingError.self) { try decoder.decode(CoreUsageTokens.self, from: bad) }
     }
 
     @Test func scheduleClampsBeforeConverting() {

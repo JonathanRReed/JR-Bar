@@ -5,6 +5,19 @@ import Testing
 @Suite("Usage history")
 struct UsageHistoryTests {
 
+    @Test func partialHistoryShouldWithholdCostAndCacheHeadlines() throws {
+        let fixture = #"{"provider":"claude","range":"7d","pricing":{"input_per_mtok":10,"cache_read_per_mtok":1},"days":[{"date":"2026-12-01","tokens_in":12,"cache_read":3,"cost_usd":1.25},{"date":"2026-12-02","tokens_in":false,"cost_usd":9.0}]}"#
+        let history = try JSONDecoder().decode(UsageHistory.self, from: Data(fixture.utf8))
+        #expect(history.hasUnreadableRows)
+        #expect(history.stale)
+        #expect(history.days.map(\.date) == ["2026-12-01"])
+        #expect(history.totalCost == nil)
+        #expect(history.costHeadline == "—")
+        #expect(history.cacheShare == nil)
+        #expect(history.cacheSavings == nil)
+    }
+
+
     @Test func malformedDayListIsAnUnreadableRefresh() {
         let data = Data(#"{"days":false}"#.utf8)
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(UsageHistory.self, from: data) }
