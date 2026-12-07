@@ -36,7 +36,7 @@ struct AgentFallbackExpiryTests {
             #expect(monitor.state == initial)
         } else {
             #expect(monitor.state == .idle)
-            #expect(monitor.detail.contains("last update"))
+            #expect(monitor.detail.contains("Last update"))
         }
         #expect(scheduled.count == 1)
     }
