@@ -180,7 +180,10 @@ final class MenuBarItemHider {
     lazy var allowsPositionCovers: @MainActor () -> Bool = { [unowned self] in
         self.boundaryScreen().map { $0.auxiliaryTopRightArea == nil } ?? false
     }
-    private(set) var usesPositionCovers = false
+    var onPositionCoverRowChange: (@MainActor () -> Void)?
+    private(set) var usesPositionCovers = false {
+        didSet { if usesPositionCovers != oldValue { onPositionCoverRowChange?() } }
+    }
     var boundaryFolded: Bool { usesPositionCovers || effectiveRevealedSections.contains(.hidden) }
     var listItems: @MainActor () -> [MenuBarItem] = { MenuBarItemLister.list() }
     /// Whether the listing loop keeps `listItems` fresh and reconciles
@@ -2481,8 +2484,10 @@ final class MenuBarItemHider {
     private func observePositionCoverSeat() {
         guard usesPositionCovers else { coverSeat = nil; return }
         let seat = currentCoverSeat()
+        let rowChanged = coverSeat?.row != seat.row
         if let coverSeat, coverSeat != seat { invalidatePositionCovers() }
         coverSeat = seat
+        if rowChanged { onPositionCoverRowChange?() }
     }
 
     func invalidatePositionCovers() {
