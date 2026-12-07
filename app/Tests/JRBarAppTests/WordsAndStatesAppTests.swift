@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import JRBarApp
 @testable import JRBarCore
@@ -268,6 +269,25 @@ struct WordsAndStatesAppTests {
         #expect(PanelStore.chordOwner(.approve, selectedID: nil, askRows: lone) == "claude:one")
         let reply = [ask("claude:reply", kind: "input")]
         #expect(PanelStore.chordOwner(.approve, selectedID: nil, askRows: reply) == nil)
+    }
+
+    @Test("on the narrowest panel every stopped notice fits its room with the whole button")
+    func panelNoticeFits() {
+        let column = 320 - 2 * JRBarTokens.Space.md
+        let button = NSHostingView(rootView: Button(MonitorWords.restartAction) {}.buttonStyle(.bordered).controlSize(.small))
+        // The icon, its gap and the banner's own padding come off the column.
+        #expect(button.fittingSize.width <= column - 2 * JRBarTokens.Space.md - 16 - JRBarTokens.Space.sm)
+        let reasons = ["core closed the socket", "connection refused", "permission denied", "owned by uid 502",
+                       "no hello", "timed out", "frame over the limit", "stopped", "something new"]
+        var notices = reasons.map { MonitorWords.offlineNotice(.disconnected(reason: $0)) }
+        notices.append(MonitorWords.offlineNotice(.connecting(attempt: 9)))
+        notices.append(MonitorWords.offlineNotice(.idle, supervisor: .crashed(failures: 10)))
+        notices.append(MonitorWords.offlineNotice(.idle, supervisor: .backingOff(failures: 4, delay: 30)))
+        for notice in notices {
+            let banner = ServiceStoppedBanner(notice: notice, stacked: true) {}.frame(width: column)
+            let height = NSHostingView(rootView: banner).fittingSize.height
+            #expect(height <= PanelComposition.offlineBannerHeight, "\(notice.title): \(notice.detail) needs \(height)")
+        }
     }
 
     // MARK: UX-13 the ring says what it is

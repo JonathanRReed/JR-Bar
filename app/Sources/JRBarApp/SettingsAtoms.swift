@@ -1188,10 +1188,12 @@ extension SettingsStore {
 /// words on the panel, in Settings, Usage Center, Setup and every window.
 struct ServiceStoppedBanner: View {
     var notice: MonitorWords.OfflineNotice = MonitorWords.offlineNotice()
+    /// The panel's narrow column puts the button under the words.
+    var stacked = false
     let restart: @MainActor () -> Void
 
     var body: some View {
-        StatusBanner(notice.title, detail: notice.detail) {
+        StatusBanner(notice.title, detail: notice.detail, actionBelow: stacked) {
             Button(notice.actionTitle, action: restart)
         }
         .fixedSize(horizontal: false, vertical: true)

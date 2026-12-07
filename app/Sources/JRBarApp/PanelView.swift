@@ -16,8 +16,8 @@ struct PanelView: View {
         VStack(spacing: 0) {
             PanelTitleBar(store: store)
             if let notice = store.offlineNotice {
-                ServiceStoppedBanner(notice: notice) { store.restartCore() }
-                    .padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)
+                ServiceStoppedBanner(notice: notice, stacked: true) { store.restartCore() }
+                    .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.offlineBannerHeight)
             } else if !store.isLive {
                 StatusBanner(store.connectionTitle, detail: store.connectionDescription)
                     .padding(.horizontal, JRBarTokens.Space.md).frame(height: 70)

@@ -12,6 +12,9 @@ struct PanelComposition {
     static let memberHeight: CGFloat = 28
     static let sectionHeight: CGFloat = 28
     static let footerHeight: CGFloat = 44
+    /// The stopped-service notice: a headline, up to two lines of cause and
+    /// the restart under them.
+    static let offlineBannerHeight: CGFloat = 104
     let showsAgentHeading: Bool
     let asksHeight: CGFloat
     let askDetailHeight: CGFloat
@@ -34,7 +37,8 @@ struct PanelComposition {
             CGFloat(PanelLayout.askRowHeight) + (AskExpansion.shared.isShowing($0.ask) ? detailHeight : 0)
         } ?? 0
         let earlier = store.earlierPanelAgents.isEmpty && store.hiddenCount == 0 ? 0 : Self.sectionHeight
-        let banner: CGFloat = store.coreCrashed || !store.isLive || store.providerList.failure != nil ? 70 : 0
+        let otherBanner: CGFloat = !store.isLive || store.providerList.failure != nil ? 70 : 0
+        let banner: CGFloat = store.offlineNotice == nil ? otherBanner : Self.offlineBannerHeight
         let rows = store.editingProviders ? store.panelEditProviders.count : store.panelUsage.count
         let header: CGFloat = store.editingProviders ? 20 : 0
         let live = store.isLive
