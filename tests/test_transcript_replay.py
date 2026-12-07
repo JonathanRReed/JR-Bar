@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from test_transcript_scan_consistency import Replay, append, record, sources_for, stamp, touch
 
 from jrbar import _status_bar_production as production
 from jrbar.collector import CLAUDE_TRANSCRIPT_PROVIDER, AgentMonitor, SourceSpec
@@ -111,6 +112,20 @@ def test_newer_batch_waits_and_provider_switch_discards_old_continuation(replay_
         queued.popleft()()
     assert ingested == [*before_switch, "replacement"]
     assert controller.transcript_fallback_signature == "replacement"
+
+
+def test_cold_replay_respects_seeded_watermark(tmp_path):
+    sources, (path, _) = sources_for(tmp_path, "claude")
+    replay = Replay(tmp_path, sources)
+    path.write_bytes(record("claude", 10, ending=True))
+    touch(path, 10)
+    replay.controller.transcript_watermark = datetime.fromisoformat(stamp(20))
+
+    assert not replay.scan().records
+    append(path, record("claude", 15, ending=True), 22)
+    stop, = replay.scan().records
+    assert stop.event_name == "Stop"
+    assert stop.logged_at.isoformat() == stamp(15)
 
 
 def test_replay_skips_unchanged_evicted_files_after_discovery(tmp_path, monkeypatch):

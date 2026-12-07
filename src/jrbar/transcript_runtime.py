@@ -214,18 +214,21 @@ class TranscriptFallbackService:
                     and not (callable(pending) and pending())):
                 records = ()
             elif callable(replay_reader):
+                cold = request.known_signature is None
+                cutoff = request.cutoff if cold else None
                 scanned_keys: set[TranscriptRecordKey] = set()
 
                 def observations():
                     for item in replay_reader(signature, self._maximum_scanned_records):
-                        if request.known_signature is None and item.key is not None:
+                        if cold and item.key is not None:
                             scanned_keys.add(item.key)
-                        yield item
+                        if cutoff is None or item.record.logged_at > cutoff:
+                            yield item
 
                 latest = self._ordered_batch(observations(), key=attrgetter("record.logged_at"))
                 if scanned_keys:
-                    # Preserve the old cold-start horizon. Older history
-                    # outside the initial batch is not live replay.
+                    # Exclude history before the seeded watermark or outside
+                    # the initial batch. Later scans accept late arrivals.
                     for key in scanned_keys.difference(item.key for item in latest):
                         monitor.acknowledge_transcript_record(key)
                 records = tuple(item.record for item in latest)

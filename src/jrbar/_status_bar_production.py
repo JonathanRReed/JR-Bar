@@ -267,14 +267,12 @@ else:
             replay = getattr(self, "_transcript_replay", None)
             if replay is not None and replay.source is monitor:
                 return
+            signature = getattr(self, "transcript_fallback_signature", None)
             self._transcript_service().request(
                 monitor,
-                known_signature=getattr(
-                    self,
-                    "transcript_fallback_signature",
-                    None,
-                ),
+                known_signature=signature,
                 callback=self._transcript_batch_ready,
+                cutoff=getattr(self, "transcript_watermark", None) if signature is None else None,
             )
             retry = getattr(self, "_transcript_replay_retry", None)
             if retry is not None and retry.source is monitor:

@@ -8211,7 +8211,7 @@ class TranscriptFallbackTests(unittest.TestCase):
             def __init__(self):
                 self._generation = 0
 
-            def request(self, monitor, *, known_signature, callback):
+            def request(self, monitor, *, known_signature, callback, cutoff=None):
                 self._generation += 1
                 records = tuple(monitor.iter_records())
                 controller.applyTranscriptFallbackBatch_(
