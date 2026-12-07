@@ -16,7 +16,8 @@ TRANSCRIPT_REASON_SCAN_FAILED = "transcript_scan_failed"
 TRANSCRIPT_REASON_INVALID_MONITOR = "transcript_monitor_invalid"
 TRANSCRIPT_REASON_SCAN_BUDGET = "transcript_scan_budget_exceeded"
 
-TranscriptRecordKey = tuple[tuple[str, str], bytes]
+TranscriptSessionKey = tuple[str, str | None]
+TranscriptRecordKey = tuple[tuple[str, str], TranscriptSessionKey, bytes]
 
 
 @dataclass(frozen=True, slots=True)

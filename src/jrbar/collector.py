@@ -126,7 +126,7 @@ from .providers import (
     parse_log_line,
 )
 from .settings import AgentMonitorSettings, load_settings
-from .transcript_runtime import TranscriptObservation, TranscriptRecordKey
+from .transcript_runtime import TranscriptObservation, TranscriptRecordKey, TranscriptSessionKey
 from .transcript_sessions import (
     GEMINI_TRANSCRIPT_MAX_FILES,
     GEMINI_TRANSCRIPT_PROVIDER,
@@ -337,8 +337,8 @@ class CachedTranscriptFileList:
 @dataclass
 class TranscriptFileProgress:
     stamp: tuple[int, int, int, int, int] | None = None
+    session: TranscriptSessionKey | None = None
     keys: tuple[bytes, ...] = ()
-    delivered: dict[bytes, None] = field(default_factory=dict)
     first_seen: dict[bytes, datetime] = field(default_factory=dict)
     pending: set[bytes] = field(default_factory=set)
     incomplete: bool = False
@@ -1145,6 +1145,7 @@ class AgentMonitor(LiveSessionMemory):
         self._log_records_cache: dict[tuple[str, str, int], CachedTranscriptRecords] = {}
         self._transcript_records_cache: dict[tuple[str, str], CachedTranscriptRecords] = {}
         self._transcript_replay_files: dict[tuple[str, str], TranscriptFileProgress] = {}
+        self._transcript_replay_delivered: dict[TranscriptSessionKey, dict[bytes, None]] = {}
         self._transcript_replay_selected: set[tuple[str, str]] = set()
         self._transcript_progress_lock = threading.Lock()
         self._transcript_file_list_cache: dict[
@@ -1463,28 +1464,33 @@ class AgentMonitor(LiveSessionMemory):
         now = time.monotonic()
         with self._transcript_progress_lock:
             return any(
-                progress.pending or progress.incomplete
+                self._has_pending_transcript_rows(progress)
                 or (progress.verify_at is not None and now >= progress.verify_at)
                 for key, progress in self._transcript_replay_files.items()
                 if key in self._transcript_replay_selected
             )
 
+    def _has_pending_transcript_rows(self, progress: TranscriptFileProgress) -> bool:
+        delivered = self._transcript_replay_delivered.get(progress.session, ())
+        return progress.incomplete or any(row not in delivered for row in progress.pending)
+
     def transcript_record_delivered(self, key: TranscriptRecordKey) -> bool:
-        file, row = key
+        _, session, row = key
         with self._transcript_progress_lock:
-            progress = self._transcript_replay_files.get(file)
-            return progress is not None and row in progress.delivered
+            return row in self._transcript_replay_delivered.get(session, ())
 
     def acknowledge_transcript_record(self, key: TranscriptRecordKey) -> None:
-        file, row = key
+        file, session, row = key
         with self._transcript_progress_lock:
             progress = self._transcript_replay_files.get(file)
             if progress is None:
                 return
-            progress.delivered[row] = None
-            progress.pending.discard(row)
-            if len(progress.delivered) > TRANSCRIPT_REPLAY_ROW_LIMIT:
-                del progress.delivered[next(iter(progress.delivered))]
+            delivered = self._transcript_replay_delivered.setdefault(session, {})
+            delivered[row] = None
+            if progress.session == session:
+                progress.pending.discard(row)
+            if len(delivered) > TRANSCRIPT_REPLAY_ROW_LIMIT:
+                del delivered[next(iter(delivered))]
 
     def iter_transcript_replay_records(self, signature, maximum_scanned) -> Iterable[TranscriptObservation]:
         """Read each file independently and replay rows the controller has not applied."""
@@ -1501,7 +1507,11 @@ class AgentMonitor(LiveSessionMemory):
                     break
                 if key not in selected:
                     del self._transcript_replay_files[key]
+            retained_sessions = {progress.session for progress in self._transcript_replay_files.values()}
+            for session in self._transcript_replay_delivered.keys() - retained_sessions:
+                del self._transcript_replay_delivered[session]
         scanned = 0
+        scheduled = set()
         for source, (_, _, observed) in zip(self.sources, signature, strict=True):
             parser = _transcript_parser(source.provider)
             if parser is not None:
@@ -1513,7 +1523,7 @@ class AgentMonitor(LiveSessionMemory):
                     stamp = file_signature(file)
                     with self._transcript_progress_lock:
                         progress = self._transcript_replay_files.setdefault(key, TranscriptFileProgress())
-                        skip = (stamp == progress.stamp and not progress.pending and not progress.incomplete
+                        skip = (stamp == progress.stamp and not self._has_pending_transcript_rows(progress)
                                 and not self._replay_verify_due(progress))
                     if skip:
                         scanned += len(progress.keys)
@@ -1528,14 +1538,20 @@ class AgentMonitor(LiveSessionMemory):
                         continue
                     with self._transcript_progress_lock:
                         keys = progress.keys
-                        progress.pending = set(keys).difference(progress.delivered)
+                        if records:
+                            progress.session = source.provider, records[0].session_id
+                        session = progress.session
+                        progress.pending = set(keys).difference(self._transcript_replay_delivered.get(session, ()))
                         pending = progress.pending.copy()
                     scanned += len(keys)
                     if scanned > maximum_scanned:
                         raise OverflowError
                     for row, token in zip(records, keys, strict=True):
-                        if token in pending:
-                            yield TranscriptObservation(row, (key, token))
+                        # A linked transcript can be discovered under two paths.
+                        identity = session, token
+                        if token in pending and identity not in scheduled:
+                            scheduled.add(identity)
+                            yield TranscriptObservation(row, (key, session, token))
             else:
                 for row in self._iter_source_records(source):
                     scanned += 1
@@ -1741,7 +1757,7 @@ class AgentMonitor(LiveSessionMemory):
                 del stamps[next(iter(stamps))]
             return stamp
 
-        # A tail last used outside replay has no position identities yet.
+        # A tail last used outside replay has no row digests yet.
         if tail.rows and any(row.key is None for row in tail.rows.values()):
             tail.rows.clear()
         tail.first_seen = first_seen

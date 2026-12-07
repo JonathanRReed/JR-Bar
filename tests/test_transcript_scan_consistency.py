@@ -342,6 +342,94 @@ def test_touch_cannot_restage_an_old_untimed_row_or_hide_a_question(tmp_path, pr
     assert replay.mode(2) is AgentMode.WAITING_FOR_INPUT
 
 
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+@pytest.mark.parametrize("timestamped", [True, False])
+def test_compaction_does_not_reopen_an_answered_question(tmp_path, provider, timestamped):
+    sources, (path, _) = sources_for(tmp_path, provider)
+    prelude = header(provider, 1) + record(provider, 10)
+    question = json.loads(record(provider, 60, ending=True, text="Which option should I use?"))
+    if not timestamped:
+        del question["timestamp"]
+    path.write_bytes(prelude + line({"ignore": "obsolete prefix"}) + line(question))
+    touch(path, 77)
+    replay = Replay(tmp_path, sources, cap=8 * 1024**2)
+    replay.wall = 78
+    replay.scan()
+    assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT
+
+    next_turn = record(provider, 82, text="Use the first option.")
+    append(path, next_turn, 82)
+    replay.wall = 83
+    replay.scan()
+    assert replay.mode(1) is AgentMode.WORKING
+
+    path.write_bytes(prelude + line(question) + next_turn)
+    touch(path, 90)
+    replay.wall = 91
+    batch = replay.scan()
+    assert replay.mode(1) is AgentMode.WORKING
+    assert not batch.records
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+def test_a_later_identical_untimed_question_is_a_new_row(tmp_path, provider):
+    sources, (path, _) = sources_for(tmp_path, provider)
+    question = json.loads(record(provider, 60, ending=True, text="Which option should I use?"))
+    del question["timestamp"]
+    replay = Replay(tmp_path, sources, cap=8 * 1024**2)
+    replay.wall = 78
+    append(path, line(question), 77)
+    replay.scan()
+    assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT
+
+    replay.wall = 83
+    append(path, record(provider, 82, text="Use the first option."), 82)
+    replay.scan()
+    assert replay.mode(1) is AgentMode.WORKING
+
+    replay.wall = 91
+    append(path, line(question), 90)
+    assert [event.logged_at.isoformat() for event in replay.scan().records] == [stamp(91)]
+    assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT
+
+
+@pytest.mark.parametrize("provider", ["pi", "gemini"])
+def test_transcript_alias_does_not_replay_a_session_question(tmp_path, monkeypatch, provider):
+    sources, (path, _) = sources_for(tmp_path, provider)
+    replay = Replay(tmp_path, sources, cap=8 * 1024**2)
+    question = json.loads(record(provider, 60, ending=True, text="Which option should I use?"))
+    del question["timestamp"]
+    replay.wall = 78
+    append(path, line(question), 77)
+    replay.scan()
+    assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT
+
+    replay.wall = 83
+    append(path, record(provider, 82, text="Use the first option."), 82)
+    replay.scan()
+    assert replay.mode(1) is AgentMode.WORKING
+    applied = []
+    ingest = replay.live.ingest_record
+
+    def capture(event):
+        applied.append(event)
+        return ingest(event)
+
+    monkeypatch.setattr(replay.live, "ingest_record", capture)
+    alias = path.with_name(f"{identity(3)}.jsonl")
+    alias.hardlink_to(path)
+    touch(sources[0].path, 90)
+    replay.wall = 91
+    replay.scan()
+    assert not applied
+    assert replay.mode(1) is AgentMode.WORKING
+
+    replay.wall = 93
+    append(alias, record(provider, 92, ending=True), 92)
+    replay.scan()
+    assert [(event.event_name, event.logged_at.isoformat()) for event in applied] == [("Stop", stamp(92))]
+
+
 def test_mixed_transcript_edits_preserve_full_and_delta_frames(tmp_path, monkeypatch):
     claude, (first, sidechain) = sources_for(tmp_path, "claude")
     codex, (second, _) = sources_for(tmp_path, "codex")

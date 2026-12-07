@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -178,19 +179,28 @@ class TranscriptTail:
                 yield TranscriptRow(line)
             return
         retained = {}
-        for key, line in zip(lines.positions, lines, strict=True):
-            item = self.rows.get(key)
+        occurrences = Counter()
+        raw = memoryview(self.data)
+        start = self.size - len(self.data)
+        for position, line in zip(lines.positions, lines, strict=True):
+            item = self.rows.get(position)
             if item is None:
                 item = TranscriptRow(line)
                 if self.first_seen is not None:
-                    item.key = hashlib.blake2b(
-                        key[0].to_bytes(8, "big") + line.encode("utf-8"), digest_size=16,
-                    ).digest()
-                    item.first_seen = self.first_seen(item.key)
+                    offset, length = position
+                    index = offset - start
+                    item.key = hashlib.blake2b(raw[index:index + length], digest_size=16).digest()
             else:
                 item.text = line
-            retained[key] = item
-            self.current_key = item.key
+            if self.first_seen is not None:
+                # Match equal rows in order, even when compaction moves them.
+                self.current_key = item.key + occurrences[item.key].to_bytes(4, "big")
+                occurrences[item.key] += 1
+                stamp = self.first_seen(self.current_key)
+                if item.first_seen is not None and item.first_seen != stamp:
+                    item = TranscriptRow(line, key=item.key)
+                item.first_seen = stamp
+            retained[position] = item
             try:
                 yield item
             finally:
