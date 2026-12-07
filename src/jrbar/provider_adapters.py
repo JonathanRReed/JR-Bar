@@ -1699,16 +1699,6 @@ def minimize_hook_event(
         )
         if candidate_parent != work_id:
             parent_id = candidate_parent
-    parent_links = hook_parent_links(record)
-    if source_key.provider_id == "hermes" and parent_id is None and work_id is not None:
-        # Keep the native worker link on the work itself so it survives
-        # loading latest.json before the lineage collector has run.
-        for link in parent_links:
-            if link.child.split(":", 2)[-1] == work_id.value and link.parent is not None:
-                candidate_parent = _work_identifier(link.parent.split(":", 2)[-1])
-                if candidate_parent != work_id:
-                    parent_id = candidate_parent
-                    break
     request_id = _request_identifier(_first_raw_value(record.raw, _REQUEST_ID_FIELDS))
     if request_id is None and rule.request_state is not None:
         request_id = _record_request_identifier(record)
@@ -1761,7 +1751,7 @@ def minimize_hook_event(
         sequence=sequence,
         claude_activity=activity,
         _terminal_provenance=record._terminal_provenance,
-        parent_links=parent_links,
+        parent_links=hook_parent_links(record),
         identity_aliases=hermes_identity_aliases(record.raw) if record.provider == "hermes" else (),
         terminal_cause=terminal_cause,
     )
@@ -1899,11 +1889,18 @@ def provider_facts_for_record(
         if work_key is None:
             diagnostics.append(_diagnostic("missing_work_identity"))
         else:
-            parent_key = (
-                None
-                if record.parent_work_id is None
-                else WorkKey(record.source_key, record.parent_work_id)
-            )
+            parent_id = record.parent_work_id
+            if parent_id is None and record.source_key.provider_id == "hermes":
+                # Keep native session IDs on hooks and database rows. The
+                # reducer still needs the parent when it restores the work.
+                child = f"hermes:session:{work_key.work_id.value}"
+                for link in record.parent_links:
+                    if link.child == child and link.parent is not None:
+                        candidate = _work_identifier(link.parent.split(":", 2)[-1])
+                        if candidate != work_key.work_id:
+                            parent_id = candidate
+                            break
+            parent_key = WorkKey(record.source_key, parent_id) if parent_id is not None else None
             work_facts = (
                 ProviderWorkFact(
                     key=work_key,

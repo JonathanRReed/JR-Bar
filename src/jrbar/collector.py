@@ -51,6 +51,7 @@ from .models import (
     AgentStatus,
     AggregateStatus,
     HookEvent,
+    ParentLink,
     parse_datetime,
     provider_label,
 )
@@ -107,6 +108,7 @@ from .provider_facts import (
     ProviderFactBatch,
     ProviderTerminalCause,
     ProviderWatermark,
+    ProviderWorkFact,
     RequestKey,
     RequestKind,
     SourceFreshness,
@@ -504,10 +506,12 @@ def _status_request_key(
     return restored or fallback
 
 
-def _canonical_agent_id(work: CanonicalWorkTruth) -> str:
+def _canonical_agent_id(
+    work: CanonicalWorkTruth | ProviderWorkFact, *, infer_openclaw_worker: bool = True,
+) -> str:
     provider = work.key.source_key.provider_id
-    is_worker = work.parent_key is not None or (
-        provider == "openclaw" and ":subagent:" in work.key.work_id.value
+    is_worker = (work.parent_key is not None and provider != "hermes") or (
+        infer_openclaw_worker and provider == "openclaw" and ":subagent:" in work.key.work_id.value
     )
     return f"{canonical_provider_id(provider)}:{'agent' if is_worker else 'session'}:{work.key.work_id.value}"
 
@@ -589,12 +593,20 @@ def agent_status_from_canonical_work(
         if matching_overlay
         else _canonical_datetime(work.observed_at_epoch)
     )
-    session_id = (
-        work.parent_key.work_id.value if work.parent_key is not None else work.key.work_id.value
-    )
+    agent_id = _canonical_agent_id(work)
+    parent_links = overlay.status.parent_links if overlay is not None else ()
+    session_id = work.key.work_id.value
+    if work.parent_key is not None:
+        if provider == "hermes" and not parent_links:
+            parent_links = (ParentLink(
+                agent_id, f"hermes:session:{work.parent_key.work_id.value}", provider,
+                work.watermark.occurred_at_epoch,
+            ),)
+        elif provider != "hermes":
+            session_id = work.parent_key.work_id.value
     return AgentStatus(
         provider=provider,
-        agent_id=_canonical_agent_id(work),
+        agent_id=agent_id,
         display_name=(
             overlay.status.display_name
             if matching_overlay and overlay.preserve_display_name
@@ -620,7 +632,7 @@ def agent_status_from_canonical_work(
             and (open_request or matching_overlay)
         ),
         work_key=work.key,
-        parent_links=overlay.status.parent_links if overlay is not None else (),
+        parent_links=parent_links,
         request_key=request_key,
         terminal_cause=(work.terminal_cause if projected_mode is AgentMode.BLOCKED_ERROR
                         else ProviderTerminalCause.NONE),
@@ -1279,11 +1291,7 @@ class AgentMonitor(LiveSessionMemory):
                 for fact in batch.work_facts:
                     # Same rule as ingest_record: a compat status only
                     # overlays the work fact it actually names.
-                    fact_agent_id = (
-                        f"{fact.key.source_key.provider_id}:"
-                        f"{'agent' if fact.parent_key is not None else 'session'}:"
-                        f"{fact.key.work_id.value}"
-                    )
+                    fact_agent_id = _canonical_agent_id(fact, infer_openclaw_worker=False)
                     if status.agent_id != fact_agent_id:
                         continue
                     status_overlays[fact.key] = CanonicalStatusOverlay(
@@ -1860,11 +1868,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                         # parent's (the raw payload names no agent), so a
                         # mismatched key would paint the parent's mode
                         # over the worker's own truth.
-                        fact_agent_id = (
-                            f"{fact.key.source_key.provider_id}:"
-                            f"{'agent' if fact.parent_key is not None else 'session'}:"
-                            f"{fact.key.work_id.value}"
-                        )
+                        fact_agent_id = _canonical_agent_id(fact, infer_openclaw_worker=False)
                         if status.agent_id != fact_agent_id:
                             continue
                         self._status_overlays_by_work_key[fact.key] = CanonicalStatusOverlay(

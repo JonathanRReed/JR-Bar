@@ -223,6 +223,7 @@ def test_a_queued_prompt_does_not_release_a_stop_thats_still_waiting(tmp_path, p
             item, (*snapshot.statuses, *snapshot.stale_statuses),
             operator_events=snapshot.operator_events, now=run.now,
         )
+        return snapshot
 
     run.monitor = monitor()
     item = controller()
@@ -238,8 +239,15 @@ def test_a_queued_prompt_does_not_release_a_stop_thats_still_waiting(tmp_path, p
         run.monitor.write_latest_state()
         run.monitor = monitor()
         item = controller()
-        step(item)
+        restored = step(item)
         item.post_completion_notification.assert_not_called()
+        if provider == "hermes":
+            worker, = (
+                row for row in (*restored.statuses, *restored.stale_statuses)
+                if row.is_subagent
+            )
+            assert worker.agent_id == "hermes:session:child"
+            assert worker.parent_agent_id == "hermes:session:s1"
     run.event(provider, "UserPromptSubmit")
     step(item)
     item.post_completion_notification.assert_not_called()
