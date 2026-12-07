@@ -18,6 +18,7 @@ extension MenuBarUtility {
     /// Safe to call any time.
     func installBoundary() {
         guard let host else { return }
+        hider.prepareBoundary()
         let revealed = hider.boundaryFolded
         let glyph = host.minimumBoundaryGlyphLength
         let standing = hider.assignedLengths[.hidden] ?? (glyph + (revealed ? 0 : Self.boundaryAffordance))
@@ -425,7 +426,7 @@ extension MenuBarUtility {
         let quartzRow = hider.rowRect()
         let row = NSRect(x: quartzRow.minX, y: height - quartzRow.maxY,
                          width: quartzRow.width, height: quartzRow.height)
-        if hider.usesPositionCovers(), let first = hider.standingHiddenCovers.first,
+        if hider.usesPositionCovers, let first = hider.standingHiddenCovers.first,
            let last = hider.standingHiddenCovers.last {
             return NSRect(x: first.lowerBound, y: row.minY,
                           width: last.upperBound - first.lowerBound, height: row.height)

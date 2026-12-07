@@ -309,7 +309,7 @@ final class MenuBarUtility: Toy {
         hider.protectedFrames = { [weak self] in
             guard let self else { return [] }
             var frames = [self.host?.boundaryOccupiedFrame].compactMap { $0 }
-            if self.hider.usesPositionCovers() {
+            if self.hider.usesPositionCovers {
                 let row = self.hider.rowRect()
                 if let edge = AppMenuExtent.shared.rightEdge(on: row), edge > row.minX {
                     frames.append(CGRect(x: row.minX, y: row.minY, width: edge - row.minX, height: row.height))
