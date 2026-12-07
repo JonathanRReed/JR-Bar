@@ -991,6 +991,7 @@ class MonitorSnapshot:
     restore_health: RestoreHealth = RestoreHealth.NOT_ATTEMPTED
     unusable_hooks: tuple[tuple[str, int], ...] = ()
     consume_activity_events: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
+    recovered_attention_events: tuple[CanonicalOperatorEvent, ...] = field(default=(), repr=False, compare=False)
 
     @cached_property
     def agent_group_resolution(self):
@@ -2216,10 +2217,19 @@ class LiveAgentMonitor(LiveSessionMemory):
             self._pending_operator_events = ()
             inbox = self._completion_inbox
             ready = ()
+            recovered_attention = []
             if inbox is not None:
                 events = tuple(event for event in events if not _durable_activity_edge(event, state))
                 ready = inbox.ready(now.timestamp())
-                events += ready
+                live_events = []
+                for event in ready:
+                    # A recovered attention receipt can still reach History.
+                    # Restoring it does not create a fresh transition.
+                    if event.kind is not TransitionKind.COMPLETED and event.source_freshness is SourceFreshness.RESTORED:
+                        recovered_attention.append(event)
+                    else:
+                        live_events.append(event)
+                events += tuple(live_events)
             unusable_hooks = tuple(sorted(self._unusable_hooks.items()))
             health = self.restore_health
             supplemental, project_works = self._snapshot_inputs_locked(state, now)
@@ -2258,7 +2268,10 @@ class LiveAgentMonitor(LiveSessionMemory):
                     return False
             return True
 
-        return replace(snapshot, unusable_hooks=unusable_hooks, consume_activity_events=consume if ready else None)
+        return replace(
+            snapshot, unusable_hooks=unusable_hooks, consume_activity_events=consume if ready else None,
+            recovered_attention_events=tuple(recovered_attention),
+        )
 
     def load_latest_state(self) -> None:
         if self.latest_state_path is None:

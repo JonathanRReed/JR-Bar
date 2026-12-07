@@ -5217,13 +5217,15 @@ class StatusBarController(NSObject):
             ), timezone.utc), COMPLETION_NOTIFY_FRESHNESS_SECONDS)
         ))
         self._completion_summaries = summaries_for_finished(fresh.statuses)
+        snapshot = getattr(self, "last_snapshot", None)
+        recovered_attention = snapshot.recovered_attention_events if isinstance(snapshot, MonitorSnapshot) else ()
         # Canonical edges survive an outage and a coalesced refresh.
         # Keep the row heuristic only for surfaces without a canonical edge.
         attention_entries = []
         attention_notifications = []
         edged = set()
         requests = {request.key: request for request in state.requests} if type(state) is CanonicalOperatorState else {}
-        for event in operator_events:
+        for event in (*operator_events, *recovered_attention):
             if event.kind not in {TransitionKind.REQUEST_OPENED, TransitionKind.FAILED}:
                 continue
             key = event.subject_key
@@ -5285,7 +5287,6 @@ class StatusBarController(NSObject):
                 self._completion_holds_dirty = False
             self._completion_holds = next_pending
             self._held_completions = set(next_pending)
-            snapshot = getattr(self, "last_snapshot", None)
             consume = snapshot.consume_activity_events if isinstance(snapshot, MonitorSnapshot) else None
             committed = consume is None or consume()
             return committed
