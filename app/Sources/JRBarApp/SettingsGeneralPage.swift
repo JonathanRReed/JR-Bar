@@ -136,7 +136,7 @@ struct MenuBarStylePicker: View {
 
     private var markState: StatusMarkState {
         guard current == .mark || current == .markNumbers else { return StatusMarkState() }
-        guard store.isLive, let aggregate = store.core.state?.aggregate else {
+        guard store.isLive, let aggregate = store.core.aggregate else {
             return StatusMarkState()
         }
         let now = Date()

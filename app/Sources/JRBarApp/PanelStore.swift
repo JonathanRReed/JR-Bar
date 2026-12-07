@@ -1387,8 +1387,10 @@ final class PanelStore {
     /// 23h") still leaves the footer's other buttons room. For a quiet
     /// with no clock on it, just the mode word.
     var quietLabel: String? {
-        guard let quiet else { return nil }
+        let stale = core.focusIsStale
+        guard let quiet else { return stale ? "Quiet status unavailable" : nil }
         let word = Self.quietWord(quiet.mode)
+        if stale { return "\(word) · stale" }
         guard let until = quiet.until else { return word }
         return Self.quietLabel(word: word, secondsLeft: until.timeIntervalSince(stalenessReference))
     }

@@ -1844,9 +1844,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let usage = core.isLive ? core.usage : []
         let now = Date()
         var mark = StatusMarkState()
-        if core.isLive, let state = core.state, style == .mark || style == .markNumbers {
+        if core.isLive, let aggregate = core.aggregate, style == .mark || style == .markNumbers {
             let threshold = document?.array("quota_alert_thresholds")?.compactMap(\.doubleValue).min() ?? 90
-            mark = StatusMarkState(working: state.aggregate.active, asks: state.aggregate.needsYou,
+            mark = StatusMarkState(working: aggregate.active, asks: aggregate.needsYou,
                                    failed: core.sessions.filter { $0.signalsFailure(at: now.timeIntervalSince1970) }.count,
                                    quota: StatusMenuLines.tightestQuota(usage, core: core, threshold: threshold, now: now))
         }
