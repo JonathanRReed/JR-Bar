@@ -115,7 +115,11 @@ class _CancelableBudget:
 def _inventory(provider, root, *, checkpoint=None):
     if provider not in local.LOCAL_HISTORY_PROVIDERS:
         return usage._provider_inventory(provider, root, checkpoint=checkpoint)
-    suffixes = (".json",) if provider == "gemini" else (".jsonl", ".sqlite") if provider == "openclaw" else (".jsonl",)
+    suffixes = (".jsonl",)
+    if provider == "gemini":
+        suffixes += (".json",)
+    elif provider == "openclaw":
+        suffixes += (".sqlite",)
     sources = [
         usage._provider_inventory(
             provider,

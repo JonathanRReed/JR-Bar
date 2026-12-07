@@ -15,8 +15,8 @@ The formats come from ccusage's MIT adapters, read as documentation:
   session already recorded and are skipped.
 - Grok: ``$GROK_HOME`` or ``~/.grok/sessions/**/updates.jsonl``, only
   ``turn_completed`` updates, where ``inputTokens`` includes cached reads.
-- Gemini CLI: ``~/.gemini/tmp/*/chats/*.json``, ``messages[]`` of type
-  ``gemini`` with ``tokens.{input, output, cached, thoughts, tool}``.
+- Gemini CLI: JSON and JSONL under ``~/.gemini/tmp/*/chats/``, messages of
+  type ``gemini`` with ``tokens.{input, output, cached, thoughts, tool}``.
 - OpenClaw: ``$OPENCLAW_DIR`` or ``~/.openclaw``, session JSONL and the
   per-agent ``agents/*/agent/openclaw-agent.sqlite`` ``transcript_events``,
   which win over a migrated JSONL copy of the same event.
@@ -49,7 +49,8 @@ PARSER_VERSION = 1
 #: again, so a fix never leaves old rows beside new ones.
 #: 2 (2026-12-06): a timestamp without a zone is UTC, not local time, and
 #: Gemini's tool-use prompt tokens count as input.
-PROVIDER_PARSER_VERSIONS = {"pi": 2, "grok": 2, "gemini": 2, "openclaw": 2}
+#: Gemini 3 reads the last version of each message in JSONL chats.
+PROVIDER_PARSER_VERSIONS = {"pi": 2, "grok": 2, "gemini": 3, "openclaw": 2}
 
 LOCAL_HISTORY_PROVIDERS = ("pi", "grok", "gemini", "openclaw")
 MAX_FILES = 4000
@@ -337,19 +338,34 @@ def scan_gemini_records(root: Path, since_epoch: float, *, files=None) -> list[t
     records = []
     if not root.is_dir():
         return records
-    for path in (_files(root, "*.json", since_epoch) if files is None else files):
+    if files is None:
+        files = (*_files(root, "*.json", since_epoch),
+                 *_files(root, "*.jsonl", since_epoch, MAX_STREAMED_FILE_BYTES))
+    for path in files:
         if path.parent.name != "chats":
             continue
-        try:
-            document = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, ValueError):
-            continue
-        if not isinstance(document, dict) or not isinstance(document.get("messages"), list):
-            continue
+        jsonl = path.suffix == ".jsonl"
+        if jsonl:
+            messages = _json_lines(path)
+            document = next(messages, {})
+        else:
+            try:
+                document = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, ValueError):
+                continue
+            if not isinstance(document, dict) or not isinstance(document.get("messages"), list):
+                continue
+            messages = document["messages"]
         session = f"gemini:{document.get('sessionId') or path.stem}"
         fallback = _epoch(document.get("startTime")) or _epoch(document.get("lastUpdated"))
-        for index, message in enumerate(document["messages"]):
-            if not isinstance(message, dict) or message.get("type") != "gemini":
+        by_message = {}
+        for index, message in enumerate(messages):
+            if not isinstance(message, dict):
+                continue
+            message_id = message.get("id")
+            key = message_id if jsonl and isinstance(message_id, str) and message_id else index
+            by_message.pop(key, None)
+            if message.get("type") != "gemini":
                 continue
             tokens = message.get("tokens")
             if not isinstance(tokens, dict):
@@ -359,10 +375,9 @@ def scan_gemini_records(root: Path, since_epoch: float, *, files=None) -> list[t
                 continue
             uncached, cached, output = _gemini_tokens(tokens)
             model = message.get("model") if isinstance(message.get("model"), str) else "gemini"
-            records.append(
-                ("gemini", session, model[:128], epoch, uncached, cached, 0, output,
-                 f"gemini:{session}:{message.get('id') or index}")
-            )
+            by_message[key] = ("gemini", session, model[:128], epoch, uncached, cached, 0, output,
+                               f"gemini:{session}:{message_id or index}")
+        records.extend(by_message.values())
     return records
 
 

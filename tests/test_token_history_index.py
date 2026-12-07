@@ -958,3 +958,32 @@ def test_off_interrupts_the_writer_integrity_check(tmp_path, monkeypatch):
     with pytest.raises(sqlite3.OperationalError) as caught:
         index._connect()
     assert caught.value.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT
+
+
+def test_gemini_current_jsonl_writer_history_counts_tool_usage(tmp_path, monkeypatch):
+    from jrbar import local_token_history as local
+
+    chats = tmp_path / "project/chats"
+    chats.mkdir(parents=True)
+    stamp = "2026-09-20T23:30:00.000Z"
+    path = chats / "session-2026-09-20T23-30-fixture.jsonl"
+    message = {"id": "fixture-message", "type": "gemini", "model": "gemini-3-flash", "timestamp": stamp}
+    rows = [
+        {"sessionId": "fixture-session", "projectHash": "fixture", "kind": "main",
+         "startTime": stamp, "lastUpdated": stamp},
+        {**message, "tokens": {"input": 100, "output": 5, "total": 105}},
+        {**message, "tokens": {"input": 100, "output": 10, "tool": 40, "thoughts": 5, "cached": 0, "total": 155}},
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    index = TokenHistoryIndex(tmp_path / "state/index.sqlite3", background_build=False)
+    roots = {"gemini": (tmp_path,)}
+    old = {"gemini": {"provider_id": "gemini", "parser_version": 2}}
+    current = {"gemini": {"provider_id": "gemini", "parser_version": local.PROVIDER_PARSER_VERSIONS["gemini"]}}
+    scan = local._SCANNERS["gemini"]
+    monkeypatch.setitem(local._SCANNERS, "gemini", lambda *a, **kw: [])
+    assert not index.scan(roots, source_bindings=old).records
+    monkeypatch.setitem(local._SCANNERS, "gemini", scan)
+    result = index.scan(roots, source_bindings=current)
+    assert [row[4:8] for row in result.records] == [(140, 0, 0, 15)]
+    monkeypatch.setitem(local._SCANNERS, "gemini", lambda *a, **kw: pytest.fail("Reparsed unchanged JSONL"))
+    assert index.scan(roots, source_bindings=current).records == result.records
