@@ -51,16 +51,17 @@ def _live_requests(monitor):
 @pytest.mark.parametrize("resolution", ["next_turn", "denied"])
 def test_same_command_can_open_a_new_ask_after_resolution(hook_session, resolution):
     send, monitor = hook_session()
-    send("PermissionRequest", **ASK)
+    first_call = {**ASK, "tool_use_id": "fixture-first-call"}
+    send("PermissionRequest", **first_call)
     assert len(_live_requests(monitor)) == 1
     if resolution == "next_turn":
-        send("PostToolUse", **ASK)
+        send("PostToolUse", **first_call)
         send("Stop")
         send("UserPromptSubmit")
     else:
-        send("PostToolUseFailure", **ASK, error="denied")
+        send("PostToolUseFailure", **first_call, error="denied")
     assert not _live_requests(monitor)
-    send("PermissionRequest", **ASK)
+    send("PermissionRequest", **ASK, tool_use_id="fixture-next-call")
     assert len(_live_requests(monitor)) == 1
     assert project_attention(monitor.snapshot(), AgentMonitorSettings()).actionable_attention
 
@@ -88,9 +89,9 @@ def test_terminal_hook_closes_open_permission(hook_session, event):
 def test_codex_tool_result_closes_a_local_permission(hook_session):
     send, monitor = hook_session("codex")
     send("UserPromptSubmit", turn_id="turn-fixture")
-    send("PermissionRequest", turn_id="turn-fixture", **ASK)
+    send("PermissionRequest", turn_id="turn-fixture", tool_use_id="fixture-call", **ASK)
     assert len(_live_requests(monitor)) == 1
-    send("PostToolUse", turn_id="turn-fixture", **ASK)
+    send("PostToolUse", turn_id="turn-fixture", tool_use_id="fixture-call", **ASK)
     assert not _live_requests(monitor)
 
 
@@ -106,9 +107,9 @@ def test_two_working_sessions_in_same_folder_keep_separate_rows(hook_session):
 
 def test_worker_permission_stays_quiet_and_its_tool_result_resolves_it(hook_session):
     send, monitor = hook_session()
-    send("PermissionRequest", agent_id="worker-fixture", **ASK)
+    send("PermissionRequest", agent_id="worker-fixture", tool_use_id="fixture-worker-call", **ASK)
     assert len(_live_requests(monitor)) == 1
     settings = replace(AgentMonitorSettings(), subagent_asks_alert=False)
     assert not project_attention(monitor.snapshot(), settings).actionable_attention
-    send("PostToolUse", agent_id="worker-fixture", **ASK)
+    send("PostToolUse", agent_id="worker-fixture", tool_use_id="fixture-worker-call", **ASK)
     assert not _live_requests(monitor)

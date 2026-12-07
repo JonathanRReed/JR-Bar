@@ -371,7 +371,7 @@ def test_late_decide_observation_respects_request_order(shim, sock_dir, monkeypa
     )
     seen = _Seen()
     entered, release = threading.Event(), threading.Event()
-    ask = {**PERMISSION, "turn_id": "turn-1"}
+    ask = {**PERMISSION, "turn_id": "turn-1", "tool_use_id": "fixture-permission-call"}
 
     def process(request):
         processor(request)
@@ -410,6 +410,7 @@ def test_late_decide_observation_respects_request_order(shim, sock_dir, monkeypa
         if completion:
             done = {**ask, "hook_event_name": "PostToolUse"}
             if later_event == "other_completion":
+                done["tool_use_id"] = "fixture-other-call"
                 done["tool_input"] = {"command": "other command"}
             with _spawn(shim, sock_dir, provider, done) as post:
                 assert post.communicate(timeout=5) == (b"", b"")

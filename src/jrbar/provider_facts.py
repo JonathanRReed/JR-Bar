@@ -324,11 +324,6 @@ def work_key_from_payload(payload: object) -> WorkKey | None:
     return WorkKey(source_key, work_id)
 
 
-def late_observation_order_key(key: RequestKey) -> RequestKey:
-    """Keep derived result order separate from live request order."""
-    return RequestKey(key.work_key, RequestIdentifier(f"observation:{key.request_id.value}"))
-
-
 def request_key_from_payload(payload: object) -> RequestKey | None:
     """Decode only the exact built-in-dict v1 request-key shape."""
     components = _decode_key_components(payload, _REQUEST_KEY_FIELDS)

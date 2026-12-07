@@ -67,7 +67,6 @@ from .provider_facts import (
     WorkIdentifier,
     WorkKey,
     WorkLifecycle,
-    late_observation_order_key,
     safe_label_is_valid,
 )
 from .provider_facts import (
@@ -1736,13 +1735,6 @@ def minimize_hook_event(
         request_id = _record_request_identifier(record)
     event = rule.event_name
     tool_result_id = tool_call_request_id(record) if event in _TOOL_CALL_EVENTS else None
-    if (
-        request_id is None and tool_result_id is None
-        and record.provider in {"claude", "codex"}
-        and event in {ProviderEventName.POST_TOOL_USE, ProviderEventName.POST_TOOL_USE_FAILURE}
-    ):
-        # An unkeyed result only orders a late read-only observation.
-        request_id = _derived_request_identifier(record)
     notification_kind = None
     if rule.event_name is ProviderEventName.NOTIFICATION:
         notification_present, notification_kind = _notification_kind(
@@ -2001,6 +1993,8 @@ def provider_facts_for_record(
         request_ids = tuple(dict.fromkeys(
             request_id for request_id in (record.provider_request_id, record.tool_result_id)
             if request_id is not None
+            and not (record.source_key.provider_id in {"claude", "codex"}
+                     and record.event_name in _TOOL_RESULT_EVENTS and request_id.value.startswith("derived:"))
         ))
         if not request_ids:
             if rule.request_state is ProviderRequestState.LIVE:
@@ -2015,12 +2009,7 @@ def provider_facts_for_record(
         else:
             request_facts = tuple(
                 ProviderRequestFact(
-                    key=(
-                        late_observation_order_key(RequestKey(work_key, request_id))
-                        if record.source_key.provider_id in {"claude", "codex"}
-                        and record.event_name in _TOOL_RESULT_EVENTS and request_id.value.startswith("derived:")
-                        else RequestKey(work_key, request_id)
-                    ),
+                    key=RequestKey(work_key, request_id),
                     state=ProviderRequestState.UNKNOWN if record.observation_only else rule.request_state,
                     request_kind=RequestKind.UNKNOWN if record.observation_only else rule.request_kind,
                     next_actor=(

@@ -47,7 +47,6 @@ from .provider_facts import (
     WorkLifecycle,
     _is_finite_nonnegative_number,
     compare_watermarks,
-    late_observation_order_key,
     request_key_from_payload,
     request_key_to_payload,
     safe_label_is_default,
@@ -2132,10 +2131,6 @@ def reduce_operator_state(
             if fact._transcript_admission is not None and not exact_result:
                 continue
             mark = request_marks.get(fact.key)
-            if fact.state is ProviderRequestState.UNKNOWN and fact.key.request_id.value.startswith("derived:"):
-                settled = request_marks.get(late_observation_order_key(fact.key))
-                if settled is not None and compare_watermarks(fact.watermark, settled.watermark) is not WatermarkOrder.NEWER:
-                    continue
             authority = max(mark.authority, batch.observation_authority) if exact_result else batch.observation_authority
             coverage = mark if mark is not None else floors.get(fact.key.work_key.source_key) if replay_needs_coverage else None
             if not exact_result and coverage is not None and (

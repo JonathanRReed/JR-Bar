@@ -9,8 +9,8 @@ from tests.hook_sequence import HookSequence
 @pytest.mark.parametrize(
     ("provider", "ask", "fields", "unmapped"),
     [
-        ("claude", "PermissionRequest", {}, "PermissionDenied"),
-        ("codex", "PermissionRequest", {}, "PostToolUseFailure"),
+        ("claude", "PermissionRequest", {}, "StopCancelled"),
+        ("codex", "PermissionRequest", {}, "Elicitation"),
         ("devin", "PermissionRequest", {}, "PostToolUseFailure"),
         ("grok", "Notification", {"notification_type": "permission_prompt"}, "Elicitation"),
         ("opencode", "PermissionRequest", {}, "SubagentStop"),
