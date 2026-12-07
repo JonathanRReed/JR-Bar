@@ -79,10 +79,10 @@ def test_transcript_lifecycle_edges_bypass_coalescing_while_detail_changes_do_no
     import threading
     from types import MethodType
 
-    from jrbar.transcript_runtime import TranscriptReplay
+    from jrbar.transcript_runtime import TranscriptFallbackBatch, TranscriptReplay
 
     edge = method('daemon_controller.py', '_event_refresh_edge', {})
-    namespace = dict(TranscriptFallbackBatch=SimpleNamespace, TranscriptReplay=TranscriptReplay,
+    namespace = dict(TranscriptFallbackBatch=TranscriptFallbackBatch, TranscriptReplay=TranscriptReplay,
                      TRANSCRIPT_CHUNK_RECORDS=32, TRANSCRIPT_CHUNK_CPU_SECONDS=0.005,
                      _legacy=SimpleNamespace(log_status_bar=lambda _: None),
                      time=SimpleNamespace(thread_time=lambda: 0))
@@ -103,8 +103,7 @@ def test_transcript_lifecycle_edges_bypass_coalescing_while_detail_changes_do_no
         target._event_refresh_edge = MethodType(edge, target)
         target.applyTranscriptReplayChunk_ = MethodType(chunk, target)
         target._apply_transcript_replay_chunk = MethodType(apply_chunk, target)
-        batch = SimpleNamespace(monitor_identity=id(transcript_monitor), generation=1, accepted=True,
-                                records=(SimpleNamespace(logged_at=100),), signature='fixture')
+        batch = TranscriptFallbackBatch(1, id(transcript_monitor), 'fixture', (SimpleNamespace(logged_at=100),))
         apply(target, batch)
         assert calls == [dict(urgent=change != 'detail')]
 
