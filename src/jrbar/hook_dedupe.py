@@ -7,7 +7,8 @@ import json
 import os
 import stat
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from .private_io import ensure_private_directory
@@ -101,9 +102,7 @@ class HookEventDeduplicator:
             return False
         if not callable(callback):
             raise TypeError("callback must be callable")
-        descriptor = self._open()
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
+        with self.write_lock() as descriptor:
             tokens = self._read_locked(descriptor)
             if event_token in tokens:
                 return False
@@ -113,6 +112,14 @@ class HookEventDeduplicator:
                 tokens = tokens[-self.max_tokens :]
             self._write_locked(descriptor, tokens)
             return True
+
+    @contextmanager
+    def write_lock(self) -> Iterator[int]:
+        """Serialize changes to a hook log with the normal append path."""
+        descriptor = self._open()
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield descriptor
         finally:
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_UN)

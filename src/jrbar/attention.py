@@ -144,7 +144,6 @@ class AttentionProjection:
 # already governs mode mapping in the collector.
 _FAILURE_EVENTS = {
     "StopFailure",
-    "PermissionDenied",
 }
 
 
@@ -495,7 +494,7 @@ def mark_stale_asks(
             process_alive=True,
             stale_after_seconds=stale_after_seconds,
         )
-        stale = standing is not AskStanding.CURRENT
+        stale = row.source_status.restored_ask or standing is not AskStanding.CURRENT
         return row if stale == row.ask_may_be_stale else replace(row, ask_may_be_stale=stale)
 
     visible = tuple(marked(row) for row in projection.visible_rows)

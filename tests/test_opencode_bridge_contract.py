@@ -89,7 +89,7 @@ def home(tmp_path: Path) -> Path:
 
 
 def test_the_current_template_carries_the_v3_marker() -> None:
-    assert OPENCODE_PLUGIN_MARKER == "jrbar-opencode-plugin-v3"
+    assert OPENCODE_PLUGIN_MARKER == "jrbar-opencode-plugin-v4"
     source = opencode_plugin_source_for_arguments(_arguments(Path("/synthetic/opencode.jsonl")))
     assert source.startswith(f"// {OPENCODE_PLUGIN_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(")
 
@@ -346,7 +346,19 @@ _BRIDGE_CASES = (
         {"hook_event_name": "PostToolUse", "session_id": _SESSION, "request_id": _QUESTION},
     ),
     (_SESSION_IDLE, {"hook_event_name": "Stop", "session_id": _SESSION}),
-    (_SESSION_ERROR, {"hook_event_name": "StopFailure", "session_id": _SESSION}),
+    (_SESSION_ERROR, {"hook_event_name": "StopFailure", "session_id": _SESSION, "error": "UnknownError"}),
+    (
+        {"type": "session.error", "properties": {"sessionID": _SESSION, "error": "Connection reset by peer"}},
+        {"hook_event_name": "StopFailure", "session_id": _SESSION, "error": "UnclassifiedError"},
+    ),
+    (
+        {"type": "session.error", "properties": {"sessionID": _SESSION, "error": {"name": "MessageAbortedError"}}},
+        {"hook_event_name": "Interrupt", "session_id": _SESSION},
+    ),
+    (
+        {"type": "session.error", "properties": {"sessionID": _SESSION, "error": {"name": "APIError", "data": {"statusCode": 429}}}},
+        {"hook_event_name": "StopFailure", "session_id": _SESSION, "error": "rate_limit"},
+    ),
 )
 
 _EPOCH = 1_800_000_000.0

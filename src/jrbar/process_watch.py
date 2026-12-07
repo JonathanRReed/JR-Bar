@@ -288,6 +288,11 @@ class ProcessExitSet:
         return changed
 
     @property
+    def alive(self) -> bool:
+        with self._lock:
+            return not self._closed
+
+    @property
     def watching_mounts(self) -> bool:
         with self._lock:
             return not self._closed and self._on_mount is not None

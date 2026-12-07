@@ -84,6 +84,16 @@ _HOOK_PROVIDERS: Final = frozenset(
 )
 
 
+def finite_hook_number(value: object) -> float | None:
+    if type(value) not in (int, float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 class HookIngressDisposition(str, Enum):
     ACCEPTED = "accepted"
     REFUSED_FULL = "refused_full"
@@ -122,20 +132,14 @@ class HookIngressRequest:
             or not MIN_HOOK_DECISION_WAIT_MS <= self.decide_ms <= MAX_HOOK_DECISION_WAIT_MS
         ):
             raise ValueError("invalid hook ingress request")
-        if self.queued_at_epoch is not None and (
-            isinstance(self.queued_at_epoch, bool)
-            or not isinstance(self.queued_at_epoch, (int, float))
-            or not math.isfinite(float(self.queued_at_epoch))
-            or float(self.queued_at_epoch) <= 0.0
-        ):
-            raise ValueError("invalid hook ingress request")
-        if self.ppid_start is not None and (
-            isinstance(self.ppid_start, bool)
-            or not isinstance(self.ppid_start, (int, float))
-            or not math.isfinite(float(self.ppid_start))
-            or float(self.ppid_start) < 0.0
-        ):
-            raise ValueError("invalid hook ingress request")
+        if self.queued_at_epoch is not None:
+            queued_at = finite_hook_number(self.queued_at_epoch)
+            if queued_at is None or queued_at <= 0.0:
+                raise ValueError("invalid hook ingress request")
+        if self.ppid_start is not None:
+            started = finite_hook_number(self.ppid_start)
+            if started is None or started < 0.0:
+                raise ValueError("invalid hook ingress request")
         if (
             type(self.provider) is not str
             or self.provider not in _HOOK_PROVIDERS
@@ -249,7 +253,7 @@ def _peek_provider(payload: bytes, header_at: int, header_size: int) -> str | No
         return None
     try:
         return _known_provider(json.loads(payload[header_at:header_at + header_size].decode("utf-8")))
-    except (TypeError, UnicodeError, ValueError):
+    except (RecursionError, TypeError, UnicodeError, ValueError):
         return None
 
 
@@ -287,7 +291,7 @@ def _decode_hook_ingress_request(payload: bytes) -> tuple[HookIngressRequest | N
             object_pairs_hook=_strict_object,
             parse_constant=_reject_constant,
         )
-    except (TypeError, UnicodeError, ValueError):
+    except (RecursionError, TypeError, UnicodeError, ValueError):
         return None, "bad_header", None
     provider = _known_provider(document)
     try:
@@ -307,13 +311,12 @@ def _decode_hook_ingress_request(payload: bytes) -> tuple[HookIngressRequest | N
     ):
         return None, "bad_fields", provider
     ppid = document.get("ppid")
-    ppid_start = document.get("ppid_start")
+    raw_start = document.get("ppid_start")
+    ppid_start = finite_hook_number(raw_start)
     decide_ms = document.get("decide_ms")
     if ppid is not None and type(ppid) is not int:
         return None, "bad_fields", provider
-    if ppid_start is not None and (
-        type(ppid_start) not in (int, float) or not math.isfinite(float(ppid_start))
-    ):
+    if raw_start is not None and ppid_start is None:
         return None, "bad_fields", provider
     if decide_ms is not None and type(decide_ms) is not int:
         return None, "bad_fields", provider
@@ -340,7 +343,7 @@ def _decode_hook_ingress_request(payload: bytes) -> tuple[HookIngressRequest | N
             document["log_path"],
             body,
             ppid=ppid,
-            ppid_start=None if ppid_start is None else float(ppid_start),
+            ppid_start=ppid_start,
             decide_ms=decide_ms,
             kind=kind,
         ), None, None
@@ -411,8 +414,7 @@ def _valid_timeout(value: object) -> bool:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
-        and math.isfinite(float(value))
-        and 0.0 < float(value) <= 1.0
+        and 0.0 < value <= 1.0
     )
 
 

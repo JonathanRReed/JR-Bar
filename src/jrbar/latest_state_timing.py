@@ -51,7 +51,7 @@ def source_timing_from_payload(payload, source_key_from_payload) -> tuple:
             and not isinstance(since, bool)
             and type(confirmations) is int
         ):
-            entries.append(_SourceTimingState(source, float(since), confirmations))
+            entries.append(_SourceTimingState(source, since, confirmations))
     return tuple(entries)
 
 

@@ -147,3 +147,27 @@ def test_resumed_old_directory_tail_revives_session_without_prompt(tmp_path) -> 
     assert snapshot.statuses[0].session_id == SESSION
     assert snapshot.statuses[0].mode is AgentMode.WORKING
     assert snapshot.aggregate.mode is AgentMode.WORKING
+
+
+@pytest.mark.parametrize(("info", "is_capacity"), [
+    ("rate_limit_exceeded", True),
+    ("server_overloaded", True),
+    ("session_budget_exceeded", True),
+    ("unauthorized", False),
+    ({"response_stream_disconnected": {"http_status_code": 502}}, False),
+])
+def test_transcript_preserves_typed_terminal_outcome_in_the_live_monitor(info, is_capacity):
+    from jrbar.failure_policy import signals_failure
+    from jrbar.operator_state import BootIdentifier, ClockSample
+
+    event = _event({"type": "task_complete", "error": {"codex_error_info": info}})
+    now = event.logged_at
+    monitor = collector_module.LiveAgentMonitor(
+        clock_sampler=lambda: ClockSample(now.timestamp(), 100.0, BootIdentifier("fixture")),
+    )
+    monitor.ingest_record(event)
+    work = monitor.operator_state.works[0]
+    assert work.lifecycle.value == "failed"
+    status = next(iter(monitor.current_statuses_by_key().values()))
+    assert status.is_capacity_limited is is_capacity
+    assert signals_failure(status, now=now) is not is_capacity

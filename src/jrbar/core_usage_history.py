@@ -10,6 +10,7 @@ output, dedupe)``.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import tomllib
@@ -21,7 +22,6 @@ from typing import Any, Final
 
 from . import usage_stats
 from .local_token_history import LOCAL_HISTORY_PROVIDERS
-from .state_paths import default_state_dir
 
 RANGE_DAYS: Final = {"7d": 7, "30d": 30, "90d": 90, "365d": 365}
 HOURS_SHOWN: Final = 7 * 24
@@ -388,7 +388,7 @@ def scan_provider_pass(
     # provider_extra_homes), each real folder once.
     options = {} if seconds is None else {"budget": usage_stats.ScanBudget(seconds)}
     totals = scan_usage_all_homes(
-        default_state_dir() / "usage-scan-cache.json",
+        None,
         aggregate=True,
         since_epoch=start.timestamp(),
         provider_ids=(provider,),
@@ -695,14 +695,13 @@ class UsageHistoryService:
                 try:
                     if error is not None:
                         self._log(f"core: usage history scan {provider} {range_name} failed: {error}")
-                    else:
-                        still = f" reading={reading}" if reading else ""
-                        self._log(
-                            f"core: usage history scan {provider} {range_name} {finished - started:.1f}s "
-                            f"records={document['records'] if document else 0}{still}"
-                        )
                 except Exception:
                     pass
+            if error is None:
+                logging.getLogger(__name__).debug(
+                    "core: usage history scan %s %s %.1fs records=%d reading=%d",
+                    provider, range_name, finished - started, document["records"] if document else 0, reading,
+                )
             if self._publish is not None and owed:
                 try:
                     if document is not None:

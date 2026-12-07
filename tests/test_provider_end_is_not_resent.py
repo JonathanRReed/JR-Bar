@@ -22,7 +22,7 @@ import pytest
 
 from jrbar import process_registry as pr
 from jrbar.collector import LiveAgentMonitor
-from jrbar.completions import detect_completion_batch
+from jrbar.completions import canonical_current_statuses, detect_completion_batch
 from jrbar.hook import HookProcessingOutcome, process_hook_payload
 from jrbar.liveness_sweep import LIVE_MODES, reap_dead_agents
 from jrbar.models import AgentMode, AgentStatus, ParentLink
@@ -60,6 +60,7 @@ class Desk:
         self.resent: list[dict] = []
         self.finished: list[str] = []
         self.previous_modes: dict[str, AgentMode] = {}
+        self.held_completions = set()
         # While set, every synthetic end the sweep writes fails (a wedged disk).
         self.wedged = False
 
@@ -109,10 +110,11 @@ class Desk:
 
     def tick(self) -> None:
         """A refresh: the completion check the daemon runs on every change."""
-        statuses = self.monitor.snapshot().statuses
-        batch = detect_completion_batch(self.previous_modes, statuses, _at(self.now))
+        snapshot = self.monitor.snapshot()
+        statuses = (*snapshot.statuses, *snapshot.stale_statuses)
+        batch = detect_completion_batch(self.previous_modes, statuses, _at(self.now), held=self.held_completions)
         self.finished.extend(status.agent_id for status in batch.statuses)
-        self.previous_modes = {status.agent_id: status.mode for status in statuses}
+        self.previous_modes = {key: row.mode for key, row in canonical_current_statuses(statuses).items()}
 
     def wait(self, seconds: float, *, every: float = 5.0) -> None:
         end = self.now + seconds

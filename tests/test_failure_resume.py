@@ -32,7 +32,7 @@ def test_hook_or_transcript_resume_clears_canonical_failed_lifecycle(provider, e
     monitor = LiveAgentMonitor(clock_sampler=lambda: ClockSample(NOW.timestamp() + 2, 102, BootIdentifier("boot:fixture")))
     for delta, name in ((0, "StopFailure"), (1, event)):
         monitor.ingest_record(HookEvent(provider, NOW + timedelta(seconds=delta), name,
-                                       {"session_id": "fixture", "tool_name": "Read", "antigravity": {"conversationId": "fixture"}}, session_id="fixture", tool_name="Read"))
+                                       {"session_id": "fixture", "tool_name": "Read", "error": "server_error", "antigravity": {"conversationId": "fixture"}}, session_id="fixture", tool_name="Read"))
     snapshot = monitor.snapshot()
     assert snapshot.statuses[0].mode in {AgentMode.WORKING, AgentMode.TOOL_RUNNING}
     assert snapshot.operator_state.works[0].lifecycle.value == "active"
@@ -54,7 +54,7 @@ def test_t3_claude_child_failure_never_signals_and_newer_tool_clears_it():
 def test_newer_transcript_activity_resumes_a_failed_direct_hook(provider, event):
     monitor = LiveAgentMonitor(clock_sampler=lambda: ClockSample(NOW.timestamp() + 2, 102, BootIdentifier("boot:fixture")))
     for delta, name in ((0, "StopFailure"), (1, event)):
-        raw = {"session_id": "fixture", "tool_name": "Read", "request_id": "fixture-tool"}
+        raw = {"session_id": "fixture", "tool_name": "Read", "request_id": "fixture-tool", "error": "server_error"}
         if delta:
             raw["source"] = provider + "-transcripts"
         monitor.ingest_record(HookEvent(provider, NOW + timedelta(seconds=delta), name, raw,

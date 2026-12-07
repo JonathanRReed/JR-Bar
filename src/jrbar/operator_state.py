@@ -21,7 +21,7 @@ from itertools import chain
 from types import MappingProxyType
 from typing import Final
 
-from .ask_lifetime import ask_dismissal_key
+from .ask_lifetime import ASK_EXPIRES_UNANSWERED_SECONDS, ask_dismissal_key
 from .capacity_types import SourceKey
 from .claude_activity import ClaudeObservations
 from .provider_contracts import DiagnosticIdentifier
@@ -44,6 +44,7 @@ from .provider_facts import (
     WatermarkOrder,
     WorkKey,
     WorkLifecycle,
+    _is_finite_nonnegative_number,
     compare_watermarks,
     request_key_from_payload,
     request_key_to_payload,
@@ -85,6 +86,10 @@ _TERMINAL_WORK_LIFECYCLES: Final = frozenset(
 # enum lives in provider_adapters, which this module must not import
 # (adapters are upstream of the reducer).
 _SESSION_END_EVENT: Final = "session_end"
+# One-shot hooks can leave concurrently. A late Stop only fills in a recent
+# teardown for the same turn. The teardown remains the ordering watermark.
+TEARDOWN_STOP_GRACE_SECONDS: Final = 1.0
+UNKNOWN_PROMPT_SEQUENCE: Final = -1
 
 
 def active_silence_seconds_for(provider_id: str | None) -> float:
@@ -225,10 +230,6 @@ class OperatorStateValidationError(ValueError):
     """Canonical operator input failed closed at the pure boundary."""
 
 
-def _is_finite_nonnegative_number(value: object) -> bool:
-    return type(value) in {int, float} and math.isfinite(value) and value >= 0.0
-
-
 def _source_sort_key(source: SourceKey) -> tuple[str, str, str, str]:
     return (
         source.provider_id,
@@ -362,6 +363,12 @@ class CanonicalWorkTruth:
     timing_uncertain: bool
     terminal_cause: ProviderTerminalCause = ProviderTerminalCause.NONE
     observed_at_epoch: float | None = None
+    teardown_after: ProviderWatermark | None = None
+    turn_started_at_epoch: float | None = None
+    cursor_worker: bool = False
+    # None means no prompt superseded an earlier turn. An unsequenced
+    # superseding prompt uses UNKNOWN_PROMPT_SEQUENCE.
+    superseding_prompt_sequence: int | None = None
 
     def __post_init__(self) -> None:
         if type(self.watermark) is not ProviderWatermark:
@@ -384,6 +391,14 @@ class CanonicalWorkTruth:
             and self.safe_label.isprintable()
             and type(self.terminal_cause) is ProviderTerminalCause
             and type(self.timing_uncertain) is bool
+            and type(self.cursor_worker) is bool
+            and (not self.cursor_worker or self.key.source_key.provider_id == "cursor")
+            and (
+                self.superseding_prompt_sequence is None
+                or (type(self.superseding_prompt_sequence) is int
+                    and self.superseding_prompt_sequence >= UNKNOWN_PROMPT_SEQUENCE
+                    and self.key.source_key.adapter_id == "hooks")
+            )
             and type(self.request_keys) is tuple
             and all(type(key) is RequestKey and key.work_key == self.key for key in self.request_keys)
         ):
@@ -398,6 +413,10 @@ class CanonicalWorkTruth:
             expected_provider = "codex" if self.terminal_cause is ProviderTerminalCause.CODEX_USAGE_LIMIT else "claude"
             if self.key.source_key.provider_id != expected_provider or self.lifecycle is not WorkLifecycle.FAILED or self.next_actor is not NextActor.NONE:
                 raise OperatorStateValidationError("invalid canonical terminal cause")
+        if self.terminal_cause is ProviderTerminalCause.CAPACITY_LIMIT and (
+            self.lifecycle is not WorkLifecycle.FAILED or self.next_actor is not NextActor.NONE
+        ):
+            raise OperatorStateValidationError("invalid canonical terminal cause")
         request_keys = tuple(sorted(self.request_keys, key=_request_sort_key))
         if len(request_keys) != len(set(request_keys)):
             raise OperatorStateValidationError("invalid canonical work truth")
@@ -421,6 +440,7 @@ class CanonicalRequestTruth:
         repr=False,
     )
     observed_at_epoch: float | None = None
+    restored_episode: bool = False
 
     def __post_init__(self) -> None:
         if type(self.watermark) is not ProviderWatermark:
@@ -466,6 +486,7 @@ class CanonicalOperatorEvent:
     occurred_at_epoch: float
     source_freshness: SourceFreshness
     terminal_cause: ProviderTerminalCause = ProviderTerminalCause.NONE
+    began_at_epoch: float | None = None
 
     def __post_init__(self) -> None:
         if not (
@@ -1061,13 +1082,16 @@ def _codex_usage_limit_can_close_direct_work(
     )
 
 
-def _activity_can_resume_failed_work(
+def _activity_can_resume_ended_work(
     existing: CanonicalWorkTruth | None, batch: ProviderFactBatch, fact: ProviderWorkFact,
 ) -> bool:
-    """New provider activity ends failure, including a newer transcript turn."""
+    """A newer transcript turn can resume a failed or interrupted session."""
     return (
         existing is not None
-        and existing.lifecycle is WorkLifecycle.FAILED
+        and (
+            existing.lifecycle is WorkLifecycle.FAILED
+            or (existing.lifecycle is WorkLifecycle.UNKNOWN and existing.next_actor is NextActor.NONE)
+        )
         and fact.lifecycle is WorkLifecycle.ACTIVE
         and fact.next_actor is NextActor.PROVIDER
         and batch.observation_authority is ObservationAuthority.FALLBACK_OBSERVATION
@@ -1415,6 +1439,27 @@ def _is_degradation(current: SourceHealth, candidate: SourceHealth) -> bool:
     return current is SourceHealth.HEALTHY and candidate is not SourceHealth.HEALTHY
 
 
+def stop_completes_recent_teardown(
+    fact: ProviderWorkFact, work: CanonicalWorkTruth | None,
+) -> bool:
+    """Accept only a real Stop from the turn immediately before teardown."""
+    return (
+        fact.terminal_event == "stop"
+        and work is not None
+        and work.teardown_after is not None
+        and abs(fact.watermark.occurred_at_epoch - work.watermark.occurred_at_epoch)
+        <= TEARDOWN_STOP_GRACE_SECONDS
+        and compare_watermarks(fact.watermark, work.teardown_after) is WatermarkOrder.NEWER
+        # Across a prompt boundary wall stamps can put an old Stop after the
+        # new prompt. Only provider sequence order can prove it belongs here.
+        and (
+            work.superseding_prompt_sequence is None
+            or (fact.watermark.sequence is not None
+                and 0 <= work.superseding_prompt_sequence < fact.watermark.sequence)
+        )
+    )
+
+
 def _work_transition(
     previous: CanonicalWorkTruth | None,
     lifecycle: WorkLifecycle,
@@ -1439,6 +1484,7 @@ def _event(
     freshness: SourceFreshness,
     *,
     terminal_cause: ProviderTerminalCause = ProviderTerminalCause.NONE,
+    began_at_epoch: float | None = None,
 ) -> CanonicalOperatorEvent:
     key = SemanticEventKey(subject, kind, watermark)
     return CanonicalOperatorEvent(
@@ -1449,6 +1495,7 @@ def _event(
         watermark.occurred_at_epoch,
         freshness,
         terminal_cause,
+        began_at_epoch,
     )
 
 
@@ -1533,6 +1580,8 @@ def _new_request_truth(
             RequestPhase.UNKNOWN_EXPIRED,
             RequestPhase.STALE_HOLD,
         }
+        if previous is not None and previous.restored_episode and previous.phase is RequestPhase.STALE_HOLD:
+            reopening = False
         if restored or source_freshness is not SourceFreshness.FRESH:
             phase = RequestPhase.STALE_HOLD
         else:
@@ -1580,6 +1629,10 @@ def _new_request_truth(
             eligible_elapsed_seconds=eligible,
             _observation_authority=observation_authority,
             observed_at_epoch=replay_observed_at,
+            restored_episode=(
+                previous is not None and previous.restored_episode
+                and semantic_key == previous.semantic_event_key
+            ),
         ),
         transition,
     )
@@ -1665,6 +1718,10 @@ def reduce_operator_state(
     if len(acknowledged_requests) > MAX_CANONICAL_REQUESTS:
         raise OperatorStateValidationError("invalid acknowledged requests")
 
+    if batch.unusable_hook:
+        record_diagnostics = tuple(ReducerDiagnostic(item.identifier, item.count) for item in batch.diagnostics)
+        return ReductionResult(previous, (), frozenset(), record_diagnostics)
+
     diagnostics: dict[str, int] = {}
     previous_works = previous.works_by_key
     works = previous_works
@@ -1737,7 +1794,7 @@ def reduce_operator_state(
         and batch.observation_authority < current_source_authority
     )
     typed_terminal_exception = any(
-        _activity_can_resume_failed_work(previous_works.get(fact.key), batch, fact)
+        _activity_can_resume_ended_work(previous_works.get(fact.key), batch, fact)
         or _codex_usage_limit_can_close_direct_work(
             previous_works.get(fact.key),
             batch,
@@ -1817,17 +1874,35 @@ def reduce_operator_state(
                 )
 
     work_events: dict[WorkKey, CanonicalOperatorEvent] = {}
+    if (
+        decision.semantic_allowed and not authority_blocked and not restored_batch
+        and not (minted_replay and not replay)
+        and batch.observation_authority >= ObservationAuthority.DIRECT_PROVIDER_OBSERVATION
+    ):
+        for fact in batch.work_facts:
+            existing = previous_works.get(fact.key)
+            if stop_completes_recent_teardown(fact, existing):
+                assert existing is not None
+                edit_works()[fact.key] = replace(existing, teardown_after=None)
+                work_events[fact.key] = _event(
+                    fact.key, TransitionKind.COMPLETED, fact.watermark, batch.source_freshness,
+                    began_at_epoch=existing.turn_started_at_epoch,
+                )
+
     superseded_requests: list[ProviderRequestFact] = []
     if semantic_allowed:
         for fact in batch.work_facts:
             existing = previous_works.get(fact.key)
+            # Only the reconciliation above can accept a Stop after teardown.
+            if existing is not None and existing.teardown_after is not None and fact.terminal_event == "stop":
+                continue
             mark = work_marks.get(fact.key)
             coverage = mark if mark is not None else floors.get(fact.key.source_key) if replay_needs_coverage else None
             if coverage is not None and (
                 compare_watermarks(fact.watermark, coverage.watermark) is not WatermarkOrder.NEWER
                 or (batch.observation_authority < coverage.authority
                     and not _codex_usage_limit_can_close_direct_work(existing, batch, fact)
-                    and not _activity_can_resume_failed_work(existing, batch, fact))
+                    and not _activity_can_resume_ended_work(existing, batch, fact))
             ):
                 continue
             order = (
@@ -1844,7 +1919,7 @@ def reduce_operator_state(
                 and existing.source_freshness is SourceFreshness.FRESH
                 and not existing.timing_uncertain
                 and batch.observation_authority < existing.observation_authority
-                and not _activity_can_resume_failed_work(existing, batch, fact)
+                and not _activity_can_resume_ended_work(existing, batch, fact)
                 and not _codex_usage_limit_can_close_direct_work(
                     existing,
                     batch,
@@ -1855,9 +1930,26 @@ def reduce_operator_state(
                     diagnostics.get("lower_authority_fact_ignored", 0) + 1
                 )
                 continue
+            teardown = fact.terminal_event == _SESSION_END_EVENT
+            keep_outcome = teardown and existing is not None and (
+                existing.lifecycle is WorkLifecycle.FAILED
+                or (existing.lifecycle is WorkLifecycle.UNKNOWN and existing.next_actor is NextActor.NONE)
+            )
+            lifecycle = existing.lifecycle if keep_outcome else fact.lifecycle
+            began_at = existing.turn_started_at_epoch if existing is not None else None
+            superseding_prompt_sequence = existing.superseding_prompt_sequence if existing is not None else None
+            if fact.starts_turn and began_at is not None and fact.key.source_key.adapter_id == "hooks":
+                sequence = fact.watermark.sequence
+                superseding_prompt_sequence = sequence if sequence is not None else UNKNOWN_PROMPT_SEQUENCE
+            if fact.starts_turn or (
+                lifecycle in {WorkLifecycle.ACTIVE, WorkLifecycle.WAITING}
+                and (existing is None or existing.lifecycle not in {WorkLifecycle.ACTIVE, WorkLifecycle.WAITING})
+            ):
+                began_at = fact.watermark.occurred_at_epoch
+            cursor_worker = fact.cursor_worker or (existing is not None and existing.cursor_worker)
             edit_works()[fact.key] = CanonicalWorkTruth(
                 key=fact.key,
-                lifecycle=fact.lifecycle,
+                lifecycle=lifecycle,
                 watermark=fact.watermark,
                 observation_authority=batch.observation_authority,
                 source_health=batch.source_health,
@@ -1883,11 +1975,28 @@ def reduce_operator_state(
                     )
                     else fact.safe_label
                 ),
-                parent_key=fact.parent_key,
+                parent_key=(
+                    existing.parent_key
+                    if cursor_worker and fact.parent_key is None and existing is not None
+                    else fact.parent_key
+                ),
+                cursor_worker=cursor_worker,
                 request_keys=existing.request_keys if existing is not None else (),
                 timing_uncertain=fact.key.source_key in decision.uncertain_sources,
-                terminal_cause=fact.terminal_cause,
-                observed_at_epoch=replay_observed,
+                terminal_cause=existing.terminal_cause if keep_outcome else fact.terminal_cause,
+                observed_at_epoch=existing.observed_at_epoch if keep_outcome else replay_observed,
+                turn_started_at_epoch=began_at,
+                superseding_prompt_sequence=superseding_prompt_sequence,
+                teardown_after=(
+                    existing.watermark
+                    if fact.terminal_event == _SESSION_END_EVENT
+                    and fact.key.source_key.adapter_id == "hooks"
+                    and existing is not None
+                    and existing.lifecycle in {WorkLifecycle.IDLE, WorkLifecycle.ACTIVE, WorkLifecycle.WAITING}
+                    else existing.teardown_after
+                    if fact.terminal_event == _SESSION_END_EVENT and existing is not None
+                    else None
+                ),
             )
             work_marks[fact.key] = RetainedOrderMark(fact.watermark, max(batch.observation_authority, mark.authority if mark is not None else batch.observation_authority),
                                                    works[fact.key].observed_at_epoch)
@@ -1910,8 +2019,8 @@ def reduce_operator_state(
                                 fact.watermark,
                             )
                         )
-            transition = _work_transition(existing, fact.lifecycle)
-            if transition is not None and not restored_batch:
+            transition = _work_transition(existing, lifecycle)
+            if transition is not None and not restored_batch and not teardown:
                 work_events[fact.key] = _event(
                     fact.key,
                     transition,
@@ -1919,6 +2028,7 @@ def reduce_operator_state(
                     batch.source_freshness,
                     terminal_cause=(fact.terminal_cause if transition is TransitionKind.FAILED
                                     else ProviderTerminalCause.NONE),
+                    began_at_epoch=began_at if transition is TransitionKind.COMPLETED else None,
                 )
             if (
                 fact.lifecycle in _TERMINAL_WORK_LIFECYCLES
@@ -1940,9 +2050,6 @@ def reduce_operator_state(
                         )
                         and child.lifecycle not in _TERMINAL_WORK_LIFECYCLES
                     ):
-                        child_transition = _work_transition(
-                            child, WorkLifecycle.COMPLETED
-                        )
                         child_watermark = (
                             fact.watermark
                             if compare_watermarks(fact.watermark, child.watermark)
@@ -1959,14 +2066,6 @@ def reduce_operator_state(
                             next_actor=NextActor.NONE,
                             observation_authority=batch.observation_authority,
                         )
-                        if child_transition is not None and not restored_batch:
-                            work_events[child_key] = _event(
-                                child_key,
-                                child_transition,
-                                child_watermark,
-                                batch.source_freshness,
-                            )
-
     request_events: dict[RequestKey, CanonicalOperatorEvent] = {}
     if semantic_allowed:
         for fact in (*batch.request_facts, *superseded_requests):
@@ -2061,6 +2160,17 @@ def reduce_operator_state(
 
     elapsed_delta = _advance_elapsed(previous, clock)
     source_timing = {item.source_key: item for item in decision.source_timing}
+    new_requests_by_work: dict[WorkKey, ProviderWatermark] = {}
+    for key, request in requests.items():
+        if (
+            request._observation_authority <= ObservationAuthority.RESTORED_LAST_KNOWN
+            or request.phase not in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
+            or request.watermark == getattr(previous_requests.get(key), "watermark", None)
+        ):
+            continue
+        retained = new_requests_by_work.get(key.work_key)
+        if retained is None or compare_watermarks(request.watermark, retained) is WatermarkOrder.NEWER:
+            new_requests_by_work[key.work_key] = request.watermark
     for key, request in tuple(requests.items()):
         source = key.work_key.source_key
         provider_live = _retained_request_is_live(request)
@@ -2072,7 +2182,25 @@ def reduce_operator_state(
         )
         owner = works.get(key.work_key)
         prior_owner = previous_works.get(key.work_key)
+        newer_activity = new_requests_by_work.get(key.work_key)
         if (
+            owner is not None and owner.observation_authority > ObservationAuthority.RESTORED_LAST_KNOWN
+            and (newer_activity is None or compare_watermarks(owner.watermark, newer_activity) is WatermarkOrder.NEWER)
+        ):
+            newer_activity = owner.watermark
+        if (
+            provider_live and request._observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+            and newer_activity is not None
+            and compare_watermarks(newer_activity, request.watermark) is WatermarkOrder.NEWER
+        ):
+            phase = RequestPhase.RESOLVED
+            retained = request_marks.get(key)
+            if retained is None or compare_watermarks(newer_activity, retained.watermark) is WatermarkOrder.NEWER:
+                request_marks[key] = RetainedOrderMark(
+                    newer_activity, batch.observation_authority, newer_activity.occurred_at_epoch,
+                )
+            request_events[key] = _event(key, TransitionKind.REQUEST_RESOLVED, newer_activity, freshness)
+        elif (
             provider_live
             and owner is not None
             and owner.lifecycle in {WorkLifecycle.COMPLETED, WorkLifecycle.FAILED}
@@ -2123,6 +2251,11 @@ def reduce_operator_state(
                 if provider_live
                 else request.phase
             )
+        elif (
+            provider_live and request.restored_episode and request.phase is RequestPhase.STALE_HOLD
+            and request._observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+        ):
+            phase = RequestPhase.STALE_HOLD
         elif provider_live:
             phase = (
                 RequestPhase.LIVE_ACKNOWLEDGED
@@ -2500,6 +2633,48 @@ def request_opened_epoch(request: CanonicalRequestTruth) -> float:
         request.opened_at_epoch
         if request.opened_at_epoch is not None
         else request.observed_at_epoch
+    )
+
+
+def expire_restored_asks(state: CanonicalOperatorState, *, now_epoch: float) -> CanonicalOperatorState:
+    """Age out unconfirmed asks without telling the provider they were answered."""
+    expired = {
+        request.key for request in state.requests
+        if request._observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+        and request.phase is not RequestPhase.RESOLVED
+        and now_epoch - request_opened_epoch(request) >= ASK_EXPIRES_UNANSWERED_SECONDS
+    }
+    expired_work_keys = {key.work_key for key in expired}
+    live_work_keys = {
+        request.key.work_key for request in state.requests
+        if request.key not in expired
+        and request.phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
+    }
+    old_waits = {
+        work.key for work in state.works
+        if work.observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+        and work.lifecycle is WorkLifecycle.WAITING
+        and (
+            work.key in expired_work_keys and work.key not in live_work_keys if work.request_keys
+            else now_epoch - work.observed_at_epoch >= ASK_EXPIRES_UNANSWERED_SECONDS
+        )
+    }
+    if not expired and not old_waits:
+        return state
+    return replace(
+        state,
+        works=tuple(
+            replace(work, lifecycle=WorkLifecycle.UNKNOWN, next_actor=NextActor.NONE)
+            if work.key in old_waits else work
+            for work in state.works
+        ),
+        requests=tuple(
+            replace(
+                request, phase=RequestPhase.RESOLVED,
+                acknowledgement_eligibility=AcknowledgementEligibility.RESOLVED,
+            ) if request.key in expired else request
+            for request in state.requests
+        ),
     )
 
 

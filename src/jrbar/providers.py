@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .capacity_types import SourceKey
-from .models import HookEvent, parse_datetime
+from .models import HookEvent, parse_utc_datetime
 from .origin import origin_label_from_payload
 from .private_io import read_private_text
 from .product_identity import PRODUCT_DISPLAY_NAME
@@ -312,7 +312,8 @@ ANTIGRAVITY_ENVELOPE_KEY = "antigravity"
 # comparison against the text of the generation the file's marker names,
 # never marker plus arguments: an edited or forged file is still refused.
 # Earlier generators stay frozen for the ownership check.
-OPENCODE_PLUGIN_MARKER = "jrbar-opencode-plugin-v3"
+OPENCODE_PLUGIN_MARKER = "jrbar-opencode-plugin-v4"
+_OPENCODE_PLUGIN_V3_MARKER = "jrbar-opencode-plugin-v3"
 _OPENCODE_PLUGIN_V2_MARKER = "jrbar-opencode-plugin-v2"
 _OPENCODE_PLUGIN_V1_MARKER = "jrbar-opencode-plugin-v1"
 LEGACY_OPENCODE_PLUGIN_MARKER = "sidepulse-opencode-plugin-v1"
@@ -643,11 +644,11 @@ export default JRBarPlugin;
 '''
 
 
-def opencode_plugin_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
+def _opencode_plugin_v3_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
     """Build one local plugin with the V1 server and V2 setup entry points."""
     source = _opencode_plugin_v2_source_for_arguments(hook_arguments)
     bridge = source.removesuffix("export default JRBarPlugin;\n")
-    bridge = bridge.replace(_OPENCODE_PLUGIN_V2_MARKER, OPENCODE_PLUGIN_MARKER, 1)
+    bridge = bridge.replace(_OPENCODE_PLUGIN_V2_MARKER, _OPENCODE_PLUGIN_V3_MARKER, 1)
     return bridge + r'''
 const V2_EVENTS = [
   "session.created", "session.deleted",
@@ -797,6 +798,35 @@ export default {
 '''
 
 
+def opencode_plugin_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
+    source = _opencode_plugin_v3_source_for_arguments(hook_arguments)
+    source = source.replace(_OPENCODE_PLUGIN_V3_MARKER, OPENCODE_PLUGIN_MARKER, 1)
+    source = source.replace(
+        '  const ask = isAsk(event);',
+        """  if (hookEventName === "StopFailure") {
+    const error = properties.error;
+    const name = typeof error?.name === "string" && error.name.length <= 64
+      ? opaqueIdentifier(error.name) : undefined;
+    const status = error?.data?.statusCode ?? error?.statusCode;
+    if (name === "MessageAbortedError") payload.hook_event_name = "Interrupt";
+    else if (status === 429) payload.error = "rate_limit";
+    else if (name) payload.error = name;
+    else if ([error, error?.name, error?.message, error?.data?.message]
+      .some(value => typeof value === "string" && value.trim())) {
+      payload.error = "UnclassifiedError";
+    }
+  }
+  const ask = isAsk(event);""",
+        1,
+    )
+    return source.replace(
+        '  if (type === "session.status") properties.status = { type: "busy" };',
+        '  if (type === "session.status") properties.status = { type: "busy" };\n'
+        '  if (type === "session.error") properties.error = data.error;',
+        1,
+    )
+
+
 def _opencode_plugin_v1_source_for_arguments(hook_arguments: list[str] | tuple[str, ...]) -> str:
     """The generation-1 OpenCode plugin exactly as it shipped, frozen.
 
@@ -926,6 +956,10 @@ def _opencode_plugin_generations() -> tuple[tuple[str, Callable[[tuple[str, ...]
         (
             f"// {OPENCODE_PLUGIN_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
             opencode_plugin_source_for_arguments,
+        ),
+        (
+            f"// {_OPENCODE_PLUGIN_V3_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
+            _opencode_plugin_v3_source_for_arguments,
         ),
         (
             f"// {_OPENCODE_PLUGIN_V2_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
@@ -1195,6 +1229,7 @@ class ProviderConfig:
     hook_events: tuple[str, ...]
     log_paths: tuple[Path, ...]
     managed: bool = False
+    active_hook_events: tuple[str, ...] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -1428,7 +1463,7 @@ def detect_json_hook_config(
     hooks = data.get("hooks") or {}
     hook_events: list[str] = []
     paths: list[Path] = []
-    active = False
+    active_events: list[str] = []
 
     if isinstance(hooks, dict):
         for event_name, entries in hooks.items():
@@ -1443,19 +1478,20 @@ def detect_json_hook_config(
                 continue
             hook_events.append(canonical)
             paths.extend(event_paths)
-            active = active or (
-                provider != "gemini"
-                or _gemini_hook_entries_enabled(data, entries, command_filter)
-            )
+            if provider != "gemini" or _gemini_hook_entries_enabled(data, entries, command_filter):
+                active_events.append(canonical)
 
+    if provider == "claude" and data.get("disableAllHooks") is True:
+        active_events.clear()
     return ProviderConfig(
         provider,
         config_path,
         True,
-        active and not (provider == "claude" and data.get("disableAllHooks") is True),
+        bool(active_events),
         tuple(sorted(set(hook_events))),
         _dedupe_paths(paths),
         bool(hook_events),
+        active_hook_events=tuple(sorted(set(active_events))),
     )
 
 
@@ -2369,7 +2405,7 @@ def detect_log_path(provider: str, home: Path | None = None) -> Path:
     return default_log_path(provider, home)
 
 
-def parse_log_line(provider: str, line: str) -> HookEvent | None:
+def parse_log_line(provider: str, line: str, *, infer_provider: bool = True) -> HookEvent | None:
     from .provider_ids import canonical_provider_id
 
     provider = canonical_provider_id(provider)
@@ -2379,7 +2415,7 @@ def parse_log_line(provider: str, line: str) -> HookEvent | None:
 
     try:
         obj = json.loads(line)
-    except json.JSONDecodeError:
+    except (RecursionError, ValueError):
         return None
 
     if not isinstance(obj, dict):
@@ -2403,20 +2439,25 @@ def parse_log_line(provider: str, line: str) -> HookEvent | None:
     else:
         raw = obj
         logged_at = raw.get("logged_at") or raw.get("timestamp")
-    if not logged_at:
-        # Normalized hook records carry occurred_at_epoch and nothing
-        # else. Ignoring it re-stamped every REPLAYED event with parse
-        # time, so a replay-built monitor could never age anything out --
-        # yesterday's sessions read as seconds old on every refresh.
+    parsed_time = parse_utc_datetime(logged_at)
+    if parsed_time is None:
+        parsed_time = parse_utc_datetime(raw.get("timestamp"))
+    if parsed_time is None:
         epoch = obj.get("occurred_at_epoch")
-        if epoch is None and isinstance(raw, dict):
+        if epoch is None:
             epoch = raw.get("occurred_at_epoch")
-        if isinstance(epoch, (int, float)) and not isinstance(epoch, bool):
+        if type(epoch) in (int, float):
             try:
-                logged_at = datetime.fromtimestamp(float(epoch), timezone.utc)
+                parsed_time = datetime.fromtimestamp(epoch, timezone.utc)
             except (OverflowError, OSError, ValueError):
-                logged_at = None
-    provider = infer_provider_from_payload(provider, raw)
+                return None
+        elif epoch is not None or logged_at is not None or raw.get("timestamp") is not None:
+            # The ledger has no trustworthy time. Do not replay it as new work.
+            return None
+        else:
+            parsed_time = datetime.now(timezone.utc)
+    if infer_provider:
+        provider = infer_provider_from_payload(provider, raw)
 
     event_name = canonical_event_name(
         raw.get("hook_event_name")
@@ -2476,7 +2517,7 @@ def parse_log_line(provider: str, line: str) -> HookEvent | None:
 
     return HookEvent(
         provider=provider,
-        logged_at=parse_datetime(logged_at),
+        logged_at=parsed_time,
         event_name=event_name,
         raw=normalized_raw,
         session_id=session_id,

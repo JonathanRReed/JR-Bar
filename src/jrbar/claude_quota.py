@@ -42,7 +42,7 @@ from .capacity_types import (
     SourceHealthKind,
     SourceKey,
 )
-from .reset_policy import parse_reset_epoch
+from .reset_policy import _finite_number, parse_reset_epoch
 
 MAX_CLAUDE_WINDOWS = 32
 CLAUDE_REMOTE_QUOTA_UNSUPPORTED = "claude_remote_quota_unsupported"
@@ -477,40 +477,22 @@ def windows_from_payload(payload: object) -> list[dict]:
         # A percentage key holding a MALFORMED value is dropped, which is
         # also what lets an aliased key ("seven_day_routines") fall through
         # to its live sibling ("seven_day_cowork") instead of shadowing it.
-        utilization = entry.get(percent_key)
-        if utilization is None and percent_key not in entry:
-            utilization = None
-        elif (
-            isinstance(utilization, bool)
-            or not isinstance(utilization, (int, float))
-            or not math.isfinite(float(utilization))
-        ):
+        utilization = _finite_number(entry.get(percent_key))
+        if utilization is None and percent_key in entry:
             return False
-        minutes = entry.get("window_minutes")
-        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)):
-            seconds = entry.get("limit_window_seconds", entry.get("window_seconds"))
-            minutes = (
-                seconds / 60.0
-                if not isinstance(seconds, bool)
-                and isinstance(seconds, (int, float))
-                and math.isfinite(float(seconds))
-                else None
-            )
-        if isinstance(minutes, (int, float)) and not math.isfinite(float(minutes)):
-            minutes = None
-        if not isinstance(minutes, (int, float)):
+        raw_minutes = entry.get("window_minutes")
+        minutes = _finite_number(raw_minutes)
+        if isinstance(raw_minutes, bool) or not isinstance(raw_minutes, (int, float)):
+            seconds = _finite_number(entry.get("limit_window_seconds", entry.get("window_seconds")))
+            if seconds is not None:
+                minutes = seconds / 60.0
+        if minutes is None:
             minutes = semantic_minutes
         windows.append(
             {
                 "label": label,
-                "utilization": (
-                    None if utilization is None else max(0.0, min(100.0, float(utilization)))
-                ),
-                "window_minutes": (
-                    max(1, int(round(float(minutes))))
-                    if isinstance(minutes, (int, float)) and float(minutes) > 0.0
-                    else None
-                ),
+                "utilization": None if utilization is None else max(0.0, min(100.0, utilization)),
+                "window_minutes": max(1, int(round(minutes))) if minutes is not None and minutes > 0.0 else None,
                 "resets_at": (
                     entry.get("resets_at", entry.get("reset_at"))
                     if not isinstance(
@@ -642,12 +624,7 @@ def _lane_evidence(
     if lane is None:
         return None
 
-    utilization = window.get("utilization")
-    known = (
-        not isinstance(utilization, bool)
-        and isinstance(utilization, (int, float))
-        and math.isfinite(float(utilization))
-    )
+    utilization = _finite_number(window.get("utilization"))
 
     # `parse_reset_epoch` is the one place that accepts both the ISO string
     # and the epoch/millisecond forms this endpoint has used, and it returns
@@ -655,31 +632,24 @@ def _lane_evidence(
     # no such boundary stays honestly reset-less: UNKNOWN carries no epoch, so
     # nothing downstream can render a countdown we did not observe.
     reset_epoch = parse_reset_epoch(window.get("resets_at"), now=observed_at)
-    minutes = window.get("window_minutes")
+    minutes = _finite_number(window.get("window_minutes"))
     return SupportedLaneEvidence(
         key=lane.key,
         metric_kind=EvidenceMetricKind.PERCENT_USED,
         # `windows_from_payload` already bounds this; bounding again keeps one
         # out-of-range window from raising and taking the whole batch --
         # including the sub-cap the owner needs -- down with it.
-        percent=max(0.0, min(100.0, float(utilization))) if known else None,
+        percent=max(0.0, min(100.0, utilization)) if utilization is not None else None,
         # A window that is present and states no number is a reading we do
         # not have, not a ceiling that has been reached. NULL is how this
         # plane says "no reading"; the card prints the window and its
         # boundary and withholds only the balance.
-        state=ObservationState.OBSERVED if known else ObservationState.NULL,
+        state=ObservationState.OBSERVED if utilization is not None else ObservationState.NULL,
         reset_state=(
             ResetState.FUTURE if reset_epoch is not None else ResetState.UNKNOWN
         ),
         reset_epoch=reset_epoch,
-        window_minutes=(
-            float(minutes)
-            if not isinstance(minutes, bool)
-            and isinstance(minutes, (int, float))
-            and math.isfinite(float(minutes))
-            and float(minutes) > 0.0
-            else None
-        ),
+        window_minutes=minutes if minutes is not None and minutes > 0.0 else None,
     )
 
 

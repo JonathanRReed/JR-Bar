@@ -72,6 +72,13 @@ def _snapshot_document(snapshot: ProviderUsageSnapshot) -> dict[str, object]:
     }
 
 
+def _read_document(target: Path) -> dict:
+    from .private_io import read_private_text
+
+    document = json.loads(read_private_text(target, max_bytes=MAX_STORE_BYTES))
+    return document if isinstance(document, dict) else {}
+
+
 def save_provider_usage_state(
     state: ProviderUsageState,
     path: Path | None = None,
@@ -92,6 +99,12 @@ def save_provider_usage_state(
     target = default_provider_usage_state_path() if path is None else Path(path)
     from .private_io import atomic_private_write
 
+    try:
+        stored_version = _read_document(target).get("schema_version")
+    except (FileNotFoundError, UnicodeError, ValueError, RecursionError):
+        stored_version = None
+    if type(stored_version) is int and stored_version > PROVIDER_USAGE_STORE_SCHEMA_VERSION:
+        return target
     atomic_private_write(target, text)
     return target
 
@@ -112,7 +125,7 @@ def _lane(value: object) -> UsageLane | None:
             bindable=value.get("bindable"),
             source_id=value.get("source_id"),
         )
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         return None
 
 
@@ -152,7 +165,7 @@ def _snapshot(value: object) -> ProviderUsageSnapshot | None:
             read_at=_read_at(value.get("read_at")),
             token_history_state=value.get("token_history_state"),
         )
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         return None
 
 
@@ -179,19 +192,11 @@ def load_provider_usage_state(
 ) -> ProviderUsageState:
     target = default_provider_usage_state_path() if path is None else Path(path)
     try:
-        from .private_io import read_private_text
-
-        document = json.loads(read_private_text(target, max_bytes=MAX_STORE_BYTES))
+        document = _read_document(target)
     except (FileNotFoundError, OSError, UnicodeError, ValueError, RecursionError):
         return ProviderUsageState((), None, None, False)
-    if (
-        not isinstance(document, dict)
-        or document.get("schema_version") not in {
-            1,
-            2,
-            PROVIDER_USAGE_STORE_SCHEMA_VERSION,
-        }
-    ):
+    version = document.get("schema_version")
+    if type(version) is not int or version < 1:
         return ProviderUsageState((), None, None, False)
     snapshots = []
     purged = False

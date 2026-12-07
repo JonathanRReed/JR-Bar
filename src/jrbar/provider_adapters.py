@@ -45,6 +45,7 @@ from .provider_contracts import (
 from .provider_facts import (
     DEVIN_SUBAGENT_WORK_PREFIX,
     MAX_SAFE_LABEL_LENGTH,
+    UNUSABLE_HOOK_DIAGNOSTICS,
     EventToken,
     NextActor,
     ObservationAuthority,
@@ -66,6 +67,9 @@ from .provider_facts import (
     WorkKey,
     WorkLifecycle,
     safe_label_is_valid,
+)
+from .provider_facts import (
+    _is_finite_nonnegative_number as _finite_nonnegative,
 )
 
 MAX_PROVIDER_SEQUENCE: Final = (1 << 63) - 1
@@ -272,6 +276,12 @@ class NormalizedProviderRecord:
             and self.event_name is ProviderEventName.STOP_FAILURE
         ):
             raise ProviderAdapterValidationError("invalid normalized terminal cause")
+        if self.terminal_cause is ProviderTerminalCause.INTERRUPTED and self.event_name not in {
+            ProviderEventName.INTERRUPT, ProviderEventName.STOP_INTERRUPTED,
+        }:
+            raise ProviderAdapterValidationError("invalid normalized terminal cause")
+        if self.terminal_cause is ProviderTerminalCause.CAPACITY_LIMIT and self.event_name is not ProviderEventName.STOP_FAILURE:
+            raise ProviderAdapterValidationError("invalid normalized terminal cause")
         object.__setattr__(self, "occurred_at_epoch", float(self.occurred_at_epoch))
 
 
@@ -376,8 +386,8 @@ _PERMISSION_REQUEST = _rule(
 )
 _PERMISSION_DENIED = _rule(
     ProviderEventName.PERMISSION_DENIED,
-    WorkLifecycle.FAILED,
-    NextActor.NONE,
+    None,
+    NextActor.UNKNOWN,
     91,
     request_state=ProviderRequestState.RESOLVED,
     request_kind=RequestKind.PERMISSION,
@@ -388,33 +398,15 @@ _NOTIFICATION = _rule(
     NextActor.UNKNOWN,
     50,
 )
+# Compaction can run during a turn or after it ends. Keep the lifecycle
+# the work already had, including any open ask.
 _PRE_COMPACT = _rule(
-    ProviderEventName.PRE_COMPACT,
-    WorkLifecycle.ACTIVE,
-    NextActor.PROVIDER,
-    25,
-)
-_POST_COMPACT = _rule(
-    ProviderEventName.POST_COMPACT,
-    WorkLifecycle.ACTIVE,
-    NextActor.PROVIDER,
-    26,
-)
-# Claude Code compacts a conversation in the middle of a turn, and also on
-# its own about an hour after a turn ended ("idle compaction": PreCompact,
-# a summary SubagentStop, SessionStart with source "compact", PostCompact,
-# and then nothing). Compaction is maintenance: it never starts a turn. With
-# a lifecycle of its own it moved a finished session to active, and with no
-# Stop to follow the lights played "working" all night (SidePulse issue
-# #82). These rules carry no lifecycle, so the work keeps the state it had:
-# active in the middle of a turn, finished or idle after one.
-_CLAUDE_PRE_COMPACT = _rule(
     ProviderEventName.PRE_COMPACT,
     None,
     NextActor.UNKNOWN,
     25,
 )
-_CLAUDE_POST_COMPACT = _rule(
+_POST_COMPACT = _rule(
     ProviderEventName.POST_COMPACT,
     None,
     NextActor.UNKNOWN,
@@ -573,8 +565,8 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "PostToolUseFailure": _FAILURE,
         "PermissionRequest": _PERMISSION_REQUEST,
         "Notification": _NOTIFICATION,
-        "PreCompact": _CLAUDE_PRE_COMPACT,
-        "PostCompact": _CLAUDE_POST_COMPACT,
+        "PreCompact": _PRE_COMPACT,
+        "PostCompact": _POST_COMPACT,
         "SubagentStart": _SUBAGENT_START,
         "SubagentStop": _SUBAGENT_STOP,
         "Stop": _STOP,
@@ -739,6 +731,7 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "PreToolUse": _PRE_TOOL,
         "PostToolUse": _POST_TOOL,
         "Stop": _STOP,
+        "StopFailure": _STOP_FAILURE,
     },
     # The pi extension translates pi's own events to these canonical names;
     # pi has no human tool-permission event (its `tool_call` gate asks an
@@ -764,9 +757,16 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "PermissionRequest": _PERMISSION_REQUEST,
         "Notification": _NOTIFICATION,
         "Stop": _STOP,
+        "StopFailure": _STOP_FAILURE,
         "SessionEnd": _SESSION_END,
     },
 }
+
+# A failure callback can also report a cancellation or omit the outcome.
+for _rules in _PROVIDER_EVENT_RULES.values():
+    if "StopFailure" in _rules:
+        _rules.setdefault("StopInterrupted", _STOP_INTERRUPTED)
+        _rules.setdefault("StopIncomplete", _STOP_INCOMPLETE)
 
 # An unmapped notification type is safe by default: it stays inert and never
 # degrades the source (provider_facts_for_record). Map a type only when it
@@ -820,14 +820,8 @@ def _record_matches_provider_table(record: NormalizedProviderRecord) -> bool:
     ).values()
 
 _EVENT_ID_FIELDS: Final = ("event_id", "eventId", "hook_event_id", "hookEventId")
-#: Inert diagnostics that say nothing about the source's health. Claude sends
-#: a routine idle_prompt about a minute after every idle turn, and the reducer
-#: read its inert batch as the whole provider source going quiet: every live
-#: ask of every session went stale and the next hook event was dropped. Commit
-#: 50afc7b0 (2026-09-23) fixed that one type at a time; a notification with an
-#: unfamiliar name on a well-formed record now never opens a quarantine.
-#: ``unknown_provider_event`` stays a loss: it means misrouting or drift.
-_SOURCE_NEUTRAL_INERT_DIAGNOSTICS: Final = frozenset({"unknown_notification_kind"})
+# These records carry diagnostics without evidence of a source outage.
+_SOURCE_NEUTRAL_INERT_DIAGNOSTICS: Final = UNUSABLE_HOOK_DIAGNOSTICS | {"unknown_notification_kind"}
 #: Diagnostics that describe one record's limits, not the source's health.
 _RECORD_LEVEL_DIAGNOSTICS: Final = frozenset(
     {
@@ -846,10 +840,6 @@ _REQUEST_ID_FIELDS: Final = (
 )
 _SEQUENCE_FIELDS: Final = ("sequence", "event_sequence", "eventSequence")
 _NOTIFICATION_KIND_FIELDS: Final = ("notification_type", "notificationType")
-
-
-def _finite_nonnegative(value: object) -> bool:
-    return type(value) in {int, float} and math.isfinite(value) and value >= 0.0
 
 
 def _optional_exact(value: object, expected: type[object]) -> bool:
@@ -1531,7 +1521,7 @@ def _provider_event_rule(record: HookEvent) -> tuple[_EventRule | None, str | No
     if is_compaction_boundary(record):
         # The session Claude restarts after compacting is the same turn, or
         # the same finished one: not a new idle session.
-        return _CLAUDE_POST_COMPACT, None
+        return _POST_COMPACT, None
     return _PROVIDER_EVENT_RULES.get(record.provider, {}).get(record.event_name), None
 
 
@@ -1578,6 +1568,78 @@ def running_background_tasks(raw: object) -> int:
     return running
 
 
+_CAPACITY_ERRORS = frozenset({
+    "429", "ratelimit", "ratelimiterror", "ratelimitexceeded", "toomanyrequests", "resourceexhausted",
+    "usagelimitexceeded", "quotaexceeded", "quotaexhausted", "insufficientquota",
+    "billingerror", "spendcap", "spendcapexceeded", "insufficientcredits",
+    "overloaded", "overloadederror", "serveroverloaded", "sessionbudgetexceeded",
+})
+_CANCEL_ERRORS = frozenset({
+    "aborterror", "messageabortederror", "aborted", "cancelled", "canceled",
+    "cancellederror", "cancelederror", "interrupted", "usercancelled", "usercanceled",
+})
+_ERROR_IDENTIFIER = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+
+
+def _stop_failure_outcome(record: HookEvent) -> tuple[_EventRule, ProviderTerminalCause]:
+    if record._terminal_provenance is _CODEX_TRANSCRIPT_USAGE_LIMIT_PROVENANCE:
+        return _STOP_FAILURE, ProviderTerminalCause.CODEX_USAGE_LIMIT
+    raw = record.raw
+    error = raw.get("error")
+    envelope = _antigravity_envelope(record) if record.provider == "antigravity" else None
+    if envelope is not None and error is None:
+        error = envelope.get("error")
+    values = [raw.get("error_name"), raw.get("error_code"), raw.get("status_code"), raw.get("statusCode")]
+    if isinstance(error, dict):
+        values.extend(error.get(field) for field in ("name", "code", "type", "status", "statusCode"))
+        data = error.get("data")
+        if isinstance(data, dict):
+            values.extend(data.get(field) for field in ("code", "status", "statusCode"))
+    else:
+        values.append(error)
+    identifiers = {
+        re.sub(r"[^a-z0-9]", "", str(value).lower())
+        for value in values
+        if type(value) in {str, int} and _ERROR_IDENTIFIER.fullmatch(str(value))
+    }
+    if identifiers & _CANCEL_ERRORS:
+        return _STOP_INTERRUPTED, ProviderTerminalCause.NONE
+    # Codex's raw hook can report a generic rate limit, but its private
+    # usage-limit marker needs the trusted transcript outcome above.
+    capacity_identifiers = _CAPACITY_ERRORS
+    if record.provider == "codex":
+        capacity_identifiers = capacity_identifiers - {"usagelimitexceeded"}
+    if identifiers & capacity_identifiers:
+        cause = (
+            ProviderTerminalCause.CLAUDE_RATE_LIMIT
+            if record.provider == "claude" and error == "rate_limit"
+            else ProviderTerminalCause.CAPACITY_LIMIT
+        )
+        return _STOP_FAILURE, cause
+    # An older OpenCode bridge forwarded both aborts and errors as an
+    # empty StopFailure. Keep that ambiguous outcome quiet.
+    if record.provider == "opencode" and not any(
+        type(value) is int or (type(value) is str and value.strip())
+        for value in values
+    ) and not (isinstance(error, dict) and error):
+        return _STOP_INCOMPLETE, ProviderTerminalCause.NONE
+    return _STOP_FAILURE, ProviderTerminalCause.NONE
+
+
+def hook_stop_failure_outcome(record: HookEvent) -> tuple[WorkLifecycle, ProviderTerminalCause]:
+    """Project StopFailure in a raw transcript or a normalized hook log."""
+    if record.raw.get("record_kind") == "normalized":
+        cause = record.raw.get("terminal_cause")
+        if cause in (
+            ProviderTerminalCause.CODEX_USAGE_LIMIT.value, ProviderTerminalCause.CLAUDE_RATE_LIMIT.value,
+            ProviderTerminalCause.CAPACITY_LIMIT.value,
+        ):
+            return WorkLifecycle.FAILED, ProviderTerminalCause(cause)
+        return WorkLifecycle.FAILED, ProviderTerminalCause.NONE
+    rule, cause = _stop_failure_outcome(record)
+    return WorkLifecycle.FAILED if rule is _STOP_FAILURE else WorkLifecycle.UNKNOWN, cause
+
+
 def minimize_hook_event(
     record: HookEvent,
     *,
@@ -1615,6 +1677,12 @@ def minimize_hook_event(
         return _inert(source_key, occurred_at, outcome_diagnostic)
     if rule is None:
         return _inert(source_key, occurred_at, "unknown_provider_event")
+
+    terminal_cause = ProviderTerminalCause.NONE
+    if rule.event_name is ProviderEventName.STOP_FAILURE:
+        rule, terminal_cause = _stop_failure_outcome(record)
+    if rule.event_name in {ProviderEventName.INTERRUPT, ProviderEventName.STOP_INTERRUPTED}:
+        terminal_cause = ProviderTerminalCause.INTERRUPTED
 
     identity_valid, work_id = _provider_work_identity(source_key.provider_id, record)
     if not identity_valid:
@@ -1685,21 +1753,7 @@ def minimize_hook_event(
         _terminal_provenance=record._terminal_provenance,
         parent_links=hook_parent_links(record),
         identity_aliases=hermes_identity_aliases(record.raw) if record.provider == "hermes" else (),
-        terminal_cause=(
-            ProviderTerminalCause.CODEX_USAGE_LIMIT
-            if (
-                source_key.provider_id == "codex"
-                and rule.event_name is ProviderEventName.STOP_FAILURE
-                and record._terminal_provenance
-                is _CODEX_TRANSCRIPT_USAGE_LIMIT_PROVENANCE
-            )
-            else ProviderTerminalCause.CLAUDE_RATE_LIMIT
-            if (source_key.provider_id == "claude"
-                and rule.event_name is ProviderEventName.STOP_FAILURE
-                and record.raw.get("error") == "rate_limit"
-                and type(record.raw.get("error")) is str)
-            else ProviderTerminalCause.NONE
-        ),
+        terminal_cause=terminal_cause,
     )
 
 
@@ -1739,6 +1793,19 @@ def _notification_rule(kind: NotificationKind) -> _EventRule:
         WorkLifecycle.FAILED,
         NextActor.NONE,
         93,
+    )
+
+
+def hook_watermark_ends_session(watermark: ProviderWatermark) -> bool:
+    """Recover the session end marker from the saved hook watermark."""
+    return watermark.source_key.adapter_id == "hooks" and watermark.tie_break_rank == _SESSION_END.tie_break_rank
+
+
+def hook_watermark_is_cursor_worker_stop(watermark: ProviderWatermark) -> bool:
+    return (
+        watermark.source_key.provider_id == "cursor"
+        and watermark.source_key.adapter_id == "hooks"
+        and watermark.tie_break_rank == _SUBAGENT_STOP.tie_break_rank
     )
 
 
@@ -1795,10 +1862,6 @@ def provider_facts_for_record(
 
     watermark = _watermark(record)
     if type(record) is InertProviderRecord:
-        # A notification type the adapter does not name carries no lifecycle
-        # and no request, so it says nothing about the source's ability to
-        # report: the batch keeps its diagnostic and stays healthy. Every
-        # other inert record is malformed or misrouted and reads as loss.
         source_neutral = (
             record.diagnostic.identifier.value in _SOURCE_NEUTRAL_INERT_DIAGNOSTICS
         )
@@ -1834,11 +1897,21 @@ def provider_facts_for_record(
         if work_key is None:
             diagnostics.append(_diagnostic("missing_work_identity"))
         else:
-            parent_key = (
-                None
-                if record.parent_work_id is None
-                else WorkKey(record.source_key, record.parent_work_id)
-            )
+            parent_id = record.parent_work_id
+            provider = record.source_key.provider_id
+            cursor_worker = False
+            if provider in {"cursor", "hermes"}:
+                # Keep session IDs for lineage matching and persist the parent.
+                child = f"{provider}:session:{work_key.work_id.value}"
+                for link in record.parent_links:
+                    if link.child != child:
+                        continue
+                    cursor_worker = provider == "cursor"
+                    if parent_id is None and link.parent is not None:
+                        candidate = _work_identifier(link.parent.split(":", 2)[-1])
+                        if candidate != work_key.work_id:
+                            parent_id = candidate
+            parent_key = WorkKey(record.source_key, parent_id) if parent_id is not None else None
             work_facts = (
                 ProviderWorkFact(
                     key=work_key,
@@ -1858,6 +1931,7 @@ def provider_facts_for_record(
                         else None
                     ),
                     starts_turn=rule.event_name is ProviderEventName.USER_PROMPT_SUBMIT,
+                    cursor_worker=cursor_worker,
                 ),
             )
 
@@ -1892,24 +1966,18 @@ def provider_facts_for_record(
         request_facts = ()
         diagnostics = [_diagnostic("insufficient_observation_authority")]
 
-    partial = bool(diagnostics)
     claude_session = record.parent_work_id or record.provider_work_id
-    # A diagnostic about one record (no request identity, no request
-    # capability, no request authority) is not a loss of the source: the
-    # facts it does carry are as fresh as any. PARTIAL freshness is what
-    # the reducer reads as source loss, and it opened a timing quarantine
-    # on every Codex PermissionRequest, holding the source's next facts
-    # (the session's own SessionEnd included) until two clean batches.
-    record_limited = all(
-        item.identifier.value in _RECORD_LEVEL_DIAGNOSTICS for item in diagnostics
+    # A record can lack the identity or authority to open a request
+    # while still carrying a fresh observation of the work.
+    partial = any(
+        item.identifier.value not in _RECORD_LEVEL_DIAGNOSTICS | {"missing_work_identity"}
+        for item in diagnostics
     )
     return ProviderFactBatch(
         source_key=record.source_key,
         observation_authority=observation_authority,
         source_health=SourceHealth.PARTIAL if partial else SourceHealth.HEALTHY,
-        source_freshness=(
-            SourceFreshness.FRESH if not partial or record_limited else SourceFreshness.PARTIAL
-        ),
+        source_freshness=SourceFreshness.PARTIAL if partial else SourceFreshness.FRESH,
         observed_at_epoch=observed_at_epoch,
         watermark=watermark,
         work_facts=work_facts,

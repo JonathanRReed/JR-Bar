@@ -94,7 +94,8 @@ def test_interrupt_then_session_end_in_one_second_ends_the_session__and_1_more(t
             _codex_line("SessionEnd", stamp),
         ],
     )
-    assert _status(monitor).mode is AgentMode.COMPLETED
+    assert _status(monitor).mode is AgentMode.ENDED_UNCONFIRMED
+    assert _status(monitor).session_ended
 
     # --- scenario: instant_reprompt_after_stop_keeps_the_session_working
     monitor = _replay(

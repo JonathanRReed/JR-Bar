@@ -404,6 +404,7 @@ static int refused_for_later(const char *reply, size_t len) {
  * refused it as full or closed; -1 when the socket was unavailable; -2
  * when the budget or an error cut the send short. A truncated frame never
  * decodes (the daemon records refused_invalid), so all three are spooled.
+ * On -2, the caller closes partial_fd after it has published the spool.
  *
  * With `reply` (--decide) the read runs until the daemon closes the
  * connection, the buffer is full or `decide_deadline` passes, and the bytes
@@ -411,7 +412,8 @@ static int refused_for_later(const char *reply, size_t len) {
  * the frame reaches the daemon inside the hook budget either way, and the
  * wait after it is the decide lane's own bound. */
 static int deliver(const char *dir, const char *frame, size_t frame_len, uint64_t deadline,
-                   char *reply, size_t reply_cap, size_t *reply_len, uint64_t decide_deadline) {
+                   char *reply, size_t reply_cap, size_t *reply_len, uint64_t decide_deadline,
+                   int *partial_fd) {
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof addr);
     addr.sun_family = AF_UNIX;
@@ -433,11 +435,18 @@ static int deliver(const char *dir, const char *frame, size_t frame_len, uint64_
         if (n > 0) { sent += (size_t)n; continue; }
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             left = (int64_t)deadline - (int64_t)now_ms();
-            if (left <= 0 || poll(&pfd, 1, (int)left) <= 0) { close(fd); return sent ? -2 : -1; }
+            if (left <= 0 || poll(&pfd, 1, (int)left) <= 0) break;
             continue;
         }
+        break;
+    }
+    if (sent < frame_len) {
+        if (sent) {
+            *partial_fd = fd;
+            return -2;
+        }
         close(fd);
-        return sent ? -2 : -1;
+        return -1;
     }
     shutdown(fd, SHUT_WR);
     pfd.events = POLLIN;
@@ -862,11 +871,14 @@ int main(int argc, char **argv) {
 
     char *reply = decide ? malloc(MAX_REPLY_BYTES) : NULL;
     size_t reply_len = 0;
+    int partial_fd = -1;
     int result = deliver(dir, frame, prefix + (size_t)header_len + len, deadline - SPOOL_RESERVE_MS,
-                         reply, reply ? MAX_REPLY_BYTES : 0, &reply_len, received + DECIDE_WAIT_MS);
+                         reply, reply ? MAX_REPLY_BYTES : 0, &reply_len, received + DECIDE_WAIT_MS,
+                         &partial_fd);
     if (statusline) {
         /* Never spooled: a status line replayed later would be stale, and
          * it is not a hook event. */
+        if (partial_fd >= 0) close(partial_fd);
         free(frame);
         print_statusline_text(dir);
         if (then && *then) run_then(then, payload, len);
@@ -876,6 +888,7 @@ int main(int argc, char **argv) {
     /* OpenCode's bridge retries refusals with an identifiers-only event. */
     int transient = decide && !strcmp(provider, "opencode");
     if (result != 0 && !transient) queue_pending(dir, provider, ppid, ppid_start, queued_at, payload, len, deadline);
+    if (partial_fd >= 0) close(partial_fd);
     if (reply) {
         const char *verdict = NULL;
         size_t verdict_len = decide_verdict(reply, reply_len, &verdict);

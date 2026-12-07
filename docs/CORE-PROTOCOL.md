@@ -190,6 +190,10 @@ five seconds. Asks still take priority. Replayed expired failures stay quiet.
 T3 uses the failed run's own timestamp. Thread edits, settlement and held
 follow-ups cannot renew its signal. Cancellation, interruption and a delegated task stopped by capacity or
 transport errors read as `ended`, without a failure signal.
+Hook cancellations, rate limits, spending caps and overloads read as `ended`.
+Other hook failures read as `failed`, including failures with no error detail.
+The old OpenCode bridge used the same empty failure event for cancellation
+and errors, so that event reads as `ended` without a failure signal.
 
 T3 children without a native provider binding keep a stable T3-qualified
 identity and their explicit parent link. An absent binding is not an
@@ -621,12 +625,18 @@ Vocabulary:
     stays `active` with `mode: long_task_progress` and `event: "Stop"`, the
     app captions it "background job running", and it completes on the next
     `Stop` with nothing in flight. Only the count of in-flight tasks is
-    read, never a description or a command. Claude's compaction events
-    (`PreCompact`, `PostCompact`, and the `SessionStart` whose source is
-    `compact`) change no lifecycle either: a row in the middle of a turn
-    carries `event: "PreCompact"` or `"PostCompact"` and stays `active`, and
-    a finished, idle or asking row is left exactly as it was. This is the green
-    check, so it is only ever a report, never a guess. **A real terminal
+    read. Compaction hooks preserve the current lifecycle across providers,
+    including Claude's `SessionStart` with source `compact`. Closing a
+    session cannot announce a new Done. A Stop followed by teardown still
+    announces once. Teardown preserves a failure or cancellation already
+    reported for the turn. Each completed turn queues its own report, so
+    several turns between two refreshes keep their order and timing. A
+    finished turn waits for its workers to finish or go
+    silent for five minutes. The daemon saves the original Stop and retains
+    its time in History. The two-minute alert window begins when the turn
+    finishes, including any time spent waiting for its workers. The daemon
+    writes History, then consumes the receipt, then delivers the alert.
+    **A real terminal
     event wins over a dead process**: `codex exec`, `claude -p` and `pi -p`
     each send a real `Stop` and `SessionEnd` and then exit, and that is the
     normal, expected life of a one-shot run -- it reads `completed`, not
@@ -647,7 +657,7 @@ Vocabulary:
 
   A typed usage-limit terminal retains `lifecycle: "failed"` in retained
   roster and history records, with optional `terminal_cause` set to
-  `claude_rate_limit` or `codex_usage_limit`. The raw error text is not
+  `claude_rate_limit`, `codex_usage_limit` or `capacity_limit`. The raw error text is not
   carried. These rows do not claim persistent failure attention and are
   absent from `state.sessions` unless a genuine open ask pins the row.
   A fresh limit episode may give one four-second capacity notice, then
@@ -730,9 +740,10 @@ Vocabulary:
   `Notification` types `elicitation_dialog`, `elicitation_url_dialog` and
   `agent_needs_input` (a background agent or teammate blocked on the owner,
   a computer-use action to allow) put the session in `waiting` with
-  `next_actor: "user"` whatever their words -- they name no request, so
-  they carry no card of their own -- and never count as the source going
-  quiet.
+  `next_actor: "user"` whatever their words. Typed hook notifications that
+  mark a session waiting for its owner appear in `asks` and count as
+  `needs_you`. When the notification has no request identity, the ask opens
+  the session and has `request: null`, `answerable: false` and `replyable: false`.
   `answerable` means the `answer_ask` chain can actually deliver a decision
   to this session -- the provider's negotiated contract declares the
   `answering` capability, the invocation binds the reviewed local surface,
@@ -751,6 +762,13 @@ Vocabulary:
   daemon refuses `stale_request` when the live request has moved on;
   `asks` itself is ordered by `opened_at` so a provider re-emitting a
   pending prompt never shuffles a card out from under the pointer.
+- A daemon restart on the same boot restores the open asks it saved while
+  the source clock was trustworthy. The opening time and request identity
+  stay the same. Saved asks use the "may be stale" presentation. Answer an
+  unconfirmed ask in its agent session. Newer work clears the saved ask, and
+  confirmation of the same ask does not restart escalation. Unconfirmed asks
+  age out after seven days. A reboot or a clock discontinuity holds saved asks
+  until the source confirms them.
 - **An unanswered ask stays on every surface until it is settled.** It does
   not expire into idle at an hour (it used to read `Ask` at 59 minutes and
   idle at 61), and no age alone hides it. It leaves `asks` only when:
@@ -1095,6 +1113,9 @@ Vocabulary:
   it never heard one: the moment itself, so a client computes the age on
   its own clock instead of reading `heard_age_seconds`, which ticks in
   every frame. `heard_age_seconds` stays, with the same meaning, for now.
+- `health.sources.<provider>.unusable_hook_records` counts hook records this
+  daemon could not map or assign to a session. It is present after the first
+  such record. It does not change source health or hide another session’s ask.
 - `focus` is the quiet state in the words a client reads: `mode` is the
   active quiet mode (`mute`, `dim`, `pause`, `asks_only`, `dark`) or the
   literal `off` -- never null -- while nothing quiet is in effect.

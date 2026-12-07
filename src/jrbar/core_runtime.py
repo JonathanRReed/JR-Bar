@@ -473,30 +473,26 @@ def screen_bar_anchor(own: float | None, hardware: float | None, *, linked: bool
 
 
 def device_transitions(
-    previous: dict[str, bool] | None, devices: list[Any]
-) -> tuple[dict[str, bool], list[tuple[str, str, str]]]:
-    """(connected-by-name, [(event kind, name, device id)]) for one refresh.
+    previous: dict[tuple[str, str, str], str] | None, devices: list[Any]
+) -> tuple[dict[tuple[str, str, str], str], list[tuple[str, str, str]]]:
+    """Track mounted strips by their device identity and volume."""
+    from .daemon_controller import device_connection_signature, device_identity_rekeys
 
-    Keyed by name: a device's id moves from its mount path to its firmware
-    serial once STATUS.TXT is read, and that is not a disconnect/connect
-    pair. The first refresh (``previous`` None) reports nothing.
-    """
-    connected: dict[str, bool] = {}
-    ids: dict[str, str] = {}
-    for device in devices:
-        name = str(getattr(device, "name", "") or getattr(device, "device_id", ""))
-        connected[name] = connected.get(name, False) or bool(getattr(device, "connected", False))
-        if getattr(device, "connected", False) or name not in ids:
-            ids[name] = str(getattr(device, "device_id", name))
-    events: list[tuple[str, str, str]] = []
-    if previous is not None:
-        for name, is_connected in connected.items():
-            if is_connected and not previous.get(name, False):
-                events.append(("device_connected", name, ids.get(name, name)))
-        for name, was_connected in previous.items():
-            if was_connected and not connected.get(name, False):
-                events.append(("device_disconnected", name, ids.get(name, name)))
-    return connected, events
+    names = {device.device_id: device.name for device in devices if device.connected}
+    current = {entry: names[entry[0]] for entry in device_connection_signature(devices)}
+    if previous is None:
+        return current, []
+    rekeys = device_identity_rekeys(previous, current)
+    new_ids = {entry[0] for entry in current}
+    events = [
+        ("device_connected", name, entry[0])
+        for entry, name in current.items() if entry not in previous and entry[0] not in rekeys.values()
+    ]
+    events.extend(
+        ("device_disconnected", name, entry[0])
+        for entry, name in previous.items() if entry[0] not in new_ids and entry[0] not in rekeys
+    )
+    return current, events
 
 
 def settings_from_document(document: dict[str, Any], *, scratch_dir: Path | None = None):
@@ -783,6 +779,8 @@ def _cmd_answer_ask(self, args):
     from .answer_local import raise_application, session_host
 
     status = _find_status(self, args.get("session"))
+    if getattr(status, "restored_ask", False) is True:
+        raise CommandError("stale_request", "This ask was restored after a restart. Answer it in the agent's session.")
     # The decide lane first: a PermissionRequest the agent's own hook is
     # holding for JR-Bar is answered by replying to that hook, from any
     # terminal, with nothing typed (answer_decisions.py). ``None`` is "not
@@ -812,12 +810,9 @@ def _cmd_answer_ask(self, args):
         reply_text = normalized
     state = getattr(self, "current_operator_state", None)
     work_key = getattr(status, "work_key", None)
-    request = None
-    if state is not None and work_key is not None:
-        for candidate in state.requests:
-            if candidate.key.work_key == work_key and candidate.phase.value.startswith("live"):
-                request = candidate
-                break
+    from .core_projection import _request_for_status
+
+    request = _request_for_status(state, status)
     if request is None:
         raise CommandError("not_found", "no live ask for that session")
     # A card pinned to one request must never answer its replacement: when
@@ -835,6 +830,10 @@ def _cmd_answer_ask(self, args):
                 "stale_request",
                 "that request was replaced — the card is stale; answer the current ask",
             )
+    from .provider_facts import ObservationAuthority
+
+    if getattr(request, "_observation_authority", None) is ObservationAuthority.RESTORED_LAST_KNOWN:
+        raise CommandError("stale_request", "This ask was restored after a restart. Answer it in the agent's session.")
     surface = getattr(self, "local_answer_surface", None)
     if surface is None:
         raise CommandError("unsupported", "no local answer surface is registered")
@@ -5432,7 +5431,7 @@ def build_headless_controller_class() -> type:
             self._core_device_roots: dict[str, Path] = {}
             self._core_previews: dict[str, _Preview] = {}
             self._core_prev_asks: dict[str, Any] | None = None
-            self._core_prev_devices: dict[str, bool] | None = None
+            self._core_prev_devices: dict[tuple[str, str, str], str] | None = None
             self._core_extras: dict[str, tuple[float, SessionExtras]] = {}
             self._core_process_records_seen: dict[str, tuple[object, float]] = {}
             # Rows whose last lookup found a live pid the process table had
@@ -5489,6 +5488,7 @@ def build_headless_controller_class() -> type:
             self._core_supervisor_pid = None
             self._core_liveness_due = None
             self._core_liveness_watch = None
+            self._core_liveness_identities: dict[int, int] = {}
             self._core_liveness_watch_closed = False
             self._core_liveness_watch_lock = threading.Lock()
             self._core_last_stage_event = 0
@@ -5954,6 +5954,10 @@ def build_headless_controller_class() -> type:
             ))
 
         def _core_run_liveness(self, command) -> None:
+            watch = getattr(self, "_core_liveness_watch", None)
+            identities = getattr(self, "_core_liveness_identities", None)
+            if identities is not None and (watch is None or not watch.alive):
+                self._core_update_liveness_watches(identities)
             sweeper = getattr(self, "_process_sweeper", None)
             if getattr(command, "payload", False) and sweeper is not None:
                 sweeper.refresh_before_next_sweep()
@@ -5965,9 +5969,17 @@ def build_headless_controller_class() -> type:
 
         def _core_update_liveness_watches(self, identities) -> None:
             with self._core_liveness_watch_lock:
+                self._core_liveness_identities = dict(identities)
                 watch = self._core_liveness_watch
-                if watch is None and identities:
+                stopped = watch is not None and not watch.alive
+                if stopped:
+                    self._core_liveness_watch = watch = None
+                if watch is None and (identities or self._device_inventory_active):
                     watch = self._core_start_kernel_watch()
+                    if watch is not None and self._device_inventory_active:
+                        watch.watch_mounts(self._core_mount_changed)
+                    if watch is not None and stopped:
+                        legacy.log_status_bar("core: restarted the process and mount watch")
             if watch is not None:
                 watch.update(identities)
 
@@ -6193,7 +6205,6 @@ def build_headless_controller_class() -> type:
             except (TypeError, ValueError):
                 clients = 0
             self.coreWorkspaceFallback_(None)
-            legacy.log_status_bar(f"core: clients={clients}")
             if clients == 0:
                 # The app went away: from here on, what happens is "while you
                 # were away" until it comes back and looks.
@@ -6359,10 +6370,15 @@ def build_headless_controller_class() -> type:
                 value = 0
             return bool(value and value > 0)
 
-        def record_activity_entries(self, entries) -> None:
-            super().record_activity_entries(entries)
+        def record_activity_entries(self, entries, *, before_notifying=None, notify_entries=None) -> bool:
+            if not super().record_activity_entries(
+                entries, before_notifying=before_notifying, notify_entries=notify_entries,
+            ):
+                return False
             if getattr(self, "_core", None) is None:
-                return
+                return True
+            if notify_entries is not None:
+                entries = notify_entries
             for entry in entries or ():
                 kind = getattr(getattr(entry, "kind", None), "value", "")
                 mapped = {"completed": "completed", "blocked": "failed", "threshold_crossed": "quota_crossed"}.get(kind)
@@ -6387,6 +6403,8 @@ def build_headless_controller_class() -> type:
                     at=entry.occurred_at_epoch,
                     **extra,
                 )
+
+            return True
 
         def apply_escalation(self, *, allow_refresh: bool = False) -> None:
             previous_stage = getattr(self, "escalation_last_stage", 0)
@@ -6704,6 +6722,16 @@ def build_headless_controller_class() -> type:
                 self.refresh_(None)
             self._core_publish_lights()
             return True
+
+        def rekey_led_controllers_for_device(self, old_id: str, new_id: str) -> None:
+            super().rekey_led_controllers_for_device(old_id, new_id)
+            for entries in (self._core_hardware_anchor, self._core_device_roots):
+                if old_id in entries:
+                    entries[new_id] = entries.pop(old_id)
+            for preview in self._core_previews.values():
+                preview.device_ids = tuple(new_id if value == old_id else value for value in preview.device_ids)
+                if preview.companion_of == old_id:
+                    preview.companion_of = new_id
 
         def _core_note_device_inventory(self, devices, transitions) -> None:
             """Forget what departed hardware was playing.

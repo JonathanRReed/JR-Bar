@@ -18,7 +18,7 @@ import weakref
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from functools import cached_property, partial
@@ -30,6 +30,7 @@ from typing import Any, Protocol
 from .ask_lifetime import ask_dismissal_key
 from .boot_identity import boot_identifier_basis
 from .capacity_types import SourceKey
+from .completion_inbox import CompletionInbox
 from .completion_visibility import (
     COMPLETED_VISIBLE_SECONDS as _COMPLETED_VISIBLE_SECONDS,
 )
@@ -50,6 +51,7 @@ from .models import (
     AgentStatus,
     AggregateStatus,
     HookEvent,
+    ParentLink,
     parse_datetime,
     provider_label,
 )
@@ -58,6 +60,7 @@ from .operator_state import (
     MAX_CANONICAL_REQUESTS,
     MAX_CANONICAL_WORKS,
     PRESENCE_HORIZON_SECONDS,
+    UNKNOWN_PROMPT_SEQUENCE,
     AcknowledgementEligibility,
     BootIdentifier,
     CanonicalOperatorEvent,
@@ -70,13 +73,17 @@ from .operator_state import (
     RequestPhase,
     RetainedOrderMark,
     SemanticEventKey,
+    TransitionKind,
+    _clock_discontinuous,
     apply_acknowledgements,
     apply_ask_dismissals,
     empty_operator_state,
+    expire_restored_asks,
     reduce_operator_state,
     request_opened_epoch,
     semantic_event_key_from_payload,
     semantic_event_key_to_payload,
+    stop_completes_recent_teardown,
 )
 from .origin import origin_label_from_payload
 from .private_io import (
@@ -86,6 +93,9 @@ from .private_io import (
 from .project_names import repository_project as project_name
 from .provider_adapters import (
     NormalizedProviderRecord,
+    hook_stop_failure_outcome,
+    hook_watermark_ends_session,
+    hook_watermark_is_cursor_worker_stop,
     is_compaction_boundary,
     minimize_hook_event,
     normalized_provider_record_from_payload,
@@ -100,6 +110,7 @@ from .provider_facts import (
     ProviderFactBatch,
     ProviderTerminalCause,
     ProviderWatermark,
+    ProviderWorkFact,
     RequestKey,
     RequestKind,
     SourceFreshness,
@@ -465,31 +476,44 @@ def _status_request_key(
     work: CanonicalWorkTruth,
     requests: Mapping[RequestKey, CanonicalRequestTruth] | None,
 ) -> RequestKey | None:
-    """The request a session row stands for: its first open ask, the one the
-    card, the answer and the attention gate all mean.
+    """Prefer an open ask, then retain the key of a held or closed ask.
 
-    Resolved tombstones stay linked to the work, and one may sort ahead of
-    the ask that is open now. Naming it would gate the real ask out as "no
-    longer live", so a tombstone is named only when nothing is open (which is
-    what lets that gate demote a row whose ask the state has closed).
+    A newer wait without a request identity is a separate observation.
+    Keep the old key for gating only if it could still describe this wait.
     """
     if not work.request_keys:
         return None
-    if requests is not None:
-        for key in work.request_keys:
-            request = requests.get(key)
-            if request is not None and request.phase in {
-                RequestPhase.LIVE_UNACKNOWLEDGED,
-                RequestPhase.LIVE_ACKNOWLEDGED,
-            }:
+    if requests is None:
+        return work.request_keys[0]
+    fallback = None
+    restored = None
+    for key in work.request_keys:
+        request = requests.get(key)
+        if request is None:
+            continue
+        if request.phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}:
+            if request._observation_authority is not ObservationAuthority.RESTORED_LAST_KNOWN:
                 return key
-    return work.request_keys[0]
+            restored = restored or key
+            continue
+        if fallback is None and (
+            work.lifecycle is not WorkLifecycle.WAITING
+            or compare_watermarks(work.watermark, request.watermark) is WatermarkOrder.OLDER
+            or (
+                request.phase is not RequestPhase.RESOLVED
+                and compare_watermarks(work.watermark, request.watermark) is WatermarkOrder.EQUAL
+            )
+        ):
+            fallback = key
+    return restored or fallback
 
 
-def _canonical_agent_id(work: CanonicalWorkTruth) -> str:
+def _canonical_agent_id(
+    work: CanonicalWorkTruth | ProviderWorkFact, *, infer_openclaw_worker: bool = True,
+) -> str:
     provider = work.key.source_key.provider_id
-    is_worker = work.parent_key is not None or (
-        provider == "openclaw" and ":subagent:" in work.key.work_id.value
+    is_worker = (work.parent_key is not None and provider != "hermes" and not work.cursor_worker) or (
+        infer_openclaw_worker and provider == "openclaw" and ":subagent:" in work.key.work_id.value
     )
     return f"{canonical_provider_id(provider)}:{'agent' if is_worker else 'session'}:{work.key.work_id.value}"
 
@@ -523,12 +547,14 @@ def agent_status_from_canonical_work(
             for key in work.request_keys
             if (request := requests.get(key)) is not None
         )
+    request_key = _status_request_key(work, requests)
+    request = requests.get(request_key) if requests is not None and request_key is not None else None
     mode, event_name = {
         WorkLifecycle.IDLE: (AgentMode.IDLE_READY, "SessionStart"),
         WorkLifecycle.ACTIVE: (AgentMode.WORKING, "UserPromptSubmit"),
         WorkLifecycle.WAITING: (
             AgentMode.WAITING_FOR_INPUT,
-            "PermissionRequest" if work.request_keys else "Waiting",
+            "PermissionRequest" if request_key is not None else "Waiting",
         ),
         WorkLifecycle.COMPLETED: (AgentMode.COMPLETED, "Stop"),
         WorkLifecycle.FAILED: (AgentMode.BLOCKED_ERROR, "StopFailure"),
@@ -544,6 +570,10 @@ def agent_status_from_canonical_work(
         or overlay.status.updated_at
         >= _canonical_datetime(work.observed_at_epoch)
     )
+    session_ended = hook_watermark_ends_session(work.watermark)
+    ended_with_outcome = session_ended and work.lifecycle in {WorkLifecycle.FAILED, WorkLifecycle.UNKNOWN}
+    if ended_with_outcome:
+        matching_overlay = False
     projected_mode = (
         AgentMode.WAITING_FOR_INPUT
         if open_request
@@ -565,12 +595,17 @@ def agent_status_from_canonical_work(
         if matching_overlay
         else _canonical_datetime(work.observed_at_epoch)
     )
-    session_id = (
-        work.parent_key.work_id.value if work.parent_key is not None else work.key.work_id.value
-    )
+    agent_id = _canonical_agent_id(work)
+    parent_links = overlay.status.parent_links if overlay is not None else ()
+    session_id = work.key.work_id.value
+    if not parent_links and (work.cursor_worker or (provider == "hermes" and work.parent_key is not None)):
+        parent = None if work.parent_key is None else f"{provider}:session:{work.parent_key.work_id.value}"
+        parent_links = (ParentLink(agent_id, parent, provider, work.watermark.occurred_at_epoch),)
+    if work.parent_key is not None and provider != "hermes" and not work.cursor_worker:
+        session_id = work.parent_key.work_id.value
     return AgentStatus(
         provider=provider,
-        agent_id=_canonical_agent_id(work),
+        agent_id=agent_id,
         display_name=(
             overlay.status.display_name
             if matching_overlay and overlay.preserve_display_name
@@ -593,13 +628,19 @@ def agent_status_from_canonical_work(
         not in {SourceFreshness.FRESH, SourceFreshness.PARTIAL}
         and not (
             work.source_freshness is SourceFreshness.RESTORED
-            and matching_overlay
+            and (open_request or matching_overlay)
         ),
         work_key=work.key,
-        parent_links=overlay.status.parent_links if overlay is not None else (),
-        request_key=_status_request_key(work, requests),
+        parent_links=parent_links,
+        request_key=request_key,
         terminal_cause=(work.terminal_cause if projected_mode is AgentMode.BLOCKED_ERROR
                         else ProviderTerminalCause.NONE),
+        session_ended=session_ended,
+        restored_ask=projected_mode is AgentMode.WAITING_FOR_INPUT and (
+            request._observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+            if request is not None
+            else request_key is None and work.observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
+        ),
     )
 
 
@@ -947,6 +988,9 @@ class MonitorSnapshot:
     operator_state: CanonicalOperatorState | None = None
     operator_events: tuple[CanonicalOperatorEvent, ...] = ()
     restore_health: RestoreHealth = RestoreHealth.NOT_ATTEMPTED
+    unusable_hooks: tuple[tuple[str, int], ...] = ()
+    consume_activity_events: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
+    recovered_attention_events: tuple[CanonicalOperatorEvent, ...] = field(default=(), repr=False, compare=False)
 
     @cached_property
     def agent_group_resolution(self):
@@ -1247,11 +1291,7 @@ class AgentMonitor(LiveSessionMemory):
                 for fact in batch.work_facts:
                     # Same rule as ingest_record: a compat status only
                     # overlays the work fact it actually names.
-                    fact_agent_id = (
-                        f"{fact.key.source_key.provider_id}:"
-                        f"{'agent' if fact.parent_key is not None else 'session'}:"
-                        f"{fact.key.work_id.value}"
-                    )
+                    fact_agent_id = _canonical_agent_id(fact, infer_openclaw_worker=False)
                     if status.agent_id != fact_agent_id:
                         continue
                     status_overlays[fact.key] = CanonicalStatusOverlay(
@@ -1659,6 +1699,23 @@ class AgentMonitor(LiveSessionMemory):
         )
 
 
+def _durable_activity_edge(event: CanonicalOperatorEvent, state: CanonicalOperatorState) -> bool:
+    if event.kind is TransitionKind.REQUEST_OPENED and type(event.subject_key) is RequestKey:
+        key = event.subject_key.work_key
+    elif type(event.subject_key) is WorkKey and (
+        event.kind is TransitionKind.FAILED
+        or (event.kind is TransitionKind.COMPLETED and event.began_at_epoch is not None)
+    ):
+        key = event.subject_key
+    else:
+        return False
+    work = state.works_by_key.get(key)
+    return (
+        work is not None and work.parent_key is None and not work.cursor_worker
+        and not (key.source_key.provider_id == "openclaw" and ":subagent:" in key.work_id.value)
+    )
+
+
 class LiveAgentMonitor(LiveSessionMemory):
     """Own the sole mutable canonical reducer state for live production flow."""
 
@@ -1687,12 +1744,14 @@ class LiveAgentMonitor(LiveSessionMemory):
         self.idle_visible_seconds = idle_visible_seconds
         self.post_tool_working_visible_seconds = post_tool_working_visible_seconds
         self.latest_state_path = latest_state_path
+        self._completion_inbox = CompletionInbox(latest_state_path) if latest_state_path is not None else None
         self.restore_work_keys = restore_work_keys
         self._clock_sampler = clock_sampler
         self.lock = threading.RLock()
         self.operator_state = empty_operator_state()
         self._canonical_projection = _CanonicalProjection()
         self._pending_operator_events: tuple[CanonicalOperatorEvent, ...] = ()
+        self._unusable_hooks: dict[str, int] = {}
         self._status_metadata_by_session: dict[str, StatusMetadata] = {}
         self._status_metadata_by_status: dict[str, StatusMetadata] = {}
         self._status_overlays_by_work_key: dict[WorkKey, CanonicalStatusOverlay] = {}
@@ -1809,11 +1868,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                         # parent's (the raw payload names no agent), so a
                         # mismatched key would paint the parent's mode
                         # over the worker's own truth.
-                        fact_agent_id = (
-                            f"{fact.key.source_key.provider_id}:"
-                            f"{'agent' if fact.parent_key is not None else 'session'}:"
-                            f"{fact.key.work_id.value}"
-                        )
+                        fact_agent_id = _canonical_agent_id(fact, infer_openclaw_worker=False)
                         if status.agent_id != fact_agent_id:
                             continue
                         self._status_overlays_by_work_key[fact.key] = CanonicalStatusOverlay(
@@ -1850,6 +1905,17 @@ class LiveAgentMonitor(LiveSessionMemory):
             self._canonical_projection.advance(self.operator_state, reduced.state, reduced.changed_works)
             self.operator_state = reduced.state
             self._acknowledged_applied = acknowledged
+            if self._completion_inbox is not None:
+                activity = tuple(
+                    event for event in reduced.events
+                    if _durable_activity_edge(event, reduced.state)
+                )
+                try:
+                    self._completion_inbox.remember(activity)
+                except (OSError, ValueError):
+                    # The event stays queued in memory. A later snapshot
+                    # can consume it once the private store is writable.
+                    pass
             events = {
                 event.key: event
                 for event in (*self._pending_operator_events, *reduced.events)
@@ -1981,6 +2047,11 @@ class LiveAgentMonitor(LiveSessionMemory):
                 observation_authority=source.registration.observation_authority,
                 observed_at_epoch=clock.wall_epoch,
             )
+            if batch.unusable_hook:
+                provider = batch.source_key.provider_id
+                with self.lock:
+                    self._unusable_hooks[provider] = min(self._unusable_hooks.get(provider, 0) + 1, 2**31 - 1)
+                continue
             batches.append(batch)
             if type(normalized) is NormalizedProviderRecord:
                 lineage.extend(normalized.parent_links)
@@ -2000,7 +2071,10 @@ class LiveAgentMonitor(LiveSessionMemory):
             replay = hint._replay if _admits_replay(hint._replay, batch.watermark) else None
             if retained_watermark is not None:
                 order = compare_watermarks(batch.watermark, retained_watermark)
-                if order is WatermarkOrder.OLDER and replay is None:
+                if order is WatermarkOrder.OLDER and replay is None and not any(
+                    stop_completes_recent_teardown(fact, self.operator_state.works_by_key.get(fact.key))
+                    for fact in batch.work_facts
+                ):
                     continue
                 if order is WatermarkOrder.EQUAL:
                     if equal_watermark_confirmed:
@@ -2115,6 +2189,14 @@ class LiveAgentMonitor(LiveSessionMemory):
             ),
         )
 
+    def _expire_restored_asks_locked(self, now: datetime) -> None:
+        previous = self.operator_state
+        state = expire_restored_asks(previous, now_epoch=now.timestamp())
+        if state is not previous:
+            self.operator_state = state
+            self._latest_state_dirty = True
+            self.revision += 1
+
     def _snapshot_inputs_locked(self, state: CanonicalOperatorState, now: datetime):
         overlays = MappingProxyType(dict(self._status_overlays_by_work_key))
         supplemental = self._supplemental_statuses_locked(state)
@@ -2127,10 +2209,31 @@ class LiveAgentMonitor(LiveSessionMemory):
     def snapshot(self) -> MonitorSnapshot:
         now = _canonical_datetime(self._clock_sampler().wall_epoch)
         with self.lock:
+            self._expire_restored_asks_locked(now)
             self._reapply_acknowledgements_locked()
             state = self.operator_state
             events = self._pending_operator_events
             self._pending_operator_events = ()
+            inbox = self._completion_inbox
+            ready = ()
+            recovered_attention = []
+            if inbox is not None:
+                events = tuple(event for event in events if not _durable_activity_edge(event, state))
+                ready = inbox.ready(now.timestamp())
+                live_events = []
+                for event in ready:
+                    # Older inboxes could queue a Cursor SubagentStop before
+                    # the canonical work recorded that it belonged to a worker.
+                    if hook_watermark_is_cursor_worker_stop(event.key.provider_watermark):
+                        continue
+                    # A recovered attention receipt can still reach History.
+                    # Restoring it does not create a fresh transition.
+                    if event.kind is not TransitionKind.COMPLETED and event.source_freshness is SourceFreshness.RESTORED:
+                        recovered_attention.append(event)
+                    else:
+                        live_events.append(event)
+                events += tuple(live_events)
+            unusable_hooks = tuple(sorted(self._unusable_hooks.items()))
             health = self.restore_health
             supplemental, project_works = self._snapshot_inputs_locked(state, now)
         snapshot = _snapshot_from_operator_state(
@@ -2158,7 +2261,20 @@ class LiveAgentMonitor(LiveSessionMemory):
         for _child, harness, reason in sorted(failures - previous):
             logging.getLogger(__name__).info("unlinked worker: harness=%s reason=%s", harness, reason)
         self._lineage_failures = failures
-        return snapshot
+
+        def consume() -> bool:
+            assert inbox is not None
+            with self.lock:
+                try:
+                    inbox.consume(ready, now_epoch=now.timestamp())
+                except (OSError, ValueError):
+                    return False
+            return True
+
+        return replace(
+            snapshot, unusable_hooks=unusable_hooks, consume_activity_events=consume if ready else None,
+            recovered_attention_events=tuple(recovered_attention),
+        )
 
     def load_latest_state(self) -> None:
         if self.latest_state_path is None:
@@ -2172,6 +2288,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             state, health = _operator_state_from_document(
                 document,
                 restore_work_keys=self.restore_work_keys,
+                restore_clock=self._clock_sampler(),
             )
         except FileNotFoundError:
             self.restore_health = RestoreHealth.MISSING
@@ -2227,6 +2344,7 @@ class LiveAgentMonitor(LiveSessionMemory):
     ) -> dict[str, AgentStatus]:
         now = _canonical_datetime(self._clock_sampler().wall_epoch)
         with self.lock:
+            self._expire_restored_asks_locked(now)
             self._reapply_acknowledgements_locked()
             state = self.operator_state
             health = self.restore_health
@@ -2543,6 +2661,10 @@ def _work_to_payload(work: CanonicalWorkTruth) -> dict[str, object]:
         ),
         "request_keys": [request_key_to_payload(key) for key in work.request_keys],
         "timing_uncertain": work.timing_uncertain,
+        **({"turn_started_at_epoch": work.turn_started_at_epoch} if work.turn_started_at_epoch is not None else {}),
+        **({"superseding_prompt_sequence": work.superseding_prompt_sequence}
+           if work.turn_started_at_epoch is not None and work.key.source_key.adapter_id == "hooks" else {}),
+        **({"cursor_worker": True} if work.cursor_worker else {}),
         **({"terminal_cause": work.terminal_cause.value}
            if work.terminal_cause is not ProviderTerminalCause.NONE else {}),
     }
@@ -2620,13 +2742,15 @@ def _legacy_order_coverage(state: CanonicalOperatorState) -> CanonicalOperatorSt
     ))
 
 
-def _v3_state_from_document(document: dict) -> CanonicalOperatorState:
+def _v3_state_from_document(
+    document: dict, *, restore_clock: ClockSample | None = None
+) -> CanonicalOperatorState:
     additions = {"work_order_marks", "request_order_marks", "source_order_floors"}
     if not _has_exact_fields(document, _LATEST_DOCUMENT_FIELDS | additions):
         raise ValueError("invalid latest-state document")
     base = {key: value for key, value in document.items() if key not in additions}
     base["version"] = 2
-    state = _v2_state_from_document(base)
+    state = _v2_state_from_document(base, restore_clock=restore_clock)
     return replace(state,
         work_order_marks=_order_marks_from_payload(document["work_order_marks"], work_key_from_payload),
         request_order_marks=_order_marks_from_payload(document["request_order_marks"], request_key_from_payload),
@@ -2690,10 +2814,27 @@ def _safe_label_for_key(key: WorkKey) -> str:
     return f"{label} {key.work_id.value}"
 
 
+def _read_turn_time(value: object) -> float | None:
+    from .reset_policy import _finite_number
+
+    number = _finite_number(value)
+    return number if number is not None and number >= 0.0 else None
+
+
 def _work_from_payload(payload: object) -> CanonicalWorkTruth:
     expected_fields = _WORK_FIELDS | {"terminal_cause"} if type(payload) is dict and "terminal_cause" in payload else _WORK_FIELDS
     if type(payload) is dict and "observed_at_epoch" in payload:
         expected_fields = expected_fields | {"observed_at_epoch"}
+    if type(payload) is dict and "turn_started_at_epoch" in payload:
+        expected_fields = expected_fields | {"turn_started_at_epoch"}
+        if _read_turn_time(payload["turn_started_at_epoch"]) is None:
+            raise ValueError("invalid work turn time")
+    if type(payload) is dict and "cursor_worker" in payload:
+        expected_fields = expected_fields | {"cursor_worker"}
+        if payload["cursor_worker"] is not True:
+            raise ValueError("invalid Cursor worker marker")
+    if type(payload) is dict and "superseding_prompt_sequence" in payload:
+        expected_fields = expected_fields | {"superseding_prompt_sequence"}
     if not _has_exact_fields(payload, expected_fields):
         raise ValueError("invalid work restore row")
     key = work_key_from_payload(payload["key"])
@@ -2722,6 +2863,10 @@ def _work_from_payload(payload: object) -> CanonicalWorkTruth:
         raise ValueError("invalid work restore row")
     ObservationAuthority(payload["observation_authority"])
     SourceFreshness(payload["source_freshness"])
+    # Older rows kept the start time without the prompt order.
+    prompt_sequence_default = (
+        UNKNOWN_PROMPT_SEQUENCE if key.source_key.adapter_id == "hooks" and "turn_started_at_epoch" in payload else None
+    )
     return CanonicalWorkTruth(
         key=key,
         lifecycle=WorkLifecycle(payload["lifecycle"]),
@@ -2736,10 +2881,15 @@ def _work_from_payload(payload: object) -> CanonicalWorkTruth:
         timing_uncertain=payload["timing_uncertain"],
         terminal_cause=ProviderTerminalCause(payload.get("terminal_cause", "none")),
         observed_at_epoch=payload.get("observed_at_epoch"),
+        turn_started_at_epoch=payload.get("turn_started_at_epoch"),
+        superseding_prompt_sequence=payload.get("superseding_prompt_sequence", prompt_sequence_default),
+        cursor_worker=payload.get("cursor_worker", False),
     )
 
 
 def _restored_request_eligibility(phase: RequestPhase) -> AcknowledgementEligibility:
+    if phase is RequestPhase.LIVE_ACKNOWLEDGED:
+        return AcknowledgementEligibility.ALREADY_ACKNOWLEDGED
     if phase is RequestPhase.RESOLVED:
         return AcknowledgementEligibility.RESOLVED
     if phase is RequestPhase.STALE_HOLD:
@@ -2756,7 +2906,9 @@ def _resolved_tombstone(request: CanonicalRequestTruth) -> bool:
     )
 
 
-def _request_from_payload(payload: object) -> CanonicalRequestTruth:
+def _request_from_payload(
+    payload: object, *, resume_work_keys: frozenset[WorkKey]
+) -> CanonicalRequestTruth:
     expected_fields = _REQUEST_FIELDS | {"observed_at_epoch"} if type(payload) is dict and "observed_at_epoch" in payload else _REQUEST_FIELDS
     if not _has_exact_fields(payload, expected_fields):
         raise ValueError("invalid request restore row")
@@ -2787,8 +2939,8 @@ def _request_from_payload(payload: object) -> CanonicalRequestTruth:
     SourceFreshness(payload["source_freshness"])
     phase = (
         RequestPhase.STALE_HOLD
-        if persisted_phase
-        in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
+        if key.work_key not in resume_work_keys
+        and persisted_phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
         else persisted_phase
     )
     return CanonicalRequestTruth(
@@ -2804,6 +2956,7 @@ def _request_from_payload(payload: object) -> CanonicalRequestTruth:
         eligible_elapsed_seconds=elapsed,
         _observation_authority=ObservationAuthority.RESTORED_LAST_KNOWN,
         observed_at_epoch=payload.get("observed_at_epoch"),
+        restored_episode=persisted_phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED},
     )
 
 
@@ -2853,7 +3006,9 @@ def _presentation_overlays_from_document(
     return overlays
 
 
-def _v2_state_from_document(document: object) -> CanonicalOperatorState:
+def _v2_state_from_document(
+    document: object, *, restore_clock: ClockSample | None = None
+) -> CanonicalOperatorState:
     # source_timing is OPTIONAL (older documents must restore)
     if not (
         _has_exact_fields(document, _LATEST_DOCUMENT_FIELDS)
@@ -2882,7 +3037,24 @@ def _v2_state_from_document(document: object) -> CanonicalOperatorState:
     ):
         raise ValueError("invalid latest-state document")
     works = tuple(_work_from_payload(item) for item in works_payload)
-    parsed_requests = [_request_from_payload(item) for item in requests_payload]
+    last_clock = clock_from_payload(document["last_clock"])
+    uncertain = tuple(_source_key_from_payload(item) for item in uncertain_payload)
+    continuous = (
+        last_clock is not None
+        and restore_clock is not None
+        and not _clock_discontinuous(last_clock, restore_clock)
+    )
+    resume_work_keys = frozenset(
+        work.key for work in works
+        if continuous
+        and not work.timing_uncertain
+        and work.key.source_key not in uncertain
+        and work.source_health is SourceHealth.HEALTHY
+        and work.lifecycle in {WorkLifecycle.WAITING, WorkLifecycle.ACTIVE}
+    )
+    parsed_requests = [
+        _request_from_payload(item, resume_work_keys=resume_work_keys) for item in requests_payload
+    ]
     requests = tuple(
         request for request in parsed_requests if not _resolved_tombstone(request)
     )
@@ -2901,8 +3073,20 @@ def _v2_state_from_document(document: object) -> CanonicalOperatorState:
         )
         for work in works
     )
+    # A waiting notification has no request row to bring back. Keep its
+    # wait visible on the same clock, with the original observation time.
+    if resume_work_keys:
+        requests_by_key = {request.key: request for request in requests}
+        works = tuple(
+            replace(work, source_freshness=SourceFreshness.FRESH)
+            if work.key in resume_work_keys
+            and work.lifecycle is WorkLifecycle.WAITING
+            and work.next_actor is NextActor.USER
+            and _status_request_key(work, requests_by_key) is None
+            else work
+            for work in works
+        )
     watermarks = tuple(_watermark_from_payload(item) for item in watermarks_payload)
-    uncertain = tuple(_source_key_from_payload(item) for item in uncertain_payload)
     if any(item is None for item in watermarks) or any(item is None for item in uncertain):
         raise ValueError("invalid latest-state document")
     continuity = clock_continuity_from_payload(document["clock_continuity"])
@@ -2927,7 +3111,7 @@ def _v2_state_from_document(document: object) -> CanonicalOperatorState:
         timing_uncertain_sources=uncertain,
         _source_timing=source_timing,
         clock_continuity=continuity,
-        last_clock=clock_from_payload(document["last_clock"]),
+        last_clock=last_clock,
     )
     request_keys_by_work: dict[WorkKey, list[RequestKey]] = {}
     for request in state.requests:
@@ -3146,6 +3330,7 @@ def _operator_state_from_document(
     document: object,
     *,
     restore_work_keys: tuple[WorkKey, ...],
+    restore_clock: ClockSample | None = None,
 ) -> tuple[CanonicalOperatorState, RestoreHealth]:
     if type(document) is not dict:
         raise ValueError("invalid latest-state document")
@@ -3159,9 +3344,9 @@ def _operator_state_from_document(
     if type(version) is not int:
         raise ValueError("invalid latest-state version")
     if version == 2:
-        return _legacy_order_coverage(_v2_state_from_document(document)), RestoreHealth.HEALTHY
+        return _legacy_order_coverage(_v2_state_from_document(document, restore_clock=restore_clock)), RestoreHealth.HEALTHY
     if version == 3:
-        return _v3_state_from_document(document), RestoreHealth.HEALTHY
+        return _v3_state_from_document(document, restore_clock=restore_clock), RestoreHealth.HEALTHY
     if version == 1:
         state, health = _v1_state_from_document(
             document,
@@ -3450,11 +3635,8 @@ def codex_transcript_event(
 
     if payload_type == "task_complete":
         usage_limit = codex_usage_limit_terminal(payload)
-        event_name = (
-            "StopFailure"
-            if usage_limit or codex_failed_turn_terminal(payload)
-            else "Stop"
-        )
+        error_class = codex_failed_turn_terminal(payload)
+        event_name = "StopFailure" if usage_limit or error_class else "Stop"
         message = (
             None
             if event_name == "StopFailure"
@@ -3468,6 +3650,8 @@ def codex_transcript_event(
             "transcript_path": str(path),
             "source": CODEX_TRANSCRIPT_PROVIDER,
         }
+        if error_class is not None:
+            raw["error_code"] = error_class
         if message:
             raw["last_assistant_message"] = message
         return HookEvent(
@@ -3487,19 +3671,15 @@ def codex_transcript_event(
     return None
 
 
-def codex_failed_turn_terminal(payload: Mapping[str, Any]) -> bool:
-    """A turn that ended with one of Codex's typed failure classes.
-
-    Only the structured ``codex_error_info`` counts, never the message
-    text; the error itself is not copied anywhere.
-    """
+def codex_failed_turn_terminal(payload: Mapping[str, Any]) -> str | None:
+    """Read only the allowlisted Codex error class, without its details."""
     error = payload.get("error")
     if type(error) is not dict:
-        return False
+        return None
     info = error.get("codex_error_info")
     if type(info) is dict and len(info) == 1:
         info = next(iter(info))
-    return type(info) is str and info in CODEX_FAILED_TURN_CLASSIFICATIONS
+    return info if type(info) is str and info in CODEX_FAILED_TURN_CLASSIFICATIONS else None
 
 
 def codex_usage_limit_terminal(payload: Mapping[str, Any]) -> bool:
@@ -3823,6 +4003,9 @@ def _devin_persisted_label(record: HookEvent, work_id: str | None) -> str | None
 def status_from_event(record: HookEvent, metadata: StatusMetadata | None = None) -> AgentStatus | None:
     from .lineage_adapters import hook_parent_links
     mode = mode_for_event(record)
+    terminal_cause = ProviderTerminalCause.NONE
+    if record.event_name == "StopFailure" and mode is AgentMode.BLOCKED_ERROR:
+        terminal_cause = hook_stop_failure_outcome(record)[1]
     if mode is None:
         return None
 
@@ -3861,6 +4044,7 @@ def status_from_event(record: HookEvent, metadata: StatusMetadata | None = None)
         message=_capped_detail(record.message),
         origin=record.origin or metadata.origin or origin_label_from_payload(record.provider, record.raw),
         parent_links=hook_parent_links(record),
+        terminal_cause=terminal_cause,
     )
 
 
@@ -3871,8 +4055,9 @@ def mode_for_event(record: HookEvent) -> AgentMode | None:
     if explicit_mode is not None:
         return explicit_mode
 
-    if event in {"PermissionDenied", "StopFailure"}:
-        return AgentMode.BLOCKED_ERROR
+    if event == "StopFailure":
+        lifecycle, _cause = hook_stop_failure_outcome(record)
+        return AgentMode.BLOCKED_ERROR if lifecycle is WorkLifecycle.FAILED else AgentMode.ENDED_UNCONFIRMED
     if event == "PostToolUseFailure":
         # A tool failure the agent moved past.
         return AgentMode.WORKING
@@ -4392,10 +4577,9 @@ _WORKING_SHAPED_MODES = frozenset({AgentMode.WORKING, AgentMode.TOOL_RUNNING, Ag
 
 
 def is_compaction_record(record: HookEvent) -> bool:
-    """A Claude Code compaction event: PreCompact, PostCompact, or the
-    SessionStart that follows a compaction (provider_adapters, issue #82)."""
-    return record.provider == "claude" and (
-        record.event_name in {"PreCompact", "PostCompact"} or is_compaction_boundary(record)
+    """Compaction hooks and the Claude session restart after compaction."""
+    return record.event_name in {"PreCompact", "PostCompact"} or (
+        record.provider == "claude" and is_compaction_boundary(record)
     )
 
 

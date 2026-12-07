@@ -1,4 +1,4 @@
-"""Watch settings directories so atomic file replacement is also observed."""
+"""Watch settings files and their directories for edits and replacement."""
 from __future__ import annotations
 
 import os
@@ -57,39 +57,46 @@ class SettingsWatcher:
         queue = select.kqueue()
         self._queue = queue
         try:
+            pending_change = False
             while not self._stop.is_set():
-                parents = set()
+                paths = {path for path in self.paths if path.is_file()}
                 for path in self.paths:
                     parent = path.parent
                     while not parent.exists() and parent != parent.parent:
                         parent = parent.parent
-                    parents.add(parent)
-                # Re-arm after rename or directory creation. Watching the
-                # directory catches saves that replace the file's inode.
-                for parent in parents - descriptors.keys():
+                    paths.add(parent)
+                for path in descriptors.keys() - paths:
+                    os.close(descriptors.pop(path))
+                for path in paths:
+                    fd = descriptors.get(path)
+                    if fd is not None:
+                        try:
+                            named, opened = path.stat(), os.fstat(fd)
+                            if (named.st_dev, named.st_ino) == (opened.st_dev, opened.st_ino):
+                                continue
+                        except OSError:
+                            pass
+                        os.close(descriptors.pop(path))
                     fd = None
                     try:
-                        fd = os.open(parent, os.O_EVTONLY)
-                        event = select.kevent(fd, filter=select.KQ_FILTER_VNODE,
+                        fd = os.open(path, os.O_EVTONLY)
+                        event = select.kevent(
+                            fd, filter=select.KQ_FILTER_VNODE,
                             flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR,
-                            fflags=select.KQ_NOTE_WRITE | select.KQ_NOTE_RENAME | select.KQ_NOTE_DELETE | select.KQ_NOTE_ATTRIB)
+                            fflags=(select.KQ_NOTE_WRITE | select.KQ_NOTE_EXTEND |
+                                    select.KQ_NOTE_RENAME | select.KQ_NOTE_DELETE | select.KQ_NOTE_ATTRIB),
+                        )
                         queue.control([event], 0, 0)
                     except OSError:
                         if fd is not None:
                             os.close(fd)
                         continue
-                    descriptors[parent] = fd
-                for parent in descriptors.keys() - parents:
-                    os.close(descriptors.pop(parent))
+                    descriptors[path] = fd
                 self._ready.set()
-                events = queue.control(None, max(1, len(descriptors)), SAFETY_POLL_SECONDS)
-                if events:
+                # Re-arm the new inode before asking the daemon to reload it.
+                if pending_change:
                     self._mark_dirty()
-                    for event in events:
-                        if event.fflags & (select.KQ_NOTE_RENAME | select.KQ_NOTE_DELETE):
-                            for parent, fd in list(descriptors.items()):
-                                if fd == event.ident:
-                                    os.close(descriptors.pop(parent))
+                pending_change = bool(queue.control(None, max(1, len(descriptors)), SAFETY_POLL_SECONDS))
         except (OSError, ValueError):
             self._mark_dirty()  # the slow poll still recovers a lost watch
         finally:

@@ -102,7 +102,7 @@ def load_effect_history(path: Path | None = None) -> EffectHistoryRestore:
             else EffectHistoryRestoreHealth.UNAVAILABLE
         )
         return _degraded_restore(health)
-    except (RecursionError, TypeError, UnicodeError, ValueError):
+    except (OverflowError, RecursionError, TypeError, UnicodeError, ValueError):
         return _degraded_restore(EffectHistoryRestoreHealth.CORRUPT)
     return EffectHistoryRestore(history, EffectHistoryRestoreHealth.HEALTHY)
 

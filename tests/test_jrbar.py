@@ -13165,13 +13165,13 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
         self.posted: list = []
         self.controller.post_completion_notification = self.posted.append
 
-    def _ingest(self, session_id: str, event: str, **raw) -> None:
+    def _ingest(self, session_id: str, event: str, *, seconds_ago: float = 0.0, **raw) -> None:
         from jrbar.models import HookEvent
 
         self.controller.monitor.ingest_record(
             HookEvent(
                 provider="claude",
-                logged_at=datetime.now(timezone.utc),
+                logged_at=datetime.now(timezone.utc) - timedelta(seconds=seconds_ago),
                 event_name=event,
                 raw={"hook_event_name": event, **raw},
                 session_id=session_id,
@@ -13180,7 +13180,7 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
 
     def test_finishing_while_another_session_works_still_celebrates(self) -> None:
         self._ingest("busy", "UserPromptSubmit", prompt="keep going")
-        self._ingest("hero", "UserPromptSubmit", prompt="finish this")
+        self._ingest("hero", "UserPromptSubmit", prompt="finish this", seconds_ago=150)
         self.controller.refresh_(None)
         self._ingest("hero", "Stop", last_assistant_message="All done.")
         # The premise that caused the bug: with 'busy' still active, the
@@ -13194,9 +13194,6 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
             "claude:session:hero",
             [s.agent_id for s in snapshot.statuses],
         )
-        # The owner stepped away: an ATTENDED completion (prompt typed
-        # seconds ago) deliberately never sweeps -- see the test below.
-        self.controller._attended_prompt_monotonic = {"claude:session:hero": time.monotonic() - 300.0}
         self.controller.refresh_(None)
         self.assertGreater(
             getattr(self.controller, "completion_sweep_until", 0.0),
@@ -13243,12 +13240,9 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
 
     def test_unseen_badge_and_menu_row_survive_active_sessions(self) -> None:
         self._ingest("busy", "UserPromptSubmit", prompt="keep going")
-        self._ingest("hero", "UserPromptSubmit", prompt="finish this")
+        self._ingest("hero", "UserPromptSubmit", prompt="finish this", seconds_ago=150)
         self.controller.refresh_(None)
         self._ingest("hero", "Stop", last_assistant_message="All done.")
-        # The owner stepped away: an ATTENDED completion (prompt typed
-        # seconds ago) deliberately never badges or lights the gauge.
-        self.controller._attended_prompt_monotonic = {"claude:session:hero": time.monotonic() - 300.0}
         snapshot = self.controller.monitor.snapshot()
         unseen = self.status_bar.unseen_completions(snapshot, self.controller)
         self.assertIn("claude:session:hero", [s.agent_id for s in unseen])
@@ -13511,7 +13505,7 @@ class ModernNotificationControllerTests(unittest.TestCase):
             provider="codex",
             agent_id="codex:notification",
             display_name="PRIVATE PROMPT /Users/private",
-            updated_at=datetime.now(timezone.utc),
+            updated_at=datetime.fromtimestamp(watermark.occurred_at_epoch, timezone.utc),
             event_name="Test",
             work_key=work_key,
         )
@@ -13530,17 +13524,19 @@ class ModernNotificationControllerTests(unittest.TestCase):
 
     def _deliver_completion(self):
         working, completed, event = self._completion_fixture()
-        self.controller.track_completions((working,), operator_events=())
+        now = completed.updated_at
+        self.controller.track_completions((working,), operator_events=(), now=now)
         self.controller.last_snapshot = SimpleNamespace(
             statuses=(completed,),
             stale_statuses=(),
             operator_events=(event,),
             operator_state=self.controller.current_operator_state,
-            collected_at=datetime.now(timezone.utc),
+            collected_at=now,
         )
         self.controller.track_completions(
             (completed,),
             operator_events=(event,),
+            now=now,
         )
         return completed, event
 
@@ -13611,9 +13607,9 @@ class ModernNotificationControllerTests(unittest.TestCase):
         from jrbar.dnd_policy import DndMode, DndOverride
 
         working, completed, event = self._completion_fixture()
-        self.controller.track_completions((working,), operator_events=())
+        self.controller.track_completions((working,), operator_events=(), now=working.updated_at)
         self.controller.settings = self.controller.settings.with_completion_notification_enabled(False)
-        self.controller.track_completions((completed,), operator_events=(event,))
+        self.controller.track_completions((completed,), operator_events=(event,), now=completed.updated_at)
         self.assertEqual(self.client.deliveries, [])
 
         self.controller.last_agent_modes = {working.agent_id: AgentMode.WORKING}
@@ -13627,7 +13623,7 @@ class ModernNotificationControllerTests(unittest.TestCase):
             )
         )
         self.controller.dnd_controller.start()
-        self.controller.track_completions((completed,), operator_events=(event,))
+        self.controller.track_completions((completed,), operator_events=(event,), now=completed.updated_at)
         self.assertEqual(self.client.deliveries, [])
 
         # --- scenario: escalation_notification_uses_current_request_and_latches_once

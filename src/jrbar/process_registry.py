@@ -86,6 +86,10 @@ PROVIDER_PROCESS_NAMES: Mapping[str, frozenset[str]] = {
     "devin": frozenset({"devin"}),
     "antigravity": frozenset({"agy", "antigravity"}),
 }
+_PROVIDER_BY_PROCESS = {
+    name: provider for provider, names in PROVIDER_PROCESS_NAMES.items() for name in names
+}
+_HOOK_SHELL_NAMES = frozenset({"sh", "bash", "zsh", "fish", "env"})
 # Providers whose hooks fire inside one long-lived shared host rather than
 # a per-session process. The ancestor walk finds that host, and its pid
 # stays valid after every session on it has ended -- a record makes dead
@@ -463,6 +467,52 @@ def process_is_live(
 # Discovery (runs in the hook process)
 
 
+def provider_for_executable(command: str) -> str | None:
+    return _PROVIDER_BY_PROCESS.get(Path(command).name.lower())
+
+
+def _matches_start(entry: ProcessEntry, started: float | None) -> bool:
+    return (
+        started is None
+        or entry.started_at_epoch is None
+        or abs(entry.started_at_epoch - started)
+        <= (0.0 if entry.start_is_exact else START_TOLERANCE_SECONDS)
+    )
+
+
+def hook_parent_provider(
+    start_pid: int | None = None, started: float | None = None,
+) -> str | None:
+    """Identify the hook's owner through shell launchers only."""
+    pid = os.getppid() if start_pid is None else start_pid
+    if sys.platform == "darwin":
+        from .process_table import read_process_entry
+
+        lookup = read_process_entry
+    else:
+        table = list_processes()
+        if pid not in table or not _matches_start(table[pid], started):
+            table = list_processes(fresh=True)
+        lookup = table.get
+    try:
+        entry = lookup(pid)
+        if entry is None or not _matches_start(entry, started):
+            return None
+        for _ in range(12):
+            if entry.basename not in _HOOK_SHELL_NAMES:
+                return provider_for_executable(entry.executable or "") or provider_for_executable(entry.command)
+            parent = lookup(entry.ppid)
+            if parent is None or (
+                parent.started_at_epoch is not None and entry.started_at_epoch is not None
+                and parent.started_at_epoch > entry.started_at_epoch
+            ):
+                break
+            entry = parent
+    except OSError:
+        pass
+    return None
+
+
 def discover_agent_process(
     provider: str,
     *,
@@ -558,7 +608,7 @@ def note_hook_payload(
     payload_text: str,
     *,
     state_dir: Path | None = None,
-    table_loader=list_processes,
+    table_loader=None,
     start_pid: int | None = None,
     start_pid_started: float | None = None,
     queued_at_epoch: float | None = None,
@@ -623,19 +673,14 @@ def note_hook_payload(
             return
         if type(occurred) in {float, int} and occurred <= existing.ended_at_epoch:
             return
-    table = table_loader()
+    table = list_processes() if table_loader is None else table_loader()
     if start_pid is not None:
-        if start_pid not in table and table_loader is list_processes:
+        if start_pid not in table and table_loader is None:
             table = list_processes(fresh=True)
         origin = table.get(start_pid)
         if origin is None:
             return
-        if (
-            start_pid_started is not None
-            and origin.started_at_epoch is not None
-            and abs(origin.started_at_epoch - start_pid_started)
-            > (0.0 if origin.start_is_exact else START_TOLERANCE_SECONDS)
-        ):
+        if not _matches_start(origin, start_pid_started):
             return
     entry = discover_agent_process(provider, start_pid=start_pid, table=table)
     if entry is None:
