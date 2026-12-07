@@ -90,7 +90,7 @@ def test_an_oversize_payload_reaches_the_client_as_the_metadata_record(
 
     assert hook_client.hook_client_main(provider, LOG) == 0
 
-    assert source.buffer.read_sizes[0] == MAX_HOOK_INGRESS_PAYLOAD_BYTES + 1
+    assert source.buffer.read_sizes[0] == MAX_HOOK_INGRESS_PAYLOAD_BYTES
     assert all(0 < size <= 65536 for size in source.buffer.read_sizes[1:])
     assert [(name, path) for name, path, _ in sent] == [(provider, LOG)]
     record = json.loads(sent[0][2])

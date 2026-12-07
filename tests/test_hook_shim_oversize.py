@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -310,6 +311,58 @@ def _payload_of_exactly(size: int) -> bytes:
     return padded
 
 
+@pytest.mark.parametrize("client", ["shim", "python"])
+@pytest.mark.parametrize("case", ["at_cap", "past_cap", "incomplete"])
+def test_hook_exits_with_an_oversize_pipe_still_open(shim, sock_dir, client, case) -> None:
+    payload = _payload_of_exactly(MIB if case == "at_cap" else MIB + 1)
+    if case == "incomplete":
+        payload = payload[:-1]
+    if client == "shim":
+        command = [str(shim), "--provider", "claude"]
+    else:
+        command = [sys.executable, "-c", (
+            "import json; from jrbar.hook_client import _read_bounded_payload;"
+            " print(json.dumps(_read_bounded_payload('claude')))"
+        )]
+    with tempfile.TemporaryFile(dir=sock_dir) as stdout, subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=stdout, stderr=subprocess.PIPE,
+        env=dict(os.environ, JRBAR_STATE_DIR=str(sock_dir), PYTHONPATH=str(ROOT / "src")),
+    ) as process:
+        try:
+            process.stdin.write(payload)
+            process.stdin.flush()
+            # The producer stays open until after the hook exits.
+            process.wait(timeout=5)
+            assert process.returncode == 0, process.stderr.read()
+            if client == "python":
+                stdout.seek(0)
+                received, shortened = json.load(stdout)
+                assert shortened == (case != "at_cap")
+            else:
+                row = json.loads((sock_dir / "claude.pending.jsonl").read_text())
+                received = row["payload"]
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+    if case == "at_cap":
+        assert received.encode() == payload
+    elif case == "past_cap":
+        record = json.loads(received)
+        assert record["payload_truncated"] is True
+        assert record["hook_event_name"] == "PostToolUse" and record["session_id"] == "session-1"
+    else:
+        assert json.loads(received) == {"payload_unreadable": "oversize_scan_timeout"}
+        processor = AppOwnedHookIngressProcessor(lambda _: None, confine_to=sock_dir)
+        if client == "shim":
+            assert drain_pending_hooks(processor, state_dir=sock_dir) == 1
+        else:
+            processor(HookIngressRequest("claude", str(sock_dir / "claude.jsonl"), received))
+        report = rejected_hook_frames(sock_dir)
+        assert report["today"] == 1 and report["newest_detail"] == "oversize_scan_timeout"
+        assert not (sock_dir / "claude.jsonl").exists()
+
+
 def test_a_payload_of_exactly_the_cap_is_kept_whole_and_one_byte_more_becomes_the_record(
     shim: Path, sock_dir: Path
 ) -> None:
@@ -601,7 +654,16 @@ def test_large_pipe_keeps_identity_after_the_result(shim, sock_dir, stdin_accoun
     assert event.event_name == small_event.event_name
 
 
-def test_large_pipe_past_the_scan_limit_is_counted(shim, sock_dir, stdin_accounting) -> None:
+def test_large_pipe_past_the_scan_limit_is_counted(tmp_path, sock_dir, stdin_accounting) -> None:
+    # Use a smaller ceiling so this check reaches the byte limit even on a
+    # busy host. The open-pipe test covers the independent time limit.
+    limit_mib = 4
+    shim = tmp_path / "jrbar-hook"
+    subprocess.run(
+        ["/usr/bin/clang", "-O2", "-std=c11", f"-DMETA_SCAN_BYTES={limit_mib * MIB}",
+         "-o", str(shim), str(ROOT / "hook/jrbar-hook.c")],
+        capture_output=True, check=True,
+    )
     processor = AppOwnedHookIngressProcessor(lambda _: None, confine_to=sock_dir)
     service = HookIngressService(
         process=processor, socket_path=sock_dir / "hook-ingress.sock",
@@ -610,9 +672,9 @@ def test_large_pipe_past_the_scan_limit_is_counted(shim, sock_dir, stdin_account
     service.start()
     try:
         read, total, _ = _run_large_pipe(
-            shim, sock_dir, stdin_accounting, "claude", 257, _provider_identity("claude"), identity_first=True,
+            shim, sock_dir, stdin_accounting, "claude", limit_mib + 1, _provider_identity("claude"), identity_first=True,
         )
-        assert read == 256 * MIB + 1 < total
+        assert read == limit_mib * MIB + 1 < total
         assert service.wait_idle(timeout_seconds=HANG_BOUND_SECONDS)
     finally:
         assert service.close(timeout_seconds=2)

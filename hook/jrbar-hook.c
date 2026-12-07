@@ -258,26 +258,44 @@ static uint64_t fnv1a64(const char *p, size_t n) {
 }
 
 /* Room for large tool responses, with a fixed ceiling on bytes scanned. */
+#ifndef META_SCAN_BYTES
 #define META_SCAN_BYTES (256 * 1024 * 1024)
+#endif
+
+enum metadata_result { META_UNREADABLE, META_WHOLE, META_LIMIT, META_TIMEOUT };
 
 struct json_input {
     const char *bytes;
     size_t pos, len, remaining;
-    int ended, hit_limit;
+    uint64_t deadline;
+    enum metadata_result result;
+    int ended;
     char chunk[65536];
 };
+
+static ssize_t metadata_read(struct json_input *in, size_t bytes) {
+    for (;;) {
+        if (in->deadline) {
+            int64_t left = (int64_t)in->deadline - (int64_t)now_ms();
+            struct pollfd fd = { STDIN_FILENO, POLLIN, 0 };
+            int ready = left > 0 ? poll(&fd, 1, (int)left) : 0;
+            if (ready == 0) in->result = META_TIMEOUT;
+            if (ready < 0 && errno == EINTR) continue;
+            if (ready <= 0) return -1;
+        }
+        ssize_t n = read(STDIN_FILENO, in->chunk, bytes);
+        if (n >= 0 || errno != EINTR) return n;
+    }
+}
 
 static int json_peek(struct json_input *in) {
     if (in->pos == in->len) {
         if (in->ended) return EOF;
         size_t bytes = in->remaining < sizeof in->chunk ? in->remaining : sizeof in->chunk;
-        ssize_t n;
-        do {
-            n = read(STDIN_FILENO, in->chunk, bytes ? bytes : 1);
-        } while (n < 0 && errno == EINTR);
+        ssize_t n = metadata_read(in, bytes ? bytes : 1);
         if (n <= 0 || !bytes) {
-            in->ended = n < 0 ? -1 : 1;
-            in->hit_limit = n > 0;
+            in->ended = 1;
+            if (n > 0) in->result = META_LIMIT;
             return EOF;
         }
         in->remaining -= (size_t)n;
@@ -460,13 +478,23 @@ static int collect_metadata(struct metadata *meta, struct json_input *in, const 
 
 /* Keep these scratch buffers off the ordinary hook's stack. */
 static __attribute__((noinline)) size_t build_metadata(
-    const char *b, size_t n, char *out, size_t cap, const char *provider, int *hit_limit
+    const char *b, size_t n, char *out, size_t cap, const char *provider, enum metadata_result *result
 ) {
     struct metadata meta = {0};
     struct json_input in = { .bytes = b, .len = n, .remaining = META_SCAN_BYTES - n };
-    int complete = collect_metadata(&meta, &in, provider, 0) && json_nonspace(&in) == EOF;
-    *hit_limit = in.hit_limit;
-    if (!complete || in.hit_limit || in.ended < 0) return 0;
+    struct stat st;
+    if (fstat(STDIN_FILENO, &st) == 0 && (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode))) {
+        /* Give the input the same wait as a decision acknowledgement. */
+        in.deadline = now_ms() + DECIDE_ADMISSION_MS;
+    }
+    if (!collect_metadata(&meta, &in, provider, 0)) {
+        *result = in.result;
+        return 0;
+    }
+    if (in.bytes == b) {
+        *result = META_WHOLE;
+        return 0;
+    }
     struct metadata_value *found = meta.found;
     if (!found[1].len) {
         for (size_t k = 2; k < META_KEY_COUNT; k++) {
@@ -977,35 +1005,37 @@ int main(int argc, char **argv) {
     int cursor = emit_empty || !strcmp(provider, "cursor") || !strcmp(provider, "gemini");
     if (cursor || statusline || decide) signal(SIGPIPE, SIG_IGN);
 
-    char *payload = malloc(MAX_PAYLOAD + 1);
+    size_t input_limit = MAX_PAYLOAD + (size_t)statusline;
+    char *payload = malloc(input_limit);
     size_t len = 0;
     if (payload) {
-        while (len <= MAX_PAYLOAD) {
-            ssize_t n = read(STDIN_FILENO, payload + len, MAX_PAYLOAD + 1 - len);
+        while (len < input_limit) {
+            ssize_t n = read(STDIN_FILENO, payload + len, input_limit - len);
             if (n <= 0) break;
             len += (size_t)n;
         }
     }
-    if (payload && len > MAX_PAYLOAD && !statusline) {
-        /* The record replaces the payload for everything below: it is
-         * delivered or spooled like any other. It is never --decide: an ask
-         * whose input cannot be shown is not held for a verdict, so the shim
-         * prints nothing and the agent's own prompt carries on. */
+    if (payload && len == MAX_PAYLOAD && !statusline) {
+        /* A complete object in the first MiB still goes through whole.
+         * Otherwise deliver or spool the record without holding a verdict. */
         char *meta = malloc(META_RECORD_BYTES);
-        int hit_limit = 0;
-        size_t meta_len = meta ? build_metadata(payload, len, meta, META_RECORD_BYTES, provider, &hit_limit) : 0;
+        enum metadata_result result = META_UNREADABLE;
+        size_t meta_len = meta ? build_metadata(payload, len, meta, META_RECORD_BYTES, provider, &result) : 0;
         if (meta_len) {
             free(payload);
             payload = meta;
             len = meta_len;
         } else {
             free(meta);
-            const char *unreadable = hit_limit ? "{\"payload_unreadable\":\"oversize_scan_limit\"}"
-                                              : "{\"payload_unreadable\":\"oversize_identity_unreadable\"}";
-            len = strlen(unreadable);
-            memcpy(payload, unreadable, len);
+            if (result != META_WHOLE) {
+                const char *unreadable = "{\"payload_unreadable\":\"oversize_identity_unreadable\"}";
+                if (result == META_LIMIT) unreadable = "{\"payload_unreadable\":\"oversize_scan_limit\"}";
+                if (result == META_TIMEOUT) unreadable = "{\"payload_unreadable\":\"oversize_scan_timeout\"}";
+                len = strlen(unreadable);
+                memcpy(payload, unreadable, len);
+            }
         }
-        decide = 0;
+        if (result != META_WHOLE) decide = 0;
     }
     if (!payload || len > MAX_PAYLOAD) {
         if (statusline) {

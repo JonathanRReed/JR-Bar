@@ -165,6 +165,7 @@ _REFUSAL_WORDS = {
     "orphaned_decide": "the agent had already exited",
     "bad_request": "the event could not be read",
     "oversize_scan_limit": "the event could not be read within the 256 MiB scan limit",
+    "oversize_scan_timeout": "the hook timed out while scanning a large pipe event",
     "oversize_identity_unreadable": "the event or session could not be read from a large event",
     "refused_full": "the monitor was busy",
     "refused_closed": "the monitor was shutting down",

@@ -12,7 +12,11 @@ from typing import Any
 from . import audit
 from .grok_children import GROK_CHILD_LINKS, GrokChildLinks, stamp_child_identity
 from .hook_dedupe import HookEventDeduplicator
-from .hook_ingress_protocol import OVERSIZE_IDENTITY_UNREADABLE_RECORD, OVERSIZE_SCAN_LIMIT_RECORD
+from .hook_ingress_protocol import (
+    OVERSIZE_IDENTITY_UNREADABLE_RECORD,
+    OVERSIZE_SCAN_LIMIT_RECORD,
+    OVERSIZE_SCAN_TIMEOUT_RECORD,
+)
 from .ipc import ProviderRefreshHint, send_refresh_hint
 from .origin import annotate_payload_with_origin
 from .private_io import append_private_text_at, ensure_private_directory
@@ -256,7 +260,7 @@ def process_hook_payload(
     log; ``deduplicator_for`` hands out the daemon's resident deduplicator
     for a dedupe file. Both default to the standalone hook's behaviour.
     """
-    if payload_text in (OVERSIZE_SCAN_LIMIT_RECORD, OVERSIZE_IDENTITY_UNREADABLE_RECORD):
+    if payload_text in (OVERSIZE_SCAN_LIMIT_RECORD, OVERSIZE_SCAN_TIMEOUT_RECORD, OVERSIZE_IDENTITY_UNREADABLE_RECORD):
         audit.append_hook_rejection(
             log_path.parent / "hook-ingress-rejections.jsonl",
             provider=provider,

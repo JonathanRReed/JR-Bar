@@ -418,7 +418,7 @@ def test_main_reads_stdin_once_and_cursor_always_returns_json__and_2_more(monkey
 
     assert hook_client.hook_client_main("claude", Path("/tmp/claude.jsonl")) == 0
 
-    assert source.buffer.read_sizes == [MAX_HOOK_INGRESS_PAYLOAD_BYTES + 1]
+    assert source.buffer.read_sizes == [MAX_HOOK_INGRESS_PAYLOAD_BYTES]
     assert sent == [{"payload_unreadable": "oversize_identity_unreadable"}]
 
     # --- scenario: main_caps_multibyte_stdin_by_encoded_bytes_before_admission
@@ -447,7 +447,7 @@ def test_main_reads_stdin_once_and_cursor_always_returns_json__and_2_more(monkey
 
     assert hook_client.hook_client_main("claude", Path("/tmp/claude.jsonl")) == 0
 
-    assert source.buffer.read_sizes == [MAX_HOOK_INGRESS_PAYLOAD_BYTES + 1]
+    assert source.buffer.read_sizes == [MAX_HOOK_INGRESS_PAYLOAD_BYTES]
     assert sent == [{"payload_unreadable": "oversize_identity_unreadable"}]
 
 

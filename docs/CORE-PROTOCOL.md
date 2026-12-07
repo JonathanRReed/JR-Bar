@@ -2749,9 +2749,13 @@ For Cursor and Gemini CLI the shim prints `{}` on stdout as those hook
 contracts require (`--emit-empty-json` forces it for any provider);
 otherwise it prints nothing.
 
-When a hook's payload exceeds 1 MiB, the shim scans stdin once in fixed-size
-chunks, for files and pipes alike. It scans up to 256 MiB and reads one more
-byte to detect input past the limit.
+At 1 MiB, both clients scan for the closing brace of the top-level object.
+An object that fits within that first MiB goes through whole. For larger
+objects, both clients scan in fixed-size chunks and stop at the closing
+brace. If the object is still open at 256 MiB, they read one more byte to
+detect input past the limit. A pipe scan has a 1.5-second monotonic read
+deadline from the first MiB, the same budget the decide lane uses to wait
+for admission.
 The record carries the event, session, tool, lineage, and transcript path
 that the scan found. It preserves Cursor's `conversation_id` and
 Antigravity's `antigravity.conversationId`. Nested keys or quoted text in a
@@ -2770,9 +2774,9 @@ sends no `decide_ms` for such a record and prints nothing, so the agent's own
 prompt appears at once; `permission_facts` refuses it too. `python -m
 jrbar.hook_client`, the command that runs when no compiled shim is installed,
 applies the same metadata rules to registered providers. Both clients send a
-content-free `payload_unreadable` record if the scan exceeds 256 MiB or cannot
-recover the event and session. The daemon counts it in Hooks Doctor, including
-when it drains the record from the spool.
+content-free `payload_unreadable` record if the scan exceeds 256 MiB, hits
+the pipe deadline, or cannot recover the event and session. The daemon
+counts it in Hooks Doctor, including when it drains the record from the spool.
 
 A `ppid` of 1 or less in a frame means the agent had already exited and
 launchd had adopted the hook. The daemon reads such a frame as carrying no
@@ -2797,8 +2801,9 @@ decode, `detail` says why: `not_a_frame`, `short_frame`, `bad_lengths`,
 `orphaned_decide` or `bad_request`; `provider` is the header's provider only
 when it is a known provider id (otherwise null); and `bytes` is the frame's
 length. For an unreadable oversize payload, `reason` is `unreadable` and
-`detail` is `oversize_scan_limit` or `oversize_identity_unreadable`. These
-rows omit the ingress sequence because they can arrive through the spool.
+`detail` is `oversize_scan_limit`, `oversize_scan_timeout`, or
+`oversize_identity_unreadable`. These rows omit the ingress sequence because
+they can arrive through the spool.
 No header field, path or payload text is ever written.
 
 `cut_short` (2026-11-14) is a frame with sound lengths that ended early: the

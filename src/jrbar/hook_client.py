@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import select
+import stat
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
 from .hook_ingress_protocol import (
+    HOOK_DECISION_ADMISSION_SECONDS,
     HOOK_DECISION_WAIT_MS,
     MAX_HOOK_INGRESS_PAYLOAD_BYTES,
     OVERSIZE_IDENTITY_UNREADABLE_RECORD,
     OVERSIZE_SCAN_LIMIT_RECORD,
+    OVERSIZE_SCAN_TIMEOUT_RECORD,
     HookIngressDisposition,
     HookIngressRequest,
     submit_hook_ingress,
@@ -212,6 +218,7 @@ class _MetadataInput:
         self.read_more = read_more
         self.pos = 0
         self.done = False
+        self.complete = False
 
     def peek(self) -> int:
         if not self.done and self.pos == len(self.data):
@@ -314,7 +321,10 @@ def oversize_payload_record(
     head: bytes, provider: str = "", *, read_more: Callable[[], bytes] = bytes
 ) -> str | None:
     """Keep the top-level identity and bounded tool metadata of an oversized hook."""
-    source = _MetadataInput(head, read_more)
+    return _metadata_record(_MetadataInput(head, read_more), provider)
+
+
+def _metadata_record(source: _MetadataInput, provider: str) -> str | None:
     kept: list[bytes | None] = [None] * len(_RECORD_KEYS)
     seen = [False] * len(_RECORD_KEYS)
     tool_input: bytes | None = None
@@ -363,10 +373,9 @@ def oversize_payload_record(
 
     try:
         collect()
-        if source.nonspace() >= 0:
-            return None
     except (OSError, ValueError):
         return None
+    source.complete = True
     if kept[1] is None:
         kept[1] = kept[[name for name, _ in _RECORD_KEYS].index(b"child_session_id")]
     if kept[0] is None or kept[1] is None:
@@ -400,22 +409,45 @@ def _read_bounded_payload(provider: str = "") -> tuple[str | None, bool]:
     in for a payload past the cap (``None`` when there is nothing to send).
 
     Larger payloads are scanned in small chunks for the record."""
+    cap = MAX_HOOK_INGRESS_PAYLOAD_BYTES
     try:
-        payload = sys.stdin.buffer.read(MAX_HOOK_INGRESS_PAYLOAD_BYTES + 1)
+        stream = sys.stdin.buffer
+        read = getattr(stream, "read1", stream.read)
+        pipe = None
+        try:
+            fd = stream.fileno()
+            mode = os.fstat(fd).st_mode
+            if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode):
+                pipe = fd
+        except (AttributeError, OSError):
+            pass
+        if pipe is None:
+            payload = stream.read(cap)
+        else:
+            # read1 does not prefetch bytes beyond the requested size.
+            head = bytearray()
+            while len(head) < cap and (chunk := read(cap - len(head))):
+                head.extend(chunk)
+            payload = bytes(head)
     except (AttributeError, OSError):
         return None, False
-    if len(payload) > MAX_HOOK_INGRESS_PAYLOAD_BYTES:
+    if len(payload) == cap:
         from .providers import HOOK_PROVIDERS
 
         if provider not in HOOK_PROVIDERS:
             return None, False
-        stream = sys.stdin.buffer
-        read = getattr(stream, "read1", stream.read)
         bytes_left = _RECORD_SCAN_BYTES - len(payload)
         hit_limit = False
+        timed_out = False
+        deadline = time.monotonic() + HOOK_DECISION_ADMISSION_SECONDS if pipe is not None else None
 
         def read_more() -> bytes:
-            nonlocal bytes_left, hit_limit
+            nonlocal bytes_left, hit_limit, timed_out
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([pipe], [], [], remaining)[0]:
+                    timed_out = True
+                    return b""
             if not bytes_left:
                 hit_limit = bool(read(1))
                 return b""
@@ -423,10 +455,14 @@ def _read_bounded_payload(provider: str = "") -> tuple[str | None, bool]:
             bytes_left -= len(chunk)
             return chunk
 
-        record = oversize_payload_record(payload, provider, read_more=read_more)
+        source = _MetadataInput(payload, read_more)
+        record = _metadata_record(source, provider)
+        if timed_out:
+            return OVERSIZE_SCAN_TIMEOUT_RECORD, True
         if hit_limit:
             return OVERSIZE_SCAN_LIMIT_RECORD, True
-        return record or OVERSIZE_IDENTITY_UNREADABLE_RECORD, True
+        if not source.complete or source.data is not payload:
+            return record or OVERSIZE_IDENTITY_UNREADABLE_RECORD, True
     try:
         return payload.decode("utf-8", errors="strict"), False
     except UnicodeDecodeError:

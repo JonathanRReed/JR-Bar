@@ -40,6 +40,7 @@ PAYLOAD_TRUNCATED_FIELD: Final = "payload_truncated"
 #: PostToolUse, both cut down, agree on it.
 PAYLOAD_FINGERPRINT_FIELD: Final = "payload_fingerprint"
 OVERSIZE_SCAN_LIMIT_RECORD: Final = '{"payload_unreadable":"oversize_scan_limit"}'
+OVERSIZE_SCAN_TIMEOUT_RECORD: Final = '{"payload_unreadable":"oversize_scan_timeout"}'
 OVERSIZE_IDENTITY_UNREADABLE_RECORD: Final = '{"payload_unreadable":"oversize_identity_unreadable"}'
 
 _MAGIC: Final = b"JRBARHOOK\x01"
