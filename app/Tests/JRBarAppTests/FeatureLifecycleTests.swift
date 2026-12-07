@@ -64,21 +64,59 @@ struct FeatureLifecycleTests {
         let tank = try #require(toys.aquarium)
         tank.isOn = true
         toys.state.aquarium.idleFillMinutes = 5
-        var presence = initial
         var reads = 0
+        let locks = NotificationCenter()
         let ambient = AquariumAmbientController(toy: tank, readIdle: {
             reads += 1
             return 0
-        }, readPresence: { presence })
+        }, readPresence: { initial }, lockNotifications: locks)
         defer { ambient.tearDown() }
 
         ambient.scheduleIdleDeadline()
         #expect(!ambient.hasIdleDeadline)
         #expect(reads == 0)
-        presence = DesktopPresence()
-        ambient.scheduleIdleDeadline()
+        postAquariumPresence(initial, parked: false, locks: locks)
         #expect(ambient.hasIdleDeadline)
         #expect(reads == 1)
+    }
+
+    @Test(arguments: [DesktopPresence(displaysAsleep: true), DesktopPresence(locked: true),
+                      DesktopPresence(sessionInactive: true)])
+    func aquariumRecoversWhenTheNoticeLeadsThePresenceSample(_ parked: DesktopPresence) throws {
+        let toys = store(CoreModel(socketPath: "/nonexistent-aquarium-return.sock"))
+        defer { toys.shutdown() }
+        let tank = try #require(toys.aquarium)
+        tank.isOn = true
+        toys.state.aquarium.idleFillMinutes = 5
+        var presence = DesktopPresence()
+        var reads = 0
+        let locks = NotificationCenter()
+        let ambient = AquariumAmbientController(toy: tank, readIdle: {
+            reads += 1
+            return 0
+        }, readPresence: { presence }, lockNotifications: locks)
+        defer { ambient.tearDown() }
+        ambient.scheduleIdleDeadline()
+        #expect(ambient.hasIdleDeadline)
+
+        presence = parked
+        postAquariumPresence(parked, parked: true, locks: locks)
+        #expect(!ambient.hasIdleDeadline)
+        postAquariumPresence(parked, parked: false, locks: locks)
+        presence = DesktopPresence()
+        #expect(ambient.hasIdleDeadline)
+        #expect(reads == 2)
+    }
+
+    private func postAquariumPresence(_ reason: DesktopPresence, parked: Bool, locks: NotificationCenter) {
+        if reason.locked {
+            locks.post(name: parked ? FoldSessionState.lockedNotification : FoldSessionState.unlockedNotification, object: nil)
+        } else {
+            let notice = reason.displaysAsleep
+                ? (parked ? NSWorkspace.screensDidSleepNotification : NSWorkspace.screensDidWakeNotification)
+                : (parked ? NSWorkspace.sessionDidResignActiveNotification : NSWorkspace.sessionDidBecomeActiveNotification)
+            NSWorkspace.shared.notificationCenter.post(name: notice, object: nil)
+        }
     }
 
     @Test func foldSeedsDisplaySleepBeforeArming() {

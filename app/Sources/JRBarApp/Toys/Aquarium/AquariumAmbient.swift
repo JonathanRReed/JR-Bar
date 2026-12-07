@@ -32,7 +32,8 @@ final class AquariumAmbientController {
     private var idleTimer: Timer?
     private var inputMonitors: [Any] = []
     private let readIdle: () -> Double
-    private let readPresence: () -> DesktopPresence
+    private var presence: DesktopPresence
+    private let lockNotifications: NotificationCenter
     var hasIdleDeadline: Bool { idleTimer != nil }
     var watchingInput: Bool { watchTimer != nil }
     private var watchTimer: Timer?
@@ -41,10 +42,12 @@ final class AquariumAmbientController {
     private var distributedObservers: [NSObjectProtocol] = []
 
     init(toy: AquariumToy, readIdle: @escaping () -> Double = AquariumAmbientController.idleSeconds,
-         readPresence: @escaping () -> DesktopPresence = DesktopPresence.current) {
+         readPresence: () -> DesktopPresence = DesktopPresence.current,
+         lockNotifications: NotificationCenter = DistributedNotificationCenter.default()) {
         self.toy = toy
         self.readIdle = readIdle
-        self.readPresence = readPresence
+        self.presence = readPresence()
+        self.lockNotifications = lockNotifications
         let center = NotificationCenter.default
         observers.append(center.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -55,35 +58,39 @@ final class AquariumAmbientController {
             }
         })
         let workspace = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.screensDidWakeNotification,
-                     NSWorkspace.sessionDidBecomeActiveNotification,
-                     NSWorkspace.didActivateApplicationNotification] {
-            workspaceObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.scheduleIdleDeadline() }
-            })
-        }
-        for name in [NSWorkspace.screensDidSleepNotification,
-                     NSWorkspace.sessionDidResignActiveNotification] {
-            workspaceObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.suspendSaver() }
-            })
-        }
-        distributedObservers.append(DistributedNotificationCenter.default().addObserver(
-            forName: FoldSessionState.lockedNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.suspendSaver() }
-        })
-        distributedObservers.append(DistributedNotificationCenter.default().addObserver(
-            forName: FoldSessionState.unlockedNotification, object: nil, queue: .main
+        workspaceObservers = observePresence(\.displaysAsleep, at: workspace,
+            parked: NSWorkspace.screensDidSleepNotification, returned: NSWorkspace.screensDidWakeNotification)
+        workspaceObservers += observePresence(\.sessionInactive, at: workspace,
+            parked: NSWorkspace.sessionDidResignActiveNotification, returned: NSWorkspace.sessionDidBecomeActiveNotification)
+        workspaceObservers.append(workspace.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.scheduleIdleDeadline() }
         })
+        distributedObservers = observePresence(\.locked, at: lockNotifications,
+            parked: FoldSessionState.lockedNotification, returned: FoldSessionState.unlockedNotification)
+    }
+
+    private func observePresence(_ key: WritableKeyPath<DesktopPresence, Bool> & Sendable,
+                                 at center: NotificationCenter, parked: Notification.Name,
+                                 returned: Notification.Name) -> [NSObjectProtocol] {
+        [(parked, true), (returned, false)].map { name, isParked in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    // A return notice can arrive before the system snapshot catches up.
+                    self.presence[keyPath: key] = isParked
+                    if isParked { self.suspendSaver() }
+                    else if !self.presence.parked { self.scheduleIdleDeadline() }
+                }
+            }
+        }
     }
 
     isolated deinit {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
-        for observer in distributedObservers { DistributedNotificationCenter.default().removeObserver(observer) }
+        for observer in distributedObservers { lockNotifications.removeObserver(observer) }
         idleTimer?.invalidate()
         watchTimer?.invalidate()
         for monitor in inputMonitors { NSEvent.removeMonitor(monitor) }
@@ -124,7 +131,7 @@ final class AquariumAmbientController {
 
     /// Input only re-arms a spent deadline; movement never creates a timer per event.
     func inputReceived() {
-        guard toy?.isOn == true, settings.idleFillMinutes > 0, !readPresence().parked else { return }
+        guard toy?.isOn == true, settings.idleFillMinutes > 0, !presence.parked else { return }
         if !savers.isEmpty { dismissSaver() }
         armed = true
         if idleTimer == nil {
@@ -136,7 +143,7 @@ final class AquariumAmbientController {
         idleTimer?.invalidate()
         idleTimer = nil
         stopInputObservation()
-        guard toy?.isOn == true, settings.idleFillMinutes > 0, savers.isEmpty, !readPresence().parked else { return }
+        guard toy?.isOn == true, settings.idleFillMinutes > 0, savers.isEmpty, !presence.parked else { return }
         guard let delay = AquariumScreensaver.deadlineDelay(
             enabled: toy?.isOn == true, showing: !savers.isEmpty,
             idleSeconds: idle ?? readIdle(), minutes: settings.idleFillMinutes) else {
@@ -201,7 +208,7 @@ final class AquariumAmbientController {
     func checkIdle() {
         idleTimer?.invalidate()
         idleTimer = nil
-        guard toy?.isOn == true, savers.isEmpty, !readPresence().parked, let toy else { return }
+        guard toy?.isOn == true, savers.isEmpty, !presence.parked, let toy else { return }
         defer {
             if savers.isEmpty && idleTimer == nil && settings.idleFillMinutes > 0 {
                 startInputObservation()
@@ -284,7 +291,7 @@ final class AquariumAmbientController {
         wallpaperDisplay = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
-        for observer in distributedObservers { DistributedNotificationCenter.default().removeObserver(observer) }
+        for observer in distributedObservers { lockNotifications.removeObserver(observer) }
         observers.removeAll()
         workspaceObservers.removeAll()
         distributedObservers.removeAll()
