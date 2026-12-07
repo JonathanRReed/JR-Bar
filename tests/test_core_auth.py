@@ -869,3 +869,56 @@ def test_the_cli_prints_a_plain_sentence_when_the_app_has_to_make_the_change(
     # A display preference from the same terminal is still taken.
     assert cli_control.main(["set", "global_brightness_scale", "0.5"], socket_path=daemon.server.socket_path) == 0
     assert [name for name, _ in daemon.calls] == ["set_setting"]
+
+
+def test_status_pollers_do_not_change_app_presence(daemon: _Daemon) -> None:
+    from queue import Queue
+
+    changes = Queue()
+    daemon.server._on_client_change = changes.put
+    poller, app = daemon.peer(), daemon.peer()
+    try:
+        assert poller.call("ping")["ok"]
+        assert app.authenticate(SECRET)["ok"]
+        assert changes.get(timeout=2) == 1
+        another_poller = daemon.peer()
+        try:
+            assert another_poller.call("ping")["ok"]
+        finally:
+            another_poller.close()
+        assert changes.empty()
+    finally:
+        app.close()
+        poller.close()
+    assert changes.get(timeout=2) == 0
+    assert changes.empty()
+
+
+def test_supervised_serve_token_is_read_from_the_pipe_only():
+    import os
+
+    from jrbar.core_auth import authority_from_process
+
+    secret = b"S" * 32
+    seal = b"K" * 32
+    token = "fixture-" + "t" * 32
+    env = {
+        "JRBAR_AUTH_STDIN": "2",
+        "JRBAR_SERVE_TOKEN_BYTES": str(len(token)),
+        "JRBAR_SERVE_ACCESS_TOKEN": "fixture-old-environment",
+    }
+    logs = []
+    read, write = os.pipe()
+    try:
+        os.write(write, secret + seal + token.encode())
+    finally:
+        os.close(write)
+    try:
+        authority = authority_from_process(env, fd=read, log=logs.append)
+        assert authority.seal_key == seal
+        assert authority.serve_access_token == token
+        assert os.read(read, 1) == b""
+    finally:
+        os.close(read)
+    assert not env
+    assert token not in repr(authority) + repr(logs)

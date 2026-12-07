@@ -89,9 +89,37 @@ def _terminals() -> dict[int, str]:
     return result
 
 
-def read_process_table(*, library=None, terminals=None, launch_reader=launch_path) -> dict:
+def read_process_entry(pid: int, *, library=None, terminals=None, launch_reader=launch_path):
+    """Read one process without enumerating or holding up other hooks."""
     from .process_registry import ProcessEntry
 
+    lib = _library() if library is None else library
+    ctypes.set_errno(0)
+    info = identity(pid, library=lib)
+    if info is None and ctypes.get_errno() in (errno.EPERM, errno.EACCES):
+        return ProcessEntry(pid, 0, None, "")
+    if info is None or info.pid != pid or info.status == 5:
+        return None
+    path = ctypes.create_string_buffer(4096)
+    path_size = lib.proc_pidpath(pid, path, len(path))
+    executable = os.fsdecode(path.value) if path_size > 0 else None
+    command = launch_reader(pid) or executable or os.fsdecode(info.comm)
+    # Do not join the first owner's parent or start time to a recycled PID.
+    ctypes.set_errno(0)
+    after = identity(pid, library=lib)
+    if after is None and ctypes.get_errno() in (errno.EPERM, errno.EACCES):
+        return ProcessEntry(pid, 0, None, "")
+    if after is None or (after.start_sec, after.start_usec) != (info.start_sec, info.start_usec):
+        return None
+    started = info.start_sec + info.start_usec / 1_000_000
+    return ProcessEntry(
+        pid, info.ppid, started, command,
+        terminals.get(info.ttydev) if terminals is not None else None,
+        executable, start_is_exact=True,
+    )
+
+
+def read_process_table(*, library=None, terminals=None, launch_reader=launch_path) -> dict:
     lib = _library() if library is None else library
     # The process count may grow between calls. Retry a full buffer rather
     # than silently publishing a truncated table as proof of process death.
@@ -113,28 +141,7 @@ def read_process_table(*, library=None, terminals=None, launch_reader=launch_pat
     for pid in pids[:count]:
         if pid <= 0:
             continue
-        ctypes.set_errno(0)
-        info = identity(pid, library=lib)
-        if info is None and ctypes.get_errno() in (errno.EPERM, errno.EACCES):
-            table[pid] = ProcessEntry(pid, 0, None, "")
-            continue  # permission denied is not evidence of process death
-        if info is None or info.pid != pid or info.status == 5:
-            continue  # exited or inaccessible during this read
-        path = ctypes.create_string_buffer(4096)
-        path_size = lib.proc_pidpath(pid, path, len(path))
-        executable = os.fsdecode(path.value) if path_size > 0 else None
-        command = launch_reader(pid) or executable or os.fsdecode(info.comm)
-        # A pid can be recycled while proc_pidpath runs. Do not join the
-        # first owner's parent/start time to the new owner's executable.
-        ctypes.set_errno(0)
-        after = identity(pid, library=lib)
-        if after is None and ctypes.get_errno() in (errno.EPERM, errno.EACCES):
-            table[pid] = ProcessEntry(pid, 0, None, "")
-            continue
-        if after is None or (after.start_sec, after.start_usec) != (info.start_sec, info.start_usec):
-            continue
-        started = info.start_sec + info.start_usec / 1_000_000
-        table[pid] = ProcessEntry(
-            pid, info.ppid, started, command, ttys.get(info.ttydev), executable, start_is_exact=True
-        )
+        entry = read_process_entry(pid, library=lib, terminals=ttys, launch_reader=launch_reader)
+        if entry is not None:
+            table[pid] = entry
     return table

@@ -142,10 +142,10 @@ def test_the_outer_clock_is_configurable(tmp_path: Path) -> None:
 
 
 def test_only_asks_expire_not_other_quiet_sessions(tmp_path: Path) -> None:
-    session = _asking_session(tmp_path)
+    session = _asking_session(tmp_path, call_id="ask-tool")
     session.at(10.0)
     session.send(
-        "PostToolUse", tool_name="Bash", tool_input={"command": "rm -rf build"}, tool_response={}
+        "PostToolUse", tool_use_id="ask-tool", tool_name="Bash", tool_input={"command": "rm -rf build"}, tool_response={}
     )
     session.at(3.0 + 9 * DAY)
     snapshot = session.snapshot()

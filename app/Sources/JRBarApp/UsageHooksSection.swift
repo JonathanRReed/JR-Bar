@@ -24,13 +24,13 @@ struct UsageHooksSection: View {
                           path: SettingsFormRows.runUsageHooks.path)
             if let problem = model.configProblem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Tone.neutral.textColor)
                     .jrbarType(.caption)
-                    .foregroundStyle(Tone.neutral.color)
             }
             if rules.isEmpty {
                 Text("No rules yet. Add one with jrbar usage-hooks add --event quota_low /path/to/script.")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .settingRowStyle()
             }
@@ -69,13 +69,13 @@ struct UsageHookRuleView: View {
             }
             if let problem {
                 Label("Will not run: \(problem)", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Tone.neutral.textColor)
                     .jrbarType(.caption)
-                    .foregroundStyle(Tone.neutral.color)
             }
             if let last = model.lastResults[rule.id] {
                 Label(last.line(now: Date(), ruleEvent: rule.event), systemImage: last.ok ? "checkmark.circle" : "xmark.octagon")
+                    .foregroundStyle(last.ok ? AnyShapeStyle(JRBarTokens.Ink.secondary) : AnyShapeStyle(Tone.failure.textColor))
                     .jrbarType(.caption)
-                    .foregroundStyle(last.ok ? AnyShapeStyle(.secondary) : AnyShapeStyle(Tone.failure.color))
                     .monospacedDigit()
             }
         }

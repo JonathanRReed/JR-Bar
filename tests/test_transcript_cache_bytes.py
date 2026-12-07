@@ -1,6 +1,7 @@
 import json
 import sys
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from jrbar.collector import AgentMonitor
 from jrbar.models import HookEvent
@@ -15,6 +16,20 @@ def test_shared_metadata_keeps_the_same_conservative_byte_budget():
     two = (record, record)
     one_record_bytes = _transcript_retained_bytes(one) - sys.getsizeof(one)
     assert _transcript_retained_bytes(two) == sys.getsizeof(two) + 2 * one_record_bytes
+
+
+def test_daemon_fallback_uses_the_standard_transcript_cache_bound(tmp_path, monkeypatch):
+    from jrbar import daemon_controller
+    from jrbar.collector import CLAUDE_TRANSCRIPT_PROVIDER, LiveAgentMonitor, SourceSpec
+    from jrbar.settings import AgentMonitorSettings
+
+    sources = (SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, tmp_path),)
+    monkeypatch.setattr(daemon_controller, "default_sources", lambda _: sources)
+    controller = SimpleNamespace(settings=AgentMonitorSettings(claude_transcripts_enabled=True),
+                                 monitor=LiveAgentMonitor(sources=()),
+                                 _acknowledged_request_keys=frozenset)
+    monitor = daemon_controller._DaemonController.build_transcript_monitor(controller)
+    assert monitor is not None and monitor.transcript_records_cache_max_bytes == 8 * 1024 * 1024
 
 
 def test_metadata_cache_drops_tool_output_and_enforces_total_byte_bound(tmp_path):

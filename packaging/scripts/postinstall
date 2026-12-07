@@ -19,5 +19,16 @@ for required in "$APP_BINARY" "$CORE_BINARY" "$HOOK_SHIM"; do
     fi
 done
 
+restart="${0%/*}/.restart-jrbar"
+if [ -f "$restart" ] && [ ! -L "$restart" ]; then
+    IFS= read -r uid < "$restart"
+    /bin/rm -f "$restart"
+    if [ "$uid" = "$(/usr/bin/stat -f '%u' /dev/console)" ] && [ "$uid" != 0 ]; then
+        /bin/launchctl asuser "$uid" /usr/bin/sudo -H -u "#$uid" /usr/bin/open "$INSTALL_LOCATION/JR-Bar.app"
+        /bin/echo "JR-Bar postinstall: reopened JR-Bar after the update"
+        exit 0
+    fi
+fi
+
 /bin/echo "JR-Bar postinstall: installed $INSTALL_LOCATION/JR-Bar.app; open it to finish (login item, provider hooks)"
 exit 0

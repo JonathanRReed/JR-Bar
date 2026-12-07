@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import JRBarCore
@@ -46,6 +47,30 @@ struct DockRailDecidedAskTests {
     }
 
     // MARK: Rail
+
+    @Test func answeringThePillWithAPreviewClearsItsHover() {
+        _ = NSApplication.shared
+        var open = Fixture.openAsk()
+        open.preview = "printf fixture"
+        var state = Fixture.state(holding: open)
+        state.deck = DeckState(slots: [DeckSlot(index: 0, session: Fixture.session, state: .inputRequired)],
+                               rail: DeckRail(edge: .left))
+        let core = WindowsRenderProofTests.liveCore(state)
+        let store = DeckStore(core: core)
+        defer { store.railDidChange(shown: false) }
+        store.railHoveredCell = 0
+        let controller = DeckRailController(store: store)
+        store.railPillHovered = true
+        store.railHoveredCell = nil
+
+        var decided = Fixture.decidedAsk()
+        decided.preview = open.preview
+        var answered = Fixture.state(holding: decided)
+        answered.deck = state.deck
+        core.apply(.state(answered))
+        controller.refresh()
+        #expect(!store.railPillHovered)
+    }
 
     @Test("the Rail's pill draws no verb for a decided ask and carries the decided line instead")
     func railPillForADecidedAsk() {

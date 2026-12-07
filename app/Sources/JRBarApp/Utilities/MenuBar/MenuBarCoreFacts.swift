@@ -36,8 +36,8 @@ struct MenuBarCoreFacts: Equatable, Sendable {
     nonisolated static func tightestRemaining(_ usage: [CoreProviderUsage]) -> Int? {
         let remaining = usage.flatMap(\.windows)
             .filter(\.bindable)
-            .compactMap { $0.usedPct.map { max(0, min(100, 100 - $0)) } }
-        return remaining.min().map { Int($0.rounded(.down)) }
+            .compactMap { UsageNumber.nonnegative($0.usedPct).map { 100 - $0 } }
+        return remaining.min().flatMap { Int(clampingFinite: $0.rounded(.down), to: 0...100) }
     }
 
     @MainActor

@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import select
+import stat
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
 from .hook_ingress_protocol import (
+    HOOK_DECISION_ADMISSION_SECONDS,
     HOOK_DECISION_WAIT_MS,
     MAX_HOOK_INGRESS_PAYLOAD_BYTES,
+    OVERSIZE_IDENTITY_UNREADABLE_RECORD,
+    OVERSIZE_SCAN_LIMIT_RECORD,
+    OVERSIZE_SCAN_TIMEOUT_RECORD,
     HookIngressDisposition,
     HookIngressRequest,
     submit_hook_ingress,
@@ -151,18 +160,17 @@ def run_decide_hook_client(
 # ---- A payload past MAX_HOOK_INGRESS_PAYLOAD_BYTES --------------------------
 #
 # The same small record the compiled shim sends in its place
-# (hook/jrbar-hook.c, ``build_metadata``), for Claude and Codex: the event, the
-# session, the tool, and ``"payload_truncated":true``, found by one scan over
-# the first MiB. The scan walks the top-level object only and steps over every
+# (hook/jrbar-hook.c, ``build_metadata``). The scan walks the top-level object
+# in bounded memory and steps over every
 # value it does not want, so a key spelled inside a tool's output is never
-# taken for a top-level one. Values are plain printable ASCII of bounded
-# length, copied verbatim; the call's own ``tool_input`` is kept when it is a
+# taken for a top-level one. Values are bounded and copied verbatim. Transcript
+# paths also accept UTF-8; the call's own ``tool_input`` is kept when it is a
 # whole object of at most ``_RECORD_INPUT_BYTES``, and otherwise a 64-bit
 # FNV-1a fingerprint of its first ``_RECORD_INPUT_BYTES`` names the call. Keep
 # the two in step: tests/test_hook_client_oversize.py feeds both the same
 # payloads and compares what they make.
 
-_RECORD_PROVIDERS: Final = frozenset({"claude", "codex", "cursor", "hermes", "grok"})
+_RECORD_SCAN_BYTES: Final = 256 * 1024 * 1024
 _RECORD_VALUE_BYTES: Final = 256
 _RECORD_PATH_BYTES: Final = 1024
 _RECORD_INPUT_BYTES: Final = 64 * 1024
@@ -172,7 +180,15 @@ _RECORD_KEYS: Final = (
     (b"hook_event_name", _RECORD_VALUE_BYTES),
     (b"session_id", _RECORD_VALUE_BYTES),
     (b"tool_name", _RECORD_VALUE_BYTES),
+    (b"tool_use_id", _RECORD_VALUE_BYTES),
+    (b"toolUseId", _RECORD_VALUE_BYTES),
     (b"turn_id", _RECORD_VALUE_BYTES),
+    (b"work_id", _RECORD_VALUE_BYTES),
+    (b"request_id", _RECORD_VALUE_BYTES),
+    (b"requestId", _RECORD_VALUE_BYTES),
+    (b"permission_request_id", _RECORD_VALUE_BYTES),
+    (b"permissionRequestId", _RECORD_VALUE_BYTES),
+    (b"elicitation_id", _RECORD_VALUE_BYTES),
     (b"agent_id", _RECORD_VALUE_BYTES),
     (b"parent_agent_id", _RECORD_VALUE_BYTES),
     (b"parentAgentId", _RECORD_VALUE_BYTES),
@@ -198,59 +214,71 @@ _FNV_OFFSET: Final = 0xCBF29CE484222325
 _FNV_PRIME: Final = 0x100000001B3
 
 
-def _skip_whitespace(head: bytes, i: int, n: int) -> int:
-    while i < n and head[i] in _WHITESPACE:
-        i += 1
-    return i
+class _MetadataInput:
+    def __init__(self, data: bytes, read_more: Callable[[], bytes]) -> None:
+        self.data = data
+        self.read_more = read_more
+        self.pos = 0
+        self.done = False
+        self.complete = False
 
+    def peek(self) -> int:
+        if not self.done and self.pos == len(self.data):
+            self.data = self.read_more()
+            self.pos = 0
+            self.done = not self.data
+        return -1 if self.done else self.data[self.pos]
 
-def _skip_string(head: bytes, i: int, n: int) -> int:
-    """``i`` is at an opening quote: the index after the closing one, or 0
-    when the head ends first."""
-    i += 1
-    while i < n:
-        edge = _STRING_EDGE.search(head, i, n)
-        if edge is None:
-            return 0
-        at = edge.start()
-        if head[at] == 0x22:
-            return at + 1
-        if at + 1 >= n:
-            return 0
-        i = at + 2
-    return 0
+    def nonspace(self) -> int:
+        while (value := self.peek()) >= 0 and value in _WHITESPACE:
+            self.pos += 1
+        return value
 
+    def value(self, cap: int) -> tuple[bytes, bool]:
+        first = self.peek()
+        if first < 0:
+            return b"", False
+        quoted = first == 0x22
+        depth = int(first in (0x7B, 0x5B))
+        token = bytearray()
 
-def _skip_value(head: bytes, i: int, n: int) -> int:
-    """The index after the value at ``i``, or 0 when the head ends inside it."""
-    if i >= n:
-        return 0
-    first = head[i]
-    if first == 0x22:
-        return _skip_string(head, i, n)
-    if first in (0x7B, 0x5B):
-        depth = 0
-        while i < n:
-            edge = _STRUCTURE.search(head, i, n)
-            if edge is None:
-                return 0
-            at = edge.start()
-            mark = head[at]
-            if mark == 0x22:
-                i = _skip_string(head, at, n)
-                if not i:
-                    return 0
+        def consume(end: int) -> None:
+            # Keep one extra byte to distinguish an exact fit from truncation.
+            room = cap + 1 - len(token)
+            if room > 0:
+                token.extend(self.data[self.pos : min(end, self.pos + room)])
+            self.pos = end
+
+        consume(self.pos + 1)
+        while self.peek() >= 0:
+            pattern = _STRING_EDGE if quoted else _STRUCTURE if depth else _SCALAR_END
+            match = pattern.search(self.data, self.pos)
+            if match is None:
+                consume(len(self.data))
                 continue
-            i = at + 1
-            if mark in (0x7B, 0x5B):
+            if not quoted and not depth:
+                consume(match.start())
+                return bytes(token), True
+            mark = self.data[match.start()]
+            consume(match.end())
+            if quoted:
+                if mark == 0x5C:
+                    if self.peek() < 0:
+                        break
+                    consume(self.pos + 1)
+                else:
+                    quoted = False
+                    if depth == 0:
+                        return bytes(token), True
+            elif mark == 0x22:
+                quoted = True
+            elif mark in (0x7B, 0x5B):
                 depth += 1
             else:
                 depth -= 1
                 if depth == 0:
-                    return i
-        return 0
-    end = _SCALAR_END.search(head, i, n)
-    return end.start() if end is not None else 0
+                    return bytes(token), True
+        return bytes(token), False
 
 
 def _fnv1a64(data: bytes) -> int:
@@ -260,78 +288,110 @@ def _fnv1a64(data: bytes) -> int:
     return value
 
 
-def oversize_payload_record(head: bytes, provider: str = "") -> str | None:
-    """The record that stands in for a payload past the cap, from its first
-    MiB; ``None`` when the head does not name both the event and the session
-    (the daemon could not place it) or the record is not valid text."""
-    n = len(head)
+def _valid_transcript_path(value: bytes) -> bool:
+    try:
+        path = json.loads(b'"' + value + b'"')
+        path.encode("utf-8")
+    except (ValueError, UnicodeError):
+        return False
+    return all(0x20 <= ord(char) != 0x7F for char in path)
+
+
+def _metadata_members(source: _MetadataInput):
+    """Yield each object key with the input positioned at its value."""
+    if source.nonspace() != ord("{"):
+        raise ValueError("expected metadata object")
+    source.pos += 1
+    while source.nonspace() != ord("}"):
+        if source.peek() != ord('"'):
+            raise ValueError("expected metadata key")
+        token, complete = source.value(63)
+        if not complete or source.nonspace() != ord(":"):
+            raise ValueError("incomplete metadata key")
+        source.pos += 1
+        source.nonspace()
+        yield token[1:-1] if len(token) <= 63 else b""
+        separator = source.nonspace()
+        if separator == ord(","):
+            source.pos += 1
+        elif separator != ord("}"):
+            raise ValueError("incomplete metadata object")
+    source.pos += 1
+
+
+def oversize_payload_record(
+    head: bytes, provider: str = "", *, read_more: Callable[[], bytes] = bytes
+) -> str | None:
+    """Keep the top-level identity and bounded tool metadata of an oversized hook."""
+    return _metadata_record(_MetadataInput(head, read_more), provider)
+
+
+def _metadata_record(source: _MetadataInput, provider: str) -> str | None:
     kept: list[bytes | None] = [None] * len(_RECORD_KEYS)
     seen = [False] * len(_RECORD_KEYS)
     tool_input: bytes | None = None
     fingerprint: int | None = None
-    input_seen = False
-    i = _skip_whitespace(head, 0, n)
-    if i >= n or head[i] != 0x7B:
-        return None
-    i += 1
-    while True:
-        i = _skip_whitespace(head, i, n)
-        if i >= n or head[i] == 0x7D:
-            break
-        if head[i] == 0x2C:
-            i += 1
-            continue
-        if head[i] != 0x22:
-            break
-        after_key = _skip_string(head, i, n)
-        if not after_key:
-            break
-        key = head[i + 1 : after_key - 1]
-        i = _skip_whitespace(head, after_key, n)
-        if i >= n or head[i] != 0x3A:
-            break
-        i = _skip_whitespace(head, i + 1, n)
-        if i >= n:
-            break
-        end = _skip_value(head, i, n)
-        is_input = key == b"tool_input"
-        if is_input and not input_seen:
-            input_seen = True
-            if head[i] == 0x7B:
-                # A value the head ends inside runs to the end of the head.
-                span = end - i if end else n - i
-                if end and span <= _RECORD_INPUT_BYTES:
-                    tool_input = head[i : i + span]
+    aliases = {
+        b"hookEventName": b"hook_event_name",
+        b"event_name": b"hook_event_name",
+        b"eventName": b"hook_event_name",
+        b"sessionId": b"session_id",
+        b"conversation_id": b"session_id",
+    }
+    slots = {key: (index, cap) for index, (key, cap) in enumerate(_RECORD_KEYS)}
+
+    def collect(antigravity: bool = False) -> None:
+        nonlocal tool_input, fingerprint
+        input_seen = False
+        for key in _metadata_members(source):
+            first = source.peek()
+            if not antigravity and key == b"tool_input" and not input_seen and first == ord("{"):
+                token, complete = source.value(_RECORD_INPUT_BYTES)
+                if complete and len(token) <= _RECORD_INPUT_BYTES:
+                    tool_input = token
                 else:
-                    fingerprint = _fnv1a64(head[i : i + min(span, _RECORD_INPUT_BYTES)])
-        if not end:
-            break
-        if not is_input:
-            for slot, (name, cap) in enumerate(_RECORD_KEYS):
-                aliases = {b"hookEventName": b"hook_event_name", b"sessionId": b"session_id", b"conversation_id": b"session_id"}
-                if aliases.get(key, key) != name:
-                    continue
-                if slot == 1 and provider == "cursor" and seen[slot]:
-                    value = head[i + 1 : end - 1] if head[i] == 0x22 else None
-                    if kept[slot] is None or value != kept[slot]:
-                        return None
-                if seen[slot]:
-                    break
-                seen[slot] = True
-                if head[i] != 0x22:
-                    break
-                value = head[i + 1 : end - 1]
-                if not value or len(value) > cap:
-                    break
-                if _PLAIN_ASCII.fullmatch(value):
-                    kept[slot] = value
-                break
-        i = end
+                    fingerprint = _fnv1a64(token[:_RECORD_INPUT_BYTES])
+            elif not antigravity and key == b"antigravity" and provider == "antigravity" and first == ord("{"):
+                collect(antigravity=True)
+            else:
+                entry = slots.get(aliases.get(key, key))
+                if antigravity:
+                    entry = slots[b"session_id"] if key == b"conversationId" else None
+                elif provider == "antigravity" and entry and entry[0] == 1:
+                    entry = None
+                token, complete = source.value(entry[1] + 2 if entry else 0)
+                if complete and entry is not None:
+                    slot, cap = entry
+                    value = token[1:-1] if first == ord('"') else b""
+                    if slot == 1 and provider == "cursor" and seen[slot] and kept[slot] != value:
+                        raise ValueError("conflicting conversation IDs")
+                    if not seen[slot] and 0 < len(value) <= cap:
+                        if _PLAIN_ASCII.fullmatch(value) or (
+                            key == b"transcript_path" and _valid_transcript_path(value)
+                        ):
+                            kept[slot] = value
+                    seen[slot] = True
+            input_seen = input_seen or key == b"tool_input"
+
+    try:
+        collect()
+    except (OSError, ValueError):
+        return None
+    source.complete = True
     if kept[1] is None:
         kept[1] = kept[[name for name, _ in _RECORD_KEYS].index(b"child_session_id")]
     if kept[0] is None or kept[1] is None:
         return None
-    members = [b'"%b":"%b"' % (b"conversation_id" if provider == "cursor" and name == b"session_id" else name, value) for (name, _), value in zip(_RECORD_KEYS, kept) if value is not None]
+    members = []
+    for (name, _), value in zip(_RECORD_KEYS, kept):
+        if value is None:
+            continue
+        if name == b"session_id" and provider == "antigravity":
+            members.append(b'"antigravity":{"conversationId":"%b"}' % value)
+        else:
+            if name == b"session_id" and provider == "cursor":
+                name = b"conversation_id"
+            members.append(b'"%b":"%b"' % (name, value))
     record = b"{" + b",".join(members)
     if tool_input is not None:
         record += b',"tool_input":' + tool_input
@@ -350,17 +410,61 @@ def _read_bounded_payload(provider: str = "") -> tuple[str | None, bool]:
     """The hook's stdin as text, and whether that text is the record standing
     in for a payload past the cap (``None`` when there is nothing to send).
 
-    Never more than the cap and one byte is read: a payload past it is not
-    buffered, only its head is scanned for the record."""
+    Larger payloads are scanned in small chunks for the record."""
+    cap = MAX_HOOK_INGRESS_PAYLOAD_BYTES
     try:
-        payload = sys.stdin.buffer.read(MAX_HOOK_INGRESS_PAYLOAD_BYTES + 1)
+        stream = sys.stdin.buffer
+        read = getattr(stream, "read1", stream.read)
+        pipe = None
+        try:
+            fd = stream.fileno()
+            mode = os.fstat(fd).st_mode
+            if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode):
+                pipe = fd
+        except (AttributeError, OSError):
+            pass
+        if pipe is None:
+            payload = stream.read(cap)
+        else:
+            # read1 does not prefetch bytes beyond the requested size.
+            head = bytearray()
+            while len(head) < cap and (chunk := read(cap - len(head))):
+                head.extend(chunk)
+            payload = bytes(head)
     except (AttributeError, OSError):
         return None, False
-    if len(payload) > MAX_HOOK_INGRESS_PAYLOAD_BYTES:
-        if provider not in _RECORD_PROVIDERS:
+    if len(payload) == cap:
+        from .providers import HOOK_PROVIDERS
+
+        if provider not in HOOK_PROVIDERS:
             return None, False
-        record = oversize_payload_record(payload, provider)
-        return record, record is not None
+        bytes_left = _RECORD_SCAN_BYTES - len(payload)
+        hit_limit = False
+        timed_out = False
+        deadline = time.monotonic() + HOOK_DECISION_ADMISSION_SECONDS if pipe is not None else None
+
+        def read_more() -> bytes:
+            nonlocal bytes_left, hit_limit, timed_out
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([pipe], [], [], remaining)[0]:
+                    timed_out = True
+                    return b""
+            if not bytes_left:
+                hit_limit = bool(read(1))
+                return b""
+            chunk = read(min(bytes_left, 65536))
+            bytes_left -= len(chunk)
+            return chunk
+
+        source = _MetadataInput(payload, read_more)
+        record = _metadata_record(source, provider)
+        if timed_out:
+            return OVERSIZE_SCAN_TIMEOUT_RECORD, True
+        if hit_limit:
+            return OVERSIZE_SCAN_LIMIT_RECORD, True
+        if not source.complete or source.data is not payload:
+            return record or OVERSIZE_IDENTITY_UNREADABLE_RECORD, True
     try:
         return payload.decode("utf-8", errors="strict"), False
     except UnicodeDecodeError:

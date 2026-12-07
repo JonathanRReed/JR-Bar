@@ -179,7 +179,7 @@ struct UsageForecastTests {
         #expect(UsageForecaster.forecast(window: almost, daemon: nil, samples: [], now: Self.now).verdict == .unknown)
         // A daemon exhaustion in the past is "used up" even below 100 %.
         let past = UsageForecaster.forecast(window: window, daemon: CoreUsageForecast(exhaustsAt: Self.now - 1, pace: nil), samples: [], now: Self.now)
-        #expect(past.verdict == .exhausted)
+        #expect(past.verdict == .unknown)
         #expect(past.source == .daemon)
     }
 

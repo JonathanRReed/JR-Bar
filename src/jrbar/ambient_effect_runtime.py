@@ -1633,6 +1633,7 @@ def _observe_ask_heartbeat(
         )
         for request in state.requests
         if request.phase is RequestPhase.LIVE_UNACKNOWLEDGED
+        and not request.quieted
         and request.opened_at_epoch is not None
         and request.source_freshness is SourceFreshness.FRESH
         and request.key not in quiet_requests
@@ -1690,6 +1691,7 @@ def _active_semantics(
     semantics: set[SemanticEventKind] = set()
     if any(
         request.phase is RequestPhase.LIVE_UNACKNOWLEDGED
+        and not request.quieted
         and request.key not in quiet_requests
         for request in state.requests
     ):

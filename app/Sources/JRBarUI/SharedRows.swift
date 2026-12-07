@@ -8,7 +8,7 @@ public struct SectionHeader: View {
     public init(_ title: String) { self.title = title }
 
     public var body: some View {
-        Text(title).jrbarType(.section).foregroundStyle(neutralInk.secondary)
+        Text(title).foregroundStyle(neutralInk.secondary).jrbarType(.section)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -75,13 +75,17 @@ public struct StatusBanner<Action: View>: View {
     public let message: String
     public let kind: Kind
     public let detail: String?
+    /// Under the words instead of beside them, for a column too narrow to
+    /// hold a sentence and a long button side by side.
+    private let actionBelow: Bool
     private let action: Action
 
-    public init(_ message: String, kind: Kind = .information, detail: String? = nil,
+    public init(_ message: String, kind: Kind = .information, detail: String? = nil, actionBelow: Bool = false,
                 @ViewBuilder action: () -> Action) {
         self.message = message
         self.kind = kind
         self.detail = detail
+        self.actionBelow = actionBelow
         self.action = action()
     }
 
@@ -99,11 +103,12 @@ public struct StatusBanner<Action: View>: View {
                 .foregroundStyle(tint).padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
                 if !message.isEmpty { Text(message).jrbarType(.headline) }
-                if let detail { Text(detail).jrbarType(.caption).foregroundStyle(neutralInk.secondary) }
+                if let detail { Text(detail).foregroundStyle(neutralInk.secondary).jrbarType(.caption) }
+                if actionBelow { action.buttonStyle(.bordered).controlSize(.small).padding(.top, JRBarTokens.Space.xs) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            action.buttonStyle(.bordered).controlSize(.small)
+            if !actionBelow { action.buttonStyle(.bordered).controlSize(.small) }
         }
         .font(JRBarTokens.TypeStyle.body.font)
         .foregroundStyle(neutralInk.label)
@@ -180,7 +185,7 @@ public struct SettingsRow<Control: View>: View {
         SettingsControlLayout {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).jrbarType(.body)
-                if let subtitle { Text(subtitle).jrbarType(.caption).foregroundStyle(neutralInk.secondary) }
+                if let subtitle { Text(subtitle).foregroundStyle(neutralInk.secondary).jrbarType(.caption) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: JRBarTokens.Space.sm) { control }.controlSize(.small)
@@ -208,7 +213,7 @@ public struct SettingsNavigationRow: View {
     public var body: some View {
         Button(action: action) {
             SettingsRow(title, subtitle: subtitle) {
-                Image(systemName: "chevron.right").jrbarType(.caption).foregroundStyle(neutralInk.tertiary)
+                Image(systemName: "chevron.right").foregroundStyle(neutralInk.tertiary).jrbarType(.caption)
             }
             .background(hovering ? neutralInk.hover : .clear)
             .contentShape(Rectangle())
@@ -240,8 +245,8 @@ public struct SettingsExpansionRow<Content: View>: View {
             Button { expanded.toggle() } label: {
                 SettingsRow(title, subtitle: subtitle) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .jrbarType(.caption)
                         .foregroundStyle(neutralInk.tertiary)
+                        .jrbarType(.caption)
                 }
                 .background(hovering ? neutralInk.hover : .clear)
                 .contentShape(Rectangle())

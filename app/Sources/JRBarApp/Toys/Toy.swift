@@ -232,8 +232,8 @@ struct ToyCard: View {
                             }
                         }
                         Text(toy.blurb)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             .jrbarType(.callout)
-                            .foregroundStyle(.secondary)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -247,8 +247,8 @@ struct ToyCard: View {
             .accessibilityLabel("\(expanded ? "Hide" : "Show") \(toy.name) settings")
             if toy.switchLabel != toy.name {
                 Text(toy.switchLabel)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
             }
             Toggle(toy.switchLabel, isOn: toggle)
                 .labelsHidden()
@@ -302,8 +302,8 @@ struct ToyCostCapsule: View {
 
     var body: some View {
         Label(line, systemImage: "gauge.with.dots.needle.33percent")
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .jrbarType(.caption)
-            .foregroundStyle(.secondary)
             .labelStyle(.titleAndIcon)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)

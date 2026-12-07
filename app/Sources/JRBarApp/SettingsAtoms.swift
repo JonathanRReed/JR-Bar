@@ -117,7 +117,7 @@ struct SettingsGroupHeader: View {
     var symbol: String? = nil
     var tint: Color = .gray
     var pill: String? = nil
-    var pillTint: Color = .secondary
+    var pillTint: Color = Tone.neutral.color
     var trailing: String? = nil
 
     var body: some View {
@@ -133,8 +133,8 @@ struct SettingsGroupHeader: View {
             Spacer(minLength: SettingsMetrics.s)
             if let trailing {
                 Text(trailing)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
                     .jrbarType(.caption)
-                    .foregroundStyle(.tertiary)
             }
         }
     }
@@ -287,7 +287,7 @@ struct DisclosureChevron: View {
     var body: some View {
         Image(systemName: open ? "chevron.down" : "chevron.right")
             .font(JRBarTokens.TypeStyle.caption.font)
-            .foregroundStyle(hovering ? .primary : .secondary)
+            .foregroundStyle(hovering ? .primary : JRBarTokens.Ink.secondary)
             .frame(width: 22, height: 22)
             .accessibilityHidden(true)
     }
@@ -339,8 +339,8 @@ struct ChipToggleStyle: ToggleStyle {
                     .jrbarType(.caption).fontWeight(.bold)
                 configuration.label
             }
+            .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(JRBarTokens.Ink.secondary))
             .jrbarType(.callout).fontWeight(.medium)
-            .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(Capsule().fill(on ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05)))
@@ -478,8 +478,8 @@ struct SettingGroup<Header: View, Content: View>: View {
                     .id(SettingsStore.groupAnchor(anchor ?? plainTitle))
             } else {
                 header()
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.callout).fontWeight(.semibold)
-                    .foregroundStyle(.secondary)
                     .padding(.top, SettingsMetrics.m)
                     .padding(.bottom, 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -733,7 +733,7 @@ struct MultiSelectMenu: View {
                 }
             } label: {
                 Text(Self.summary(selected: selected, options: options))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
             }
             .fixedSize()
@@ -816,7 +816,7 @@ struct Provided<Content: View>: View {
                 .settingControl(recordsControl ? paths : [])
                 .disabled(!provided || !store.isLive)
             if let reason = Self.reason(live: store.isLive, hasDocument: store.hasDocument, provided: provided) {
-                Text(reason).jrbarType(.caption).foregroundStyle(.secondary) // jrbar-token-exception: SettingAvailability.reason returns a sentence
+                Text(reason).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption) // jrbar-token-exception: SettingAvailability.reason returns a sentence
             }
         }
     }
@@ -832,15 +832,15 @@ struct SettingLabel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .jrbarType(.body)
                 .foregroundStyle(.primary)
+                .jrbarType(.body)
                 .environment(\.isEnabled, true)
             if let subtitle {
                 Text(subtitle)
-                    .jrbarType(.caption)
                     // A disabled row's line is often the reason it is disabled,
                     // so it stays readable, only dimmer.
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                     .environment(\.isEnabled, true)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -868,7 +868,7 @@ struct ValueText: View {
     var body: some View {
         Text(text)
             .monospacedDigit()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .environment(\.isEnabled, true)
             .frame(width: width, alignment: .trailing)
     }
@@ -928,8 +928,17 @@ struct SettingSlider: View {
     /// line, so fine steps are applied by rounding rather than by the slider.
     private var binding: Binding<Double> {
         let raw = store.double(path, default: fallback)
-        guard let step, step > 0 else { return raw }
-        return Binding(get: { raw.wrappedValue }, set: { raw.wrappedValue = ($0 / step).rounded() * step })
+        // A setting is a file the person can edit: a value that is not a
+        // number shows the default on the track and a dash in the readout.
+        let finite = Binding(get: { raw.wrappedValue.isFinite ? raw.wrappedValue : fallback },
+                             set: { raw.wrappedValue = $0 })
+        guard let step, step > 0 else { return finite }
+        return Binding(get: { finite.wrappedValue }, set: { finite.wrappedValue = ($0 / step).rounded() * step })
+    }
+
+    private var readout: String {
+        let value = store.values.double(SettingsPath(path)) ?? fallback
+        return value.isFinite ? format(value) : "—"
     }
 
     var body: some View {
@@ -940,9 +949,9 @@ struct SettingSlider: View {
                         .labelsHidden()
                         .frame(width: 180)
                         .accessibilityLabel(title)
-                        .accessibilityValue(format(store.values.double(SettingsPath(path)) ?? fallback))
+                        .accessibilityValue(readout)
                         .accessibilityIdentifier(path)
-                    ValueText(text: format(store.values.double(SettingsPath(path)) ?? fallback))
+                    ValueText(text: readout)
                         .accessibilityHidden(true)
                 }
             }
@@ -1130,7 +1139,10 @@ struct SettingNumberField: View {
     }
 
     private var current: Double { store.values.double(SettingsPath(path)) ?? fallback }
-    private var currentText: String { current == current.rounded() ? String(Int(current)) : String(format: "%.1f", current) }
+    private var currentText: String {
+        guard let whole = Int(clampingFinite: current) else { return "—" }
+        return current == current.rounded() ? String(whole) : String(format: "%.1f", current)
+    }
 
     var body: some View {
         Provided(store, path) {
@@ -1172,19 +1184,34 @@ struct SectionNote: View {
 }
 
 extension SettingsStore {
-    static let percent: (Double) -> String = { "\(Int(($0 * 100).rounded()))%" }
-    static let seconds: (Double) -> String = { $0 == $0.rounded() ? "\(Int($0)) s" : String(format: "%.1f s", $0) }
+    static let percent: (Double) -> String = { UsageNumber.roundedPercent($0 * 100) }
+    static let seconds: (Double) -> String = {
+        guard let whole = Int(clampingFinite: $0) else { return "—" }
+        return $0 == $0.rounded() ? "\(whole) s" : String(format: "%.1f s", $0)
+    }
     static let minutes: (Double) -> String = UsageTime.settingMinutes
     static let points: (Double) -> String = { String(format: "%g pt", $0) }
 }
 
 
+/// The one offline notice: the headline, the cause and the restart, the same
+/// words on the panel, in Settings, Usage Center, Setup and every window.
 struct ServiceStoppedBanner: View {
-    let restart: @MainActor () -> Void
+    var notice: MonitorWords.OfflineNotice = MonitorWords.offlineNotice()
+    /// The panel's narrow column puts the button under the words.
+    var stacked = false
+    /// Nil where the app supervises nothing, so there is no button to press.
+    let restart: (@MainActor () -> Void)?
 
     var body: some View {
-        StatusBanner(SettingsWords.serviceOffline) {
-            Button(SettingsWords.restart, action: restart)
+        Group {
+            if let restart {
+                StatusBanner(notice.title, detail: notice.detail, actionBelow: stacked) {
+                    Button(notice.actionTitle, action: restart)
+                }
+            } else {
+                StatusBanner(notice.title, detail: notice.detail)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -1195,7 +1222,11 @@ struct SettingsConnectionBanner: View {
 
     var body: some View {
         if !store.isLive {
-            ServiceStoppedBanner { store.onRestartService?() }
+            if store.serviceStopped {
+                ServiceStoppedBanner(notice: store.offlineNotice, restart: store.onRestartService)
+            } else {
+                StatusBanner(store.core.serviceHeadline).fixedSize(horizontal: false, vertical: true)
+            }
         } else if !store.hasDocument {
             StatusBanner(SettingsWords.settingsLoading)
                 .fixedSize(horizontal: false, vertical: true)

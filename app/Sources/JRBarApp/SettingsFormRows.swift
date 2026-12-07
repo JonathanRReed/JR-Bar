@@ -12,7 +12,7 @@ enum SettingsFormRows {
     nonisolated static let menuBarIcon = SettingsSearchEntry(.general, "Menu bar", "Menu bar icon", subtitle: "What the status item shows.")
     nonisolated static let checkNow = SettingsSearchEntry(.general, "Software Update", "Check Now", keywords: ["version", "check for updates"])
     nonisolated static let checkAutomatically = SettingsSearchEntry(.general, "Software Update", "Check automatically", keywords: ["Automatically check for updates"])
-    nonisolated static let updateChannel = SettingsSearchEntry(.general, "Release channel", "Update channel", subtitle: "Stable or beta builds. Kept on this Mac.")
+    nonisolated static let updateChannel = SettingsSearchEntry(.general, "Release channel", "Update channel", subtitle: "Stable gets finished releases. Beta gets early builds first. Kept on this Mac.")
     nonisolated static let whatsNew = SettingsSearchEntry(.general, "Updates", SurfaceWords.whatsNew + "…")
     nonisolated static let keepTheMacAwake = SettingsFormField(search: SettingsSearchEntry(.general, "While agents work", "Keep the Mac awake", subtitle: KeepAwakeReading.agentSleepHelp, keywords: ["keep mac awake", "Keep the Mac awake for agents"]), path: "agent_keep_awake_enabled")
     nonisolated static let withTheLidClosed = SettingsFormField(search: SettingsSearchEntry(.general, "While agents work", "With the lid closed", keywords: ["Lid closed"]), path: "closed_lid_awake_policy")

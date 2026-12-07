@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from .provider_facts import (
     _CODEX_TRANSCRIPT_USAGE_LIMIT_PROVENANCE as _CODEX_TRANSCRIPT_USAGE_LIMIT_PROVENANCE,
@@ -16,6 +16,9 @@ from .provider_facts import (
     work_key_to_payload,
 )
 from .provider_ids import canonical_provider_id, canonical_work_id
+
+if TYPE_CHECKING:
+    from .operator_state import SemanticEventKey
 
 
 class AgentMode(str, Enum):
@@ -168,6 +171,7 @@ class AgentStatus:
     stale: bool = False
     work_key: WorkKey | None = None
     request_key: RequestKey | None = None
+    ask_quieted: bool = False
 
     parent_links: tuple[ParentLink, ...] = ()
     t3_thread_id: str | None = None
@@ -178,6 +182,11 @@ class AgentStatus:
     session_title: str | None = None
     started_at: float | None = None
     project: str | None = None
+    delegated_completion_at: datetime | None = None
+    session_ended: bool = False
+    restored_ask: bool = False
+    completion_began_at: float | None = field(default=None, compare=False)
+    completion_event_key: SemanticEventKey | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if isinstance(self.provider, str):
@@ -190,6 +199,7 @@ class AgentStatus:
         return type(self.terminal_cause) is ProviderTerminalCause and self.terminal_cause in {
             ProviderTerminalCause.CODEX_USAGE_LIMIT,
             ProviderTerminalCause.CLAUDE_RATE_LIMIT,
+            ProviderTerminalCause.CAPACITY_LIMIT,
         }
 
     @property
@@ -200,7 +210,12 @@ class AgentStatus:
         as persistent attention. Escalation belongs to live request
         lifecycles, not error modes or text heuristics.
         """
-        return is_ask_status(self.mode, self.event_name)
+        return is_ask_status(self.mode, self.event_name) or (
+            self.mode is AgentMode.WAITING_FOR_INPUT
+            and self.event_name == "Waiting"
+            and self.work_key is not None
+            and self.request_key is None
+        )
 
     @property
     def is_subagent(self) -> bool:
@@ -297,23 +312,27 @@ class AggregateStatus:
         }
 
 
-def parse_datetime(value: Any, fallback: datetime | None = None) -> datetime:
-    if isinstance(value, datetime):
-        parsed = value
-    elif isinstance(value, str) and value:
-        text = value.strip()
-        if text.endswith("Z"):
-            text = f"{text[:-1]}+00:00"
-        try:
+def parse_utc_datetime(value: Any) -> datetime | None:
+    """Return an ISO timestamp in UTC if its offset is representable."""
+    try:
+        if isinstance(value, datetime):
+            parsed = value
+        elif isinstance(value, str):
+            text = value.strip()
+            if text.endswith("Z"):
+                text = f"{text[:-1]}+00:00"
             parsed = datetime.fromisoformat(text)
-        except ValueError:
-            parsed = fallback or datetime.now(timezone.utc)
-    else:
-        parsed = fallback or datetime.now(timezone.utc)
+        else:
+            return None
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (OverflowError, ValueError):
+        return None
 
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+
+def parse_datetime(value: Any, fallback: datetime | None = None) -> datetime:
+    return parse_utc_datetime(value) or parse_utc_datetime(fallback) or datetime.now(timezone.utc)
 
 
 def provider_label(provider: str) -> str:

@@ -40,6 +40,7 @@ struct SettingsSealNoticeCard: View {
 /// The banner at the top of every Settings page.
 struct SettingsSealBanner: View {
     let seal: SettingsSealCoordinator
+    var showsResult = true
 
     var body: some View {
         if let notice = seal.notice {
@@ -50,15 +51,24 @@ struct SettingsSealBanner: View {
                 onDiscard: { Task { await seal.resetProtection() } },
                 onRetry: { Task { await seal.tryKeychainAgain() } }
             )
-        } else if let line = seal.resultLine {
-            SettingsBanner(symbol: "checkmark.circle.fill", tint: Tone.done.color, title: line)
-                .task(id: line) {
-                    try? await Task.sleep(for: .seconds(8))
-                    guard !Task.isCancelled else { return }
-                    seal.clearResultLine()
-                }
+        }
+        if showsResult, let result = seal.result {
+            SettingsSealResultBanner(result: result, dismiss: seal.dismissResult)
         }
     }
+}
+
+struct SettingsSealResultBanner: View {
+    let result: SettingsSealCoordinator.ActionResult
+    let dismiss: () -> Void
+
+    var banner: StatusBanner<Button<Text>> {
+        StatusBanner(result.line, kind: result.succeeded ? .information : .failure, detail: result.recovery) {
+            Button("Dismiss", action: dismiss)
+        }
+    }
+
+    var body: some View { banner }
 }
 
 /// Beside the usage switches: a switch turned on outside the app (the `jrbar`
@@ -79,10 +89,10 @@ struct UsageConsentHeldNotice: View {
             if status.onlyUsageConsentChange {
                 StatusBanner(Self.message, kind: .attention, detail: Self.detail) {
                     HStack(spacing: SettingsMetrics.s) {
-                        Button("Discard change") { Task { await seal.resetProtection() } }
+                        Button("Discard change") { Task { await seal.resetProtection(place: .providerUsage) } }
                         if status.canKeep {
                             Button("Keep change") {
-                                Task { await seal.keepChange(keys: [SettingsSealStatus.usageConsentKey]) }
+                                Task { await seal.keepChange(keys: [SettingsSealStatus.usageConsentKey], place: .providerUsage) }
                             }
                         }
                     }
@@ -92,6 +102,9 @@ struct UsageConsentHeldNotice: View {
             } else {
                 StatusBanner(Self.message, kind: .attention, detail: Self.sharedDetail)
             }
+        }
+        if let seal, let result = seal.result, result.place == .providerUsage {
+            SettingsSealResultBanner(result: result, dismiss: seal.dismissResult)
         }
     }
 }
@@ -103,7 +116,7 @@ struct SettingsSealGroup: View {
 
     var body: some View {
         SettingGroup(
-            note: "The settings that switch on answering from the status server, a webhook, cloud ingest, remote peers or a program JR-Bar runs are protected with a key only JR-Bar can read from your Keychain. Editing them in the settings file by hand changes nothing, and JR-Bar tells you it was ignored."
+            note: "The settings that switch on answering from the status server, a webhook, cloud ingest, remote peers or a program JR-Bar runs are protected so that only JR-Bar can change them. Editing them in the settings file by hand changes nothing, and JR-Bar tells you it was ignored."
         ) {
             SettingRow("Protect", subtitle: seal.stateWord) {
                 Button("Reset protection…") { seal.confirmingReset = true }
@@ -113,10 +126,13 @@ struct SettingsSealGroup: View {
             Text("Protected settings")
         }
         .confirmationDialog("Reset protection?", isPresented: WindowPresenter.presentation($seal.confirmingReset), titleVisibility: .visible) {
-            Button("Reset protection") { Task { await seal.resetProtection() } }
+            Button("Reset protection") { Task { await seal.resetProtection(place: .advanced) } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Keep the current protected settings and discard ignored changes made outside JR-Bar.")
+        }
+        if let result = seal.result, result.place == .advanced {
+            SettingsSealResultBanner(result: result, dismiss: seal.dismissResult)
         }
     }
 }

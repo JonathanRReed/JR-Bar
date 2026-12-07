@@ -1,4 +1,5 @@
 import AppKit
+import JRBarCore
 import SwiftUI
 
 /// The first-run Setup window: a small centred window whose whole
@@ -23,7 +24,7 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
         store.onFinished = { [weak self] in self?.close() }
         store.onNewProvider = { agent in
             LaunchNotices.shared.say(.init(key: "new-provider-" + agent.id,
-                text: "New provider found: \(agent.name)", actionTitle: "Open Providers") {
+                text: "New provider found: \(agent.name)", actionTitle: "Open \(SettingsPageNames.agents)") {
                 _ = Task { await AppCommandRouter.shared.perform(.settings(page: "usage")) }
             })
         }

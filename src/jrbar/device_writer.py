@@ -16,8 +16,8 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Iterable
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -570,8 +570,27 @@ def _fallback_in_place(
             opened_identity,
             parent_identity,
         )
-        os.ftruncate(descriptor, 0)
-        _write_all(descriptor, payload)
+        previous = b""
+        if not created:
+            if opened.st_size > MAX_LED_BYTES:
+                raise DeviceWriteError("The existing LED program is too large to replace in place.")
+            previous = os.pread(descriptor, opened.st_size, 0)
+            if len(previous) != opened.st_size:
+                raise DeviceWriteError("Could not read the existing LED program before writing.")
+        try:
+            _write_all(descriptor, payload)
+            if len(payload) < len(previous):
+                os.ftruncate(descriptor, len(payload))
+        except OSError:
+            if not created and os.lseek(descriptor, 0, os.SEEK_CUR):
+                try:
+                    os.lseek(descriptor, 0, os.SEEK_SET)
+                    _write_all(descriptor, previous)
+                    os.ftruncate(descriptor, len(previous))
+                    os.fsync(descriptor)
+                except OSError as restore_error:
+                    raise DeviceWriteError("The write failed and the previous LED program could not be restored.") from restore_error
+            raise
         os.fsync(descriptor)
         _note_applied()
         _require_exact_readback(descriptor, payload)
@@ -685,14 +704,18 @@ def discover_devices(
     mount_root: Path = MOUNT_ROOT,
     file_name: str = DEFAULT_FILE_NAME,
     excluded_roots: tuple[str, ...] = (),
+    record_mounts: Callable[[dict[Path, str]], None] | None = None,
 ) -> list[DeviceCandidate]:
     file_name = _validated_file_name(file_name)
-    if not _is_unlinked_directory(mount_root):
-        return []
-
     candidates: list[DeviceCandidate] = []
     excluded = frozenset(excluded_roots)
-    for volume in sorted(iter_mounts(mount_root), key=lambda path: path.name.lower()):
+    if record_mounts is None:
+        mounts = iter_mounts(mount_root)
+    else:
+        mount_keys: dict[Path, str] = {}
+        mounts = iter_mounts(mount_root, mount_keys=mount_keys)
+        record_mounts(mount_keys)
+    for volume in sorted(mounts, key=lambda path: path.name.lower()):
         if str(volume) in excluded:
             continue
         if not _is_unlinked_directory(mount_root) or not _is_unlinked_directory(
@@ -742,13 +765,11 @@ def _is_unlinked_directory(path: Path) -> bool:
     return not stat.S_ISLNK(info.st_mode) and stat.S_ISDIR(info.st_mode)
 
 
-def iter_mounts(mount_root: Path) -> Iterable[Path]:
-    if not _is_unlinked_directory(mount_root):
+def iter_mounts(mount_root: Path, *, mount_keys: dict[Path, str] | None = None) -> Iterable[Path]:
+    mode = mount_root.lstat().st_mode
+    if not stat.S_ISDIR(mode):
         return ()
-    try:
-        children = list(mount_root.iterdir())
-    except OSError:
-        return ()
+    children = list(mount_root.iterdir())
 
     mounts: list[Path] = []
     for child in children:
@@ -759,10 +780,13 @@ def iter_mounts(mount_root: Path) -> Iterable[Path]:
         try:
             if not child.is_dir():
                 continue
+            info = child.lstat()
         except OSError:
             continue
-        if _is_unlinked_directory(child):
+        if stat.S_ISDIR(info.st_mode):
             mounts.append(child)
+            if mount_keys is not None:
+                mount_keys[child] = f"{info.st_dev}:{info.st_ino}"
     return mounts
 
 
@@ -885,14 +909,15 @@ def write_led_program(
         file_name=file_name,
     )
     try:
-        return _checked_write(
-            normalized,
-            target,
-            file_name=file_name,
-            dry_run=dry_run,
-            preserve_existing_inode=preserve_existing_inode,
-            timing=timing,
-        )
+        with nullcontext() if dry_run else firmware_hold.device_write():
+            return _checked_write(
+                normalized,
+                target,
+                file_name=file_name,
+                dry_run=dry_run,
+                preserve_existing_inode=preserve_existing_inode,
+                timing=timing,
+            )
     except DeviceWriteError as exc:
         if not dry_run:
             _note_health(target, refusal=str(exc))

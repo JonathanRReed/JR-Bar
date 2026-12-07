@@ -1026,7 +1026,7 @@ def _file_fingerprint(path: Path) -> dict:
     }
 
 
-def _tree_fingerprint(root: Path, suffix: str = ".jsonl") -> dict:
+def _tree_fingerprint(root: Path, suffix: str | tuple[str, ...] = ".jsonl") -> dict:
     """Stat-only fingerprint of every ``suffix`` file under ``root``.
 
     Each regular, non-symlinked file contributes its path and stat identity,
@@ -1097,12 +1097,12 @@ def _native_corpus_fingerprint(snapshot):
 def _local_history_fingerprint(provider_id: str, root: Path) -> dict:
     """What ``local_token_history`` reads for one agent, as stat tuples.
 
-    Gemini CLI keeps its chats as ``.json``, not ``.jsonl``. OpenClaw's main
-    store is one SQLite database per agent, where a new event can land in
+    Gemini CLI keeps JSON and JSONL chats. OpenClaw's main store is one
+    SQLite database per agent, where a new event can land in
     the write-ahead log without touching the database file itself.
     """
     if provider_id == "gemini":
-        return _tree_fingerprint(root, suffix=".json")
+        return _tree_fingerprint(root, suffix=(".json", ".jsonl"))
     fingerprint = _tree_fingerprint(root)
     if provider_id == "openclaw":
         agents = root / "agents"

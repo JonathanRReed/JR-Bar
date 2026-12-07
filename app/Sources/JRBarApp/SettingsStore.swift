@@ -40,18 +40,17 @@ final class SettingsStore {
 
         var title: String {
             switch self {
-            case .general: return "General"
-            case .agents: return SurfaceWords.agents
-            case .alerts: return "Alerts"
-            case .devices: return "Lights"
-            case .utilities: return "Notch & Tools"
-            case .toys: return SurfaceWords.toys
+            case .general: return SettingsPageNames.general
+            case .agents: return SettingsPageNames.agents
+            case .alerts: return SettingsPageNames.alerts
+            case .devices: return SettingsPageNames.lights
+            case .utilities, .notch: return SettingsPageNames.notchAndTools
+            case .toys: return SettingsPageNames.toys
             case .shortcuts: return "Shortcuts"
             case .remote: return "Remote"
-            case .notch: return "Notch & Tools"
             case .privacy: return "Privacy"
             case .integrations: return "Integrations"
-            case .advanced: return "Advanced"
+            case .advanced: return SettingsPageNames.advanced
             }
         }
 
@@ -255,7 +254,6 @@ final class SettingsStore {
     }
 
     let core: CoreModel
-    let providerUsage = ProviderUsageSwitchesModel(active: false)
     /// Settings › Devices & Lighting › Firmware (`FirmwareStore.swift`).
     let firmware: FirmwareStore
     let t3Integration = T3CodeModel()
@@ -264,6 +262,13 @@ final class SettingsStore {
     var sheet: SettingsSheet?
     var advancedGroups: Set<SettingsAdvancedGroup> = []
     var onRestartService: (@MainActor () -> Void)?
+    /// The one offline notice, with what this window still shows.
+    var offlineNotice: MonitorWords.OfflineNotice {
+        core.offlineNotice(kept: "Your settings are saved.")
+    }
+
+    /// Whether the background service is stopped, rather than still coming up.
+    var serviceStopped: Bool { core.serviceIsOffline }
 
     var page: Page = .general {
         // A search hit names its row only on its own page; choosing any
@@ -661,7 +666,13 @@ final class SettingsStore {
     /// the shortcut catalogue, the toys and utilities as they are, and
     /// the titled rows inside their cards.
     var searchEntries: [SettingsSearchEntry] {
-        var entries = SettingsSearch.rows + SettingsSearch.pages + SettingsSearch.shortcutRows
+        let providerOptions = [SettingsFormRows.showInMenuBar.title, SettingsFormRows.showInPanel.title,
+                               SettingsFormRows.openSessionsIn.title]
+        let providers = providerList.providers
+        var entries = SettingsSearch.rows.filter {
+            $0.chapter != .agents || !providerOptions.contains($0.title)
+        }
+        entries += SettingsSearch.pages + SettingsSearch.shortcutRows
         for device in deviceEntries where device.kind != "screen_bar" {
             let isDot = device.kind == "dot"
             let hardware = SettingsSearch.rows.filter {
@@ -673,23 +684,32 @@ final class SettingsStore {
                                     keywords: entry.keywords + [device.name], hint: entry.hint, deviceID: device.id)
             }
         }
-        entries += providerList.providers.flatMap { row -> [SettingsSearchEntry] in
+        if !providers.contains(where: { $0.id == "factory" }) {
+            entries.append(SettingsSearchEntry(.agents, "Providers", "Providers",
+                                             keywords: ["Factory", "Droid", "API key", "usage"]))
+        }
+        entries += providers.flatMap { row -> [SettingsSearchEntry] in
             let name = ProviderPalette.displayName(for: row.id)
             let card = "provider:\(row.id)"
-            var rows = [SettingsSearchEntry(.agents, "Providers", name, card: card)]
-            rows += ["Show in menu bar", "Show in panel", "Open sessions in"].map { title in
-                SettingsSearchEntry(.agents, "Provider options", title, keywords: [name], card: card)
+            let names = [name, row.id, ProviderStyle.style(for: row.id).name]
+            let providerAliases = row.id == "factory" ? names + ["droid", "browser", "sign in"] : names
+            var rows = [SettingsSearchEntry(.agents, "Providers", name, keywords: providerAliases, card: card)]
+            rows += providerOptions.map { title in
+                SettingsSearchEntry(.agents, "Provider options", title, keywords: names, card: card)
             }
             if row.usageConsent != nil {
-                rows.append(SettingsSearchEntry(.usage, "Provider usage", "Show \(name) usage",
-                                                subtitle: row.usageConsent?.detail, card: card))
+                rows.append(SettingsSearchEntry(.usage, "Provider usage", SettingsProviderDetail.readUsageTitle,
+                                                subtitle: row.usageConsent?.detail,
+                                                keywords: providerAliases + ["show", "quota", "subscription"], card: card))
             }
             if ["factory", "kimi", "kilo"].contains(row.id) {
-                rows.append(SettingsSearchEntry(.usage, "Provider usage", "\(name) API key", card: card))
+                rows.append(SettingsSearchEntry(.usage, "Provider usage", ProviderCredentialControls.apiKeyTitle(row),
+                                                keywords: names + ["credentials", "billing", "sign in"], card: card,
+                                                anchorTitle: ProviderCredentialControls.apiKeyAnchorTitle))
             }
             return rows
         }
-        if !ProviderUsageRoadmap.upcoming(availableProviderIDs: Set(providerList.providers.map(\.id))).isEmpty {
+        if !ProviderUsageRoadmap.upcoming(availableProviderIDs: Set(providers.map(\.id))).isEmpty {
             entries.append(SettingsSearchEntry(.usage, "Coming soon", "Coming soon", keywords: ["copilot"]))
         }
         entries += MenuBarHotkeyAction.allCases.filter { $0 != .commandBar }.map {
@@ -797,8 +817,8 @@ final class SettingsStore {
         }
         if entry.title == SettingsFormRows.openTheShelf.title { sheet = .feature("notch") }
         openFolds.formUnion(folds(holding: entry))
-        if let card = entry.card, card.hasPrefix("provider:") {
-            selectedProvider = String(card.dropFirst("provider:".count))
+        if let provider = entry.providerID {
+            selectedProvider = provider
             subpage = nil
         } else if let card = entry.card {
             expandedCards.insert(card)
@@ -955,6 +975,10 @@ final class SettingsStore {
         self.pageResetter = { try await core.resetSettings(paths: $0) }
         self.providerList = providerList ?? ProviderListStore(core: core)
         self.firmware = firmware ?? FirmwareStore { name, args in try await core.send(name, args: args) }
+        self.providerList.onSearchRowsChange = { [weak self] in
+            guard let self, self.searchWork == nil, !self.searchQuery.isEmpty else { return }
+            self.settleSearch()
+        }
         watchSettings()
         watchFacts()
         syncMirrors()
@@ -1359,7 +1383,9 @@ final class SettingsStore {
     static func describeValue(_ value: JSONValue) -> String {
         switch value {
         case .bool(let on): return on ? "on" : "off"
-        case .number(let number): return number == number.rounded() ? "\(Int(number))" : "\(number)"
+        case .number(let number):
+            guard let whole = Int(clampingFinite: number) else { return "—" }
+            return number == number.rounded() ? "\(whole)" : "\(number)"
         case .string(let text): return "“\(text)”"
         case .null: return "nothing"
         default: return "a different value"
@@ -1714,7 +1740,7 @@ final class SettingsStore {
     private func runHook(provider: String, verb: String, _ body: @escaping @MainActor () async throws -> CoreReply) -> Task<Void, Never>? {
         guard !hookBusy.contains(provider) else { return nil }
         guard core.isLive else {
-            noteHook(provider, MonitorWords.label, isError: true)
+            noteHook(provider, core.serviceHeadline, isError: true)
             return nil
         }
         hookBusy.insert(provider)
@@ -1765,7 +1791,7 @@ final class SettingsStore {
     func updateProvider(_ provider: String) {
         guard !updateBusy.contains(provider), core.providerUpdates[provider]?.isRunning != true else { return }
         guard core.isLive else {
-            noteHook(provider, MonitorWords.label, isError: true)
+            noteHook(provider, core.serviceHeadline, isError: true)
             return
         }
         updateBusy.insert(provider)
@@ -1932,7 +1958,7 @@ final class SettingsStore {
                 generated: Date())
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(DiagnosticsReport.text(facts), forType: .string)
-            self.show(status: "Diagnostics copied — paste them into a report or a session")
+            self.show(status: "Diagnostics copied: paste them into a report or a session")
         }
     }
 
@@ -2078,7 +2104,7 @@ final class SettingsStore {
             if problems.isEmpty {
                 self.show(status: summary)
             } else {
-                self.report(error: summary + " — " + problems.joined(separator: "; "))
+                self.report(error: summary + ": " + problems.joined(separator: "; "))
             }
         }
     }

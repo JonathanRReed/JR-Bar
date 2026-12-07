@@ -8,6 +8,18 @@ import Testing
 /// every link parses whole or not at all, and a command that cannot run
 /// is refused out loud.
 @Suite struct AppCommandTests {
+
+    @Test func untilClockTimeOnChicagoFallBackEvening() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Chicago"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 31, hour: 20)))
+        let quiet = try #require(URL(string: "jrbar://quiet?until=7:30pm"))
+        let deepWork = try #require(URL(string: "jrbar://deep-work?until=7:30pm"))
+        let awake = try #require(URL(string: "jrbar://awake?until=7:30pm"))
+        #expect(AppCommand.parse(quiet, now: now, calendar: calendar) == .quiet(mode: nil, seconds: 88_200))
+        #expect(AppCommand.parse(deepWork, now: now, calendar: calendar) == .deepWork(seconds: 88_200))
+        #expect(AppCommand.parse(awake, now: now, calendar: calendar) == nil)
+    }
     private func parse(_ text: String) -> AppCommand? {
         URL(string: text).flatMap(AppCommand.parse)
     }

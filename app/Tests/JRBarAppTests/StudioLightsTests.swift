@@ -97,6 +97,33 @@ struct StudioLightsTests {
         #expect(lights.program == "#0088FF" && !lights.refreshing)
     }
 
+    @Test("the plan waits for a settled inventory and refreshes even with no device rows")
+    func waitsForInventory() async {
+        let core = CoreModel(socketPath: "/tmp/jrbar-studio-inventory-unused.sock")
+        core.handle(.connected)
+        var pending = CoreState()
+        pending.deviceInventoryPending = true
+        core.apply(.state(pending))
+        let lights = EffectStudioLights(core: core)
+        let checkingKey = lights.previewKey
+        var requests = 0
+        lights.requestPlan = {
+            requests += 1
+            if core.devicesChecking { throw CoreReplyError(code: "checking_devices", message: "Checking") }
+            return StudioLightPlan(mixes: [], devices: [])
+        }
+
+        await lights.refreshPlan()
+        #expect(requests == 0)
+        #expect(lights.planFailure == nil)
+
+        core.apply(.state(CoreState()))
+        #expect(lights.previewKey != checkingKey)
+        await lights.refreshPlan()
+        #expect(requests == 1)
+        #expect(lights.plan != nil && lights.planFailure == nil)
+    }
+
     @Test("closing retires an in-flight plan, and a failed refresh keeps the last plan")
     func closedAndFailedReads() async throws {
         let core = CoreModel(socketPath: "/tmp/jrbar-studio-close-unused.sock")

@@ -18,7 +18,8 @@ extension MenuBarUtility {
     /// Safe to call any time.
     func installBoundary() {
         guard let host else { return }
-        let revealed = hider.effectiveRevealedSections.contains(.hidden)
+        hider.prepareBoundary()
+        let revealed = hider.boundaryFolded
         let glyph = host.minimumBoundaryGlyphLength
         let standing = hider.assignedLengths[.hidden] ?? (glyph + (revealed ? 0 : Self.boundaryAffordance))
         host.setBoundaryLength(standing, revealed: revealed)
@@ -319,7 +320,7 @@ extension MenuBarUtility {
         switch section {
         case .hidden:
             guard let host else { return }
-            host.setBoundaryLength(length, revealed: hider.effectiveRevealedSections.contains(.hidden))
+            host.setBoundaryLength(length, revealed: hider.boundaryFolded)
         case .alwaysHidden, .shown:
             return
         }
@@ -417,9 +418,14 @@ extension MenuBarUtility {
     /// The hidden stretch ends at the start of the icon.
     func revealZone() -> NSRect? {
         let height = CGDisplayBounds(CGMainDisplayID()).height
-        let quartzRow = MenuBarItemLister.menuBarRow()
+        let quartzRow = hider.usesPositionCovers ? hider.rowRect() : MenuBarItemLister.menuBarRow()
         let row = NSRect(x: quartzRow.minX, y: height - quartzRow.maxY,
                          width: quartzRow.width, height: quartzRow.height)
+        if hider.usesPositionCovers, let first = hider.standingHiddenCovers.first,
+           let last = hider.standingHiddenCovers.last {
+            return NSRect(x: first.lowerBound, y: row.minY,
+                          width: last.upperBound - first.lowerBound, height: row.height)
+        }
         let boundary = controlFrames().hidden.map {
             NSRect(x: $0.minX, y: height - $0.maxY, width: $0.width, height: $0.height)
         }
@@ -535,6 +541,7 @@ protocol MenuBarBoundaryHost: AnyObject {
     /// The icon's frame in Quartz coordinates; nil before the item has a
     /// window.
     var boundaryFrame: CGRect? { get }
+    var boundaryScreen: NSScreen? { get }
     /// Revealable blank space before the icon, in AppKit screen coordinates.
     var boundaryHoverFrame: NSRect? { get }
     /// Painted controls that the Notch must avoid, excluding blank reservation.
@@ -563,6 +570,7 @@ protocol MenuBarBoundaryHost: AnyObject {
 }
 
 extension MenuBarBoundaryHost {
+    var boundaryScreen: NSScreen? { nil }
     var canShowHiddenItems: (@MainActor () -> Bool)? {
         get { nil }
         set {}

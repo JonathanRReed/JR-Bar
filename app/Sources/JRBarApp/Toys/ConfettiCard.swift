@@ -213,8 +213,8 @@ private struct ConfettiWhenSection: View {
 
             if !toy.settings.triggers.quotaReset, !providerChoices.isEmpty {
                 Text("Every reset from")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
                 ForEach(providerChoices, id: \.self) { id in
                     Toggle(isOn: providerBinding(id)) {
                         SettingLabel(title: ProviderStyle.style(for: id).name,
@@ -281,7 +281,7 @@ private struct ConfettiMannersSection: View {
             Toggle(isOn: toy.bind(\.sound)) {
                 SettingLabel(title: "Sound",
                     subtitle:
-                        "A soft pop and rustle with the burst, at Settings › Alerts & Sounds' volume and on its device. Silent while JR-Bar is quiet."
+                        "A soft pop and rustle with the burst, at the volume and on the device set in \(SettingsPageNames.path(SettingsPageNames.alerts)). Silent while JR-Bar is quiet."
                 )
             }
 

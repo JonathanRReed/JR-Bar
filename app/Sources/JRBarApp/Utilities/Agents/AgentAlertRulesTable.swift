@@ -15,7 +15,7 @@ struct AgentAlertRulesTable: View {
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
             SettingsInformationRow(title: "Alert rules",
-                         subtitle: "Choose which events each provider can announce. Unchanged rules follow Alerts & Sounds.")
+                         subtitle: "Choose which events each provider can announce. Unchanged rules follow \(SettingsPageNames.path(SettingsPageNames.alerts)).")
             let providers = utility.alertProviders
             if providers.isEmpty {
                 CardNote("Install a provider's hooks or start a session to set its alert rules.",
@@ -29,7 +29,7 @@ struct AgentAlertRulesTable: View {
 
     private func providerRows(_ provider: String) -> some View {
         let name = ProviderStyle.style(for: provider).name
-        let summary = utility.alertRule(for: provider).summary ?? "Follows Alerts & Sounds."
+        let summary = utility.alertRule(for: provider).summary ?? "Follows \(SettingsPageNames.path(SettingsPageNames.alerts))."
         return DisclosureRow(name, subtitle: summary, fold: SettingsFeatureOptions.agentProvider(provider)) {
             Toggle(isOn: utility.bindRule(provider, \.asks)) {
                 SettingLabel(title: "Asks", subtitle: "Allow ask banners, sounds and escalation. Asks always remain in the panel and lights.")
@@ -64,7 +64,7 @@ struct AgentAlertRulesTable: View {
                     Button("Reset rule") { utility.setAlertRule(.followGlobal, for: provider) }
                         .accessibilityLabel("Reset \(name)'s rule")
                 } label: {
-                    SettingLabel(title: "Follow global alerts", subtitle: "Use the choices on Alerts & Sounds again.")
+                    SettingLabel(title: "Follow global alerts", subtitle: "Use the choices in \(SettingsPageNames.path(SettingsPageNames.alerts)) again.")
                 }
             }
         }

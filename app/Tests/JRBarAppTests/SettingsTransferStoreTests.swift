@@ -172,6 +172,6 @@ struct SettingsTransferStoreTests {
         await task.value
         #expect(store.panelHotkeyEnabled == hotkey)
         #expect(store.status == nil)
-        #expect(store.lastError == "Imported 0 preferences — preferences could not be read: panelHotkeyEnabled, sound.volume")
+        #expect(store.lastError == "Imported 0 preferences: preferences could not be read: panelHotkeyEnabled, sound.volume")
     }
 }

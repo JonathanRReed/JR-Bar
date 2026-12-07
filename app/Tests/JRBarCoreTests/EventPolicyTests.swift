@@ -82,7 +82,7 @@ struct EventPolicyTests {
     @Test("fully dark holds the banner as well as the sound")
     func dark() {
         // The daemon's Dark says banner_allowed false and audible_allowed
-        // false, and docs/archive/VISION.md has Fully Dark withhold every visual
+        // false, and the 0.8 vision (docs/archive/VISION.md at 6e84493d) has Fully Dark withhold every visual
         // interruption; it used to keep the banner.
         let axes = CoreFocus(mode: "dark", bannerAllowed: false, audibleAllowed: false)
         let withheld = EventPolicy.delivery(for: Self.completedEvent, state: Self.state(quiet: axes), settings: Self.bannersOn)
@@ -376,6 +376,17 @@ struct EventPolicyTests {
         let another = EventPolicy.delivery(for: event, state: Self.state(asks: [CoreAsk(session: "claude:1", kind: "permission")]), settings: nil)
         #expect(another.statusPulse == nil)
         #expect(another.chime == .unchanged)
+    }
+
+    @Test func quietedAskStaysPresentWithoutTheWaitingBadgeOrAlerts() {
+        let state = CoreState(asks: [CoreAsk(session: "claude:1", request: "r1", isQuieted: true)])
+        let opened = CoreEvent(id: "open", kind: "ask_opened", session: "claude:1", request: "r1")
+        let stage = CoreEvent(id: "stage", kind: "escalation_stage", session: "claude:1", stage: 3)
+        #expect(state.asks.count == 1)
+        #expect(!state.hasAlertingAsks)
+        #expect(AgentAggregateState.from(state: state, now: 0) == .idle)
+        #expect(EventPolicy.delivery(for: opened, state: state, settings: nil).isSilent)
+        #expect(EventPolicy.delivery(for: stage, state: state, settings: nil).isSilent)
     }
 
     @Test("failures, quota and devices")

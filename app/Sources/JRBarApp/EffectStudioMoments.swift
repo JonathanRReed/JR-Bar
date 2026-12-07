@@ -58,7 +58,7 @@ struct LightMoment: Identifiable, Equatable {
             sketch: "\(Palette.ask) 250ms none\noff 250ms none\n\(Palette.ask) 250ms none\noff 1250ms none\nrepeat"),
         LightMoment(
             id: "glance_light", name: "Glance light", symbol: "eye",
-            meaning: "A small light that waits for you — a finish or a notice you have not seen yet.",
+            meaning: "A small light that waits for you, a finish or a notice you have not seen yet.",
             plays: "Until the news is seen (an unseen finish for up to fifteen minutes).",
             surfaces: ["screen_bar", "sidepulse_pro", "sidepulse_dot"], priority: 900, setting: nil,
             sketch: "off\n3:\(Palette.notification) 350ms none\n3:#000000 4:\(Palette.notification) 350ms none\noff 900ms none\nrepeat"),
@@ -90,7 +90,7 @@ struct LightMoment: Identifiable, Equatable {
             sketch: "#005924 300ms none\n#00A541 300ms none\n#00FF66 500ms none\noff 900ms none\nrepeat"),
         LightMoment(
             id: "courtesy_signature", name: "Courtesy signature", symbol: "hand.wave",
-            meaning: "A brief pattern of dots whose shape, not only its colour, says what happened — without asking anything of you.",
+            meaning: "A brief pattern of dots whose shape, not only its colour, says what happened, without asking anything of you.",
             plays: "For low-stakes events; a device on Asks only never shows it.",
             surfaces: ["screen_bar", "sidepulse_pro", "sidepulse_dot"], priority: 660, setting: nil,
             sketch: "2:\(Palette.notification) 5:\(Palette.notification) 200ms none\noff 250ms none\n2:\(Palette.notification) 5:\(Palette.notification) 200ms none\noff 1100ms none\nrepeat"),
@@ -206,7 +206,7 @@ struct LightMomentsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Cue layers").jrbarType(.heading)
                     Text("Asks stay on top. Short cues layer over the running animation and yield to Quiet and low power.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let failure = store.lightsStudio.supportingFailure { StatusBanner(failure, kind: .attention) }
@@ -279,18 +279,18 @@ private struct MomentRow: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: moment.symbol)
                 .font(JRBarTokens.TypeStyle.headline.font)
-                .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
+                .foregroundStyle(isOn ? Color.accentColor : JRBarTokens.Ink.secondary)
                 .frame(width: 30, height: 30)
                 .background(RoundedRectangle(cornerRadius: JRBarTokens.Radius.control, style: .continuous)
                     .fill((isOn ? Color.accentColor : Color.secondary).opacity(0.12)))
             VStack(alignment: .leading, spacing: 3) {
                 Text(moment.name).jrbarType(.body).fontWeight(.medium)
-                Text(moment.meaning).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(moment.meaning).foregroundStyle(JRBarTokens.Ink.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("\(moment.plays) · \(moment.surfaces.map(EffectInspectorPane.surfaceName).joined(separator: ", "))")
-                    .jrbarType(.caption).foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                 if case .cue(let cue) = control, let line = MomentSwitch.milestoneLine(cue) {
-                    Text(line).jrbarType(.caption).foregroundStyle(.secondary)
+                    Text(line).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 }
             }
             Spacer(minLength: 12)
@@ -303,9 +303,9 @@ private struct MomentRow: View {
                     .accessibilityLabel("\(moment.name) sketch")
                 HStack(spacing: 8) {
                     if moment.id == "ask_heartbeat" {
-                        Label("Ask priority", systemImage: "lock.fill").jrbarType(.caption).foregroundStyle(.secondary)
+                        Label("Ask priority", systemImage: "lock.fill").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     } else if control == .always {
-                        Text("Always on").jrbarType(.caption).foregroundStyle(.tertiary)
+                        Text("Always on").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                     } else {
                         Toggle("On", isOn: Binding(get: { isOn }, set: { on in apply(on) }))
                             .toggleStyle(.switch)
@@ -424,7 +424,7 @@ struct LidMomentsSection: View {
             MomentsSectionHeader(title: "Lid",
                                  detail: "What the strip and the Dot play when the lid opens or closes, with and without agents running. Iris opens from the middle out and closes from the edges in, drawn for each device.")
             if unsupported {
-                Text("This background service does not list lid looks yet.").foregroundStyle(.secondary)
+                Text("This background service does not list lid looks yet.").foregroundStyle(JRBarTokens.Ink.secondary)
             } else {
                 VStack(spacing: 0) {
                     ForEach(shown) { transition in
@@ -477,7 +477,7 @@ private struct LidTransitionRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(transition.label).jrbarType(.body).fontWeight(.medium)
-                Text(transition.currentName).jrbarType(.caption).foregroundStyle(.secondary)
+                Text(transition.currentName).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 Spacer(minLength: 8)
                 Button {
                     play()
@@ -553,7 +553,7 @@ private struct LidLookThumbnail: View {
                             .frame(width: 34)
                     }
                 }
-                Text(look.name).jrbarType(.caption).foregroundStyle(selected ? .primary : .secondary)
+                Text(look.name).foregroundStyle(selected ? .primary : JRBarTokens.Ink.secondary).jrbarType(.caption)
             }
             .padding(6)
             .background(RoundedRectangle(cornerRadius: JRBarTokens.Radius.group, style: .continuous)
@@ -644,10 +644,10 @@ struct FinishMomentsSection: View {
     private func finishRow(_ look: FinishLookList.Look, picked: Bool) -> some View {
         HStack(spacing: 12) {
             Image(systemName: picked ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(picked ? Color.accentColor : Color.secondary)
+                .foregroundStyle(picked ? Color.accentColor : JRBarTokens.Ink.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(look.label).jrbarType(.body).fontWeight(.medium)
-                Text(Self.meanings[look.style] ?? "").jrbarType(.caption).foregroundStyle(.secondary)
+                Text(Self.meanings[look.style] ?? "").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
@@ -711,7 +711,7 @@ private struct MomentsSectionHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).jrbarType(.title3).fontWeight(.semibold)
-            Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(detail).foregroundStyle(JRBarTokens.Ink.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 6)
     }

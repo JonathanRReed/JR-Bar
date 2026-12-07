@@ -258,8 +258,9 @@ enum LEDSParser {
         if text.hasSuffix("s") {
             let body = text.dropLast()
             let parts = body.split(separator: ".", omittingEmptySubsequences: false)
-            guard parts.count <= 2, allDigits(parts[0]) else { return nil }
-            var milliseconds = (Int(parts[0]) ?? Int.max / 2000) * 1000
+            guard let whole = parts.first, parts.count <= 2, allDigits(whole),
+                  let seconds = Int(whole), seconds <= LEDSLimits.maxTimeMs / 1000 else { return nil }
+            var milliseconds = seconds * 1000
             if parts.count == 2 {
                 guard allDigits(parts[1]) else { return nil }
                 let fraction = String(parts[1].prefix(3))

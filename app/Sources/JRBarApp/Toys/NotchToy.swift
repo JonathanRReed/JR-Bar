@@ -75,7 +75,11 @@ final class NotchToy: Toy {
     var activeCapsule: AlcoveNotice? {
         // The keyboard belongs to one ask: a different capsule (or none)
         // lets it go.
-        didSet { if oldValue?.id != activeCapsule?.id { releaseAskKeyboard() } }
+        didSet {
+            if oldValue?.id != activeCapsule?.id || oldValue?.ask?.request != activeCapsule?.ask?.request {
+                releaseAskKeyboard()
+            }
+        }
     }
     /// The ask face's keyboard: engaged only by a person asking for it
     /// (`engageAskKeyboard`), and it focuses nothing until they move.
@@ -85,6 +89,7 @@ final class NotchToy: Toy {
     @ObservationIgnored var useGlassShelfKeyboard: () -> String? = { "JR-Bar is still starting." }
     @ObservationIgnored var releaseGlassShelfKeyboard: () -> Void = {}
     var askFocus = NotchAskFocus()
+    @ObservationIgnored var askKeyboardRequest: String?
     @ObservationIgnored var askKeyIdleWork: DispatchWorkItem?
     /// Key feedback drawn over the face — a level, Caps Lock
     /// (`AlcoveCapsuleQueue.present`). It outranks a transient capsule
@@ -290,6 +295,7 @@ final class NotchToy: Toy {
         self.mediaFeed = mediaFeed ?? MediaFeed.shared
         self.runtimeEnabled = runtimeEnabled
         self.nativeSourcesEnabled = nativeSourcesEnabled
+        cardModel.core = core
         sensorIndicatorsEnabled = UserDefaults.standard.object(
             forKey: Self.sensorIndicatorsDefaultsKey) as? Bool ?? true
         // The queue only ever runs on the main actor, inside the toy's
@@ -1926,14 +1932,21 @@ final class NotchToy: Toy {
     /// The live ask behind an ask capsule — pinned in `state.asks`
     /// first, the session's own otherwise.
     func liveAsk(for notice: AlcoveNotice) -> CoreAsk? {
-        notice.session.flatMap { NotchIsland.liveAsk(session: $0, state: core.state) }
+        guard let session = notice.session,
+              var ask = NotchIsland.liveAsk(session: session, state: core.state) else { return nil }
+        if let request = notice.ask?.request, request != ask.request { return nil }
+        if ask.session == nil { ask.session = session }
+        return ask
     }
 
     /// What the ask face may offer right now — read live, so a daemon
     /// that learns it can type into the terminal lights the buttons up
     /// without a new capsule.
     func askVerbs(for notice: AlcoveNotice) -> NotchAskVerbs {
-        NotchAskVerbs.resolve(live: liveAsk(for: notice), session: notice.session)
+        let live = liveAsk(for: notice)
+        let canPin = live?.request?.isEmpty == false
+        return NotchAskVerbs.resolve(live: canPin || live?.isDecided == true ? live : nil,
+                                     session: notice.session)
     }
 
     /// The question itself — the live summary, else the event's.
@@ -1972,6 +1985,7 @@ final class NotchToy: Toy {
             if capsuleQueue.resolveFailure(session: id) { finishCapsule() }
         }
         if let capsule = activeCapsule, capsule.kind == .ask, !askHolds(capsule) {
+            if let ask = capsule.ask { cardModel.askDesk()?.discardPicks(for: ask) }
             finishCapsule()
         }
         let live = Set([capsuleQueue.current?.id, capsuleQueue.pending?.id,
@@ -1986,28 +2000,12 @@ final class NotchToy: Toy {
     func resolveAsk(session: String, request: String?) {
         let shown = capsuleQueue.resolveAsk(session: session, request: request)
         if let shelved = shelvedCapsule, shelved.notice.kind == .ask,
-           shelved.notice.session == session {
+           shelved.notice.session == session,
+           request == nil || shelved.notice.ask?.request == nil || shelved.notice.ask?.request == request {
             shelvedCapsule = nil
         }
         guard shown else { return }
         finishCapsule()
-    }
-
-    /// Approve or Deny on the ask face — only ever from a click on a
-    /// button `AskVerbs` drew, sent through the shared desk, which gates
-    /// it again. The pin is the episode the capsule shows; answerability
-    /// is the live ask's, so an ask not yet in the state sends nothing.
-    /// The desk's `onAnswered` steps the capsule down. The returned task
-    /// is the answer in flight — the button forgets it, tests await it.
-    @discardableResult
-    func answerCapsule(approve: Bool) -> Task<Void, Never>? {
-        guard let capsule = activeCapsule, capsule.kind == .ask,
-              let session = capsule.session, let desk = cardModel.askDesk(),
-              var ask = liveAsk(for: capsule) else { return nil }
-        if let pinned = capsule.ask?.request { ask.request = pinned }
-        if ask.session == nil { ask.session = session }
-        let pinned = ask
-        return Task { _ = await desk.answer(pinned, approve ? .approve : .deny) }
     }
 
     /// Open on the ask face, or a tap on any capsule about a session:
@@ -2200,12 +2198,12 @@ final class NotchToy: Toy {
     func noteTimerFired(_ entry: ShelfTimerModel.Entry) {
         let s = settings
         guard s.enabled, s.provider == .jrbar, s.islandEnabled, islandVisible,
-              !islandExpanded else { return }
-        offer(AlcoveNotice(id: "timer:\(entry.id):\(Int(entry.deadline.timeIntervalSince1970))",
+              !islandExpanded, let deadline = Int(clampingFinite: entry.deadline.timeIntervalSince1970) else { return }
+        offer(AlcoveNotice(id: "timer:\(entry.id):\(deadline)",
                            kind: .timer, title: entry.label,
                            subtitle: entry.watchSession != nil ? "still working" : "done",
                            session: entry.watchSession,
-                           key: "timer:\(entry.id):\(Int(entry.deadline.timeIntervalSince1970))"))
+                           key: "timer:\(entry.id):\(deadline)"))
     }
 
     /// A due timer breathes the strips, whether or not the island can

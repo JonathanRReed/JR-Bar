@@ -149,6 +149,11 @@ struct SessionActivityTests {
         let asked = CoreSession(id: "s-1", provider: "claude", mode: "waiting_for_input", lifecycle: "active",
                                 nextActor: "user", ask: Self.question)
         #expect(SessionActivity.reduce(asked) == .waiting)
+        var running = asked
+        running.mode = "working"
+        running.nextActor = "provider"
+        running.ask?.isQuieted = true
+        #expect(SessionActivity.reduce(running) == .working)
     }
 
     @Test("the quiet rule only turns waiting into working: every other word a worker has is untouched")

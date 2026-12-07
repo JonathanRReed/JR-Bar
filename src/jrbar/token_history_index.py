@@ -31,6 +31,11 @@ MAX_DATABASE_BYTES = 4 * 1024**3
 VIEW_BYTES = 4 * 1024 * 1024
 INCREMENTAL_CPU_SECONDS = 0.05
 PARSE_CHECK_LIMIT = 50000 // usage._BUDGET_CHECK_WEIGHT
+GEMINI_BATCH_ROWS = 512
+WRITER_CACHE_KIB = 6144
+BUILDER_CACHE_KIB = 65536
+TEMP_CACHE_KIB = 16384
+RECONCILE_KEYS = 4096
 
 
 def _acquire_build_lock(path):
@@ -115,7 +120,11 @@ class _CancelableBudget:
 def _inventory(provider, root, *, checkpoint=None):
     if provider not in local.LOCAL_HISTORY_PROVIDERS:
         return usage._provider_inventory(provider, root, checkpoint=checkpoint)
-    suffixes = (".json",) if provider == "gemini" else (".jsonl", ".sqlite") if provider == "openclaw" else (".jsonl",)
+    suffixes = (".jsonl",)
+    if provider == "gemini":
+        suffixes += (".json",)
+    elif provider == "openclaw":
+        suffixes += (".sqlite",)
     sources = [
         usage._provider_inventory(
             provider,
@@ -393,8 +402,11 @@ class TokenHistoryIndex:
                     raise sqlite3.DatabaseError("history cache quick_check failed")
                 db.execute("PRAGMA journal_mode=WAL")
                 db.execute("PRAGMA synchronous=NORMAL")
-                db.execute("PRAGMA cache_size=-65536" if self.builder else "PRAGMA cache_size=-6144")
+                cache_kib = BUILDER_CACHE_KIB if self.builder else WRITER_CACHE_KIB
+                db.execute(f"PRAGMA cache_size=-{cache_kib}")
                 db.execute("PRAGMA temp_store=FILE")
+                db.execute(f"PRAGMA temp.cache_size=-{TEMP_CACHE_KIB}")
+                db.execute("PRAGMA cache_spill=ON")
                 db.execute("PRAGMA wal_autocheckpoint=10000" if self.builder else "PRAGMA wal_autocheckpoint=1000")
                 page_size = db.execute("PRAGMA page_size").fetchone()[0]
                 db.execute(f"PRAGMA max_page_count={MAX_DATABASE_BYTES // page_size}")
@@ -409,6 +421,9 @@ class TokenHistoryIndex:
                     db.commit()
                     if expected.st_size:
                         db.execute("VACUUM")
+                db.execute("CREATE TABLE IF NOT EXISTS gemini_progress (file INTEGER PRIMARY KEY, resume TEXT)")
+                db.execute("""CREATE TABLE IF NOT EXISTS gemini_stage (
+                    file INTEGER, dedupe BLOB, record TEXT, PRIMARY KEY(file,dedupe)) WITHOUT ROWID""")
                 self.checked_identity = (expected.st_dev, expected.st_ino)
                 self.writer = db
                 self.writer_version = db.execute("PRAGMA data_version").fetchone()
@@ -484,15 +499,25 @@ class TokenHistoryIndex:
         # Subtract the selected rows before deleting their only copy.
         for table in ("raw", "copies"):
             self._add_hours(db, f"SELECT * FROM {table} WHERE file={int(key)} AND active=1", -1)
-            db.execute(f"DELETE FROM {table} WHERE file=?", (key,))
+        # The file indexes find the rows in sequence order. Delete in
+        # primary-key order so a large transcript visits each page once.
+        db.execute("DELETE FROM raw WHERE dedupe IN (SELECT dedupe FROM deleted_keys) AND +file=?", (key,))
+        db.execute("""DELETE FROM copies WHERE (dedupe,file,seq) IN (
+            SELECT dedupe,file,seq FROM copies WHERE file=?)""", (key,))
         # Promote a surviving duplicate without copying all other records.
-        db.execute("INSERT OR IGNORE INTO raw SELECT c.* FROM deleted_keys d CROSS JOIN copies c ON c.dedupe=d.dedupe WHERE NOT EXISTS (SELECT 1 FROM raw r WHERE r.dedupe=c.dedupe) ORDER BY c.file,c.seq")
+        # The first copy within a dedupe key still wins.
+        db.execute("""INSERT OR IGNORE INTO raw SELECT c.* FROM deleted_keys d
+            CROSS JOIN copies c ON c.dedupe=d.dedupe
+            WHERE NOT EXISTS (SELECT 1 FROM raw r WHERE r.dedupe=c.dedupe)
+            ORDER BY c.dedupe,c.file,c.seq""")
         db.execute("DELETE FROM copies WHERE (dedupe,file,seq) IN (SELECT c.dedupe,c.file,c.seq FROM deleted_keys d CROSS JOIN copies c ON c.dedupe=d.dedupe CROSS JOIN raw r USING(dedupe) WHERE c.file=r.file AND c.seq=r.seq)")
         db.execute("DELETE FROM lineage WHERE dedupe IN (SELECT dedupe FROM deleted_keys) AND NOT EXISTS (SELECT 1 FROM raw r WHERE r.dedupe=lineage.dedupe)")
         db.execute("DROP TABLE deleted_keys")
 
     def _remove(self, db, key):
         self._delete_file_rows(db, key)
+        db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+        db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
         db.execute("DELETE FROM files WHERE id=?", (key,))
         self.file_metadata = {k: v for k, v in self.file_metadata.items() if v[2] != key}
 
@@ -506,7 +531,7 @@ class TokenHistoryIndex:
             if identity_fields != previous_identity:
                 interned_identity = tuple(self._intern(db, field) for field in identity_fields)
                 previous_identity = identity_fields
-            digest = _digest(dedupe)
+            digest = dedupe if isinstance(dedupe, bytes) else _digest(dedupe)
             bucket = int(epoch // 900)
             facts.append((digest, key, seq + offset, *interned_identity, bucket,
                           epoch - bucket * 900, inp, cached, created, out, int(usage.is_long_context_request(provider, model, inp + cached + created)), 1))
@@ -527,20 +552,99 @@ class TokenHistoryIndex:
         # Keep only extra copies; unique facts have no second row or key index.
         db.execute("""INSERT OR IGNORE INTO copies SELECT i.dedupe,i.file,i.seq,i.provider,i.session,i.model,
             i.bucket,i.offset,i.inp,i.cached,i.created,i.out,i.long_context,0
-            FROM incoming i CROSS JOIN raw r USING(dedupe) WHERE i.file!=r.file OR i.seq!=r.seq""")
+            FROM incoming i CROSS JOIN raw r USING(dedupe) WHERE i.file!=r.file OR i.seq!=r.seq
+            ORDER BY i.dedupe,i.file,i.seq""")
         if not links:
             self._add_hours(db, "SELECT i.* FROM incoming i CROSS JOIN raw r USING(dedupe) WHERE i.file=r.file AND i.seq=r.seq", 1)
             db.execute("INSERT OR IGNORE INTO dirty SELECT dedupe FROM copies WHERE file=? AND seq>=?", (key, seq))
         else:
             db.execute("INSERT OR IGNORE INTO dirty SELECT dedupe FROM incoming")
         if links:
-            db.executemany("INSERT OR IGNORE INTO lineage VALUES (?,?,?,?,?,?,?,?)", links)
+            db.executemany("INSERT OR IGNORE INTO lineage VALUES (?,?,?,?,?,?,?,?)", sorted(links))
             db.execute("INSERT OR IGNORE INTO own_dirty SELECT l.owner,l.event FROM incoming i CROSS JOIN lineage l USING(dedupe) WHERE l.kind=0")
             db.execute("INSERT OR IGNORE INTO resolve_dirty SELECT l.owner,l.event FROM incoming i CROSS JOIN lineage l USING(dedupe) WHERE l.kind!=0")
             # New own events in a fork do not dirty an unchanged parent link.
             db.execute("""INSERT OR IGNORE INTO parent_dirty SELECT l.owner FROM incoming i CROSS JOIN lineage l USING(dedupe)
                 LEFT JOIN parents p ON p.owner=l.owner WHERE l.parent IS NOT NULL AND p.parent IS NOT l.parent""")
         db.execute("DROP TABLE incoming")
+
+    def _stage_gemini_file(self, db, key, candidate, budget, cutoff):
+        """Save a bounded pass of the last version of each message."""
+        path, info = candidate.path, candidate.info
+        stamp = [info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+        saved = db.execute("SELECT resume FROM gemini_progress WHERE file=?", (key,)).fetchone()
+        resume = json.loads(saved[0]) if saved else None
+        # The saved tail hash proves only the bytes near the cursor. Any
+        # change, including growth, may have replaced rows earlier in the file.
+        if resume is None or resume[0] != stamp:
+            db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
+            db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+            resume = [stamp, 0, None, None, None, 0]
+        _, offset, prefix, session, fallback, index = resume
+        snapshot = usage._open_snapshot(path, info, offset, budget, tuple(prefix) if prefix else None)
+        if snapshot is None:
+            db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
+            db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+            return usage._ParseResult([], 0, False)
+        batch = {}
+        for line in snapshot.lines((b"{",)):
+            if not isinstance(line, str):
+                continue
+            try:
+                message = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(message, dict):
+                continue
+            if session is None:
+                session_id = message.get("sessionId")
+                if not isinstance(session_id, str) or not 0 < len(session_id) <= 256:
+                    session_id = path.stem
+                session = f"gemini:{session_id}"
+                fallback = local._epoch(message.get("startTime")) or local._epoch(message.get("lastUpdated"))
+                continue
+            message_id = message.get("id")
+            dedupe = f"gemini:{session}:{message_id or index}"
+            record = local._gemini_record(message, session, fallback, cutoff, dedupe)
+            batch[_digest(dedupe)] = json.dumps(record[:8]) if record is not None else None
+            index += 1
+            if len(batch) >= GEMINI_BATCH_ROWS:
+                db.executemany("INSERT OR REPLACE INTO gemini_stage VALUES (?,?,?)",
+                               ((key, digest, row) for digest, row in batch.items()))
+                batch.clear()
+        if not snapshot.read_ok or not usage._physical_file_unchanged(path, info):
+            db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
+            db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+            return usage._ParseResult([], 0, False)
+        try:
+            current = path.lstat()
+        except OSError:
+            current = None
+        if current is None or (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns) != (
+            info.st_dev, info.st_ino, *stamp,
+        ):
+            db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
+            db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+            return usage._ParseResult([], 0, True, stopped_early=True)
+        db.executemany("INSERT OR REPLACE INTO gemini_stage VALUES (?,?,?)",
+                       ((key, digest, row) for digest, row in batch.items()))
+        progress = [stamp, snapshot.parsed_size, snapshot.prefix_check, session, fallback, index]
+        db.execute("INSERT OR REPLACE INTO gemini_progress VALUES (?,?)", (key, json.dumps(progress)))
+        return usage._ParseResult([], 0, True, parsed_size=snapshot.parsed_size, stopped_early=snapshot.stopped_early)
+
+    def _publish_gemini_file(self, db, key):
+        last = b""
+        count = 0
+        while batch := db.execute(
+            "SELECT dedupe,record FROM gemini_stage WHERE file=? AND dedupe>? AND record IS NOT NULL ORDER BY dedupe LIMIT ?",
+            (key, last, GEMINI_BATCH_ROWS),
+        ).fetchall():
+            self._append(db, key, ((*json.loads(record), digest) for digest, record in batch))
+            last = batch[-1][0]
+            count += len(batch)
+        db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
+        db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+        return count
 
     @staticmethod
     def _add_hours(db, query, sign):
@@ -556,8 +660,7 @@ class TokenHistoryIndex:
         self._lineage(db, budget)
         if db.execute("SELECT 1 FROM resolve_queue LIMIT 1").fetchone():
             return
-        limit = 4096 if budget is not None else 50000
-        db.execute("CREATE TEMP TABLE active_dirty AS SELECT key FROM dirty LIMIT ?", (limit,))
+        db.execute("CREATE TEMP TABLE active_dirty AS SELECT key FROM dirty ORDER BY key LIMIT ?", (RECONCILE_KEYS,))
         # CROSS JOIN keeps a tiny changed-key set outside the large facts table.
         db.execute("""CREATE TEMP TABLE affected AS
             SELECT r.*,d.key canonical FROM active_dirty d CROSS JOIN raw r ON r.dedupe=d.key
@@ -568,19 +671,28 @@ class TokenHistoryIndex:
                 WHERE NOT EXISTS(SELECT 1 FROM lineage l WHERE l.dedupe=c.dedupe AND l.canonical!=d.key)
             UNION ALL SELECT c.*,d.key FROM active_dirty d CROSS JOIN lineage l ON l.canonical=d.key AND l.dedupe!=d.key
                 CROSS JOIN copies c ON c.dedupe=l.dedupe""")
-        self._add_hours(db, "SELECT * FROM affected WHERE active=1", -1)
         db.execute("""CREATE TEMP TABLE winners AS SELECT * FROM (
             SELECT a.*,ROW_NUMBER() OVER (PARTITION BY canonical ORDER BY f.ordering,a.seq) position,
                 MIN(bucket) OVER (PARTITION BY canonical) lo,MAX(bucket) OVER (PARTITION BY canonical) hi
             FROM affected a JOIN files f ON f.id=a.file) WHERE position=1""")
-        self._add_hours(db, "SELECT * FROM winners WHERE lo=hi", 1)
+        db.execute("CREATE UNIQUE INDEX winner_canonical ON winners(canonical)")
+        # Write a fact once when its activity changes. Clearing the old
+        # winners first dirtied their pages again even if they won again.
+        db.execute("""CREATE TEMP TABLE activity_changes AS SELECT * FROM (
+            SELECT a.*,CASE WHEN w.lo!=w.hi THEN -1
+                WHEN a.file=w.file AND a.seq=w.seq AND a.dedupe=w.dedupe THEN 1 ELSE 0 END next_active
+            FROM affected a CROSS JOIN winners w USING(canonical)
+        ) WHERE active!=next_active""")
+        db.execute("CREATE INDEX activity_change_fact ON activity_changes(dedupe,file,seq)")
+        self._add_hours(db, "SELECT * FROM activity_changes WHERE active=1", -1)
+        self._add_hours(db, "SELECT * FROM activity_changes WHERE next_active=1", 1)
         for table in ("raw", "copies"):
-            db.execute(f"UPDATE {table} SET active=0 WHERE active!=0 AND (dedupe,file,seq) IN (SELECT dedupe,file,seq FROM affected)")
-            db.execute(f"UPDATE {table} SET active=1 WHERE (dedupe,file,seq) IN (SELECT dedupe,file,seq FROM winners WHERE lo=hi)")
-            db.execute(f"UPDATE {table} SET active=-1 WHERE (dedupe,file,seq) IN (SELECT a.dedupe,a.file,a.seq FROM affected a JOIN winners w USING(canonical) WHERE w.lo!=w.hi)")
-        db.execute("DELETE FROM hours WHERE (provider,session,model,bucket,long_context) IN (SELECT provider,session,model,bucket,long_context FROM affected) AND records=0")
+            db.execute(f"""UPDATE {table} SET active=(SELECT next_active FROM activity_changes c
+                WHERE (c.dedupe,c.file,c.seq)=({table}.dedupe,{table}.file,{table}.seq))
+                WHERE (dedupe,file,seq) IN (SELECT dedupe,file,seq FROM activity_changes)""")
+        db.execute("DELETE FROM hours WHERE (provider,session,model,bucket,long_context) IN (SELECT provider,session,model,bucket,long_context FROM activity_changes WHERE active=1) AND records=0")
         db.execute("DELETE FROM dirty WHERE key IN (SELECT key FROM active_dirty)")
-        for table in ("active_dirty", "affected", "winners"):
+        for table in ("active_dirty", "affected", "winners", "activity_changes"):
             db.execute(f"DROP TABLE {table}")
 
     def _lineage(self, db, budget=None):
@@ -606,7 +718,7 @@ class TokenHistoryIndex:
             UNION SELECT d.owner,d.event FROM parent_dirty p CROSS JOIN dependencies d ON d.ancestor=p.owner""")
         for table in ("own_dirty", "parent_dirty", "resolve_dirty"):
             db.execute(f"DELETE FROM {table}")
-        limit = 256 if budget is not None else 50000
+        limit = 256 if budget is not None else RECONCILE_KEYS
         db.execute("CREATE TEMP TABLE resolving AS SELECT owner,event FROM resolve_queue LIMIT ?", (limit,))
         # One recursive traversal for the batch, including missing ancestors.
         # UNION, rather than UNION ALL, terminates cycles without Python trips.
@@ -913,10 +1025,18 @@ class TokenHistoryIndex:
                                     codex_state=entry.get("resume"),
                                 )
                             append = result is not None and result.read_ok
+                            gemini_jsonl = provider == "gemini" and candidate.path.suffix == ".jsonl"
                             if not append:
                                 if self.background_build is True and entry is not None:
                                     raise _RebuildRequired()
-                                if provider in local.LOCAL_HISTORY_PROVIDERS:
+                                if gemini_jsonl:
+                                    result = self._stage_gemini_file(
+                                        db, key, candidate, _CancelableBudget(self, parse_budget), cutoff,
+                                    )
+                                    if result.stopped_early or self._stopped() or not self.enabled:
+                                        state.pending_files += 1
+                                        continue
+                                elif provider in local.LOCAL_HISTORY_PROVIDERS:
                                     records = local._SCANNERS[provider](Path(root), 0, files=(candidate.path,))
                                     result = usage._ParseResult(
                                         records,
@@ -932,7 +1052,10 @@ class TokenHistoryIndex:
                                 continue
                             if not append and entry is not None:
                                 self._delete_file_rows(db, key)
-                            self._append(db, key, (row for row in result.records if row[3] >= cutoff))
+                            if gemini_jsonl:
+                                rows_since_commit += self._publish_gemini_file(db, key)
+                            else:
+                                self._append(db, key, (row for row in result.records if row[3] >= cutoff))
                             metadata = {
                                 "size": result.parsed_size,
                                 "next_seq": self.next_seq.get(key, 0),
@@ -979,16 +1102,20 @@ class TokenHistoryIndex:
                 if self._stopped() or not self.enabled:
                     db.commit()
                     return usage.UsageTotals()
-                db.commit()
                 if self.progress is not None and rows_since_commit:
+                    db.commit()
                     self.progress({"phase": "reading", "records": rows_since_commit})
                 if not self.file_index_ready:
+                    db.commit()
                     db.execute("CREATE INDEX raw_file ON raw(file,seq)")
                     self.file_index_ready = True
                 def pending():
                     return any(db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() for table in
                         ("dirty", "own_dirty", "parent_dirty", "resolve_dirty", "resolve_queue"))
-                while pending() and (budget is None or not budget.expired()):
+                unfinished = pending()
+                if unfinished:
+                    db.commit()
+                while unfinished and (budget is None or not budget.expired()):
                     # Finish this small atomic chunk, then commit even when the CPU
                     # allowance has elapsed. Never throw away completed reconcile work.
                     db.set_progress_handler(lambda: int(self._stopped() or not self.enabled), 1000)
@@ -1006,7 +1133,7 @@ class TokenHistoryIndex:
                     finally:
                         db.set_progress_handler(None, 0)
                     self._clear_views()
-                unfinished = pending()
+                    unfinished = pending()
                 if unfinished:
                     coverage = {p: replace(c, status=usage.UsageSourceStatus.PARTIAL, pending_files=max(1, c.pending_files)) for p, c in coverage.items()}
                 for provider, source_coverage in coverage.items():
@@ -1018,10 +1145,10 @@ class TokenHistoryIndex:
                         "INSERT INTO meta VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value!=excluded.value",
                         ("roots:" + provider, json.dumps([os.path.realpath(root) for root in roots[provider]])),
                     )
-                db.commit()
                 if changed:
                     db.execute("INSERT INTO meta VALUES ('generation','1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1")
-                    db.commit()
+                db.commit()
+                if changed:
                     self._clear_views()
                 if not unfinished:
                     self._retire_legacy(db)
@@ -1214,7 +1341,7 @@ def scan_history(
     }
     for provider in provider_ids:
         if provider in local.LOCAL_HISTORY_PROVIDERS:
-            allowed[provider] = {"provider_id": provider, "parser_version": local.PARSER_VERSION}
+            allowed[provider] = {"provider_id": provider, "parser_version": local.PROVIDER_PARSER_VERSIONS[provider]}
     roots = history_roots((p for p in provider_ids if p in allowed), home=home, env=env, extras=extras)
     if not roots:
         return usage.UsageTotals()

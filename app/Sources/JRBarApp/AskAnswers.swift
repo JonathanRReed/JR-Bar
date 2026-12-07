@@ -166,11 +166,21 @@ enum AskHold {
         return Date(timeIntervalSince1970: until)
     }
 
-    /// The ring's tooltip: how long JR-Bar still holds the ask.
-    static func help(_ ask: CoreAsk, at now: Date) -> String? {
+    /// Whole seconds of the hold left, for the words beside the ring.
+    static func secondsLeft(_ ask: CoreAsk, at now: Date) -> Int? {
         guard let end = end(ask, at: now) else { return nil }
-        let seconds = max(1, Int(end.timeIntervalSince(now).rounded(.up)))
-        return "JR-Bar holds this ask for \(seconds) s more — then the agent's own prompt takes over"
+        return max(1, Int(end.timeIntervalSince(now).rounded(.up)))
+    }
+
+    /// What the ring is, in words beside it: "40s left".
+    static func words(_ ask: CoreAsk, at now: Date) -> String? {
+        secondsLeft(ask, at: now).map { "\($0)s left" }
+    }
+
+    /// The ring's tooltip and what VoiceOver says for it.
+    static func help(_ ask: CoreAsk, at now: Date) -> String? {
+        guard let seconds = secondsLeft(ask, at: now) else { return nil }
+        return "JR-Bar is holding this ask for \(seconds) more \(seconds == 1 ? "second" : "seconds"). Then the agent's own prompt takes over."
     }
 }
 
@@ -405,6 +415,8 @@ final class AskAnswerDesk {
 
     func picks(for ask: CoreAsk) -> AskChoicePicks { picks[Self.pickKey(ask)] ?? AskChoicePicks() }
 
+    func discardPicks(for ask: CoreAsk) { picks[Self.pickKey(ask)] = nil }
+
     /// Adds or takes back one label — nothing is sent.
     func toggle(_ label: String, in choice: CoreAskChoice, of ask: CoreAsk) {
         var current = picks(for: ask)
@@ -460,7 +472,7 @@ final class AskAnswerDesk {
             let reply = try await send(session, verdict, ask.request)
             if reply.ok {
                 let line = AskAnswerLine.sent(verdict, reply: reply)
-                picks[Self.pickKey(ask)] = nil
+                discardPicks(for: ask)
                 setNote(Note(text: line, refused: false), for: session)
                 onAnswered(session, ask.request)
                 return Outcome(ok: true, line: line)

@@ -208,7 +208,7 @@ final class ConfettiToy: Toy {
 
     var status: ToyStatus {
         guard isOn else { return .off }
-        if let held { return .paused("Holding a burst — \(held.why.text)") }
+        if let held { return .paused("Holding a burst: \(held.why.text)") }
         return .on
     }
 

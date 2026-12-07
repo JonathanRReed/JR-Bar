@@ -28,6 +28,38 @@ struct SettingsSealHandoffTests {
         try reading.close()
     }
 
+    @Test("the daemon reads its bearer token on stdin without exposing it in ps")
+    func childReceivesServeTokenOnlyOnStdin() async {
+        let token = "fixture-token-0123456789abcdef"
+        let script = """
+        token=$(dd bs=1 skip=64 2>/dev/null)
+        if [ -n "$token" ] && [ "${#token}" = "$JRBAR_SERVE_TOKEN_BYTES" ]; then
+            echo pipe=present
+        fi
+        if [ -n "${JRBAR_SERVE_ACCESS_TOKEN:-}" ] || ps eww -p $$ | grep -qF "$token"; then
+            echo process=exposed
+        else
+            echo process=private
+        fi
+        echo ready
+        """
+        let log = CoreAuthTests.Lines()
+        let supervisor = CoreSupervisor(
+            executable: "/bin/sh", arguments: ["-c", script],
+            environment: ["JRBAR_SERVE_ACCESS_TOKEN": token],
+            authSecret: CoreAuthSecret(),
+            sealKey: { SettingsSealHandoff(key: Self.key, isNew: true) },
+            serveToken: { token }
+        )
+        supervisor.onOutput = { stream, line in log.add("\(stream): \(line)") }
+        defer { supervisor.stop(gracePeriod: 0) }
+        supervisor.start()
+        #expect(await CoreAuthTests.wait { log.readyCount >= 1 })
+        #expect(log.values("pipe").first == "present")
+        #expect(log.values("process").first == "private")
+        #expect(!log.lines.joined().contains(token))
+    }
+
     @Test("without a key the pipe carries the secret alone, as before")
     func pipeCarriesTheSecretAlone() throws {
         let secret = try #require(CoreAuthSecret.generate())

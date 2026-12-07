@@ -74,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private static let loginItemRegisteredKey = "loginItemRegisteredOnFirstRun"
 
     private var terminationSignal: DispatchSourceSignal?
+    private var packageUpgradeSignal: DispatchSourceSignal?
     /// The `flock` fd holding `SingleInstanceLock` for this process's
     /// life — never closed, so the lock outlives every surface.
     private var instanceLockFD: Int32 = -1
@@ -139,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             NSLog("JR-Bar: %@", notice)
             lockNotice = notice
         }) else {
-            let line = "JR-Bar is already running — this instance yields."
+            let line = "JR-Bar is already running. This instance yields."
             instanceLog.notice("\(line, privacy: .public)")
             print(line)
             // Whoever opened this copy wanted JR-Bar in front of them: ask
@@ -171,6 +172,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         source.resume()
         terminationSignal = source
 
+        signal(SIGUSR2, SIG_IGN)
+        let upgrade = DispatchSource.makeSignalSource(signal: SIGUSR2, queue: .main)
+        upgrade.setEventHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isQuitting, let core = self.core,
+                      let reply = try? await core.send("prepare_package_upgrade", timeout: 2),
+                      reply.ok, reply.result?.objectValue?["ready"]?.boolValue == true else { return }
+                RunLoop.main.perform(inModes: Self.quitModes) { NSApp.terminate(nil) }
+            }
+        }
+        upgrade.resume()
+        packageUpgradeSignal = upgrade
+
         let core = CoreModel()
         if let lockNotice { core.appendLocalLog(level: "supervisor", lockNotice) }
         let providerList = ProviderListStore(core: core, legacy: appState.menuBarProviders)
@@ -184,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let panel = PanelController(store: store)
         let settingsStore = SettingsStore(core: core, providerList: providerList)
         settingsStore.seal = sealCoordinator
+        settingsStore.onRestartService = store.onRestartCore
         let settingsWindow = SettingsWindowController(store: settingsStore)
         self.settingsStore = settingsStore
         self.settingsWindow = settingsWindow
@@ -303,6 +318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         statusItem.onTogglePanel = { [weak panel] in panel?.toggle() }
         statusItem.onUnsnoozeAll = { [weak core] in core?.snooze(session: nil, seconds: 0) }
+        if store.onRestartCore != nil { statusItem.onRestartService = { [weak store] in store?.restartCore() } }
         // Menu open is the reader's moment: force a usage refresh so the
         // meters answer with now, not the idle cadence's last reading.
         // The daemon admission-controls the poke, so rapid opens cost
@@ -362,6 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                       utility: isolatedPreview == nil ? nil : ShelfUtilityModel(power: AlcovePowerState(
                                           hasBattery: false, onAC: true, charging: false, percent: nil, fullyCharged: false)),
                                       runtimeEnabled: isolatedPreview == nil))
+        notchCard.model.core = core
         // The Dock's player row borrows the Shelf's synced line — one
         // LRCLIB cache for the notch and the Dock, never a second lookup.
         utilitiesStore.dock.enhance.lyrics = { [weak notchCard, weak toysStore] in
@@ -595,7 +612,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onOpenSettings = { [weak settingsWindow] page in settingsWindow?.show(page: page) }
         statusItem.onOpenSettings = { [weak settingsWindow] in settingsWindow?.show() }
 
-        let restartService: @MainActor () -> Void = { [weak store] in store?.onRestartCore?() }
+        // Nil when the app supervises nothing: a window then offers no restart.
+        let restartService = store.onRestartCore
 
         // History window (⌘Y).
         let historyStore = HistoryStore(core: core)
@@ -620,7 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         toysStore.notch.onOpenOverview = { [weak overviewWindow] in overviewWindow?.show() }
         utilitiesStore.agents.onOpenOverview = { [weak overviewWindow] in overviewWindow?.show() }
         utilitiesStore.agents.connectionDescription = { [weak store] in
-            store?.connectionDescription ?? MonitorWords.label
+            store?.connectionDescription ?? MonitorWords.unavailable
         }
         utilitiesStore.agents.onOpenMonitorDetails = { [weak overviewWindow] in
             overviewWindow?.show(link: "core")
@@ -844,7 +862,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         refreshAlcoveFollowing()
         feed?.start()
         monitor?.start()
-        core.start()
+        Self.updateCoreConnection(for: supervisor == nil ? nil : .idle, start: core.start, stop: core.stop)
         // Turn on whatever the Utilities page has on — a parked utility
         // owns nothing until this lands.
         if isolatedPreview == nil {
@@ -861,6 +879,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if isolatedPreview == nil {
             let setup = SetupWindowController.shared
             setup.store.model = .live(core: core)
+            if store.onRestartCore != nil {
+                setup.store.onRestartService = { [weak self] in self?.store?.restartCore() }
+            }
             setup.store.model.permissionPlan = { [weak self, weak core] in
                 guard let self else { return SetupPermissionPlan(active: []) }
                 let toys = self.toysStore?.state ?? self.appState.toys
@@ -1064,7 +1085,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Our own Launch Services fallback (`WindowFront`) is no one looking
         // for the icon: the window it was bringing forward is the answer.
         if WindowFront.consumeOwnReopen() {
-            statusIconWatchdog?.reopened()
+            statusIconWatchdog?.tick()
             return false
         }
         bringUp()
@@ -1219,7 +1240,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         supervisor.onStateChange = { [weak self, weak core, weak store] state in
             Task { @MainActor [weak self, weak core, weak store] in
                 store?.supervisorState = state
-                if case .running = state { core?.retryNow() }
+                core?.supervisorState = state
+                Self.updateCoreConnection(for: state, start: {
+                    core?.start()
+                    core?.retryNow()
+                }, stop: {
+                    core?.stop()
+                })
                 self?.coreDidChange()
             }
         }
@@ -1228,7 +1255,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.coreLifecycle.async { supervisor.restart() }
         }
         store.onRestartCore = restart
-        settingsStore?.onRestartService = store.onRestartCore
         watchAuthentication(of: core, restart: restart)
         store.supervisorState = .idle
         core.appendLocalLog(level: "supervisor", "supervising \(description)")
@@ -1239,6 +1265,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 guard let self, let supervisor, !self.isQuitting else { return }
                 self.coreLifecycle.async { supervisor.start() }
             }
+        }
+    }
+
+    static func updateCoreConnection(for state: CoreSupervisor.State?, start: () -> Void, stop: () -> Void) {
+        switch state {
+        case nil, .running?: start()
+        case .externalDaemon?: stop()
+        default: break
         }
     }
 
@@ -1614,6 +1648,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         _ = core.aggregate
         _ = core.usage
         _ = core.devices
+        _ = core.devicesChecking
+        _ = core.deviceInventoryError
         _ = core.escalation
         _ = core.unseenCompletions
         _ = core.hiddenCount
@@ -1628,6 +1664,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let core else { return }
         withObservationTracking {
             _ = core.connection
+            _ = core.supervisedStartup
             Self.observedAppFacts(core)
             _ = core.lights
             _ = ScreenBarLiveStatus.shared.motionNote
@@ -1696,10 +1733,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             refreshScreenBarFacts()
             rearmAskAgeTick()
         }
-        if changes.contains(.devices) { screenBar?.hardware = core.isLive ? core.devices : nil }
+        if changes.contains(.devices) { screenBar?.hardware = AppCoreRefresh.screenBarHardware(core) }
         refreshPackagedHooksIfNeeded(core: core)
         statusItem.setCore(connection: core.connection, hasState: core.state != nil, isLive: core.isLive,
-                           supervisor: store?.supervisorState)
+                           supervisor: store?.supervisorState, startup: core.supervisedStartup)
         let live = core.isLive
         if rosterChanged, live { askAnnouncer.note(core.asks) }
         if wasLive, !live { events?.reset() }
@@ -1843,9 +1880,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let usage = core.isLive ? core.usage : []
         let now = Date()
         var mark = StatusMarkState()
-        if core.isLive, let state = core.state, style == .mark || style == .markNumbers {
+        if core.isLive, let aggregate = core.aggregate, style == .mark || style == .markNumbers {
             let threshold = document?.array("quota_alert_thresholds")?.compactMap(\.doubleValue).min() ?? 90
-            mark = StatusMarkState(working: state.aggregate.active, asks: state.aggregate.needsYou,
+            mark = StatusMarkState(working: aggregate.active, asks: aggregate.needsYou,
                                    failed: core.sessions.filter { $0.signalsFailure(at: now.timeIntervalSince1970) }.count,
                                    quota: StatusMenuLines.tightestQuota(usage, core: core, threshold: threshold, now: now))
         }
@@ -1861,7 +1898,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if core.isLive, let state = core.state {
             let ceiling = EventPolicy.escalationCeiling(document?.string("escalation_tier"))
             let stage = min(state.escalation?.stageNumber ?? 0, ceiling)
-            let asksOpen = !state.asks.isEmpty || state.mainSessions.contains { $0.ask != nil }
+            let asksOpen = state.hasAlertingAsks
             statusItem.setEscalation(stage: stage, asksOpen: asksOpen)
         } else {
             statusItem.setEscalation(stage: 0, asksOpen: false)
@@ -1934,6 +1971,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// A row's dot colour: an open ask (or a wait) is amber, a failure
     /// red, a working run its provider's accent, a fresh completion green.
     static func sessionDotState(for row: SessionRow, now: Date = Date()) -> StatusDotState {
+        if row.ask?.isQuieted == true { return .idle }
         if row.ask != nil { return .ask }
         switch row.activity {
         case .waiting: return .ask
@@ -1949,7 +1987,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// peer's session gets "… · on studio-mac" so the tooltip never
     /// implies a local window exists for it.
     static func sessionTooltipLine(for row: SessionRow, now: Date) -> String {
-        var word = row.activity.word.lowercased()
+        var word = row.ask?.isQuieted == true ? "probably answered" : row.activity.word.lowercased()
         // Whole minutes only: the line is refreshed once a minute, and a
         // count of seconds would be stale before anyone hovered to read it.
         if let since = row.since, now.timeIntervalSince(since) >= 60,
@@ -2039,7 +2077,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     static func meterDotState(state: CoreState, now: Double, lastCompletionAt: Double? = nil) -> StatusDotState {
-        if !state.asks.isEmpty || state.mainSessions.contains(where: { $0.ask != nil }) { return .ask }
+        if state.hasAlertingAsks { return .ask }
         if state.sessions.contains(where: { $0.signalsFailure(at: now) }) { return .error }
         if state.aggregate.active > 0 || state.sessions.contains(where: { SessionActivity.reduce($0) == .working }) { return .working }
         if let at = lastCompletionAt, now - at < Self.completionDotWindow { return .done }
@@ -2306,7 +2344,7 @@ extension AppDelegate {
         }
         router.menuBar = { [weak self] verb in
             guard let menuBar = self?.utilitiesStore?.menuBar, menuBar.isOn else {
-                return "The Menu Bar utility is off — turn it on in Utilities."
+                return "The Menu Bar utility is off. Turn it on in \(SettingsPageNames.path(SettingsPageNames.notchAndTools))."
             }
             switch verb {
             case .reveal: menuBar.menuBarActionsRevealHidden(menuBar.actions)
@@ -2328,7 +2366,7 @@ extension AppDelegate {
         }
         router.waitingAgentNames = { [weak self] in
             guard let core = self?.core, core.isLive else { return nil }
-            let waiting = Set(core.asks.compactMap(\.session))
+            let waiting = Set(core.asks.filter { !$0.isQuieted }.compactMap(\.session))
             return core.sessions.filter { waiting.contains($0.id) }.map(\.displayLabel)
         }
         router.revealAsk = { [weak self] in

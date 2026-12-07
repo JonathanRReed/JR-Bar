@@ -203,6 +203,8 @@ def armed(monkeypatch: pytest.MonkeyPatch) -> Iterator[Tripwire]:
     monkeypatch.setattr(urllib.request, "urlopen", refusing_network("urlopen"))
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", refusing_network("OpenerDirector.open"))
     monkeypatch.setattr("socket.create_connection", refusing_network("socket.create_connection"))
+    monkeypatch.setattr("socket.socket.connect", refusing_network("socket.connect"))
+    monkeypatch.setattr("socket.socket.connect_ex", refusing_network("socket.connect_ex"))
     monkeypatch.setattr(provider_usage_runtime, "credential_fingerprint", recording_fingerprint)
     yield wire
 
@@ -936,7 +938,7 @@ def test_a_sign_in_click_on_a_provider_that_is_off_is_refused_before_it_reads_an
         with pytest.raises(CommandError) as error:
             command(controller, args)
         assert error.value.code == "usage_off"
-        assert "Settings > Providers" in str(error.value)
+        assert "Settings > Agents" in str(error.value)
     assert controller.refresh == []
 
 

@@ -133,10 +133,10 @@ final class DockUtility {
         guard let probe = externalProbe else { return nil }
         _ = workspaceVersion
         let name = providerName
-        if !probe.installed { return "\(name) isn't installed — pick JR-Bar or install it" }
+        if !probe.installed { return "\(name) isn't installed. Pick JR-Bar or install it" }
         return probe.running
             ? "\(name) draws the previews, so JR-Bar shows none"
-            : "\(name) isn't running, so no previews show — open it or pick JR-Bar"
+            : "\(name) isn't running, so no previews show. Open it or pick JR-Bar"
     }
 
     /// The picked counterpart's display name for the note and the chip.
@@ -207,10 +207,10 @@ final class DockUtility {
         let current = settings()
         if let probe = switcherProbe {
             let name = Self.displayName(current.switcherProvider)
-            if !probe.installed { return "\(name) isn't installed — pick JR-Bar or install it" }
+            if !probe.installed { return "\(name) isn't installed. Pick JR-Bar or install it" }
             return probe.running
                 ? "\(name) answers the switcher keys, so JR-Bar leaves them alone"
-                : "\(name) isn't running, so the switcher keys do nothing — open it or pick JR-Bar"
+                : "\(name) isn't running, so the switcher keys do nothing. Open it or pick JR-Bar"
         }
         guard current.switcherWanted else { return nil }
         let running = Self.chordRivals.filter { $0.probe.running }.map(\.name)

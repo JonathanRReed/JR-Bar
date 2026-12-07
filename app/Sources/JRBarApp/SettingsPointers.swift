@@ -91,14 +91,14 @@ extension SettingsStore {
     /// to change it. A key another app holds says so first.
     var summonHotkeyLine: String {
         if panelHotkeyEnabled, panelHotkeyRegistrationFailed {
-            return "\(panelHotkeyLabel) is taken — rebind the panel's key on Shortcuts."
+            return "\(panelHotkeyLabel) is taken. Rebind the panel's key on Shortcuts."
         }
         if shelfHotkeyEnabled, shelfHotkeyRegistrationFailed {
-            return "\(shelfHotkeyLabel) is taken — rebind the shelf's key on Shortcuts."
+            return "\(shelfHotkeyLabel) is taken. Rebind the shelf's key on Shortcuts."
         }
         let panel = panelHotkeyEnabled ? panelHotkeyLabel : "off"
         let shelf = shelfHotkeyEnabled ? shelfHotkeyLabel : "off"
-        return "Panel key \(panel), shelf key \(shelf) — change them on Shortcuts."
+        return "Panel key \(panel), shelf key \(shelf). Change them on Shortcuts."
     }
 }
 
@@ -113,8 +113,8 @@ struct SettingsPointerRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(line ?? home.line)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.callout)
-                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button(home.linkTitle) { follow() }

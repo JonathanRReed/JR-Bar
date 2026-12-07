@@ -63,7 +63,15 @@ from .core_projection import (
     why_detail,
     why_for_glance,
 )
-from .core_server import SLOW_LANE_RECEIVED_AT, CommandError, CoreServer, default_core_socket_path
+from .core_server import (
+    CORE_SOCKET_IN_USE_EXIT,
+    SLOW_LANE_RECEIVED_AT,
+    CommandError,
+    CoreServer,
+    CoreSocketInUseError,
+    core_socket_occupied,
+    default_core_socket_path,
+)
 from .core_usage_samples import SAMPLES_FILE_NAME, UsageSampleBuffer
 from .dashboard_feed import DashboardCache, DashboardHistory
 from .env import SERVE_ACCESS_TOKEN_ENV
@@ -473,30 +481,26 @@ def screen_bar_anchor(own: float | None, hardware: float | None, *, linked: bool
 
 
 def device_transitions(
-    previous: dict[str, bool] | None, devices: list[Any]
-) -> tuple[dict[str, bool], list[tuple[str, str, str]]]:
-    """(connected-by-name, [(event kind, name, device id)]) for one refresh.
+    previous: dict[tuple[str, str, str], str] | None, devices: list[Any]
+) -> tuple[dict[tuple[str, str, str], str], list[tuple[str, str, str]]]:
+    """Track mounted strips by their device identity and volume."""
+    from .daemon_controller import device_connection_signature, device_identity_rekeys
 
-    Keyed by name: a device's id moves from its mount path to its firmware
-    serial once STATUS.TXT is read, and that is not a disconnect/connect
-    pair. The first refresh (``previous`` None) reports nothing.
-    """
-    connected: dict[str, bool] = {}
-    ids: dict[str, str] = {}
-    for device in devices:
-        name = str(getattr(device, "name", "") or getattr(device, "device_id", ""))
-        connected[name] = connected.get(name, False) or bool(getattr(device, "connected", False))
-        if getattr(device, "connected", False) or name not in ids:
-            ids[name] = str(getattr(device, "device_id", name))
-    events: list[tuple[str, str, str]] = []
-    if previous is not None:
-        for name, is_connected in connected.items():
-            if is_connected and not previous.get(name, False):
-                events.append(("device_connected", name, ids.get(name, name)))
-        for name, was_connected in previous.items():
-            if was_connected and not connected.get(name, False):
-                events.append(("device_disconnected", name, ids.get(name, name)))
-    return connected, events
+    names = {device.device_id: device.name for device in devices if device.connected}
+    current = {entry: names[entry[0]] for entry in device_connection_signature(devices)}
+    if previous is None:
+        return current, []
+    rekeys = device_identity_rekeys(previous, current)
+    new_ids = {entry[0] for entry in current}
+    events = [
+        ("device_connected", name, entry[0])
+        for entry, name in current.items() if entry not in previous and entry[0] not in rekeys.values()
+    ]
+    events.extend(
+        ("device_disconnected", name, entry[0])
+        for entry, name in previous.items() if entry[0] not in new_ids and entry[0] not in rekeys
+    )
+    return current, events
 
 
 def settings_from_document(document: dict[str, Any], *, scratch_dir: Path | None = None):
@@ -680,7 +684,7 @@ def _ask_event_identity(status) -> str | None:
         return None
 
 
-def _diff_ask_episodes(previous: dict, current: dict) -> list[tuple[str, str, object, str | None]]:
+def _diff_ask_episodes(previous: dict, current: dict, *, retained=frozenset()) -> list[tuple[str, str, object, str | None]]:
     """(kind, agent_id, status, request_identity) for the ask-set change.
 
     Keyed by session AND episode: a session present on both sides whose
@@ -690,17 +694,26 @@ def _diff_ask_episodes(previous: dict, current: dict) -> list[tuple[str, str, ob
     prove a replacement; presence alone decides, as before.
     """
     events: list[tuple[str, str, object, str | None]] = []
+    def closes(status) -> bool:
+        return not getattr(status, "ask_quieted", False) or getattr(status, "request_key", None) not in retained
+
     for agent_id, (status, identity) in current.items():
+        quieted = getattr(status, "ask_quieted", False)
         previous_entry = previous.get(agent_id)
         if previous_entry is None:
-            events.append(("ask_opened", agent_id, status, identity))
+            if not quieted:
+                events.append(("ask_opened", agent_id, status, identity))
             continue
         prev_status, prev_identity = previous_entry
         if identity is not None and prev_identity is not None and identity != prev_identity:
-            events.append(("ask_resolved", agent_id, prev_status, prev_identity))
+            if closes(prev_status):
+                events.append(("ask_resolved", agent_id, prev_status, prev_identity))
+            if not quieted:
+                events.append(("ask_opened", agent_id, status, identity))
+        elif not quieted and getattr(prev_status, "ask_quieted", False):
             events.append(("ask_opened", agent_id, status, identity))
     for agent_id, (status, identity) in previous.items():
-        if agent_id not in current:
+        if agent_id not in current and closes(status):
             events.append(("ask_resolved", agent_id, status, identity))
     return events
 
@@ -783,6 +796,8 @@ def _cmd_answer_ask(self, args):
     from .answer_local import raise_application, session_host
 
     status = _find_status(self, args.get("session"))
+    if getattr(status, "restored_ask", False) is True:
+        raise CommandError("stale_request", "This ask was restored after a restart. Answer it in the agent's session.")
     # The decide lane first: a PermissionRequest the agent's own hook is
     # holding for JR-Bar is answered by replying to that hook, from any
     # terminal, with nothing typed (answer_decisions.py). ``None`` is "not
@@ -810,14 +825,10 @@ def _cmd_answer_ask(self, args):
                 "invalid_args", "reply_text must be non-empty printable text"
             )
         reply_text = normalized
+    from .core_projection import _request_for_status
+
     state = getattr(self, "current_operator_state", None)
-    work_key = getattr(status, "work_key", None)
-    request = None
-    if state is not None and work_key is not None:
-        for candidate in state.requests:
-            if candidate.key.work_key == work_key and candidate.phase.value.startswith("live"):
-                request = candidate
-                break
+    request = _request_for_status(state, status)
     if request is None:
         raise CommandError("not_found", "no live ask for that session")
     # A card pinned to one request must never answer its replacement: when
@@ -835,6 +846,12 @@ def _cmd_answer_ask(self, args):
                 "stale_request",
                 "that request was replaced — the card is stale; answer the current ask",
             )
+    if getattr(request, "quieted", False):
+        raise CommandError("stale_ask", "This ask was probably answered. Open the session to check.")
+    from .provider_facts import ObservationAuthority
+
+    if getattr(request, "_observation_authority", None) is ObservationAuthority.RESTORED_LAST_KNOWN:
+        raise CommandError("stale_request", "This ask was restored after a restart. Answer it in the agent's session.")
     surface = getattr(self, "local_answer_surface", None)
     if surface is None:
         raise CommandError("unsupported", "no local answer surface is registered")
@@ -884,7 +901,7 @@ def _cmd_answer_ask(self, args):
                 if raise_application(bundle_id):
                     break
         command_payload = AnswerBrowserCommand(
-            work_key=work_key,
+            work_key=request.key.work_key,
             generation=state.generation,
             request_identity=announcer_alert_identity(request.key),
             action=(
@@ -1279,7 +1296,7 @@ def _cmd_dismiss_ask(self, args):
             "that request was replaced — the card is stale; look at the current ask",
         )
     if not document.get("dismissible"):
-        raise CommandError("refused", "only an ask that may be stale can be dismissed")
+        raise CommandError("refused", "only a quieted or possibly stale ask can be dismissed")
     opened_at = document.get("opened_at")
     store = _ask_dismissal_store(self)
     if not store.add(agent_id, opened_at, at=time.time()):
@@ -3103,7 +3120,7 @@ def _require_usage_on(self, provider, instance):
             label = provider_display_name(str(provider))
             raise CommandError(
                 "usage_off",
-                f"{label} usage is off. Turn it on in Settings > Providers first; "
+                f"{label} usage is off. Turn it on in Settings > Agents first; "
                 "nothing is read or sent until you do.",
             )
 
@@ -3179,7 +3196,7 @@ def _cmd_provider_action(self, args):
                 message = (
                     status_sentence(snapshot.reason_code, descriptor.label)
                     if (snapshot.reason_code or "").startswith("cliproxy_")
-                    else f"Open Settings > Providers and choose {descriptor.label} to reconnect or allow access."
+                    else f"Open Settings > Agents and choose {descriptor.label} to reconnect or allow access."
                 )
                 return {"provider": provider, "instance": instance,
                         "message": message}
@@ -3468,6 +3485,13 @@ def _cmd_firmware_status(self, args):
     compared offline with the pinned releases. No request leaves the Mac and
     nothing is written (``firmware_update.py``)."""
     return _firmware_service_of(self).status_document()
+
+
+@command("prepare_package_upgrade", main_thread=False)
+def _cmd_prepare_package_upgrade(_self, _args):
+    from .firmware_hold import prepare_package_upgrade
+
+    return {"ready": prepare_package_upgrade()}
 
 
 @command("firmware_update", main_thread=False)
@@ -4523,7 +4547,7 @@ def _cmd_serve_token(self, args):
     HTTP document it guards. ``None`` when the daemon was not launched
     with one; the app's copy action reports that honestly.
     """
-    token = os.environ.get(SERVE_ACCESS_TOKEN_ENV) or None
+    token = getattr(self, "_core_serve_access_token", None)
     return {
         "token": token,
         "enabled": bool(getattr(self.settings, "serve_enabled", False)),
@@ -5432,7 +5456,14 @@ def build_headless_controller_class() -> type:
             self._core_device_roots: dict[str, Path] = {}
             self._core_previews: dict[str, _Preview] = {}
             self._core_prev_asks: dict[str, Any] | None = None
-            self._core_prev_devices: dict[str, bool] | None = None
+            self._core_prev_devices: dict[tuple[str, str, str], str] | None = None
+            self._core_device_inventory_known = False
+            self._core_inventory_error: str | None = None
+            self._core_inventory_timer = None
+            self._core_inventory_slow = False
+            self._core_inventory_watch = None
+            self._core_inventory_unmounts: set[Path] = set()
+            self._core_inventory_start_mounts: dict[Path, str] | None = None
             self._core_extras: dict[str, tuple[float, SessionExtras]] = {}
             self._core_process_records_seen: dict[str, tuple[object, float]] = {}
             # Rows whose last lookup found a live pid the process table had
@@ -5489,6 +5520,7 @@ def build_headless_controller_class() -> type:
             self._core_supervisor_pid = None
             self._core_liveness_due = None
             self._core_liveness_watch = None
+            self._core_liveness_identities: dict[int, int] = {}
             self._core_liveness_watch_closed = False
             self._core_liveness_watch_lock = threading.Lock()
             self._core_last_stage_event = 0
@@ -5582,9 +5614,15 @@ def build_headless_controller_class() -> type:
                 return None
             try:
                 self._core_launch()
+            except CoreSocketInUseError as error:
+                self._core_startup_exit_status = CORE_SOCKET_IN_USE_EXIT
+                legacy.log_status_bar(str(error))
+                self._core_stop_server()
+                _application().terminate_(self)
             except Exception:
                 # AppKit swallows exceptions raised in delegate callbacks; a
                 # daemon that came up half-way must say so and stop.
+                self._core_startup_exit_status = 1
                 legacy.log_status_bar(f"core: launch failed: {traceback.format_exc(limit=8)}")
                 self._core_stop_server()
                 _application().terminate_(self)
@@ -5593,6 +5631,8 @@ def build_headless_controller_class() -> type:
         def _core_launch(self) -> None:
             self._core_launch_started = time.monotonic()
             self.load_operator_local_state()
+            # Apply synced hooks before a trim or a spooled prompt can hide them.
+            self.replay_debug_logs()
             self.trim_oversized_state_logs()
             legacy.log_status_bar("core: launching headless")
             # The login shell's PATH is asked for on a thread of its own, so
@@ -5632,7 +5672,6 @@ def build_headless_controller_class() -> type:
                 legacy.log_status_bar(f"hook_pending drain failed: {exc}")
             self.start_event_server()
             self.start_cloud_ingest_server()
-            self.replay_debug_logs()
             self._runtime_started = True
             self._install_dnd_environment_observers()
             self._refresh_dnd_environment("start")
@@ -5954,6 +5993,10 @@ def build_headless_controller_class() -> type:
             ))
 
         def _core_run_liveness(self, command) -> None:
+            watch = getattr(self, "_core_liveness_watch", None)
+            identities = getattr(self, "_core_liveness_identities", None)
+            if identities is not None and (watch is None or not watch.alive):
+                self._core_update_liveness_watches(identities)
             sweeper = getattr(self, "_process_sweeper", None)
             if getattr(command, "payload", False) and sweeper is not None:
                 sweeper.refresh_before_next_sweep()
@@ -5965,9 +6008,17 @@ def build_headless_controller_class() -> type:
 
         def _core_update_liveness_watches(self, identities) -> None:
             with self._core_liveness_watch_lock:
+                self._core_liveness_identities = dict(identities)
                 watch = self._core_liveness_watch
-                if watch is None and identities:
+                stopped = watch is not None and not watch.alive
+                if stopped:
+                    self._core_liveness_watch = watch = None
+                if watch is None and (identities or self._device_inventory_active):
                     watch = self._core_start_kernel_watch()
+                    if watch is not None and self._device_inventory_active:
+                        watch.watch_mounts(self._core_mount_changed)
+                    if watch is not None and stopped:
+                        legacy.log_status_bar("core: restarted the process and mount watch")
             if watch is not None:
                 watch.update(identities)
 
@@ -5987,7 +6038,8 @@ def build_headless_controller_class() -> type:
             return watch
 
         def _set_device_inventory_active(self, active, *, now=None) -> None:
-            if active != self._device_inventory_active:
+            changed = active != self._device_inventory_active
+            if changed:
                 with self._core_liveness_watch_lock:
                     watch = self._core_liveness_watch
                     if watch is None and active:
@@ -5995,6 +6047,59 @@ def build_headless_controller_class() -> type:
                     if watch is not None:
                         watch.watch_mounts(self._core_mount_changed if active else None)
             super()._set_device_inventory_active(active, now=now)
+            if changed and active and self._core_devices_loading() and not self._core_inventory_slow:
+                wait = legacy.STATUS_BAR_DEVICE_POLL_SECONDS + legacy.DEVICE_INVENTORY_SCAN_TIMEOUT
+                self._core_inventory_timer = _schedule_timer(wait, self, "coreInventoryDeadline:", False)
+            elif changed and not active:
+                self._core_cancel_inventory_deadline()
+
+        def _core_cancel_inventory_deadline(self) -> None:
+            if self._core_inventory_timer is not None:
+                self._core_inventory_timer.invalidate()
+                self._core_inventory_timer = None
+
+        def coreInventoryDeadline_(self, timer) -> None:
+            if timer is self._core_inventory_timer and self._core_devices_loading():
+                self._core_inventory_timer = None
+                self._core_inventory_slow = True
+                self._core_publish_state()
+
+        def _device_inventory_timer_fired(self) -> None:
+            if self._device_inventory_active and not self._core_device_inventory_known and self._core_inventory_watch is None:
+                from .file_tree_watch import FileTreeWatch
+
+                try:
+                    self._core_inventory_watch = FileTreeWatch(
+                        (legacy.MOUNT_ROOT,), None, on_unmount=self._core_inventory_note_unmounts,
+                    )
+                except OSError:
+                    # The inventory can still compare its first mount identities.
+                    pass
+            super()._device_inventory_timer_fired()
+
+        def _core_inventory_note_unmounts(self, paths) -> None:
+            with self._core_lock:
+                self._core_inventory_unmounts.update(path for path in paths if path.parent == legacy.MOUNT_ROOT)
+
+        def _core_close_inventory_watch(self) -> None:
+            watcher, self._core_inventory_watch = self._core_inventory_watch, None
+            if watcher is not None:
+                watcher.close()
+
+        def _core_record_inventory_mounts(self, mounts) -> None:
+            self._core_inventory_start_mounts = mounts
+
+        def _discover_inventory_devices(self, excluded_roots):
+            if self._core_device_inventory_known:
+                return super()._discover_inventory_devices(excluded_roots)
+            options: dict[str, Any] = {"excluded_roots": excluded_roots} if excluded_roots else {}
+            if self._core_inventory_start_mounts is None:
+                options["record_mounts"] = self._core_record_inventory_mounts
+            candidates = legacy.discover_devices(**options)
+            watcher = self._core_inventory_watch
+            if watcher is not None:
+                watcher.flush()
+            return candidates
 
         def _device_inventory_interval(self) -> float:
             watch = self._core_liveness_watch
@@ -6193,7 +6298,6 @@ def build_headless_controller_class() -> type:
             except (TypeError, ValueError):
                 clients = 0
             self.coreWorkspaceFallback_(None)
-            legacy.log_status_bar(f"core: clients={clients}")
             if clients == 0:
                 # The app went away: from here on, what happens is "while you
                 # were away" until it comes back and looks.
@@ -6297,12 +6401,14 @@ def build_headless_controller_class() -> type:
                 status.agent_id: (status, _ask_event_identity(status))
                 for status in self._core_ask_statuses()
             }
+            reopened = []
             if previous_asks is not None:
+                operator = getattr(self, "current_operator_state", None)
+                retained = frozenset(r.key for r in getattr(operator, "requests", ()) if r.phase.value != "resolved")
                 for kind, agent_id, status, identity in _diff_ask_episodes(
-                    previous_asks, asks
+                    previous_asks, asks, retained=retained,
                 ):
-                    self._core_publish_event(
-                        kind,
+                    fields = dict(
                         session=agent_id,
                         provider=status.provider,
                         label=self._core_label(status),
@@ -6313,16 +6419,24 @@ def build_headless_controller_class() -> type:
                         ),
                         request=identity,
                     )
+                    prior = previous_asks.get(agent_id)
+                    if kind == "ask_opened" and prior is not None and getattr(prior[0], "ask_quieted", False):
+                        reopened.append(fields)
+                    else:
+                        self._core_publish_event(kind, **fields)
             self._core_prev_asks = asks
             physical = [
                 d
                 for d in self.status_bar_devices(remember=False)
                 if d.device_id != legacy.VIRTUAL_DEVICE_ID
             ]
-            devices, transitions = device_transitions(previous_devices, physical)
-            for kind, name, device_id in transitions:
-                self._core_publish_event(kind, label=name, detail=device_id)
-            self._core_prev_devices = devices
+            if self._core_devices_loading():
+                self._core_prev_devices = None
+                transitions = []
+            else:
+                self._core_prev_devices, transitions = device_transitions(previous_devices, physical)
+                for kind, name, device_id in transitions:
+                    self._core_publish_event(kind, label=name, detail=device_id)
             self._core_note_device_inventory(physical, transitions)
             if (
                 not getattr(self, "_production_last_refresh_admitted", True)
@@ -6335,6 +6449,8 @@ def build_headless_controller_class() -> type:
                 # heartbeat refresh still publishes whatever time moved.
                 return result
             self._core_publish_state()
+            for fields in reopened:
+                self._core_publish_event("ask_opened", **fields)
             self._core_publish_lights()
             return result
 
@@ -6359,10 +6475,15 @@ def build_headless_controller_class() -> type:
                 value = 0
             return bool(value and value > 0)
 
-        def record_activity_entries(self, entries) -> None:
-            super().record_activity_entries(entries)
+        def record_activity_entries(self, entries, *, before_notifying=None, notify_entries=None) -> bool:
+            if not super().record_activity_entries(
+                entries, before_notifying=before_notifying, notify_entries=notify_entries,
+            ):
+                return False
             if getattr(self, "_core", None) is None:
-                return
+                return True
+            if notify_entries is not None:
+                entries = notify_entries
             for entry in entries or ():
                 kind = getattr(getattr(entry, "kind", None), "value", "")
                 mapped = {"completed": "completed", "blocked": "failed", "threshold_crossed": "quota_crossed"}.get(kind)
@@ -6387,6 +6508,8 @@ def build_headless_controller_class() -> type:
                     at=entry.occurred_at_epoch,
                     **extra,
                 )
+
+            return True
 
         def apply_escalation(self, *, allow_refresh: bool = False) -> None:
             previous_stage = getattr(self, "escalation_last_stage", 0)
@@ -6704,6 +6827,16 @@ def build_headless_controller_class() -> type:
                 self.refresh_(None)
             self._core_publish_lights()
             return True
+
+        def rekey_led_controllers_for_device(self, old_id: str, new_id: str) -> None:
+            super().rekey_led_controllers_for_device(old_id, new_id)
+            for entries in (self._core_hardware_anchor, self._core_device_roots):
+                if old_id in entries:
+                    entries[new_id] = entries.pop(old_id)
+            for preview in self._core_previews.values():
+                preview.device_ids = tuple(new_id if value == old_id else value for value in preview.device_ids)
+                if preview.companion_of == old_id:
+                    preview.companion_of = new_id
 
         def _core_note_device_inventory(self, devices, transitions) -> None:
             """Forget what departed hardware was playing.
@@ -8086,6 +8219,8 @@ def build_headless_controller_class() -> type:
             )
             server.start()
             self._core = server
+            if os.environ.get("JRBAR_SUPERVISED") == "1":
+                print("jrbar core: socket ready", flush=True)
             # A decide-lane hold that lapses, is let go or is decided changes
             # what every ask card may offer; the broker says so here.
             from .answer_decisions import default_decision_broker
@@ -8097,12 +8232,11 @@ def build_headless_controller_class() -> type:
             """Start/stop the loopback status endpoint to match settings.
 
             ``serve_enabled`` is the switch the Settings > Remote card
-            writes; the token arrives in the daemon's environment (the app
-            injects it at spawn), so an unsupervised ``jrbar core`` has no
-            token and simply reports ``running: false``.
+            writes. Startup takes the token into memory before any worker
+            can inherit the daemon environment.
             """
             enabled = bool(getattr(self.settings, "serve_enabled", False))
-            token = os.environ.get(SERVE_ACCESS_TOKEN_ENV) or None
+            token = getattr(self, "_core_serve_access_token", None)
             server = getattr(self, "_core_serve_server", None)
             if not enabled or not token:
                 if server is not None:
@@ -8153,6 +8287,8 @@ def build_headless_controller_class() -> type:
 
         def _core_stop_server(self) -> None:
             _stop_usage_history(self)
+            self._core_cancel_inventory_deadline()
+            self._core_close_inventory_watch()
             self._core_close_eventkit_watch()
             watcher = getattr(self, "_core_settings_watcher", None)
             self._core_settings_watcher = None
@@ -8222,6 +8358,21 @@ def build_headless_controller_class() -> type:
             spec = _MAIN_THREAD_COMMANDS.get(name)
             if spec is None:
                 raise CommandError("unknown_command", f"no such command: {name}")
+            needs_inventory = name in {"firmware_status", "firmware_update", "burn_init", "linked_sync_check"}
+            if name in {
+                "set_brightness", "set_device_display", "apply_calibration", "preview_calibration",
+            }:
+                needs_inventory = args.get("device") != legacy.VIRTUAL_DEVICE_ID
+            if name == "what_plays":
+                device = args.get("device")
+                needs_inventory = isinstance(device, str) and bool(device) and device != legacy.VIRTUAL_DEVICE_ID
+            if name == "preview_program":
+                needs_inventory = (args.get("surface") or "screen_bar") != "screen_bar"
+            if needs_inventory:
+                if self._core_devices_loading():
+                    raise CommandError("checking_devices", "Still checking for devices. Try again when the check finishes.")
+                if self._core_inventory_error is not None:
+                    raise CommandError("devices_unavailable", self._core_inventory_error)
             if not spec.main_thread:
                 return spec.handler(self, args)
             box = CoreCommandBox(name, args)
@@ -8713,7 +8864,7 @@ def build_headless_controller_class() -> type:
             if projection is None:
                 return []
             try:
-                return legacy.ask_statuses(projection, self.settings)
+                return legacy.ask_statuses(projection, self.settings, include_quieted=True)
             except Exception:
                 return []
 
@@ -8986,7 +9137,50 @@ def build_headless_controller_class() -> type:
             self._core_terminal_by_pid[key] = result
             return result, True
 
-        def _core_device_facts(self) -> tuple[DeviceFacts, ...]:
+        def _core_devices_loading(self) -> bool:
+            return (self._runtime_started and not self._core_device_inventory_known
+                    and self._core_inventory_error is None and self._device_discovery_cache is None
+                    and self.leds_enabled and self._physical_device_demand())
+
+        def _apply_device_inventory_result(self, result) -> None:
+            first_inventory = not self._core_device_inventory_known
+            if first_inventory:
+                self._core_cancel_inventory_deadline()
+                self._core_inventory_slow = False
+                if result.error is None:
+                    self._core_device_inventory_known = True
+                    self._core_prev_devices = None
+                self._core_inventory_error = result.error
+            super()._apply_device_inventory_result(result)
+            if not first_inventory:
+                return
+            if result.error is None:
+                physical = [
+                    d for d in self.status_bar_devices(remember=False)
+                    if d.device_id != legacy.VIRTUAL_DEVICE_ID
+                ]
+                self._core_close_inventory_watch()
+                with self._core_lock:
+                    mounts = self._core_inventory_start_mounts
+                    if mounts is not None:
+                        for path in self._core_inventory_unmounts:
+                            mounts.pop(path, None)
+                    self._core_inventory_unmounts.clear()
+                identities = {key: identity for key, _, identity in self.last_connected_device_signature or ()}
+                baseline = None
+                if mounts is not None:
+                    preexisting = [
+                        d for d in physical if d.connected and d.root in mounts
+                        and mounts[d.root] == identities.get(d.device_id)
+                    ]
+                    baseline, _ = device_transitions(None, preexisting)
+                self._core_prev_devices, transitions = device_transitions(baseline, physical)
+                self._core_inventory_start_mounts = None
+                for kind, name, device_id in transitions:
+                    self._core_publish_event(kind, label=name, detail=device_id)
+            self._core_publish_state()
+
+        def _core_device_facts(self, *, hide_physical: bool = False) -> tuple[DeviceFacts, ...]:
             from .led_status import led_count_for_target
 
             facts: list[DeviceFacts] = []
@@ -8999,6 +9193,8 @@ def build_headless_controller_class() -> type:
             # Screen Bar follows the strip", a fact about a different device.
             bar_linked = bool(getattr(self.settings, "link_screen_bar_to_hardware", True))
             devices = self.status_bar_devices(remember=False)
+            if hide_physical:
+                devices = [device for device in devices if device.device_id == legacy.VIRTUAL_DEVICE_ID]
             strip_connected = dot_connected = False
             for device in devices:
                 if device.device_id == legacy.VIRTUAL_DEVICE_ID or not device.connected:
@@ -9296,6 +9492,8 @@ def build_headless_controller_class() -> type:
                 preference.identity for preference in getattr(usage_settings, "providers", ())
                 if preference.option("panel_hidden") == "true"
             )
+            devices_loading = self._core_devices_loading()
+            devices_error = self._core_inventory_error if self.leds_enabled and self._physical_device_demand() else None
             document = build_state_document(
                 now=wall_now,
                 generation=self._core_state_generation,
@@ -9303,7 +9501,7 @@ def build_headless_controller_class() -> type:
                 ask_statuses=ask_statuses,
                 unseen_completion_ids=unseen,
                 operator_state=getattr(self, "current_operator_state", None),
-                devices=self._core_device_facts(),
+                devices=self._core_device_facts(hide_physical=devices_loading or devices_error is not None),
                 usage_state=usage_state,
                 usage_samples=samples,
                 usage_privacy_mode=getattr(getattr(self, "_jrbar_provider_presentation_settings", None),
@@ -9340,6 +9538,12 @@ def build_headless_controller_class() -> type:
                 ask_stale_after_seconds=stale_after_seconds_for(self.settings),
                 projection_memo=self._core_projection_memo,
             )
+            if devices_loading:
+                document["devices_loading"] = True
+                if self._core_inventory_slow:
+                    document["devices_loading_slow"] = True
+            elif devices_error is not None:
+                document["devices_error"] = devices_error
             firmware = getattr(self, "_jrbar_firmware", None)
             if firmware is not None:
                 # The update job, while one exists (firmware_update.py).
@@ -10097,7 +10301,17 @@ def build_core_parser() -> argparse.ArgumentParser:
 
 
 def run_core(argv: list[str] | None = None) -> int:
+    os.environ.pop(SERVE_ACCESS_TOKEN_ENV, None)
     args = build_core_parser().parse_args(argv)
+    socket_path = Path(args.socket).expanduser() if args.socket else default_core_socket_path()
+    try:
+        occupied = core_socket_occupied(socket_path)
+    except OSError as error:
+        print(f"jrbar core: could not check the core socket at {socket_path}: {error}", file=sys.stderr)
+        return 1
+    if occupied:
+        print(f"jrbar core: another process already owns the core socket at {socket_path}.", file=sys.stderr)
+        return CORE_SOCKET_IN_USE_EXIT
     from . import daemon_controller as legacy_module
 
     # First of all: take the secret the supervising app put on our stdin pipe
@@ -10147,7 +10361,7 @@ def run_core(argv: list[str] | None = None) -> int:
 
     if another_instance_alive():
         print("jrbar core: another JR-Bar (core or status bar) already owns the event socket; exiting.", file=sys.stderr)
-        return 2
+        return 1
 
     from .application_composition import compose_status_bar_application
     from .daemon_loop import application as daemon_application
@@ -10192,8 +10406,9 @@ def run_core(argv: list[str] | None = None) -> int:
     holder.append(controller)
     controller._core_companions = companions
     controller._core_seal = seal
-    controller._core_socket_path = Path(args.socket).expanduser() if args.socket else None
+    controller._core_socket_path = socket_path
     controller._core_authority = authority
+    controller._core_serve_access_token = authority.serve_access_token
     _install_log_mirror(lambda: getattr(controller, "_core", None))
     application.setDelegate_(controller)
 
@@ -10204,7 +10419,7 @@ def run_core(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, _terminate)
     print(f"jrbar core {CORE_VERSION} starting (pid {os.getpid()})", flush=True)
     application.run()
-    return 0
+    return getattr(controller, "_core_startup_exit_status", 0)
 
 
 __all__ = [

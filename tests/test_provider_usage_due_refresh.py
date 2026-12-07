@@ -92,7 +92,8 @@ def test_reset_does_not_bypass_terminal_gate(tmp_path, monkeypatch):
     service, clock, _timers, calls, _settings = service_fixture(tmp_path)
     service.refresh_now(providers=("codex",))
     monkeypatch.setattr("jrbar.provider_usage_runtime.credential_fingerprint", lambda *_args: None)
-    service._failure_gates[("codex", "default")] = FailureGate(terminal=True)
+    # A sign-in failure with nothing to watch waits an hour (note_failure).
+    service._failure_gates[("codex", "default")] = FailureGate(retry_at=4600.0, terminal=True)
     clock[0] = 1050.0
     service.refresh_now(providers=("codex",))
     assert calls == [1000.0]

@@ -20,6 +20,12 @@ final class ReconstructedTimelineViewState {
 /// call or a failure reads lands everywhere at once.
 struct ReconstructedTimelineView: View {
     let reconstruction: SessionReconstruction
+    @Environment(\.locale) private var locale
+    @Environment(\.timeZone) private var timeZone
+
+    static func timeLabel(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .standard, locale: locale, timeZone: timeZone))
+    }
     @Bindable var viewState: ReconstructedTimelineViewState
     /// Inside a pane that already scrolls (the Overview inspector): the
     /// rows lay out inline instead of in a scroll view of their own.
@@ -67,13 +73,13 @@ struct ReconstructedTimelineView: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Tone.neutral.color)
+                    .foregroundStyle(Tone.neutral.textColor)
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(Tone.neutral.color.opacity(0.16)))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("What happened")
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Tone.neutral.color)
+                        .foregroundStyle(Tone.neutral.textColor)
                     Text(Self.storyText(reconstruction.story))
                         .font(.system(size: 12))
                         .textSelection(.enabled)
@@ -89,7 +95,7 @@ struct ReconstructedTimelineView: View {
         } else {
             Label("No failures in these rows", systemImage: "checkmark.circle.fill")
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .symbolRenderingMode(.multicolor)
         }
     }
@@ -109,14 +115,14 @@ struct ReconstructedTimelineView: View {
                 }
                 Text("· \(reconstruction.totalLines) transcript \(reconstruction.totalLines == 1 ? "row" : "rows") read")
             }
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .jrbarType(.caption)
-            .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 2)
         } label: {
             Text(gapSummary)
                 .font(.system(size: 11))
-                .foregroundStyle(Tone.neutral.color)
+                .foregroundStyle(Tone.neutral.textColor)
         }
     }
 
@@ -200,7 +206,7 @@ struct ReconstructedTimelineView: View {
                  ? "No timeline rows could be rebuilt from the stored segments."
                  : "No \(kind.rawValue.lowercased()) rows.")
                 .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
         } else {
             let firstError = entries.first(where: \.isError).map(Self.rowID)
             ScrollViewReader { proxy in
@@ -219,7 +225,7 @@ struct ReconstructedTimelineView: View {
                                 .frame(height: 20)
                                 .background(Capsule().fill(Tone.failure.color.opacity(0.1)))
                         }
-                        .buttonStyle(.plain).foregroundStyle(Tone.failure.color)
+                        .buttonStyle(.plain).foregroundStyle(Tone.failure.textColor)
                     }
                     if embedded {
                         rows(shown)
@@ -284,10 +290,10 @@ struct ReconstructedTimelineView: View {
         @ViewBuilder node: () -> Node, @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .top, spacing: Self.gutter) {
             Text(clock)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .jrbarType(.caption).fontWeight(.medium).monospacedDigit()
-                .foregroundStyle(.tertiary)
                 .lineLimit(1)
-                .fixedSize()
+                .minimumScaleFactor(0.75)
                 .frame(width: Self.clockWidth, alignment: .leading)
                 .padding(.top, Self.nodeInset + 3)
             node()
@@ -313,8 +319,8 @@ struct ReconstructedTimelineView: View {
     /// A node: the row's glyph on a disc of its own tint.
     private func node(_ symbol: String, tint: Color) -> some View {
         Image(systemName: symbol)
-            .jrbarType(.caption).fontWeight(.bold)
             .foregroundStyle(tint)
+            .jrbarType(.caption).fontWeight(.bold)
             .frame(width: Self.nodeSize, height: Self.nodeSize)
             .background(Circle().fill(tint.opacity(0.16)))
             .overlay(Circle().strokeBorder(tint.opacity(0.3), lineWidth: 0.5))
@@ -337,25 +343,27 @@ struct ReconstructedTimelineView: View {
             Text(text)
                 .font(.system(size: 11.5))
                 .italic()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
         }
         .accessibilityLabel("Now: \(text)")
     }
 
     private func tag(_ text: String, tint: Color) -> some View {
         Text(text)
+            .foregroundStyle(tint)
             .jrbarType(.caption).fontWeight(.semibold)
             .padding(.horizontal, 5)
             .padding(.vertical, 1.5)
             .background(tint.opacity(0.14), in: .capsule)
-            .foregroundStyle(tint)
     }
 
     // MARK: Rows
 
     private func row(_ item: ReconstructedItem, last: Bool) -> some View {
-        spineRow(clock: item.at.map { Self.clock.string(from: Date(timeIntervalSince1970: $0)) } ?? "—",
-                 last: last, small: item.kind == .toolResult) {
+        let clock = item.at.map {
+            Self.timeLabel(Date(timeIntervalSince1970: $0), locale: locale, timeZone: timeZone)
+        }
+        return spineRow(clock: clock ?? "—", last: last, small: item.kind == .toolResult) {
             if item.kind == .toolResult {
                 dot(Self.tint(item))
             } else {
@@ -389,13 +397,13 @@ struct ReconstructedTimelineView: View {
                 HStack(spacing: 5) {
                     if let role = item.role {
                         Text(Self.roleName(role))
-                            .jrbarType(.caption).fontWeight(.semibold)
                             .foregroundStyle(Self.roleTint(role))
+                            .jrbarType(.caption).fontWeight(.semibold)
                     }
                     if let model = item.model {
                         Text(model)
+                            .foregroundStyle(JRBarTokens.Ink.tertiary)
                             .jrbarType(.caption)
-                            .foregroundStyle(.tertiary)
                     }
                     subagentTag(item)
                 }
@@ -406,7 +414,7 @@ struct ReconstructedTimelineView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(item.name ?? "tool")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(item.isError ? Tone.failure.color : Self.toolTint)
+                        .foregroundStyle(item.isError ? Tone.failure.textColor : Self.toolTint)
                     subagentTag(item)
                 }
                 if item.redacted {
@@ -414,7 +422,7 @@ struct ReconstructedTimelineView: View {
                 } else if let text = item.text {
                     Text(text)
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .lineLimit(3)
                         .textSelection(.enabled)
                         .padding(.horizontal, 7)
@@ -432,7 +440,7 @@ struct ReconstructedTimelineView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(item.name.map { "Turn ended · \($0)" } ?? "Turn ended")
                     .font(.system(size: 11))
-                    .foregroundStyle(item.isError ? Tone.failure.color : Color.secondary)
+                    .foregroundStyle(item.isError ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
                 subagentTag(item)
             }
         }
@@ -447,7 +455,7 @@ struct ReconstructedTimelineView: View {
         } else if let text = item.text {
             Text(text)
                 .font(.system(size: 11, design: item.isError ? .monospaced : .default))
-                .foregroundStyle(item.isError ? Tone.failure.color : Color.secondary)
+                .foregroundStyle(item.isError ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
                 .lineLimit(4)
                 .textSelection(.enabled)
                 .padding(.horizontal, item.isError ? 7 : 0)
@@ -461,7 +469,7 @@ struct ReconstructedTimelineView: View {
         } else {
             Text(item.isError ? "failed" : "done")
                 .font(.system(size: 11))
-                .foregroundStyle(item.isError ? Tone.failure.color : Color.secondary)
+                .foregroundStyle(item.isError ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
         }
     }
 
@@ -481,7 +489,7 @@ struct ReconstructedTimelineView: View {
         Label("Text withheld", systemImage: "eye.slash")
             .font(.system(size: 11))
             .italic()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
     }
 
     /// Tool calls wear one calm colour of their own — the accent is the
@@ -536,10 +544,4 @@ struct ReconstructedTimelineView: View {
         default: return .secondary
         }
     }
-
-    private static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
 }

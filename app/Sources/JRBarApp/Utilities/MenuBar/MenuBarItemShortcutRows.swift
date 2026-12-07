@@ -1,4 +1,5 @@
 import JRBarCore
+import JRBarUI
 import SwiftUI
 
 struct MenuBarItemShortcutSavedRow: View {
@@ -18,7 +19,7 @@ struct MenuBarItemShortcutSavedRow: View {
                         center: center, onChange: onChange, onTakeOver: onTakeOver)
             Button("Remove item shortcut", role: .destructive) { onChange(nil) }
                 .buttonStyle(.plain)
-                .font(.caption)
+                .font(JRBarTokens.TypeStyle.caption.font)
                 .padding(.bottom, 6)
         }
     }
@@ -79,14 +80,14 @@ struct MenuBarItemShortcutRows: View {
             }
             if adding {
                 Text("Choose an item, then record its shortcut. Items without an identifier can be assigned only when their app has one menu bar item. If it adds another, the shortcut pauses.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(JRBarTokens.TypeStyle.caption.font)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                 if !menuBar.accessibilityGranted {
                     Text("Accessibility permission is needed to identify menu bar items.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 } else if candidates.isEmpty {
                     Text("No unassigned item has a unique identity. Refresh after its app is running.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 ForEach(candidates) { candidate in
                     Button {
@@ -96,9 +97,9 @@ struct MenuBarItemShortcutRows: View {
                         HStack {
                             Text(candidate.item.searchName ?? candidate.item.title ?? candidate.item.displayName)
                             Spacer()
-                            Text(candidate.item.displayName).foregroundStyle(.secondary)
+                            Text(candidate.item.displayName).foregroundStyle(JRBarTokens.Ink.secondary)
                             if case .soleItem = candidate.target.selector {
-                                Text("Only item").font(.caption).foregroundStyle(.secondary)
+                                Text("Only item").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
                             }
                         }
                     }
@@ -109,8 +110,8 @@ struct MenuBarItemShortcutRows: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.searchName ?? item.title ?? item.displayName)
                             Text(MenuBarItemHotkeys.selectionProblem(for: item, in: menuBar.listedItems))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(JRBarTokens.TypeStyle.caption.font)
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                         }
                     }
                     .buttonStyle(.plain)

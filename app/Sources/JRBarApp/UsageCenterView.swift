@@ -38,13 +38,15 @@ struct UsageCenterView: View {
             Divider()
             SnapshotScrollView {
                 VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
-                    if store.providers.isEmpty {
+                    if let empty = store.emptyState {
                         WindowEmptyState(symbol: store.isLive ? "chart.xyaxis.line" : "bolt.horizontal.circle",
-                            title: store.isLive ? "No usage yet" : MonitorWords.label,
-                            text: store.isLive ? "Installed providers appear when the background service reports them." : "Your usage will appear when JR-Bar reconnects.",
-                            actionTitle: "Open Providers", action: store.openUsageSettings)
+                            title: empty.title, text: empty.text,
+                            actionTitle: empty.actionTitle, action: store.performEmptyAction)
                     } else {
-                        if !store.isLive { StatusBanner(MonitorWords.label, detail: "Showing the last readings.") }
+                        if !store.isLive {
+                            let notice = store.offlineNotice
+                            ServiceStoppedBanner(notice: notice, restart: store.restartService)
+                        }
                         if store.resetSaveFailure != nil { ResetSaveNotice { store.loadResetStatus(retry: true) } }
                         if visibleSelection == "overview" {
                             UsageOverviewTable(store: store, showCost: showCost) { selection = $0 }
@@ -175,7 +177,7 @@ struct UsageProviderConnection: View {
                 if row.importedCredential {
                     Text("imported session")
                         .font(JRBarTokens.TypeStyle.caption.font)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(JRBarTokens.Ink.tertiary)
                         .help("This credential came from a consented browser import; revoking the consent removes it while it is still the imported value.")
                 }
             }
@@ -187,13 +189,13 @@ struct UsageProviderConnection: View {
                     HStack(spacing: 6) {
                         Image(systemName: "checkmark.shield")
                             .font(JRBarTokens.TypeStyle.caption.font)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                         Text("\(consent.browser) · \(consent.profile)")
                             .font(JRBarTokens.TypeStyle.caption.font)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                         Text(consent.fields.joined(separator: ", "))
                             .font(JRBarTokens.TypeStyle.caption.font)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(JRBarTokens.Ink.tertiary)
                         Spacer()
                         Button("Revoke") { store.revokeConsent(providerID: provider.id, consent: consent) }
                             .controlSize(.mini)
@@ -225,7 +227,7 @@ enum UsageCardCopy {
             if let model = pricing.model { text += " for \(model)" }
             if let asOf = pricing.asOf { text += ", as of \(asOf)" }
             text += "."
-            text += " This model has no table row — priced at the provider's reference rate."
+            text += " This model has no table row. Priced at the provider's reference rate."
         } else {
             text = "List price"
             if let model = pricing.model { text += " for \(model)" }
@@ -239,7 +241,7 @@ enum UsageCardCopy {
         }
         if history.unpricedRecords > 0 {
             let models = history.unpricedModels.isEmpty ? "" : " (\(history.unpricedModels.joined(separator: ", ")))"
-            text += " \(history.unpricedRecords) record\(history.unpricedRecords == 1 ? "" : "s")\(models) ha\(history.unpricedRecords == 1 ? "s" : "ve") no price — their tokens are counted but add no dollars."
+            text += " \(history.unpricedRecords) record\(history.unpricedRecords == 1 ? "" : "s")\(models) ha\(history.unpricedRecords == 1 ? "s" : "ve") no price. Their tokens are counted but add no dollars."
         }
         return text + " Subscription plans are not billed per token."
     }
@@ -291,7 +293,7 @@ struct ResignInButton: View {
         case "openai-api":
             return "Store a copied OpenAI Admin key (read only when you click), then refresh"
         case "gemini", "antigravity", "opencode", "cursor":
-            return "Re-check and refresh — the sign-in itself belongs to this provider's own app or CLI"
+            return "Re-check and refresh. The sign-in itself belongs to this provider's own app or CLI"
         default:
             return "Re-check this provider's sign-in and refresh its usage"
         }
@@ -318,8 +320,8 @@ struct ProviderFixControls: View {
             FixSignInButton(provider: provider, store: store)
             if let action = provider.action, !action.isEmpty {
                 Text(action)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .help(provider.reason?.replacingOccurrences(of: "_", with: " ") ?? action)
             }
@@ -360,7 +362,7 @@ struct UsageConsentSwitch: View {
             .help(consent.detail)
             Text(consent.detail)
                 .font(JRBarTokens.TypeStyle.caption.font)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -422,12 +424,12 @@ struct SignInNoteLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: Self.symbol(note.tone))
-                .jrbarType(.caption)
                 .foregroundStyle(Self.tint(note.tone))
+                .jrbarType(.caption)
                 .accessibilityHidden(true)
             Text(note.text)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -443,9 +445,9 @@ struct SignInNoteLine: View {
 
     static func tint(_ tone: UsageCenterStore.SignInNote.Tone) -> Color {
         switch tone {
-        case .done: return Tone.done.color
-        case .todo: return Tone.neutral.color
-        case .info: return .secondary
+        case .done: return Tone.done.textColor
+        case .todo: return Tone.neutral.textColor
+        case .info: return JRBarTokens.Ink.secondary
         }
     }
 }
@@ -472,14 +474,14 @@ struct AddAccountButton: View {
         }
         .controlSize(.small)
         .disabled(!store.isLive)
-        .help("Meter a second \(providerID) account — its credential or browser consent is what keeps it from mirroring this one")
+        .help("Meter a second \(providerID) account. Its credential or browser consent is what keeps it from mirroring this one")
         .popover(isPresented: WindowPresenter.presentation($open), arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Add a \(providerID) account")
                     .jrbarType(.headline)
-                Text("The instance id distinguishes the account — \"work\", \"personal\". The account's own credential or consented browser session is set up next, from its card's manage row.")
+                Text("The instance id distinguishes the account, such as \"work\" or \"personal\". The account's own credential or consented browser session is set up next, from its card's manage row.")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 260)
                 TextField("Instance id (e.g. work)", text: $instance)

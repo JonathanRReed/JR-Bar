@@ -232,9 +232,11 @@ final class OverviewStore {
             localSessions: roster.reduce(into: 0) { $0 += $1.session.remote ? 0 : 1 },
             connectedAt: core.connectedAt,
             time: time,
-            peers: core.state?.peers ?? [], devices: core.devices,
+            peers: core.state?.peers ?? [], devices: core.devices, devicesChecking: core.devicesChecking,
+            devicesStillChecking: core.devicesStillChecking, deviceInventoryError: core.deviceInventoryError,
             providers: core.usage,
-            deck: core.deck?.device, deckEnabled: core.deck?.settings.enabled
+            deck: core.deck?.device, deckEnabled: core.deck?.settings.enabled,
+            service: core.serviceHeadline
         )
         if let cached = linksCache, cached.key == key { return cached.value }
         let value = OverviewLinkage.links(OverviewLinkage.Snapshot(
@@ -246,7 +248,10 @@ final class OverviewStore {
             stateAge: core.stateAge(at: clock), stateStale: time.stale,
             localName: localName,
             localSessions: key.localSessions, peers: key.peers,
-            devices: key.devices, providers: key.providers, deck: key.deck, deckEnabled: key.deckEnabled
+            devices: key.devices, devicesChecking: key.devicesChecking,
+            devicesStillChecking: key.devicesStillChecking, deviceInventoryError: key.deviceInventoryError,
+            providers: key.providers, deck: key.deck, deckEnabled: key.deckEnabled,
+            service: key.service
         ), now: clock)
         linksCache = (key, value)
         return value
@@ -265,9 +270,13 @@ final class OverviewStore {
         var time: LinksTime
         var peers: [CorePeer]
         var devices: [CoreDevice]
+        var devicesChecking: Bool
+        var devicesStillChecking: Bool
+        var deviceInventoryError: String?
         var providers: [CoreProviderUsage]
         var deck: DeckDevice?
         var deckEnabled: Bool?
+        var service: String
     }
 
     /// What the chips draw from the clock, at the precision they draw it:
@@ -971,7 +980,7 @@ final class OverviewStore {
         switch askAction(for: entry) {
         case .actionable: return nil
         case .noAsk: return "No open ask on this session"
-        case .remote: return "A remote session — answer it on \(entry.session.origin?.label ?? "the machine it runs on")"
+        case .remote: return "A remote session. Answer it on \(entry.session.origin?.label ?? "the machine it runs on")"
         case .decided: return entry.session.ask?.decidedLine
         case .notAnswerable: return "The background service reports this ask cannot be answered from here"
         }
@@ -1056,7 +1065,7 @@ final class OverviewStore {
         do {
             let reply = try await core.dismissSession(entry.id)
             if reply.ok {
-                report("Marked reviewed — returns if the session speaks again")
+                report("Marked reviewed: returns if the session speaks again")
                 await load()
             } else {
                 report(reply.error?.message ?? "Dismiss refused", isError: true)
@@ -1074,7 +1083,7 @@ final class OverviewStore {
         do {
             let reply = try await core.dismissAsk(session: entry.id, request: ask.request)
             if reply.ok {
-                report("Dismissed — the agent was not told, and its own prompt is unchanged")
+                report("Dismissed: the agent was not told, and its own prompt is unchanged")
                 await load()
             } else {
                 report(reply.error?.message ?? "Dismiss refused", isError: true)
@@ -1111,7 +1120,7 @@ final class OverviewStore {
             let reply = try await core.clearCompletedNow()
             if reply.ok {
                 let cleared = reply.result?["cleared"]?.arrayValue?.count ?? 0
-                report(cleared > 0 ? "Cleared \(cleared) completed — undo available"
+                report(cleared > 0 ? "Cleared \(cleared) completed. Undo available"
                                    : "Nothing to clear")
                 await load()
             } else {
@@ -1125,7 +1134,7 @@ final class OverviewStore {
     func undoClear() async {
         do {
             guard let reply = try await core.undoClear() else {
-                report("Nothing to undo — the undo window has passed", isError: true)
+                report("Nothing to undo. The undo window has passed", isError: true)
                 return
             }
             if reply.ok {
@@ -1145,6 +1154,9 @@ final class OverviewStore {
     /// "waiting 23m" — the age of the row's open ask (`ask.openedAt`),
     /// the one duration that matters on a waiting row. nil without ask.
     static func waitingText(_ entry: CoreRosterEntry, now: Date) -> String? {
+        if entry.session.ask?.isQuieted == true {
+            return "Probably answered in \(SessionLabel.providerName(entry.session.provider))"
+        }
         // A long-unanswered ask says so, with its age in words.
         if let stale = entry.session.ask?.staleLine(now: now) { return stale }
         guard let openedAt = entry.session.ask?.openedAt else { return nil }
@@ -1328,13 +1340,14 @@ final class OverviewStore {
         if page.hasMore {
             notes.append("Only the rows loaded in the inspector are here; Load earlier there to include older ones.")
         }
-        let when = DateFormatter()
-        when.dateFormat = "yyyy-MM-dd HH:mm"
         var facts: [SessionMarkdown.Fact] = [.init("Provider", SessionLabel.providerName(session.provider))]
         facts.append(.init("State", SessionActivity.reduce(session).word))
         if let cwd = session.cwd { facts.append(.init("Folder", cwd)) }
         if let head = workspace(for: entry)?.headLabel { facts.append(.init("Branch", head)) }
-        if let since = session.since { facts.append(.init("Last activity", when.string(from: Date(timeIntervalSince1970: since)))) }
+        if let since = session.since {
+            let activity = Date(timeIntervalSince1970: since).formatted(date: .abbreviated, time: .shortened)
+            facts.append(.init("Last activity", activity))
+        }
         if let usage = usage(for: entry) {
             if let model = usage.modelName { facts.append(.init("Model", model)) }
             if usage.tokens.total > 0 {

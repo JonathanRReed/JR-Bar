@@ -579,7 +579,7 @@ struct BuddyPanelView: View {
                     if toy.showsCaption {
                         Text(summary.focus?.line ?? toy.buddyName)
                             .font(.system(size: caption, weight: .medium, design: .rounded))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             // No pill behind it — the shadow keeps the
                             // tag readable over whatever it parks on.
                             .shadow(color: .black.opacity(0.6), radius: 2, y: 1)

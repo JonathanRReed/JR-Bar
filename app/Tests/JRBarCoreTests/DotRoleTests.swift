@@ -9,7 +9,7 @@ struct DotRoleTests {
     func offlineReadout() {
         let dot = CoreLightSurface(program: "#FF9F0A 1s none", why: "waiting", role: "asks")
         let offline = DotRoleReadout.make(chosen: .asks, includeCompletions: false, live: false, dot: dot)
-        #expect(offline.headline == "Background service stopped")
+        #expect(offline.headline == "Background service unavailable")
         #expect(offline.active == nil)
         #expect(!offline.rendersItself)
         #expect(!offline.settling)

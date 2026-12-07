@@ -18,7 +18,7 @@ enum UsageChartPreparation {
         let input: Int
         let output: Int
         let cache: Int
-        let cost: Double
+        let cost: Double?
     }
 
     struct Prepared: Equatable, Sendable {
@@ -56,7 +56,9 @@ enum UsageChartPreparation {
     }
 
     nonisolated static func totals(_ points: [UsagePoint]) -> [UsagePoint] {
-        let sums = Dictionary(grouping: points, by: \.date).mapValues { $0.reduce(0) { $0 + $1.value } }
+        let sums = Dictionary(grouping: points, by: \.date).compactMapValues { rows in
+            UsageNumber.sum(rows.lazy.map(\.value))
+        }
         return sums.map { UsagePoint(date: $0.key, kind: "Total", value: $0.value) }.sorted { $0.date < $1.date }
     }
 
@@ -79,7 +81,7 @@ enum UsageChartPreparation {
     }
 
     nonisolated private static func rows(date: Date, input: Int, output: Int,
-                                        cache: Int, cost: Double, metric: Metric) -> [UsagePoint] {
+                                        cache: Int, cost: Double?, metric: Metric) -> [UsagePoint] {
         switch metric {
         case .tokens:
             return [
@@ -88,7 +90,8 @@ enum UsageChartPreparation {
                 UsagePoint(date: date, kind: "Output", value: Double(output)),
             ]
         case .cost:
-            return [UsagePoint(date: date, kind: "Cost", value: cost)]
+            guard let value = UsageNumber.nonnegative(cost) else { return [] }
+            return [UsagePoint(date: date, kind: "Cost", value: value)]
         }
     }
 }

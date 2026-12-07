@@ -25,7 +25,7 @@ private func firmwareNumber(_ value: JSONValue, _ key: String) -> Double? {
 }
 
 private func firmwareInt(_ value: JSONValue, _ key: String) -> Int? {
-    firmwareNumber(value, key).map { Int($0.rounded()) }
+    firmwareNumber(value, key).flatMap { Int(clampingFinite: $0.rounded()) }
 }
 
 /// Where a job is. A phase this build does not know reads as `unknown`, and

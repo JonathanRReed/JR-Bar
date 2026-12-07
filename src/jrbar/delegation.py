@@ -76,6 +76,7 @@ def _reconcile_delegating_parents(
             status,
             mode=AgentMode.WORKING,
             quota_working=False,
+            delegated_completion_at=status.updated_at if status.mode is AgentMode.COMPLETED else None,
             updated_at=max(status.updated_at, freshest_child[status.agent_id]),
         )
         if (

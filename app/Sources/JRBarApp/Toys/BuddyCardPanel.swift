@@ -1,5 +1,6 @@
 import AppKit
 import JRBarCore
+import JRBarUI
 import SwiftUI
 
 /// Growth that follows the work (docs/TOYS.md): the buddy grows up on
@@ -123,7 +124,7 @@ struct BuddyCardView: View {
                         .font(.system(size: 15, weight: .semibold))
                     Text(character.displayName)
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 Spacer(minLength: 0)
             }
@@ -153,11 +154,11 @@ struct BuddyCardView: View {
                 .truncationMode(.tail)
         } icon: {
             Image(systemName: symbol)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.decorative)
                 .frame(width: 14)
         }
         .font(.system(size: 11.5))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(JRBarTokens.Ink.secondary)
     }
 }
 

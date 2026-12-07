@@ -253,7 +253,9 @@ def test_a_cancel_wins_a_same_stamp_tie_with_stop_but_not_with_session_end(tmp_p
             _line("SessionEnd", stamp),
         ],
     )
-    assert _mode(monitor) is AgentMode.COMPLETED
+    (row,) = monitor.snapshot().statuses
+    assert row.mode is AgentMode.ENDED_UNCONFIRMED
+    assert row.session_ended
 
 
 def test_the_next_prompt_after_a_cancel_works_again(tmp_path: Path) -> None:

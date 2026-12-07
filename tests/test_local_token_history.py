@@ -205,6 +205,9 @@ def test_the_graph_cache_notices_new_gemini_chats_and_openclaw_events(tmp_path: 
     before = usage_graph_worker._local_history_fingerprint("gemini", gemini)
     (chats / "session-2.json").write_text('{"messages": []}', encoding="utf-8")
     assert usage_graph_worker._local_history_fingerprint("gemini", gemini) != before
+    before = usage_graph_worker._local_history_fingerprint("gemini", gemini)
+    (chats / "session-3.jsonl").write_text("{}\n", encoding="utf-8")
+    assert usage_graph_worker._local_history_fingerprint("gemini", gemini) != before
 
     openclaw = tmp_path / "openclaw"
     database = openclaw / "agents" / "main" / "agent" / "openclaw-agent.sqlite"

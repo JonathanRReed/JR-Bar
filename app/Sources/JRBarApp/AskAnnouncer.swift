@@ -7,7 +7,7 @@ import JRBarCore
 /// reader could hear: the only announcement in the app was a toast. This
 /// posts one spoken line for each ask the first time it is seen, however many
 /// times the daemon sends the same state afterwards, and never for an ask that
-/// is answered, stale or already announced. It only says that an agent needs
+/// is quieted, answered, stale or already announced. It only says that an agent needs
 /// the person; answering stays a click or a key, as everywhere else.
 @MainActor
 final class AskAnnouncer {
@@ -21,7 +21,7 @@ final class AskAnnouncer {
     /// Looks at the asks the daemon lists now and speaks for the new ones.
     func note(_ asks: [CoreAsk]) {
         var fresh: [CoreAsk] = []
-        for ask in asks where !seen.contains(ask.id) {
+        for ask in asks where !ask.isQuieted && !seen.contains(ask.id) {
             remember(ask.id)
             // An ask the person already answered, or that has gone stale, is
             // not news.

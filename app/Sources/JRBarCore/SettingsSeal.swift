@@ -41,11 +41,11 @@ public enum SettingsSealKeyProblem: Equatable, Sendable {
     public var sentence: String {
         switch self {
         case .needsApproval:
-            return "The Keychain needs your approval, and JR-Bar does not ask on its own."
+            return "macOS needs you to approve JR-Bar's Keychain item, and JR-Bar will not ask on its own."
         case .denied:
-            return "The Keychain did not give JR-Bar its key."
+            return "macOS would not let JR-Bar use the Keychain item that protects these settings."
         case .failed(let status):
-            return "The Keychain failed (status \(status))."
+            return "macOS could not open the Keychain item that protects these settings (error \(status))."
         }
     }
 
@@ -152,6 +152,7 @@ public final class InMemorySettingsSealKeyStore: SettingsSealKeyStoring, @unchec
 public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
     public static let service = "com.jonathanreed.jrbar.settings-seal"
     public static let account = "settings-seal-key"
+    /// The Keychain item's name in Keychain Access, which docs/user/recovery.md tells a person to search for. It never changes.
     public static let label = "JR-Bar settings seal"
 
     private let service: String
@@ -162,12 +163,16 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
         self.account = account
     }
 
-    private func baseQuery() -> [String: Any] {
-        [
+    private func baseQuery(allowPrompt: Bool) -> [String: Any] {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
+        if !allowPrompt {
+            query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
+        }
+        return query
     }
 
     public func loadOrCreate(allowPrompt: Bool) -> SettingsSealKeyResult {
@@ -177,7 +182,7 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
             // An item of another shape is not ours to overwrite blindly.
             return .unavailable(.failed(errSecDecode))
         case .failure(let status) where status.rawValue == errSecItemNotFound:
-            return create()
+            return create(allowPrompt: allowPrompt)
         case .failure(let status):
             return .unavailable(.of(status: status.rawValue))
         }
@@ -193,17 +198,23 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
             return false
         }
         key.sealedBefore = true
+        return updateSealedKey(key) { query, changes in
+            SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+        }
+    }
+
+    func updateSealedKey(_ key: SettingsSealKey, updateItem: ([String: Any], [String: Any]) -> OSStatus) -> Bool {
         let update = [kSecValueData as String: SettingsSealKeyItem.encode(key)]
-        return SecItemUpdate(baseQuery() as CFDictionary, update as CFDictionary) == errSecSuccess
+        let query = baseQuery(allowPrompt: false)
+        return updateItem(query, update) == errSecSuccess
     }
 
     // `kSecUseAuthenticationUIFail` is the one way to refuse a prompt on the
     // file-based Keychain; Apple deprecated it with the rest of that API.
     private func read(allowPrompt: Bool) -> Result<Data, SealKeychainStatus> {
-        var query = baseQuery()
+        var query = baseQuery(allowPrompt: allowPrompt)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
-        if !allowPrompt { query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail }
         var found: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &found)
         guard status == errSecSuccess, let data = found as? Data else { return .failure(SealKeychainStatus(status)) }
@@ -211,7 +222,7 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
     }
 
     // SecAccess is how an item is bound to one app on the file-based Keychain.
-    private func create() -> SettingsSealKeyResult {
+    private func create(allowPrompt: Bool) -> SettingsSealKeyResult {
         var bytes = [UInt8](repeating: 0, count: SettingsSealKey.byteCount)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
             return .unavailable(.failed(errSecAllocate))
@@ -224,15 +235,30 @@ public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
               SecAccessCreate(Self.label as CFString, [me] as CFArray, &access) == errSecSuccess, let access else {
             return .unavailable(.failed(errSecParam))
         }
-        var add = baseQuery()
+        var add: [String: Any] = [:]
         add[kSecValueData as String] = SettingsSealKeyItem.encode(key)
         add[kSecAttrAccess as String] = access
         add[kSecAttrLabel as String] = Self.label
         add[kSecAttrComment as String] = "Protects the JR-Bar settings that switch on answering, webhooks and other sensitive features. Only JR-Bar reads it."
-        let status = SecItemAdd(add as CFDictionary, nil)
+        let status = addKeychainItem(allowPrompt: allowPrompt, attributes: add) { query in
+            SecItemAdd(query as CFDictionary, nil)
+        }
         if status == errSecDuplicateItem { return loadOrCreate(allowPrompt: false) }
         guard status == errSecSuccess else { return .unavailable(.of(status: status)) }
         return .key(key)
+    }
+
+    func addKeychainItem(allowPrompt: Bool, attributes: [String: Any],
+                         addItem: ([String: Any]) -> OSStatus) -> OSStatus {
+        var query = baseQuery(allowPrompt: allowPrompt)
+        query.merge(attributes) { _, new in new }
+        let status = addItem(query)
+        if !allowPrompt, status == errSecParam || status == errSecUnimplemented {
+            // Some file-based Keychains accept this option on reads only.
+            query.removeValue(forKey: kSecUseAuthenticationUI as String)
+            return addItem(query)
+        }
+        return status
     }
 }
 
@@ -262,6 +288,7 @@ public struct SettingsSealHandoff: Equatable, Sendable {
 public final class SettingsSealKeyHolder: @unchecked Sendable {
     private let store: any SettingsSealKeyStoring
     private let lock = NSLock()
+    private let writes = DispatchQueue(label: "jrbar.settings-seal", qos: .userInitiated)
     private var loaded = false
     private var key: SettingsSealKey?
     private var problem: SettingsSealKeyProblem?
@@ -327,6 +354,15 @@ public final class SettingsSealKeyHolder: @unchecked Sendable {
         if store.markSealed() {
             current.sealedBefore = true
             lock.lock(); key = current; lock.unlock()
+        }
+    }
+
+    public func recordSealed() async {
+        await withCheckedContinuation { (completion: CheckedContinuation<Void, Never>) in
+            writes.async { [self] in
+                markSealed()
+                completion.resume()
+            }
         }
     }
 
@@ -456,9 +492,9 @@ public enum SettingsSealNotice: Equatable, Sendable {
             let which = names.isEmpty ? "" : " (\(names.joined(separator: ", ")))"
             return "Review it in Settings\(which). Keep it only if you made the change yourself."
         case .keychainUnavailable(let problem):
-            return "\(problem.sentence) Until it does, a program running as you can change them by editing the settings file."
+            return "\(problem.sentence) Until that is fixed, a program running as you can change these settings by editing the settings file."
         case .notSealed(let reason):
-            return reason ?? "JR-Bar has a key but has not protected the current settings yet."
+            return reason ?? "JR-Bar has not protected the current settings yet. Choose Protect now."
         }
     }
 
@@ -482,7 +518,7 @@ public enum SettingsSealNotice: Equatable, Sendable {
             // The first launch of a build with protection: the app is about to ask.
             return adoptFailure.map { .notSealed(reason: $0) }
         case .unavailable:
-            return .notSealed(reason: "The background service did not take JR-Bar's key, so a program running as you can change them by editing the settings file.")
+            return .notSealed(reason: "The background service could not protect these settings, so a program running as you can change them by editing the settings file.")
         }
     }
 }
@@ -502,11 +538,22 @@ public final class SettingsSealCoordinator {
     public private(set) var working = false
     /// Advanced › Reset protection asked "are you sure?" and is waiting.
     public var confirmingReset = false
-    /// The last thing a button did, for the banner to say.
-    public private(set) var resultLine: String?
+    public enum ActionPlace: Equatable, Sendable {
+        case banner, providerUsage, advanced
+    }
+
+    public struct ActionResult: Sendable {
+        public let place: ActionPlace
+        public let line: String
+        public let recovery: String?
+        public var succeeded: Bool { recovery == nil }
+    }
+
+    public private(set) var result: ActionResult?
     @ObservationIgnored public var onNeedsDaemonRestart: (@MainActor () -> Void)?
     /// The sealing the app asked for on a new key, so a test can wait for it.
     @ObservationIgnored public private(set) var pendingAdoption: Task<Void, Never>?
+    @ObservationIgnored private(set) var pendingMarker: Task<Void, Never>?
 
     @ObservationIgnored private let holder: SettingsSealKeyHolder
     @ObservationIgnored private let send: Send
@@ -529,7 +576,7 @@ public final class SettingsSealCoordinator {
         case .sealed: return "Protected"
         case .notSealed: return "Not protected yet"
         case .unavailable: return "Not protected"
-        case nil: return "Waiting for the background service"
+        case nil: return "Not reported yet"
         }
     }
 
@@ -540,14 +587,24 @@ public final class SettingsSealCoordinator {
         if !isAuthenticated { adoptTried = false }
         status = SettingsSealStatus(document: settings.document)
         keyProblem = holder.currentProblem
-        if status?.state == .sealed, holder.hasKey, !holder.sealedBefore { holder.markSealed() }
+        recordExistingSealIfNeeded()
         adoptIfNeeded()
     }
 
     /// The connection proved itself to the daemon.
     public func authenticationSucceeded() {
         authenticated = true
+        recordExistingSealIfNeeded()
         adoptIfNeeded()
+    }
+
+    private func recordExistingSealIfNeeded() {
+        guard authenticated, status?.state == .sealed, holder.hasKey,
+              !holder.sealedBefore, pendingMarker == nil else { return }
+        pendingMarker = Task { [weak self, holder] in
+            await holder.recordSealed()
+            self?.pendingMarker = nil
+        }
     }
 
     private func adoptIfNeeded() {
@@ -561,9 +618,9 @@ public final class SettingsSealCoordinator {
             let reply = try await send("adopt_seal", [:])
             if reply.ok {
                 adoptFailure = nil
-                holder.markSealed()
+                await holder.recordSealed()
             } else {
-                adoptFailure = reply.error?.message ?? "The background service would not protect the settings."
+                adoptFailure = Self.plain(reply.error) ?? reply.error?.message ?? "The background service would not protect the settings."
             }
         } catch {
             adoptFailure = "The background service did not answer when JR-Bar asked it to protect the settings."
@@ -575,36 +632,48 @@ public final class SettingsSealCoordinator {
     /// "Keep the change": the ignored values become the settings, sealed.
     /// `keys` names what the button showed; the daemon refuses if anything
     /// else is waiting, so one click never keeps a change it did not show.
-    public func keepChange(keys: [String]? = nil) async {
+    public func keepChange(keys: [String]? = nil, place: ActionPlace = .banner) async {
         guard !working else { return }
+        result = nil
         working = true
         defer { working = false }
         let args: [String: JSONValue] = keys.map { ["keys": .array($0.map { JSONValue.string($0) })] } ?? [:]
         do {
             let reply = try await send("keep_protected_change", args)
-            resultLine = reply.ok ? "The change was kept and protected." : (reply.error?.message ?? "The change could not be kept.")
+            if reply.ok {
+                result = ActionResult(place: place, line: "The change was kept and protected.", recovery: nil)
+            } else {
+                let line = Self.plain(reply.error) ?? reply.error?.message ?? "The change could not be kept."
+                let recovery = reply.error?.code == "changed"
+                    ? "Review every ignored change in the banner at the top of Settings."
+                    : "Review the change in Settings before trying again."
+                result = ActionResult(place: place, line: line, recovery: recovery)
+            }
         } catch {
-            resultLine = "The background service did not answer."
+            result = serviceDidNotAnswer(at: place)
         }
     }
 
     /// "Reset protection" (and "Discard the change"): seal what the monitor
     /// holds now, dropping any ignored edit.
-    public func resetProtection() async {
+    public func resetProtection(place: ActionPlace = .banner) async {
         guard !working else { return }
+        result = nil
         working = true
         defer { working = false }
         do {
             let reply = try await send("adopt_seal", [:])
             if reply.ok {
                 adoptFailure = nil
-                holder.markSealed()
-                resultLine = "The current settings are protected."
+                await holder.recordSealed()
+                result = ActionResult(place: place, line: "The current settings are protected.", recovery: nil)
             } else {
-                resultLine = reply.error?.message ?? "Protection could not be reset."
+                let line = Self.plain(reply.error) ?? reply.error?.message ?? "Protection could not be reset."
+                result = ActionResult(place: place, line: line,
+                                      recovery: "Check that the background service is running and try again.")
             }
         } catch {
-            resultLine = "The background service did not answer."
+            result = serviceDidNotAnswer(at: place)
         }
     }
 
@@ -613,20 +682,42 @@ public final class SettingsSealCoordinator {
     /// so the daemon is restarted for it.
     public func tryKeychainAgain() async {
         guard !working else { return }
+        result = nil
         working = true
         defer { working = false }
         let gotKey = holder.retry(allowPrompt: true)
         keyProblem = holder.currentProblem
         if gotKey {
             adoptTried = false
-            resultLine = "JR-Bar has its key. Restarting the background service to protect the settings."
+            result = ActionResult(place: .banner,
+                                  line: "macOS allowed it. Restarting the background service to protect the settings.",
+                                  recovery: nil)
             onNeedsDaemonRestart?()
         } else if keyProblem == nil {
-            resultLine = "JR-Bar already has its key."
+            result = ActionResult(place: .banner, line: "JR-Bar can already use its Keychain item.", recovery: nil)
         } else {
-            resultLine = "The Keychain still did not give JR-Bar its key."
+            result = ActionResult(place: .banner, line: "macOS still would not let JR-Bar use its Keychain item.",
+                                  recovery: "Unlock your Keychain, then choose Try again and approve access.")
         }
     }
 
-    public func clearResultLine() { resultLine = nil }
+    private func serviceDidNotAnswer(at place: ActionPlace) -> ActionResult {
+        ActionResult(place: place, line: "The background service did not answer.",
+                     recovery: "Reconnect to the background service and try again.")
+    }
+
+    public func dismissResult() { result = nil }
+
+    /// Turn known daemon refusals into settings feedback.
+    static func plain(_ error: CoreReplyError?) -> String? {
+        switch error?.code {
+        case "seal_unavailable": return "JR-Bar could not use its Keychain item, so the settings cannot be protected."
+        case "changed": return "More than this change is waiting."
+        case "nothing_to_keep": return "There is no ignored change to keep."
+        // A refusal can follow a change that was already written, so this
+        // says only what is known.
+        case "refused": return "JR-Bar could not finish protecting the settings."
+        default: return nil
+        }
+    }
 }

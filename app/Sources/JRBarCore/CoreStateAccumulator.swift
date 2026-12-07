@@ -17,10 +17,18 @@ struct CoreStateAccumulator {
     private var generations: [CoreState.CodingKeys: Int] = [:]
     private var rejected = false
 
-    mutating func replace(_ state: CoreState, frame: Data? = nil) {
+    @discardableResult
+    mutating func replace(_ incoming: CoreState, frame: Data? = nil, preserving previous: CoreState? = nil) -> CoreState {
+        var accepted = incoming
+        if let prior = previous ?? state {
+            accepted.keepLastGoodSlices(from: prior)
+            accepted.keepLastGoodProviders(from: prior.usage)
+        }
+        if accepted.rosterIsStale { accepted.markRosterStale() }
         self = Self()
-        self.state = state
+        state = accepted
         baselineFrame = frame
+        return accepted
     }
 
     mutating func reject() {
@@ -33,6 +41,9 @@ struct CoreStateAccumulator {
         if let state, delta.generation <= state.generation { return nil }
         guard var next = state, delta.baseGeneration == next.generation else {
             throw CoreCodecError.malformed("state delta baseline does not match current state")
+        }
+        guard next.malformedSlices.isEmpty else {
+            throw CoreCodecError.malformed("state delta requires a readable snapshot")
         }
         if let baselineFrame {
             let fields = try CoreCodec.stateFields(frame: baselineFrame)
@@ -64,6 +75,9 @@ struct CoreStateAccumulator {
                     raw = slice.value
                 }
                 let value = try ReplyDecoding.decode(CoreState.self, from: .object([name: raw]))
+                guard !value.malformedSlices.contains(key) else {
+                    throw CoreCodecError.malformed("unreadable state delta slice: \(name)")
+                }
                 if Self.patchable.contains(key) { slices[key] = raw }
                 if key == .sessions { sessions = Self.sessionFields(raw) }
                 switch key {
@@ -71,6 +85,9 @@ struct CoreStateAccumulator {
                 case .aggregate: next.aggregate = value.aggregate
                 case .asks: next.asks = value.asks
                 case .devices: next.devices = value.devices
+                case .deviceInventoryPending: next.deviceInventoryPending = value.deviceInventoryPending
+                case .deviceInventorySlow: next.deviceInventorySlow = value.deviceInventorySlow
+                case .deviceInventoryError: next.deviceInventoryError = value.deviceInventoryError
                 case .usage: next.usage = value.usage
                 case .power: next.power = value.power
                 case .focus: next.focus = value.focus
@@ -92,6 +109,7 @@ struct CoreStateAccumulator {
             changed.insert(key)
             accepted[key] = slice.generation
         }
+        if changed.contains(.usage) { next.keepLastGoodProviders(from: state?.usage) }
         next.generation = delta.generation
         next.now = delta.now
         rawSlices = slices
@@ -117,7 +135,7 @@ struct CoreStateAccumulator {
         var result: [String: [String: JSONValue]] = [:]
         guard case .array(let rows) = value else { return result }
         for case .object(let fields) in rows {
-            if case .string(let id) = fields["id"] { result[id] = fields }
+            if case .string(let id) = fields["id"], result[id] == nil { result[id] = fields }
         }
         return result
     }

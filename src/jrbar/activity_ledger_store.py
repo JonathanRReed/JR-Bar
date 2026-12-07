@@ -96,7 +96,7 @@ def load_activity_ledger(path: Path) -> ActivityLedgerRestore:
         return _degraded_restore(ActivityRestoreHealth.UNSUPPORTED)
     except OSError:
         return _degraded_restore(ActivityRestoreHealth.UNAVAILABLE)
-    except (RecursionError, TypeError, UnicodeError, ValueError):
+    except (OverflowError, RecursionError, TypeError, UnicodeError, ValueError):
         return _degraded_restore(ActivityRestoreHealth.CORRUPT)
     return ActivityLedgerRestore(ledger, ActivityRestoreHealth.HEALTHY)
 
@@ -128,7 +128,7 @@ def _encode_document(ledger: ActivityLedger) -> str:
     document = {
         "version": _STORE_VERSION,
         "last_seen_epoch": float(ledger.last_seen_epoch),
-        "entries": [activity_entry_to_payload(entry) for entry in ledger.entries],
+        "entries": [activity_entry_to_payload(entry, include_private_identity=True) for entry in ledger.entries],
     }
     return (
         json.dumps(
@@ -174,7 +174,7 @@ def _ledger_from_document(document: object) -> ActivityLedger:
 
 
 def _entry_from_payload(payload: object, fields: frozenset[str]) -> ActivityEntry:
-    optional = {"source_instance_id", "instance_label"}
+    optional = {"source_instance_id", "instance_label", "completion_id"}
     if not (type(payload) is dict and fields <= frozenset(payload)
             and frozenset(payload) <= fields | optional):
         raise _CorruptActivityStore
@@ -204,6 +204,7 @@ def _entry_from_payload(payload: object, fields: frozenset[str]) -> ActivityEntr
         duration,
         source_instance_id=payload.get("source_instance_id"),
         instance_label=payload.get("instance_label"),
+        completion_id=payload.get("completion_id"),
     )
 
 

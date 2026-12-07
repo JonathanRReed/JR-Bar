@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 from .browser_session_import import BrowserSessionReadError
 from .provider_usage_collectors import ProviderHttpError, _credential, _default_http_json
-from .provider_usage_parsers import _snapshot
+from .provider_usage_parsers import PERIOD_MINUTES, _snapshot
 from .provider_usage_platform import ProviderSourceState, ProviderUsageSnapshot, UsageLane, failure_snapshot
 
 _BASE = "https://api.factory.ai/api"
@@ -87,9 +87,9 @@ def _reset(window, now):
     return epoch / 1000 if epoch > 1e12 else epoch
 
 
-def _lane(lane_id, label, used, reset, scope, source="factory-billing-limits"):
+def _lane(lane_id, label, used, reset, scope, source="factory-billing-limits", window_minutes=None):
     return UsageLane("factory", lane_id, label, max(0, 100 - used), reset,
-                     scope, None, None, scope != "core", source)
+                     scope, None, None, scope != "core", source, window_minutes)
 
 
 def parse_factory_usage(payload, *, observed_at: float, auth: object | None = None) -> ProviderUsageSnapshot:
@@ -108,15 +108,16 @@ def parse_factory_usage(payload, *, observed_at: float, auth: object | None = No
                 continue
             if not isinstance(windows, dict):
                 raise ValueError("invalid Factory pool")
-            for field, suffix, label in (("fiveHour", "5h", "5-hour"),
-                                         ("weekly", "7d", "7-day"),
-                                         ("monthly", "30d", "Monthly")):
+            for field, suffix, label, period in (("fiveHour", "5h", "5-hour", "five-hour"),
+                                                 ("weekly", "7d", "7-day", "weekly"),
+                                                 ("monthly", "30d", "Monthly", "monthly")):
                 window = windows.get(field)
                 if not isinstance(window, dict):
                     raise ValueError("missing Factory window")
                 used = _number(window.get("usedPercent"))
                 lanes.append(_lane(f"{pool}-{suffix}", f"{pool.title()} {label}", used,
-                                   _reset(window, observed_at), pool))
+                                   _reset(window, observed_at), pool,
+                                   window_minutes=PERIOD_MINUTES[period]))
     elif mode is False:
         usage = payload.get("usage")
         if not isinstance(usage, dict):

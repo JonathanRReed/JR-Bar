@@ -42,7 +42,7 @@ struct SettingsSealRenderProofTests {
                   page(.ignoredChange(names: ["Remote peers"], canKeep: false)))
         try write("seal-banner-keychain", page(.keychainUnavailable(.needsApproval)))
         try write("seal-banner-not-sealed",
-                  page(.notSealed(reason: "The background service did not take JR-Bar's key, so a program running as you can change them by editing the settings file.")))
+                  page(.notSealed(reason: "The background service could not protect these settings, so a program running as you can change them by editing the settings file.")))
     }
 
     @Test(.enabled(if: WindowsRenderProofTests.enabled))

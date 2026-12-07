@@ -56,7 +56,7 @@ def import_session(args, credentials):
             )
             save_browser_consents(updated, loaded=loaded)
         except Exception:
-            raise CommandError("unavailable", "Devin browser permission could not be saved. Reload Settings > Providers, then Import again.") from None
+            raise CommandError("unavailable", "Devin browser permission could not be saved. Reload Settings > Agents, then Import again.") from None
         try:
             message = _import_browser_session("devin", key.value[1], credential_store=credentials)
         except BrowserImportError as error:

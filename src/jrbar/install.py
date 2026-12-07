@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import fcntl
 import glob
 import json
@@ -15,21 +16,20 @@ import threading
 import time
 import tomllib
 import uuid
+from bisect import bisect_right
+from collections import defaultdict, deque
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from enum import Enum
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
 
+from .hook_config_receipt import digest, edit_receipt, undo_edit
 from .private_io import (
     PrivateWriteTransaction,
-    RetentionPolicy,
-    atomic_private_write,
-    enforce_retention,
     ensure_private_directory,
-    read_private_bytes,
     read_private_bytes_with_identity,
     read_private_text,
     read_private_text_with_identity,
@@ -64,6 +64,7 @@ from .providers import (
     PROVIDER_REGISTRY,
     _command_hook_handlers,
     _is_jrbar_hook_invocation,
+    _jrbar_hook_stage,
     default_antigravity_config_path,
     default_claude_config_path,
     default_codex_config_path,
@@ -78,7 +79,6 @@ from .providers import (
     default_opencode_plugin_path,
     default_pi_extension_path,
     detect_log_path,
-    is_jrbar_hook_command,
     is_legacy_log_path,
     legacy_kiro_agent_config_path,
     legacy_openclaw_hook_dir,
@@ -98,11 +98,10 @@ MANAGED_END = "# <<< jrbar hooks <<<"
 LEGACY_MANAGED_START = "# >>> agent-monitor hooks >>>"
 LEGACY_MANAGED_END = "# <<< agent-monitor hooks <<<"
 MANAGED_MARKERS = frozenset({MANAGED_START, MANAGED_END, LEGACY_MANAGED_START, LEGACY_MANAGED_END})
-BACKUP_MAX_FILES = 5
 
 
 def _backup_pattern(name: str) -> str:
-    """The glob that matches only the backups ``_backup_path`` names:
+    """The glob that matches the old installer's backup names:
     ``<name>.bak.<UTC stamp>.<pid>.<thread>.<32 hex digits>``. A copy a person
     made by hand (``<name>.bak.before-experiment``) is not ours to trim."""
     return f"{glob.escape(name)}.bak.????????T??????.??????Z.*.*.{'?' * 32}"
@@ -238,10 +237,22 @@ def _strict_json_object(text: str, *, path: Path) -> dict[str, Any]:
             result[key] = value
         return result
 
-    data = json.loads(text, object_pairs_hook=reject_duplicates)
+    data = json.loads(text.removeprefix("\ufeff"), object_pairs_hook=reject_duplicates)
     if not isinstance(data, dict):
         raise ValueError(f"Expected an object at the top level of {path}")
     return data
+
+
+def _json_config_text(data: dict[str, Any], leaf: _ValidatedInstallLeaf) -> str:
+    original = _decode_config(leaf)
+    content = original.removeprefix("\ufeff")
+    if content.strip():
+        from .json_config_edit import edit_json_config
+
+        return original[:len(original) - len(content)] + edit_json_config(content, data)
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    # An existing JSON escape may decode to an unpaired surrogate.
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 def _strict_hooks_object(data: dict[str, Any], *, path: Path) -> dict[str, Any]:
@@ -249,24 +260,6 @@ def _strict_hooks_object(data: dict[str, Any], *, path: Path) -> dict[str, Any]:
     if not isinstance(hooks, dict):
         raise ValueError(f"Expected hooks object in {path}")
     return hooks
-
-
-def _backup_path(path: Path) -> Path:
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-    return path.with_name(
-        f"{path.name}.bak.{stamp}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}"
-    )
-
-
-def _finish_backup_retention(path: Path) -> None:
-    enforce_retention(
-        path.parent,
-        RetentionPolicy(
-            max_files=BACKUP_MAX_FILES,
-            patterns=(_backup_pattern(path.name),),
-            recursive=False,
-        ),
-    )
 
 
 def _fsync_provider_parent(transaction: PrivateWriteTransaction, path: Path) -> None:
@@ -281,14 +274,113 @@ def _verify_provider_install(
         transaction.verify(path, expected, max_bytes=max(MAX_CONFIG_BYTES, len(expected)))
 
 
+def _regular_config_has_no_markers(config: Path, markers: tuple[str, ...]) -> bool:
+    """Check for an owned marker when a config refused a safe edit."""
+    max_bytes = 4 * MAX_CONFIG_BYTES
+    try:
+        with open(config, "rb", opener=lambda path, flags: os.open(path, flags | os.O_NONBLOCK)) as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return False
+            data = handle.read(max_bytes + 1)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    if len(data) > max_bytes:
+        return False
+    text = data.decode("utf-8", "replace").lower()
+    return not any(marker in text for marker in markers)
+
+
+def _require_original_leaf(transaction: PrivateWriteTransaction, leaf: _ValidatedInstallLeaf) -> None:
+    transaction.require_original(
+        leaf.path, leaf.contents, max_original_bytes=MAX_CONFIG_BYTES,
+        expected_identity=leaf.identity, expected_parent_identity=leaf.parent_identity,
+    )
+
+
+def _config_receipt_path(path: Path, *, kind: str = "hooks") -> Path:
+    key = digest(os.fsencode(path.absolute()))
+    return default_state_dir() / "hook-edits" / f"{key}.{kind}.json"
+
+
+def _read_config_receipt(path: Path, *, kind: str = "hooks") -> tuple[_ValidatedInstallLeaf, dict] | None:
+    try:
+        leaf = _validate_install_leaf(_config_receipt_path(path, kind=kind), max_bytes=MAX_CONFIG_BYTES)
+        if leaf.contents is not None:
+            data = json.loads(leaf.contents)
+            if isinstance(data, dict) and data.get("version") == 2:
+                return leaf, data
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _remember_config_edit(
+    transaction: PrivateWriteTransaction, leaf: _ValidatedInstallLeaf, installed: bytes,
+    managed_original: bool, *, kind: str = "hooks",
+) -> None:
+    original = leaf.contents
+    if original is None:
+        return
+    previous = _read_config_receipt(leaf.path, kind=kind)
+    if previous is not None:
+        restored = undo_edit(original, previous[1])
+        if restored is None and managed_original:
+            _require_original_leaf(transaction, previous[0])
+            transaction.remove(previous[0].path)
+            return
+        if restored is not None:
+            original = restored
+    elif managed_original:
+        return
+    edits = edit_receipt(original, installed)
+    if edits is None or undo_edit(installed, edits) != original:
+        return
+    target = _config_receipt_path(leaf.path, kind=kind)
+    _prepare_install_parent(target)
+    record = _validate_install_leaf(target, max_bytes=MAX_CONFIG_BYTES)
+    _require_original_leaf(transaction, record)
+    transaction.write(
+        target, json.dumps(edits), max_original_bytes=MAX_CONFIG_BYTES,
+        expected_identity=record.identity, expected_parent_identity=record.parent_identity,
+    )
+
+
+def _publish_uninstall(
+    leaf: _ValidatedInstallLeaf, replacement: str | bytes | None, *, receipt_kind: str = "hooks",
+) -> None:
+    purge_config_backups(leaf.path)
+    receipt = _read_config_receipt(leaf.path, kind=receipt_kind)
+    if receipt is not None:
+        original = undo_edit(leaf.contents or b"", receipt[1])
+        if original is not None:
+            replacement = original
+    with PrivateWriteTransaction() as transaction:
+        _require_original_leaf(transaction, leaf)
+        if replacement is None:
+            transaction.remove(leaf.path, preserve_metadata=True)
+        else:
+            transaction.write(leaf.path, replacement, max_original_bytes=MAX_CONFIG_BYTES,
+                              expected_identity=leaf.identity, expected_parent_identity=leaf.parent_identity,
+                              preserve_metadata=True)
+            _fsync_provider_parent(transaction, leaf.path)
+        if receipt is not None:
+            _require_original_leaf(transaction, receipt[0])
+            transaction.remove(receipt[0].path)
+
+
 def _transactional_provider_publish(
     *,
     config_leaf: _ValidatedInstallLeaf,
     target_log: Path,
     writes: dict[Path, str | bytes],
-    backup_config: bool,
     after_publish=None,
-) -> Path | None:
+    remember_config: bool = False,
+    managed_original: bool = False,
+    receipt_kind: str = "hooks",
+    preserve_config_metadata: bool = True,
+) -> None:
     validated: dict[Path, _ValidatedInstallLeaf] = {config_leaf.path: config_leaf}
     for path in writes:
         target = Path(path).expanduser()
@@ -297,36 +389,29 @@ def _transactional_provider_publish(
             validated[target] = _validate_install_leaf(target, max_bytes=MAX_CONFIG_BYTES)
     _prepare_install_parent(target_log)
     log_leaf = _validate_install_marker(target_log)
-    backup = (
-        _backup_path(config_leaf.path)
-        if backup_config and config_leaf.contents is not None
-        else None
-    )
+    purge_legacy_hook_state()
+    purge_config_backups(config_leaf.path)
     expected_writes = {
         Path(path).expanduser(): data.encode("utf-8") if isinstance(data, str) else bytes(data)
         for path, data in writes.items()
     }
     with PrivateWriteTransaction() as transaction:
-        if backup is not None:
-            backup_parent = _prepare_install_parent(backup)
-            transaction.write(
-                backup,
-                config_leaf.contents or b"",
-                max_original_bytes=0,
-                expected_identity=None,
-                expected_parent_identity=backup_parent,
-            )
         for path, payload in expected_writes.items():
             leaf = validated[path]
+            _require_original_leaf(transaction, leaf)
             transaction.write(
                 path,
                 payload,
                 max_original_bytes=MAX_CONFIG_BYTES,
                 expected_identity=leaf.identity,
                 expected_parent_identity=leaf.parent_identity,
+                preserve_metadata=preserve_config_metadata and path == config_leaf.path,
             )
         if after_publish is not None:
             after_publish(transaction, expected_writes)
+        if remember_config and config_leaf.path in expected_writes:
+            _remember_config_edit(transaction, config_leaf, expected_writes[config_leaf.path], managed_original,
+                                  kind=receipt_kind)
         transaction.ensure_empty_file(
             target_log,
             expected_identity=log_leaf.identity,
@@ -335,16 +420,6 @@ def _transactional_provider_publish(
         for path in expected_writes:
             _fsync_provider_parent(transaction, path)
         _verify_provider_install(transaction, expected_writes)
-    if backup is not None:
-        _finish_backup_retention(config_leaf.path)
-    return backup
-
-
-def _read_optional_text(path: Path, *, tighten: bool) -> str:
-    try:
-        return read_private_text(path, tighten=tighten)
-    except FileNotFoundError:
-        return ""
 
 
 class CodexHookTrustStatus(str, Enum):
@@ -478,14 +553,17 @@ def install_codex_hooks(
         tomllib.loads(original)
 
     block = codex_hook_block(target_log, python_executable)
+    without_markers = strip_managed_block(original)
+    cleaned = remove_codex_hook_blocks_for_log(without_markers, target_log)
+    managed_original = cleaned != original
     if is_pristine_codex_hook_install(original, block, target_log):
         new_text = original
     else:
-        text = strip_managed_block(original)
-        text = remove_codex_hook_blocks_for_log(text, target_log)
+        text = _edit_codex_hook_state(without_markers, cleaned, config)
         if not preserve_activation:
             text = ensure_codex_hooks_feature(text)
         new_text = _ensure_trailing_newline(text) + "\n" + block
+        tomllib.loads(new_text)
     changed = new_text != original
 
     backup = None
@@ -516,6 +594,7 @@ def install_codex_hooks(
             trusted_text = update_codex_trusted_hashes(current, trusted_hashes)
             if trusted_text == current:
                 return
+            tomllib.loads(trusted_text)
             payload = trusted_text.encode("utf-8")
             transaction.write(
                 config,
@@ -523,6 +602,7 @@ def install_codex_hooks(
                 max_original_bytes=MAX_CONFIG_BYTES,
                 expected_identity=config_leaf.identity,
                 expected_parent_identity=config_leaf.parent_identity,
+                preserve_metadata=True,
             )
             expected_writes[config] = payload
             changed = True
@@ -532,7 +612,8 @@ def install_codex_hooks(
                 config_leaf=config_leaf,
                 target_log=target_log,
                 writes={config: new_text},
-                backup_config=True,
+                remember_config=True,
+                managed_original=managed_original,
                 after_publish=after_publish,
             )
         elif refresh_trust:
@@ -541,12 +622,14 @@ def install_codex_hooks(
             trusted_hashes = trust.hashes
             trusted_text = update_codex_trusted_hashes(original, trusted_hashes)
             if trusted_text != original:
+                tomllib.loads(trusted_text)
                 changed = True
                 backup = _transactional_provider_publish(
                     config_leaf=config_leaf,
                     target_log=target_log,
                     writes={config: trusted_text},
-                    backup_config=True,
+                    remember_config=True,
+                    managed_original=managed_original,
                 )
             else:
                 _prepare_install_parent(target_log)
@@ -605,7 +688,7 @@ def install_claude_hooks(
         if not isinstance(entries, list):
             raise ValueError(f"Expected hooks.{event_name} array in {config}")
         cleaned = remove_claude_hooks_for_log(entries, target_log)
-        minimum = _CLAUDE_ACTIVITY_HOOK_MINIMUMS.get(event_name)
+        minimum = _CLAUDE_HOOK_MINIMUMS.get(event_name)
         if minimum is not None and (version is None or version < minimum):
             if cleaned:
                 hooks[event_name] = cleaned
@@ -631,17 +714,18 @@ def install_claude_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
-            backup_config=True,
+            writes={config: _json_config_text(data, config_leaf)},
+            remember_config=True,
         )
 
     return InstallResult("claude", config, target_log, changed, backup, dry_run)
 
 
-_CLAUDE_ACTIVITY_HOOK_MINIMUMS = {
+_CLAUDE_HOOK_MINIMUMS = {
     "TaskCompleted": (2, 1, 33),
     "TeammateIdle": (2, 1, 33),
     "TaskCreated": (2, 1, 84),
+    "PermissionDenied": (2, 1, 89),
     "PostModelSwitch": (2, 1, 251),
 }
 
@@ -682,8 +766,8 @@ def install_grok_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
-            backup_config=True,
+            writes={config: _json_config_text(data, config_leaf)},
+            remember_config=True,
         )
 
     legacy = config.with_name("sidepulse.json")
@@ -701,7 +785,8 @@ def _strip_legacy_grok_hook_file(path: Path, target_log: Path, *, dry_run: bool)
     if not path.is_file() or path.is_symlink():
         return False
     try:
-        data = json.loads(read_private_text(path, tighten=False, max_bytes=MAX_CONFIG_BYTES))
+        leaf = _validated_optional_config(path, dry_run=True)
+        data = _strict_json_object(_decode_config(leaf), path=path)
     except (OSError, ValueError, UnicodeError):
         return False
     if not isinstance(data, dict):
@@ -724,11 +809,7 @@ def _strip_legacy_grok_hook_file(path: Path, target_log: Path, *, dry_run: bool)
         data.pop("hooks")
     if dry_run:
         return True
-    backup_file(path)
-    if data:
-        _private_config_write(path, json.dumps(data, indent=2, sort_keys=False) + "\n")
-    else:
-        path.unlink(missing_ok=True)
+    _publish_uninstall(leaf, _json_config_text(data, leaf) if data else None)
     return True
 
 
@@ -792,7 +873,7 @@ def install_kiro_hooks(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: new_text},
-            backup_config=bool(original),
+            preserve_config_metadata=False,
         )
     legacy = legacy_kiro_agent_config_path() if config_path is None else config.with_name("sidepulse.json")
     if _remove_managed_kiro_agent_file(legacy, dry_run=dry_run):
@@ -800,26 +881,14 @@ def install_kiro_hooks(
     return InstallResult("kiro", config, target_log, changed, backup, dry_run)
 
 
-def _kiro_agent_file_is_managed(path: Path) -> bool:
-    try:
-        original = path.read_text() if path.is_file() and not path.is_symlink() else ""
-    except OSError:
-        return False
-    if not original:
-        return False
-    try:
-        return json.loads(original).get("description") == KIRO_MANAGED_DESCRIPTION
-    except Exception:
-        return False
-
-
 def _remove_managed_kiro_agent_file(path: Path, *, dry_run: bool) -> bool:
     """Delete a Kiro agent file only when it carries the managed description."""
-    if not _kiro_agent_file_is_managed(path):
+    config_leaf = _validated_optional_config(path, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=path)
+    if data.get("description") != KIRO_MANAGED_DESCRIPTION:
         return False
     if not dry_run:
-        backup_file(path)
-        path.unlink(missing_ok=True)
+        _publish_uninstall(config_leaf, None)
     return True
 
 
@@ -830,26 +899,13 @@ def uninstall_kiro_hooks(
 ) -> InstallResult:
     config = config_path or default_kiro_agent_config_path()
     target_log = (log_path or detect_log_path("kiro")).expanduser()
-    try:
-        original = config.read_text() if config.exists() else ""
-    except OSError:
-        # Unreadable is "not provably ours": refuse to touch it rather
-        # than crash the uninstall sweep.
-        original = ""
-    managed = False
-    if original:
-        try:
-            managed = (
-                json.loads(original).get("description")
-                == KIRO_MANAGED_DESCRIPTION
-            )
-        except Exception:
-            managed = False
-    changed = managed
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    original = _decode_config(config_leaf)
+    data = _strict_json_object(original, path=config)
+    changed = data.get("description") == KIRO_MANAGED_DESCRIPTION
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        config.unlink(missing_ok=True)
+        backup = _publish_uninstall(config_leaf, None)
     legacy = legacy_kiro_agent_config_path() if config_path is None else config.with_name("sidepulse.json")
     if _remove_managed_kiro_agent_file(legacy, dry_run=dry_run):
         changed = True
@@ -884,8 +940,8 @@ def install_devin_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
-            backup_config=True,
+            writes={config: _json_config_text(data, config_leaf)},
+            remember_config=True,
         )
 
     return InstallResult("devin", config, target_log, changed, backup, dry_run)
@@ -900,7 +956,7 @@ def _remove_flat_jrbar_hooks(entries: list[Any], provider: str) -> list[Any]:
     for entry in entries:
         if isinstance(entry, dict):
             command = entry.get("command")
-            if isinstance(command, str) and is_jrbar_hook_command(command, provider):
+            if _registered_hook_log(command, provider) is not None:
                 continue
         cleaned.append(entry)
     return cleaned
@@ -925,12 +981,14 @@ def install_cursor_hooks(
         raise ValueError(f"Expected integer version in {config}")
     hooks = _strict_hooks_object(data, path=config)
     command = hook_command("cursor", target_log, python_executable)
+    managed_original = False
 
     for event_name in CURSOR_EVENTS:
         entries = hooks.get(event_name, [])
         if not isinstance(entries, list):
             raise ValueError(f"Expected hooks.{event_name} array in {config}")
         cleaned = _remove_flat_jrbar_hooks(entries, "cursor")
+        managed_original |= len(cleaned) != len(entries)
         cleaned.append({"command": command})
         hooks[event_name] = cleaned
 
@@ -940,8 +998,9 @@ def install_cursor_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
-            backup_config=True,
+            writes={config: _json_config_text(data, config_leaf)},
+            remember_config=True,
+            managed_original=managed_original,
         )
 
     return InstallResult("cursor", config, target_log, changed, backup, dry_run)
@@ -954,7 +1013,8 @@ def uninstall_cursor_hooks(
 ) -> InstallResult:
     config = config_path or default_cursor_config_path()
     target_log = (log_path or detect_log_path("cursor")).expanduser()
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     hooks = data.get("hooks")
@@ -974,8 +1034,7 @@ def uninstall_cursor_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
 
     return InstallResult("cursor", config, target_log, changed, backup, dry_run)
 
@@ -1028,12 +1087,16 @@ def install_hermes_hooks(
     if not isinstance(hooks, dict):
         raise ValueError(f"Expected hooks mapping in {config}")
     command = hook_command("hermes", target_log, python_executable)
+    managed_original = False
 
     for event_name in HERMES_EVENTS:
         entries = hooks.get(event_name)
-        if not isinstance(entries, list):
+        if entries is None:
             entries = []
+        elif not isinstance(entries, list):
+            raise ValueError(f"Expected hooks.{event_name} list in {config}")
         cleaned = _remove_flat_jrbar_hooks(list(entries), "hermes")
+        managed_original |= len(cleaned) != len(entries)
         # Hooks time out per invocation; ours just appends a JSON line,
         # so a tight timeout keeps a wedged filesystem from ever
         # stalling the agent loop.
@@ -1047,7 +1110,8 @@ def install_hermes_hooks(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: _hermes_dump(yaml, data)},
-            backup_config=True,
+            remember_config=True,
+            managed_original=managed_original,
         )
 
     return InstallResult("hermes", config, target_log, changed, backup, dry_run)
@@ -1061,7 +1125,8 @@ def uninstall_hermes_hooks(
     config = config_path or default_hermes_config_path()
     target_log = (log_path or detect_log_path("hermes")).expanduser()
     yaml = _hermes_yaml()
-    original_text = _read_optional_text(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    original_text = _decode_config(config_leaf)
     if original_text:
         data = yaml.load(original_text)
         if data is None:
@@ -1089,8 +1154,7 @@ def uninstall_hermes_hooks(
     changed = _hermes_dump(yaml, data) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, _hermes_dump(yaml, data))
+        backup = _publish_uninstall(config_leaf, _hermes_dump(yaml, data))
 
     return InstallResult("hermes", config, target_log, changed, backup, dry_run)
 
@@ -1100,6 +1164,10 @@ def openclaw_handler_source(log_path: Path, python_executable: str | None = None
     return openclaw_handler_source_for_arguments(
         hook_command_arguments("openclaw", log_path, python_executable)
     )
+
+
+def _openclaw_owned_entry(entry: object) -> bool:
+    return isinstance(entry, dict) and entry.keys() == {"enabled"} and type(entry["enabled"]) is bool
 
 
 OPENCLAW_HOOK_MD = f"""---
@@ -1151,6 +1219,9 @@ def install_openclaw_hooks(
     if not isinstance(entries, dict):
         raise ValueError(f"Expected hooks.internal.entries object in {config}")
     existing_entry = entries.get(OPENCLAW_HOOK_NAME)
+    if OPENCLAW_HOOK_NAME in entries and not _openclaw_owned_entry(existing_entry):
+        raise ValueError(f"JR-Bar's OpenClaw hook name already has another entry in {config}")
+    managed_original = _openclaw_owned_entry(existing_entry)
     if not isinstance(existing_entry, dict):
         existing_entry = entries.get(LEGACY_OPENCLAW_HOOK_NAME)
     entry_was_enabled = not isinstance(existing_entry, dict) or existing_entry.get("enabled", True) is not False
@@ -1161,8 +1232,9 @@ def install_openclaw_hooks(
     # (or already gone); a foreign hook that happens to share the old name
     # is left alone.
     legacy_managed = _openclaw_dir_is_managed(legacy_dir)
-    if legacy_managed is not False:
+    if legacy_managed is not False and _openclaw_owned_entry(entries.get(LEGACY_OPENCLAW_HOOK_NAME)):
         entries.pop(LEGACY_OPENCLAW_HOOK_NAME, None)
+        managed_original = True
 
     handler_source = openclaw_handler_source(target_log, python_executable)
     handler_path = hook_dir / "handler.ts"
@@ -1205,7 +1277,7 @@ def install_openclaw_hooks(
             writes[handler_path] = handler_source
         if current_hook_md != wanted_hook_md:
             writes[hook_md_path] = wanted_hook_md
-        config_text = json.dumps(data, indent=2, sort_keys=False) + "\n"
+        config_text = _json_config_text(data, config_leaf)
         if json.dumps(data, sort_keys=True) != original:
             writes[config] = config_text
         try:
@@ -1213,7 +1285,8 @@ def install_openclaw_hooks(
                 config_leaf=config_leaf,
                 target_log=target_log,
                 writes=writes,
-                backup_config=json.dumps(data, sort_keys=True) != original,
+                remember_config=True,
+                managed_original=managed_original,
             )
         except BaseException:
             if hook_info is None:
@@ -1224,7 +1297,7 @@ def install_openclaw_hooks(
             raise
     if legacy_managed is True:
         if not dry_run:
-            _remove_owned_tree(legacy_dir)
+            _remove_openclaw_handler(legacy_dir)
         changed = True
 
     return InstallResult("openclaw", config, target_log, changed, backup, dry_run)
@@ -1259,30 +1332,32 @@ def uninstall_openclaw_hooks(
         legacy_openclaw_hook_dir() if config_path is None else config.parent / "hooks" / LEGACY_OPENCLAW_HOOK_NAME
     )
     legacy_managed = _openclaw_dir_is_managed(legacy_dir)
-    hook_info = _existing_directory_kind(hook_dir)
-    data = read_json_config(config, tighten=False)
+    current_managed = _openclaw_dir_is_managed(hook_dir)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
-    internal = (data.get("hooks") or {}).get("internal")
+    hooks = data.get("hooks")
+    internal = hooks.get("internal") if isinstance(hooks, dict) else None
     if isinstance(internal, dict):
         entries = internal.get("entries")
         if isinstance(entries, dict):
-            entries.pop(OPENCLAW_HOOK_NAME, None)
-            if legacy_managed is not False:
+            if current_managed is not False and _openclaw_owned_entry(entries.get(OPENCLAW_HOOK_NAME)):
+                entries.pop(OPENCLAW_HOOK_NAME, None)
+            if legacy_managed is not False and _openclaw_owned_entry(entries.get(LEGACY_OPENCLAW_HOOK_NAME)):
                 entries.pop(LEGACY_OPENCLAW_HOOK_NAME, None)
             if not entries:
                 internal.pop("entries", None)
 
-    changed = json.dumps(data, sort_keys=True) != original or hook_info is not None or legacy_managed is True
+    changed = json.dumps(data, sort_keys=True) != original or current_managed is True or legacy_managed is True
     backup = None
     if changed and not dry_run:
         if json.dumps(data, sort_keys=True) != original:
-            backup = backup_file(config)
-            _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
-        if hook_info is not None:
-            _remove_owned_tree(hook_dir)
+            backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
+        if current_managed is True:
+            _remove_openclaw_handler(hook_dir)
         if legacy_managed is True:
-            _remove_owned_tree(legacy_dir)
+            _remove_openclaw_handler(legacy_dir)
 
     return InstallResult("openclaw", config, target_log, changed, backup, dry_run)
 
@@ -1384,7 +1459,7 @@ def install_pi_extension(
             config_leaf=config_leaf,
             target_log=target_log,
             writes={config: new_text},
-            backup_config=bool(original),
+            preserve_config_metadata=False,
         )
     return InstallResult("pi", config, target_log, changed, backup, dry_run)
 
@@ -1396,15 +1471,12 @@ def uninstall_pi_extension(
 ) -> InstallResult:
     config = config_path or default_pi_extension_path()
     target_log = (log_path or detect_log_path("pi")).expanduser()
-    try:
-        original = config.read_text() if config.is_file() and not config.is_symlink() else ""
-    except OSError:
-        original = ""
-    changed = bool(original) and PI_EXTENSION_MARKER in original
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    original = _decode_config(config_leaf)
+    changed = PI_EXTENSION_MARKER in original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        config.unlink(missing_ok=True)
+        backup = _publish_uninstall(config_leaf, None)
     return InstallResult("pi", config, target_log, changed, backup, dry_run)
 
 
@@ -1454,7 +1526,7 @@ def install_gemini_hooks(
             continue
         for handler in _command_hook_handlers(entries):
             prior_command = handler.get("command")
-            if isinstance(prior_command, str) and is_jrbar_hook_command(prior_command, "gemini"):
+            if _registered_hook_log(prior_command, "gemini") is not None:
                 prior_name = handler.get("name") or prior_command
                 if isinstance(prior_name, str):
                     owned_names.add(prior_name)
@@ -1484,8 +1556,8 @@ def install_gemini_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
-            backup_config=True,
+            writes={config: _json_config_text(data, config_leaf)},
+            remember_config=True,
         )
     return InstallResult("gemini", config, target_log, changed, backup, dry_run)
 
@@ -1497,7 +1569,8 @@ def uninstall_gemini_hooks(
 ) -> InstallResult:
     config = config_path or default_gemini_config_path()
     target_log = (log_path or detect_log_path("gemini")).expanduser()
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     hooks = data.get("hooks")
@@ -1517,8 +1590,7 @@ def uninstall_gemini_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
     return InstallResult("gemini", config, target_log, changed, backup, dry_run)
 
 
@@ -1581,8 +1653,30 @@ def stable_hook_shim(real: Path | None = None) -> Path | None:
         "# JR-Bar's hook launcher. Provider configs run this path so that a\n"
         "# moved or removed JR-Bar.app never makes an agent's tool call fail.\n"
         f"target={shlex.quote(str(real))}\n"
-        '[ -x "$target" ] || exit 0\n'
-        'exec "$target" "$@"\n'
+        """if [ -x "$target" ]; then exec "$target" "$@"; fi
+provider= then= statusline= emit_empty=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --provider|--log|--then)
+            if [ "$#" -gt 1 ]; then
+                case "$1" in
+                    --provider) provider=$2 ;;
+                    --then) then=$2 ;;
+                esac
+                shift
+            fi ;;
+        --statusline) statusline=1 ;;
+        --emit-empty-json) emit_empty=1 ;;
+    esac
+    shift
+done
+if [ -n "$statusline" ]; then
+    if [ -n "$then" ]; then exec /bin/sh -c "$then"; fi
+elif [ -n "$emit_empty" ] || [ "$provider" = cursor ] || [ "$provider" = gemini ]; then
+    printf '%s\\n' '{}'
+fi
+exit 0
+"""
     )
     try:
         if launcher.is_file() and not launcher.is_symlink() and launcher.read_text(encoding="utf-8") == body \
@@ -1782,7 +1876,7 @@ def install_opencode_plugin(
             config_leaf=plugin_leaf,
             target_log=target_log,
             writes={plugin: source},
-            backup_config=False,
+            preserve_config_metadata=False,
         )
     elif not dry_run:
         _prepare_install_parent(target_log)
@@ -1875,6 +1969,10 @@ def antigravity_hook_command(
         shlex.quote(argument)
         for argument in hook_command_arguments("antigravity", log_path, python_executable)
     )
+    return _wrap_antigravity_command(canonical_event, forward)
+
+
+def _wrap_antigravity_command(canonical_event: str, forward: str) -> str:
     envelope = (
         f"{{{json.dumps('hook_event_name')}:{json.dumps(canonical_event)},"
         f"{json.dumps(ANTIGRAVITY_ENVELOPE_KEY)}:%s}}"
@@ -1921,7 +2019,7 @@ def _antigravity_entry_is_ours(entry: Any) -> bool:
     """True only when every command under our named hook is JR-Bar's own."""
     if not isinstance(entry, dict):
         return False
-    commands: list[str] = []
+    commands: list[tuple[str, str]] = []
     for event_name, entries in entry.items():
         if event_name == "enabled" or not isinstance(entries, list):
             continue
@@ -1936,9 +2034,22 @@ def _antigravity_entry_is_ours(entry: Any) -> bool:
                 command = handler.get("command")
                 if not isinstance(command, str):
                     return False
-                commands.append(command)
+                commands.append((event_name, command))
     return bool(commands) and all(
-        is_jrbar_hook_command(command, "antigravity") for command in commands
+        _antigravity_command_is_ours(event, command) for event, command in commands
+    )
+
+
+def _antigravity_command_is_ours(event: str, command: str) -> bool:
+    if _registered_hook_log(command, "antigravity") is not None:
+        return True
+    canonical_event = ANTIGRAVITY_CANONICAL_EVENTS.get(event)
+    suffix = " >/dev/null 2>&1; printf '{}'"
+    _, separator, remainder = command.partition(" | ")
+    forward = remainder.removesuffix(suffix)
+    return bool(
+        canonical_event and separator and command == _wrap_antigravity_command(canonical_event, forward)
+        and _registered_hook_log(forward, "antigravity") is not None
     )
 
 
@@ -1978,8 +2089,8 @@ def install_antigravity_hooks(
         backup = _transactional_provider_publish(
             config_leaf=config_leaf,
             target_log=target_log,
-            writes={config: json.dumps(data, indent=2, sort_keys=False) + "\n"},
-            backup_config=True,
+            writes={config: _json_config_text(data, config_leaf)},
+            remember_config=True,
         )
 
     return InstallResult("antigravity", config, target_log, changed, backup, dry_run)
@@ -1992,7 +2103,8 @@ def uninstall_antigravity_hooks(
 ) -> InstallResult:
     config = config_path or default_antigravity_config_path()
     target_log = (log_path or detect_log_path("antigravity")).expanduser()
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     entry = data.get(ANTIGRAVITY_HOOK_NAME)
@@ -2006,8 +2118,7 @@ def uninstall_antigravity_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
 
     return InstallResult("antigravity", config, target_log, changed, backup, dry_run)
 
@@ -2019,17 +2130,19 @@ def uninstall_codex_hooks(
 ) -> InstallResult:
     config = config_path or default_codex_config_path()
     target_log = (log_path or detect_log_path("codex")).expanduser()
-    original = _read_optional_text(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    original = _decode_config(config_leaf)
 
     text = strip_managed_block(original)
-    text = remove_codex_hook_blocks_for_log(text, target_log)
-    new_text = _normalize_config_text(text) if text != original else original
+    new_text = remove_codex_hook_blocks_for_log(text, target_log)
+    new_text = _edit_codex_hook_state(text, new_text, config)
+    if new_text != original:
+        tomllib.loads(new_text)
     changed = new_text != original
 
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, new_text)
+        backup = _publish_uninstall(config_leaf, new_text)
 
     return InstallResult("codex", config, target_log, changed, backup, dry_run)
 
@@ -2042,11 +2155,8 @@ def uninstall_claude_hooks(
     config = config_path or default_claude_config_path()
     target_log = (log_path or detect_log_path("claude")).expanduser()
 
-    original_text = _read_optional_text(config, tighten=False)
-    if original_text:
-        data = json.loads(original_text)
-    else:
-        data = {}
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     hooks = data.get("hooks")
@@ -2068,8 +2178,7 @@ def uninstall_claude_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
 
     return InstallResult("claude", config, target_log, changed, backup, dry_run)
 
@@ -2081,7 +2190,8 @@ def uninstall_grok_hooks(
 ) -> InstallResult:
     config = config_path or default_grok_hook_config_path()
     target_log = (log_path or detect_log_path("grok")).expanduser()
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     hooks = data.get("hooks")
@@ -2103,15 +2213,7 @@ def uninstall_grok_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        if data:
-            _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
-        else:
-            try:
-                if _existing_regular_kind(config) is not None:
-                    config.unlink()
-            except FileNotFoundError:
-                pass
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf) if data else None)
 
     return InstallResult("grok", config, target_log, changed, backup, dry_run)
 
@@ -2123,7 +2225,8 @@ def uninstall_devin_hooks(
 ) -> InstallResult:
     config = config_path or default_devin_config_path()
     target_log = (log_path or detect_log_path("devin")).expanduser()
-    data = read_json_config(config, tighten=False)
+    config_leaf = _validated_optional_config(config, dry_run=True)
+    data = _strict_json_object(_decode_config(config_leaf), path=config)
 
     original = json.dumps(data, sort_keys=True)
     hooks = data.get("hooks")
@@ -2145,8 +2248,7 @@ def uninstall_devin_hooks(
     changed = json.dumps(data, sort_keys=True) != original
     backup = None
     if changed and not dry_run:
-        backup = backup_file(config)
-        _private_config_write(config, json.dumps(data, indent=2, sort_keys=False) + "\n")
+        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
 
     return InstallResult("devin", config, target_log, changed, backup, dry_run)
 
@@ -2292,6 +2394,9 @@ def uninstall_provider_hooks(provider: str, **kwargs: Any) -> InstallResult:
     if kwargs.get("dry_run"):
         return _uninstall_provider_hooks_unlocked(provider, **kwargs)
     with hook_mutation_lock(state_dir=state_dir, timeout=timeout):
+        purge_legacy_hook_state(state_dir)
+        config = kwargs.get("config_path") or kwargs.get("plugin_path") or PROVIDER_REGISTRY[provider].config_path(None)
+        _purge_provider_backups(provider, Path(config))
         return _uninstall_provider_hooks_unlocked(provider, **kwargs)
 
 
@@ -2354,15 +2459,6 @@ def hook_command(
         shlex.quote(argument)
         for argument in hook_command_arguments(provider, log_path, python_executable)
     )
-
-
-def read_json_config(config: Path, *, tighten: bool = True) -> dict[str, Any]:
-    try:
-        text = read_private_text(config, tighten=tighten)
-    except FileNotFoundError:
-        return {}
-    data = json.loads(text)
-    return data if isinstance(data, dict) else {}
 
 
 def grok_hook_entry(event_name: str, command: str) -> dict[str, Any]:
@@ -2604,7 +2700,9 @@ def update_codex_trusted_hashes(text: str, trusted_hashes: dict[str, str]) -> st
 
 
 def _ensure_hooks_state_table(text: str) -> str:
-    if re.search(r"^\s*\[hooks\.state\]\s*$", text, re.MULTILINE):
+    lines = text.splitlines(keepends=True)
+    if any(re.fullmatch(r"\[hooks\.state\][ \t]*(?:#.*)?", lines[index].strip())
+           for index in _toml_top_level_lines(lines)):
         return text
     return _ensure_trailing_newline(text) + "\n[hooks.state]\n"
 
@@ -2612,9 +2710,12 @@ def _ensure_hooks_state_table(text: str) -> str:
 def _set_codex_trusted_hash(text: str, key: str, trusted_hash: str) -> str:
     header = f'[hooks.state."{toml_basic_string_escape(key)}"]'
     lines = text.splitlines(keepends=True)
+    top_level = _toml_top_level_lines(lines)
     header_index = None
-    for index, line in enumerate(lines):
-        if line.strip() == header:
+    for index in sorted(top_level):
+        stripped = lines[index].strip()
+        if stripped.startswith(header) and (not stripped[len(header):].strip()
+                                           or stripped[len(header):].lstrip().startswith("#")):
             header_index = index
             break
 
@@ -2622,18 +2723,15 @@ def _set_codex_trusted_hash(text: str, key: str, trusted_hash: str) -> str:
         block = f'\n{header}\ntrusted_hash = "{toml_basic_string_escape(trusted_hash)}"\n'
         return _ensure_trailing_newline(text) + block
 
-    end = len(lines)
-    for index in range(header_index + 1, len(lines)):
-        if re.match(r"\s*\[.*\]\s*$", lines[index]):
-            end = index
-            break
+    end = _codex_table_end(header_index, _toml_tables(lines, top_level), len(lines))
 
     trusted_line = f'trusted_hash = "{toml_basic_string_escape(trusted_hash)}"\n'
     for index in range(header_index + 1, end):
-        if re.match(r"\s*trusted_hash\s*=", lines[index]):
+        if index in top_level and re.match(r"\s*trusted_hash\s*=", lines[index]):
             lines[index] = trusted_line
             return "".join(lines)
 
+    lines[header_index] = _ensure_trailing_newline(lines[header_index])
     lines.insert(header_index + 1, trusted_line)
     return "".join(lines)
 
@@ -2643,49 +2741,186 @@ def toml_basic_string_escape(value: str) -> str:
 
 
 def strip_managed_block(text: str) -> str:
-    # Codex may append its own tables between these comments when it rewrites
-    # config.toml.  Remove only the comments; hook tables are removed below.
-    return "\n".join(
-        line for line in text.splitlines() if line.strip() not in MANAGED_MARKERS
-    ) + ("\n" if text.endswith("\n") else "")
-
-
-def remove_codex_hook_blocks_for_log(text: str, log_path: Path) -> str:
-    target = str(log_path)
+    # Codex can write other tables between the markers. Only remove our markers here.
     lines = text.splitlines(keepends=True)
-    out: list[str] = []
-    index = 0
-
-    while index < len(lines):
-        event_match = re.match(r"\s*\[\[hooks\.([A-Za-z0-9_]+)\]\]\s*$", lines[index])
-        if event_match and event_match.group(1) in CODEX_EVENTS:
-            event_name = event_match.group(1)
-            end = index + 1
-            nested = re.compile(rf"\s*\[\[hooks\.{re.escape(event_name)}\.hooks\]\]\s*$")
-            table = re.compile(r"\s*\[.*\]\s*$")
-            while end < len(lines):
-                if table.match(lines[end]) and not nested.match(lines[end]):
-                    break
-                end += 1
-            block = "".join(lines[index:end])
-            if (
-                target in block
-                or "sidepulse hook-log" in block
-                or "sidepulse hook-client" in block
-                or "agent-monitor hook-client" in block
-                or "hook_entry.py" in block
-                or any(module in block for module in HOOK_CLIENT_MODULES)
-            ):
-                index = end
+    top_level = _toml_top_level_lines(lines)
+    kept = []
+    for index, line in enumerate(lines):
+        if index in top_level and line.strip() in MANAGED_MARKERS:
+            continue
+        if index in top_level and index - 1 in top_level and lines[index - 1].strip() in {
+            MANAGED_START, LEGACY_MANAGED_START,
+        }:
+            if line.strip() == "# Provider-neutral status collection. Do not edit inside this block.":
                 continue
+        kept.append(line)
+    return "".join(kept)
 
-        if "Event logging hooks:" in lines[index] and target in text:
+
+_CODEX_TABLE_LINE = re.compile(r"^[ \t]*\[.*\][ \t]*(?:#.*)?$")
+
+
+def _toml_top_level_lines(lines: list[str]) -> set[int]:
+    """Find lines where a table or comment can start outside a value."""
+    top_level = set()
+    quote = ""
+    depth = 0
+    for index, line in enumerate(lines):
+        if not quote and not depth:
+            top_level.add(index)
+        offset = 0
+        while offset < len(line):
+            char = line[offset]
+            if quote:
+                if quote[0] == '"' and char == "\\":
+                    offset += 2
+                    continue
+                if line.startswith(quote, offset):
+                    offset += len(quote)
+                    if len(quote) == 3:
+                        while offset < len(line) and line[offset] == quote[0]:
+                            offset += 1
+                    quote = ""
+                    continue
+            elif char == "#":
+                break
+            elif char in ('"', "'"):
+                quote = char * 3 if line.startswith(char * 3, offset) else char
+                offset += len(quote)
+                continue
+            elif char in "[{":
+                depth += 1
+            elif char in "]}":
+                depth -= 1
+            offset += 1
+    return top_level
+
+
+def _toml_tables(lines: list[str], top_level: set[int]) -> list[int]:
+    return [index for index in sorted(top_level) if _CODEX_TABLE_LINE.fullmatch(lines[index].rstrip("\r\n"))]
+
+
+def _codex_table_end(begin: int, tables: list[int], length: int) -> int:
+    next_table = bisect_right(tables, begin)
+    return tables[next_table] if next_table < len(tables) else length
+
+
+def _is_codex_hook_command(command: object) -> bool:
+    return _registered_hook_log(command, "codex", allow_legacy_default_log=True) is not None
+
+
+def _codex_chunk(lines: list[str], first: int, end: int, top_level: set[int]) -> tuple[str, str]:
+    # Standalone comments and blank lines at the end can describe the next table.
+    last = end
+    while (
+        last > first + 1 and last - 1 in top_level
+        and (not lines[last - 1].strip() or lines[last - 1].lstrip().startswith("#"))
+    ):
+        last -= 1
+    return "".join(lines[first:last]), "".join(lines[last:end])
+
+
+def remove_codex_hook_blocks_for_log(text: str, _log_path: Path) -> str:
+    lines = text.splitlines(keepends=True)
+    top_level = _toml_top_level_lines(lines)
+    tables = _toml_tables(lines, top_level)
+    out = []
+    index = 0
+    while index < len(lines):
+        match = re.fullmatch(r"\s*\[\[hooks\.([A-Za-z0-9_]+)\]\][ \t]*(?:#.*)?", lines[index].rstrip("\r\n"))
+        if index not in top_level or match is None or match[1] not in CODEX_EVENTS:
+            out.append(lines[index])
             index += 1
             continue
+        event = match[1]
+        end = _codex_table_end(index, tables, len(lines))
+        group, after_group = _codex_chunk(lines, index, end, top_level)
+        index = end
+        kept = []
+        removed = False
+        nested = re.compile(rf"\s*\[\[hooks\.{re.escape(event)}\.hooks\]\][ \t]*(?:#.*)?")
+        while index < len(lines) and nested.fullmatch(lines[index].rstrip("\r\n")):
+            end = _codex_table_end(index, tables, len(lines))
+            handler, tail = _codex_chunk(lines, index, end, top_level)
+            record = tomllib.loads(handler)["hooks"][event]["hooks"][0]
+            if _is_codex_hook_command(record.get("command")):
+                removed = True
+                kept.append((False, tail))
+            else:
+                kept.append((True, handler + tail))
+            index = end
+        if not removed or any(foreign for foreign, _ in kept):
+            out.append(group)
+        out.append(after_group)
+        out.extend(chunk for _, chunk in kept)
+    return "".join(out)
 
-        out.append(lines[index])
-        index += 1
 
+def _edit_codex_hook_state(original: str, text: str, config: Path) -> str:
+    from .codex_hook_trust import trusted_hashes_for_config
+
+    owned = trusted_hashes_for_config(original, config, is_ours=_is_codex_hook_command)
+    if not owned:
+        return text
+    document = tomllib.loads(original)
+    state = document.get("hooks", {}).get("state")
+    if not isinstance(state, dict):
+        return text
+    old_hashes = trusted_hashes_for_config(original, config, is_ours=lambda _command: True)
+    surviving_hashes = trusted_hashes_for_config(text, config, is_ours=lambda _command: True)
+    owned_digests = {digest for digest in owned.values()}
+    prefixes = {key.rsplit(":", 2)[0] for key in owned}
+    keys = set()
+    for key, entry in state.items():
+        if not isinstance(entry, dict) or key.rsplit(":", 2)[0] not in prefixes:
+            continue
+        digest = entry.get("trusted_hash")
+        if not isinstance(digest, str) or digest not in owned_digests or surviving_hashes.get(key) == digest:
+            continue
+        if key in owned or old_hashes.get(key) != digest:
+            keys.add(key)
+    def state_header(key: str) -> str:
+        return f'[hooks.state."{toml_basic_string_escape(key)}"]'
+
+    headers = {state_header(key) for key in keys}
+    # The indexes are part of Codex's trust key. Removing a preceding
+    # JR-Bar command must not strand a surviving command's approval.
+    previous = defaultdict(deque)
+    for key, digest in old_hashes.items():
+        if key not in owned:
+            previous[(key.rsplit(":", 3)[1], digest)].append(key)
+    moves = {}
+    for key, digest in surviving_hashes.items():
+        candidates = previous[(key.rsplit(":", 3)[1], digest)]
+        if candidates:
+            old = candidates.popleft()
+            if old != key and isinstance(state.get(old), dict) and state[old].get("trusted_hash") == digest:
+                moves[old] = key
+    renamed = {
+        state_header(old): state_header(key)
+        for old, key in moves.items()
+        if key not in state or key in keys or key in moves
+    }
+    if keys == state.keys():
+        headers.add("[hooks.state]")
+    lines = text.splitlines(keepends=True)
+    top_level = _toml_top_level_lines(lines)
+    tables = _toml_tables(lines, top_level)
+    out = []
+    index = 0
+    while index < len(lines):
+        header = lines[index].strip()
+        if index in top_level and header in headers:
+            end = _codex_table_end(index, tables, len(lines))
+            _, tail = _codex_chunk(lines, index, end, top_level)
+            out.append(tail)
+            index = end
+        else:
+            if index in top_level and header in renamed:
+                out.append(lines[index].replace(header, renamed[header], 1))
+            else:
+                out.append(lines[index])
+            index += 1
     return "".join(out)
 
 
@@ -2704,19 +2939,16 @@ def remove_json_command_hooks_for_log(
     entries: list[Any],
     log_path: Path,
     provider: str,
-) -> list[dict[str, Any]]:
-    cleaned_entries: list[dict[str, Any]] = []
+) -> list[Any]:
+    cleaned_entries: list[Any] = []
     for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        hooks = entry.get("hooks")
-        if not isinstance(hooks, list):
+        hooks = entry.get("hooks") if isinstance(entry, dict) else None
+        if not isinstance(hooks, list) or not hooks:
+            cleaned_entries.append(entry)
             continue
         cleaned_hooks = []
         for hook in hooks:
-            if not isinstance(hook, dict):
-                continue
-            command = hook.get("command")
+            command = hook.get("command") if isinstance(hook, dict) else None
             if is_jrbar_json_hook_command(command, log_path, provider) or _is_legacy_managed_command(
                 command, provider
             ):
@@ -2729,17 +2961,52 @@ def remove_json_command_hooks_for_log(
     return cleaned_entries
 
 
-def _is_legacy_managed_command(command: Any, provider: str) -> bool:
-    """Ours for `provider`, registered before the rename against a log in
-    the old sidepulse state tree. Such entries are replaced, never kept
-    beside the current one."""
-    if not isinstance(command, str) or not is_jrbar_hook_command(command, provider):
-        return False
+def _registered_hook_log(
+    command: object, provider: str, *, allow_legacy_default_log: bool = False,
+) -> str | None:
+    """Recognize the complete invocation written by a hook installer."""
+    if not isinstance(command, str):
+        return None
     try:
-        arguments = shlex.split(command)
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        arguments = list(lexer)
     except ValueError:
-        return False
-    log = _command_option(arguments, "--log")
+        return None
+    if arguments and arguments[-1] in {"--decide", "--emit-empty-json"}:
+        arguments.pop()
+    if len(arguments) >= 5 and arguments[-4:-1] == ["--provider", provider, "--log"]:
+        prefix, log = arguments[:-4], arguments[-1]
+        if not log or log in {"|", "&&", "||", ";"}:
+            return None
+    elif allow_legacy_default_log and len(arguments) >= 4 and arguments[-2:] == ["--provider", provider]:
+        prefix, log = arguments[:-2], ""
+    else:
+        return None
+    stage = _jrbar_hook_stage(arguments)
+    legacy_script = (
+        len(prefix) == 2 and Path(prefix[0]).name.startswith("python")
+        and Path(prefix[1]).name == "hook_entry.py" and (prefix[1] == "hook_entry.py" or stage == arguments)
+    )
+    legacy_cli = len(prefix) == 2 and Path(prefix[0]).name == "sidepulse" and prefix[1] in {"hook-log", "hook-client"}
+    if not log and not (legacy_script or legacy_cli):
+        return None
+    if stage != arguments and not (legacy_script or legacy_cli):
+        return None
+    if Path(prefix[0]).name == HOOK_SHIM_NAME:
+        prefix_length = 1
+    elif prefix[1:2] in (["-m"], ["agent-monitor"]):
+        prefix_length = 3
+    else:
+        prefix_length = 2
+    if len(prefix) != prefix_length:
+        return None
+    return log
+
+
+def _is_legacy_managed_command(command: Any, provider: str) -> bool:
+    log = _registered_hook_log(command, provider)
     return log is not None and is_legacy_log_path(Path(log))
 
 
@@ -2748,92 +3015,123 @@ def is_jrbar_json_hook_command(
     log_path: Path,
     provider: str,
 ) -> bool:
-    if not isinstance(command, str):
-        return False
-    try:
-        arguments = shlex.split(command)
-    except ValueError:
-        return False
-
-    if _command_option(arguments, "--provider") != provider:
-        return False
-    if _command_option(arguments, "--log") != str(log_path.expanduser()):
-        return False
-
-    source_entrypoint = any(
-        Path(argument).name in {"hook_entry.py", "hook_client.py"}
-        for argument in arguments
-    ) or (
-        "-m" in arguments
-        and any(module in arguments for module in HOOK_CLIENT_MODULES)
-    )
-    shim_entrypoint = bool(arguments) and Path(arguments[0]).name == HOOK_SHIM_NAME
-    packaged_entrypoint = (
-        any(Path(argument).name == "agent-monitor" for argument in arguments)
-        and any(command in arguments for command in ("hook-log", "hook-client"))
-    )
-    return source_entrypoint or packaged_entrypoint or shim_entrypoint
-
-
-def _command_option(arguments: list[str], option: str) -> str | None:
-    for index, argument in enumerate(arguments):
-        if argument == option and index + 1 < len(arguments):
-            return arguments[index + 1]
-        prefix = f"{option}="
-        if argument.startswith(prefix):
-            return argument.removeprefix(prefix)
-    return None
+    return _registered_hook_log(command, provider) == str(log_path.expanduser())
 
 
 def ensure_codex_hooks_feature(text: str) -> str:
+    document = tomllib.loads(text)
+    features = document.get("features", {})
+    if not isinstance(features, dict) or ("hooks" in features and type(features["hooks"]) is not bool):
+        raise ValueError("Codex features.hooks must be a boolean. Set it to true and retry.")
+    if features.get("hooks") is True:
+        return text
+    expected = {**document, "features": {**features, "hooks": True}}
     lines = text.splitlines(keepends=True)
-    features_index = None
-    for index, line in enumerate(lines):
-        if re.match(r"\s*\[features\]\s*$", line):
-            features_index = index
-            break
+    top_level = sorted(_toml_top_level_lines(lines))
+    tables = _toml_tables(lines, set(top_level))
+    features_index = next((index for index in tables if tomllib.loads(lines[index]) == {"features": {}}), None)
 
-    if features_index is None:
+    def checked(candidate: str) -> str | None:
+        try:
+            return candidate if tomllib.loads(candidate) == expected else None
+        except tomllib.TOMLDecodeError:
+            return None
+
+    def edited(start: int, end: int, value: str) -> str:
+        return "".join(lines[:start]) + value + "".join(lines[end:])
+
+    if features_index is None and "features" not in document:
         return _ensure_trailing_newline(text) + "\n[features]\nhooks = true\n"
 
-    end = len(lines)
-    for index in range(features_index + 1, len(lines)):
-        if re.match(r"\s*\[.*\]\s*$", lines[index]):
-            end = index
-            break
+    if features_index is not None:
+        start = features_index + 1
+        limit = _codex_table_end(features_index, tables, len(lines))
+    else:
+        start, limit = 0, tables[0] if tables else len(lines)
 
-    for index in range(features_index + 1, end):
-        if re.match(r"\s*hooks\s*=", lines[index]):
-            lines[index] = "hooks = true\n"
-            return "".join(lines)
+    if "hooks" not in features:
+        assignment = "hooks = true\n" if features_index is not None else "features.hooks = true\n"
+        before = "".join(lines[:limit])
+        candidate = checked(_ensure_trailing_newline(before) + assignment + "".join(lines[limit:]))
+        if candidate is not None:
+            return candidate
 
-    lines.insert(end, "hooks = true\n")
-    return "".join(lines)
+    # Parse a single assignment at a time to find the feature declaration.
+    # Validate the whole edit so a match in a string or comment cannot change it.
+    boundaries = [index for index in top_level if start <= index < limit] + [limit]
+    for first, last in pairwise(boundaries):
+        statement = "".join(lines[first:last])
+        try:
+            entry = tomllib.loads(statement)
+        except tomllib.TOMLDecodeError:
+            continue
+        if features_index is not None:
+            if entry.get("hooks") is not False:
+                continue
+        elif not isinstance(entry.get("features"), dict):
+            continue
+
+        if features.get("hooks") is False:
+            for match in re.finditer(r"\bfalse\b", statement):
+                candidate = checked(edited(first, last, statement[:match.start()] + "true" + statement[match.end():]))
+                if candidate is not None:
+                    return candidate
+        else:
+            insertion = ", hooks = true" if entry["features"] else "hooks = true"
+            for match in reversed(list(re.finditer(r"\}", statement))):
+                candidate = checked(edited(first, last, statement[:match.start()] + insertion + statement[match.start():]))
+                if candidate is not None:
+                    return candidate
+    raise ValueError("JR-Bar could not safely edit Codex features.hooks. Set it to true in config.toml and retry.")
 
 
-def backup_file(path: Path) -> Path | None:
-    try:
-        contents = read_private_bytes(path)
-    except FileNotFoundError:
-        return None
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-    backup = path.with_name(
-        f"{path.name}.bak.{stamp}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}"
-    )
-    atomic_private_write(backup, contents)
-    enforce_retention(
-        path.parent,
-        RetentionPolicy(
-            max_files=BACKUP_MAX_FILES,
-            patterns=(_backup_pattern(path.name),),
-            recursive=False,
-        ),
-    )
-    return backup
+def purge_config_backups(config: Path, *, dry_run: bool = False) -> list[Path]:
+    if _existing_directory_kind(config.parent) is None:
+        return []
+    prefix = re.escape(config.name)
+    generated = re.compile(rf"{prefix}\.bak\.\d{{8}}T\d{{6}}\.\d{{6}}Z\.\d+\.\d+\.[0-9a-f]{{32}}")
+    backups = []
+    for candidate in config.parent.glob(_backup_pattern(config.name)):
+        if generated.fullmatch(candidate.name) is None:
+            continue
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+            continue
+        if dry_run or unlink_private_file_if_unchanged(candidate, expected_identity=(info.st_dev, info.st_ino)):
+            backups.append(candidate)
+    return sorted(backups)
 
 
-def _private_config_write(path: Path, text: str) -> None:
-    atomic_private_write(path, text)
+def _purge_provider_backups(provider: str, config: Path) -> None:
+    purge_config_backups(config)
+    if provider in {"grok", "kiro"}:
+        purge_config_backups(config.with_name("sidepulse.json"))
+
+
+def purge_legacy_hook_state(state_dir: Path | None = None) -> None:
+    """Remove the old full-config and status-line copies without reading them."""
+    roots = {default_state_dir(), Path.home() / ".local/state/jrbar"}
+    if state_dir is not None:
+        roots.add(state_dir)
+    for root in roots:
+        statusline = root / "claude-statusline-backup.json"
+        if (info := _existing_regular_kind(statusline)) is not None:
+            unlink_private_file_if_unchanged(statusline, expected_identity=(info.st_dev, info.st_ino))
+        directory = root / "hook-originals"
+        if _existing_directory_kind(directory) is None:
+            continue
+        for path in directory.iterdir():
+            if re.fullmatch(r"[a-f0-9]{64}\.json", path.name) and (info := _existing_regular_kind(path)) is not None:
+                unlink_private_file_if_unchanged(path, expected_identity=(info.st_dev, info.st_ino))
+
+
+def purge_legacy_hook_backups() -> None:
+    purge_legacy_hook_state()
+    for provider, spec in PROVIDER_REGISTRY.items():
+        _purge_provider_backups(provider, spec.config_path(None))
 
 
 def _existing_directory_kind(path: Path) -> os.stat_result | None:
@@ -2867,42 +3165,27 @@ def _existing_regular_kind(path: Path) -> os.stat_result | None:
     return info
 
 
-def _remove_owned_tree(path: Path) -> None:
-    info = _existing_directory_kind(path)
-    if info is None:
-        return
-    directories: list[Path] = []
-    files: list[Path] = []
-    for base, names, filenames in os.walk(path, followlinks=False):
-        directory = Path(base)
-        directories.append(directory)
-        for name in names:
-            child = directory / name
-            child_info = child.lstat()
-            if stat.S_ISLNK(child_info.st_mode) or not stat.S_ISDIR(
-                child_info.st_mode
-            ) or child_info.st_uid != os.getuid() or stat.S_IMODE(child_info.st_mode) & 0o022:
-                raise OSError(f"refusing unexpected hook directory entry: {child}")
-        for name in filenames:
-            child = directory / name
-            child_info = child.lstat()
-            if stat.S_ISLNK(child_info.st_mode) or not stat.S_ISREG(
-                child_info.st_mode
-            ) or child_info.st_nlink != 1 or child_info.st_uid != os.getuid():
-                raise OSError(f"refusing unexpected hook file entry: {child}")
-            files.append(child)
-    for file_path in files:
-        file_path.unlink()
-    for directory in reversed(directories):
-        directory.rmdir()
+def _remove_openclaw_handler(path: Path) -> None:
+    """Remove JR-Bar's handler and metadata, even if a user added other files."""
+    handler = _validated_optional_config(path / "handler.ts", dry_run=True)
+    if not _decode_config(handler).startswith(("// Managed by JR-Bar", "// Managed by SidePulse")):
+        raise OSError(f"refusing to remove a changed OpenClaw handler: {handler.path}")
+    metadata = _validated_optional_config(path / "HOOK.md", dry_run=True)
+    text = _decode_config(metadata)
+    owned = [handler]
+    if "Managed\nby JR-Bar" in text or "Managed\nby SidePulse" in text:
+        owned.append(metadata)
+    with PrivateWriteTransaction() as transaction:
+        for leaf in owned:
+            _require_original_leaf(transaction, leaf)
+        for leaf in owned:
+            transaction.remove(leaf.path)
+    try:
+        path.rmdir()
+    except OSError as error:
+        if error.errno not in {errno.ENOENT, errno.ENOTEMPTY}:
+            raise
 
 
 def _ensure_trailing_newline(text: str) -> str:
     return text if not text or text.endswith("\n") else text + "\n"
-
-
-def _normalize_config_text(text: str) -> str:
-    stripped = text.strip()
-    if not stripped:
-        return ""
-    return stripped + "\n"

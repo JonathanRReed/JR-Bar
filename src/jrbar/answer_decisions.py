@@ -125,7 +125,7 @@ MAX_CHOICE_INPUT_BYTES: Final = 24 * 1024
 _TURN_OVER_EVENTS: Final = frozenset(
     {"Stop", "StopFailure", "SessionEnd", "UserPromptSubmit", "Interrupt"}
 )
-_TOOL_RAN_EVENTS: Final = frozenset({"PostToolUse", "PostToolUseFailure"})
+_TOOL_RAN_EVENTS: Final = frozenset({"PostToolUse", "PostToolUseFailure", "PermissionDenied"})
 
 #: What Claude reads when the owner denies from JR-Bar. With
 #: ``interrupt`` the turn stops, the same as Esc on Claude's own prompt.
@@ -957,6 +957,7 @@ class DecisionBroker:
         *,
         wait_limit_seconds: float,
         host_pid: int | None = None,
+        peer_open: Callable[[], bool] | None = None,
     ) -> _Slot | None:
         """Hold ``facts`` for a click; ``None`` when it will not be held --
         full, too short a wait, or a Codex prompt the owner is watching."""
@@ -973,7 +974,7 @@ class DecisionBroker:
         now = self._clock()
         with self._lock:
             self._expire_locked(now)
-            if len(self._slots) >= self._capacity:
+            if len(self._slots) >= self._capacity or (peer_open is not None and not peer_open()):
                 return None
             self._token += 1
             slot = _Slot(
@@ -1213,23 +1214,28 @@ class DecisionBroker:
             self._forget_decided(provider, session_id=session_id)
             return self.release(provider, session_id=session_id)
         if event in _TOOL_RAN_EVENTS or event == "PermissionRequest":
-            from .provider_adapters import hook_request_identity
+            from .provider_adapters import hook_request_identity, tool_call_request_id
 
             routed = _request_identity(provider, payload_text)
             if routed is None:
                 return 0
-            request_id = hook_request_identity(routed[1])
-            if request_id is None:
-                return 0
             # The call ran under one work: its twin under another still waits.
             record = routed[1]
+            request_id = hook_request_identity(record)
             ran_session = record.session_id if type(record.session_id) is str else session_id
             work_id = record.agent_id if type(record.agent_id) is str and record.agent_id else ran_session
-            self._forget_decided(provider, request_id=request_id, work_id=work_id)
             if event == "PermissionRequest":
                 # A new ask: it is the ingress's to hold, not this event's to release.
+                if request_id is not None:
+                    self._forget_decided(provider, request_id=request_id, work_id=work_id)
                 return 0
-            return self.release(provider, request_id=request_id, work_id=work_id)
+            tool_id = tool_call_request_id(record)
+            request_ids = {request_id, tool_id.value if tool_id is not None else None} - {None}
+            released = 0
+            for identity in request_ids:
+                self._forget_decided(provider, request_id=identity, work_id=work_id)
+                released += self.release(provider, request_id=identity, work_id=work_id)
+            return released
         return 0
 
     def _forget_decided(
@@ -1381,7 +1387,9 @@ class AskPreviews:
         self._lock = threading.Lock()
         self._rows: dict[tuple[str, str], tuple[float, str | None, str | None, dict[str, Any] | None]] = {}
 
-    def note(self, provider: object, payload_text: object) -> bool:
+    def note(
+        self, provider: object, payload_text: object, *, peer_open: Callable[[], bool] | None = None,
+    ) -> bool:
         if (
             type(provider) is not str
             or provider not in PREVIEW_PROVIDERS
@@ -1408,6 +1416,8 @@ class AskPreviews:
             return False
         now = self._clock()
         with self._lock:
+            if peer_open is not None and not peer_open():
+                return False
             self._rows[(actual, request_id)] = (now, preview, risk, detail)
             if len(self._rows) > MAX_ASK_PREVIEWS:
                 for key in sorted(self._rows, key=lambda key: self._rows[key][0])[
@@ -1530,14 +1540,14 @@ _DECISION_NAMES: Final = {
 
 
 def _live_request(controller: object, status: object) -> object | None:
+    from .core_projection import _request_for_status
+    from .provider_facts import ObservationAuthority
+
     state = getattr(controller, "current_operator_state", None)
-    work_key = getattr(status, "work_key", None)
-    if state is None or work_key is None:
+    request = _request_for_status(state, status)
+    if getattr(request, "_observation_authority", None) is ObservationAuthority.RESTORED_LAST_KNOWN:
         return None
-    for candidate in getattr(state, "requests", ()) or ():
-        if candidate.key.work_key == work_key and candidate.phase.value.startswith("live"):
-            return candidate
-    return None
+    return request
 
 
 def answer_through_decision_lane(

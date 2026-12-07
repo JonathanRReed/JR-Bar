@@ -20,7 +20,7 @@ def _usage_source(now=200.0):
                          None, None, True, "fixture"),),
         input_tokens=0, cached_input_tokens=0, output_tokens=0, model_count=0,
         estimated_cost_usd=None, cache_savings_usd=None, credits_remaining=None, incident=None,
-        account_id="FIXTURE_ACCOUNT",
+        account_discriminator="fixture-account-discriminator",
     )
 
 
@@ -109,7 +109,8 @@ def test_dashboard_privacy_whitelists_fields(privacy):
     energy = {"heaviest": row["id"], "sessions": [{"session": row["id"], "cpu_percent": 12}]}
     bundle = build_bundle(privacy, {"sessions": [row]}, energy, {}, usage, (entry,), empty_bundle()["history"])
     wire = json.dumps(bundle)
-    for forbidden in ("FIXTURE_PROMPT", "/fixture/private", "FIXTURE_ASK", "FIXTURE_TRANSCRIPT", "FIXTURE_ACCOUNT"):
+    for forbidden in ("FIXTURE_PROMPT", "/fixture/private", "FIXTURE_ASK", "FIXTURE_TRANSCRIPT",
+                      "FIXTURE_ACCOUNT", "fixture-account-discriminator"):
         assert forbidden not in wire
     if privacy == "counts_only":
         assert not bundle["sessions"] and not bundle["recent"] and bundle["energy"]["heaviest"] is None

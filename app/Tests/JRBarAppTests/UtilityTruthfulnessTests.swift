@@ -1,4 +1,5 @@
 import JRBarTestSupport
+import AppKit
 import Foundation
 import SwiftUI
 import Testing
@@ -31,30 +32,76 @@ struct UtilityTruthfulnessTests {
         }
     }
 
+    @Test(arguments: ["Alcove", "Boring Notch"])
+    func stoppedProviderOpenButtonRunsTheExplicitAction(_ name: String) throws {
+        var opens = 0
+        let url = try #require(URL(string: "https://example.invalid"))
+        let note = NotchExternalProviderNote(installed: true, running: false, name: name,
+                                            link: url, open: { opens += 1 })
+        try Self.pressButton(named: "Open \(name)", in: note)
+        #expect(opens == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func blockedFolderRetryButtonCallsTheReader(permissionDenied: Bool) throws {
+        let state: DockFolderState = permissionDenied ? .denied : .failed
+        let content = Self.folder(state)
+        var retries = 0
+        let actions = DockPreviewActions(content: content)
+        actions.onRetryFolder = { retries += 1 }
+        let name = permissionDenied ? "Retry" : "Retry loading Documents"
+        try Self.pressButton(named: name, in: DockPreviewView(content: content, actions: actions))
+        #expect(retries == 1)
+    }
+
+    private static func pressButton(named name: String, in view: some View) throws {
+        let app = NSApplication.shared
+        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previous = app.accessibilityAttributeValue(attribute)
+        app.accessibilitySetValue(true, forAttribute: attribute)
+        defer { app.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
+
+        let host = NSHostingView(rootView: view.frame(width: 560))
+        host.frame.size = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        let element = try #require(PolishRound2Tests.elements(host).first { element in
+            PolishRound2Tests.accessibilityValue(element, "accessibilityRole") as? String == "AXButton"
+                && PolishRound2Tests.accessibilityValue(element, "accessibilityLabel") as? String == name
+        })
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        try #require(element.responds(to: selector), "\(name) has no accessibility press action")
+        typealias Press = @convention(c) (AnyObject, Selector) -> Bool
+        let press = unsafeBitCast(element.method(for: selector), to: Press.self)
+        let accepted = press(element, selector)
+        #expect(accepted, "\(name) did not accept its accessibility press")
+    }
+
+    private static func folder(_ state: DockFolderState) -> DockPreviewContent {
+        let content = DockPreviewContent()
+        content.appName = "Documents"
+        content.folderURL = URL(fileURLWithPath: "/synthetic/Documents")
+        content.folderState = state
+        return content
+    }
+
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
     func stoppedProviderNotesKeepAnExplicitOpenButton() throws {
-        var opens = 0
         for name in ["Alcove", "Boring Notch"] {
             try WindowsRenderProofTests.write("utility-stopped-\(name.lowercased().replacingOccurrences(of: " ", with: "-"))",
                                               size: CGSize(width: 560, height: 130)) {
                 NotchExternalProviderNote(installed: true, running: false, name: name,
-                                          link: URL(string: "https://example.invalid")!, open: { opens += 1 })
+                                          link: URL(string: "https://example.invalid")!, open: {})
                     .padding(24)
             }
         }
-        #expect(opens == 0)
     }
 
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
     func blockedFolderSummariesWithRecoveryControls() throws {
-        var retries = 0
         for state in [DockFolderState.denied, .failed] {
-            let content = DockPreviewContent()
-            content.appName = "Documents"
-            content.folderURL = URL(fileURLWithPath: "/synthetic/Documents")
-            content.folderState = state
-            var actions = DockPreviewActions(content: content)
-            actions.onRetryFolder = { retries += 1 }
+            let content = Self.folder(state)
+            let actions = DockPreviewActions(content: content)
+            actions.onRetryFolder = {}
             let label = DockPreviewView.folderSubtitle(state: state, count: 0)
             try WindowsRenderProofTests.write("utility-folder-\(label.lowercased().replacingOccurrences(of: " ", with: "-"))",
                                               size: CGSize(width: 560, height: 250)) {
@@ -62,6 +109,5 @@ struct UtilityTruthfulnessTests {
                     .padding(12)
             }
         }
-        #expect(retries == 0)
     }
 }

@@ -84,7 +84,7 @@ struct SetupRequestOrderTests {
         var model = SetupModel()
         model.agents = { [SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "ok")] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
-        #expect(store.agentRows[0].statusWord(monitorLive: false) == "Background service stopped")
+        #expect(store.agentRows[0].statusWord(monitorLive: false) == "Background service unavailable")
         #expect(store.summaryRows.first { $0.text == "Agents" }?.ok == false)
     }
 
@@ -104,7 +104,7 @@ struct SetupRequestOrderTests {
         #expect(core.connection.isConnected)
         #expect(store.hookStatus("claude") == "ok")
         #expect(!store.isLive)
-        #expect(row.statusWord == "Background service stopped")
+        #expect(row.statusWord == "Background service unavailable", "it is connected, so it did not stop")
         #expect(row.statusColor == JRBarUI.Tone.neutral.color)
         #expect(row.statusColor != JRBarUI.Tone.live.color)
     }

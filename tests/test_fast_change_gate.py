@@ -23,11 +23,14 @@ def test_fast_gate_has_explicit_ordered_evidence_layers__and_2_more() -> None:
 
     assert tuple(step.name for step in steps) == (
         "Ruff",
+        "Swift test gates",
         "Design tokens",
         "Import smoke",
         "Contract tests",
         "Tracked secret scan",
         "Doc links",
+        "Agent rules",
+        "Commit subjects",
         "Fixture validation",
         "Focused tests",
         "Bytecode compilation",
@@ -36,6 +39,9 @@ def test_fast_gate_has_explicit_ordered_evidence_layers__and_2_more() -> None:
         "Diff hygiene",
     )
     assert all(type(step.command) is tuple for step in steps)
+    by_name = {step.name: step.command for step in steps}
+    for name, script in (("Agent rules", "check_agent_rules.py"), ("Commit subjects", "check_commit_messages.py")):
+        assert by_name[name] == ("/tmp/jr-bar-python", str(ROOT / "scripts" / script), "--root", str(ROOT))
     import_smoke = next(step.command for step in steps if step.name == "Import smoke")
     assert "jrbar._status_bar_production" in import_smoke[-1]
     assert "jrbar.adaptive_refresh" in import_smoke[-1]

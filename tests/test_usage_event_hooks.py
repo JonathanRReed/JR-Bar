@@ -51,6 +51,7 @@ def snapshot(lanes, *, provider="claude", state=ProviderSourceState.READY):
         cache_savings_usd=None,
         credits_remaining=None,
         incident=None,
+        account_discriminator=f"fixture-{provider}",
     )
 
 

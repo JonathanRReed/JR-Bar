@@ -119,7 +119,10 @@ final class MenuBarReveal {
     /// The armed rehide's cancel token, whatever clock supplied it.
     private var cancelPendingRehide: (() -> Void)?
     private var rehideRevision = 0
-    private var deferredFocusHide = false
+    private enum RehideReason { case gesture, barClose, rule, focusChange }
+    private var rehideReason: RehideReason?
+    private var revealMode: MenuBarSettings.RehideMode?
+    private var revealSeconds: TimeInterval?
     private var screenObserver: NSObjectProtocol?
     /// The poll's last inside-ness — entry is the gesture, not presence.
     private var hoverInside = false
@@ -192,16 +195,20 @@ final class MenuBarReveal {
         // back no flood.
         globalMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .leftMouseUp, .scrollWheel],
-            handler: { [weak self] event in self?.noteGlobalEvent(event) })
+            handler: { [weak self] event in
+                self?.noteGlobalEvent(event.type, at: NSEvent.mouseLocation, flags: event.modifierFlags)
+            })
         watchFocus()
         watchPresence()
-        if MenuBarStateRunner.screenIsLocked() { park(.locked) }
-        startHoverPoll()
+        startHoverPoll(initialPresence: DesktopPresence.current())
     }
 
     /// The hover poll alone, without the gestures' monitor — `start()`
     /// runs it, and a test can.
-    func startHoverPoll() {
+    func startHoverPoll(initialPresence: DesktopPresence = .init()) {
+        if initialPresence.displaysAsleep { park(.displaysAsleep) }
+        if initialPresence.locked { park(.locked) }
+        if initialPresence.sessionInactive { park(.sessionInactive) }
         polling = true
         guard !isParked else { return }
         armPointerWatch()
@@ -340,8 +347,7 @@ final class MenuBarReveal {
     func frontAppChanged() {
         guard revealed, settings().rehideMode == .focusChange else { return }
         if itemMenuOpen() || suppressed() || holdOpen {
-            deferredFocusHide = true
-            armClock(Self.hoverPollInterval)
+            armClock(Self.hoverPollInterval, reason: .focusChange)
             return
         }
         Self.log.notice("reveal: the front app changed")
@@ -421,7 +427,7 @@ final class MenuBarReveal {
     /// The row in AppKit coordinates, slack included: the top of the
     /// screen carrying the menu bar, `thickness` (or the notch's depth)
     /// deep. Nil when no screen carries a menu bar.
-    private static func currentMenuBarRow() -> NSRect? {
+    static func currentMenuBarRow() -> NSRect? {
         guard let screen = MenuBarItemLister.managedScreen else { return nil }
         let depth = max(NSStatusBar.system.thickness, ScreenBarGeometry.notchDepth(of: screen))
         return NSRect(x: screen.frame.minX, y: screen.frame.maxY - max(depth, 1),
@@ -440,9 +446,8 @@ final class MenuBarReveal {
         }
     }
 
-    /// The background service's cached rows, recomputed on start and when the
-    /// screens change.
-    private func refreshRowCache() {
+    /// Refresh the rows read by the global monitor when their geometry changes.
+    func refreshRowCache() {
         let rect = row() ?? .zero
         let bars = [rect] + barRows()
         gate.lock.lock()
@@ -472,15 +477,13 @@ final class MenuBarReveal {
     /// The one global tap: click or scroll inside the row band. The
     /// row hit-test happens here on the cached rect so a stray event
     /// never pays a main-actor hop.
-    nonisolated private func noteGlobalEvent(_ event: NSEvent) {
-        let point = NSEvent.mouseLocation
-        let flags = event.modifierFlags
-        let down = event.type == .leftMouseDown
+    nonisolated func noteGlobalEvent(_ type: NSEvent.EventType, at point: NSPoint, flags: NSEvent.ModifierFlags) {
+        let down = type == .leftMouseDown
         // A ⌘-press on a bar is a drag's start: reported, and never a
         // reveal click; its release is its end. Any other press or
         // release costs no hop here.
         let command = down && flags.contains(.command)
-        if down || event.type == .leftMouseUp {
+        if down || type == .leftMouseUp {
             gate.lock.lock()
             let onBar = gate.barRows.contains { $0.contains(point) }
             let forward = Self.forwardsDragEvent(down: down, command: command, onBar: onBar,
@@ -500,12 +503,12 @@ final class MenuBarReveal {
             // Off the row is outside the gesture entirely — except a
             // click, which while a reveal is out is the dismiss, the
             // same rule the Item Bar's own panel follows.
-            if event.type == .leftMouseDown {
+            if down {
                 Task { @MainActor [weak self] in self?.outsideDown(at: point) }
             }
             return
         }
-        switch event.type {
+        switch type {
         case .leftMouseDown:
             guard !command else { return }
             Task { @MainActor [weak self] in self?.pointerDown(at: point) }
@@ -650,7 +653,7 @@ final class MenuBarReveal {
         retireDeferredFocusHide()
         revealedByHover = false
         revealed = true
-        armClock(max(0.5, seconds))
+        armClock(max(0.5, seconds), reason: .rule)
     }
 
     /// A deliberate hide — the chevron's own toggle. Drops the pending
@@ -660,18 +663,35 @@ final class MenuBarReveal {
         trace("cancel revealed=\(revealed) revision=\(rehideRevision)")
         revealed = false
         revealedByHover = false
-        deferredFocusHide = false
+        cancelRehideClock()
+    }
+
+    private func cancelRehideClock() {
         rehideRevision += 1
         cancelPendingRehide?()
         cancelPendingRehide = nil
+        rehideReason = nil
     }
 
     private func retireDeferredFocusHide() {
-        guard deferredFocusHide else { return }
-        deferredFocusHide = false
-        rehideRevision += 1
-        cancelPendingRehide?()
-        cancelPendingRehide = nil
+        guard rehideReason == .focusChange else { return }
+        cancelRehideClock()
+    }
+
+    /// Apply a changed rehide setting to the items already revealed.
+    func noteRehideSettings() {
+        let current = settings()
+        let durationChanged = current.rehideMode == .timed && rehideReason == .gesture && !revealedByHover
+            && current.rehideSeconds != revealSeconds
+        guard current.rehideMode != revealMode || durationChanged else { return }
+        revealMode = current.rehideMode
+        revealSeconds = current.rehideSeconds
+        guard revealed, rehideReason != .rule else { return }
+        if current.rehideMode == .timed {
+            armRehide(revealedByHover ? hoverExitGrace : current.rehideSeconds)
+        } else {
+            cancelRehideClock()
+        }
     }
 
     /// The bar dismissed: if a reveal is still out, give it a short
@@ -681,7 +701,7 @@ final class MenuBarReveal {
     func noteBarClosed() {
         guard revealed else { return }
         if settings().rehideMode == .timed {
-            armRehide(0.6)
+            armRehide(0.6, reason: .barClose)
         } else {
             cancelReveal()
             onHide()
@@ -690,16 +710,22 @@ final class MenuBarReveal {
 
     /// The settings-driven clock. Click-scoped mode arms none — a
     /// click off the row (`outsideDown`) is the only fold it knows.
-    private func armRehide(_ seconds: TimeInterval) {
-        guard settings().rehideMode == .timed else { return }
-        armClock(seconds)
+    private func armRehide(_ seconds: TimeInterval, reason: RehideReason = .gesture) {
+        let current = settings()
+        revealMode = current.rehideMode
+        revealSeconds = current.rehideSeconds
+        guard current.rehideMode == .timed else {
+            if rehideReason == .gesture { cancelRehideClock() }
+            return
+        }
+        armClock(seconds, reason: reason)
     }
 
     /// The clock itself — the explicit `rearm(for:)` seconds and the
     /// re-arm a fired timer earns are clocks regardless of mode.
-    private func armClock(_ seconds: TimeInterval) {
-        cancelPendingRehide?()
-        rehideRevision += 1
+    private func armClock(_ seconds: TimeInterval, reason: RehideReason) {
+        cancelRehideClock()
+        rehideReason = reason
         let revision = rehideRevision
         trace("armed seconds=\(seconds) hover=\(revealedByHover) revision=\(revision)")
         cancelPendingRehide = scheduleRehide(seconds) { [weak self] in
@@ -707,7 +733,9 @@ final class MenuBarReveal {
             self.trace("fired revision=\(revision) current=\(self.rehideRevision)")
             guard self.rehideRevision == revision else { return }
             self.rehideRevision += 1
-            self.rehideTimerFired()
+            self.cancelPendingRehide = nil
+            self.rehideReason = nil
+            self.rehideTimerFired(reason)
         }
     }
 
@@ -715,17 +743,14 @@ final class MenuBarReveal {
     /// reveal serves — the row or the open bar — or a listed item's
     /// menu is open, it re-arms briefly instead of folding the items
     /// out from under it.
-    func rehideTimerFired() {
-        cancelPendingRehide = nil
+    private func rehideTimerFired(_ reason: RehideReason) {
         // A cancelled reveal owes no hide — the covers already stand.
         guard revealed else { return }
-        if deferredFocusHide {
-            guard settings().rehideMode == .focusChange else {
-                retireDeferredFocusHide()
-                return
-            }
+        if (reason == .gesture || reason == .barClose), settings().rehideMode != .timed { return }
+        if reason == .focusChange {
+            guard settings().rehideMode == .focusChange else { return }
             if itemMenuOpen() || suppressed() || holdOpen {
-                armClock(Self.hoverPollInterval)
+                armClock(Self.hoverPollInterval, reason: reason)
                 return
             }
             cancelReveal()
@@ -740,7 +765,7 @@ final class MenuBarReveal {
         let isSuppressed: Bool? = surfaceHeld || menuOpen == true ? nil : suppressed()
         trace("guard row=\(onRow) bar=\(onBar) hold=\(holdOpen) menu=\(menuOpen.map { String($0) } ?? "skipped") suppressed=\(isSuppressed.map { String($0) } ?? "skipped")")
         if surfaceHeld || menuOpen == true || isSuppressed == true {
-            armClock(revealedByHover ? hoverExitGrace : 0.5)
+            armClock(revealedByHover ? hoverExitGrace : 0.5, reason: reason)
             return
         }
         revealed = false

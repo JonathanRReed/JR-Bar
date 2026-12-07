@@ -29,10 +29,13 @@ class _ReplayAdmission:
     watermark: ProviderWatermark
     observed_at_epoch: float
     _authority: object
+    failed_live_write: bool = False
 
 
-def _replay_admission(watermark: ProviderWatermark, observed_at_epoch: float) -> _ReplayAdmission:
-    return _ReplayAdmission(watermark, observed_at_epoch, _REPLAY_AUTHORITY)
+def _replay_admission(
+    watermark: ProviderWatermark, observed_at_epoch: float, *, failed_live_write: bool = False,
+) -> _ReplayAdmission:
+    return _ReplayAdmission(watermark, observed_at_epoch, _REPLAY_AUTHORITY, failed_live_write)
 
 
 def _admits_replay(admission: object, watermark: ProviderWatermark,
@@ -473,6 +476,8 @@ def _open_existing_socket_path(target: Path) -> tuple[_SocketPathGuard, _Identit
 def _existing_socket_refuses_connections(
     guard: _SocketPathGuard,
     expected: _Identity,
+    *,
+    report_probe_error: bool = False,
 ) -> bool:
     """True only for an unchanged socket inode with no listener attached."""
     probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -485,6 +490,8 @@ def _existing_socket_refuses_connections(
         guard.assert_socket_identity(expected)
         return True
     except OSError:
+        if report_probe_error:
+            raise
         # Timeout, disappearance, replacement, and other ambiguous failures are
         # not proof of staleness. Keep the existing inode intact.
         return False

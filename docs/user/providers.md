@@ -8,7 +8,7 @@ in [NATIVE-PROVIDERS.md](../NATIVE-PROVIDERS.md).
 ## Hooks
 
 The app detects provider configs without editing them. In **Settings >
-Providers**, install, reinstall, or remove hooks one provider at a time. A later
+Agents**, install, reinstall, or remove hooks one provider at a time. A later
 upgrade refreshes only detector-proven JR-Bar-managed hooks. It preserves
 inactive flags and custom managed log paths.
 

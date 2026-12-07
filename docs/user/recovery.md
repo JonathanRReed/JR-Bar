@@ -5,8 +5,15 @@ an old reading into a fresh one.
 
 ## Background service offline
 
-Quit JR-Bar and open the installed app again. If the panel still says the
-background service is offline, run:
+Every window says the same thing when the background service has stopped:
+**Background service stopped**, a line about why, and a **Restart background
+service** button. The panel, Settings, Usage Center, Setup and the menu bar
+menu all offer it. Figures that were on screen stay, marked as the last ones
+reported, and nothing is invented while the service is down.
+
+Press **Restart background service** first. If the same message comes back,
+quit JR-Bar and open the installed app again. If the panel still says the
+background service has stopped, run:
 
 ```sh
 jrbar doctor
@@ -115,7 +122,7 @@ JR-Bar icon is hidden, everything right of it stays, and you hold ⌘ and drag
 an item across the icon to change it. If the bar looks wrong:
 
 - Read the card's first line on the Menu Bar card of **Settings >
-  Utilities**. It names the cause: another manager (Bartender, Ice, Hidden
+  Notch & Tools**. It names the cause: another manager (Bartender, Ice, Hidden
   Bar and others) is also hiding items, Accessibility is off, or macOS has
   no room for the icon on a crowded bar. Each has its button or its fix.
 - **Show everything** brings every item back and keeps your picks; its menu

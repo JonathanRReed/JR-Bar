@@ -20,6 +20,7 @@ from .state_paths import candidate_state_dirs, default_state_dir
 HOOK_INGRESS_SOCKET_NAME: Final = "hook-ingress.sock"
 HOOK_INGRESS_PROTOCOL_VERSION: Final = 1
 HOOK_INGRESS_SEND_TIMEOUT_SECONDS: Final = 0.03
+HOOK_DECISION_ADMISSION_SECONDS: Final = 1.5
 MAX_HOOK_INGRESS_PAYLOAD_BYTES: Final = 1024 * 1024
 MAX_HOOK_INGRESS_HEADER_BYTES: Final = 8 * 1024
 MAX_HOOK_INGRESS_WIRE_BYTES: Final = (
@@ -38,6 +39,12 @@ PAYLOAD_TRUNCATED_FIELD: Final = "payload_truncated"
 #: tells two different huge calls in one session apart, and an ask and its
 #: PostToolUse, both cut down, agree on it.
 PAYLOAD_FINGERPRINT_FIELD: Final = "payload_fingerprint"
+OVERSIZE_SCAN_LIMIT_RECORD: Final = '{"payload_unreadable":"oversize_scan_limit"}'
+OVERSIZE_SCAN_TIMEOUT_RECORD: Final = '{"payload_unreadable":"oversize_scan_timeout"}'
+OVERSIZE_IDENTITY_UNREADABLE_RECORD: Final = '{"payload_unreadable":"oversize_identity_unreadable"}'
+OVERSIZE_UNREADABLE_RECORDS: Final = (
+    OVERSIZE_SCAN_LIMIT_RECORD, OVERSIZE_SCAN_TIMEOUT_RECORD, OVERSIZE_IDENTITY_UNREADABLE_RECORD,
+)
 
 _MAGIC: Final = b"JRBARHOOK\x01"
 _LENGTHS = struct.Struct("!II")
@@ -84,6 +91,16 @@ _HOOK_PROVIDERS: Final = frozenset(
 )
 
 
+def finite_hook_number(value: object) -> float | None:
+    if type(value) not in (int, float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 class HookIngressDisposition(str, Enum):
     ACCEPTED = "accepted"
     REFUSED_FULL = "refused_full"
@@ -109,6 +126,11 @@ class HookIngressRequest:
     # ``statusline`` for a frame that is not a hook event (see
     # ``HOOK_INGRESS_KIND_STATUSLINE``); ``None`` for every hook.
     kind: str | None = None
+    # Local only. A reader stamps a complete frame before admission can wait.
+    received_at_epoch: float | None = field(default=None, compare=False, repr=False)
+    observation_only: bool = field(default=False, compare=False, repr=False)
+    # Only the daemon's retry spool sets this. It is absent on the wire.
+    failed_live_write: bool = False
 
     def __post_init__(self) -> None:
         if self.ppid is not None and (
@@ -122,20 +144,14 @@ class HookIngressRequest:
             or not MIN_HOOK_DECISION_WAIT_MS <= self.decide_ms <= MAX_HOOK_DECISION_WAIT_MS
         ):
             raise ValueError("invalid hook ingress request")
-        if self.queued_at_epoch is not None and (
-            isinstance(self.queued_at_epoch, bool)
-            or not isinstance(self.queued_at_epoch, (int, float))
-            or not math.isfinite(float(self.queued_at_epoch))
-            or float(self.queued_at_epoch) <= 0.0
-        ):
-            raise ValueError("invalid hook ingress request")
-        if self.ppid_start is not None and (
-            isinstance(self.ppid_start, bool)
-            or not isinstance(self.ppid_start, (int, float))
-            or not math.isfinite(float(self.ppid_start))
-            or float(self.ppid_start) < 0.0
-        ):
-            raise ValueError("invalid hook ingress request")
+        if self.queued_at_epoch is not None:
+            queued_at = finite_hook_number(self.queued_at_epoch)
+            if queued_at is None or queued_at <= 0.0:
+                raise ValueError("invalid hook ingress request")
+        if self.ppid_start is not None:
+            started = finite_hook_number(self.ppid_start)
+            if started is None or started < 0.0:
+                raise ValueError("invalid hook ingress request")
         if (
             type(self.provider) is not str
             or self.provider not in _HOOK_PROVIDERS
@@ -249,7 +265,7 @@ def _peek_provider(payload: bytes, header_at: int, header_size: int) -> str | No
         return None
     try:
         return _known_provider(json.loads(payload[header_at:header_at + header_size].decode("utf-8")))
-    except (TypeError, UnicodeError, ValueError):
+    except (RecursionError, TypeError, UnicodeError, ValueError):
         return None
 
 
@@ -287,7 +303,7 @@ def _decode_hook_ingress_request(payload: bytes) -> tuple[HookIngressRequest | N
             object_pairs_hook=_strict_object,
             parse_constant=_reject_constant,
         )
-    except (TypeError, UnicodeError, ValueError):
+    except (RecursionError, TypeError, UnicodeError, ValueError):
         return None, "bad_header", None
     provider = _known_provider(document)
     try:
@@ -307,13 +323,12 @@ def _decode_hook_ingress_request(payload: bytes) -> tuple[HookIngressRequest | N
     ):
         return None, "bad_fields", provider
     ppid = document.get("ppid")
-    ppid_start = document.get("ppid_start")
+    raw_start = document.get("ppid_start")
+    ppid_start = finite_hook_number(raw_start)
     decide_ms = document.get("decide_ms")
     if ppid is not None and type(ppid) is not int:
         return None, "bad_fields", provider
-    if ppid_start is not None and (
-        type(ppid_start) not in (int, float) or not math.isfinite(float(ppid_start))
-    ):
+    if raw_start is not None and ppid_start is None:
         return None, "bad_fields", provider
     if decide_ms is not None and type(decide_ms) is not int:
         return None, "bad_fields", provider
@@ -340,7 +355,7 @@ def _decode_hook_ingress_request(payload: bytes) -> tuple[HookIngressRequest | N
             document["log_path"],
             body,
             ppid=ppid,
-            ppid_start=None if ppid_start is None else float(ppid_start),
+            ppid_start=ppid_start,
             decide_ms=decide_ms,
             kind=kind,
         ), None, None
@@ -411,8 +426,7 @@ def _valid_timeout(value: object) -> bool:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
-        and math.isfinite(float(value))
-        and 0.0 < float(value) <= 1.0
+        and 0.0 < value <= 1.0
     )
 
 
@@ -511,6 +525,7 @@ def submit_hook_ingress_for_decision(
             continue
         client = None
         connected = False
+        disposition = HookIngressDisposition.UNAVAILABLE
         try:
             client = socket_factory(socket.AF_UNIX, socket.SOCK_STREAM)
             client.settimeout(float(timeout_seconds))
@@ -519,8 +534,9 @@ def submit_hook_ingress_for_decision(
             client.sendall(encoded)
             client.shutdown(socket.SHUT_WR)
             received = b""
+            read_deadline = min(deadline, monotonic() + HOOK_DECISION_ADMISSION_SECONDS)
             while len(received) <= MAX_HOOK_INGRESS_RESPONSE_BYTES + MAX_HOOK_DECISION_BYTES:
-                remaining = deadline - monotonic()
+                remaining = read_deadline - monotonic()
                 if remaining <= 0.0:
                     break
                 client.settimeout(remaining)
@@ -528,13 +544,20 @@ def submit_hook_ingress_for_decision(
                 if not chunk:
                     break
                 received += chunk
-            head, newline, rest = received.partition(b"\n")
-            disposition = decode_hook_ingress_response(head + newline)
+                if disposition is HookIngressDisposition.UNAVAILABLE:
+                    head, newline, _ = received.partition(b"\n")
+                    if newline:
+                        disposition = decode_hook_ingress_response(head + newline)
+                        if disposition is not HookIngressDisposition.ACCEPTED:
+                            break
+                        read_deadline = deadline
             if disposition is HookIngressDisposition.UNAVAILABLE:
                 return HookIngressDisposition.SUBMISSION_AMBIGUOUS, None
-            return disposition, decode_hook_decision(rest)
+            return disposition, decode_hook_decision(received.partition(b"\n")[2])
         except Exception:
             if connected:
+                if disposition is HookIngressDisposition.ACCEPTED:
+                    return disposition, None
                 return HookIngressDisposition.SUBMISSION_AMBIGUOUS, None
             continue
         finally:

@@ -47,7 +47,9 @@ def test_changing_the_account_does_not_borrow_the_previous_alert():
     old = snapshot(account="account-old", remaining=25)
     new = snapshot(account="account-new", remaining=10)
     old_key = pace_window_key(old, old.lanes[0])
-    alerts = critical_pace_transitions((old,), (new,), now=NOW, seen_keys=frozenset({old_key}))
+    assert critical_pace_transitions((old,), (new,), now=NOW, seen_keys=frozenset({old_key})) == ()
+    healthy_new = snapshot(account="account-new", remaining=55)
+    alerts = critical_pace_transitions((healthy_new,), (new,), now=NOW, seen_keys=frozenset({old_key}))
     assert len(alerts) == 1
     assert "account-new" not in alerts[0][0]
     assert "account-old" not in old_key

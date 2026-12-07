@@ -108,7 +108,7 @@ def test_readonly_regional_request_and_opaque_identity(preference, database, reg
         "Authorization": "Bearer synthetic-token"}, "body": {"profileArn": arn}, "timeout": 10})]
     assert hashlib.sha256(database.read_bytes()).hexdigest() == before
     assert sorted(path.name for path in database.parent.iterdir()) == ["data.sqlite3"]
-    assert result.account_discriminator.startswith("kiro-profile-credential:")
+    assert result.account_discriminator.startswith("kiro-profile:")
     assert "synthetic-token" not in result.account_discriminator
     assert arn not in result.account_discriminator
 
@@ -195,14 +195,14 @@ def test_missing_database_is_not_created(preference, tmp_path):
     assert not missing.exists()
 
 
-def test_identical_credentials_in_separate_source_paths_do_not_merge(preference, database):
+def test_the_same_profile_keeps_its_identity_at_a_different_path(preference, database):
     other = database.parent / "other.sqlite3"
     other.write_bytes(database.read_bytes())
     def transport(*args, **kwargs):
         return payload()
     first = collect_kiro(preference, observed_at=100, database_path=database, http_json=transport)
     second = collect_kiro(preference, observed_at=100, database_path=other, http_json=transport)
-    assert first.account_discriminator != second.account_discriminator
+    assert first.account_discriminator == second.account_discriminator
 
 
 def test_header_injection_in_cli_token_is_refused_before_request(preference, database):

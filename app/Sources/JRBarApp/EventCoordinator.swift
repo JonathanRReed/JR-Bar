@@ -54,23 +54,31 @@ final class EventCoordinator {
     /// the daemon publishes `ask_opened` just ahead of that state — before
     /// it is posted without knowing the ask's verbs.
     static let askBannerWait: Duration = .seconds(1)
-    /// Ask banners waiting on that state, by identifier; a withdrawal
-    /// while one waits means it is never posted.
     var bannerSink: (@MainActor (EventDelivery.Notification, String?) -> Void)?
+    var bannerWithdrawSink: (@MainActor (String) -> Void)?
     var scheduleAskBannerDeadline: (@MainActor @escaping () -> Void) -> Task<Void, Never> = { expire in
         Task { @MainActor in
             do { try await Task.sleep(for: EventCoordinator.askBannerWait) } catch { return }
             expire()
         }
     }
-    private struct WaitingBanner {
-        let token: UUID
-        let notification: EventDelivery.Notification
+    private struct AskBannerKey: Hashable, Sendable {
         let session: String
         let request: String?
-        let deadline: Task<Void, Never>
     }
-    private var waitingAskBanners: [String: WaitingBanner] = [:]
+    private typealias BannerStateVersion = (generation: Int, revision: UInt64)
+    private struct AskBanner {
+        let token: UUID
+        var notification: EventDelivery.Notification
+        let registeredRevision: UInt64
+        var matchedVersion: BannerStateVersion?
+        let connectedAt: Date
+        var deadline: Task<Void, Never>?
+    }
+    private var askBanners: [AskBannerKey: AskBanner] = [:]
+    private var watchingBannerState = false
+    private var quietedRequests: Set<String> = []
+    var askWithdrawalSink: ((String) -> Void)?
     /// Where a banner click's refused open is said — the panel is closed
     /// when a banner is clicked, so the delegate points it at the HUD.
     /// Unset, the refusal is only logged.
@@ -173,6 +181,7 @@ final class EventCoordinator {
     isolated deinit {
         silenceTimer?.invalidate()
         for held in heldAskNotices.values { held.deadline.cancel() }
+        for banner in askBanners.values { banner.deadline?.cancel() }
     }
 
     private var silenceEnabled: Bool {
@@ -264,39 +273,133 @@ final class EventCoordinator {
         return AskVerbs.approves(ask) ? .ask : .plain
     }
 
-    /// Posts an ask banner once the state carrying its ask has landed (or
-    /// `askBannerWait` has passed), in the category that ask's verbs
-    /// allow and pinned to its request. Time-sensitive either way: the
-    /// category drops the actions, never the urgency of "X needs you".
+    /// An ask banner belongs to one request until it is withdrawn. Give
+    /// each submission its own system identifier so a late callback can
+    /// only remove the banner it was submitting.
     func deliverAskBanner(_ notification: EventDelivery.Notification, session: String, request: String?) {
+        guard let connectedAt = core.connectedAt else { return }
+        let key = AskBannerKey(session: session, request: request)
+        retireAskBanner(key)
+        guard liveAsk(for: key)?.isQuieted != true else { return }
         let token = UUID()
-        waitingAskBanners.removeValue(forKey: notification.identifier)?.deadline.cancel()
+        var owned = notification
+        owned.identifier += ":\(token.uuidString)"
+        owned.session = session
         let deadline = scheduleAskBannerDeadline { [weak self] in
-            guard let self, self.waitingAskBanners[notification.identifier]?.token == token else { return }
-            self.finishAskBanner(notification.identifier)
+            guard let self, self.askBanners[key]?.token == token else { return }
+            self.finishAskBanner(key)
         }
-        waitingAskBanners[notification.identifier] = WaitingBanner(
-            token: token, notification: notification, session: session, request: request, deadline: deadline)
+        askBanners[key] = AskBanner(token: token, notification: owned, registeredRevision: core.stateRevision,
+                                    connectedAt: connectedAt, deadline: deadline)
         deliverReadyAskBanners()
     }
 
     func deliverReadyAskBanners() {
-        for (id, waiting) in waitingAskBanners {
-            if NotificationBridge.liveAsk(session: waiting.session, request: waiting.request, in: core.openAsks) != nil {
-                finishAskBanner(id)
+        guard core.connection.isConnected else {
+            clearAskBanners()
+            return
+        }
+        let version = bannerStateVersion
+        for (key, banner) in askBanners {
+            guard banner.connectedAt == core.connectedAt else {
+                retireAskBanner(key)
+                continue
+            }
+            if let ask = liveAsk(for: key) {
+                if ask.isQuieted { retireAskBanner(key) }
+                else if banner.deadline != nil { finishAskBanner(key) }
+                else if banner.matchedVersion.map({ version > $0 }) ?? true {
+                    askBanners[key]?.matchedVersion = version
+                }
+            } else if bannerStateCaughtUp(banner, at: version) {
+                retireAskBanner(key)
+            } else if banner.deadline == nil, banner.matchedVersion != nil || version.generation == 0 {
+                watchForBannerState()
             }
         }
     }
 
-    private func finishAskBanner(_ id: String) {
-        guard let waiting = waitingAskBanners.removeValue(forKey: id) else { return }
-        waiting.deadline.cancel()
-        let ask = NotificationBridge.liveAsk(session: waiting.session, request: waiting.request, in: core.openAsks)
-        var banner = waiting.notification
-        banner.category = Self.bannerCategory(for: ask)
-        let request = ask?.request ?? waiting.request
-        if let bannerSink { bannerSink(banner, request) }
-        else { notifications.deliver(banner, request: request, timeSensitive: true) }
+    private func liveAsk(for key: AskBannerKey) -> CoreAsk? {
+        NotificationBridge.liveAsk(session: key.session, request: key.request, in: core.openAsks)
+    }
+
+    private var bannerStateVersion: BannerStateVersion {
+        let generation = core.state?.generation ?? 0
+        // Legacy frames omit the generation. Use their local receipt order.
+        return (generation, generation == 0 ? core.stateRevision : 0)
+    }
+
+    private func bannerStateCaughtUp(_ banner: AskBanner, at version: BannerStateVersion) -> Bool {
+        if let matched = banner.matchedVersion { return version > matched }
+        // A newer frame can still predate the ask. Wait for a match
+        // before using its generation to judge a removal.
+        return version.generation == 0 && version.revision > banner.registeredRevision
+    }
+
+    private func canPostAskBanner(_ key: AskBannerKey, token: UUID) -> Bool {
+        guard core.stateRejected == nil, core.state?.rosterIsStale != true,
+              let banner = askBanners[key], banner.token == token, banner.connectedAt == core.connectedAt else {
+            return false
+        }
+        if let ask = liveAsk(for: key) { return !ask.isQuieted }
+        let version = bannerStateVersion
+        guard !bannerStateCaughtUp(banner, at: version) else { return false }
+        if version.generation > 0 { return true }
+        return NotificationBridge.liveAsk(session: key.session, request: nil, in: core.openAsks) == nil
+    }
+
+    private func finishAskBanner(_ key: AskBannerKey) {
+        guard var banner = askBanners[key], let deadline = banner.deadline else { return }
+        guard canPostAskBanner(key, token: banner.token) else {
+            retireAskBanner(key)
+            return
+        }
+        deadline.cancel()
+        let ask = liveAsk(for: key)
+        banner.deadline = nil
+        let version = bannerStateVersion
+        if ask != nil { banner.matchedVersion = version }
+        banner.notification.category = Self.bannerCategory(for: key.request == nil ? nil : ask)
+        askBanners[key] = banner
+        let token = banner.token
+        if let bannerSink { bannerSink(banner.notification, key.request) }
+        else {
+            notifications.deliver(banner.notification, request: key.request, timeSensitive: true) { [weak self] in
+                self?.canPostAskBanner(key, token: token) == true
+            }
+        }
+        if ask == nil, version.generation == 0 { watchForBannerState() }
+    }
+
+    /// Unmatched posted banners share one wait for the next state update.
+    private func watchForBannerState() {
+        guard !watchingBannerState else { return }
+        watchingBannerState = true
+        withObservationTracking {
+            _ = core.stateRevision
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.watchingBannerState = false
+                self.deliverReadyAskBanners()
+            }
+        }
+    }
+
+    @discardableResult
+    private func retireAskBanner(_ key: AskBannerKey) -> Bool {
+        guard let banner = askBanners.removeValue(forKey: key) else { return false }
+        if let deadline = banner.deadline {
+            deadline.cancel()
+            return false
+        }
+        if let bannerWithdrawSink { bannerWithdrawSink(banner.notification.identifier) }
+        else { notifications.withdraw(identifier: banner.notification.identifier) }
+        return true
+    }
+
+    private func clearAskBanners() {
+        for key in Array(askBanners.keys) { retireAskBanner(key) }
     }
 
     /// The parts of `state` the toys and the HUD read below: the credits
@@ -307,6 +410,8 @@ final class EventCoordinator {
         _ = core.usage
         _ = core.asks
         _ = core.allSessions
+        _ = core.aggregate
+        _ = core.stateRejected
         _ = core.focus
         _ = core.power
         _ = core.connection
@@ -327,10 +432,15 @@ final class EventCoordinator {
                 if case .connected = self.core.connection {} else {
                     self.toys?.confetti.noteConnectionLost()
                 }
+                if self.core.stateRejected != nil || self.core.state?.rosterIsStale == true {
+                    self.reset()
+                } else {
+                    self.reconcileQuietedAsks()
+                }
                 self.reconcileHeldAskNotices()
                 self.deliverReadyAskBanners()
                 if let state = self.core.state {
-                    self.toys?.confetti.noteState(state)
+                    if !state.rosterIsStale { self.toys?.confetti.noteState(state) }
                     self.toys?.notchBuddy.noteState(state)
                     self.hud.announcements.noteDaemonFocus(active: state.focus?.observedActive,
                                                           identifiers: state.focus?.observedIdentifiers ?? [])
@@ -437,6 +547,27 @@ final class EventCoordinator {
         }
     }
 
+    func reconcileQuietedAsks() {
+        let current = core.openAsks.filter(\.isQuieted)
+        let newlyQuieted = current.filter { !quietedRequests.contains($0.id) }
+        quietedRequests = Set(current.map(\.id))
+        for ask in newlyQuieted {
+            guard let session = ask.session else { continue }
+            cancelHeldAskNotice(session: session)
+            withdrawAskBanner("ask:\(session)", request: ask.request)
+            toys?.notch.resolveAsk(session: session, request: ask.request)
+        }
+        guard !newlyQuieted.isEmpty,
+              !asksStillOpen || current.contains(where: { $0.session == lastEscalation?.session }) else { return }
+        lastEscalation = nil
+        sounds.stopChime()
+        if isPulsing {
+            isPulsing = false
+            onStatusPulse?(false)
+        }
+        toys?.notch.releaseTakeover()
+    }
+
     private func finishAskNotice(session: String, token: UUID) {
         guard let held = heldAskNotices[session], held.token == token else { return }
         let event = held.event
@@ -444,7 +575,7 @@ final class EventCoordinator {
         // Quiet only on evidence the ask ended: it was in the state and left,
         // or a newer state frame came without it. A state that has not caught
         // up by the deadline (a busy run loop) still gets the notice.
-        guard live || !(held.wasOpen || stateCaughtUp(with: held)) else {
+        guard live || !(held.wasOpen || stateCaughtUp(openedAt: held.event.at, since: held.stateAt)) else {
             dropHeldAskNotice(event, session: session)
             return
         }
@@ -458,9 +589,9 @@ final class EventCoordinator {
     /// frame queued before the ask can still arrive after its event, and
     /// that one says nothing about it. Older daemons send no times: then
     /// any frame after the ask counts.
-    private func stateCaughtUp(with held: HeldAskNotice) -> Bool {
-        if let opened = held.event.at, let built = core.state?.now { return built >= opened }
-        return core.lastStateAt != held.stateAt
+    private func stateCaughtUp(openedAt: Double?, since stateAt: Date?) -> Bool {
+        if let openedAt, let built = core.state?.now { return built >= openedAt }
+        return core.lastStateAt != stateAt
     }
 
     private func dropHeldAskNotice(_ event: CoreEvent, session: String) {
@@ -480,6 +611,9 @@ final class EventCoordinator {
     }
 
     private func deliver(_ event: CoreEvent) {
+        if ["ask_opened", "escalation_stage", "failed"].contains(event.kind),
+           core.stateRejected != nil || core.state?.rosterIsStale == true { return }
+        guard !EventPolicy.isQuietedAskEvent(event, state: core.state) else { return }
         let settings = core.settings.map { SettingsDocument($0.document) }
         let watching = askingPaneFrontmost(sessionID: event.session)
         let delivery = deliveryRules(EventPolicy.delivery(for: event, state: core.state, settings: settings,
@@ -488,7 +622,7 @@ final class EventCoordinator {
         // The ask the stage was about is answered: an app switch has no
         // noise left to re-decide for it.
         if event.kind == "ask_resolved", lastEscalation?.session == event.session { lastEscalation = nil }
-        apply(delivery, for: event)
+        let withdrewBanner = apply(delivery, for: event)
         confirmWatching(event, decidedWatching: watching)
         var summary = eventSummary(event)
         if delivery.isSilent { summary += " (quiet)" }
@@ -503,18 +637,22 @@ final class EventCoordinator {
             if delivery.chime == .stop, sounds.isChiming { parts.append("chime off") }
             // A delivery whose whole job is to take a banner away has
             // nothing else to name; the log said "event ask_resolved → ".
-            if parts.isEmpty, delivery.withdrawNotification != nil { parts.append("banner withdrawn") }
+            if parts.isEmpty, withdrewBanner { parts.append("banner withdrawn") }
             summary += parts.isEmpty ? " (quiet)" : " → " + parts.joined(separator: ", ")
         }
         core.appendLocalLog(summary)
         NSLog("JR-Bar: %@", summary)
     }
 
-    func apply(_ delivery: EventDelivery, for event: CoreEvent) {
-        if let sound = delivery.sound { sounds.play(sound, repeats: delivery.soundRepeats) }
+    @discardableResult
+    func apply(_ delivery: EventDelivery, for event: CoreEvent) -> Bool {
+        var withdrewBanner = false
+        if let sound = delivery.sound {
+            sounds.play(sound, repeats: delivery.soundRepeats,
+                        askSession: event.kind == "ask_opened" ? event.session : nil, request: event.request)
+        }
         if let identifier = delivery.withdrawNotification {
-            waitingAskBanners.removeValue(forKey: identifier)?.deadline.cancel()
-            notifications.withdraw(identifier: identifier)
+            withdrewBanner = withdrawAskBanner(identifier, request: event.request)
         }
         if let notification = delivery.notification {
             if notification.category == .ask, let session = notification.session {
@@ -559,6 +697,20 @@ final class EventCoordinator {
                 toys?.notch.releaseTakeover()
             }
         }
+        return withdrewBanner
+    }
+
+    @discardableResult
+    private func withdrawAskBanner(_ id: String, request: String?) -> Bool {
+        guard id.hasPrefix("ask:") else {
+            notifications.withdraw(identifier: id)
+            return true
+        }
+        let session = String(id.dropFirst(4))
+        sounds.cancelAskBurst(session: session, request: request)
+        let withdrew = retireAskBanner(AskBannerKey(session: session, request: request))
+        askWithdrawalSink?(id)
+        return withdrew
     }
 
     /// The ask the event names is on screen: the user is already looking
@@ -661,12 +813,14 @@ final class EventCoordinator {
     }
 
     private var asksStillOpen: Bool {
-        (core.state?.asks.isEmpty == false) || (core.state?.mainSessions.contains { $0.ask != nil } ?? false)
+        core.state?.hasAlertingAsks == true
     }
 
     /// The daemon went away: nothing is escalating any more, and a
     /// takeover card's Approve would answer a daemon that is gone.
     func reset() {
+        clearAskBanners()
+        quietedRequests.removeAll()
         lastEscalation = nil
         heldEscalation = nil
         for held in heldAskNotices.values { held.deadline.cancel() }

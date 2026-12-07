@@ -77,6 +77,29 @@ def _server(sock_dir: Path, **overrides) -> CoreServer:
     return CoreServer(**kwargs)
 
 
+def test_core_does_not_bind_when_its_directory_cannot_be_made_private(sock_dir, monkeypatch) -> None:
+    import os
+
+    directory = sock_dir / "state"
+    directory.mkdir(mode=0o755)
+    directory.chmod(0o755)
+    instance = _server(directory)
+    real_chmod = os.chmod
+
+    def refuse_mode(path, mode, **kwargs):
+        if path == directory:
+            raise PermissionError("fixture refuses the mode change")
+        return real_chmod(path, mode, **kwargs)
+
+    monkeypatch.setattr(os, "chmod", refuse_mode)
+    try:
+        with pytest.raises(PermissionError, match="refuses the mode change"):
+            instance.start()
+        assert not instance.socket_path.exists()
+    finally:
+        instance.stop()
+
+
 @pytest.fixture
 def server(sock_dir: Path):
     instance = _server(sock_dir)
@@ -797,6 +820,7 @@ def test_event_queue_is_bounded_and_drops_oldest__and_1_more(sock_dir: Path,
     reads identically, so the path must be left alone and startup must
     refuse -- only ECONNREFUSED may unlink (ipc.py parity)."""
     import jrbar.core_server as core_server
+    from jrbar import ipc
 
     path = sock_dir / "core.sock"
     stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -822,8 +846,8 @@ def test_event_queue_is_bounded_and_drops_oldest__and_1_more(sock_dir: Path,
         def socket(*_args: object, **_kwargs: object) -> object:
             return _TimingOutProbe()
 
-    monkeypatch.setattr(core_server, "socket", _SocketModule)
-    with pytest.raises(OSError, match="unproven"):
+    monkeypatch.setattr(ipc, "socket", _SocketModule)
+    with pytest.raises(TimeoutError, match="probe timed out under load"):
         core_server.CoreServer._unlink_stale(path)
     monkeypatch.undo()
     assert path.exists(), "an ambiguous probe must never remove the path"

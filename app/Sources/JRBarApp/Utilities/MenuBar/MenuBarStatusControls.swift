@@ -33,7 +33,7 @@ enum MenuBarCombinedMenu {
     nonisolated static func title(for item: MenuBarItem,
                                   section: MenuBarItemSection) -> String {
         var title = item.title.map { "\(item.displayName) · \($0)" } ?? item.displayName
-        if section == .alwaysHidden { title += " — always hidden" }
+        if section == .alwaysHidden { title += ": always hidden" }
         return title
     }
 
@@ -122,6 +122,7 @@ enum MenuBarCardCopy {
                 : "\(name) is closed, so it is hiding no items."
         }
         if input.overlay == .showEverything { return "All items are showing for now." }
+        if input.positionHidingUnavailable { return "JR-Bar can't hide items on this menu bar right now." }
         if input.overlay == .hideEverything {
             return input.liveActivityNote ?? "JR-Bar is hiding every item it can for now."
         }

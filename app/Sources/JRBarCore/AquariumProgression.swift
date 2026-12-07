@@ -104,7 +104,7 @@ public enum AquariumAchievement: String, Codable, CaseIterable, Sendable {
         case .collector: return "Ten shop items owned."
         case .curator: return "Twenty-five shop items owned."
         case .level5: return "Reached tank level 5."
-        case .level9: return "Reached tank level 9 — the whole ladder."
+        case .level9: return "Reached tank level 9. The whole ladder."
         case .treasureHunter: return "Dug up a buried treasure."
         case .marathon: return "Four straight hours of working sessions."
         case .school: return "Six sub-agents swimming with one session at once."

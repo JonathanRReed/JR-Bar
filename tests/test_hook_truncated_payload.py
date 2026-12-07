@@ -3,8 +3,8 @@
 The compiled shim (hook/jrbar-hook.c) cannot forward a payload past 1 MiB. It
 hands the daemon the event, the session, the tool and ``"payload_truncated":
 true`` instead (tests/test_hook_shim_oversize.py covers that side). Here the
-daemon's half: that record is a PostToolUse that resolves the request its ask
-opened, a PermissionRequest that is shown as an ask, and an ask that is never
+daemon's half: a PostToolUse with the call ID settles the keyed ask, and a
+truncated PermissionRequest is shown as an ask. A truncated ask is never
 parked for a verdict, because its input cannot be shown to the person deciding.
 """
 
@@ -63,9 +63,9 @@ def _facts(provider: str, payload: dict[str, object]):
 
 def test_a_truncated_post_tool_use_resolves_the_request_its_ask_opened() -> None:
     """The ask was small; the PostToolUse carried a megabyte of screenshot. The
-    record keeps the call's own input, so it names the same request."""
-    ask_record, ask = _facts("claude", _payload("PermissionRequest"))
-    done_record, done = _facts("claude", _truncated("PostToolUse", tool_response=None))
+    record keeps the call ID, even without the input."""
+    ask_record, ask = _facts("claude", _payload("PermissionRequest", tool_use_id="ask-tool"))
+    done_record, done = _facts("claude", _truncated("PostToolUse", tool_input=None, tool_use_id="ask-tool"))
     assert len(ask.request_facts) == 1 and len(done.request_facts) == 1
     assert ask.request_facts[0].state is ProviderRequestState.LIVE
     assert done.request_facts[0].state is ProviderRequestState.RESOLVED
@@ -80,10 +80,10 @@ def test_a_truncated_post_tool_use_resolves_the_request_its_ask_opened() -> None
         opened.state, done, clock=ClockSample(done.observed_at_epoch + 1.0, 101.0, BOOT)
     )
     assert [request.phase for request in closed.state.requests] == [RequestPhase.RESOLVED]
-    assert ask_record.provider_request_id == done_record.provider_request_id
+    assert ask_record.provider_request_id == done_record.tool_result_id
 
 
-def test_an_oversize_ask_and_its_oversize_post_tool_use_name_the_same_request() -> None:
+def test_an_oversize_ask_without_a_call_id_is_visible() -> None:
     """A very large Write: the shim could not keep the input for either, so both
     records say only that it was cut down. The ask is still shown, as an ask."""
     _, ask = _facts("claude", _truncated("PermissionRequest", tool_name="Write", tool_input=None))
@@ -93,8 +93,7 @@ def test_an_oversize_ask_and_its_oversize_post_tool_use_name_the_same_request() 
     assert [item.identifier.value for item in ask.diagnostics] == []
 
     _, done = _facts("claude", _truncated("PostToolUse", tool_name="Write", tool_input=None))
-    assert done.request_facts[0].state is ProviderRequestState.RESOLVED
-    assert done.request_facts[0].key == ask.request_facts[0].key
+    assert not done.request_facts
 
     # Another tool, or another turn, is another question.
     _, other_tool = _facts("claude", _truncated("PermissionRequest", tool_name="Edit", tool_input=None))
@@ -113,14 +112,13 @@ def _huge(event: str, fingerprint: object, **fields: object) -> dict[str, object
 
 
 def test_two_different_oversize_asks_in_one_session_are_two_requests() -> None:
-    """Two huge Writes with both asks live: one PostToolUse resolves its own
-    request only, and the other ask is still waiting."""
+    """Two huge Writes stay live until there is settlement evidence."""
     _, ask_a = _facts("claude", _huge("PermissionRequest", FINGERPRINT_A))
     _, ask_b = _facts("claude", _huge("PermissionRequest", FINGERPRINT_B))
     _, done_a = _facts("claude", _huge("PostToolUse", FINGERPRINT_A))
     key_a, key_b = ask_a.request_facts[0].key, ask_b.request_facts[0].key
     assert key_a != key_b
-    assert done_a.request_facts[0].key == key_a
+    assert not done_a.request_facts
 
     state = empty_operator_state()
     for number, batch in enumerate((ask_a, ask_b, done_a)):
@@ -128,8 +126,7 @@ def test_two_different_oversize_asks_in_one_session_are_two_requests() -> None:
             state, batch, clock=ClockSample(batch.observed_at_epoch + number, 100.0 + number, BOOT)
         ).state
     phases = {request.key: request.phase for request in state.requests}
-    assert phases[key_a] is RequestPhase.RESOLVED
-    assert phases[key_b] is RequestPhase.LIVE_UNACKNOWLEDGED, "the second ask showed resolved while still waiting"
+    assert set(phases.values()) == {RequestPhase.LIVE_UNACKNOWLEDGED}
 
 
 def test_a_fingerprint_that_is_not_sixteen_lowercase_hex_digits_is_ignored() -> None:
@@ -196,11 +193,12 @@ def test_the_ingress_does_not_park_a_truncated_ask_even_when_it_asks_to_be_held(
 
 def test_a_truncated_post_tool_use_lets_go_of_the_hold_on_its_request() -> None:
     broker = DecisionBroker(watching=lambda _facts, _pid: False)
-    facts = permission_facts("claude", json.dumps(_payload("PermissionRequest")))
+    facts = permission_facts("claude", json.dumps(_payload("PermissionRequest", tool_use_id="ask-tool")))
     assert facts is not None
     slot = broker.park(facts, wait_limit_seconds=50.0)
     assert slot is not None
-    assert broker.observe("claude", json.dumps(_truncated("PostToolUse"))) == 1
+    assert broker.observe("claude", json.dumps(_truncated("PostToolUse"))) == 0
+    assert broker.observe("claude", json.dumps(_truncated("PostToolUse", tool_use_id="ask-tool"))) == 1
 
 
 def test_the_record_is_written_to_the_log_as_the_event_it_names(tmp_path: Path) -> None:
@@ -214,6 +212,6 @@ def test_the_record_is_written_to_the_log_as_the_event_it_names(tmp_path: Path) 
     rows = [json.loads(line) for line in log.read_text().splitlines()]
     assert [row["event_name"] for row in rows] == ["permission_request", "post_tool_use"]
     assert rows[0]["provider_request_id"].startswith("derived:")
-    assert rows[0]["provider_request_id"] == rows[1]["provider_request_id"]
+    assert rows[1]["provider_request_id"] is None
     assert all(row["provider_work_id"] == "session-1" for row in rows)
     assert "payload_truncated" not in log.read_text(), "the marker is not content to keep"

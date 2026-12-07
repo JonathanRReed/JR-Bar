@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import replace as dataclass_replace
 from datetime import datetime, timedelta, timezone
@@ -166,6 +167,7 @@ from .collector import (
     CLAUDE_TRANSCRIPT_PROVIDER,
     CODEX_TRANSCRIPT_PROVIDER,
     COMPLETED_VISIBLE_SECONDS,
+    LATEST_STATE_MAX_BYTES,
     AgentMonitor,
     LiveAgentMonitor,
     MonitorSnapshot,
@@ -180,6 +182,8 @@ from .colors import (
     program_for_projection,
     program_for_snapshot,
 )
+from .completion_inbox import completion_identity
+from .completion_hold_store import CompletionHold, load_completion_holds, save_completion_holds
 from .completions import (
     COMPLETION_NOTIFY_FRESHNESS_SECONDS as COMPLETION_NOTIFY_FRESHNESS_SECONDS,
 )
@@ -200,9 +204,13 @@ from .clear_agents_store import (
 )
 from .completions import (
     _ACTIVE_MODES,
+    SUBAGENT_HOLD_SECONDS,
+    CompletionBatch,
     canonical_current_statuses,
     detect_attention_transitions,
     detect_completion_batch,
+    worker_completion_times,
+    worker_ready_at,
 )
 from .credentials import (
     CLAUDE_CODE_KEYCHAIN,
@@ -1225,6 +1233,7 @@ NOTIFICATION_FOREGROUND_PRESENTATION_OPTIONS = 1 << 2
 BRIGHTNESS_WATCH_SECONDS = 3.0
 BRIGHTNESS_WATCH_MIN_DELTA = 3
 STATUS_BAR_DEVICE_POLL_SECONDS = 2.0
+DEVICE_INVENTORY_SCAN_TIMEOUT = max(4.0, STATUS_BAR_DEVICE_POLL_SECONDS * 3.0)
 # A stable volume inventory needs no 2s cadence: nothing about /Volumes
 # changes on a machine whose devices are already known, and the fast rate
 # exists for plug/unplug edges.
@@ -1513,27 +1522,54 @@ def replay_recent_debug_logs(
     providers: tuple[str, ...] = HOOK_PROVIDERS,
     max_lines: int = STATUS_BAR_STARTUP_REPLAY_LINES,
 ) -> int:
-    # Restoring the persisted canonical state already covers old events. The
-    # startup tail exists to recover sessions that changed while JR-Bar was
-    # stopped, so replay only the newest observation for each session/agent.
-    # Replaying every Pre/PostToolUse pair made startup cost grow with log
-    # volume and reduced the same large state hundreds of times.
+    """Recover the ordered hook suffix after the saved reducer watermarks."""
+    from .private_io import read_private_log_slice
+
+    recovering = monitor.latest_state_path is not None
+    checkpoints = {
+        (source.provider_id, mark.event_token.value, mark.occurred_at_epoch)
+        for source, mark in monitor.operator_state.source_watermarks
+        if source.adapter_id == "hooks"
+    }
+    checkpoint_providers = {provider for provider, _, _ in checkpoints}
     latest_by_status_key = {}
+    unapplied = []
     for provider in providers:
         try:
             path = detect_log_path(provider)
-            lines = read_recent_lines(path, max_lines) if path.exists() else []
+            if recovering:
+                text, _ = read_private_log_slice(
+                    path, cursor=None, max_bytes=LATEST_STATE_MAX_BYTES, tighten=False,
+                )
+                lines = text.splitlines()
+            else:
+                lines = read_recent_lines(path, max_lines)
+        except FileNotFoundError:
+            continue
         except Exception as exc:
             log_status_bar(f"startup_replay {provider} error: {exc}")
             continue
 
-        for line in lines:
+        suffix = []
+        for index, line in enumerate(reversed(lines)):
             record = parse_log_line(provider, line)
             if record is None:
                 continue
+            normalized = record.raw.get("record_kind") == "normalized"
+            if recovering and (normalized or provider in checkpoint_providers):
+                if normalized and (
+                    provider, record.raw["event_token"], record.raw["occurred_at_epoch"],
+                ) in checkpoints:
+                    break
+                suffix.append(record)
+                continue
+            # Legacy debug rows have no durable application identity.
+            if index >= max_lines:
+                continue
             previous = latest_by_status_key.get(record.status_key)
-            if previous is None or record.logged_at >= previous.logged_at:
+            if previous is None or record.logged_at > previous.logged_at:
                 latest_by_status_key[record.status_key] = record
+        unapplied.extend(reversed(suffix))
 
     selected = sorted(
         latest_by_status_key.values(),
@@ -1543,9 +1579,12 @@ def replay_recent_debug_logs(
             record.status_key,
         ),
     )
-    for record in selected:
-        monitor.ingest_record(record)
-    return len(selected)
+    if recovering and (selected or unapplied):
+        monitor.replay_startup_records((*selected, *unapplied))
+    else:
+        for record in selected:
+            monitor.ingest_record(record)
+    return len(selected) + len(unapplied)
 
 
 def refresh_timing_line(
@@ -1654,6 +1693,7 @@ class StatusBarController(NSObject):
         # ledger that cannot be read is only ever an empty section.
         self.activity_ledger = ActivityLedger()
         self.activity_ledger_path = default_activity_ledger_path()
+        self.completion_hold_path = self.activity_ledger_path.with_name("completion-holds.json")
         self._activity_ledger_loaded = False
         self._activity_ledger_revision = 0
         # agent_id -> epoch this refresh loop first saw the session in a
@@ -2710,9 +2750,14 @@ class StatusBarController(NSObject):
         # fire for the LAST session alive (the missed-celebration bug,
         # reproduced live with an injected session). The transition
         # detector's own freshness gate keeps replays silent.
-        self.track_completions(
+        released_completions = self.track_completions(
             (*snapshot.statuses, *snapshot.stale_statuses),
             operator_events=snapshot.operator_events,
+            now=snapshot.collected_at,
+        )
+        presentation_events = (
+            *(event for event in snapshot.operator_events if event.kind is not TransitionKind.COMPLETED),
+            *(released_completions or ()),
         )
         # Before set_status, so the menu bar never says "Idle" on a tick
         # where JR-Bar already knows it cannot hear anything.
@@ -2721,7 +2766,7 @@ class StatusBarController(NSObject):
         capacity = self.presentation_capacity_glance()
         resolved_glance = self.resolve_presentation_glance(
             projection,
-            operator_events=snapshot.operator_events,
+            operator_events=presentation_events,
             capacity=capacity,
             presentation_time=presentation_time,
         )
@@ -2754,7 +2799,7 @@ class StatusBarController(NSObject):
             led_display_kind,
             snapshot.statuses,
             projection=projection,
-            operator_events=snapshot.operator_events,
+            operator_events=presentation_events,
             capacity=capacity,
             presentation_time=presentation_time,
             resolved_glance=resolved_glance,
@@ -4609,11 +4654,17 @@ class StatusBarController(NSObject):
         # An ask that may be stale (``ask_lifetime``) is still shown, but it
         # earns no escalation: no ramp, no chime, no webhook, no new episode
         # when the daemon restarts. The person left it a long time ago.
+        canonical = getattr(self, "current_operator_state", None)
+        restored_episodes = {
+            request.key for request in canonical.requests if request.restored_episode
+        } if isinstance(canonical, CanonicalOperatorState) else set()
         current = {
             row.agent_id
             for row in projection.actionable_attention
             if row.agent_id
-            and not getattr(row, "ask_may_be_stale", False)
+            and not row.ask_may_be_stale
+            and not row.source_status.restored_ask
+            and row.request_key not in restored_episodes
             and (
                 row.request_key is None
                 or row.request_key not in acknowledged
@@ -4688,37 +4739,40 @@ class StatusBarController(NSObject):
         self._activity_ledger_revision += 1
         return self.activity_ledger
 
-    def _store_activity_ledger(self, ledger: ActivityLedger) -> None:
-        """Adopt a new ledger and persist it. Never raises into AppKit."""
+    def _store_activity_ledger(self, ledger: ActivityLedger) -> bool:
+        """Adopt a new ledger once it is durable."""
         if ledger is self.activity_ledger:
-            return
+            return True
+        path = getattr(self, "activity_ledger_path", None)
+        if path is not None:
+            try:
+                save_activity_ledger(path, ledger)
+            except Exception as exc:
+                log_status_bar(f"activity ledger save failed: {exc}")
+                return False
         self.activity_ledger = ledger
         self._activity_ledger_revision += 1
-        path = getattr(self, "activity_ledger_path", None)
-        if path is None:
-            return
-        try:
-            save_activity_ledger(path, ledger)
-        except Exception as exc:
-            log_status_bar(f"activity ledger save failed: {exc}")
+        return True
 
-    def record_activity_entries(self, entries: tuple[ActivityEntry, ...]) -> None:
-        """Fold a batch of facts into the ledger and persist the result.
-
-        The same edge also carries the opt-in moment webhooks: a ledger
-        entry exists exactly once per transition, so each ticked event
-        posts once and a refused batch posts nothing. ``completion`` is
-        deliberately absent from the map -- ``track_completions`` owns
-        that edge and already posts it."""
-        if not entries:
-            return
-        ledger = self.ensure_activity_ledger()
-        try:
-            updated = record_activities(ledger, tuple(entries))
-        except ActivityValidationError as exc:
-            log_status_bar(f"activity ledger refused an entry: {exc}")
-            return
-        self._store_activity_ledger(updated)
+    def record_activity_entries(
+        self, entries: tuple[ActivityEntry, ...], *,
+        before_notifying: Callable[[], bool] | None = None,
+        notify_entries: tuple[ActivityEntry, ...] | None = None,
+    ) -> bool:
+        """Write History, commit any durable delivery receipts, then notify."""
+        if entries:
+            ledger = self.ensure_activity_ledger()
+            try:
+                updated = record_activities(ledger, tuple(entries))
+            except ActivityValidationError as exc:
+                log_status_bar(f"activity ledger refused an entry: {exc}")
+                return False
+            if not self._store_activity_ledger(updated):
+                return False
+        if before_notifying is not None and not before_notifying():
+            return False
+        if notify_entries is not None:
+            entries = notify_entries
         for entry in entries:
             if entry.kind is ActivityKind.ASKED and getattr(self.settings, "ntfy_enabled", False) is True:
                 from .ntfy_alert import KIND_NEEDS_YOU
@@ -4742,6 +4796,8 @@ class StatusBarController(NSObject):
                 log_status_bar(
                     f"{event_key} webhook routing failed: {exc}"
                 )
+
+        return True
 
     def mark_activity_seen_now(self, epoch: float | None = None) -> None:
         """A look at History is the visit that clears "since you left"."""
@@ -4811,7 +4867,9 @@ class StatusBarController(NSObject):
             if not label:
                 continue
             duration: float | None = None
-            began = active_since.get(status.agent_id)
+            began = status.completion_began_at if kind is ActivityKind.COMPLETED else None
+            if began is None:
+                began = active_since.get(status.agent_id)
             if began is not None and occurred >= began:
                 duration = round(occurred - began, 1)
             try:
@@ -4824,6 +4882,11 @@ class StatusBarController(NSObject):
                         safe_activity_text(status.agent_id, 256) or None,
                         detail if detail != label else None,
                         duration,
+                        completion_id=(
+                            completion_identity(status.completion_event_key)
+                            if kind is ActivityKind.COMPLETED and status.completion_event_key is not None
+                            else None
+                        ),
                     )
                 )
             except (ActivityValidationError, OSError, OverflowError, ValueError):
@@ -4956,14 +5019,16 @@ class StatusBarController(NSObject):
                 log_status_bar(f"capacity detail refused: {exc}")
         return tuple(models)
 
-    def track_completions(self, statuses, *, operator_events=()) -> None:
+    def track_completions(
+        self, statuses, *, operator_events=(), now: datetime | None = None,
+    ) -> tuple[CanonicalOperatorEvent, ...]:
         """Detect completion transitions once and route each channel."""
         statuses = tuple(statuses or ())
         operator_events = tuple(operator_events or ())
         if not all(type(event) is CanonicalOperatorEvent for event in operator_events):
             operator_events = ()
-        completion_events = {
-            event.subject_key: event
+        ordered_completions = sorted((
+            event
             for event in operator_events
             if event.kind is TransitionKind.COMPLETED
             and type(event.subject_key) is WorkKey
@@ -4972,35 +5037,141 @@ class StatusBarController(NSObject):
                 InterruptionClass.IMPORTANT_OUTCOME,
                 InterruptionClass.COURTESY,
             }
-        }
-        self._notification_events_by_work_key = dict(
-            sorted(
-                completion_events.items(),
-                key=lambda item: item[1].occurred_at_epoch,
-                reverse=True,
-            )[:MAX_NOTIFICATION_ACTION_BINDINGS]
-        )
-        previous_modes = getattr(self, "last_agent_modes", {})
+        ), key=lambda event: (event.occurred_at_epoch, event.key))
+        completion_events = {event.subject_key: event for event in ordered_completions}
+        by_event_key = {event.key: event for event in ordered_completions}
+        previous_modes = dict(getattr(self, "last_agent_modes", {}) or {})
+        observed_at = now if now is not None else datetime.now(timezone.utc)
+        observed_epoch = observed_at.timestamp()
+        hold_path = getattr(self, "completion_hold_path", None)
+        pending = getattr(self, "_completion_holds", None)
+        if type(pending) is not dict:
+            pending = load_completion_holds(hold_path) if isinstance(hold_path, Path) else {}
+        held = set(pending)
         statuses_by_id = canonical_current_statuses(statuses)
-        current_modes = {
-            agent_id: status.mode for agent_id, status in statuses_by_id.items()
+        # A persisted stop can be newer than the latest snapshot. A
+        # session that is absent from both the roster and canonical state
+        # has no work left to announce.
+        state = getattr(self, "current_operator_state", None)
+        works = state.works_by_key if type(state) is CanonicalOperatorState else {}
+        recovered = []
+        for agent_id, receipt in pending.items():
+            row = statuses_by_id.get(agent_id)
+            key = receipt.event_key.subject_key if receipt.event_key is not None else None
+            work = works.get(key)
+            if (row is None and work is None) or (work is not None and work.cursor_worker):
+                held.discard(agent_id)
+                continue
+            if row is None or row.updated_at.timestamp() < receipt.stopped_at:
+                provider, _, session_id = agent_id.partition(":session:")
+                recovered.append(AgentStatus(
+                    provider, agent_id, provider_label(provider), AgentMode.COMPLETED,
+                    datetime.fromtimestamp(receipt.stopped_at, timezone.utc), "Stop",
+                    session_id=session_id, work_key=key,
+                ))
+        if recovered:
+            statuses = (*statuses, *recovered)
+            statuses_by_id = canonical_current_statuses(statuses)
+        for agent_id in tuple(held):
+            row = statuses_by_id.get(agent_id)
+            current_event = completion_events.get(row.work_key) if row is not None else None
+            if current_event is not None and current_event.key != pending[agent_id].event_key:
+                held.remove(agent_id)
+                previous_modes[agent_id] = AgentMode.WORKING
+        # The Stop owns its alert even when teardown was also ingested.
+        # Only the detector's copy of the row uses the Stop time and event.
+        def status_for_stop(status: AgentStatus, event: CanonicalOperatorEvent) -> AgentStatus:
+            return dataclass_replace(
+                status, mode=AgentMode.COMPLETED, session_ended=False, event_name="Stop",
+                updated_at=datetime.fromtimestamp(event.occurred_at_epoch, timezone.utc),
+                completion_began_at=event.began_at_epoch, completion_event_key=event.key,
+                request_key=None,
+            )
+
+        by_work = {status.work_key: status for status in statuses_by_id.values()}
+        restored_parents = {
+            status.agent_id for event in ordered_completions
+            if event.source_freshness is SourceFreshness.RESTORED
+            and (status := by_work.get(event.subject_key)) is not None
         }
+        workers = worker_completion_times(statuses, allow_stale_for=held | restored_parents, works=works)
+        activations = {}
+        for event in operator_events:
+            if event.kind is TransitionKind.BECAME_ACTIVE:
+                activations.setdefault(event.subject_key, []).append(event.occurred_at_epoch)
+        # The inbox survives a restart without the transient activation edges.
+        for event in ordered_completions:
+            if event.began_at_epoch is not None:
+                activations.setdefault(event.subject_key, []).append(event.began_at_epoch)
+        for key in completion_events:
+            work = works.get(key)
+            if work is not None and work.turn_started_at_epoch is not None:
+                activations.setdefault(key, []).append(work.turn_started_at_epoch)
+        stops = {}
+        earlier = []
+        for completion in ordered_completions:
+            status = by_work.get(completion.subject_key)
+            if status is None:
+                continue
+            receipt = pending.get(status.agent_id)
+            if receipt is not None and receipt.event_key == completion.key:
+                continue
+            stop = status_for_stop(status, completion)
+            if (
+                completion is completion_events[completion.subject_key]
+                and status.mode is AgentMode.COMPLETED
+            ):
+                if completion.began_at_epoch is not None or (
+                    status.session_ended and previous_modes.get(status.agent_id) is AgentMode.COMPLETED
+                ):
+                    previous_modes[status.agent_id] = AgentMode.WORKING
+                stops[status.agent_id] = stop
+            elif completion.began_at_epoch is not None:
+                # Match the separate-refresh path: a new turn absorbs a Stop
+                # that was still waiting for its workers when the prompt landed.
+                ready_at = worker_ready_at(workers, status.agent_id, completion.occurred_at_epoch)
+                if ready_at <= observed_epoch and not any(
+                    completion.occurred_at_epoch <= began < ready_at
+                    and completion.began_at_epoch < began
+                    for began in activations.get(completion.subject_key, ())
+                ):
+                    earlier.append((stop, ready_at))
+        if stops:
+            statuses = tuple(status for status in statuses if status.agent_id not in stops) + tuple(stops.values())
+            statuses_by_id.update(stops)
+        # Ingress can reduce both edges before the refresh sees either row.
+        # A matching canonical start proves the completion in that refresh.
+        active_edges = {
+            event.subject_key: event.occurred_at_epoch for event in operator_events
+            if event.kind is TransitionKind.BECAME_ACTIVE
+        }
+        for agent_id, status in statuses_by_id.items():
+            completion = completion_events.get(status.work_key)
+            began = active_edges.get(status.work_key)
+            if (
+                status.mode is AgentMode.COMPLETED
+                and completion is not None and began is not None
+                and began <= completion.occurred_at_epoch
+            ):
+                previous_modes[agent_id] = AgentMode.WORKING
+                self._session_active_since.setdefault(agent_id, began)
+        current_modes = {agent_id: status.mode for agent_id, status in statuses_by_id.items()}
         # Attended-session tracking (the T3 "unseen completions" idea):
         # a prompt you JUST typed means you are at that session's
         # terminal watching it -- its turn finishing is not news worth a
         # celebration sweep at you.
-        attended = getattr(self, "_attended_prompt_monotonic", None)
+        attended = getattr(self, "_attended_prompt_epoch", None)
         if attended is None:
-            attended = self._attended_prompt_monotonic = {}
-        prompt_now = time.monotonic()
+            attended = self._attended_prompt_epoch = {}
         for agent_id, status in statuses_by_id.items():
             if status.event_name == "UserPromptSubmit":
-                attended[agent_id] = prompt_now
+                prompted_at = status.updated_at.timestamp()
+                if prompted_at > attended.get(agent_id, float("-inf")):
+                    attended[agent_id] = prompted_at
         if len(attended) > 64:
             for stale_id in sorted(attended, key=attended.get)[: len(attended) - 64]:
                 del attended[stale_id]
         self.last_agent_modes = current_modes
-        observed_at = datetime.now(timezone.utc)
         # Stint tracking for ledger durations: ``_session_active_since``
         # remembers when this process first saw a session live. A session
         # already running on the FIRST tick (a daemon restart behind work
@@ -5008,7 +5179,6 @@ class StatusBarController(NSObject):
         # duration would be a guess. From the second tick on, a session
         # newly appearing live just started, and a ``SessionStart`` row
         # seeds on its own event time either way.
-        observed_epoch = observed_at.timestamp()
         active_since = self._session_active_since
         warm = getattr(self, "_activity_tracking_warm", False)
         for agent_id, status in statuses_by_id.items():
@@ -5029,53 +5199,177 @@ class StatusBarController(NSObject):
                         # and keeps its honest ``None`` duration.
                         active_since[agent_id] = observed_epoch
         self._activity_tracking_warm = True
+        prior_holds = {agent_id: pending[agent_id] for agent_id in held}
+        ready_times = {
+            agent_id: worker_ready_at(workers, agent_id, status.updated_at.timestamp())
+            for agent_id, status in statuses_by_id.items() if status.mode is AgentMode.COMPLETED
+        }
+        for agent_id, receipt in prior_holds.items():
+            ready_times[agent_id] = (
+                worker_ready_at(workers, agent_id, receipt.stopped_at)
+                or receipt.ready_after or receipt.stopped_at + SUBAGENT_HOLD_SECONDS
+            )
         batch = detect_completion_batch(
-            previous_modes,
-            tuple(statuses_by_id.values()),
-            observed_at,
+            previous_modes, statuses, observed_at, held=held,
+            confirmed={agent_id for agent_id in stops if previous_modes.get(agent_id) in _ACTIVE_MODES},
+            ready_times=ready_times,
+        )
+        next_pending = {}
+        for agent_id in held:
+            if agent_id in prior_holds:
+                next_pending[agent_id] = dataclass_replace(prior_holds[agent_id], ready_after=ready_times[agent_id])
+            else:
+                status = statuses_by_id[agent_id]
+                event = completion_events.get(status.work_key)
+                next_pending[agent_id] = CompletionHold(
+                    status.updated_at.timestamp(),
+                    status.completion_began_at if status.completion_began_at is not None else active_since.get(agent_id),
+                    event.key if event is not None else None,
+                    ready_times.get(agent_id),
+                    history_only=event is not None and event.history_only,
+                )
+        released = earlier
+        for status in batch.statuses:
+            receipt = prior_holds.get(status.agent_id)
+            if receipt is not None:
+                event = receipt.event
+                if event is not None:
+                    completion_events[event.subject_key] = event
+                    by_event_key[event.key] = event
+                    status = status_for_stop(status, event)
+                status = dataclass_replace(
+                    status,
+                    updated_at=datetime.fromtimestamp(receipt.stopped_at, timezone.utc),
+                    completion_began_at=receipt.started_at,
+                )
+            released.append((status, ready_times[status.agent_id]))
+        released.sort(key=lambda item: (item[0].agent_id, item[0].updated_at))
+        batch = CompletionBatch(tuple(status for status, _ in released))
+        self._notification_events_by_work_key = dict(
+            sorted(
+                completion_events.items(), key=lambda item: item[1].occurred_at_epoch, reverse=True,
+            )[:MAX_NOTIFICATION_ACTION_BINDINGS]
         )
         # What each finishing session last said, as one scrubbed line. It
         # rides the live ``completed`` event only (the ledger row stays
         # metadata) and is replaced by the next tick's batch.
-        self._completion_summaries = summaries_for_finished(batch.statuses)
-        # The ledger records BEFORE the early return below: an ask and an
-        # error are news whether or not anything completed on the same tick,
-        # and this is the one place that still holds the previous modes.
-        self.record_activity_entries(
-            (
-                *self.activity_entries_for_statuses(
-                    batch.statuses,
-                    ActivityKind.COMPLETED,
-                ),
-                *(
-                    entry
-                    for status in detect_attention_transitions(
-                        previous_modes,
-                        tuple(statuses_by_id.values()),
-                        observed_at,
-                    )
-                    for entry in self.activity_entries_for_statuses(
-                        (status,),
-                        ActivityKind.ASKED
-                        if status.mode == AgentMode.WAITING_FOR_INPUT
-                        else ActivityKind.CAPACITY_LIMITED
-                        if status.is_capacity_limited
-                        else ActivityKind.BLOCKED,
-                    )
-                ),
+        fresh = CompletionBatch(tuple(
+            status for status, ready_at in released
+            if not (
+                (event := by_event_key.get(status.completion_event_key)) is not None and event.history_only
             )
+            and is_recent(observed_at, datetime.fromtimestamp(max(
+                status.updated_at.timestamp(), ready_at,
+            ), timezone.utc), COMPLETION_NOTIFY_FRESHNESS_SECONDS)
+        ))
+        self._completion_summaries = summaries_for_finished(fresh.statuses)
+        snapshot = getattr(self, "last_snapshot", None)
+        recovered_attention = snapshot.recovered_attention_events if isinstance(snapshot, MonitorSnapshot) else ()
+        # Canonical edges survive an outage and a coalesced refresh.
+        # Keep the row heuristic only for surfaces without a canonical edge.
+        attention_entries = []
+        attention_notifications = []
+        edged = set()
+        requests = {request.key: request for request in state.requests} if type(state) is CanonicalOperatorState else {}
+        for event in (*operator_events, *recovered_attention):
+            if event.kind not in {TransitionKind.REQUEST_OPENED, TransitionKind.FAILED}:
+                continue
+            key = event.subject_key
+            work_key = key.work_key if type(key) is RequestKey else key
+            status = by_work.get(work_key)
+            if status is None:
+                continue
+            edged.add(status.agent_id)
+            at = datetime.fromtimestamp(event.occurred_at_epoch, timezone.utc)
+            edge_status = dataclass_replace(status, updated_at=at, terminal_cause=event.terminal_cause)
+            if event.kind is TransitionKind.REQUEST_OPENED:
+                request = requests.get(key)
+                if request is None or request.phase is not RequestPhase.LIVE_UNACKNOWLEDGED:
+                    continue
+                kind = ActivityKind.ASKED
+            else:
+                edge_status = dataclass_replace(edge_status, event_name="StopFailure")
+                kind = (
+                    ActivityKind.CAPACITY_LIMITED
+                    if edge_status.is_capacity_limited else ActivityKind.BLOCKED
+                )
+            entries = tuple(
+                dataclass_replace(entry, completion_id=completion_identity(event.key))
+                for entry in self.activity_entries_for_statuses((edge_status,), kind)
+            )
+            attention_entries.extend(entries)
+            if is_recent(observed_at, at, COMPLETION_NOTIFY_FRESHNESS_SECONDS) and not status.restored_ask:
+                attention_notifications.extend(entries)
+
+        for status in detect_attention_transitions(previous_modes, tuple(statuses_by_id.values()), observed_at):
+            if status.agent_id in edged:
+                continue
+            entries = self.activity_entries_for_statuses(
+                (status,),
+                ActivityKind.ASKED if status.mode is AgentMode.WAITING_FOR_INPUT
+                else ActivityKind.CAPACITY_LIMITED if status.is_capacity_limited else ActivityKind.BLOCKED,
+            )
+            attention_entries.extend(entries)
+            attention_notifications.extend(entries)
+
+        committed = False
+
+        def consume_receipts() -> bool:
+            nonlocal committed
+            if committed:
+                return True
+            if isinstance(hold_path, Path) and (
+                next_pending != pending or getattr(self, "_completion_holds_dirty", False) is True
+            ):
+                try:
+                    save_completion_holds(hold_path, next_pending)
+                except (OSError, ValueError) as exc:
+                    if getattr(self, "_completion_holds_dirty", False) is not True:
+                        log_status_bar(f"completion holds: could not save: {exc}")
+                    self._completion_holds_dirty = True
+                    self._completion_holds = pending | next_pending
+                    self._held_completions = set(self._completion_holds)
+                    return False
+                self._completion_holds_dirty = False
+            self._completion_holds = next_pending
+            self._held_completions = set(next_pending)
+            consume = snapshot.consume_activity_events if isinstance(snapshot, MonitorSnapshot) else None
+            committed = consume is None or consume()
+            return committed
+
+        history_entries = self.activity_entries_for_statuses(batch.statuses, ActivityKind.COMPLETED)
+        fresh_ids = {status.completion_event_key for status in fresh.statuses if status.completion_event_key}
+        fresh_tokens = {completion_identity(key) for key in fresh_ids}
+        fresh_rows = {(status.agent_id, status.updated_at.timestamp()) for status in fresh.statuses
+                      if status.completion_event_key is None}
+        notify_entries = tuple(attention_notifications) + tuple(
+            entry for entry in history_entries
+            if entry.completion_id in fresh_tokens
+            or (entry.completion_id is None and (entry.subject_id, entry.occurred_at_epoch) in fresh_rows)
         )
+        stored = self.record_activity_entries(
+            (*history_entries, *attention_entries),
+            before_notifying=consume_receipts, notify_entries=notify_entries,
+        )
+        if stored is False or not consume_receipts():
+            return ()
+        held = self._held_completions
         # Retire stints that ended: a session that left the live modes gets
         # a fresh clock next time it starts, and a session that vanished
         # frees its row. The recorded entries above already read the map,
         # so pruning here cannot rob a just-written row of its duration.
         for agent_id, status in statuses_by_id.items():
-            if agent_id in active_since and status.mode not in _ACTIVE_MODES:
+            if agent_id in active_since and status.mode not in _ACTIVE_MODES and agent_id not in held:
                 del active_since[agent_id]
         for gone in [key for key in active_since if key not in statuses_by_id]:
             del active_since[gone]
+        batch = fresh
         if not batch:
-            return
+            return ()
+        released_events = tuple(
+            by_event_key[status.completion_event_key] for status in batch.statuses
+            if status.completion_event_key in by_event_key
+        )
         log_status_bar(
             "completion batch: "
             + ", ".join(status.display_name for status in batch.statuses)
@@ -5110,6 +5404,9 @@ class StatusBarController(NSObject):
 
         if self.settings.completion_notification_enabled:
             for status in batch.statuses:
+                event = by_event_key.get(status.completion_event_key)
+                if event is not None:
+                    self._notification_events_by_work_key[event.subject_key] = event
                 try:
                     self.post_completion_notification(status)
                 except Exception as exc:
@@ -5142,7 +5439,7 @@ class StatusBarController(NSObject):
                     )
 
         if not self.settings.completion_sweep_enabled:
-            return
+            return released_events
 
         # The burst budget owns both halves of this: whether the sweep
         # may fire at all (courtesy -- held by a Focus or a Quiet Hour)
@@ -5152,23 +5449,22 @@ class StatusBarController(NSObject):
         # consumed above, so a Focus ending later must not replay it.
         hold = self.interrupt_hold_seconds(signals_module.SIGNAL_COMPLETION)
         if hold is None:
-            return
+            return released_events
         # Attended completions do not celebrate: you prompted this
         # session seconds ago, you are watching it finish. Only a
         # completion arriving AFTER you stepped away (no prompt within
         # the quiet window) earns the sweep.
-        sweep_now = time.monotonic()
         unattended = [
             status
             for status in batch.statuses
-            if sweep_now
-            - getattr(self, "_attended_prompt_monotonic", {}).get(
+            if observed_epoch
+            - getattr(self, "_attended_prompt_epoch", {}).get(
                 status.agent_id, float("-inf")
             )
             > ATTENDED_COMPLETION_QUIET_SECONDS
         ]
         if not unattended:
-            return
+            return released_events
         visual_status = unattended[0]
         self.completion_sweep_color = completion_color(visual_status)
         self.completion_sweep_until = time.monotonic() + hold
@@ -5185,6 +5481,7 @@ class StatusBarController(NSObject):
         if all_done and no_asks:
             self.all_clear_until = self.completion_sweep_until + 3.6
         self._reconcile_current_presentation_inputs()
+        return released_events
 
     def quiet_active(self) -> bool:
         """Compatibility read for the durable one-hour Mute override."""
@@ -5340,6 +5637,7 @@ class StatusBarController(NSObject):
                             if candidate.phase is RequestPhase.LIVE_UNACKNOWLEDGED
                             and candidate.next_actor is NextActor.USER
                             and candidate.source_freshness is SourceFreshness.FRESH
+                            and not candidate.restored_episode
                             and candidate.key not in quiet_requests
                         ),
                         None,
@@ -6041,7 +6339,7 @@ class StatusBarController(NSObject):
         """The asks the person dismissed locally (``ask_dismissals``)."""
         return self.ask_dismissals.keys()
 
-    def build_transcript_monitor(self) -> AgentMonitor | None:
+    def build_transcript_monitor(self) -> AgentMonitor:
         """The transcript-fallback scanner behind the Agents pane's
         "Watch ... transcripts" switches. Those switches used to save a
         setting nothing in the app ever read -- transcript scanning
@@ -6049,7 +6347,8 @@ class StatusBarController(NSObject):
         saw "fallback enabled" and a menu bar that stayed idle forever.
         This restricted AgentMonitor reads ONLY the transcript sources;
         ingest_transcript_fallback feeds its records into the live
-        monitor's own state machine on every refresh."""
+        monitor's own state machine on every refresh. Claude and Codex
+        permission asks also get targeted reads of their own transcripts."""
         wanted = {
             provider
             for provider, enabled in (
@@ -6060,24 +6359,24 @@ class StatusBarController(NSObject):
             )
             if enabled
         }
-        if not wanted:
-            return None
         sources = tuple(
             source
-            for source in default_sources(self.settings)
+            for source in (default_sources(self.settings) if wanted else ())
             if source.provider in wanted
         )
-        if not sources:
-            return None
         return AgentMonitor(
             sources=sources,
             acknowledged_requests_supplier=self._acknowledged_request_keys,
+            transcript_requests_supplier=self.monitor.transcript_requests,
+            transcript_extra_homes=self.settings.provider_extra_homes,
         )
 
     def ingest_transcript_fallback(self) -> None:
         monitor = getattr(self, "transcript_monitor", None)
         if monitor is None:
             return
+        for settlement in monitor.iter_targeted_settlements():
+            self.monitor.ingest_record(settlement)
         try:
             signature = monitor.input_signature()
         except Exception:
@@ -6870,6 +7169,24 @@ class StatusBarController(NSObject):
         events: tuple[CanonicalOperatorEvent, ...],
         state: CanonicalOperatorState | None,
     ) -> None:
+        store = getattr(self, "ask_dismissals", None)
+        if isinstance(store, AskDismissals):
+            changed = False
+            for event in events:
+                key = event.subject_key
+                if (
+                    event.kind in {TransitionKind.BECAME_ACTIVE, TransitionKind.BECAME_IDLE}
+                    and type(key) is WorkKey
+                    and key.source_key.adapter_id == "hooks"
+                    and key.source_key.source_instance_id == "global"
+                    and store.note_activity(key.source_key.provider_id, key.work_id.value, at=event.occurred_at_epoch)
+                ):
+                    changed = True
+            if changed and self.ask_dismissals_path is not None:
+                try:
+                    save_ask_dismissals(self.ask_dismissals_path, store)
+                except OSError as exc:
+                    log_status_bar(f"asks: could not save the resumed session: {exc}")
         history_kinds = {
             TransitionKind.BECAME_ACTIVE: HistoryEventKind.STARTED,
             TransitionKind.REQUEST_OPENED: HistoryEventKind.NEEDS_USER,
@@ -7092,11 +7409,10 @@ class StatusBarController(NSObject):
         return None
 
     def _request_still_live(self, request: object, generation: int) -> bool:
-        """Whether the daemon's canonical state still names that exact ask.
+        """Whether the daemon still allows terminal input for that exact ask.
 
-        Same request id, still in a live phase, and the state has only moved
-        forward. This is what stops a keystroke from landing on whatever
-        replaced a prompt that was answered in the terminal a moment ago.
+        The request needs a live phase and current attention. Recheck it
+        before typing in case the prompt was replaced or quieted after dispatch.
         """
         state = getattr(self, "current_operator_state", None)
         if state is None or getattr(state, "generation", -1) < generation:
@@ -7105,7 +7421,7 @@ class StatusBarController(NSObject):
         for candidate in getattr(state, "requests", ()):
             if candidate.key != key:
                 continue
-            return str(candidate.phase.value).startswith("live")
+            return str(candidate.phase.value).startswith("live") and not getattr(candidate, "quieted", False)
         return False
 
     def _local_answer_target(self, decision: str) -> LocalAnswerTarget:
@@ -7292,6 +7608,14 @@ class StatusBarController(NSObject):
         self.last_led_display_kind_by_device.pop(device_id, None)
         self.device_errors.pop(device_id, None)
         self.last_led_error = None
+
+    def rekey_led_controllers_for_device(self, old_id: str, new_id: str) -> None:
+        for entries in (
+            self.agent_led_controllers_by_device, self.battery_led_controllers_by_device,
+            self.last_led_display_kind_by_device, self.device_errors,
+        ):
+            if old_id in entries:
+                entries[new_id] = entries.pop(old_id)
 
     def agent_controller_for_device(self, device: StatusBarDevice) -> AgentLedController:
         controller = self.agent_led_controllers_by_device.get(device.device_id)
@@ -7635,7 +7959,12 @@ class StatusBarController(NSObject):
             for device_id, entry in current_by_id.items()
             if previous_by_id.get(device_id) != entry
         }
-        reset_ids.update(set(previous_by_id) - set(current_by_id))
+        rekeys = device_identity_rekeys(previous, signature)
+        for old_id, new_id in rekeys.items():
+            self.rekey_led_controllers_for_device(old_id, new_id)
+        disconnected_ids = sorted(previous_by_id.keys() - current_by_id.keys() - rekeys.keys())
+        reset_ids.difference_update(rekeys.values())
+        reset_ids.update(disconnected_ids)
         for device_id in sorted(reset_ids):
             self.reset_led_controllers_for_device(device_id)
 
@@ -7644,12 +7973,11 @@ class StatusBarController(NSObject):
             for device in devices
             if device.connected and device.device_id in reset_ids
         ]
-        disconnected_ids = sorted(set(previous_by_id) - set(current_by_id))
         if connected_names:
             log_status_bar(f"device connected: {', '.join(connected_names)}")
         if disconnected_ids:
             log_status_bar(f"device disconnected: {', '.join(disconnected_ids)}")
-        return True
+        return bool(reset_ids)
 
     def remember_connected_devices(self, devices: list[StatusBarDevice]) -> None:
         """Optimistic compare-and-set rather than a blind read-modify-write:
@@ -8702,6 +9030,9 @@ class StatusBarController(NSObject):
             return False
         return disposition is not SubmissionDisposition.REFUSED
 
+    def _discover_inventory_devices(self, excluded_roots):
+        return discover_devices(excluded_roots=excluded_roots) if excluded_roots else discover_devices()
+
     def _execute_os_poll_command(self, command: RuntimeWorkCommand) -> object:
         if command.domain is not RuntimeWorkerDomain.OS_POLL:
             raise ValueError("invalid OS poll command")
@@ -8723,10 +9054,10 @@ class StatusBarController(NSObject):
         if command.key == "device-inventory" and type(command.payload) is DeviceInventoryRequest:
             try:
                 excluded = tuple(set(command.payload.excluded_roots) | set(self.settings.disabled_device_paths()))
-                discovered = discover_devices(excluded_roots=excluded) if excluded else discover_devices()
+                discovered = self._discover_inventory_devices(excluded)
                 candidates = tuple(discovered)[:MAX_RUNTIME_PHYSICAL_DEVICES]
-            except Exception:
-                return DeviceInventoryResult((), "device inventory unavailable")
+            except Exception as exc:
+                return DeviceInventoryResult((), f"Device check failed: {exc}"[:256])
             return DeviceInventoryResult(candidates)
         if (
             command.key == "display-environment"
@@ -9999,7 +10330,8 @@ class StatusBarController(NSObject):
                 domain=RuntimeWorkerDomain.OS_POLL,
                 key="device-inventory",
                 generation=self._os_poll_generation,
-                deadline=now + max(4.0, STATUS_BAR_DEVICE_POLL_SECONDS * 3.0),
+                deadline=now + DEVICE_INVENTORY_SCAN_TIMEOUT,
+                accept_late_result=True,
                 payload=DeviceInventoryRequest(excluded_roots=self.settings.disabled_device_paths()),
             )
         )
@@ -10546,7 +10878,7 @@ class StatusBarController(NSObject):
         )
         is_running = self.keep_awake.process_running()
         if was_running != is_running:
-            log_status_bar(f"keep_awake={'active' if is_running else 'released'}")
+            log_status_bar_debug(f"keep_awake={'active' if is_running else 'released'}")
         if self.keep_awake.last_error != self.last_keep_awake_error:
             self.last_keep_awake_error = self.keep_awake.last_error
             if self.last_keep_awake_error:
@@ -11143,6 +11475,22 @@ def device_connection_signature(
     )
 
 
+def device_identity_rekeys(previous, current) -> dict[str, str]:
+    """A mount-path ID and a serial ID can name the same mounted strip."""
+    previous_ids = {entry[0] for entry in previous}
+    current_ids = {entry[0] for entry in current}
+    departed = {(target, mount): identity for identity, target, mount in previous if identity not in current_ids}
+    rekeys = {}
+    for identity, target, mount in current:
+        old = departed.get((target, mount))
+        if (
+            mount != "missing" and old is not None and identity not in previous_ids
+            and Path(old).is_absolute() != Path(identity).is_absolute()
+        ):
+            rekeys[old] = identity
+    return rekeys
+
+
 def device_mount_key(root: Path) -> str:
     try:
         stat = root.stat()
@@ -11216,10 +11564,9 @@ def unseen_completions(
             collected_at=snapshot.collected_at,
             within_seconds=within_seconds,
             acknowledged_keys=clear_agents_state_for_target(target).acknowledged_keys,
-            attended_prompt_monotonic=getattr(
-                target, "_attended_prompt_monotonic", {}
+            attended_prompt_epoch=getattr(
+                target, "_attended_prompt_epoch", {}
             ),
-            now_monotonic=time.monotonic(),
             attended_quiet_seconds=ATTENDED_COMPLETION_QUIET_SECONDS,
         )
     )
@@ -11269,14 +11616,19 @@ def recent_statuses(snapshot) -> list[AgentStatus]:
     return statuses[:12]
 
 
-def ask_statuses(projection, settings=None) -> list[AgentStatus]:
+def ask_statuses(projection, settings=None, *, include_quieted=False) -> list[AgentStatus]:
     """Source rows for the projection's proven actionable requests."""
     if not isinstance(projection, AttentionProjection):
         projection = project_attention(
             projection,
             settings or AgentMonitorSettings(),
         )
-    return [row.source_status for row in projection.actionable_attention]
+    rows = [row.source_status for row in projection.actionable_attention]
+    if include_quieted:
+        rows.extend(row.source_status for row in projection.all_rows
+                    if row.source_status.ask_quieted
+                    and (not row.is_subagent or row.unlinked_worker or settings.subagent_asks_alert))
+    return rows
 
 
 _symbol_image_cache: dict[tuple[str, str], object] = {}

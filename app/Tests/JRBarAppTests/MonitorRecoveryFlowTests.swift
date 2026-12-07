@@ -46,8 +46,8 @@ struct MonitorRecoveryFlowTests {
         #expect(store.links.first { $0.id == "core" }?.tone == .good)
         core.handle(.disconnected(reason: "fixture closed"))
         utility.refreshSnapshot()
-        #expect(utility.status == .paused("Background service stopped"))
-        #expect(store.links.first { $0.id == "core" }?.subtitle == "Not connected")
+        #expect(utility.status == .paused("Background service unavailable"))
+        #expect(store.links.first { $0.id == "core" }?.subtitle == MonitorWords.unavailable)
     }
 
     @Test(.enabled(if: WindowsRenderProofTests.enabled))

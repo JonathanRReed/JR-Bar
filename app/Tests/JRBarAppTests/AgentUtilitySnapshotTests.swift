@@ -68,7 +68,7 @@ struct AgentUtilitySnapshotTests {
         var stored = AgentOverviewSettings()
         stored.enabled = true
         utility.settings = { stored }
-        #expect(utility.status == .paused("Background service stopped"))
+        #expect(utility.status == .paused("Background service unavailable"))
         core.handle(.connected)
         core.apply(.state(CoreState()))
         utility.refreshSnapshot()

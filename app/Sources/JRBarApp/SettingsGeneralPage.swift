@@ -22,23 +22,24 @@ struct GeneralPage: View {
     private var updates: some View {
         SettingGroup("Updates") {
             SettingRow(softwareUpdateSubtitle, subtitle: store.updaterAvailable ? nil : store.updaterHint) {
-                HStack {
-                    Button(SettingsFormRows.checkNow.title) { store.checkForUpdates() }
-                        .disabled(!store.updaterAvailable)
-                        .help(store.updaterHint ?? "Look for a newer JR-Bar")
-                    Menu {
-                        Picker(SettingsFormRows.updateChannel.title, selection: $store.updateChannel) {
-                            Text("Stable").tag("stable")
-                            Text("Beta").tag("beta")
-                        }
-                    } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .accessibilityLabel("Update channel")
-                    .id(SettingsStore.rowAnchor("Update channel"))
-                }
+                Button(SettingsFormRows.checkNow.title) { store.checkForUpdates() }
+                    .disabled(!store.updaterAvailable)
+                    .help(store.updaterHint ?? "Look for a newer JR-Bar")
             }
             .id(SettingsStore.rowAnchor("Check Now"))
+            // The channel in plain sight, with the one in force selected.
+            SettingRow(SettingsFormRows.updateChannel.title, subtitle: "Stable gets finished releases. Beta gets early builds first. Kept on this Mac.") {
+                Picker(SettingsFormRows.updateChannel.title, selection: $store.updateChannel) {
+                    Text("Stable").tag("stable")
+                    Text("Beta").tag("beta")
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 140)
+                .accessibilityLabel(SettingsFormRows.updateChannel.title)
+                .accessibilityValue(store.updateChannel == "beta" ? "Beta" : "Stable")
+            }
+            .id(SettingsStore.rowAnchor("Update channel"))
             Toggle(SettingsFormRows.checkAutomatically.title, isOn: Binding(
                 get: { store.automaticUpdateChecks }, set: { store.setAutomaticUpdateChecks($0) }
             ))
@@ -136,7 +137,7 @@ struct MenuBarStylePicker: View {
 
     private var markState: StatusMarkState {
         guard current == .mark || current == .markNumbers else { return StatusMarkState() }
-        guard store.isLive, let aggregate = store.core.state?.aggregate else {
+        guard store.isLive, let aggregate = store.core.aggregate else {
             return StatusMarkState()
         }
         let now = Date()

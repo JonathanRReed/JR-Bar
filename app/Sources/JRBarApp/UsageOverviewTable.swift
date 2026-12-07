@@ -91,16 +91,17 @@ struct UsageOverviewTable: View {
     }
 
     var quotaTotalsLine: String? {
-        let tokens = store.providers.reduce(0) { $0 + ($1.tokens?.total ?? 0) }
-        let cost = store.providers.reduce(0.0) { $0 + ($1.estimatedCostUSD ?? 0) }
+        let tokens = store.providers.reduce(0) { $0.saturatingAdd($1.tokens?.total ?? 0) }
+        let cost = UsageNumber.sum(store.providers.compactMap { UsageNumber.nonnegative($0.estimatedCostUSD) })
         var parts: [String] = []
         if tokens > 0 { parts.append("\(UsageFormat.tokens(tokens)) tokens") }
-        if showCost, cost > 0 { parts.append("≈ \(UsageFormat.cost(cost)) estimated") }
+        if showCost, let cost, cost > 0 { parts.append("≈ \(UsageFormat.cost(cost)) estimated") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ") + " across providers at last readings"
     }
 
     static func costLabel(_ day: UsageHistoryDay) -> String {
-        day.totalTokens > 0 && day.costUsd <= 0 ? "No price" : UsageFormat.cost(day.costUsd, currency: "USD")
+        guard let cost = UsageNumber.nonnegative(day.costUsd) else { return "—" }
+        return day.totalTokens > 0 && cost == 0 ? "No price" : UsageFormat.cost(cost, currency: "USD")
     }
 
     private var historyStates: [String: String] {
@@ -205,6 +206,7 @@ struct UsageOverviewChart: View {
     static func dayLabel(_ raw: String) -> String {
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.calendar = HistoryDayParse.wireCalendar(timeZone: .current)
         parser.timeZone = .current
         parser.defaultDate = Date(timeIntervalSince1970: 946_684_800)
         var parsed: Date?
@@ -236,10 +238,10 @@ struct UsageOverviewChart: View {
                     } label: {
                         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
                             Text(ProviderPalette.displayName(for: provider)).font(JRBarTokens.TypeStyle.caption.font)
-                            Text(UsageFormat.tokens(Int(total))).font(JRBarTokens.TypeStyle.heading.font).monospacedDigit()
+                            Text(UsageFormat.tokens(total)).font(JRBarTokens.TypeStyle.heading.font).monospacedDigit()
                         }.foregroundStyle(hidden.contains(provider) ? JRBarTokens.Ink.stale : color(provider, index: providers.firstIndex(of: provider) ?? 0))
                     }.buttonStyle(.plain)
-                    .accessibilityLabel("\(ProviderPalette.displayName(for: provider)), \(Int(total)) tokens")
+                    .accessibilityLabel("\(ProviderPalette.displayName(for: provider)), \(Int(clampingFinite: total).map(String.init) ?? "unknown") tokens")
                     .accessibilityValue(hidden.contains(provider) ? "Hidden" : "Shown")
                 }
             }
@@ -264,7 +266,7 @@ struct UsageOverviewChart: View {
             .chartXSelection(value: $selected)
             .chartYAxis { AxisMarks(position: .leading, values: axis.ticks) { value in
                 AxisGridLine().foregroundStyle(JRBarTokens.Ink.separator)
-                AxisValueLabel { if let number = value.as(Double.self) { Text(UsageFormat.tokens(Int(number))) } }
+                AxisValueLabel { if let number = value.as(Double.self) { Text(UsageFormat.tokens(number)) } }
                     .font(JRBarTokens.TypeStyle.caption.font)
             } }
             .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { value in
@@ -282,7 +284,7 @@ struct UsageOverviewChart: View {
                             if graph.labels.indices.contains(selected) { Text(graph.labels[selected]).fontWeight(.semibold) }
                             ForEach(providers.filter { !hidden.contains($0) }, id: \.self) { provider in
                                 if let value = data.byDay[selected]?.first(where: { $0.providerId == provider })?.value {
-                                    Text(ProviderPalette.displayName(for: provider) + " · " + UsageFormat.tokens(Int(value)))
+                                    Text(ProviderPalette.displayName(for: provider) + " · " + UsageFormat.tokens(value))
                                 }
                             }
                         }.font(JRBarTokens.TypeStyle.caption.font).padding(JRBarTokens.Space.sm).frame(width: width)

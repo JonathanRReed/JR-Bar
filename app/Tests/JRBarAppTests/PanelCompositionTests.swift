@@ -91,10 +91,31 @@ struct PanelCompositionTests {
         #expect(store.connectionDescription == "The background service is not running.")
         store.supervisorState = .backingOff(failures: 2, delay: 2.4)
         #expect(store.connectionTitle == MonitorWords.reconnecting)
-        #expect(store.connectionDescription == "The background service stopped. Restarting in 3 s.")
+        #expect(store.connectionDescription == "The background service stopped. A restart is scheduled.")
         store.supervisorState = .crashed(failures: 10)
-        #expect(store.coreCrashDetail == "The background service crashed 10 times. Restart it from the panel.")
-        #expect(ConnectionDot.spokenLabel(.fileFeeds) == MonitorWords.label)
+        #expect(store.coreCrashDetail == "The background service crashed 10 times.")
+        #expect(ConnectionDot.spokenLabel(.fileFeeds) == MonitorWords.unavailable)
+    }
+
+    @Test func supervisedStartupKeepsLastKnownCounts() {
+        let store = Self.store()
+        let latest = Data(#"{"agents":{"lifecycle_counts":{"waiting":1,"active":2}}}"#.utf8)
+        let fallback = AgentMonitorFeed.reduce(latest, now: store.now, fileModifiedAt: store.now)
+        store.fallbackState = fallback.state
+        store.fallbackDetail = fallback.detail
+        store.core.handle(.disconnected(reason: "connect: Connection refused"))
+        store.supervisorState = .running(pid: 123)
+
+        #expect(store.connectionTitle == MonitorWords.starting)
+        #expect(store.connectionDescription == "Waiting for the first update.")
+        #expect(store.headerWord == "Needs you")
+        #expect(store.headerCounts == "1 waiting on you · 2 working")
+        #expect(store.screenBarFocus.word == "Needs you")
+
+        store.core.handle(.connected)
+        store.core.apply(.state(CoreState()))
+        #expect(store.isLive)
+        #expect(store.connectionTitle == MonitorWords.connected)
     }
 
     static func session(_ id: String, provider: String = "claude", mode: String = "working",

@@ -43,6 +43,8 @@ def session_changes(previous, current):
             changes[identity] = row
             continue
         before = old[identity]
+        if row == before:
+            continue
         fields = {key: row.get(key) for key in row.keys() | before.keys()
                   if key not in row or key not in before or row[key] != before[key]}
         if fields:

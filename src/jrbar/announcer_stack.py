@@ -428,6 +428,7 @@ def _canonical_alerts(
             request.phase
             in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
             and request.next_actor is NextActor.USER
+            and not request.quieted
         ):
             continue
         row = work_rows.get(request.key.work_key)

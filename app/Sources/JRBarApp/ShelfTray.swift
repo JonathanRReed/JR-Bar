@@ -369,8 +369,8 @@ final class ShelfTrayModel {
             }
             if droppedItems > 0 {
                 evictionNotice = droppedItems == 1
-                    ? "Shelf full — \u{201C}\(names[0])\u{201D} dropped off (file untouched)"
-                    : "Shelf full — \(droppedItems) oldest items dropped off (files untouched)"
+                    ? "Shelf full: \u{201C}\(names[0])\u{201D} dropped off (file untouched)"
+                    : "Shelf full: \(droppedItems) oldest items dropped off (files untouched)"
             }
         }
         entries = known

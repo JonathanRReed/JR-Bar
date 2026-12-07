@@ -8,6 +8,7 @@ import json
 import os
 import re
 import stat
+import sys
 import threading
 import time
 import uuid
@@ -15,6 +16,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 PRIVATE_DIRECTORY_MODE = 0o700
@@ -328,8 +330,9 @@ def ensure_private_file(path: Path) -> Path:
             try:
                 opened = os.fstat(descriptor)
                 _require_opened_leaf(target, info, opened)
-                os.fchmod(descriptor, PRIVATE_FILE_MODE)
-                os.fsync(descriptor)
+                if stat.S_IMODE(opened.st_mode) != PRIVATE_FILE_MODE:
+                    os.fchmod(descriptor, PRIVATE_FILE_MODE)
+                    os.fsync(descriptor)
                 _require_leaf_identity(
                     target,
                     parent_descriptor,
@@ -534,6 +537,58 @@ def _chmod_leaf(
         os.close(descriptor)
 
 
+_SNAPSHOT_BLOCK_BYTES = 4096
+_SNAPSHOT_REUSE_MAX_BYTES = 2 * 1024 * 1024
+
+
+@lru_cache(maxsize=1)
+def _snapshot_clone():
+    if sys.platform != "darwin":
+        return None
+    import ctypes
+
+    clone = getattr(ctypes.CDLL(None), "fclonefileat", None)
+    if clone is not None:
+        clone.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32)
+        clone.restype = ctypes.c_int
+    return clone
+
+
+@contextmanager
+def _snapshot_source(target, parent, name, expected, payload, mode):
+    if (
+        expected is None
+        or max(expected.st_size, len(payload)) > _SNAPSHOT_REUSE_MAX_BYTES
+        or stat.S_IMODE(expected.st_mode) != mode
+    ):
+        yield None, []
+        return
+    descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+    try:
+        opened = os.fstat(descriptor)
+        _require_opened_leaf(target, expected, opened)
+        previous = os.pread(descriptor, _SNAPSHOT_REUSE_MAX_BYTES + 1, 0)
+        identity = (opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
+        current = os.fstat(descriptor)
+        if identity != (current.st_size, current.st_mtime_ns, current.st_ctime_ns):
+            yield None, []
+            return
+        _require_leaf_identity(target, parent, name, opened)
+        changes = []
+        for offset in range(0, len(payload), _SNAPSHOT_BLOCK_BYTES):
+            block = payload[offset:offset + _SNAPSHOT_BLOCK_BYTES]
+            if block != previous[offset:offset + len(block)]:
+                changes.append((offset, block))
+        if previous == payload:
+            yield descriptor, None
+        elif sum(len(block) for _, block in changes) * 2 <= len(payload):
+            yield descriptor, changes
+        else:
+            yield None, []
+    finally:
+        os.close(descriptor)
+
+
 def atomic_private_write(
     path: Path,
     data: str | bytes,
@@ -543,6 +598,8 @@ def atomic_private_write(
     durable_directory: bool = True,
     tighten_parent: bool = True,
     full_sync: bool = False,
+    reuse_snapshot_blocks: bool = False,
+    durable_file: bool = True,
 ) -> Path:
     """Publish a sensitive file atomically; optional create-only never replaces.
 
@@ -562,30 +619,69 @@ def atomic_private_write(
 
     ``durable_directory=False`` skips the directory flush after the rename:
     for a cache rebuilt from other records, a crash may then leave the
-    previous version in place, never a torn one."""
+    previous version in place, never a torn one.
+
+    ``reuse_snapshot_blocks=True`` can clone an existing bounded snapshot
+    and patch the changed blocks before the same flush and rename.
+
+    ``durable_file=False`` publishes an atomic, reconstructible checkpoint.
+    The caller must have synced the authoritative records elsewhere."""
     if mode not in (PRIVATE_FILE_MODE, PRIVATE_DIRECTORY_MODE):
         raise ValueError("private file mode must be 0o600 or 0o700")
+    if not durable_file and (durable_directory or full_sync):
+        raise ValueError("an unsynced checkpoint cannot request durable publication")
     payload = data.encode("utf-8") if isinstance(data, str) else bytes(data)
     with _private_parent(path, tighten=tighten_parent) as (target, parent_descriptor, name):
-        _require_private_leaf(target, parent_descriptor, name)
+        expected = _require_private_leaf(target, parent_descriptor, name)
         scratch_name = (
             f"{name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
         )
         descriptor = None
         scratch_identity: tuple[int, int] | None = None
         try:
-            descriptor = os.open(
-                scratch_name,
-                _open_flags(exclusive=True),
-                mode,
-                dir_fd=parent_descriptor,
-            )
+            changes = []
+            cloned = False
+            if reuse_snapshot_blocks and overwrite:
+                with _snapshot_source(target, parent_descriptor, name, expected, payload, mode) as (source, changes):
+                    if changes is None:
+                        if durable_directory:
+                            _flush(source, full=full_sync)
+                            _fsync_private_parent(parent_descriptor, full=full_sync)
+                        return target
+                    clone = _snapshot_clone() if source is not None else None
+                    if clone is not None:
+                        # macOS CLONE_NOOWNERCOPY. The source is an open fd.
+                        cloned = clone(source, parent_descriptor, os.fsencode(scratch_name), 2) == 0
+                        if cloned:
+                            copied = _require_private_leaf(target.with_name(scratch_name), parent_descriptor, scratch_name)
+                            scratch_identity = (copied.st_dev, copied.st_ino)
+                            # An outside writer can change the source after
+                            # the block comparison. In that case overwrite
+                            # the scratch fully before publishing it.
+                            source_now = os.fstat(source)
+                            if (source_now.st_size, source_now.st_mtime_ns, source_now.st_ctime_ns) != (
+                                expected.st_size, expected.st_mtime_ns, expected.st_ctime_ns,
+                            ):
+                                changes = None
+            if cloned:
+                flags = os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+            else:
+                flags = _open_flags(exclusive=True)
+            descriptor = os.open(scratch_name, flags, mode, dir_fd=parent_descriptor)
             opened = os.fstat(descriptor)
-            _require_opened_leaf(target.with_name(scratch_name), None, opened)
+            _require_opened_leaf(target.with_name(scratch_name), copied if cloned else None, opened)
             scratch_identity = (opened.st_dev, opened.st_ino)
             os.fchmod(descriptor, mode)
-            _write_all(descriptor, payload)
-            _flush(descriptor, full=full_sync)
+            if cloned and changes is not None:
+                for offset, block in changes:
+                    os.lseek(descriptor, offset, os.SEEK_SET)
+                    _write_all(descriptor, block)
+            else:
+                _write_all(descriptor, payload)
+            if cloned:
+                os.ftruncate(descriptor, len(payload))
+            if durable_file:
+                _flush(descriptor, full=full_sync)
             os.close(descriptor)
             descriptor = None
 
@@ -625,9 +721,36 @@ class _TransactionLeaf:
     parent_descriptor: int
     name: str
     original: bytes | None
-    original_mode: int | None
-    original_identity: tuple[int, int] | None
+    original_stat: os.stat_result | None
+    original_descriptor: int | None
+    preserve_metadata: bool = False
     published_identity: tuple[int, int] | None = None
+    published_stat: os.stat_result | None = None
+    removed: bool = False
+
+
+def _file_version(info: os.stat_result | None) -> tuple[int, ...] | None:
+    if info is None:
+        return None
+    return (info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns, info.st_mtime_ns)
+
+
+def _copy_config_metadata(source: int, destination: int, info: os.stat_result) -> None:
+    scratch = os.fstat(destination)
+    if (scratch.st_uid, scratch.st_gid) != (info.st_uid, info.st_gid):
+        os.fchown(destination, info.st_uid, info.st_gid)
+    os.fchmod(destination, stat.S_IMODE(info.st_mode))
+    if sys.platform == "darwin":
+        import ctypes
+
+        library = ctypes.CDLL(None, use_errno=True)
+        # COPYFILE_ACL | COPYFILE_XATTR. Keep the new contents and timestamps.
+        if library.fcopyfile(source, destination, None, (1 << 0) | (1 << 2)) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error))
+    elif hasattr(os, "listxattr"):
+        for attr in os.listxattr(source):
+            os.setxattr(destination, attr, os.getxattr(source, attr))
 
 
 @dataclass(slots=True)
@@ -701,7 +824,7 @@ class PrivateWriteTransaction:
         if current_identity != expected_identity:
             raise OSError(f"private file changed before transaction: {target}")
         original = None
-        original_mode = None
+        descriptor = None
         if info is not None:
             if info.st_size > max_original_bytes:
                 raise OSError("private file exceeds maximum size")
@@ -712,21 +835,20 @@ class PrivateWriteTransaction:
                 | getattr(os, "O_CLOEXEC", 0),
                 dir_fd=parent_descriptor,
             )
-            try:
-                opened = os.fstat(descriptor)
-                _require_opened_leaf(target, info, opened)
-                original = _read_bounded_descriptor(descriptor, max_original_bytes)
-                _require_leaf_identity(target, parent_descriptor, target.name, opened)
-                original_mode = stat.S_IMODE(opened.st_mode)
-            finally:
-                os.close(descriptor)
+            self._stack.callback(os.close, descriptor)
+            opened = os.fstat(descriptor)
+            _require_opened_leaf(target, info, opened)
+            original = _read_bounded_descriptor(descriptor, max_original_bytes)
+            info = _require_private_leaf(target, parent_descriptor, target.name)
+            if _file_version(info) != _file_version(opened):
+                raise OSError(f"private file changed before transaction: {target}")
         leaf = _TransactionLeaf(
             target=target,
             parent_descriptor=parent_descriptor,
             name=target.name,
             original=original,
-            original_mode=original_mode,
-            original_identity=current_identity,
+            original_stat=info,
+            original_descriptor=descriptor,
         )
         self._leaves[target] = leaf
         self._order.append(target)
@@ -740,6 +862,7 @@ class PrivateWriteTransaction:
         max_original_bytes: int,
         expected_identity: tuple[int, int] | None = None,
         expected_parent_identity: tuple[int, int] | None = None,
+        preserve_metadata: bool = False,
     ) -> tuple[int, int]:
         """Publish one leaf and return the exact published inode identity."""
         if self._closed:
@@ -751,14 +874,46 @@ class PrivateWriteTransaction:
             expected_identity=expected_identity,
             expected_parent_identity=expected_parent_identity,
         )
+        leaf.preserve_metadata |= preserve_metadata
+        if leaf.preserve_metadata:
+            self._require_editable_config(leaf)
+        self._require_current(leaf)
+        return self._publish(leaf, payload)
+
+    @staticmethod
+    def _require_editable_config(leaf: _TransactionLeaf) -> None:
+        if leaf.original_stat is not None and not (leaf.original_stat.st_mode & stat.S_IWUSR):
+            raise PermissionError(f"refusing read-only config: {leaf.target}")
+
+    @staticmethod
+    def _require_current(leaf: _TransactionLeaf) -> None:
+        expected = None if leaf.removed else leaf.published_stat or leaf.original_stat
         current = _require_private_leaf(leaf.target, leaf.parent_descriptor, leaf.name)
-        expected_current = leaf.published_identity or leaf.original_identity
-        current_identity = None if current is None else (current.st_dev, current.st_ino)
-        if current_identity != expected_current:
+        if _file_version(current) != _file_version(expected):
             raise OSError(f"private file changed during transaction: {leaf.target}")
-        published = self._publish(leaf, payload, PRIVATE_FILE_MODE)
-        leaf.published_identity = published
-        return published
+
+    def require_original(
+        self, path: Path, contents: bytes | None, *,
+        max_original_bytes: int, expected_identity: tuple[int, int] | None,
+        expected_parent_identity: tuple[int, int] | None,
+    ) -> None:
+        leaf = self._leaf(
+            path, max_original_bytes=max_original_bytes, expected_identity=expected_identity,
+            expected_parent_identity=expected_parent_identity,
+        )
+        if leaf.original != contents:
+            raise OSError(f"private file contents changed before transaction: {leaf.target}")
+
+    def remove(self, path: Path, *, preserve_metadata: bool = False) -> None:
+        """Remove a leaf already checked by `require_original`."""
+        leaf = self._leaves[Path(path).expanduser()]
+        leaf.preserve_metadata |= preserve_metadata
+        if leaf.preserve_metadata:
+            self._require_editable_config(leaf)
+        self._require_current(leaf)
+        os.unlink(leaf.name, dir_fd=leaf.parent_descriptor)
+        leaf.removed = True
+        _fsync_private_parent(leaf.parent_descriptor)
 
     def ensure_empty_file(
         self,
@@ -819,23 +974,18 @@ class PrivateWriteTransaction:
         errors: list[OSError] = []
         for target in reversed(self._order):
             leaf = self._leaves[target]
-            if leaf.published_identity is None:
+            if leaf.published_identity is None and not leaf.removed:
                 continue
             try:
-                current = _require_private_leaf(target, leaf.parent_descriptor, leaf.name)
-                current_identity = None if current is None else (current.st_dev, current.st_ino)
-                if current_identity != leaf.published_identity:
-                    raise OSError(f"private file changed before rollback: {target}")
+                self._require_current(leaf)
                 if leaf.original is None:
                     os.unlink(leaf.name, dir_fd=leaf.parent_descriptor)
                     _fsync_private_parent(leaf.parent_descriptor)
                 else:
-                    self._publish(
-                        leaf,
-                        leaf.original,
-                        leaf.original_mode or PRIVATE_FILE_MODE,
-                    )
+                    self._publish(leaf, leaf.original, rollback=True)
                 leaf.published_identity = None
+                leaf.published_stat = None
+                leaf.removed = False
             except OSError as exc:
                 errors.append(exc)
         if errors:
@@ -850,7 +1000,8 @@ class PrivateWriteTransaction:
         self,
         leaf: _TransactionLeaf,
         payload: bytes,
-        mode: int,
+        *,
+        rollback: bool = False,
     ) -> tuple[int, int]:
         scratch_name = (
             f"{leaf.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
@@ -867,17 +1018,27 @@ class PrivateWriteTransaction:
             opened = os.fstat(descriptor)
             _require_opened_leaf(leaf.target.with_name(scratch_name), None, opened)
             scratch_identity = (opened.st_dev, opened.st_ino)
-            os.fchmod(descriptor, mode)
             _write_all(descriptor, payload)
+            if leaf.preserve_metadata and leaf.original_descriptor is not None and leaf.original_stat is not None:
+                _copy_config_metadata(leaf.original_descriptor, descriptor, leaf.original_stat)
+            else:
+                mode = stat.S_IMODE(leaf.original_stat.st_mode) if rollback and leaf.original_stat else PRIVATE_FILE_MODE
+                os.fchmod(descriptor, mode)
             os.fsync(descriptor)
-            os.close(descriptor)
-            descriptor = None
+            staged = os.fstat(descriptor)
+            if not rollback:
+                opened_parent = os.fstat(leaf.parent_descriptor)
+                parent = _lstat(leaf.target.parent)
+                if parent is None or (parent.st_dev, parent.st_ino) != (opened_parent.st_dev, opened_parent.st_ino):
+                    raise OSError(f"private parent changed during transaction: {leaf.target.parent}")
+            self._require_current(leaf)
             _replace_private_leaf(
                 scratch_name,
                 leaf.name,
                 leaf.parent_descriptor,
             )
             leaf.published_identity = scratch_identity
+            leaf.published_stat = os.fstat(descriptor)
             published = _require_private_leaf(
                 leaf.target,
                 leaf.parent_descriptor,
@@ -885,7 +1046,9 @@ class PrivateWriteTransaction:
             )
             if published is None or (published.st_dev, published.st_ino) != scratch_identity:
                 raise OSError(f"private transaction publish changed: {leaf.target}")
-            leaf.published_identity = scratch_identity
+            if (published.st_mtime_ns, published.st_size) != (staged.st_mtime_ns, staged.st_size):
+                leaf.published_stat = staged
+                raise OSError(f"private transaction publish changed: {leaf.target}")
             _fsync_private_parent(leaf.parent_descriptor)
             return scratch_identity
         finally:
@@ -940,8 +1103,18 @@ def append_private_text(path: Path, text: str) -> Path:
     return path
 
 
+def _last_log_line_end(descriptor: int, size: int) -> int:
+    while size:
+        start = max(0, size - 65_536)
+        end = os.pread(descriptor, size - start, start).rfind(b"\n")
+        if end >= 0:
+            return start + end + 1
+        size = start
+    return 0
+
+
 def append_private_text_at(
-    path: Path, text: str, *, tighten_parent: bool = True
+    path: Path, text: str, *, tighten_parent: bool = True, repair_line_end: bool = False,
 ) -> tuple[int, int, int, int] | None:
     """Append like ``append_private_text``; returns ``(device, inode, start,
     end)`` of the bytes this call wrote, or None when that cannot be said
@@ -949,9 +1122,13 @@ def append_private_text_at(
     may sit between its pieces)."""
     with _private_parent(path, tighten=tighten_parent) as (target, parent_descriptor, name):
         expected = _require_private_leaf(target, parent_descriptor, name)
+        flags = _open_flags(append=True, exclusive=expected is None)
+        can_read = repair_line_end and (expected is None or bool(expected.st_mode & stat.S_IRUSR))
+        if can_read:
+            flags = (flags & ~os.O_WRONLY) | os.O_RDWR
         descriptor = os.open(
             name,
-            _open_flags(append=True, exclusive=expected is None),
+            flags,
             PRIVATE_FILE_MODE,
             dir_fd=parent_descriptor,
         )
@@ -962,17 +1139,47 @@ def append_private_text_at(
                 raise OSError(f"refusing private append to foreign-owned file: {target}")
             _fchmod_if_needed(descriptor, PRIVATE_FILE_MODE, opened)
             data = str(text).encode("utf-8")
-            written = os.write(descriptor, data) if data else 0
-            whole = written == len(data)
-            if not whole:
-                _write_all(descriptor, data[max(0, written):])
-            os.fsync(descriptor)
-            # O_APPEND leaves the offset at the end of this write, even when
-            # another process appended after it.
-            end = os.lseek(descriptor, 0, os.SEEK_CUR)
+            if repair_line_end:
+                # Remove only the unterminated record a killed appender
+                # never finished. Completed records stay in place.
+                fcntl.flock(descriptor, fcntl.LOCK_EX)
+                _require_leaf_identity(target, parent_descriptor, name, opened)
+                size = os.fstat(descriptor).st_size
+                if size:
+                    reader = descriptor
+                    if not can_read:
+                        reader = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                         dir_fd=parent_descriptor)
+                    try:
+                        _require_opened_leaf(target, opened, os.fstat(reader))
+                        if os.pread(reader, 1, size - 1) != b"\n":
+                            size = _last_log_line_end(reader, size)
+                            os.ftruncate(descriptor, size)
+                    finally:
+                        if reader != descriptor:
+                            os.close(reader)
+            try:
+                written = os.write(descriptor, data) if data else 0
+                whole = written == len(data)
+                if not whole:
+                    _write_all(descriptor, data[max(0, written):])
+                os.fsync(descriptor)
+                if repair_line_end and expected is None:
+                    _fsync_private_parent(parent_descriptor)
+                end = os.lseek(descriptor, 0, os.SEEK_CUR)
+            except OSError:
+                if repair_line_end:
+                    # Every hook appender takes this lock. An I/O error
+                    # leaves the old prefix intact for an individual retry.
+                    if expected is None:
+                        _require_leaf_identity(target, parent_descriptor, name, opened)
+                        os.unlink(name, dir_fd=parent_descriptor)
+                    else:
+                        os.ftruncate(descriptor, size)
+                raise
         finally:
             os.close(descriptor)
-        if not whole:
+        if not whole and not repair_line_end:
             return None
         return (opened.st_dev, opened.st_ino, end - len(data), end)
 
@@ -1092,6 +1299,8 @@ def read_private_log_slice(
     tighten_parent: bool | None = None,
     encoding: str = "utf-8",
     errors: str = "replace",
+    sync_read: bool = False,
+    through: tuple[int, int, int] | None = None,
 ) -> tuple[str, tuple[int, int, int]]:
     """(newly appended text, next cursor) for an append-only private log.
 
@@ -1129,6 +1338,10 @@ def read_private_log_slice(
                 _fchmod_if_needed(descriptor, PRIVATE_FILE_MODE, opened)
             identity = (opened.st_dev, opened.st_ino)
             size = opened.st_size
+            if through is not None:
+                if identity != through[:2] or through[2] > size:
+                    raise OSError("log changed before applying its appended line")
+                size = through[2]
             start = 0
             if (
                 cursor is not None
@@ -1140,7 +1353,7 @@ def read_private_log_slice(
                 start = size - max_bytes
             os.lseek(descriptor, start, os.SEEK_SET)
             chunks: list[bytes] = []
-            remaining = max_bytes
+            remaining = min(max_bytes, size - start)
             while remaining > 0:
                 chunk = os.read(descriptor, min(65_536, remaining))
                 if not chunk:
@@ -1154,6 +1367,8 @@ def read_private_log_slice(
                 opened,
             )
             payload = b"".join(chunks)
+            if sync_read and b"\n" in payload:
+                os.fsync(descriptor)
         finally:
             os.close(descriptor)
     boundary = payload.rfind(b"\n")

@@ -38,7 +38,8 @@ _SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 #: app's strings (``check_design_tokens.py`` "retired-page") and the
 #: daemon's (``tests/test_retired_page_names.py``).
 RETIRED_PAGES = re.compile(
-    r"Agents &\s+Usage|Devices &\s+Lighting|Effect Studio|Show a Demo Ask"
+    r"Agents &\s+Usage|Devices &\s+Lighting|Alerts &\s+Sounds|Utilities &\s+Toys|Effect Studio|Show a Demo Ask"
+    r"|(?<!System )Settings\s+[\u203a>]\s+(?:Providers|Devices|Shortcuts|Remote|Screen Bar|Usage|Menu Bar|Utilities)\b"
     r"|Settings\s+[\u203a>]\s+General\s+[\u203a>]\s+(?:Power|Advanced)|Setup \(Settings\s+[\u203a>]\s+General\)"
 )
 #: The pages people read: the user guide and the README.

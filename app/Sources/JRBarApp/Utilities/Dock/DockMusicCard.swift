@@ -91,7 +91,7 @@ struct DockMusicCard: View {
     @ViewBuilder private var status: some View {
         if player.stale {
             HStack(spacing: JRBarTokens.Space.sm) {
-                Text("Stale").jrbarType(.caption).foregroundStyle(.secondary)
+                Text("Stale").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 Button("Retry") { player.refresh() }.buttonStyle(DockCapsuleButtonStyle())
             }
         }
@@ -102,15 +102,15 @@ struct DockMusicCard: View {
             VStack(alignment: previewSize == .large ? .center : .leading, spacing: 0) {
                 Text(media.title).jrbarType(.title3).lineLimit(2)
                 if let artist = media.artist, !artist.isEmpty {
-                    Text(artist).jrbarType(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    Text(artist).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout).lineLimit(1)
                 }
                 if previewSize == .large, let album = media.album, !album.isEmpty {
-                    Text(album).jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(album).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1)
                 }
             }
             .multilineTextAlignment(previewSize == .large ? .center : .leading)
         } else {
-            Text(emptyMessage).jrbarType(.callout).foregroundStyle(.secondary)
+            Text(emptyMessage).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
         }
     }
 
@@ -132,7 +132,7 @@ struct DockMusicCard: View {
                 Image(nsImage: artwork).resizable().scaledToFill()
             } else {
                 Rectangle().fill(Color.primary.opacity(0.06))
-                    .overlay { Image(systemName: "music.note").jrbarType(.title).foregroundStyle(.secondary) }
+                    .overlay { Image(systemName: "music.note").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.title) }
             }
         }
     }
@@ -156,7 +156,7 @@ struct DockMusicCard: View {
                     Spacer()
                     Text("-" + DockEnhanceMath.clock(max(0, duration - elapsed)))
                 }
-                .jrbarType(.caption).monospacedDigit().foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).monospacedDigit()
             }
         }
     }
@@ -210,7 +210,7 @@ struct DockMusicCard: View {
             Text("\(Int(volumeDraft ?? level))%")
                 .jrbarType(.caption).monospacedDigit().frame(width: 34, alignment: .trailing)
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(JRBarTokens.Ink.secondary)
         .disabled(!player.canUseFullControls)
     }
 

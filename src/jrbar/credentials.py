@@ -348,7 +348,7 @@ class CodexTokens:
     account_label: str | None = None
 
     def __repr__(self) -> str:  # pragma: no cover - defensive
-        return f"CodexTokens(account_id={self.account_id!r}, tokens=<redacted>)"
+        return "CodexTokens(<redacted>)"
 
 
 def default_codex_auth_path() -> Path:

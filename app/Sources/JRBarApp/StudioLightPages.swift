@@ -144,7 +144,7 @@ struct StudioDevicesPage: View {
                     }
                     .padding(JRBarTokens.Space.md)
                 }
-                if settings.deviceEntries.isEmpty { Text("No devices configured").foregroundStyle(.secondary) }
+                if settings.deviceEntries.isEmpty { Text("No devices configured").foregroundStyle(JRBarTokens.Ink.secondary) }
             }.padding(JRBarTokens.Space.lg)
         }
     }

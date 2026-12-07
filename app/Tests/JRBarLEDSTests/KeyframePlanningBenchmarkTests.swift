@@ -6,9 +6,8 @@ import Testing
 /// `JRBAR_KEYFRAME_BENCHMARK=1 swift test --filter KeyframePlanningBenchmarkTests`.
 @Suite("Keyframe planning benchmark", .serialized)
 struct KeyframePlanningBenchmarkTests {
-    @Test("a maximum-span easing reports render time and plan size")
+    @Test("a maximum-span easing reports render time and plan size", .enabled(if: ProcessInfo.processInfo.environment["JRBAR_KEYFRAME_BENCHMARK"] == "1"))
     func maximumSpan() throws {
-        guard ProcessInfo.processInfo.environment["JRBAR_KEYFRAME_BENCHMARK"] == "1" else { return }
         let program = try LEDSProgram.parse("#ff4d40 60s ease\n#111827 60s ease", ledCount: 8)
         let sampler = LEDSSampler(program: program, ledCount: 8)
         #expect(sampler.motionEndsAt == 120)

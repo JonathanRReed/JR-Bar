@@ -21,9 +21,6 @@ from jrbar.hook_ingress_protocol import (
     encode_hook_ingress_response,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-SHIM = ROOT / "hook" / "build" / "jrbar-hook"
-
 
 @pytest.fixture
 def sock_dir(short_tmp_path):
@@ -35,15 +32,6 @@ def sock_dir(short_tmp_path):
         yield path
     finally:
         _shutil.rmtree(path, ignore_errors=True)
-
-
-@pytest.fixture(scope="module")
-def shim() -> Path:
-    if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
-        pytest.skip("clang not available")
-    if not SHIM.exists() or SHIM.stat().st_mtime < (ROOT / "hook" / "jrbar-hook.c").stat().st_mtime:
-        subprocess.run([str(ROOT / "hook" / "build.sh")], check=True, capture_output=True)
-    return SHIM
 
 
 class _FakeIngress:
@@ -100,6 +88,39 @@ def _run(shim: Path, state_dir: Path, provider: str, payload: str, *extra: str) 
         env=env,
         timeout=5,
     )
+
+
+def test_shim_spools_when_a_parent_of_xdg_state_home_is_missing(shim: Path, sock_dir: Path) -> None:
+    state_home = sock_dir / "new" / "tree" / "state"
+    payload = '{"hook_event_name":"Stop","session_id":"new-state"}'
+    env = {**os.environ, "HOME": str(sock_dir), "XDG_STATE_HOME": str(state_home)}
+    env.pop("JRBAR_STATE_DIR", None)
+    result = subprocess.run(
+        [str(shim), "--provider", "claude"], input=payload.encode(), env=env,
+        capture_output=True, timeout=5,
+    )
+
+    assert result.returncode == 0
+    spool = state_home / "jrbar" / "claude.pending.jsonl"
+    assert json.loads(spool.read_text())["payload"] == payload
+    for directory in [sock_dir / "new", state_home.parent, state_home, spool.parent]:
+        assert directory.stat().st_mode & 0o777 == 0o700
+
+
+def test_hook_with_closed_stdout_still_exits_zero(shim: Path, sock_dir: Path) -> None:
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        result = subprocess.run(
+            [str(shim), "--provider", "gemini"], input=b"{}",
+            env={**os.environ, "JRBAR_STATE_DIR": str(sock_dir)},
+            stdout=writer, stderr=subprocess.PIPE, timeout=5,
+        )
+    finally:
+        os.close(writer)
+
+    assert result.returncode == 0
+    assert json.loads((sock_dir / "gemini.pending.jsonl").read_text())["payload"] == "{}"
 
 
 def test_shim_sends_the_ingress_frame_with_its_parent_pid(shim: Path, sock_dir: Path) -> None:
@@ -173,7 +194,8 @@ def test_shim_never_fails_on_bad_arguments_or_oversize_input(shim: Path, sock_di
     big = b"x" * (1024 * 1024 + 1)
     result = _run(shim, sock_dir, "claude", big.decode())
     assert result.returncode == 0
-    assert not (sock_dir / "claude.pending.jsonl").exists()
+    row = json.loads((sock_dir / "claude.pending.jsonl").read_text())
+    assert json.loads(row["payload"]) == {"payload_unreadable": "oversize_identity_unreadable"}
 
 
 @pytest.mark.full_suite
@@ -246,11 +268,11 @@ def test_shim_appends_past_the_cap_when_the_spool_cannot_rotate(shim: Path, sock
     assert (overflow / "keep").exists()
     shutil.rmtree(overflow)
 
-    # --- scenario: the state directory is read-only (root renames regardless)
+    # --- scenario: the state directory is private and read-only (root renames regardless)
     if os.geteuid() == 0:
         return
     fill()
-    sock_dir.chmod(0o555)
+    sock_dir.chmod(0o500)
     try:
         spool_quickly('{"hook_event_name":"Stop","session_id":"read-only-state"}')
     finally:
@@ -685,3 +707,24 @@ def test_shim_does_not_hang_on_a_fifo_planted_where_it_reads_or_spools(shim: Pat
     # No daemon is listening, so the shim goes to spool the line.
     result = _run(shim, sock_dir, "claude", json.dumps({"hook_event_name": "Stop", "session_id": "s"}))
     assert result.returncode == 0
+
+
+def test_cut_short_send_publishes_the_spool_before_the_reader_gets_eof(shim, sock_dir, tmp_path):
+    source = Path(__file__).parent / "fixtures" / "hook_cut_short_interpose.c"
+    interposer = tmp_path / "hook-cut-short.dylib"
+    subprocess.run([
+        "/usr/bin/clang", "-dynamiclib", str(source),
+        "-o", str(interposer),
+    ], check=True, capture_output=True, timeout=30)
+    payload = '{"hook_event_name":"PostToolUse","session_id":"synthetic"}'
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind(str(sock_dir / "hook-ingress.sock"))
+        server.listen()
+        result = subprocess.run(
+            [str(shim), "--provider", "claude"],
+            input=payload.encode(), capture_output=True, timeout=5,
+            env=dict(os.environ, JRBAR_STATE_DIR=str(sock_dir), DYLD_INSERT_LIBRARIES=str(interposer)),
+        )
+    assert result.returncode == 0, "the socket closed before its spool line was visible"
+    records = (sock_dir / "claude.pending.jsonl").read_text().splitlines()
+    assert [json.loads(line)["payload"] for line in records] == [payload]

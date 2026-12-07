@@ -34,12 +34,10 @@ struct StatusMenuLinesTests {
         #expect(item.isHidden)
     }
 
-    @MainActor @Test func summaryVisibilityUsesConnectionAndState() throws {
+    @MainActor @Test func summaryVisibilityUsesKnownCounts() throws {
         _ = NSApplication.shared
         let controller = StatusItemController(desktop: DesktopServices())
         defer { controller.tearDown() }
-        controller.update(state: .working, detail: "2 working")
-        controller.setFeed(description: "Lights · Sample")
         let items = controller.preparedMenu().items
         try #require(items.count > 4)
         let summary = [items[1], items[2], items[4]]
@@ -49,9 +47,12 @@ struct StatusMenuLinesTests {
         #expect(summaryVisibility() == [false, false, false])
         #expect(monitor.attributedTitle?.string == MonitorWords.starting)
 
-        controller.setCore(connection: .connecting(attempt: 3), hasState: false, isLive: false)
-        #expect(summaryVisibility() == [false, false, false])
-        #expect(monitor.attributedTitle?.string == MonitorWords.reconnecting)
+        controller.update(state: .working, detail: "2 working")
+        controller.setFeed(description: "Lights · Sample")
+        controller.setCore(connection: .connecting(attempt: 3), hasState: false, isLive: false,
+                           supervisor: .running(pid: 123))
+        #expect(summaryVisibility() == [true, true, true])
+        #expect(monitor.attributedTitle?.string == MonitorWords.starting)
 
         controller.setCore(connection: .connecting(attempt: 3), hasState: true, isLive: false)
         #expect(summaryVisibility() == [true, true, true])
@@ -65,7 +66,72 @@ struct StatusMenuLinesTests {
 
         controller.setCore(connection: .disconnected(reason: "synthetic disconnect"), hasState: false, isLive: false)
         #expect(summaryVisibility() == [true, true, true])
-        #expect(monitor.attributedTitle?.string == "Background service unavailable")
+        #expect(monitor.attributedTitle?.string == MonitorWords.unavailable)
+    }
+
+    @MainActor @Test func menuKeepsTheLastCountWhenThePanelFallsBackToAnEmptyFeed() throws {
+        _ = NSApplication.shared
+        let core = CoreModel(socketPath: "/tmp/jrbar-status-count-unused.sock")
+        let suite = ScratchDefaults.suiteName("menu-count-reconnect")
+        defer { ScratchDefaults.remove(suite) }
+        let panel = PanelStore(core: core, draftsDefaults: ScratchDefaults.open(suite))
+        let controller = StatusItemController(desktop: DesktopServices())
+        defer { controller.tearDown() }
+        let items = controller.preparedMenu().items
+        try #require(items.count > 4)
+        let count = items[2]
+        let monitor = items[3]
+        func refresh() {
+            controller.setCore(connection: core.connection, hasState: core.state != nil, isLive: core.isLive)
+            controller.update(state: panel.aggregate, detail: panel.headerCounts)
+        }
+
+        core.handle(.connected)
+        core.apply(.state(CoreState(aggregate: CoreAggregate(active: 2))))
+        refresh()
+        #expect(count.attributedTitle?.string == "2 working")
+
+        core.handle(.disconnected(reason: "closed the socket"))
+        refresh()
+        core.handle(.connecting(attempt: 2))
+        refresh()
+        #expect(!count.isHidden)
+        #expect(count.attributedTitle?.string == "2 working · Last known")
+        #expect(monitor.attributedTitle?.string == MonitorWords.reconnecting)
+        panel.fallbackDetail = "Background service quiet"
+        refresh()
+        #expect(count.attributedTitle?.string == "2 working · Last known")
+
+        core.handle(.connected)
+        core.apply(.state(CoreState(aggregate: CoreAggregate(active: 3))))
+        refresh()
+        #expect(count.attributedTitle?.string == "3 working")
+        #expect(monitor.attributedTitle?.string == "Background service · Connected")
+    }
+
+    @MainActor @Test(.hangGuard) func lateFirstStateUsesTheOriginalSocket() async throws {
+        let fixture = try CoreCommandReplyFixture(holdFirstState: true)
+        do {
+            try await fixture.start()
+            let core = fixture.core
+            let suite = ScratchDefaults.suiteName("late-first-state")
+            defer { ScratchDefaults.remove(suite) }
+            let panel = PanelStore(core: core, draftsDefaults: ScratchDefaults.open(suite))
+            let pid = try #require(core.hello?.pid)
+            panel.supervisorState = .running(pid: Int32(pid))
+            #expect(panel.connectionTitle == MonitorWords.starting)
+            fixture.replyClock.advance(by: 10)
+            await drainMainQueue()
+            #expect(panel.connectionTitle == "Still waiting for the background service")
+            let reply = try await core.send("fixture_first_state")
+            #expect(reply.ok)
+            #expect(await fixture.until { core.isLive })
+            #expect(panel.connectionTitle == MonitorWords.connected)
+            await fixture.stop()
+        } catch {
+            await fixture.stop()
+            throw error
+        }
     }
 
     @Test func monitorLinesUseTheSharedWords() {
@@ -74,18 +140,90 @@ struct StatusMenuLinesTests {
         #expect(StatusMenuLines.monitor(.connecting(attempt: 1), hasState: false) == MonitorWords.starting)
         #expect(StatusMenuLines.monitor(.connecting(attempt: 3), hasState: false) == MonitorWords.reconnecting)
         #expect(StatusMenuLines.monitor(.disconnected(reason: "connect: Connection refused"), hasState: false)
-                == "JR-Bar's background service stopped")
-        #expect(StatusMenuLines.monitor(.idle, hasState: false) == "Background service · \(MonitorWords.notStarted)")
+                == MonitorWords.label)
+        #expect(StatusMenuLines.monitor(.idle, hasState: false) == MonitorWords.unavailable)
         #expect(StatusMenuLines.monitor(.disconnected(reason: "x"), hasState: false, supervisor: .crashed(failures: 10))
-                == "The background service crashed 10 times. Restart it from the panel.")
+                == MonitorWords.label)
         #expect(StatusMenuLines.monitor(.disconnected(reason: "x"), hasState: false,
                                         supervisor: .backingOff(failures: 2, delay: 1.5))
-                == "The background service stopped. Restarting in 2 s.")
+                == MonitorWords.label)
+        #expect(MonitorWords.menuHint(.disconnected(reason: "x"), supervisor: .backingOff(failures: 2, delay: 1.5))
+                .contains("A restart is scheduled."))
     }
 
     @Test func aConnectionProblemDoesNotClaimTheServiceStopped() {
         #expect(StatusMenuLines.monitor(.disconnected(reason: "permission denied"), hasState: false)
                 == "Background service unavailable")
+    }
+
+    @Test func occupiedSocketNamesTheOtherListenerUntilRecovery() {
+        #expect(StatusMenuLines.monitor(.idle, hasState: false, supervisor: .externalDaemon)
+            == "Background service unavailable")
+        #expect(MonitorWords.menuHint(.idle, supervisor: .externalDaemon)
+            .contains("Another process is using JR-Bar's background service socket."))
+        #expect(StatusMenuLines.monitor(.connected, hasState: true, supervisor: .running(pid: 42))
+            == "Background service · Connected")
+    }
+
+    @MainActor @Test func theAppWaitsForItsOwnDaemonBeforeConnecting() {
+        var transitions: [String] = []
+        let start = { transitions.append("connected") }
+        let stop = { transitions.append("disconnected") }
+
+        AppDelegate.updateCoreConnection(for: .idle, start: start, stop: stop)
+        #expect(transitions.isEmpty)
+        AppDelegate.updateCoreConnection(for: .externalDaemon, start: start, stop: stop)
+        AppDelegate.updateCoreConnection(for: .running(pid: 42), start: start, stop: stop)
+        #expect(transitions == ["disconnected", "connected"])
+    }
+
+    @Test func aRunningChildWithoutStateShowsStarting() {
+        let refused: CoreModel.Connection = .disconnected(reason: "connect: Connection refused")
+        #expect(StatusMenuLines.monitor(refused, hasState: false, supervisor: .running(pid: 123))
+                == MonitorWords.starting)
+    }
+
+    @MainActor @Test func firstStateDeadlineSurvivesRetriesAndResetsForANewChild() async {
+        let clock = TestReplyClock()
+        let core = CoreModel(socketPath: "/tmp/jrbar-startup-unused.sock", replyClock: clock.clock)
+        let suite = ScratchDefaults.suiteName("first-state")
+        defer { ScratchDefaults.remove(suite) }
+        let panel = PanelStore(core: core, draftsDefaults: ScratchDefaults.open(suite))
+        panel.supervisorState = .running(pid: 123)
+        core.handle(.connecting(attempt: 2))
+        #expect(panel.connectionTitle == MonitorWords.starting)
+        clock.advance(by: 9)
+        await drainMainQueue()
+        core.handle(.connected)
+        core.handle(.stateRejected("synthetic bad frame"))
+        #expect(!core.isLive)
+
+        clock.advance(by: 1)
+        await drainMainQueue()
+        core.handle(.connecting(attempt: 24))
+        #expect(panel.connectionTitle == "Still waiting for the background service")
+        #expect(StatusMenuLines.monitor(core.connection, hasState: false,
+                                        supervisor: panel.supervisorState, startup: core.supervisedStartup)
+                == "Still waiting for the background service")
+
+        core.handle(.connected)
+        core.apply(.hello(CoreHello(pid: 123)))
+        core.apply(.state(CoreState()))
+        #expect(panel.connectionTitle == MonitorWords.connected)
+        core.handle(.disconnected(reason: "synthetic disconnect"))
+        core.handle(.connecting(attempt: 1))
+        #expect(panel.connectionTitle == MonitorWords.reconnecting)
+        #expect(panel.connectionDescription == "The connection dropped. JR-Bar is reconnecting.")
+
+        panel.supervisorState = .running(pid: 124)
+        #expect(panel.connectionTitle == MonitorWords.starting)
+        core.handle(.connected)
+        core.apply(.hello(CoreHello(pid: 124)))
+        core.apply(.state(CoreState()))
+        clock.advance(by: 10)
+        await drainMainQueue()
+        #expect(core.isLive)
+        #expect(panel.connectionTitle == MonitorWords.connected)
     }
 
     @Test func noLineShowsRawText() {

@@ -25,6 +25,8 @@ struct AskAnnouncerTests {
     @Test("a new ask is spoken once, however often the same state arrives")
     func once() {
         let (announcer, spoken) = announcer()
+        announcer.note([CoreAsk(session: "claude:a", request: "r1", isQuieted: true)])
+        #expect(spoken().isEmpty)
         announcer.note([ask("r1")])
         announcer.note([ask("r1")])
         announcer.note([ask("r1"), ask("r2", session: "codex:b", summary: "Edit main.swift")])

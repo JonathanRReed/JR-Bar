@@ -5,21 +5,23 @@ from __future__ import annotations
 import json
 import math
 import os
+import select
 import socket
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import Final
 
 from . import audit
+from .hook_dedupe import ResidentDeduplicators
 from .hook_ingress_protocol import (
     HOOK_INGRESS_KIND_STATUSLINE,
     MAX_HOOK_INGRESS_WIRE_BYTES,
+    OVERSIZE_UNREADABLE_RECORDS,
     HookIngressDisposition,
     HookIngressRequest,
     decode_hook_ingress_request,
@@ -27,7 +29,7 @@ from .hook_ingress_protocol import (
     encode_hook_ingress_response,
     explain_hook_ingress_refusal,
 )
-from .hook_pending import PENDING_REPLAY_HORIZON_SECONDS, nudge_pending_drains
+from .hook_pending import PENDING_REPLAY_HORIZON_SECONDS, nudge_pending_drains, spool_failed_hook
 from .ipc import (
     ProviderRefreshHint,
     _accept_one,
@@ -38,7 +40,7 @@ from .ipc import (
     _same_uid_peer,
     _SocketPathGuard,
 )
-from .private_io import append_private_text, ensure_private_directory
+from .private_io import ensure_private_directory
 from .state_paths import default_state_dir
 
 # Outstanding hooks (running plus queued). 32 filled in ten seconds of
@@ -73,6 +75,8 @@ HOOK_BACKLOG_HOLD_LIMIT_SECONDS: Final = 300.0
 # How often a held worker looks up from the hold to see whether the service
 # is closing.
 HOOK_BACKLOG_HOLD_POLL_SECONDS: Final = 0.25
+_CHECKPOINT_IDLE_SECONDS = 2.0
+MAX_HOOKS_PER_LOG_SYNC: Final = 16
 
 
 class HookIngressOutcome(str, Enum):
@@ -144,6 +148,7 @@ class _AcceptedHook:
     sequence: int
     request: HookIngressRequest = field(repr=False)
     size: int = 0
+    admitted_at: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,10 +169,17 @@ class AppOwnedHookIngressProcessor:
         if not callable(self.refresh_hint_handler):
             raise ValueError("invalid hook ingress refresh handler")
 
-    def __call__(self, request: HookIngressRequest) -> object:
-        from .hook import process_hook_payload
+    def __call__(self, request: HookIngressRequest, *, admitted_at: float | None = None) -> object:
+        from .hook import HookProcessingOutcome, process_hook_payload
 
+        owned_request, infer_provider = _route_shim_hook(request, state_dir=self.confine_to)
+        if owned_request is None:
+            return HookProcessingOutcome.IGNORED
+        request = owned_request
         register_shim_process(request)
+        replay = _replay_arguments(request)
+        if admitted_at is not None and request.queued_at_epoch is None:
+            replay["admitted_at"] = admitted_at
         return process_hook_payload(
             request.provider,
             confined_log_path(request.provider, request.log_path, self.confine_to),
@@ -175,8 +187,55 @@ class AppOwnedHookIngressProcessor:
             refresh_hint_handler=self.refresh_hint_handler,
             appended_handler=self.appended_handler,
             deduplicator_for=self.deduplicator_for,
-            **_replay_arguments(request),
+            **({} if infer_provider else {"infer_provider": False}),
+            **replay,
         )
+
+    def batch_key(self, request: HookIngressRequest) -> tuple[str, str] | None:
+        if (
+            self.deduplicator_for is None
+            or request.queued_at_epoch is not None
+            or request.decide_ms is not None
+            or request.kind is not None
+            or request.observation_only
+            or request.payload_text in OVERSIZE_UNREADABLE_RECORDS
+        ):
+            return None
+        return request.provider, request.log_path
+
+    def process_batch(
+        self, requests: tuple[HookIngressRequest, ...], *, admitted_times: tuple[float, ...] | None = None,
+    ) -> tuple[object, ...]:
+        from .hook import process_live_hook_batch
+
+        first = requests[0]
+        owned_requests = list(requests)
+        times = admitted_times if admitted_times is not None else (None,) * len(requests)
+        received_times = tuple(
+            request.received_at_epoch if request.received_at_epoch is not None else admitted
+            for request, admitted in zip(requests, times, strict=True)
+        )
+
+        def route(position: int) -> tuple[str, Path, bool] | None:
+            request, infer_provider = _route_shim_hook(requests[position], state_dir=self.confine_to)
+            if request is None:
+                return None
+            owned_requests[position] = request
+            return request.provider, confined_log_path(request.provider, request.log_path, self.confine_to), infer_provider
+
+        return process_live_hook_batch(
+            first.provider,
+            confined_log_path(first.provider, first.log_path, self.confine_to),
+            tuple(request.payload_text for request in requests),
+            deduplicator_for=self.deduplicator_for,
+            publish=self.appended_handler or self._publish_batch_hint,
+            before_apply=lambda position: register_shim_process(owned_requests[position]),
+            admitted_times=received_times,
+            route=route,
+        )
+
+    def _publish_batch_hint(self, hint: ProviderRefreshHint, _appended: object) -> None:
+        self.refresh_hint_handler(hint)
 
 
 def confined_log_path(provider: str, requested: str, state_dir: Path | None) -> Path:
@@ -233,12 +292,23 @@ def _replay_arguments(request: HookIngressRequest) -> dict[str, object]:
     capability and retain arrival-based activity age. Older replays are
     history only and never refresh live state."""
     queued_at = request.queued_at_epoch
-    if queued_at is None:
-        return {}
+    received_at = request.received_at_epoch
+    flags = {"observation_only": True} if request.observation_only else {}
+    if queued_at is None and received_at is None:
+        return flags
     from .hook import hook_logged_at
-    if time.time() - queued_at <= PENDING_REPLAY_HORIZON_SECONDS:
-        return {"logged_at": hook_logged_at(queued_at), "_recent_replay": True}
-    return {"logged_at": hook_logged_at(queued_at), "refresh": False}
+    if queued_at is None:
+        # A decision frame can wait for admission while a later resolution
+        # reaches the monitor. Let the reducer compare their request keys.
+        live_decision = request.decide_ms is not None
+        return {**flags, "logged_at": hook_logged_at(received_at), "_recent_replay": live_decision,
+                **({"_live_decision": True} if live_decision else {})}
+    recent = time.time() - queued_at <= PENDING_REPLAY_HORIZON_SECONDS
+    if request.failed_live_write:
+        return {**flags, "admitted_at": queued_at, "_recent_replay": recent, "_failed_live_write": True, "refresh": recent}
+    if recent:
+        return {**flags, "logged_at": hook_logged_at(queued_at), "_recent_replay": True}
+    return {**flags, "logged_at": hook_logged_at(queued_at), "refresh": False}
 
 
 def _answer_unread(connection: socket.socket, disposition: HookIngressDisposition) -> None:
@@ -274,6 +344,52 @@ def register_shim_process(request: HookIngressRequest) -> None:
         )
     except Exception:
         pass
+
+
+def _shim_hook_owner(request: HookIngressRequest) -> str | None:
+    if request.ppid is None:
+        return None
+    from .process_registry import hook_parent_provider
+
+    return hook_parent_provider(request.ppid, request.ppid_start)
+
+
+def _native_hook_covers(provider: str, payload_text: str) -> bool:
+    from .providers import canonical_event_name, provider_spec
+
+    try:
+        payload = json.loads(payload_text)
+        if not isinstance(payload, dict):
+            return False
+        event = canonical_event_name(
+            payload.get("hook_event_name") or payload.get("hookEventName")
+            or payload.get("event_name") or payload.get("eventName")
+        )
+        if event is None:
+            return False
+        config = provider_spec(provider).detector(None)
+        active_events = getattr(config, "active_hook_events", None)
+        return config.hooks_enabled and any(
+            canonical_event_name(installed) == event
+            for installed in (config.hook_events if active_events is None else active_events)
+            if installed not in {"beforeShellExecution", "afterShellExecution", "beforeMCPExecution", "afterMCPExecution"}
+        )
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
+def _route_shim_hook(
+    request: HookIngressRequest, *, state_dir: Path | None = None,
+) -> tuple[HookIngressRequest | None, bool]:
+    owner = _shim_hook_owner(request)
+    if owner is None or owner == request.provider:
+        return request, owner is None
+    if _native_hook_covers(owner, request.payload_text):
+        return None, False
+    # Some agents only load a compatible hook config. Keep that delivery,
+    # using its real provider and that provider's own managed ledger.
+    log_path = (state_dir or default_state_dir()) / f"{owner}.jsonl"
+    return replace(request, provider=owner, log_path=str(log_path)), False
 
 
 def _note_session_end_without_process(request: HookIngressRequest) -> None:
@@ -322,6 +438,17 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
+def _decision_peer_open(connection: socket.socket) -> bool:
+    # The shim half-closes its write end to finish the frame. POLLHUP
+    # distinguishes a peer that has also closed its read end.
+    try:
+        poll = select.poll()
+        poll.register(connection, select.POLLOUT)
+        closed = select.POLLHUP | select.POLLERR | select.POLLNVAL
+        return all(not (flags & closed) for _, flags in poll.poll(0))
+    except (OSError, ValueError):
+        return False
+
 def _bounded_increment(value: int, amount: int = 1) -> int:
     return min(MAX_HOOK_INGRESS_METRIC_COUNT, value + max(0, amount))
 
@@ -340,13 +467,18 @@ def default_hook_ingress_rejection_path() -> Path:
 
 
 def _process_request(request: HookIngressRequest) -> object:
-    from .hook import process_hook_payload
+    from .hook import HookProcessingOutcome, process_hook_payload
 
+    owned_request, infer_provider = _route_shim_hook(request)
+    if owned_request is None:
+        return HookProcessingOutcome.IGNORED
+    request = owned_request
     register_shim_process(request)
     return process_hook_payload(
         request.provider,
         Path(request.log_path),
         request.payload_text,
+        **({} if infer_provider else {"infer_provider": False}),
         **_replay_arguments(request),
     )
 
@@ -456,7 +588,7 @@ class HookIngressService:
 
         self._condition = threading.Condition()
         self._pending: deque[_AcceptedHook] = deque()
-        self._running: _AcceptedHook | None = None
+        self._running: tuple[_AcceptedHook, ...] = ()
         self._worker: threading.Thread | None = None
         self._accepting = True
         self._sequence = 0
@@ -554,7 +686,9 @@ class HookIngressService:
                 self._server_running = False
                 raise
 
-    def submit(self, request: HookIngressRequest) -> HookIngressDisposition:
+    def submit(
+        self, request: HookIngressRequest, *, acknowledge: Callable[[], bool] | None = None,
+    ) -> HookIngressDisposition:
         if type(request) is not HookIngressRequest:
             self.refuse_invalid()
             return HookIngressDisposition.REFUSED_INVALID
@@ -588,7 +722,10 @@ class HookIngressService:
                 )
                 disposition = HookIngressDisposition.REFUSED_FULL
             else:
-                command = _AcceptedHook(sequence, request, size)
+                admitted_at = request.received_at_epoch
+                if admitted_at is None and type(self._process) is AppOwnedHookIngressProcessor:
+                    admitted_at = self._epoch()
+                command = _AcceptedHook(sequence, request, size, admitted_at)
                 self._pending.append(command)
                 self._increment("accepted")
                 disposition = HookIngressDisposition.ACCEPTED
@@ -613,6 +750,11 @@ class HookIngressService:
                             error_code="refused_closed",
                         )
                         disposition = HookIngressDisposition.REFUSED_CLOSED
+                if disposition is HookIngressDisposition.ACCEPTED and acknowledge is not None:
+                    # The frame owns its queue slot, but the worker cannot
+                    # publish it until the decision acknowledgement is sent.
+                    if not acknowledge():
+                        self._pending[-1] = replace(command, request=replace(request, observation_only=True))
                 self._condition.notify_all()
         if receipt is not None:
             self._publish(receipt)
@@ -643,7 +785,7 @@ class HookIngressService:
         nothing is running, instead of at the next 30 s pass: the lights
         and the panel should not trail a large tool call by half a minute."""
         with self._condition:
-            idle = self._running is None and not self._pending
+            idle = not self._running and not self._pending
             if not idle:
                 self._refused_since_idle = True
         if idle:
@@ -655,7 +797,7 @@ class HookIngressService:
     def wait_idle(self, *, timeout_seconds: float) -> bool:
         deadline = self._deadline(timeout_seconds)
         with self._condition:
-            while self._running is not None or self._pending:
+            while self._running or self._pending:
                 remaining = deadline - self._now()
                 if remaining <= 0.0:
                     return False
@@ -699,7 +841,7 @@ class HookIngressService:
                 unfinished = tuple(
                     command
                     for command in (
-                        *((self._running,) if self._running is not None else ()),
+                        *self._running,
                         *self._pending,
                     )
                     if command.sequence not in self._timed_out_sequences
@@ -741,7 +883,7 @@ class HookIngressService:
                 )
             }
             accepting = self._accepting
-            running = self._running is not None
+            running = bool(self._running)
             pending_count = len(self._pending)
             thread_alive = bool(worker is not None and worker.is_alive())
         with self._server_lock:
@@ -757,48 +899,91 @@ class HookIngressService:
         )
 
     def _run(self) -> None:
+        process = self._process
+        dedupe = process.deduplicator_for if type(process) is AppOwnedHookIngressProcessor else None
+        checkpoints = dedupe if isinstance(dedupe, ResidentDeduplicators) else None
+        checkpoint_pending = False
         while True:
+            command = result = receipt = row = None
+            batch = results = receipts = ()
             with self._condition:
+                idle = False
                 while not self._pending and self._accepting:
-                    self._condition.wait()
-                if not self._pending:
-                    self._worker = None
-                    self._condition.notify_all()
+                    if not self._condition.wait(_CHECKPOINT_IDLE_SECONDS if checkpoint_pending else None):
+                        idle = True
+                        break
+                closing = not self._pending and not self._accepting
+                command = None if idle or closing else self._pending.popleft()
+                if command is not None:
+                    self._running = (command,)
+            if command is None:
+                if checkpoint_pending:
+                    checkpoints.flush()
+                    checkpoint_pending = False
+                if closing:
+                    with self._condition:
+                        self._worker = None
+                        self._condition.notify_all()
                     return
-                command = self._pending.popleft()
-                self._running = command
+                continue
+            checkpoint_pending = checkpoints is not None
             self._wait_for_backlog()
+            batch = [command]
+            if type(process) is AppOwnedHookIngressProcessor:
+                key = process.batch_key(command.request)
+                if key is not None:
+                    with self._condition:
+                        while (
+                            len(batch) < MAX_HOOKS_PER_LOG_SYNC and self._pending
+                            and process.batch_key(self._pending[0].request) == key
+                        ):
+                            batch.append(self._pending.popleft())
+                        self._running = tuple(batch)
             try:
-                result = self._process(command.request)
-                receipt = HookIngressReceipt(
-                    command.sequence,
-                    HookIngressOutcome.SUCCEEDED,
-                    request=command.request,
-                    result=result,
-                )
-            except Exception:
-                receipt = HookIngressReceipt(
-                    command.sequence,
-                    HookIngressOutcome.FAILED,
-                    request=command.request,
-                    error_code="processing_failed",
-                )
-            with self._condition:
-                self._running = None
-                timed_out = command.sequence in self._timed_out_sequences
-                if not timed_out:
-                    self._increment(
-                        "succeeded"
-                        if receipt.outcome is HookIngressOutcome.SUCCEEDED
-                        else "failed"
+                if len(batch) == 1:
+                    result = (process(command.request, admitted_at=command.admitted_at)
+                              if type(process) is AppOwnedHookIngressProcessor else process(command.request))
+                    results = (result,)
+                else:
+                    results = process.process_batch(
+                        tuple(row.request for row in batch),
+                        admitted_times=tuple(row.admitted_at for row in batch),
                     )
+            except Exception as error:
+                results = (error,) * len(batch)
+            spooled = False
+            if type(process) is AppOwnedHookIngressProcessor and process.confine_to is not None:
+                for row, result in zip(batch, results, strict=True):
+                    if isinstance(result, Exception) and row.request.queued_at_epoch is None:
+                        try:
+                            spool_failed_hook(row.request, process.confine_to, now=row.admitted_at)
+                            spooled = True
+                        except (OSError, ValueError):
+                            # The failure receipt still reaches both the
+                            # daemon log and the configured rejection writer.
+                            pass
+            receipts = []
+            with self._condition:
+                self._running = ()
+                for row, result in zip(batch, results, strict=True):
+                    if row.sequence in self._timed_out_sequences:
+                        continue
+                    failed = isinstance(result, Exception)
+                    self._increment("failed" if failed else "succeeded")
+                    receipts.append(HookIngressReceipt(
+                        row.sequence,
+                        HookIngressOutcome.FAILED if failed else HookIngressOutcome.SUCCEEDED,
+                        request=row.request,
+                        error_code="processing_failed" if failed else None,
+                        result=None if failed else result,
+                    ))
                 backlog_cleared = self._refused_since_idle and not self._pending
                 if backlog_cleared:
                     self._refused_since_idle = False
                 self._condition.notify_all()
-            if not timed_out:
+            for receipt in receipts:
                 self._publish(receipt)
-            if backlog_cleared:
+            if backlog_cleared or spooled:
                 try:
                     self._backlog_cleared()
                 except Exception:
@@ -973,8 +1158,12 @@ class HookIngressService:
         return self._decision_broker
 
     def _observe_for_decisions(self, request: HookIngressRequest) -> None:
-        """Every arriving hook may prove a parked prompt is gone, and every
-        PermissionRequest leaves the card a preview of what it wants to run."""
+        # A decide frame may have lost its peer while waiting for admission.
+        # It supplies only a timestamped observation until acknowledged.
+        if request.decide_ms is None:
+            self._observe_prompt(request)
+
+    def _observe_prompt(self, request: HookIngressRequest, peer_open: Callable[[], bool] | None = None) -> None:
         try:
             self._broker().observe(request.provider, request.payload_text)
         except Exception:
@@ -984,7 +1173,7 @@ class HookIngressService:
         try:
             from .answer_decisions import default_ask_previews
 
-            default_ask_previews().note(request.provider, request.payload_text)
+            default_ask_previews().note(request.provider, request.payload_text, peer_open=peer_open)
         except Exception:
             pass
 
@@ -1016,11 +1205,9 @@ class HookIngressService:
         except Exception:
             return False
 
-    def _park_decision(self, request: HookIngressRequest):
-        """A ``--decide`` request the lane can hold, parked BEFORE the payload
-        is queued, so the state that shows the ask already shows it as
-        answerable. ``None`` sends the ordinary reply: the shim then prints
-        nothing and the agent's own prompt carries on."""
+
+    def _park_decision(self, request: HookIngressRequest, peer_open: Callable[[], bool] | None = None):
+        """Hold an acknowledged request before the monitor sees its payload."""
         if request.decide_ms is None:
             return None
         if self._backlog_held():
@@ -1031,6 +1218,9 @@ class HookIngressService:
         try:
             from .answer_decisions import permission_facts
 
+            owner = _shim_hook_owner(request)
+            if owner is not None and owner != request.provider:
+                return None
             facts = permission_facts(request.provider, request.payload_text)
             if facts is None:
                 return None
@@ -1044,6 +1234,7 @@ class HookIngressService:
                 facts,
                 wait_limit_seconds=request.decide_ms / 1000.0,
                 host_pid=request.ppid,
+                peer_open=peer_open,
             )
         except Exception:
             return None
@@ -1065,9 +1256,13 @@ class HookIngressService:
         delivered = False
         peer = _peer_pid(connection)
         try:
+            if not _decision_peer_open(connection):
+                broker.release_slot(slot)
+                return
             verdict = broker.wait(
                 slot,
-                alive=None if peer is None else (lambda: _pid_alive(peer)),
+                alive=lambda: _decision_peer_open(connection) and (peer is None or _pid_alive(peer)),
+                check_seconds=0.2,
             )
             if verdict is not None:
                 from .hook_ingress_protocol import encode_hook_decision
@@ -1134,20 +1329,35 @@ class HookIngressService:
             # can never keep a session alive (claude_statusline_source).
             disposition = self._accept_statusline(request)
         else:
+            if request.provider in {"claude", "codex"}:
+                request = replace(request, received_at_epoch=self._epoch())
             self._observe_for_decisions(request)
-            parked = self._park_decision(request)
-            disposition = self.submit(request)
-            if parked is not None and disposition is not HookIngressDisposition.ACCEPTED:
-                self._unpark(parked)
-                parked = None
+            if request.decide_ms is not None:
+                def peer_open() -> bool:
+                    return _decision_peer_open(connection)
+
+                def acknowledge_decision() -> bool:
+                    nonlocal parked
+                    if self._send_response(connection, HookIngressDisposition.ACCEPTED) and peer_open():
+                        self._observe_prompt(request, peer_open)
+                        parked = self._park_decision(request, peer_open)
+                        if peer_open():
+                            return True
+                        if parked is not None:
+                            self._unpark(parked)
+                            parked = None
+                    return False
+
+                disposition = self.submit(request, acknowledge=acknowledge_decision)
+                if disposition is HookIngressDisposition.ACCEPTED:
+                    self._note_surface(request)
+                    return parked
+            else:
+                disposition = self.submit(request)
             if disposition is HookIngressDisposition.ACCEPTED:
                 self._note_surface(request)
-        if not self._send_response(connection, disposition) and parked is not None:
-            # The hook went away before it heard the disposition: nobody is
-            # left to print a verdict.
-            self._unpark(parked)
-            parked = None
-        return parked
+        self._send_response(connection, disposition)
+        return None
 
     def _accept_statusline(self, request: HookIngressRequest) -> HookIngressDisposition:
         try:
@@ -1276,10 +1486,6 @@ class HookIngressService:
 
     def _record_rejection(self, receipt: HookIngressReceipt) -> None:
         document = {
-            "version": 1,
-            "recorded_at": datetime.now(timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"
-            ),
             "sequence": receipt.sequence,
             "provider": receipt.provider,
             "reason": receipt.outcome.value,
@@ -1288,32 +1494,18 @@ class HookIngressService:
             document["detail"] = receipt.refusal
         if receipt.frame_bytes is not None:
             document["bytes"] = receipt.frame_bytes
-        append_private_text(
-            self._rejection_path,
-            json.dumps(document, separators=(",", ":"), sort_keys=True) + "\n",
-        )
-        audit.compact_jsonl_file(self._rejection_path)
+        audit.append_hook_rejection(self._rejection_path, **document)
 
     def _outstanding_locked(self) -> int:
-        running = int(
-            self._running is not None
-            and self._running.sequence not in self._timed_out_sequences
-        )
-        return running + sum(
+        return sum(
             command.sequence not in self._timed_out_sequences
-            for command in self._pending
+            for command in (*self._running, *self._pending)
         )
 
     def _outstanding_bytes_locked(self) -> int:
-        running = (
-            self._running.size
-            if self._running is not None
-            and self._running.sequence not in self._timed_out_sequences
-            else 0
-        )
-        return running + sum(
+        return sum(
             command.size
-            for command in self._pending
+            for command in (*self._running, *self._pending)
             if command.sequence not in self._timed_out_sequences
         )
 

@@ -26,7 +26,7 @@ struct MenuBarHidingBanner: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(status.headline).font(.callout.weight(.semibold))
-                    Text(status.detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(status.detail).font(.subheadline).foregroundStyle(JRBarTokens.Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 actions

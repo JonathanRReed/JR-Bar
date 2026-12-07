@@ -49,6 +49,7 @@ class MailboxRow:
     updated_at_epoch: float
     stable_order: int
     timing_uncertain: bool
+    quieted: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +75,7 @@ class MailboxSection:
     kind: MailboxSectionKind
     rows: tuple[MailboxRow | LegacyMailboxRow, ...]
     overflow_count: int
+    quieted_overflow_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,6 +340,7 @@ def project_canonical_mailbox(
             authoritative_request = min(
                 actionable_requests,
                 key=lambda request: (
+                    request.quieted,
                     _request_epoch(request),
                     _request_key_sort_key(request.key),
                 ),
@@ -365,6 +368,7 @@ def project_canonical_mailbox(
             updated_at_epoch=updated_at_epoch,
             stable_order=order_by_key[work.key],
             timing_uncertain=any(member.timing_uncertain for member in family),
+            quieted=actionable and authoritative_request.quieted,
         )
         section = _canonical_section_for(
             row, now_epoch=projection_now_epoch(state)
@@ -374,7 +378,7 @@ def project_canonical_mailbox(
         section_rows[section].append(row)
 
     section_rows[MailboxSectionKind.NEEDS_YOU].sort(
-        key=lambda row: (row.updated_at_epoch, _work_key_sort_key(row.work_key))
+        key=lambda row: (row.quieted, row.updated_at_epoch, _work_key_sort_key(row.work_key))
     )
     for kind in _SECTION_ORDER[1:]:
         section_rows[kind].sort(
@@ -385,6 +389,7 @@ def project_canonical_mailbox(
             kind=kind,
             rows=tuple(section_rows[kind][:max_rows_per_section]),
             overflow_count=max(0, len(section_rows[kind]) - max_rows_per_section),
+            quieted_overflow_count=sum(row.quieted for row in section_rows[kind][max_rows_per_section:]),
         )
         for kind in _SECTION_ORDER
     )
@@ -395,7 +400,7 @@ def project_canonical_mailbox(
         candidate_epochs=candidate_epochs,
         limit=max_primary_agents,
     )
-    needs_you_count = len(section_rows[MailboxSectionKind.NEEDS_YOU])
+    needs_you_count = sum(not row.quieted for row in section_rows[MailboxSectionKind.NEEDS_YOU])
     in_progress_count = len(section_rows[MailboxSectionKind.IN_PROGRESS])
     return AgentMailboxProjection(
         sections=sections,

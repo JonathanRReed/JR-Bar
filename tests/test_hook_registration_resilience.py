@@ -12,8 +12,6 @@ across every harness at once.
 from __future__ import annotations
 
 import os
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -204,19 +202,8 @@ def test_probe_gives_the_shim_a_private_state_dir(
     assert not real_state.exists() or not any(real_state.iterdir())
 
 
-@pytest.fixture(scope="module")
-def built_shim() -> Path:
-    root = Path(__file__).resolve().parents[1]
-    built = root / "hook" / "build" / "jrbar-hook"
-    if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
-        pytest.skip("clang not available")
-    if not built.exists() or built.stat().st_mtime < (root / "hook" / "jrbar-hook.c").stat().st_mtime:
-        subprocess.run([str(root / "hook" / "build.sh")], check=True, capture_output=True)
-    return built
-
-
 def test_probe_leaves_no_pending_spool_in_the_real_state_dir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, built_shim: Path
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shim: Path
 ) -> None:
     """With the daemon down the shim spools what it could not deliver. The
     probe's fake session used to land in the real <provider>.pending.jsonl
@@ -225,7 +212,7 @@ def test_probe_leaves_no_pending_spool_in_the_real_state_dir(
 
     real_state = tmp_path / "real-state"
     real_state.mkdir(mode=0o700)
-    monkeypatch.setenv("JRBAR_HOOK_EXEC", str(built_shim))
+    monkeypatch.setenv("JRBAR_HOOK_EXEC", str(shim))
     monkeypatch.setenv("JRBAR_STATE_DIR", str(real_state))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg-state"))

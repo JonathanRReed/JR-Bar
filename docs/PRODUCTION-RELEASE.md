@@ -241,6 +241,28 @@ login item must be registered:
 log show --last 5m --predicate 'process == "JR-Bar"' | grep "login item"
 ```
 
+### What only the owner can check
+
+No gate covers these; they need the hardware, the accounts and a person.
+
+- **Answering.** A real ask answered from the panel: Approve, Deny and a
+  typed reply. The live-provider drills (`scripts/verify_providers_live.py
+  --asks`) only record what the daemon replied; a `not_frontmost` or
+  `unsupported` refusal there is a receipt of the refusal, not of an answer
+  landing. Each is a separate receipt.
+- **Providers.** For each enabled provider: a fresh reading, the CLI absent,
+  an unsupported schema, offline and stale, expired credentials, an account
+  switch, the integration off. No two accounts or sources merge, and every
+  navigation action reaches the session it names.
+- **The app in use.** The menu bar at each width, the Usage window against a
+  cold and a warm scan, History, Effect Studio, Settings. Sleep and wake,
+  display changes (external displays, scaling, Dock placement, full-screen
+  Spaces), log out and back in, VoiceOver, reduced motion, increased
+  contrast.
+- **Devices.** The Control Center with no accessories and then each one; the
+  remap and restore steps in [CONTROL-CENTER.md](CONTROL-CENTER.md) on a
+  scratch configuration first. SidePulse Pro and Dot output.
+
 ## 4. Publish
 
 Releases live at `https://github.com/JonathanRReed/JR-Bar/releases`. The feed

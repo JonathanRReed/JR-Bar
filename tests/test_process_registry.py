@@ -18,6 +18,43 @@ def _table(*rows):
     return {pid: pr.ProcessEntry(pid, ppid, started, command) for pid, ppid, started, command in rows}
 
 
+@pytest.mark.parametrize("warm_miss", [False, True])
+def test_a_missing_hook_parent_reads_the_process_table_once(tmp_path, monkeypatch, warm_miss):
+    reads = []
+    monkeypatch.setattr(pr.subprocess, "run", pr.list_processes.__defaults__[0])
+    monkeypatch.setattr(pr.time, "monotonic", lambda: 10.0)
+    old_table = _table((400, 1, 1.0, "other"))
+    monkeypatch.setattr(pr, "_table_cache", (9.0, old_table) if warm_miss else None)
+    monkeypatch.setattr(pr, "_list_processes_uncached", lambda runner: reads.append(runner) or old_table)
+
+    pr.note_hook_payload(
+        "claude", '{"session_id":"synthetic","hook_event_name":"SessionStart"}',
+        state_dir=tmp_path, start_pid=401, start_pid_started=2.0,
+    )
+
+    assert len(reads) == 1
+    assert pr.load_record("claude", "synthetic", state_dir=tmp_path) is None
+
+
+@pytest.mark.parametrize("cold_failure", [False, True])
+def test_hook_registration_recovers_from_a_stale_pid_or_a_failed_read(tmp_path, monkeypatch, cold_failure):
+    pid = 401
+    fresh = _table((pid, 1, 8.0, "claude"))
+    warm = _table((pid, 1, 2.0, "other"))
+    monkeypatch.setattr(pr.subprocess, "run", pr.list_processes.__defaults__[0])
+    monkeypatch.setattr(pr.time, "monotonic", lambda: 10.0)
+    monkeypatch.setattr(pr, "_table_cache", None if cold_failure else (9.0, warm))
+    tables = iter(({}, fresh) if cold_failure else (fresh,))
+    monkeypatch.setattr(pr, "_list_processes_uncached", lambda _: next(tables))
+    pr.note_hook_payload(
+        "claude", '{"session_id":"synthetic","hook_event_name":"SessionStart"}',
+        state_dir=tmp_path, start_pid=pid, start_pid_started=8.0,
+    )
+    recorded = pr.load_record("claude", "synthetic", state_dir=tmp_path)
+    assert recorded is not None and recorded.started_at_epoch == 8.0
+    assert next(tables, None) is None
+
+
 def test_claude_late_hooks_do_not_reopen_an_ended_session(tmp_path):
     key = ("claude", "resumed")
     first = pr.ProcessEntry(100, 1, 5.0, "claude")

@@ -126,7 +126,7 @@ def _load_consented_devin_session(
     try:
         loaded = load_browser_consents()
         if loaded.read_only:
-            raise BrowserImportError("Browser permissions could not be read. Reopen Settings > Providers and choose the Devin browser profile again.")
+            raise BrowserImportError("Browser permissions could not be read. Reopen Settings > Agents and choose the Devin browser profile again.")
 
         def read(**kwargs):
             browser = str(kwargs["browser"]).title()
@@ -134,8 +134,8 @@ def _load_consented_devin_session(
                 session = import_devin_session_from_profile(**kwargs, strict=strict)
             except BrowserSessionReadError as error:
                 fixes = {
-                    "browser_token_unavailable": "Devin sign-in data was found, but its access token is unavailable. Add a Devin API key in Settings > Providers instead.",
-                    "profile_not_found": "The selected browser profile was not found. Reload profiles in Settings > Providers and choose it again.",
+                    "browser_token_unavailable": "Devin sign-in data was found, but its access token is unavailable. Add a Devin API key in Settings > Agents instead.",
+                    "profile_not_found": "The selected browser profile was not found. Reload profiles in Settings > Agents and choose it again.",
                     "reader_unavailable": "This build cannot read Chromium storage. Update JR-Bar or choose Firefox or Zen, then Import again.",
                     "storage_changed": "Browser storage changed during import. Wait for the browser to finish saving, then Import again.",
                     "storage_invalid": "The browser session database could not be read. Open app.devin.ai in the selected profile, then Import again.",
@@ -151,7 +151,7 @@ def _load_consented_devin_session(
             require_background_repair=require_background_repair,
         )
         if session is None and strict:
-            raise BrowserImportError("Choose one Devin browser profile in Settings > Providers and allow access, then Import again.")
+            raise BrowserImportError("Choose one Devin browser profile in Settings > Agents and allow access, then Import again.")
         return session
     except BrowserImportError:
         if strict:
@@ -159,7 +159,7 @@ def _load_consented_devin_session(
         return None
     except Exception:
         if strict:
-            raise BrowserImportError("Devin browser access could not be checked. Reopen Settings > Providers and choose the profile again.") from None
+            raise BrowserImportError("Devin browser access could not be checked. Reopen Settings > Agents and choose the profile again.") from None
         return None
 
 
@@ -203,7 +203,7 @@ def _import_browser_session(
             row = grants[0]
             record_browser_import(provider_id, source_instance_id, row.browser, row.profile, session.token)
     except Exception:
-        raise BrowserImportError("Devin's session was saved, but its organization settings could not be saved. Reload Settings > Providers, then Import again.") from None
+        raise BrowserImportError("Devin's session was saved, but its organization settings could not be saved. Reload Settings > Agents, then Import again.") from None
     return "Devin browser session imported. Refresh usage to verify the sign-in."
 
 
@@ -268,7 +268,7 @@ def handle_provider_usage_action(
         except BrowserImportError as error:
             return str(error)
         except Exception:
-            return "Browser import failed. Choose the profile again in Settings > Providers, then Import again."
+            return "Browser import failed. Choose the profile again in Settings > Agents, then Import again."
         if imported is not None:
             return imported
         clipboard = clipboard_reader()
@@ -306,7 +306,7 @@ def handle_provider_usage_action(
         except BrowserImportError as error:
             return str(error)
         except Exception:
-            return "Browser import failed. Choose the profile again in Settings > Providers, then Import again."
+            return "Browser import failed. Choose the profile again in Settings > Agents, then Import again."
         if reimported is not None:
             return reimported
         url = PROVIDER_TOKEN_PAGES.get(provider_id)
@@ -444,7 +444,7 @@ def handle_provider_usage_action(
                 )
                 save_provider_usage_settings(updated, loaded=loaded)
             except Exception:
-                return "Could not save the organization. Reload Settings > Providers and try again."
+                return "Could not save the organization. Reload Settings > Agents and try again."
             return f"{title} organization set to {clipboard!r} — refreshing."
         return (
             f"Copy your {title} organization name, then click "

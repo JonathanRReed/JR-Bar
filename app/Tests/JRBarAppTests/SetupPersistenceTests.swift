@@ -6,23 +6,16 @@ import Testing
 @MainActor
 @Suite("Setup persistence", .temporaryDirectory, .serialized)
 struct SetupPersistenceTests {
-    nonisolated static var isolatedDefaultPersistence: Bool {
-        ProcessInfo.processInfo.environment["JRBAR_SETUP_PERSISTENCE_PROBE"] == "1"
-    }
-
-    @Test(.enabled(if: SetupPersistenceTests.isolatedDefaultPersistence), arguments: [false, true])
+    @Test(arguments: [false, true])
     func failedDefaultSaveKeepsSetupOpenAndAllowsRetry(openToys: Bool) throws {
-        let root = try #require(ProcessInfo.processInfo.environment["XDG_STATE_HOME"])
-        let directory = URL(fileURLWithPath: root)
-        try #require(directory.deletingLastPathComponent().resolvingSymlinksInPath().path
-                     == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path)
-        try #require(directory.lastPathComponent.hasPrefix("jrbar-setup-persistence-v305-"))
-        let file = SetupStateFile()
-        try #require(file.url == directory.appending(path: "jrbar/setup.json"))
+        let directory = TestTemporaryDirectory.currentURL
+        let url = SetupStateFile.defaultURL(environment: ["XDG_STATE_HOME": directory.path])
+        #expect(url == directory.appending(path: "jrbar/setup.json"))
+        let file = SetupStateFile(url: url)
         try FileManager.default.createDirectory(at: file.url, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: file.url) }
 
-        let store = SetupStore(model: SetupModel(), load: { SetupState() })
+        let store = SetupStore(load: { file.load() }, persist: { try file.save($0) })
         var finished = 0
         var openedToys = 0
         store.onFinished = { finished += 1 }

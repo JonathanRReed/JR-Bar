@@ -186,7 +186,7 @@ struct HistoryFilterBar: View {
                             Image(systemName: "xmark").jrbarType(.caption).fontWeight(.bold)
                         }
                     } action: { store.filter.day = nil }
-                    .help("Showing one day — click to show every day")
+                    .help("Showing one day. Click to show every day")
                 }
                 ForEach(store.providers, id: \.self) { provider in
                     let style = ProviderStyle.style(for: provider, document: store.document)
@@ -228,11 +228,11 @@ struct HistoryFilterBar: View {
     private func caption(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .trailing, spacing: 1) {
             Text(title)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption).fontWeight(.medium)
-                .foregroundStyle(.secondary)
             Text(detail)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .jrbarType(.caption)
-                .foregroundStyle(.tertiary)
         }
         .monospacedDigit()
     }
@@ -434,10 +434,10 @@ struct FilterChip<Label: View>: View {
     var body: some View {
         Button(action: action) {
             label()
+                .foregroundStyle(selected ? (Tone.textColor(matching: accent) ?? accent) : .primary.opacity(0.8))
                 .jrbarType(.caption).fontWeight(.medium)
                 .lineLimit(1)
                 .fixedSize()
-                .foregroundStyle(selected ? accent : .primary.opacity(0.8))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3.5)
                 .background(Capsule().fill(selected ? accent.opacity(0.16) : Color.primary.opacity(hovering ? 0.08 : 0.05)))
@@ -458,9 +458,9 @@ struct DayHeader: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(title).jrbarType(.callout).fontWeight(.semibold)
             Text("\(count)")
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption).fontWeight(.semibold)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(Capsule().fill(Color.primary.opacity(0.07)))
@@ -494,9 +494,9 @@ enum HistoryKindStyle {
         switch kind {
         case "completed": return Tone.done.color
         case "asked", "ask_expired": return Tone.ask.color
-        case "answered": return .blue
+        case "answered": return Tone.working.color
         case "failed": return Tone.failure.color
-        case "quota_crossed": return .purple
+        case "quota_crossed": return Tone.reset.color
         case "started": return .secondary
         default: return .secondary
         }
@@ -564,7 +564,7 @@ struct HistoryRowView: View {
         } else if store.isLoadingTimeline(row) {
             HStack(spacing: 6) {
                 DelayedWait(size: 12)
-                Text("Reading the transcript…").jrbarType(.caption).foregroundStyle(.tertiary)
+                Text("Reading the transcript…").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
             }
         }
     }
@@ -573,7 +573,7 @@ struct HistoryRowView: View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 10) {
                 Text(HistoryStore.clock(row.date))
-                    .jrbarType(.caption).monospacedDigit().foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption).monospacedDigit()
                     .lineLimit(1)
                     // Room for "12:35 PM" on a 12-hour clock.
                     .frame(width: 56, alignment: .trailing)
@@ -584,13 +584,13 @@ struct HistoryRowView: View {
                         KindBadge(kind: row.kind)
                         if row.kind == "started", store.isLiveSession(row.session) {
                             Text("still running")
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                                 .jrbarType(.caption).fontWeight(.semibold)
-                                .foregroundStyle(.secondary)
                         }
                         if !folded.isEmpty {
                             Text("+\(folded.count)")
+                                .foregroundStyle(JRBarTokens.Ink.tertiary)
                                 .jrbarType(.caption).fontWeight(.medium).monospacedDigit()
-                                .foregroundStyle(.tertiary)
                                 .help(Self.foldedHelp(folded))
                         }
                         if store.isUnseen(row) {
@@ -598,14 +598,14 @@ struct HistoryRowView: View {
                         }
                     }
                     if let detail = row.displayDetail {
-                        Text(detail).jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Text(detail).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1).truncationMode(.middle)
                     } else {
-                        Text(style.name).jrbarType(.caption).foregroundStyle(.tertiary)
+                        Text(style.name).foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                     }
                 }
                 Spacer(minLength: 8)
                 Text(HistoryStore.duration(row.duration) ?? "")
-                    .jrbarType(.caption).fontWeight(.medium).monospacedDigit().foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontWeight(.medium).monospacedDigit()
                     .frame(width: 58, alignment: .trailing)
                     .help(row.duration.map { "Took \(Int(saturating: $0.rounded())) s" } ?? "")
                 if resumable, hovering || selected {
@@ -615,7 +615,7 @@ struct HistoryRowView: View {
                         .help("Resume this session in the terminal it ran in")
                 } else {
                     Image(systemName: "arrow.up.forward.square")
-                        .jrbarType(.caption).foregroundStyle(.tertiary)
+                        .foregroundStyle(JRBarTokens.Ink.decorative).jrbarType(.caption)
                         .opacity(hovering && openable ? 1 : 0)
                 }
                 if expandable {
@@ -623,9 +623,9 @@ struct HistoryRowView: View {
                         store.toggleExpanded(row)
                     } label: {
                         Image(systemName: "chevron.right")
+                            .foregroundStyle(expanded ? JRBarTokens.Ink.secondary : JRBarTokens.Ink.tertiary)
                             .jrbarType(.caption).fontWeight(.semibold)
                             .rotationEffect(.degrees(expanded ? 90 : 0))
-                            .foregroundStyle(expanded ? .secondary : .tertiary)
                             .frame(width: 16, height: 16)
                             .contentShape(Rectangle())
                     }
@@ -671,8 +671,8 @@ struct HistoryRowView: View {
         }
         .help(openable
               ? "Open the session"
-              : (expandable ? "Ended — click to see what it did"
-                            : (resumable ? "Ended — Resume picks it back up where it ran"
+              : (expandable ? "Ended: click to see what it did"
+                            : (resumable ? "Ended: Resume picks it back up where it ran"
                                          : "Ended; the session is gone from the background service so there is nothing to open")))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(row.displayTitle(privacyMode: store.core.state?.usage?.privacyMode)) \(row.kindWord) at \(HistoryStore.clock(row.date))"
@@ -702,10 +702,10 @@ struct EventLogView: View {
             if store.replay.events.isEmpty {
                 WindowEmptyState(
                     symbol: store.isLive ? "list.bullet.rectangle" : "antenna.radiowaves.left.and.right.slash",
-                    title: store.isLive ? (store.replay.loading ? "Reading the journal…" : "No events yet") : MonitorWords.label,
+                    title: store.isLive ? (store.replay.loading ? "Reading the journal…" : "No events yet") : "No events to show",
                     text: store.isLive
                         ? "The journal holds the events the background service published since it started."
-                        : "The background service keeps these events. They appear when it reconnects.",
+                        : MonitorWords.waitingFor("Events"),
                     tint: store.isLive ? .secondary : Tone.neutral.color)
             } else if store.events.isEmpty {
                 WindowEmptyState(symbol: "magnifyingglass", title: "Nothing matches",
@@ -734,22 +734,22 @@ struct EventLogView: View {
     private var banner: some View {
         HStack(spacing: 10) {
             Label("Read only", systemImage: "lock.fill")
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption).fontWeight(.semibold)
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .background(Color.secondary.opacity(0.14), in: .capsule)
-                .foregroundStyle(.secondary)
                 .accessibilityLabel("Events: historical, read only")
             Text(EventLogWords.banner(kept: store.replay.retained, dropped: store.replay.dropped,
                                       incomplete: store.replay.resyncRequired))
-                .jrbarType(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             Spacer()
             if store.replay.liveAttention > 0 {
                 Label(EventLogWords.needYou(store.replay.liveAttention), systemImage: "exclamationmark.bubble")
+                    .foregroundStyle(Tone.neutral.textColor)
                     .jrbarType(.caption).fontWeight(.medium)
-                    .foregroundStyle(Tone.neutral.color)
             }
             if let error = store.replay.error {
-                Text(error).jrbarType(.caption).foregroundStyle(Tone.failure.color).lineLimit(1)
+                Text(error).foregroundStyle(Tone.failure.textColor).jrbarType(.caption).lineLimit(1)
             }
         }
         .padding(.horizontal, 16)
@@ -803,26 +803,26 @@ struct EventLogRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(event.at.map { UsageTime.eventStamp($0, now: Date().timeIntervalSince1970) } ?? "—")
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .jrbarType(.caption).monospacedDigit()
-                .foregroundStyle(.tertiary)
                 .lineLimit(1)
                 .fixedSize()
             Image(systemName: EventLogStyle.symbol(category))
-                .jrbarType(.caption)
                 .foregroundStyle(EventLogStyle.color(category))
+                .jrbarType(.caption)
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 1) {
                 Text(headline)
                     .jrbarType(.callout).fontWeight(.medium)
                     .lineLimit(1)
                 if let detail = event.detail ?? event.message, !detail.isEmpty, detail != event.label {
-                    Text(detail).jrbarType(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Text(detail).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(2)
                 }
             }
             Spacer()
             // The kind only earns its own column when the headline doesn't already say it.
             if let kindTitle = Self.kindColumn(kind: event.kind, headline: headline) {
-                Text(kindTitle).jrbarType(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                Text(kindTitle).foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption).lineLimit(1)
             }
             if store.canReveal(event) {
                 Button {
@@ -831,7 +831,7 @@ struct EventLogRow: View {
                     Image(systemName: "arrow.up.forward.square").jrbarType(.caption)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .help("Show this session in the \(SurfaceWords.agents) window")
                 .accessibilityLabel("Show in \(SurfaceWords.agents)")
             }
@@ -880,8 +880,8 @@ struct HistoryEmptyState: View {
 
     var body: some View {
         if !store.isLive {
-            WindowEmptyState(symbol: "antenna.radiowaves.left.and.right.slash", title: MonitorWords.label,
-                             text: store.error ?? "History lives in the background service. The rows come back when the background service reconnects.",
+            WindowEmptyState(symbol: "antenna.radiowaves.left.and.right.slash", title: "No history to show",
+                             text: MonitorWords.waitingFor("History"),
                              tint: Tone.neutral.color)
         } else if store.loading {
             WindowEmptyState(symbol: "clock.arrow.circlepath", title: "Loading history…",

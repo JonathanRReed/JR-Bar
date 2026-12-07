@@ -7,6 +7,19 @@ import Testing
 @Suite("Panel usage")
 @MainActor
 struct PanelUsageTests {
+
+    @Test func unreadableFocusMarksRetainedQuietStale() throws {
+        let core = CoreModel()
+        core.handle(.connected)
+        let store = PanelStore(core: core, screenBarShown: false)
+        core.apply(try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":1,"focus":{"mode":"dim"}}"#))
+        #expect(store.quietLabel == "Lights dimmed")
+        core.apply(try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":2,"focus":false}"#))
+        #expect(core.isLive)
+        #expect(store.quietLabel == "Lights dimmed · stale")
+        core.apply(try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":3,"focus":{"mode":"mute"}}"#))
+        #expect(store.quietLabel == "Alerts paused")
+    }
     // MARK: What each row says
 
     private let now = BrokenUsageSources.now
@@ -88,9 +101,9 @@ struct PanelUsageTests {
     @Test("the Stale tag's help names the fix when the daemon has one")
     func staleHelpNamesTheFix() {
         #expect(PanelStore.staleHelp(action: "Reconnect Claude")
-                == "This reading is old — the last refresh did not land. Reconnect Claude to get a new one.")
-        #expect(PanelStore.staleHelp(action: nil) == "This reading is old — the last refresh did not land")
-        #expect(PanelStore.staleHelp(action: " ") == "This reading is old — the last refresh did not land")
+                == "This reading is old. The last refresh did not land. Reconnect Claude to get a new one.")
+        #expect(PanelStore.staleHelp(action: nil) == "This reading is old. The last refresh did not land")
+        #expect(PanelStore.staleHelp(action: " ") == "This reading is old. The last refresh did not land")
     }
 
     @Test("0 %, windowless, not-found and disabled providers fold into one quiet row")

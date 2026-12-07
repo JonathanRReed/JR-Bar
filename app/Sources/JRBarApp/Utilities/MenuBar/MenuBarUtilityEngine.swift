@@ -265,6 +265,7 @@ extension MenuBarUtility {
         else { return }
         pointerGate.press(now: engineClock())
         dividerDragBefore = lastPlan
+        hider.invalidatePositionCovers()
         dividerDropPending = false
         MenuBarUtility.log.notice("drag: ⌘-press on the bar — JR-Bar holds still until the drop settles")
         engineVersion += 1

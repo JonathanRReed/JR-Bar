@@ -295,7 +295,7 @@ the code on this date. The row-by-row board with Boring Notch beside it is
 thing lives and what was decided this round. Alcove's own release notes
 (`github.com/henrikruscon/alcove-releases`) answered 404 on the day, so the
 Alcove column rests on tryalcove.com (v1.7), its FAQ, press reviews and the
-notes read for [the earlier research](archive/2026-10-07-notch-premium-research.md);
+notes read for [the earlier research](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/2026-10-07-notch-premium-research.md);
 nothing here was measured on a running Alcove.
 
 | Capability | JR-Bar today | Gap or decision |

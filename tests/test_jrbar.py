@@ -1656,7 +1656,7 @@ for (const event of [
                         "[[hooks.PreToolUse]]",
                         "[[hooks.PreToolUse.hooks]]",
                         'type = "command"',
-                        f"command = '''echo old >> {log}'''",
+                        f"command = '''sidepulse hook-log --provider codex --log {log}'''",
                         "",
                         "[hooks.state]",
                         'source = "keep-me"',
@@ -1679,7 +1679,7 @@ for (const event of [
             self.assertIn("jrbar.hook_client", text)
             self.assertIn("--provider codex", text)
             self.assertIn(str(log), text)
-            self.assertNotIn("echo old", text)
+            self.assertNotIn("sidepulse hook-log", text)
 
         # --- scenario: codex_installer_repeat_preserves_managed_block_before_trust_state
         """An installed Codex config must not be rewritten only to move hook tables."""
@@ -1687,7 +1687,7 @@ for (const event of [
             base = Path(tmp)
             config = base / "config.toml"
             log = base / "codex.jsonl"
-            current_command = f"fixture hook_entry.py --provider codex --log {log}"
+            current_command = f"python3 /fixture/sidepulse/hook_entry.py --provider codex --log {log}"
             events = CODEX_EVENTS
             lines = [
                 "[features]",
@@ -1741,7 +1741,7 @@ for (const event of [
             base = Path(tmp)
             config = base / "config.toml"
             log = base / "codex.jsonl"
-            current_command = f"fixture hook_entry.py --provider codex --log {log}"
+            current_command = f"python3 /fixture/sidepulse/hook_entry.py --provider codex --log {log}"
             events = CODEX_EVENTS
             lines = [
                 "[features]",
@@ -1802,7 +1802,7 @@ for (const event of [
             base = Path(tmp)
             config = base / "config.toml"
             log = base / "codex.jsonl"
-            current_command = f"fixture hook_entry.py --provider codex --log {log}"
+            current_command = f"python3 /fixture/sidepulse/hook_entry.py --provider codex --log {log}"
             events = CODEX_EVENTS
             lines = [
                 "[features]",
@@ -1831,7 +1831,7 @@ for (const event of [
                     'matcher = "*"',
                     "[[hooks.PreToolUse.hooks]]",
                     'type = "command"',
-                    "command = '''legacy hook_entry.py --provider codex'''",
+                    "command = '''python3 /legacy/sidepulse/hook_entry.py --provider codex'''",
                     "",
                     "[[hooks.PreToolUse]]",
                     'matcher = "*"',
@@ -1851,7 +1851,7 @@ for (const event of [
 
             self.assertTrue(result.changed)
             text = config.read_text()
-            self.assertNotIn("legacy hook_entry.py", text)
+            self.assertNotIn("/legacy/sidepulse/hook_entry.py", text)
             self.assertIn("echo preserve-unrelated-hook", text)
             self.assertEqual(text.count(current_command), len(events))
             self.assertEqual(text.count("# >>> jrbar hooks >>>"), 1)
@@ -2089,7 +2089,8 @@ for (const event of [
             base = Path(tmp)
             config = base / "openclaw.json"
             log = base / "openclaw.jsonl"
-            config.write_text(json.dumps({"gateway": {"port": 18789}}))
+            original = json.dumps({"gateway": {"port": 18789}}).encode()
+            config.write_bytes(original)
 
             first = install_openclaw_hooks(log, config, python_executable="python3")
             second = install_openclaw_hooks(log, config, python_executable="python3")
@@ -2110,9 +2111,7 @@ for (const event of [
             self.assertTrue((handler.parent / "HOOK.md").exists())
 
             uninstall_openclaw_hooks(log, config)
-            data = json.loads(config.read_text())
-            self.assertEqual(data["gateway"], {"port": 18789})
-            self.assertNotIn("entries", data["hooks"]["internal"])
+            self.assertEqual(config.read_bytes(), original)
             self.assertFalse(handler.parent.exists())
 
         # --- scenario: openclaw_detector_requires_exact_managed_handler_source
@@ -2215,7 +2214,7 @@ for (const event of [
             data = json.loads(config.read_text())
             commands = [hook["command"] for entry in data["hooks"]["PreToolUse"] for hook in entry["hooks"]]
             self.assertTrue(first.changed)
-            self.assertIsNotNone(first.backup_path)
+            self.assertIsNone(first.backup_path)
             self.assertFalse(second.changed)
             self.assertEqual(config.read_text(), first_text)
             self.assertEqual(commands.count(agent_deck), 1)
@@ -4373,6 +4372,7 @@ for (const event of [
                     "logged_at": (now + timedelta(seconds=1)).isoformat(),
                     "event": {
                         "hook_event_name": "PermissionRequest",
+                        "tool_use_id": "ask-tool",
                         "session_id": session_id,
                         "cwd": "/Users/me/pgit/a1plotter",
                         "tool_name": "Bash",
@@ -4383,6 +4383,7 @@ for (const event of [
                     "logged_at": (now + timedelta(seconds=2)).isoformat(),
                     "event": {
                         "hook_event_name": "PostToolUse",
+                        "tool_use_id": "ask-tool",
                         "session_id": session_id,
                         "cwd": "/Users/me/pgit/a1plotter",
                         "tool_name": "Bash",
@@ -8162,7 +8163,7 @@ class TranscriptFallbackTests(unittest.TestCase):
         self.controller.settings = self.controller.settings.with_transcript_provider(
             "codex", False
         ).with_transcript_provider("claude", False)
-        self.assertIsNone(self.controller.build_transcript_monitor())
+        self.assertEqual(self.controller.build_transcript_monitor().sources, ())
 
         self.controller.settings = self.controller.settings.with_transcript_provider("codex", True)
         monitor = self.controller.build_transcript_monitor()
@@ -8211,7 +8212,7 @@ class TranscriptFallbackTests(unittest.TestCase):
             def __init__(self):
                 self._generation = 0
 
-            def request(self, monitor, *, known_signature, callback):
+            def request(self, monitor, *, known_signature, callback, cutoff=None):
                 self._generation += 1
                 records = tuple(monitor.iter_records())
                 controller.applyTranscriptFallbackBatch_(
@@ -9163,7 +9164,7 @@ class PrivateStateSecurityTests(unittest.TestCase):
     def test_socket_and_openclaw_path_safety(self) -> None:
         """The socket is private before listen; IPC refuses symlink sockets
         and never unlinks a swapped path; the OpenClaw installer
-        round-trips privately with bounded backups and refuses a
+        round-trips privately with removable hook edits and refuses a
         symlinked hook directory."""
         # --- scenario: socket_is_private_before_listen_and_remains_functional
         import socket as socket_module
@@ -9249,8 +9250,7 @@ class PrivateStateSecurityTests(unittest.TestCase):
             self.assertTrue(socket_path.is_symlink())
             self.assertEqual(outside.read_text(), "outside")
 
-        # --- scenario: openclaw_installer_round_trip_is_private_and_backups_are_bounded
-        from jrbar.install import BACKUP_MAX_FILES, backup_file
+        # --- scenario: openclaw_installer_round_trip_keeps_no_config_copy
 
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -9264,34 +9264,24 @@ class PrivateStateSecurityTests(unittest.TestCase):
             handler_dir = base / "hooks" / "jrbar-status"
             self.assertTrue(result.changed)
             self.assertEqual(json.loads(config.read_text())["unknown"], {"keep": True})
-            self.assertEqual(result.backup_path.read_text(), json.dumps(original))
-            preserved_config = result.backup_path.read_text()
+            self.assertIsNone(result.backup_path)
             unrelated_nested = base / "unrelated-provider-state"
             unrelated_nested.mkdir(mode=0o755)
             unrelated_nested.chmod(0o755)
             for directory in (base, log.parent, handler_dir):
                 self.assertEqual(self._mode(directory), 0o700, directory)
+            self.assertEqual(self._mode(config), 0o644)
             for path in (
-                config,
-                result.backup_path,
                 log,
                 handler_dir / "handler.ts",
                 handler_dir / "HOOK.md",
             ):
                 self.assertEqual(self._mode(path), 0o600, path)
 
-            for index in range(BACKUP_MAX_FILES + 3):
-                config.write_text(str(index))
-                backup_file(config)
-            backups = sorted(base.glob("openclaw.json.bak.*"))
-            self.assertEqual(len(backups), BACKUP_MAX_FILES)
-            self.assertTrue(all(self._mode(path) == 0o600 for path in backups))
+            self.assertEqual(list(base.glob("openclaw.json.bak.*")), [])
             self.assertEqual(self._mode(unrelated_nested), 0o755)
-
-            config.write_text(json.dumps(json.loads(preserved_config)))
-            install_openclaw_hooks(log, config, python_executable="python3")
             uninstall_openclaw_hooks(log, config)
-            self.assertEqual(json.loads(config.read_text())["unknown"], {"keep": True})
+            self.assertEqual(config.read_text(), json.dumps(original))
 
         # --- scenario: openclaw_install_and_uninstall_refuse_symlink_hook_directory
         with tempfile.TemporaryDirectory() as tmp:
@@ -13165,13 +13155,13 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
         self.posted: list = []
         self.controller.post_completion_notification = self.posted.append
 
-    def _ingest(self, session_id: str, event: str, **raw) -> None:
+    def _ingest(self, session_id: str, event: str, *, seconds_ago: float = 0.0, **raw) -> None:
         from jrbar.models import HookEvent
 
         self.controller.monitor.ingest_record(
             HookEvent(
                 provider="claude",
-                logged_at=datetime.now(timezone.utc),
+                logged_at=datetime.now(timezone.utc) - timedelta(seconds=seconds_ago),
                 event_name=event,
                 raw={"hook_event_name": event, **raw},
                 session_id=session_id,
@@ -13180,7 +13170,7 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
 
     def test_finishing_while_another_session_works_still_celebrates(self) -> None:
         self._ingest("busy", "UserPromptSubmit", prompt="keep going")
-        self._ingest("hero", "UserPromptSubmit", prompt="finish this")
+        self._ingest("hero", "UserPromptSubmit", prompt="finish this", seconds_ago=150)
         self.controller.refresh_(None)
         self._ingest("hero", "Stop", last_assistant_message="All done.")
         # The premise that caused the bug: with 'busy' still active, the
@@ -13194,9 +13184,6 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
             "claude:session:hero",
             [s.agent_id for s in snapshot.statuses],
         )
-        # The owner stepped away: an ATTENDED completion (prompt typed
-        # seconds ago) deliberately never sweeps -- see the test below.
-        self.controller._attended_prompt_monotonic = {"claude:session:hero": time.monotonic() - 300.0}
         self.controller.refresh_(None)
         self.assertGreater(
             getattr(self.controller, "completion_sweep_until", 0.0),
@@ -13243,12 +13230,9 @@ class CompletionThroughSnapshotTests(unittest.TestCase):
 
     def test_unseen_badge_and_menu_row_survive_active_sessions(self) -> None:
         self._ingest("busy", "UserPromptSubmit", prompt="keep going")
-        self._ingest("hero", "UserPromptSubmit", prompt="finish this")
+        self._ingest("hero", "UserPromptSubmit", prompt="finish this", seconds_ago=150)
         self.controller.refresh_(None)
         self._ingest("hero", "Stop", last_assistant_message="All done.")
-        # The owner stepped away: an ATTENDED completion (prompt typed
-        # seconds ago) deliberately never badges or lights the gauge.
-        self.controller._attended_prompt_monotonic = {"claude:session:hero": time.monotonic() - 300.0}
         snapshot = self.controller.monitor.snapshot()
         unseen = self.status_bar.unseen_completions(snapshot, self.controller)
         self.assertIn("claude:session:hero", [s.agent_id for s in unseen])
@@ -13511,7 +13495,7 @@ class ModernNotificationControllerTests(unittest.TestCase):
             provider="codex",
             agent_id="codex:notification",
             display_name="PRIVATE PROMPT /Users/private",
-            updated_at=datetime.now(timezone.utc),
+            updated_at=datetime.fromtimestamp(watermark.occurred_at_epoch, timezone.utc),
             event_name="Test",
             work_key=work_key,
         )
@@ -13530,17 +13514,19 @@ class ModernNotificationControllerTests(unittest.TestCase):
 
     def _deliver_completion(self):
         working, completed, event = self._completion_fixture()
-        self.controller.track_completions((working,), operator_events=())
+        now = completed.updated_at
+        self.controller.track_completions((working,), operator_events=(), now=now)
         self.controller.last_snapshot = SimpleNamespace(
             statuses=(completed,),
             stale_statuses=(),
             operator_events=(event,),
             operator_state=self.controller.current_operator_state,
-            collected_at=datetime.now(timezone.utc),
+            collected_at=now,
         )
         self.controller.track_completions(
             (completed,),
             operator_events=(event,),
+            now=now,
         )
         return completed, event
 
@@ -13611,9 +13597,9 @@ class ModernNotificationControllerTests(unittest.TestCase):
         from jrbar.dnd_policy import DndMode, DndOverride
 
         working, completed, event = self._completion_fixture()
-        self.controller.track_completions((working,), operator_events=())
+        self.controller.track_completions((working,), operator_events=(), now=working.updated_at)
         self.controller.settings = self.controller.settings.with_completion_notification_enabled(False)
-        self.controller.track_completions((completed,), operator_events=(event,))
+        self.controller.track_completions((completed,), operator_events=(event,), now=completed.updated_at)
         self.assertEqual(self.client.deliveries, [])
 
         self.controller.last_agent_modes = {working.agent_id: AgentMode.WORKING}
@@ -13627,7 +13613,7 @@ class ModernNotificationControllerTests(unittest.TestCase):
             )
         )
         self.controller.dnd_controller.start()
-        self.controller.track_completions((completed,), operator_events=(event,))
+        self.controller.track_completions((completed,), operator_events=(event,), now=completed.updated_at)
         self.assertEqual(self.client.deliveries, [])
 
         # --- scenario: escalation_notification_uses_current_request_and_latches_once

@@ -17,9 +17,9 @@ struct ScreenBarSourceLineTests {
 
     @Test func namesTheSourceTheBandPlays() {
         #expect(line() == "Mirroring the strip, phase-locked")
-        #expect(line(strip: false) == "Its own display — no strip to mirror")
+        #expect(line(strip: false) == "Its own display. No strip to mirror")
         #expect(line(mirror: false) == "Its own display")
-        #expect(line(live: false).hasPrefix(MonitorWords.label))
+        #expect(line(live: false).hasPrefix(MonitorWords.unavailable))
     }
 
     @Test func aPhaseNudgeIsNamedWithItsSign() {
@@ -34,11 +34,11 @@ struct ScreenBarSourceLineTests {
                                          why: nil, rejection: nil, motionNote: nil, followingAlcove: false,
                                          offlineFeed: feed)
         }
-        #expect(offline(.strip) == "Background service stopped · playing the last program the strip was sent")
+        #expect(offline(.strip) == "Background service unavailable · playing the last program the strip was sent")
         // No strip mounted: the band breathes, and says so rather than
         // crediting a strip that is not there.
-        #expect(offline(.idleBreath) == "Background service stopped · playing the built-in idle breath")
-        #expect(offline(.file) == "Background service stopped · playing the feed file's program")
+        #expect(offline(.idleBreath) == "Background service unavailable · playing the built-in idle breath")
+        #expect(offline(.file) == "Background service unavailable · playing the feed file's program")
         #expect(offline(nil) == offline(.strip), "before the feed reports, the strip wording stands")
         #expect(ScreenBarSourceLine.OfflineFeed(.builtInIdle) == .idleBreath)
         #expect(ScreenBarSourceLine.OfflineFeed(.device("/Volumes/SIDEPULSE/LEDS.LED")) == .strip)

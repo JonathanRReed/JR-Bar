@@ -130,6 +130,69 @@ def test_durations_take_the_links_grammar_and_refuse_typos() -> None:
             parse_duration(bad)
 
 
+@pytest.mark.parametrize("operation", ["document", "command", "doctor"])
+def test_unrelated_frames_do_not_extend_the_cli_reply_deadline(tmp_path, monkeypatch, operation) -> None:
+    from jrbar.doctor import core_doctor_document
+
+    now = 0.0
+    reads = 0
+
+    class StreamingPeer:
+        def connect(self, _path):
+            pass
+
+        def settimeout(self, timeout):
+            self.timeout = timeout
+
+        def sendall(self, _request):
+            pass
+
+        def recv(self, _size):
+            nonlocal now, reads
+            reads += 1
+            now += 0.25
+            if reads <= 8:
+                return b'{"t":"lights"}\n'
+            return (b'{"t":"state"}\n' if operation == "document" else
+                    b'{"t":"reply","id":"cli-1","ok":true,"result":{"unexpected":true}}\n'
+                    b'{"t":"reply","id":"doctor","ok":true,"result":{"unexpected":true}}\n')
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(socket, "socket", lambda *_args: StreamingPeer())
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    path = tmp_path / "core.sock"
+    if operation == "doctor":
+        assert core_doctor_document(path, timeout=1.0) is None
+    else:
+        with cli_control.CoreConnection(path, timeout=1.0) as connection:
+            with pytest.raises(ControlError, match="did not answer in time"):
+                if operation == "document":
+                    connection.document("state")
+                else:
+                    connection.command("status", {})
+    assert reads == 4
+
+
+def test_top_level_help_lists_the_routed_commands(capsys) -> None:
+    with pytest.raises(SystemExit) as exit_help:
+        cli_entry.jrbar_main(["--help"])
+    assert exit_help.value.code == 0
+    help_text = capsys.readouterr().out
+    for name in cli_control.VERBS | {"usage", "usage-hooks", "providers", "integrations"}:
+        assert name in help_text
+
+
+def test_toggle_rejects_a_typo_before_opening_a_link(capsys) -> None:
+    opened: list[str] = []
+    with pytest.raises(SystemExit) as error:
+        run(["toggle", "tyop"], opened=opened)
+    assert error.value.code == 2
+    assert "tyop" in capsys.readouterr().err
+    assert not opened
+
+
 def test_status_lists_the_waiting_ask_first(core, capsys) -> None:
     assert run(["status"], core) == 0
     out = capsys.readouterr().out.splitlines()

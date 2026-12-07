@@ -102,8 +102,7 @@ public struct AutoDimSettings: Hashable, Sendable {
     }
 
     static func minutes(_ value: Double?, default fallback: Int) -> Int {
-        guard let value, value.isFinite else { return fallback }
-        return max(0, min(24 * 60 - 1, Int(value)))
+        value.flatMap { Int(clampingFinite: $0, to: 0...1439) } ?? fallback
     }
 
     static func lux(_ value: Double?, default fallback: Double) -> Double {
@@ -148,7 +147,8 @@ public struct AutoDimSettings: Hashable, Sendable {
     }
 
     static func luxText(_ lux: Double) -> String {
-        lux == lux.rounded() ? String(Int(lux)) : String(format: "%.1f", lux)
+        guard let whole = Int(clampingFinite: lux, to: 0...Int.max), lux >= 0 else { return "unknown" }
+        return lux == lux.rounded() ? String(whole) : String(format: "%.1f", lux)
     }
 }
 
@@ -166,8 +166,8 @@ public enum AutoDimReadout {
         case "off":
             return "Off" + (result.factor.map { " → \(AutoDimSettings.percent($0))" } ?? " → 100%")
         case "schedule":
-            guard let reading = result.reading else { return "Schedule" + factor }
-            let minutes = Int(reading)
+            guard let reading = result.reading,
+                  let minutes = Int(clampingFinite: reading, to: 0...1439) else { return "Schedule" + factor }
             let inside: String
             if let settings {
                 inside = settings.scheduleActive(nowMinutes: minutes) ? "inside the window" : "outside the window"
@@ -177,6 +177,7 @@ public enum AutoDimReadout {
             return "Schedule: \(AutoDimSettings.clock(minutes)), \(inside)" + factor
         case "ambient":
             if result.source == "ambient", let lux = result.reading {
+                guard lux.isFinite, lux >= 0 else { return "Ambient reading unknown" + factor }
                 return "Ambient: \(AutoDimSettings.luxText(lux)) lux" + factor
             }
             // No sensor: the daemon followed the display and said so.

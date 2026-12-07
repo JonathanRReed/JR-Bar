@@ -72,7 +72,7 @@ struct ColorVisionNote: View {
                 })
             }
         }
-        let entries = Dictionary(uniqueKeysWithValues: colors.map { ($0.id, $0) })
+        let entries = Dictionary(colors.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return collisions.compactMap { collision in
             guard let first = entries[collision.first], let second = entries[collision.second] else { return nil }
             let nudge = ColorVision.nudge(second.hex, awayFrom: first.hex).map { nudged in
@@ -84,7 +84,7 @@ struct ColorVisionNote: View {
     }
 
     static func summary(_ count: Int) -> String {
-        "Colour vision: \(count) \(count == 1 ? "pair" : "pairs") close — Review"
+        "Colour vision: \(count) \(count == 1 ? "pair" : "pairs") close, Review"
     }
 
     var body: some View {
@@ -119,7 +119,7 @@ struct ColorVisionNote: View {
     private func pairRow<Trailing: View>(_ text: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(text)
-                .jrbarType(.callout).foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
             trailing()
@@ -185,7 +185,7 @@ struct PaletteCheck: Decodable {
             let left = mine[pair.left] ?? theirs[pair.left]
             let right = mine[pair.right] ?? theirs[pair.right]
             guard let left, let right, mine[pair.left] != nil || mine[pair.right] != nil else { return nil }
-            let shipped = pair.shipped == true ? " — both as shipped" : ""
+            let shipped = pair.shipped == true ? ": both as shipped" : ""
             let text = "\(left.name) and \(right.name) look alike with \(visionName(pair.vision))\(shipped)."
             let moved = pair.suggestion.flatMap { suggestion in
                 (mine[suggestion.key] ?? theirs[suggestion.key]).map { (entry: $0, color: suggestion.color) }
@@ -214,7 +214,7 @@ struct MilestoneStepsField: View {
 
     var body: some View {
         Provided(store, "milestone_odometer_steps") {
-            SettingsRow("Milestones", subtitle: "Finished-session counts that earn the cue — up to sixteen.") {
+            SettingsRow("Milestones", subtitle: "Finished-session counts that earn the cue. Up to sixteen.") {
                 TextField("", text: Binding(get: { focused ? draft : currentText }, set: { draft = $0 }),
                           prompt: Text("10, 25, 50, 100"))
                     .labelsHidden()
@@ -253,7 +253,7 @@ struct ModeSwatch: View {
         "idle": ("Idle", "Nothing is running."),
         "working": ("Working", "An agent is busy."),
         "done": ("Done", "A run just finished."),
-        "ask": ("Ask", "Waiting on you — a permission prompt or a question."),
+        "ask": ("Ask", "Waiting on you. A permission prompt or a question."),
         "error": ("Error", "Something broke. Nothing you type answers it."),
     ]
 
@@ -300,7 +300,7 @@ struct SwatchTitle: View {
                     .fixedSize()
                 Text(hex.uppercased())
                     .font(JRBarTokens.TypeStyle.caption.font.monospaced())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
                     .fixedSize()
             }
             Text(name)
@@ -320,11 +320,11 @@ struct FadeRow: View {
         Provided(store, floorPath, ceilingPath) {
             SettingsRow(mode.capitalized) {
                 HStack(spacing: 10) {
-                    Text("Floor").jrbarType(.callout).foregroundStyle(.secondary)
+                    Text("Floor").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                     Slider(value: store.double(floorPath, default: 0.01), in: 0...1).frame(width: 90)
                         .accessibilityLabel("\(mode.capitalized) floor")
                     ValueText(text: SettingsStore.percent(store.values.double(SettingsPath(floorPath)) ?? 0.01), width: 40)
-                    Text("Ceiling").jrbarType(.callout).foregroundStyle(.secondary).padding(.leading, 6)
+                    Text("Ceiling").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout).padding(.leading, 6)
                     Slider(value: store.double(ceilingPath, default: 0.5), in: 0...1).frame(width: 90)
                         .accessibilityLabel("\(mode.capitalized) ceiling")
                     ValueText(text: SettingsStore.percent(store.values.double(SettingsPath(ceilingPath)) ?? 0.5), width: 40)
@@ -344,7 +344,7 @@ struct ScreenBarMotionSettings: View {
         SettingGroup("Screen Bar motion") {
             SettingToggle(store, SettingsFormRows.mirrorHardwareStrip.title, subtitle: "Play the strip's program on the same clock.", path: SettingsFormRows.mirrorHardwareStrip.path, default: true)
             SettingSlider(store, SettingsFormRows.phaseNudge.title, subtitle: "Shift the band's timing relative to the hardware strip.", path: SettingsFormRows.phaseNudge.path, in: -500...500,
-                          step: 10, default: 0) { "\(Int($0)) ms" }
+                          step: 10, default: 0) { "\(Int(clampingFinite: $0) ?? 0) ms" }
                 .disabled(!(store.values.bool("link_screen_bar_to_hardware") ?? true))
             SettingSlider(store, SettingsFormRows.minimumGlow.title, subtitle: SettingsFormRows.minimumGlow.search.subtitle, path: SettingsFormRows.minimumGlow.path, in: 0...1,
                           default: 0.25, format: SettingsStore.percent)

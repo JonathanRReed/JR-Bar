@@ -114,7 +114,7 @@ struct SettingsSearchResults: View {
         let results = store.searchHits
         if results.isEmpty {
             Text("No settings match.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
         } else {
             ForEach(results) { entry in
                 // A row inside a card wears that card's own tile.
@@ -129,8 +129,8 @@ struct SettingsSearchResults: View {
                             Text(entry.title)
                                 .lineLimit(1)
                             Text(entry.deviceID.flatMap { id in store.deviceEntries.first { $0.id == id }?.name } ?? entry.destination)
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                                 .jrbarType(.caption)
-                                .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
                     }
@@ -228,7 +228,7 @@ struct SettingsPageContainer: View {
         guard !Task.isCancelled else { return }
         withAnimation(reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation(reduceMotion: reduceMotion)) {
             if let target { proxy.scrollTo(target, anchor: .top) }
-            proxy.scrollTo(SettingsStore.rowAnchor(hit.title), anchor: .top)
+            proxy.scrollTo(hit.rowAnchor, anchor: .top)
         }
         guard let card else { return }
         try? await Task.sleep(for: .seconds(2.4))
@@ -245,9 +245,12 @@ struct SettingsPageContainer: View {
             if !featureHasHeading {
                 SettingsPageHeader(page: page)
             }
-            if let seal = store.seal, seal.notice != nil || seal.resultLine != nil {
-                Section {
-                    SettingsSealBanner(seal: seal)
+            if let seal = store.seal {
+                let showsResult = seal.result?.place != .providerUsage || store.selectedProvider == nil
+                if seal.notice != nil || (showsResult && seal.result != nil) {
+                    Section {
+                        SettingsSealBanner(seal: seal, showsResult: showsResult)
+                    }
                 }
             }
             if !featureHasHeading { SettingsPageNotice(store: store, page: page) }

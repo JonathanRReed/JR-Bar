@@ -139,22 +139,45 @@ enum AppleDockReader {
 
     @MainActor static let dockProcess = DockPIDCache()
 
-    // macOS 27.3 may refuse individual apps. Remember the refusal for
-    // the process until the user asks to refresh access.
-    private static let blockedTargets = Mutex(Set<pid_t>())
+    /// AX can time out or refuse an individual process. Both can recover.
+    struct TargetBackoff {
+        private var failures: [pid_t: (error: AXError, retryAt: TimeInterval)] = [:]
+
+        func error(for pid: pid_t, now: TimeInterval) -> AXError? {
+            guard let failure = failures[pid], failure.retryAt > now else { return nil }
+            return failure.error
+        }
+
+        mutating func record(_ error: AXError, for pid: pid_t, now: TimeInterval) {
+            failures[pid] = nil
+            guard error == .cannotComplete || AppleDockReader.targetDenied(error) else { return }
+            failures = failures.filter { $0.value.retryAt > now }
+            failures[pid] = (error, now + DockAXBackoff.backoff)
+        }
+    }
+
+    private static let targetBackoff = Mutex(TargetBackoff())
 
     static func forgetBlockedTargets() {
-        blockedTargets.withLock { $0.removeAll() }
+        targetBackoff.withLock { $0 = TargetBackoff() }
     }
 
-    static func targetDenied(_ status: AXError, scopedAccess: Bool) -> Bool {
-        status == .apiDisabled || (scopedAccess && status == .cannotComplete)
+    static func targetDenied(_ status: AXError) -> Bool {
+        status == .apiDisabled
     }
 
-    private static func rememberDenial(_ status: AXError, pid: pid_t) -> Bool {
-        let denied = targetDenied(status, scopedAccess: SetupPermission.scopedAccessibility)
-        if denied { blockedTargets.withLock { _ = $0.insert(pid) } }
-        return denied
+    private static func readAttribute(_ attribute: CFString, pid: pid_t) -> (AXError, AnyObject?) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let error = targetBackoff.withLock({ $0.error(for: pid, now: now) }) {
+            return (error, nil)
+        }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        var value: AnyObject?
+        let status = AXUIElementCopyAttributeValue(app, attribute, &value)
+        let finishedAt = ProcessInfo.processInfo.systemUptime
+        targetBackoff.withLock { $0.record(status, for: pid, now: finishedAt) }
+        return (status, value)
     }
 
     /// The dock's `AXList` element. Older releases gave it the
@@ -162,12 +185,8 @@ enum AppleDockReader {
     /// (verified live), so the role is the key and the subrole only a
     /// tie-break.
     static func dockList(pid: pid_t) -> AXUIElement? {
-        guard !blockedTargets.withLock({ $0.contains(pid) }) else { return nil }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.5)
-        var value: AnyObject?
-        let status = AXUIElementCopyAttributeValue(app, kAXChildrenAttribute as CFString, &value)
-        guard !rememberDenial(status, pid: pid), status == .success,
+        let (status, value) = readAttribute(kAXChildrenAttribute as CFString, pid: pid)
+        guard status == .success,
               let children = value as? [AXUIElement] else { return nil }
         return children.first { axString($0, kAXSubroleAttribute) == "AXDockList" }
             ?? children.first { axString($0, kAXRoleAttribute) == kAXListRole }
@@ -240,14 +259,9 @@ enum AppleDockReader {
     /// on every open. `stamp` is folded into each row's id — a caller that
     /// never shows the rows as cards (a ⌘⇥ commit's restore check) passes 0.
     static func windowsReading(pid: pid_t, stamp: Int) -> (windows: [DockPreviewWindow], unresponsive: Bool) {
-        guard !blockedTargets.withLock({ $0.contains(pid) }) else { return ([], false) }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.5)
-        var value: AnyObject?
-        let status = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
+        let (status, value) = readAttribute(kAXWindowsAttribute as CFString, pid: pid)
         guard status == .success, let elements = value as? [AXUIElement] else {
-            let denied = rememberDenial(status, pid: pid)
-            return ([], !denied && status == .cannotComplete)
+            return ([], status == .cannotComplete)
         }
         let windows: [DockPreviewWindow] = elements.enumerated().compactMap { index, element in
             // Sheets, drawers, floating palettes: not windows a person

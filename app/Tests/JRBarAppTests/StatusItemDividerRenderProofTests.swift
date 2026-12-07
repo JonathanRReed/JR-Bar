@@ -8,6 +8,25 @@ import Testing
 @MainActor
 @Suite(.renderProofAppearance)
 struct StatusItemDividerRenderProofTests {
+
+    @Test func aMarkWithoutRosterCountsOmitsNumbers() {
+        let face = StatusMarkState().face(for: .markNumbers)
+        #expect(face.label == nil)
+        #expect(!face.description.contains("0 working"))
+    }
+
+    @Test func aMarkKeepsTheKnownCountWhenTheOtherIsMissing() {
+        let waiting = StatusMarkState(asks: 1)
+        #expect(waiting.face(for: .mark).cap == .attention)
+        #expect(waiting.face(for: .mark).description == "1 ask.")
+        #expect(waiting.face(for: .markNumbers).cap == .attention)
+        #expect(waiting.face(for: .markNumbers).label == "1 ask")
+
+        let working = StatusMarkState(working: 2)
+        #expect(working.face(for: .mark).cap == .neutral)
+        #expect(working.face(for: .markNumbers).label == "2 working")
+    }
+
     @MainActor
     private struct Sample {
         var name: String
@@ -21,10 +40,11 @@ struct StatusItemDividerRenderProofTests {
             let sessions = (0..<dots).map {
                 SessionDot(id: "session-\($0)", state: [.working, .ask, .error, .done, .idle][$0 % 5])
             }
+            let dot: StatusDotState = (state.asks ?? 0) > 0 ? .ask
+                : state.failed > 0 ? .error : (state.working ?? 0) > 0 ? .working : .idle
             return StatusItemController.faceSpec(style: style, markCap: state.face(for: style).cap,
                 markBarVisible: opacity == nil, meters: StatusItemController.sampleMeters,
-                dot: state.asks > 0 ? .ask : state.failed > 0 ? .error : state.working > 0 ? .working : .idle,
-                sessions: sessions, phase: 0.5, shapes: shapes)
+                dot: dot, sessions: sessions, phase: 0.5, shapes: shapes)
         }
     }
 
@@ -186,7 +206,7 @@ struct StatusItemDividerRenderProofTests {
         let controller = StatusItemController(desktop: DesktopServices())
         defer { controller.tearDown() }
         controller.setBoundaryLength(17, revealed: false)
-        controller.setIconStyle(.mark, mark: .init(asks: 1))
+        controller.setIconStyle(.mark, mark: .init(working: 0, asks: 1))
         controller.boundaryRoomNotice = { "Make room for the JR-Bar icon." }
         let text = controller.preparedMenu().items.map { $0.attributedTitle?.string ?? $0.title }
         #expect(text.contains { $0.contains("1 ask") })

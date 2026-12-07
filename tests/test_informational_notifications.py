@@ -89,7 +89,7 @@ def _session_b_holds_a_live_permission_request() -> CanonicalOperatorState:
         "PermissionRequest",
         at=2.0,
         session="session-b",
-        raw=_BASH,
+        raw={**_BASH, "tool_use_id": "session-b-tool"},
         tool_name="Bash",
     )
     assert TransitionKind.REQUEST_OPENED in _kinds(opened)
@@ -122,7 +122,7 @@ def test_an_idle_prompt_leaves_another_sessions_live_ask_alone() -> None:
         "PostToolUse",
         at=4.0,
         session="session-b",
-        raw=_BASH,
+        raw={**_BASH, "tool_use_id": "session-b-tool"},
         tool_name="Bash",
     )
 

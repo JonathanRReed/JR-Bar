@@ -1,0 +1,52 @@
+#!/bin/sh
+set -eu
+
+location=${2:-/Applications}
+[ -d "$location/JR-Bar.app" ] || exit 0
+bundle="$(cd "$location/JR-Bar.app" && pwd -P)"
+app="$bundle/Contents/MacOS/JR-Bar"
+core="$bundle/Contents/Helpers/jrbar-core.app/Contents/MacOS/jrbar-core"
+uid="$(/usr/bin/stat -f '%u' /dev/console)"
+case "$uid" in ''|0|*[!0-9]*) exit 0 ;; esac
+
+running_pids() {
+    processes="$(/bin/ps -ww -axo uid=,pid=,comm=)" || return 1
+    JRBAR_UPGRADE_UID="$uid" JRBAR_UPGRADE_APP="$app" JRBAR_UPGRADE_CORE="$core" /usr/bin/awk '
+        $1 == ENVIRON["JRBAR_UPGRADE_UID"] && $2 ~ /^[1-9][0-9]*$/ {
+            pid = $2
+            sub(/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+/, "")
+            if ($0 == ENVIRON["JRBAR_UPGRADE_APP"]) print "app", pid
+            if ($0 == ENVIRON["JRBAR_UPGRADE_CORE"]) print "core", pid
+        }
+    ' <<PROCESSES
+$processes
+PROCESSES
+}
+
+pids="$(running_pids)"
+[ -n "$pids" ] || exit 0
+app_pids="$(printf '%s\n' "$pids" | /usr/bin/awk '$1 == "app" { print $2 }')"
+safe="$(/usr/libexec/PlistBuddy -c 'Print :JRBarSafePackageUpgrade' "$bundle/Contents/Info.plist" 2>/dev/null || true)"
+if [ -z "$app_pids" ] || [ "$safe" != true ]; then
+    printf '%s\n' "Wait for any JR-Bar device write to finish, quit JR-Bar, then run the installer again." >&2
+    exit 1
+fi
+
+# The app quits only after its own daemon closes admission for device writes.
+# This signal never goes to the daemon or another user's copy of the app.
+for pid in $app_pids; do
+    /bin/kill -USR2 "$pid" 2>/dev/null || true
+done
+attempt=0
+while [ "$attempt" -lt 10 ]; do
+    pids="$(running_pids)"
+    if [ -z "$pids" ]; then
+        # Installer extracts both scripts into the same private directory.
+        (umask 077; set -C; printf '%s\n' "$uid" > "${0%/*}/.restart-jrbar")
+        exit 0
+    fi
+    /bin/sleep 1
+    attempt=$((attempt + 1))
+done
+printf '%s\n' "JR-Bar is still running. Wait for any device write to finish, then run the installer again." >&2
+exit 1

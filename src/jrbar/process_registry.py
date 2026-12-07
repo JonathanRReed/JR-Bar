@@ -86,6 +86,10 @@ PROVIDER_PROCESS_NAMES: Mapping[str, frozenset[str]] = {
     "devin": frozenset({"devin"}),
     "antigravity": frozenset({"agy", "antigravity"}),
 }
+_PROVIDER_BY_PROCESS = {
+    name: provider for provider, names in PROVIDER_PROCESS_NAMES.items() for name in names
+}
+_HOOK_SHELL_NAMES = frozenset({"sh", "bash", "zsh", "fish", "env"})
 # Providers whose hooks fire inside one long-lived shared host rather than
 # a per-session process. The ancestor walk finds that host, and its pid
 # stays valid after every session on it has ended -- a record makes dead
@@ -183,6 +187,10 @@ class DeadAgentProcess:
     repeat: bool = False
 
 
+# --------------------------------------------------------------------------
+# Paths
+
+
 def registry_dir(state_dir: Path | None = None) -> Path:
     base = state_dir if state_dir is not None else default_state_dir()
     return Path(base) / REGISTRY_DIR_NAME
@@ -197,6 +205,10 @@ def record_path(provider: str, session_id: str, state_dir: Path | None = None) -
     return registry_dir(state_dir) / _safe_session_name(provider) / (
         _safe_session_name(session_id) + ".json"
     )
+
+
+# --------------------------------------------------------------------------
+# Process table
 
 
 def _parse_lstart(text: str) -> float | None:
@@ -226,21 +238,34 @@ TABLE_RETRY_SECONDS = 2.0
 TABLE_FAILURE_BACKOFF_SECONDS = 10.0
 
 
-def list_processes(runner=subprocess.run, *, fresh: bool = False) -> dict[int, ProcessEntry]:
+def _matches_start(entry: ProcessEntry, started: float | None) -> bool:
+    return (
+        started is None
+        or entry.started_at_epoch is None
+        or abs(entry.started_at_epoch - started) <= (0.0 if entry.start_is_exact else START_TOLERANCE_SECONDS)
+    )
+
+
+def list_processes(runner=subprocess.run, *, fresh: bool = False, required_pid: int | None = None,
+                   required_started_at: float | None = None) -> dict[int, ProcessEntry]:
     """One ``ps`` fork for the whole table; empty on any failure.
 
     ``fresh`` reads past the cache, and refreshes it for everyone: a process
     younger than the cached table -- an agent started a second ago -- is
-    not in it.
+    not in it. A required pid and start stamp must match the cached entry.
 
     This waits on a child process, so it never runs on the daemon's run
     loop: code there reads ``cached_process_table()`` and asks a
     ``ProcessTableRefresher`` for a newer one."""
     global _table_cache
     cacheable = runner is subprocess.run
-    if cacheable and not fresh and _table_cache is not None:
-        at, table = _table_cache
-        if time.monotonic() - at < TABLE_CACHE_SECONDS:
+    cached = _table_cache
+    if cacheable and not fresh and cached is not None:
+        at, table = cached
+        entry = table.get(required_pid) if required_pid is not None else None
+        if time.monotonic() - at < TABLE_CACHE_SECONDS and (
+            required_pid is None or (entry is not None and _matches_start(entry, required_started_at))
+        ):
             return table
     captured_at = time.monotonic()
     table = _list_processes_uncached(runner)
@@ -451,6 +476,43 @@ def process_is_live(
     return True, "alive"
 
 
+def provider_for_executable(command: str) -> str | None:
+    return _PROVIDER_BY_PROCESS.get(Path(command).name.lower())
+
+
+def hook_parent_provider(
+    start_pid: int | None = None, started: float | None = None,
+) -> str | None:
+    """Identify the hook's owner through shell launchers only."""
+    pid = os.getppid() if start_pid is None else start_pid
+    if sys.platform == "darwin":
+        from .process_table import read_process_entry
+
+        lookup = read_process_entry
+    else:
+        table = list_processes()
+        if pid not in table or not _matches_start(table[pid], started):
+            table = list_processes(fresh=True)
+        lookup = table.get
+    try:
+        entry = lookup(pid)
+        if entry is None or not _matches_start(entry, started):
+            return None
+        for _ in range(12):
+            if entry.basename not in _HOOK_SHELL_NAMES:
+                return provider_for_executable(entry.executable or "") or provider_for_executable(entry.command)
+            parent = lookup(entry.ppid)
+            if parent is None or (
+                parent.started_at_epoch is not None and entry.started_at_epoch is not None
+                and parent.started_at_epoch > entry.started_at_epoch
+            ):
+                break
+            entry = parent
+    except OSError:
+        pass
+    return None
+
+
 def discover_agent_process(
     provider: str,
     *,
@@ -546,7 +608,7 @@ def note_hook_payload(
     payload_text: str,
     *,
     state_dir: Path | None = None,
-    table_loader=list_processes,
+    table_loader=None,
     start_pid: int | None = None,
     start_pid_started: float | None = None,
     queued_at_epoch: float | None = None,
@@ -611,19 +673,17 @@ def note_hook_payload(
             return
         if type(occurred) in {float, int} and occurred <= existing.ended_at_epoch:
             return
-    table = table_loader()
-    if start_pid is not None:
-        if start_pid not in table and table_loader is list_processes:
+    if table_loader is None or table_loader is list_processes:
+        table = list_processes(required_pid=start_pid, required_started_at=start_pid_started)
+        if not table and start_pid is not None:
+            # An empty table signals a failed read. Retry once before
+            # giving up on first-hook registration.
             table = list_processes(fresh=True)
+    else:
+        table = table_loader()
+    if start_pid is not None:
         origin = table.get(start_pid)
-        if origin is None:
-            return
-        if (
-            start_pid_started is not None
-            and origin.started_at_epoch is not None
-            and abs(origin.started_at_epoch - start_pid_started)
-            > (0.0 if origin.start_is_exact else START_TOLERANCE_SECONDS)
-        ):
+        if origin is None or not _matches_start(origin, start_pid_started):
             return
     entry = discover_agent_process(provider, start_pid=start_pid, table=table)
     if entry is None:
@@ -637,6 +697,10 @@ def note_hook_payload(
         state_dir=state_dir,
         now=now,
     )
+
+
+# --------------------------------------------------------------------------
+# Claude's own session index
 
 
 def _claude_sessions_dir() -> Path:
@@ -782,6 +846,10 @@ def claude_session_details(
             details["cwd"] = cwd
         return details
     return None
+
+
+# --------------------------------------------------------------------------
+# Sweep (runs in the app)
 
 
 class ProcessSweeper:
