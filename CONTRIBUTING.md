@@ -31,22 +31,30 @@ just made (`jrbar doctor` reports the daemon's commit).
 
 ## Where things live
 
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the three processes, who
+owns which file on disk, and what the app decides on its own.
+
 - `app/` is the Swift app. It owns every pixel and asks the daemon for
-  every fact. Anything it decides on its own is listed under "What the app
-  decides on its own" in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+  every fact.
 - `src/jrbar/` is the daemon. New behaviour lands as a protocol document
   or command in [docs/CORE-PROTOCOL.md](docs/CORE-PROTOCOL.md) first; the
-  app never reads the daemon's files behind its back. Additive fields are
-  free; `v` bumps only for incompatible changes.
+  app never reads the daemon's files behind its back, except the
+  read-only `latest.json` icon fallback while the daemon is down. Additive
+  fields are free; `v` bumps only for incompatible changes. A new provider
+  follows [Adding a provider](docs/NATIVE-PROVIDERS.md#adding-a-provider).
 - `hook/` is the shim. Except the decide lane (`PermissionRequest`, held up
   to 50 s for a person's Approve or Deny) and the opt-in `--statusline
   --then` wrapper (3 s), it must never block a provider for more than
   250 ms, or lose a payload it could queue.
-- `packaging/` builds and signs the bundle. Every external tool sits behind
-  an overridable seam so `tests/test_app_bundle_security.py` can run the
-  whole script with doubles.
+- `packaging/` builds and signs the bundle.
 
-## Rules that have earned their place
+## Rules the checks cannot make
+
+`make fast` checks what a machine can: secrets, dependency and Action
+pins, doc links, protocol coverage, and the commit subject format (in CI,
+for the pushed or pull-request commits). Its lints for real home paths in
+tests, block-character meters, posted input and Dock preference writes
+match common spellings, not every spelling. These are the rest.
 
 1. Provider and system adapters emit typed facts; policy modules do no I/O;
    the daemon's main thread does no blocking work during a refresh.
@@ -56,12 +64,9 @@ just made (`jrbar doctor` reports the daemon's commit).
    Screen Bar sees it.
 4. New settings fields need encoder, decoder, migration and schema-coverage
    tests, and a `SettingsKey` in the app if the app is to show them.
-5. Tests use synthetic data. No real prompts, transcripts, tokens, account
-   identifiers, private project names or personal paths in tests or
-   fixtures. `make fast` scans tracked files for secrets.
-6. Dependencies are pinned (`requirements/release-constraints.txt`,
-   hash-locked for the frozen daemon) and GitHub Actions are pinned to
-   commits. Dependency bumps are their own change.
+5. Tests use synthetic data: no real prompts, transcripts, account
+   identifiers or private project names.
+6. Dependency bumps are their own change.
 7. Logs and UI copy carry product-owned reason codes, never server bodies,
    credentials, hostnames or user content.
 

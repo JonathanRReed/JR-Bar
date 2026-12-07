@@ -581,6 +581,16 @@ produce a `device_connected` event.
 
 Vocabulary:
 
+- Each session's `since` and `updated_at` are the Unix time of its newest
+  event; they are equal, and `updated_at` is the name new readers use.
+- `event` and `tool` are the newest hook event's name and tool, and
+  `message` its message, each null when the source sent none.
+  `failure_signal_until` is when a failed row's five-second signal ends,
+  or null ([Failure signals](#failure-signals)). Two keys appear only when
+  they hold: `quota_working` is `false` on a root whose working state only
+  summarises its workers ([Agent groups](#agent-groups)), and
+  `source_integration` is `t3code` when the session's validated work
+  identity names that adapter.
 - Additive, 2026-12-03. Each session has `started_at` (number or null),
   `last_activity_at` (number or null), `phase` (`thinking`, `tool`,
   `waiting`, `idle`, or `unknown`), and `ask_kind` (`permission`,
@@ -1075,7 +1085,7 @@ Vocabulary:
   `list_providers.options` omits it, and the collector never calls the CLI
   probe. The production probe refuses with
   `claude_cli_command_transport_unverified`. The
-  [PTY design note](archive/2026-10-25-claude-cli-usage-pty.md) records the
+  [PTY design note](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/2026-10-25-claude-cli-usage-pty.md) records the
   requirements for a later release. Its synthetic tests do not establish
   installed-CLI compatibility.
   `panel_hidden: "true" or "false"` is accepted for any provider to hide or

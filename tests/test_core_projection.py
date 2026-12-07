@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -115,6 +116,20 @@ def test_state_projects_dashboard_session_metadata():
     assert row["ask_kind"] == "permission"
     assert row["t3_thread_id"] == "fixture-thread"
 
+
+
+def test_a_session_row_never_invents_a_phase_or_a_start_time():
+    """Honest states: a stale session claims no phase, a mode with no phase
+    says unknown, and a source with no start time gives null, not a guess."""
+    def row(status):
+        return session_document(status, operator_state=None, ask_ids=frozenset(), extras=None, workers=0)
+
+    assert row(replace(_status(mode=AgentMode.WORKING), stale=True))["phase"] == "unknown"
+    assert row(_status(mode=AgentMode.BLOCKED_ERROR))["phase"] == "unknown"
+    plain = row(_status())
+    assert plain["started_at"] is None
+    assert plain["ask_kind"] is None
+    assert plain.get("t3_thread_id") is None
 
 def fixture_inputs() -> dict:
     claude = _status()

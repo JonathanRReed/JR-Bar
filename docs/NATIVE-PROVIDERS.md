@@ -227,3 +227,58 @@ jrbar providers sync enable
 ```
 
 `jrbar providers sync status` (`--json`) shows the device, categories and peers, and `jrbar providers sync refresh` fetches once. `add-peer` and `remove-peer` manage a peer by hand. Each Mac publishes one signed packet per peer, named for that peer's device id (`provider-sync/macbook.packet` on the Mac mini above), so the remote path ends in the fetching Mac's own id. Repeat the export and import in the opposite direction so both Macs can fetch each other's packet. Delete pairing files after import. Agent activity sync is a separate metadata-only category and remains off by default.
+
+## Adding a provider
+
+A provider is a set of reviewed registrations, not a plugin. Each step below
+names where the code lives; the tests named in step 7 fail when one is
+skipped.
+
+1. **Hook integration.** Add a `ProviderSpec` to `PROVIDER_SPECS` in
+   `src/jrbar/providers.py` with the provider's real config path, config
+   shape and native event names. Native shapes are not interchangeable:
+   Antigravity groups events, OpenClaw has handlers, OpenCode and Pi use
+   plugins or extensions, Kiro a managed agent file. An unreadable existing
+   config reads as present with hooks off. OpenCode's managed plugin is
+   matched by exact text and a generation marker; when its body changes,
+   bump the marker and keep the old generator so old installs are still
+   found and replaced.
+2. **Typed registration.** Add a `ProviderSourceRegistration` to
+   `_PROVIDER_SOURCE_REGISTRATIONS` with typed identifiers and only the
+   capabilities whose meaning is real, and add the provider to
+   `_FIRST_PARTY_ADAPTERS` in `src/jrbar/provider_contracts.py`. Capabilities
+   come from the closed `_CAPABILITY_DEFINITIONS`; never infer a product
+   feature from one. A `SourceKey(provider, adapter, instance, capability)`
+   travels with every fact, so two instances (`claude/quota/oauth` and
+   `claude/quota/local`) never merge.
+3. **Event normalisation.** Add native aliases in `providers.py` and rules
+   in `_PROVIDER_EVENT_RULES` in `src/jrbar/provider_adapters.py`. Events
+   pass through `minimize_hook_event` (typed, allowlisted scalars only: no
+   prompt, transcript, path, URL or credential) and `provider_facts_for_record`.
+   Unknown or malformed input becomes an inert record with a named
+   diagnostic. Downstream reducers never learn a provider's spelling, a
+   transcript fallback never makes an actionable request, and a child
+   session's parent comes only from a link the provider states.
+4. **Instances and settings.** When accounts or sources can coexist, add
+   `ProviderInstanceKey` profiles (`provider_instances.py`) and read
+   settings through `project_provider_feature_settings()`. Credentials and
+   consent stay opaque references.
+5. **Usage.** A quota or token source follows [Consent](#consent) and the
+   [three states of a reading](CORE-PROTOCOL.md#three-states-never-two): a
+   provider with no quota source says so, and the last good reading is kept
+   and marked stale.
+6. **Fixtures.** Add synthetic fixtures under `tests/fixtures/` with an
+   entry in `src/jrbar/resources/provider_fixture_ownership.json`
+   (`validate_provider_fixture_ownership()` wants exactly one per provider, a
+   SHA-256, a review date and `synthetic: true`). Include negative cases:
+   identity mismatch, unknown event, missing ids, unsupported capability,
+   malformed time and credential-shaped data. Never copy real traffic.
+7. **Check.** `tests/test_provider_contracts.py`,
+   `test_provider_adapters.py`, `test_provider_fixture_ownership.py`,
+   `test_provider_instances.py` and `test_provider_feature_settings.py`, then
+   `make fast`. An external app integration (like T3 Code) is a separate,
+   read-only boundary with its own record in `integration_compatibility.json`
+   ([Integrations](INTEGRATIONS.md)); it never becomes a native source.
+
+Then install the hooks against a scratch home, watch a real session reach the
+panel, and check the stale, unavailable and unsupported states by hand.

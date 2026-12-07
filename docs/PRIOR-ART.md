@@ -113,7 +113,7 @@ pricing page, not taken from CodexBar's table:
   instead of running `claude --version` (`claude_quota._installed_claude_version`).
 
 Studied and left alone (reasons in
-[the dated note](archive/2026-10-07-codexbar-t3-similar-tools-review.md)): the
+[the dated note](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/2026-10-07-codexbar-t3-similar-tools-review.md)): the
 `cedar_ember` saved-reset query, Cursor's Grok Bot lane, Priority / Fast
 pricing, and the request ledger, which JR-Bar's `last_token_usage` deltas make
 unnecessary.
@@ -137,7 +137,7 @@ positional text as an initial prompt. Tests drive a synthetic TUI through an
 inherited token descriptor.
 The L3c live check stopped at credential preflight with `access_lost`;
 no interactive CLI started. It does not prove installed-CLI compatibility.
-See the [L3c handoff](archive/2026-10-25-claude-cli-usage-l3c.md).
+See the [L3c handoff](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/2026-10-25-claude-cli-usage-l3c.md).
 
 ## T3 Code
 
@@ -404,7 +404,7 @@ confirmed the concealment and the allowlist rule.
 
 Studied 2026-10-07 for the Menu Bar utility's divider engine; the notes,
 sources and what was adopted or rejected are in
-[archive/research/2026-10-07-menu-bar-ice-model.md](archive/research/2026-10-07-menu-bar-ice-model.md).
+[the menu bar Ice model note](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/research/2026-10-07-menu-bar-ice-model.md).
 Ice (jordanbaird/Ice, GPL-3.0, `11edd391`, last commit 2025-09-20) is the
 model: the manager's own status item is a divider, items left of it are
 hidden, and the person ⌘-drags across it. Thaw (GPL-3.0, `897b6225`),
@@ -530,7 +530,7 @@ Studied to find out why the island did not feel like Alcove. Behaviour and
 numbers were read; nothing was copied, and the code that came of it
 (`NotchMotion`, `NotchStage`, `NotchReveal`) is our own. The full note, with
 what was adopted and what was turned down, is
-[docs/archive/2026-10-07-notch-premium-research.md](archive/2026-10-07-notch-premium-research.md).
+[the notch research note](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/2026-10-07-notch-premium-research.md).
 
 - **Boring Notch**, commit `e2654ee41b0b9aee72c5a8113a11ab855896d6e6`,
   GPL-3.0 (<https://github.com/TheBoredTeam/boring.notch>): spring
