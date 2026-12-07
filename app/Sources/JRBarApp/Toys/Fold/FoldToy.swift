@@ -262,6 +262,10 @@ final class FoldToy: Toy {
 
     private func installObservers() {
         guard runtime.receivesSystemNotifications, observers.isEmpty, distributedObservers.isEmpty else { return }
+        screenAsleep = runtime.displaysAreAsleep()
+        let session = runtime.initialSessionState()
+        screenLocked = session.locked
+        sessionInactive = !session.onConsole
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(
             forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main

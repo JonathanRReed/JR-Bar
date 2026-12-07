@@ -98,6 +98,29 @@ struct FeatureLifecycleTests {
         #expect(fold.overlay == nil)
     }
 
+    @Test func foldResamplesPresenceAfterWakingWhileDisabled() {
+        let core = CoreModel(socketPath: "/nonexistent-fold-return.sock")
+        let toys = store(core)
+        defer { toys.shutdown() }
+        let pumps = PumpFactory()
+        var presence = DesktopPresence(displaysAsleep: true, locked: true, sessionInactive: true)
+        var runtime = FoldToy.Runtime()
+        runtime.displaysAreAsleep = { presence.displaysAsleep }
+        runtime.initialSessionState = { (presence.locked, !presence.sessionInactive) }
+        runtime.displayFacts = { (true, false) }
+        runtime.hasCapturePermission = { false }
+        let fold = FoldToy(core: core, store: toys, makeTickLink: { _ in nil },
+                           sensor: LidAngleSensor(makePump: { pumps.make() }), runtime: runtime)
+        defer { fold.shutdown() }
+        #expect(!fold.isOn && fold.notificationObserverCount == 0)
+        #expect(fold.screenAsleep && fold.screenLocked && fold.sessionInactive)
+
+        presence = DesktopPresence()
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        fold.isOn = true
+        #expect(!fold.screenAsleep && !fold.screenLocked && !fold.sessionInactive)
+    }
+
     @Test("Fold retires its panel after the arming cooldown", arguments: [false, true])
     func foldRetiresItsPanelAtRest(reduceMotion: Bool) async throws {
         let screen = try #require(NSScreen.main)
