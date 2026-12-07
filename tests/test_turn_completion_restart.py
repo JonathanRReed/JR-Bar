@@ -127,6 +127,35 @@ def test_synced_turns_reach_history_after_restart(run, monkeypatch, interruption
         run.monitor.write_latest_state()
 
 
+def test_startup_replay_compacts_old_rows_when_the_saved_hook_is_missing(run, monkeypatch):
+    for _ in range(32):
+        run.event("claude", "UserPromptSubmit", prompt="Earlier turn")
+    run.event("claude", "UserPromptSubmit", prompt="Saved turn")
+    run.monitor.write_latest_state()
+    log = run.root / "claude.jsonl"
+    old_rows = log.read_text().splitlines()[:-1]
+    log.write_text("\n".join(old_rows) + "\n")
+
+    times = (run.wall + 1, run.wall + 2)
+    rows = (
+        json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "Unapplied turn"}),
+        json.dumps({"hook_event_name": "Stop", "session_id": "s1"}),
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr("time.time", lambda: times[-1])
+        assert process_live_hook_batch(
+            "claude", log, rows, admitted_times=times, publish=lambda *_: None, deduplicator_for=run.deduplicators,
+        ) == (HookProcessingOutcome.WRITTEN,) * len(rows)
+
+    monkeypatch.setattr(daemon_controller, "detect_log_path", lambda _: log)
+    run.tick(5)
+    run.monitor = restart_monitor(run)
+    assert daemon_controller.replay_recent_debug_logs(run.monitor, providers=("claude",)) == 3
+    recovered = controller_for(run)
+    refresh(run, recovered)
+    assert history(recovered) == [(ActivityKind.COMPLETED, times[-1])]
+
+
 def test_startup_replay_flushes_960_rows_together(tmp_path, monkeypatch):
     with HookSequence(tmp_path) as run:
         run.event("claude", "UserPromptSubmit", prompt="Example")

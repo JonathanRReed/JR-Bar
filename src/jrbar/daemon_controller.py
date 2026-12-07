@@ -1526,14 +1526,28 @@ def replay_recent_debug_logs(
     from .private_io import read_private_log_slice
 
     recovering = monitor.latest_state_path is not None
+    hook_marks = [
+        (source, mark) for source, mark in monitor.operator_state.source_watermarks
+        if source.adapter_id == "hooks"
+    ]
     checkpoints = {
         (source.provider_id, mark.event_token.value, mark.occurred_at_epoch)
-        for source, mark in monitor.operator_state.source_watermarks
-        if source.adapter_id == "hooks"
+        for source, mark in hook_marks
     }
     checkpoint_providers = {provider for provider, _, _ in checkpoints}
+    source_fields = ("provider_id", "adapter_id", "source_instance_id", "capability_id")
+    timestamp_checkpoints = {
+        tuple(getattr(source, field) for field in source_fields): mark.occurred_at_epoch
+        for source, mark in hook_marks if mark.sequence is None
+    }
     latest_by_status_key = {}
     unapplied = []
+
+    def keep_latest(record):
+        previous = latest_by_status_key.get(record.status_key)
+        if previous is None or record.logged_at > previous.logged_at:
+            latest_by_status_key[record.status_key] = record
+
     for provider in providers:
         try:
             path = detect_log_path(provider)
@@ -1551,6 +1565,7 @@ def replay_recent_debug_logs(
             continue
 
         suffix = []
+        found_checkpoint = False
         for index, line in enumerate(reversed(lines)):
             record = parse_log_line(provider, line)
             if record is None:
@@ -1560,16 +1575,24 @@ def replay_recent_debug_logs(
                 if normalized and (
                     provider, record.raw["event_token"], record.raw["occurred_at_epoch"],
                 ) in checkpoints:
+                    found_checkpoint = True
                     break
                 suffix.append(record)
                 continue
             # Legacy debug rows have no durable application identity.
             if index >= max_lines:
                 continue
-            previous = latest_by_status_key.get(record.status_key)
-            if previous is None or record.logged_at > previous.logged_at:
-                latest_by_status_key[record.status_key] = record
-        unapplied.extend(reversed(suffix))
+            keep_latest(record)
+        for record in reversed(suffix):
+            raw = record.raw
+            if not found_checkpoint and raw.get("record_kind") == "normalized" and raw.get("sequence") is None:
+                checkpoint = timestamp_checkpoints.get(tuple(raw[field] for field in source_fields))
+                if checkpoint is not None and raw["occurred_at_epoch"] < checkpoint:
+                    # The reducer treats this as older than the saved source mark.
+                    # Keep its last session observation without reapplying each row.
+                    keep_latest(record)
+                    continue
+            unapplied.append(record)
 
     selected = sorted(
         latest_by_status_key.values(),
