@@ -21,6 +21,8 @@ struct PanelComposition {
     let usageLimit: Int
     let agentsHeight: CGFloat
     let totalHeight: CGFloat
+    /// The row a message to read takes above the footer; zero without one.
+    let toastHeight: CGFloat
 
     init(store: PanelStore) {
         let agents = store.currentPanelAgents + (store.earlierExpanded ? store.earlierPanelAgents : [])
@@ -51,7 +53,11 @@ struct PanelComposition {
         let askLabel = asks.isEmpty ? 0 : Self.sectionHeight
         let agentLabel = showsAgentHeading ? Self.sectionHeight : 0
         let sectionLabels = askLabel + agentLabel + Self.sectionHeight
-        let chrome = Self.rowHeight + banner + Self.footerHeight + sectionLabels + earlier + 3
+        toastHeight = store.readerToast.map {
+            // Measured for the narrowest panel, so it fits every width.
+            ToastView.rowHeight($0, actionTitle: store.toastAction?.title, width: 320)
+        } ?? 0
+        let chrome = Self.rowHeight + banner + Self.footerHeight + sectionLabels + earlier + toastHeight + 3
         let minimum = chrome + header + minimumUsage + moreRoom + minimumAsks + Self.rowHeight
         let target = max(CGFloat(store.screenHeight) * 0.85, minimum)
         let cap = min(CGFloat(store.screenHeight) - JRBarTokens.Space.md, target)

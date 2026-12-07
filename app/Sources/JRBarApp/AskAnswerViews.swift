@@ -72,6 +72,45 @@ struct AskHoldCountdown: View {
     }
 }
 
+/// The countdown as the ask card mounts it.
+struct AskHoldReadout: View {
+    let ask: CoreAsk
+    @Bindable var store: PanelStore
+    let now: Date
+
+    var body: some View {
+        ClockedReadout(clock: store.readoutClock) { tick in
+            let shown = max(tick, now)
+            if let left = AskHold.remaining(ask, at: shown) {
+                AskHoldCountdown(ask: ask, fraction: left, now: shown, reduced: store.reduceMotion)
+            }
+        }
+    }
+}
+
+/// What a card says about its keys, in its tooltips and to VoiceOver.
+enum AskKeyHints {
+    static func option(_ label: String, index: Int, owns: Bool) -> String {
+        let key = owns ? " (⌘\(index + 1))" : ""
+        return "Answer “\(label)” through the agent's own hook\(key)"
+    }
+
+    static func choosing(ownsOption: Bool, ownsDeny: Bool) -> String {
+        let keys = ownsOption ? " with ⌘1 and up" : ""
+        let deny = ownsDeny ? " with ⌘D" : ""
+        return "Pick one of its options\(keys), or deny\(deny)"
+    }
+
+    static func verdict(ownsApprove: Bool, ownsDeny: Bool) -> String {
+        switch (ownsApprove, ownsDeny) {
+        case (true, true): "Approve with ⌘Return, deny with ⌘D"
+        case (true, false): "Approve with ⌘Return"
+        case (false, true): "Deny with ⌘D"
+        case (false, false): "Select this ask with the arrow keys to answer it with the keyboard"
+        }
+    }
+}
+
 /// What the agent wants to run, one line: the command, the file, the
 /// URL. Monospaced, cut in the middle so both ends of a path survive.
 /// `well` sets the line in a small code well — the panel's ask card,

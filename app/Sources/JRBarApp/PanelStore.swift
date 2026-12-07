@@ -2341,6 +2341,12 @@ final class PanelStore {
         }
     }
 
+    /// The toast that gets a row of its own; a brief confirmation floats.
+    var readerToast: String? { toastWaitsForReader ? toast : nil }
+
+    /// The ask heading's cue for choosing which card the keys answer.
+    var askKeyCue: String? { visibleAskRows.count > 1 ? "↑ ↓ to choose" : nil }
+
     static let chordAmbiguousLine = "More than one ask is open. Move to one with ↑ ↓ first."
 
     /// `snooze {session, seconds}` — the daemon resolves the session's
