@@ -133,8 +133,10 @@ def test_foreign_history_stays_gone_after_restart(tmp_path, monkeypatch):
     assert process_registry.load_record("claude", genuine, state_dir=state_dir) is not None
 
 
-def test_known_grok_hook_delivers_when_only_the_compatible_config_is_installed(tmp_path, monkeypatch):
+@pytest.mark.parametrize("batch", [False, True])
+def test_known_grok_hook_delivers_when_only_the_compatible_config_is_installed(tmp_path, monkeypatch, batch):
     from jrbar.hook import HookProcessingOutcome
+    from jrbar.hook_dedupe import ResidentDeduplicators
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -144,14 +146,23 @@ def test_known_grok_hook_delivers_when_only_the_compatible_config_is_installed(t
     monkeypatch.setattr(hook_ingress, "_replay_arguments", lambda _: {"logged_at": hook_logged_at(NOW)})
     monitor = LiveAgentMonitor(clock_sampler=lambda: ClockSample(NOW, NOW, BootIdentifier("boot")))
     grok_log = state_dir / "grok.jsonl"
+    dedupe = ResidentDeduplicators()
     process = AppOwnedHookIngressProcessor(
         lambda hint: monitor.reconcile_refresh_hint(hint, log_path=grok_log), confine_to=state_dir,
+        deduplicator_for=dedupe,
     )
     request = HookIngressRequest("claude", str(state_dir / "claude.jsonl"), json.dumps({
         "hookEventName": "SessionStart", "sessionId": SESSION,
         "workspaceRoot": "/tmp/fixture",
     }), ppid=200, ppid_start=NOW - 50)
-    assert process(request) is HookProcessingOutcome.WRITTEN
+    try:
+        if batch:
+            results = process.process_batch((request, request), admitted_times=(NOW, NOW))
+            assert results == (HookProcessingOutcome.WRITTEN, HookProcessingOutcome.DUPLICATE)
+        else:
+            assert process(request) is HookProcessingOutcome.WRITTEN
+    finally:
+        dedupe.close()
     assert [status.provider for status in monitor.snapshot().statuses] == ["grok"]
     assert not (state_dir / "claude.jsonl").exists()
 

@@ -25,8 +25,34 @@ class PerformanceBudget:
 _REQUIRED_FIELDS = tuple(PerformanceBudget.__dataclass_fields__)
 
 
+def _validate_disk_fixture(document: Mapping[str, object], fixture: str) -> tuple[str, ...]:
+    failures = []
+    if document.get("workload_valid") is not True:
+        failures.append("the counted disk fixture did not complete")
+    if fixture == "single-hook-socket":
+        hooks = _number(document, "hooks")
+        written = _number(document, "file_write_bytes")
+        if hooks != 300:
+            failures.append("measure 300 single hooks over the socket")
+        if written > hooks * 2048:
+            failures.append("single-hook writes exceed 2048 file-write bytes per hook")
+        if _number(document, "checkpoint_replacements") > 4:
+            failures.append("single-hook traffic published more than four checkpoints")
+    elif fixture == "dirty-history-startup":
+        if _number(document, "recovered_rows") != 120_000:
+            failures.append("recover all 120000 dirty history rows")
+        if _number(document, "kernel_bytes") > 16 * 1024 * 1024:
+            failures.append("dirty history startup exceeds 16 MiB of kernel-accounted writes")
+    else:
+        failures.append("unknown counted disk fixture")
+    return tuple(failures)
+
+
 def validate_daemon_probe(document: Mapping[str, object]) -> tuple[str, ...]:
     """Catch large synthetic-workload regressions, separate from release proof."""
+    fixture = document.get("disk_fixture")
+    if isinstance(fixture, str):
+        return _validate_disk_fixture(document, fixture)
     failures = []
     if document.get("workload_valid") is not True:
         failures.append("the synthetic workload was not accepted")
@@ -34,7 +60,18 @@ def validate_daemon_probe(document: Mapping[str, object]) -> tuple[str, ...]:
         failures.append("traced or profiled runs are not budget evidence")
     if _number(document, "duration_seconds") < 60:
         failures.append("measure for at least 60 seconds")
-    for key, limit in (("cpu_percent", 5.0), ("rss_max_mb", 200.0), ("loop_over_250ms", 0)):
+    if document.get("startup_fixture") != "empty-synthetic-home":
+        failures.append("the startup disk budget requires an empty synthetic home")
+    disk_mib_per_minute = 2
+    if document.get("workload") == "hook-bursts":
+        # A three-session source probe used about 5 MB/min. Allow 6 MiB
+        # there and one more MiB for each extra session.
+        disk_mib_per_minute = 3 + min(6, _number(document, "sessions"))
+    for key, limit in (
+        ("cpu_percent", 5.0), ("rss_max_mb", 200.0), ("loop_over_250ms", 0),
+        ("startup_disk_bytes_written", 256 * 1024),
+        ("disk_bytes_written_per_minute", disk_mib_per_minute * 1024 * 1024),
+    ):
         measured = _number(document, key)
         if measured > limit:
             failures.append(f"{key}: measured {measured:g}, probe limit {limit:g}")
@@ -102,12 +139,14 @@ def validate_performance_evidence(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("evidence", type=Path)
+    parser.add_argument("--daemon-probe", action="store_true", help="validate a synthetic daemon probe report")
     args = parser.parse_args()
     try:
         document = json.loads(args.evidence.read_text(encoding="utf-8"))
         if not isinstance(document, dict):
             raise ValueError("performance evidence must be a JSON object")
-        failures = validate_performance_evidence(document)
+        validate = validate_daemon_probe if args.daemon_probe else validate_performance_evidence
+        failures = validate(document)
     except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as exc:
         print(f"performance evidence rejected: {exc}")
         return 2

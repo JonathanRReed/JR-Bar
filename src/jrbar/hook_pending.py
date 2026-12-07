@@ -203,10 +203,16 @@ def request_from_pending_line(
         if isinstance(queued_at_ms, int) and not isinstance(queued_at_ms, bool) and queued_at_ms > 0
         else None
     )
+    retry_at = row.get("retry_admitted_epoch")
+    is_retry = type(retry_at) in {float, int} and 0 < retry_at <= time.time()
     try:
+        log_path = Path(log_path_for(provider))
+        retry_leaf = row.get("retry_log")
+        if isinstance(retry_leaf, str) and Path(retry_leaf).name == retry_leaf and retry_leaf.endswith(".jsonl"):
+            log_path = log_path.with_name(retry_leaf)
         return HookIngressRequest(
             provider,
-            log_path_for(provider),
+            str(log_path),
             payload,
             ppid=(
                 ppid
@@ -214,7 +220,9 @@ def request_from_pending_line(
                 else None
             ),
             ppid_start=started,
-            queued_at_epoch=None if stamp is None else stamp / 1000.0,
+            queued_at_epoch=retry_at if is_retry else (None if stamp is None else stamp / 1000.0),
+            failed_live_write=is_retry,
+            observation_only=is_retry and row.get("observation_only") is True,
         )
     except ValueError:
         return None
@@ -398,6 +406,24 @@ def spool_pending_hook(
         [line],
         rotate_to=base / f"{provider}{OVERFLOW_SUFFIX}",
     )
+
+
+def spool_failed_hook(request: HookIngressRequest, state_dir: Path, *, now: float) -> None:
+    """Publish one accepted record under a name the next drain will adopt."""
+    from .private_io import atomic_private_write
+
+    path = state_dir / f"{request.provider}{PENDING_SUFFIX}{DRAINING_INFIX}0-{time.time_ns()}"
+    document = {
+        "provider": request.provider, "ppid": request.ppid, "ppid_start": request.ppid_start,
+        "queued_at_ms": int(now * 1000), "retry_admitted_epoch": now, "payload": request.payload_text,
+    }
+    if request.observation_only:
+        document["observation_only"] = True
+    log = Path(request.log_path)
+    if log.parent == state_dir and log.name.endswith(".jsonl"):
+        document["retry_log"] = log.name
+    line = json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n"
+    atomic_private_write(path, line, overwrite=False)
 
 
 def prune_spool_leftovers(

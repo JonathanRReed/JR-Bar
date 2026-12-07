@@ -8,6 +8,9 @@ def daemon_receipt():
         "workload_valid": True, "duration_seconds": 60, "cpu_percent": 1.2,
         "rss_max_mb": 80, "loop_over_250ms": 0,
         "wakeups_per_minute": {"interrupt_wakeups": 1500},
+        "startup_disk_bytes_written": 12_288,
+        "startup_fixture": "empty-synthetic-home",
+        "disk_bytes_written_per_minute": 500_000,
         "workload": "idle", "messages_per_minute": {"state_delta": 2},
     }
 
@@ -22,6 +25,9 @@ def test_daemon_probe_headroom_is_separate_from_release_budgets():
 @pytest.mark.parametrize("field,value", [
     ("workload_valid", False), ("tracing", True), ("profiling", True),
     ("duration_seconds", 30), ("wakeups_per_minute", {"interrupt_wakeups": 10001}),
+    ("startup_disk_bytes_written", 256 * 1024 + 1),
+    ("startup_fixture", "existing-home"),
+    ("disk_bytes_written_per_minute", 2 * 1024 * 1024 + 1),
     ("messages_per_minute", {"state_delta": 9}),
 ])
 def test_daemon_rejects_invalid_or_busy_idle_receipts(field, value):
@@ -32,6 +38,20 @@ def test_app_idle_checks_the_same_publication_budget():
     receipt = {**daemon_receipt(), "workload": "app-idle"}
     assert validate_daemon_probe(receipt) == ()
     assert validate_daemon_probe({**receipt, "messages_per_minute": {"state_delta": 9}})
+
+
+def test_hook_burst_disk_budget_scales_with_the_session_count():
+    receipt = {**daemon_receipt(), "workload": "hook-bursts", "sessions": 3}
+    assert not validate_daemon_probe({**receipt, "disk_bytes_written_per_minute": 6 * 1024 * 1024})
+    assert validate_daemon_probe({**receipt, "disk_bytes_written_per_minute": 6 * 1024 * 1024 + 1})
+
+
+def test_fresh_socket_probe_counts_have_disk_headroom():
+    receipt = {
+        **daemon_receipt(), "workload": "hook-bursts", "sessions": 3,
+        "startup_disk_bytes_written": 12_288, "disk_bytes_written_per_minute": 5_107_712,
+    }
+    assert validate_daemon_probe(receipt) == ()
 
 
 @pytest.mark.parametrize("value", [True, float("nan"), -1, "1"])
@@ -49,3 +69,20 @@ def test_app_feed_checks_work_done_cpu_and_retained_allocations():
     assert validate_app_feed({**receipt, "bytes_delta": 2000001})
     with pytest.raises(ValueError):
         validate_app_feed({**receipt, "cpu_seconds": float("nan")})
+
+
+def test_single_socket_byte_budget_rejects_main_and_the_per_hook_rename():
+    receipt = {**daemon_receipt(), "disk_fixture": "single-hook-socket",
+               "hooks": 300, "file_write_bytes": 162_383, "checkpoint_replacements": 3}
+    assert validate_daemon_probe(receipt) == ()
+    assert validate_daemon_probe({**receipt, "file_write_bytes": 970_229})
+    assert validate_daemon_probe({**receipt, "file_write_bytes": 981_006, "checkpoint_replacements": 300})
+    assert validate_daemon_probe({**receipt, "checkpoint_replacements": 5})
+
+
+def test_dirty_startup_byte_budget_covers_a_real_backlog():
+    receipt = {**daemon_receipt(), "disk_fixture": "dirty-history-startup",
+               "recovered_rows": 120_000, "kernel_bytes": 12 * 1024 * 1024}
+    assert validate_daemon_probe(receipt) == ()
+    assert validate_daemon_probe({**receipt, "kernel_bytes": 1_212_182_528})
+    assert validate_daemon_probe({**receipt, "recovered_rows": 0})

@@ -36,7 +36,7 @@ def _corrupt(error: sqlite3.DatabaseError) -> bool:
 
 
 @contextmanager
-def _connect(path: Path, *, write: bool):
+def _connect(path: Path, *, write: bool, recover: bool = False):
     if write:
         ensure_private_file(path)
     with _private_parent(path, tighten=write) as (target, parent, name):
@@ -50,7 +50,7 @@ def _connect(path: Path, *, write: bool):
             info = _require_private_leaf(sidecar, parent, sidecar.name)
             if info is not None and info.st_size > _MAX_BYTES:
                 raise OSError("percent history journal exceeds its storage cap")
-        mode = "?mode=rw" if write else "?mode=ro"
+        mode = "?mode=rw" if write or recover else "?mode=ro"
         with closing(sqlite3.connect(target.as_uri() + mode, uri=True, timeout=0.25)) as db:
             _require_leaf_identity(target, parent, name, owned)
             db.execute("PRAGMA trusted_schema = OFF")
@@ -58,6 +58,8 @@ def _connect(path: Path, *, write: bool):
                 db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
             if write:
                 db.execute("PRAGMA secure_delete = ON")
+                db.execute("PRAGMA cache_size = -2048")
+                db.execute("PRAGMA cache_spill = ON")
                 page_bytes = db.execute("PRAGMA page_size").fetchone()[0]
                 db.execute(f"PRAGMA max_page_count = {_MAX_BYTES // page_bytes}")
                 db.execute("BEGIN IMMEDIATE")
@@ -73,11 +75,25 @@ def _connect(path: Path, *, write: bool):
                 db.commit()
 
 
+def _read_rows(path: Path, *, recover: bool = False) -> list[tuple] | None:
+    with _connect(path, write=False, recover=recover) as db:
+        if db is not None:
+            return db.execute("SELECT provider,instance,lane,percent,epoch FROM samples ORDER BY epoch").fetchall()
+    return None
+
+
 def read_rows(path: Path) -> list[tuple] | None:
     try:
-        with _connect(path, write=False) as db:
-            if db is not None:
-                return db.execute("SELECT provider,instance,lane,percent,epoch FROM samples ORDER BY epoch").fetchall()
+        try:
+            return _read_rows(path)
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_READONLY_ROLLBACK:
+                raise
+            # The first schema read needs to roll back a crashed writer.
+            # Use the same directory lock as writes and open an existing DB.
+            with _private_parent(path, tighten=False) as (target, parent, _):
+                fcntl.flock(parent, fcntl.LOCK_EX)
+                return _read_rows(target, recover=True)
     except FileNotFoundError:
         pass
     except sqlite3.DatabaseError as error:
@@ -87,7 +103,6 @@ def read_rows(path: Path) -> list[tuple] | None:
 
 
 def write_rows(path: Path, rows: list[tuple], *, cutoffs: dict | None, cap: int) -> None:
-    ensure_private_file(path)
     with _private_parent(path, tighten=True) as (target, parent, name):
         fcntl.flock(parent, fcntl.LOCK_EX)
         original = _require_private_leaf(target, parent, name)

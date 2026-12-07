@@ -66,6 +66,7 @@ def _child_environment(root: Path) -> dict[str, str]:
             "HOME": str(home),
             "PYTHONPATH": python_path,
             "XDG_STATE_HOME": str(state),
+            "JRBAR_STATE_DIR": str(state / "jrbar"),
         }
     )
     return environment
@@ -76,6 +77,7 @@ def _invoke_sample(
     index: int,
     log_path: Path,
     environment: dict[str, str],
+    hook_binary: Path,
 ) -> tuple[float, bool]:
     document = json.dumps(
         {
@@ -86,9 +88,7 @@ def _invoke_sample(
         separators=(",", ":"),
     )
     command = [
-        sys.executable,
-        "-m",
-        "jrbar.hook_client",
+        str(hook_binary),
         "--provider",
         "claude",
         "--log",
@@ -118,7 +118,7 @@ def _timing_fields(durations: list[float]) -> dict[str, float]:
     }
 
 
-def _run_mode(mode: str, samples: int, root: Path) -> dict[str, Any]:
+def _run_mode(mode: str, samples: int, root: Path, hook_binary: Path) -> dict[str, Any]:
     root.mkdir(parents=True, mode=0o700)
     root.chmod(0o700)
     environment = _child_environment(root)
@@ -144,6 +144,7 @@ def _run_mode(mode: str, samples: int, root: Path) -> dict[str, Any]:
                 index=index,
                 log_path=log_path,
                 environment=environment,
+                hook_binary=hook_binary,
             )
             durations.append(duration)
             if not succeeded:
@@ -152,11 +153,11 @@ def _run_mode(mode: str, samples: int, root: Path) -> dict[str, Any]:
         if service is not None:
             service.close(timeout_seconds=10.0)
 
-    fallback = _line_count(log_path)
+    fallback = _line_count(state_dir / "claude.pending.jsonl")
     if service is None:
         accepted = 0
         refused = 0
-        failed = max(0, samples - fallback)
+        failed = max(child_failures, samples - fallback)
     else:
         snapshot = service.snapshot()
         accepted = snapshot.accepted
@@ -197,6 +198,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="both",
         help="measure admission, fallback, or both (default: both)",
     )
+    parser.add_argument("--hook-binary", type=Path, help="use a prebuilt C shim")
     return parser
 
 
@@ -208,19 +210,26 @@ def main(argv: list[str] | None = None) -> int:
         else (args.mode,)
     )
     with TemporaryDirectory(prefix="jrbar-hook-benchmark-", dir="/tmp") as temporary:
-        root = Path(temporary)
+        root = Path(temporary).resolve()
         root.chmod(0o700)
+        hook_binary = args.hook_binary.resolve(strict=True) if args.hook_binary else root / "bin/jrbar-hook"
+        if args.hook_binary is None:
+            subprocess.run(
+                [str(ROOT / "hook/build.sh")], check=True, stdout=subprocess.DEVNULL,
+                env=dict(os.environ, JRBAR_HOOK_BUILD_DIR=str(hook_binary.parent)),
+            )
         modes = [
-            _run_mode(mode, args.samples, root / mode)
+            _run_mode(mode, args.samples, root / mode, hook_binary)
             for mode in selected
         ]
     report = {
-        "version": 1,
+        "version": 2,
+        "client": "jrbar-hook",
         "evidence_scope": "current_source_machine_only",
         "modes": modes,
     }
     print(json.dumps(report, separators=(",", ":"), sort_keys=True))
-    return 0
+    return int(any(mode["failed"] or mode["accepted"] + mode["fallback"] != args.samples for mode in modes))
 
 
 if __name__ == "__main__":

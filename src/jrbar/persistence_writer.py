@@ -83,6 +83,21 @@ class _PersistenceCommand:
     receipt_handler: Callable[[PersistenceReceipt], None] | None
 
 
+@dataclass(frozen=True, slots=True)
+class BatchablePersistenceOperation:
+    """Adjacent commands in the same group can share one commit."""
+
+    group: object
+    value: object
+    write: Callable[[tuple[object, ...]], tuple[object, ...]]
+
+    def __call__(self) -> object:
+        return self.write((self.value,))[0]
+
+    def compatible(self, other: object) -> bool:
+        return type(other) is type(self) and other.write is self.write and other.group == self.group
+
+
 def _normalize_key(key: object) -> str:
     if (
         type(key) is not str
@@ -305,28 +320,36 @@ class SerialPersistenceWriter:
                 command = self._pending.popleft()
                 self._running = command
                 self._increment("started")
+                batch = [command]
+                operation = command.operation
+                if isinstance(operation, BatchablePersistenceOperation):
+                    while (
+                        self._pending and self._pending[0].key == command.key
+                        and operation.compatible(self._pending[0].operation)
+                    ):
+                        batch.append(self._pending.popleft())
+                        self._increment("started")
             try:
-                result = command.operation()
-                receipt = PersistenceReceipt(
-                    command.sequence,
-                    command.key,
-                    PersistenceOutcome.SUCCEEDED,
-                    result=result,
+                if len(batch) == 1:
+                    results = (operation(),)
+                else:
+                    results = operation.write(tuple(row.operation.value for row in batch))
+                receipts = tuple(
+                    PersistenceReceipt(row.sequence, row.key, PersistenceOutcome.SUCCEEDED, result=result)
+                    for row, result in zip(batch, results, strict=True)
                 )
             except Exception:
-                receipt = PersistenceReceipt(
-                    command.sequence,
-                    command.key,
-                    PersistenceOutcome.FAILED,
-                    error_code="operation_failed",
+                receipts = tuple(
+                    PersistenceReceipt(row.sequence, row.key, PersistenceOutcome.FAILED, error_code="operation_failed")
+                    for row in batch
                 )
             with self._condition:
+                self._increment("succeeded" if receipts[0].succeeded else "failed", len(receipts))
+            for row, receipt in zip(batch, receipts, strict=True):
+                self._publish(row, receipt)
+            with self._condition:
                 self._running = None
-                self._increment(
-                    "succeeded" if receipt.succeeded else "failed"
-                )
                 self._condition.notify_all()
-            self._publish(command, receipt)
 
     def _publish(
         self,
@@ -344,12 +367,13 @@ class SerialPersistenceWriter:
             except Exception:
                 continue
 
-    def _increment(self, name: str) -> None:
-        self._metrics[name] = _bounded_increment(self._metrics[name])
+    def _increment(self, name: str, amount: int = 1) -> None:
+        self._metrics[name] = _bounded_increment(self._metrics[name], amount)
 
 
 __all__ = [
     "MAX_PERSISTENCE_PENDING",
+    "BatchablePersistenceOperation",
     "PersistenceDisposition",
     "PersistenceOutcome",
     "PersistenceReceipt",

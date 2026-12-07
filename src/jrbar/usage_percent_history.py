@@ -22,6 +22,7 @@ from pathlib import Path
 
 from . import audit
 from .persistence_writer import (
+    BatchablePersistenceOperation,
     PersistenceDisposition,
     PersistenceOutcome,
     PersistenceReceipt,
@@ -461,6 +462,29 @@ def _is_live_reading(snapshot) -> bool:
     return state is None or getattr(state, "value", state) == "ready"
 
 
+@dataclass(frozen=True, slots=True)
+class _PercentBatchItem:
+    path: Path
+    records: tuple[dict, ...]
+    retention: ProviderInstanceRetentionProjection | None
+    epoch: float
+
+
+def _write_percent_batch(items: tuple[_PercentBatchItem, ...]) -> tuple[int, ...]:
+    first = items[0]
+    if first.retention is None:
+        count = append_percent_observations(first.path, [row for item in items for row in item.records])
+    else:
+        count = append_percent_observations(
+            first.path, [row for item in items for row in item.records],
+            retention_projection=first.retention,
+            now_epoch=first.epoch, prune_existing=False,
+        )
+    if len(items) == 1:
+        return (count,)
+    return tuple(len(item.records) for item in items)
+
+
 def record_state_observations(
     controller,
     snapshots,
@@ -602,8 +626,9 @@ def record_state_observations(
                     )
                 controller._jrbar_percent_history_last = committed_now
 
+    path = default_percent_history_path()
+
     def _persist() -> int:
-        path = default_percent_history_path()
         if retention is None:
             return append_percent_observations(path, list(records))
         return append_percent_observations(
@@ -614,10 +639,20 @@ def record_state_observations(
             prune_existing=needs_retention,
         )
 
+    operation = _persist
+    if path.suffix == ".sqlite3" and not needs_retention:
+        # Each row was recorded at its item's epoch. Keep groups within a
+        # UTC day so the first item's cutoff cannot exclude any row eligible
+        # under the same policy, even if the wall clock steps.
+        operation = BatchablePersistenceOperation(
+            (path, signature, int(observed_epoch // 86_400)),
+            _PercentBatchItem(path, records, retention, observed_epoch),
+            _write_percent_batch,
+        )
     try:
         disposition = writer.submit(
             "usage-percent-history",
-            _persist,
+            operation,
             receipt_handler=_complete,
         )
     except Exception:

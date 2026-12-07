@@ -42,6 +42,9 @@ PAYLOAD_FINGERPRINT_FIELD: Final = "payload_fingerprint"
 OVERSIZE_SCAN_LIMIT_RECORD: Final = '{"payload_unreadable":"oversize_scan_limit"}'
 OVERSIZE_SCAN_TIMEOUT_RECORD: Final = '{"payload_unreadable":"oversize_scan_timeout"}'
 OVERSIZE_IDENTITY_UNREADABLE_RECORD: Final = '{"payload_unreadable":"oversize_identity_unreadable"}'
+OVERSIZE_UNREADABLE_RECORDS: Final = (
+    OVERSIZE_SCAN_LIMIT_RECORD, OVERSIZE_SCAN_TIMEOUT_RECORD, OVERSIZE_IDENTITY_UNREADABLE_RECORD,
+)
 
 _MAGIC: Final = b"JRBARHOOK\x01"
 _LENGTHS = struct.Struct("!II")
@@ -126,6 +129,8 @@ class HookIngressRequest:
     # Local only. A reader stamps a complete frame before admission can wait.
     received_at_epoch: float | None = field(default=None, compare=False, repr=False)
     observation_only: bool = field(default=False, compare=False, repr=False)
+    # Only the daemon's retry spool sets this. It is absent on the wire.
+    failed_live_write: bool = False
 
     def __post_init__(self) -> None:
         if self.ppid is not None and (
