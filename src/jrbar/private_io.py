@@ -1164,12 +1164,18 @@ def append_private_text_at(
                 if not whole:
                     _write_all(descriptor, data[max(0, written):])
                 os.fsync(descriptor)
+                if repair_line_end and expected is None:
+                    _fsync_private_parent(parent_descriptor)
                 end = os.lseek(descriptor, 0, os.SEEK_CUR)
             except OSError:
                 if repair_line_end:
                     # Every hook appender takes this lock. An I/O error
                     # leaves the old prefix intact for an individual retry.
-                    os.ftruncate(descriptor, size)
+                    if expected is None:
+                        _require_leaf_identity(target, parent_descriptor, name, opened)
+                        os.unlink(name, dir_fd=parent_descriptor)
+                    else:
+                        os.ftruncate(descriptor, size)
                 raise
         finally:
             os.close(descriptor)
