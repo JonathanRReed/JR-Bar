@@ -411,6 +411,9 @@ def headless(request: pytest.FixtureRequest, tmp_path: Path):
     controller_class = core_runtime.build_headless_controller_class()
     assert controller_class.headless is True
     controller = controller_class.alloc().init()
+    # These fixtures supply their inventory directly instead of running the worker.
+    # Tests for the first scan clear this flag before applying a result.
+    controller._core_device_inventory_known = True
     # What the daemon really builds, kept for the test that pins its type.
     controller.screen_bar_as_built = controller.virtual_status_device
     controller.virtual_status_device = SimpleNamespace(
@@ -607,6 +610,62 @@ def test_ready_comes_before_the_pad_the_agents_and_the_peers(headless, monkeypat
     controller._runtime_termination_started = True
     controller.coreLaunchDeferred_(None)
     assert started == []
+
+
+def test_device_commands_report_pending_inventory(headless, monkeypatch):
+    from jrbar import claude_statusline_source
+    from jrbar.daemon_controller import DeviceInventoryResult
+
+    monkeypatch.setattr(claude_statusline_source, "publish_statusline_text", lambda *args: None)
+    headless._core = _FakeServer()
+    headless._runtime_started = True
+    headless._core_device_inventory_known = False
+    headless._core_publish_state()
+    args = {"device": "fixture-strip", "value": 0.5}
+    with pytest.raises(CommandError) as pending:
+        headless._core_dispatch("set_brightness", args)
+    assert pending.value.code == "checking_devices"
+    assert headless._core.published[-1][1]["devices_loading"] is True
+    assert headless._core_dispatch("ping", {})["pong"] is True
+    preview = {"surface": "screen_bar", "program": "#000000"}
+    assert headless._core_dispatch("preview_program", preview)["surface"] == "screen_bar"
+
+    headless._apply_device_inventory_result(DeviceInventoryResult(()))
+    assert "devices_loading" not in headless._core.published[-1][1]
+    headless._device_discovery_cache = None
+    with pytest.raises(CommandError) as missing:
+        headless._core_dispatch("set_brightness", args)
+    assert missing.value.code == "not_found"
+
+
+def test_first_device_inventory_seeds_arrival_notices(headless, monkeypatch, tmp_path):
+    from jrbar import claude_statusline_source, daemon_controller
+    from jrbar.device_writer import DeviceCandidate
+
+    monkeypatch.setattr(daemon_controller.StatusBarController, "refresh_", lambda self, sender: None)
+    monkeypatch.setattr(claude_statusline_source, "publish_statusline_text", lambda *args: None)
+    headless._core = _FakeServer()
+    headless._runtime_started = True
+    headless._core_device_inventory_known = False
+    headless._hardware_write_worker = MagicMock()
+    headless.play_transition_flourish = MagicMock()
+    headless.refresh_ = lambda sender: type(headless).refresh_(headless, sender)
+    headless.refresh_(None)
+
+    root = tmp_path / "fixture-strip"
+    candidate = DeviceCandidate(root, root / "LEDS.LED", "fixture")
+    first = daemon_controller.DeviceInventoryResult((candidate,))
+    headless._apply_device_inventory_result(first)
+    headless.refresh_(None)
+    assert not any(frame == "event" and doc["kind"] == "device_connected" for frame, doc in headless._core.published)
+    assert headless._core_documents["state"]["devices"][0]["connected"] is True
+
+    root = tmp_path / "fixture-second-strip"
+    second = DeviceCandidate(root, root / "LEDS.LED", "fixture")
+    headless._apply_device_inventory_result(daemon_controller.DeviceInventoryResult((candidate, second)))
+    headless.refresh_(None)
+    arrivals = [doc for frame, doc in headless._core.published if frame == "event" and doc["kind"] == "device_connected"]
+    assert len(arrivals) == 1
 
 
 def test_commands_run_on_the_main_thread_and_unknown_ones_are_refused__and_2_more(headless) -> None:

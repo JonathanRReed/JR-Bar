@@ -21,8 +21,9 @@ struct IntegrationsPage: View {
             ForEach(["pro", "dot"], id: \.self) { kind in
                 let devices = hardware(kind: kind)
                 if devices.isEmpty {
+                    let state = DeviceConnectionState.device(nil, live: store.isLive, checking: store.core.devicesChecking)
                     connection(kind == "pro" ? "SidePulse Pro" : "PulseDot",
-                               status: DeviceConnectionState.device(nil, live: store.isLive).rawValue, page: .devices)
+                               status: state.rawValue, page: .devices)
                 } else {
                     ForEach(devices) { device in
                         let firmware = store.firmware.status?.devices.first { $0.id == device.id && $0.mounted }?.version

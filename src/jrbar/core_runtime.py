@@ -5433,6 +5433,7 @@ def build_headless_controller_class() -> type:
             self._core_previews: dict[str, _Preview] = {}
             self._core_prev_asks: dict[str, Any] | None = None
             self._core_prev_devices: dict[str, bool] | None = None
+            self._core_device_inventory_known = False
             self._core_extras: dict[str, tuple[float, SessionExtras]] = {}
             self._core_process_records_seen: dict[str, tuple[object, float]] = {}
             # Rows whose last lookup found a live pid the process table had
@@ -6319,10 +6320,13 @@ def build_headless_controller_class() -> type:
                 for d in self.status_bar_devices(remember=False)
                 if d.device_id != legacy.VIRTUAL_DEVICE_ID
             ]
-            devices, transitions = device_transitions(previous_devices, physical)
-            for kind, name, device_id in transitions:
-                self._core_publish_event(kind, label=name, detail=device_id)
-            self._core_prev_devices = devices
+            if self._core_devices_loading():
+                self._core_prev_devices = None
+                transitions = []
+            else:
+                self._core_prev_devices, transitions = device_transitions(previous_devices, physical)
+                for kind, name, device_id in transitions:
+                    self._core_publish_event(kind, label=name, detail=device_id)
             self._core_note_device_inventory(physical, transitions)
             if (
                 not getattr(self, "_production_last_refresh_admitted", True)
@@ -8222,6 +8226,16 @@ def build_headless_controller_class() -> type:
             spec = _MAIN_THREAD_COMMANDS.get(name)
             if spec is None:
                 raise CommandError("unknown_command", f"no such command: {name}")
+            needs_inventory = name in {"firmware_status", "firmware_update", "burn_init", "linked_sync_check"}
+            if name in {
+                "set_brightness", "set_device_display", "apply_calibration", "preview_calibration",
+                "what_plays",
+            }:
+                needs_inventory = args.get("device") != legacy.VIRTUAL_DEVICE_ID
+            if name == "preview_program":
+                needs_inventory = (args.get("surface") or "screen_bar") != "screen_bar"
+            if needs_inventory and self._core_devices_loading():
+                raise CommandError("checking_devices", "Still checking for devices. Try again when the check finishes.")
             if not spec.main_thread:
                 return spec.handler(self, args)
             box = CoreCommandBox(name, args)
@@ -8986,7 +9000,27 @@ def build_headless_controller_class() -> type:
             self._core_terminal_by_pid[key] = result
             return result, True
 
-        def _core_device_facts(self) -> tuple[DeviceFacts, ...]:
+        def _core_devices_loading(self) -> bool:
+            return (self._runtime_started and not self._core_device_inventory_known
+                    and self._device_discovery_cache is None and self.leds_enabled and self._physical_device_demand())
+
+        def _apply_device_inventory_result(self, result) -> None:
+            first_inventory = result.error is None and self._core_devices_loading()
+            if result.error is None:
+                self._core_device_inventory_known = True
+            if first_inventory:
+                self._core_prev_devices = None
+            super()._apply_device_inventory_result(result)
+            if first_inventory:
+                if self._core_prev_devices is None:
+                    physical = [
+                        d for d in self.status_bar_devices(remember=False)
+                        if d.device_id != legacy.VIRTUAL_DEVICE_ID
+                    ]
+                    self._core_prev_devices, _ = device_transitions(None, physical)
+                self._core_publish_state()
+
+        def _core_device_facts(self, *, devices_loading: bool = False) -> tuple[DeviceFacts, ...]:
             from .led_status import led_count_for_target
 
             facts: list[DeviceFacts] = []
@@ -8999,6 +9033,8 @@ def build_headless_controller_class() -> type:
             # Screen Bar follows the strip", a fact about a different device.
             bar_linked = bool(getattr(self.settings, "link_screen_bar_to_hardware", True))
             devices = self.status_bar_devices(remember=False)
+            if devices_loading:
+                devices = [device for device in devices if device.device_id == legacy.VIRTUAL_DEVICE_ID]
             strip_connected = dot_connected = False
             for device in devices:
                 if device.device_id == legacy.VIRTUAL_DEVICE_ID or not device.connected:
@@ -9296,6 +9332,7 @@ def build_headless_controller_class() -> type:
                 preference.identity for preference in getattr(usage_settings, "providers", ())
                 if preference.option("panel_hidden") == "true"
             )
+            devices_loading = self._core_devices_loading()
             document = build_state_document(
                 now=wall_now,
                 generation=self._core_state_generation,
@@ -9303,7 +9340,7 @@ def build_headless_controller_class() -> type:
                 ask_statuses=ask_statuses,
                 unseen_completion_ids=unseen,
                 operator_state=getattr(self, "current_operator_state", None),
-                devices=self._core_device_facts(),
+                devices=self._core_device_facts(devices_loading=devices_loading),
                 usage_state=usage_state,
                 usage_samples=samples,
                 usage_privacy_mode=getattr(getattr(self, "_jrbar_provider_presentation_settings", None),
@@ -9340,6 +9377,8 @@ def build_headless_controller_class() -> type:
                 ask_stale_after_seconds=stale_after_seconds_for(self.settings),
                 projection_memo=self._core_projection_memo,
             )
+            if devices_loading:
+                document["devices_loading"] = True
             firmware = getattr(self, "_jrbar_firmware", None)
             if firmware is not None:
                 # The update job, while one exists (firmware_update.py).

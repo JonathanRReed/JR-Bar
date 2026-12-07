@@ -1034,6 +1034,7 @@ struct PanelDevicesRow: View {
                 // is not a reason to grey it out.
                 let hasTarget = store.hasHardware
                     || store.devices.contains { $0.kind == "screen_bar" && $0.isPresent }
+                let checking = store.core.devicesChecking
                 Text("Devices").font(JRBarTokens.TypeStyle.section.font).foregroundStyle(JRBarTokens.Ink.secondary)
                 Slider(value: Binding(
                     get: { store.brightness },
@@ -1042,11 +1043,13 @@ struct PanelDevicesRow: View {
                     if !editing { store.setBrightness(store.brightness, final: true) }
                 }
                 .controlSize(.mini)
-                .disabled(!store.isLive || !hasTarget)
+                .disabled(!store.isLive || checking || !hasTarget)
                 .accessibilityLabel("Brightness")
-                .accessibilityValue(brightnessWords)
+                .accessibilityValue(checking ? "Checking" : brightnessWords)
                 Image(systemName: "sun.max").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tertiary)
-                Text(store.brightnessIsMixed ? "Mixed" : "\(Int((store.brightness * 100).rounded()))%")
+                let percent = "\(Int((store.brightness * 100).rounded()))%"
+                let reading = store.brightnessIsMixed ? "Mixed" : percent
+                Text(checking ? "" : reading)
                     .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                     .frame(width: 38, alignment: .trailing)
                     .contentTransition(.numericText())
@@ -1063,6 +1066,7 @@ struct PanelDevicesRow: View {
     /// One brightness story: while the devices disagree the tooltip
     /// names each, and says the slider sets them all.
     private var brightnessHelp: String {
+        if store.core.devicesChecking { return "Checking for devices" }
         guard store.isLive else { return "Brightness needs the background service" }
         if store.brightnessIsMixed { return "\(store.brightnessBreakdown) — dragging sets them all" }
         return store.hasHardware ? "Brightness — strip, Dot and Screen Bar" : "Screen Bar brightness — no strip connected"
@@ -1089,7 +1093,9 @@ struct DeviceChip: View {
     }
 
     var body: some View {
-        StatusBadge(name, tone: present ? .done : .neutral)
+        let checking = DeviceConnectionState.checking.rawValue
+        let title = state == checking ? "\(name) · \(checking)" : name
+        StatusBadge(title, tone: present ? .done : .neutral)
             .opacity(dimmed ? 0.55 : 1)
             .contentShape(Rectangle())
             .accessibilityLabel(accessibilityText)

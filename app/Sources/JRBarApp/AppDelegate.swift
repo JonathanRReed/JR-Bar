@@ -1615,6 +1615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         _ = core.aggregate
         _ = core.usage
         _ = core.devices
+        _ = core.devicesChecking
         _ = core.escalation
         _ = core.unseenCompletions
         _ = core.hiddenCount
@@ -1697,7 +1698,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             refreshScreenBarFacts()
             rearmAskAgeTick()
         }
-        if changes.contains(.devices) { screenBar?.hardware = core.isLive ? core.devices : nil }
+        if changes.contains(.devices) { screenBar?.hardware = AppCoreRefresh.screenBarHardware(core) }
         refreshPackagedHooksIfNeeded(core: core)
         statusItem.setCore(connection: core.connection, hasState: core.state != nil, isLive: core.isLive,
                            supervisor: store?.supervisorState)

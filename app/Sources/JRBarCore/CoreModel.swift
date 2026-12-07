@@ -1452,6 +1452,8 @@ public final class CoreModel {
     public private(set) var agentGroups: [CoreAgentGroup] = []
     public private(set) var asks: [CoreAsk] = []
     public private(set) var devices: [CoreDevice] = []
+    private var deviceInventoryPending = false
+    public var devicesChecking: Bool { isLive && deviceInventoryPending }
     /// `state.usage.providers`.
     public private(set) var usage: [CoreProviderUsage] = []
     public private(set) var escalation: CoreEscalation?
@@ -1491,6 +1493,9 @@ public final class CoreModel {
         if includes(.asks) { assign(\.asks, state?.asks ?? []) }
         if includes(.agentGroups) { assign(\.agentGroups, state?.agentGroups ?? []) }
         if includes(.devices) { assign(\.devices, state?.devices ?? []) }
+        if includes(.deviceInventoryPending) {
+            assign(\.deviceInventoryPending, state?.deviceInventoryPending == true)
+        }
         if includes(.usage) { assign(\.usage, state?.usage?.providers ?? []) }
         if includes(.escalation) { assign(\.escalation, state?.escalation) }
         if includes(.unseenCompletions) { assign(\.unseenCompletions, state?.unseenCompletions ?? []) }

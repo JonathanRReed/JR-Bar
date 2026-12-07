@@ -30,8 +30,11 @@ struct DevicesPage: View {
             SettingToggle(store, SettingsFormRows.dimWhenNothingIsRunning.title, path: SettingsFormRows.dimWhenNothingIsRunning.path, default: true)
         }
         let connected = Layout(entries: store.deviceEntries).devices.filter { store.deviceConnection($0.id).isConnected }
-        if !connected.isEmpty || store.creatorMicroConnection.isConnected {
+        if store.core.devicesChecking || !connected.isEmpty || store.creatorMicroConnection.isConnected {
             SettingGroup("Devices") {
+                if store.core.devicesChecking {
+                    Text("Checking for devices").foregroundStyle(.secondary)
+                }
                 ForEach(connected) { device in
                     SettingsNavigationRow(device.name) { store.sheet = .device(device.id) }
                 }
@@ -548,7 +551,8 @@ struct ScreenBarRightNowRow: View {
             followingAlcove: status.followingAlcove,
             steppedAsideForVideo: status.steppedAsideForVideo,
             cue: surface?.cue?.name,
-            offlineFeed: status.offlineFeed)
+            offlineFeed: status.offlineFeed,
+            devicesChecking: store.core.devicesChecking)
     }
 }
 

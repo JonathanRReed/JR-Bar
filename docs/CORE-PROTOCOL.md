@@ -499,6 +499,14 @@ unless a newer request is now pending. These checks establish transport
 availability, not a new state reading; a quiet responsive daemon retains
 its deduplicated state.
 
+When `devices_loading` is true, the daemon is still checking for physical
+devices. The Screen Bar can already appear in `devices`. The daemon
+continues to publish agents, asks and usage. The first inventory clears
+the flag, even if it finds nothing, and sets the baseline for arrival events.
+A full state without the flag or a delta with a null `devices_loading`
+slice clears the pending state. Device commands that depend on the
+inventory return `checking_devices` until the check finishes.
+
 ```json
 {"t":"state","v":1,"generation":4812,"now":1788982892.4,
  "aggregate":{"mode":"needs_you","needs_you":1,"active":1,"ready":1,"failed":0,"total":3},
