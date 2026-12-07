@@ -1801,6 +1801,14 @@ def hook_watermark_ends_session(watermark: ProviderWatermark) -> bool:
     return watermark.source_key.adapter_id == "hooks" and watermark.tie_break_rank == _SESSION_END.tie_break_rank
 
 
+def hook_watermark_is_cursor_worker_stop(watermark: ProviderWatermark) -> bool:
+    return (
+        watermark.source_key.provider_id == "cursor"
+        and watermark.source_key.adapter_id == "hooks"
+        and watermark.tie_break_rank == _SUBAGENT_STOP.tie_break_rank
+    )
+
+
 def _watermark(
     record: NormalizedProviderRecord | InertProviderRecord,
 ) -> ProviderWatermark:
@@ -1890,16 +1898,19 @@ def provider_facts_for_record(
             diagnostics.append(_diagnostic("missing_work_identity"))
         else:
             parent_id = record.parent_work_id
-            if parent_id is None and record.source_key.provider_id == "hermes":
-                # Keep native session IDs on hooks and database rows. The
-                # reducer still needs the parent when it restores the work.
-                child = f"hermes:session:{work_key.work_id.value}"
+            provider = record.source_key.provider_id
+            cursor_worker = False
+            if provider in {"cursor", "hermes"}:
+                # Keep session IDs for lineage matching and persist the parent.
+                child = f"{provider}:session:{work_key.work_id.value}"
                 for link in record.parent_links:
-                    if link.child == child and link.parent is not None:
+                    if link.child != child:
+                        continue
+                    cursor_worker = provider == "cursor"
+                    if parent_id is None and link.parent is not None:
                         candidate = _work_identifier(link.parent.split(":", 2)[-1])
                         if candidate != work_key.work_id:
                             parent_id = candidate
-                            break
             parent_key = WorkKey(record.source_key, parent_id) if parent_id is not None else None
             work_facts = (
                 ProviderWorkFact(
@@ -1920,6 +1931,7 @@ def provider_facts_for_record(
                         else None
                     ),
                     starts_turn=rule.event_name is ProviderEventName.USER_PROMPT_SUBMIT,
+                    cursor_worker=cursor_worker,
                 ),
             )
 

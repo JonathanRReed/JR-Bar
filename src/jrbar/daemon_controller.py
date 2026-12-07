@@ -5026,7 +5026,8 @@ class StatusBarController(NSObject):
         for agent_id, receipt in pending.items():
             row = statuses_by_id.get(agent_id)
             key = receipt.event_key.subject_key if receipt.event_key is not None else None
-            if row is None and key not in works:
+            work = works.get(key)
+            if (row is None and work is None) or (work is not None and work.cursor_worker):
                 held.discard(agent_id)
                 continue
             if row is None or row.updated_at.timestamp() < receipt.stopped_at:
@@ -5066,6 +5067,14 @@ class StatusBarController(NSObject):
         for event in operator_events:
             if event.kind is TransitionKind.BECAME_ACTIVE:
                 activations.setdefault(event.subject_key, []).append(event.occurred_at_epoch)
+        # The inbox survives a restart without the transient activation edges.
+        for event in ordered_completions:
+            if event.began_at_epoch is not None:
+                activations.setdefault(event.subject_key, []).append(event.began_at_epoch)
+        for key in completion_events:
+            work = works.get(key)
+            if work is not None and work.turn_started_at_epoch is not None:
+                activations.setdefault(key, []).append(work.turn_started_at_epoch)
         stops = {}
         earlier = []
         for completion in ordered_completions:
@@ -5091,6 +5100,7 @@ class StatusBarController(NSObject):
                 ready_at = worker_ready_at(workers, status.agent_id, completion.occurred_at_epoch)
                 if ready_at <= observed_epoch and not any(
                     completion.occurred_at_epoch <= began < ready_at
+                    and completion.began_at_epoch < began
                     for began in activations.get(completion.subject_key, ())
                 ):
                     earlier.append((stop, ready_at))

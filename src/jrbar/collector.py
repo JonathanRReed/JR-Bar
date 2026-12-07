@@ -94,6 +94,7 @@ from .provider_adapters import (
     NormalizedProviderRecord,
     hook_stop_failure_outcome,
     hook_watermark_ends_session,
+    hook_watermark_is_cursor_worker_stop,
     is_compaction_boundary,
     minimize_hook_event,
     normalized_provider_record_from_payload,
@@ -510,7 +511,7 @@ def _canonical_agent_id(
     work: CanonicalWorkTruth | ProviderWorkFact, *, infer_openclaw_worker: bool = True,
 ) -> str:
     provider = work.key.source_key.provider_id
-    is_worker = (work.parent_key is not None and provider != "hermes") or (
+    is_worker = (work.parent_key is not None and provider != "hermes" and not work.cursor_worker) or (
         infer_openclaw_worker and provider == "openclaw" and ":subagent:" in work.key.work_id.value
     )
     return f"{canonical_provider_id(provider)}:{'agent' if is_worker else 'session'}:{work.key.work_id.value}"
@@ -596,14 +597,11 @@ def agent_status_from_canonical_work(
     agent_id = _canonical_agent_id(work)
     parent_links = overlay.status.parent_links if overlay is not None else ()
     session_id = work.key.work_id.value
-    if work.parent_key is not None:
-        if provider == "hermes" and not parent_links:
-            parent_links = (ParentLink(
-                agent_id, f"hermes:session:{work.parent_key.work_id.value}", provider,
-                work.watermark.occurred_at_epoch,
-            ),)
-        elif provider != "hermes":
-            session_id = work.parent_key.work_id.value
+    if not parent_links and (work.cursor_worker or (provider == "hermes" and work.parent_key is not None)):
+        parent = None if work.parent_key is None else f"{provider}:session:{work.parent_key.work_id.value}"
+        parent_links = (ParentLink(agent_id, parent, provider, work.watermark.occurred_at_epoch),)
+    if work.parent_key is not None and provider != "hermes" and not work.cursor_worker:
+        session_id = work.parent_key.work_id.value
     return AgentStatus(
         provider=provider,
         agent_id=agent_id,
@@ -1712,7 +1710,7 @@ def _durable_activity_edge(event: CanonicalOperatorEvent, state: CanonicalOperat
         return False
     work = state.works_by_key.get(key)
     return (
-        work is not None and work.parent_key is None
+        work is not None and work.parent_key is None and not work.cursor_worker
         and not (key.source_key.provider_id == "openclaw" and ":subagent:" in key.work_id.value)
     )
 
@@ -2073,7 +2071,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             if retained_watermark is not None:
                 order = compare_watermarks(batch.watermark, retained_watermark)
                 if order is WatermarkOrder.OLDER and replay is None and not any(
-                    stop_completes_recent_teardown(fact, self.operator_state.works_by_key.get(fact.key), clock)
+                    stop_completes_recent_teardown(fact, self.operator_state.works_by_key.get(fact.key))
                     for fact in batch.work_facts
                 ):
                     continue
@@ -2223,6 +2221,10 @@ class LiveAgentMonitor(LiveSessionMemory):
                 ready = inbox.ready(now.timestamp())
                 live_events = []
                 for event in ready:
+                    # Older inboxes could queue a Cursor SubagentStop before
+                    # the canonical work recorded that it belonged to a worker.
+                    if hook_watermark_is_cursor_worker_stop(event.key.provider_watermark):
+                        continue
                     # A recovered attention receipt can still reach History.
                     # Restoring it does not create a fresh transition.
                     if event.kind is not TransitionKind.COMPLETED and event.source_freshness is SourceFreshness.RESTORED:
@@ -2659,6 +2661,7 @@ def _work_to_payload(work: CanonicalWorkTruth) -> dict[str, object]:
         "request_keys": [request_key_to_payload(key) for key in work.request_keys],
         "timing_uncertain": work.timing_uncertain,
         **({"turn_started_at_epoch": work.turn_started_at_epoch} if work.turn_started_at_epoch is not None else {}),
+        **({"cursor_worker": True} if work.cursor_worker else {}),
         **({"terminal_cause": work.terminal_cause.value}
            if work.terminal_cause is not ProviderTerminalCause.NONE else {}),
     }
@@ -2823,6 +2826,10 @@ def _work_from_payload(payload: object) -> CanonicalWorkTruth:
         expected_fields = expected_fields | {"turn_started_at_epoch"}
         if _read_turn_time(payload["turn_started_at_epoch"]) is None:
             raise ValueError("invalid work turn time")
+    if type(payload) is dict and "cursor_worker" in payload:
+        expected_fields = expected_fields | {"cursor_worker"}
+        if payload["cursor_worker"] is not True:
+            raise ValueError("invalid Cursor worker marker")
     if not _has_exact_fields(payload, expected_fields):
         raise ValueError("invalid work restore row")
     key = work_key_from_payload(payload["key"])
@@ -2866,6 +2873,7 @@ def _work_from_payload(payload: object) -> CanonicalWorkTruth:
         terminal_cause=ProviderTerminalCause(payload.get("terminal_cause", "none")),
         observed_at_epoch=payload.get("observed_at_epoch"),
         turn_started_at_epoch=payload.get("turn_started_at_epoch"),
+        cursor_worker=payload.get("cursor_worker", False),
     )
 
 

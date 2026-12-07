@@ -364,6 +364,7 @@ class CanonicalWorkTruth:
     observed_at_epoch: float | None = None
     teardown_after: ProviderWatermark | None = None
     turn_started_at_epoch: float | None = None
+    cursor_worker: bool = False
 
     def __post_init__(self) -> None:
         if type(self.watermark) is not ProviderWatermark:
@@ -386,6 +387,8 @@ class CanonicalWorkTruth:
             and self.safe_label.isprintable()
             and type(self.terminal_cause) is ProviderTerminalCause
             and type(self.timing_uncertain) is bool
+            and type(self.cursor_worker) is bool
+            and (not self.cursor_worker or self.key.source_key.provider_id == "cursor")
             and type(self.request_keys) is tuple
             and all(type(key) is RequestKey and key.work_key == self.key for key in self.request_keys)
         ):
@@ -1427,14 +1430,13 @@ def _is_degradation(current: SourceHealth, candidate: SourceHealth) -> bool:
 
 
 def stop_completes_recent_teardown(
-    fact: ProviderWorkFact, work: CanonicalWorkTruth | None, clock: ClockSample,
+    fact: ProviderWorkFact, work: CanonicalWorkTruth | None,
 ) -> bool:
     """Accept only a real Stop from the turn immediately before teardown."""
     return (
         fact.terminal_event == "stop"
         and work is not None
         and work.teardown_after is not None
-        and 0 <= clock.wall_epoch - work.observed_at_epoch <= TEARDOWN_STOP_GRACE_SECONDS
         and abs(fact.watermark.occurred_at_epoch - work.watermark.occurred_at_epoch)
         <= TEARDOWN_STOP_GRACE_SECONDS
         and compare_watermarks(fact.watermark, work.teardown_after) is WatermarkOrder.NEWER
@@ -1863,7 +1865,7 @@ def reduce_operator_state(
     ):
         for fact in batch.work_facts:
             existing = previous_works.get(fact.key)
-            if stop_completes_recent_teardown(fact, existing, clock):
+            if stop_completes_recent_teardown(fact, existing):
                 assert existing is not None
                 edit_works()[fact.key] = replace(existing, teardown_after=None)
                 reconciled_stops.add(fact.key)
@@ -1923,7 +1925,8 @@ def reduce_operator_state(
                 lifecycle in {WorkLifecycle.ACTIVE, WorkLifecycle.WAITING}
                 and (existing is None or existing.lifecycle not in {WorkLifecycle.ACTIVE, WorkLifecycle.WAITING})
             ):
-                began_at = fact.watermark.occurred_at_epoch if replay_observed is None else replay_observed
+                began_at = fact.watermark.occurred_at_epoch
+            cursor_worker = fact.cursor_worker or (existing is not None and existing.cursor_worker)
             edit_works()[fact.key] = CanonicalWorkTruth(
                 key=fact.key,
                 lifecycle=lifecycle,
@@ -1952,7 +1955,12 @@ def reduce_operator_state(
                     )
                     else fact.safe_label
                 ),
-                parent_key=fact.parent_key,
+                parent_key=(
+                    existing.parent_key
+                    if cursor_worker and fact.parent_key is None and existing is not None
+                    else fact.parent_key
+                ),
+                cursor_worker=cursor_worker,
                 request_keys=existing.request_keys if existing is not None else (),
                 timing_uncertain=fact.key.source_key in decision.uncertain_sources,
                 terminal_cause=existing.terminal_cause if keep_outcome else fact.terminal_cause,

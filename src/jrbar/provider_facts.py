@@ -493,6 +493,7 @@ class ProviderWorkFact:
     # reducer closes the work's open asks on it (a refused tool call, or a
     # prompt answered in the terminal, reports nothing of its own).
     starts_turn: bool = False
+    cursor_worker: bool = False
     _terminal_provenance: object | None = field(default=None, compare=False, repr=False)
 
     @property
@@ -503,6 +504,8 @@ class ProviderWorkFact:
         if not (
             type(self.key) is WorkKey
             and type(self.starts_turn) is bool
+            and type(self.cursor_worker) is bool
+            and (not self.cursor_worker or self.key.source_key.provider_id == "cursor")
             and type(self.lifecycle) is WorkLifecycle
             and type(self.watermark) is ProviderWatermark
             and self.watermark.source_key == self.key.source_key

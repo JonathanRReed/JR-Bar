@@ -126,7 +126,7 @@ def worker_completion_times(
         work = works.get(status.work_key) if works is not None and status.work_key is not None else None
         last_activity = status.updated_at.timestamp() if work is None else work.watermark.occurred_at_epoch
         began = work.turn_started_at_epoch if work is not None else None
-        # Backlog replay can leave the observed start later than the event.
+        # Old snapshots may have saved the replay time as the worker's start.
         began = began if began is not None and began <= last_activity else 0.0
         deadline = last_activity + (SUBAGENT_HOLD_SECONDS if running or inferred_end else 0)
         times.setdefault(parent, []).append((began, deadline))
