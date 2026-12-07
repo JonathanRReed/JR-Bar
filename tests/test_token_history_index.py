@@ -796,7 +796,7 @@ def test_history_off_preserves_codex_quota_without_token_parsing(tmp_path, monke
     _codex_auth(tmp_path, "synthetic-account")
     preference = ProviderPreference("codex", True, False)
     waiting = cards.collect_codex(preference, home=tmp_path, observed_at=1792929600)
-    assert not waiting.lanes and waiting.reason_code == "waiting_for_first_reading"
+    assert not waiting.lanes and waiting.reason_code == "reading_evidence_missing"
     snapshot = cards.collect_codex(
         preference, home=tmp_path, observed_at=1792929600,
         live_probe=lambda: {"used_percent": 30, "window_minutes": 300},

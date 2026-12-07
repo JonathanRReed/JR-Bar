@@ -184,12 +184,13 @@ def _cached_provider_local_scan(
     return indexed
 
 
-def _codex_windows_only(home: Path) -> dict[str, object] | None:
+def _codex_windows_only(home: Path, *, account_discriminator: str | None = None) -> dict[str, object] | None:
     """Read bounded rollout tails for quota evidence without token parsing."""
     import json
     import os
 
     from . import usage_stats
+    from .local_token_history import _epoch
     from .provider_homes import home_scan_roots
     roots = home_scan_roots(("codex",), home=home, extras={"codex": ()})
     for root in roots.get("codex", ())[:1]:
@@ -217,7 +218,20 @@ def _codex_windows_only(home: Path) -> dict[str, object] | None:
                     limits = payload.get("rate_limits") if isinstance(payload, dict) else None
                     windows = usage_stats.codex_windows_from_limits(limits)
                     if windows:
-                        return {"windows": windows, "windows_observed_at": opened.st_mtime}
+                        # Use the account named by the quota event. The current
+                        # sign-in cannot identify an older rollout.
+                        event_account = payload.get("account_id", payload.get("accountId"))
+                        limit_account = limits.get("account_id", limits.get("accountId"))
+                        identity = None
+                        if event_account is None or limit_account is None or event_account == limit_account:
+                            identity = codex_account_discriminator(home, limit_account or event_account)
+                        if account_discriminator is not None and identity != account_discriminator:
+                            continue
+                        for window in windows:
+                            window.pop("account_discriminator", None)
+                            if identity is not None:
+                                window["account_discriminator"] = identity
+                        return {"windows": windows, "windows_observed_at": _epoch(row.get("timestamp")) or opened.st_mtime}
             except (OSError, ValueError, TypeError):
                 continue
     return None
@@ -330,7 +344,7 @@ def collect_codex(
             discriminator = reported or discriminator
         if read_auth and discriminator is None:
             live = None
-    if not isinstance(facts, dict) and not isinstance(live, dict) and auth is None:
+    if not isinstance(facts, dict) and not callable(live_probe) and auth is None:
         return _failure(
             "codex",
             observed_at=observed_at,
@@ -348,9 +362,9 @@ def collect_codex(
         # recorded with a window can tie it to the current account.
         windows = tuple(window for window in windows if discriminator is not None
                         and isinstance(window, dict) and window.get("account_discriminator") == discriminator)
+    attributed_local_facts = local_facts if windows else {}
     source_id = "codex-rollouts"
     observed_evidence_at = local_facts.get("windows_observed_at")
-    account_plan = _codex_plan(local_facts if windows else {}, live, auth_plan=getattr(auth, "plan_type", None))
     if isinstance(live, dict):
         live_windows = live.get("windows")
         live_windows = (
@@ -413,6 +427,16 @@ def collect_codex(
                 )
                 observed_evidence_at = observed_at
                 source_id = "codex-app-server"
+    if not windows and read_auth and discriminator is not None and local_scanner is _default_codex_local_scan:
+        evidence = _codex_windows_only(home, account_discriminator=discriminator)
+        if evidence is not None and read_codex_tokens(auth_path) == auth:
+            windows = evidence["windows"]
+            observed_evidence_at = evidence["windows_observed_at"]
+        elif evidence is not None:
+            discriminator = None
+            account_label = None
+            auth = live = None
+    account_plan = _codex_plan(attributed_local_facts, live, auth_plan=getattr(auth, "plan_type", None))
     try:
         snapshot = parse_codex_usage(
             windows=windows,
@@ -434,8 +458,9 @@ def collect_codex(
         snapshot = replace(snapshot, token_history_state=local_facts.get("history_state"),
                            account_discriminator=discriminator)
         if read_auth and not snapshot.lanes:
+            reason = "reading_evidence_missing" if discriminator is not None else "account_identity_unavailable"
             snapshot = replace(snapshot, state=ProviderSourceState.UNAVAILABLE,
-                               reason_code="waiting_for_first_reading", action_label="Retry")
+                               reason_code=reason, action_label="Retry")
         return _codex_reading_freshness(
             snapshot, observed_evidence_at, observed_at=observed_at
         )

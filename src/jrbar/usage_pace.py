@@ -197,7 +197,7 @@ def critical_pace_transitions(
             continue
         # These sources need a reading under the current credential or
         # profile before a pace alert can describe a change.
-        if snapshot.provider_id in {"kimi", "kilo", "kiro", "opencode"}:
+        if snapshot.provider_id in {"codex", "kimi", "kilo", "kiro", "opencode"}:
             baseline = baselines.get(snapshot.identity)
             if baseline is None or not same_account(baseline, snapshot):
                 continue
@@ -208,6 +208,8 @@ def critical_pace_transitions(
             if pace is None or pace.verdict not in {PACE_CRITICAL, PACE_OUT}:
                 continue
             key = pace_window_key(snapshot, lane)
+            if snapshot.provider_id == "codex" and key not in before:
+                continue
             if key in seen_keys:
                 continue
             if before.get(key) in {PACE_CRITICAL, PACE_OUT}:

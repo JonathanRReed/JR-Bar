@@ -3370,6 +3370,10 @@ than guessed backwards. The block appears as soon as either half is known;
 account label when available. JR-Bar uses a private, salted discriminator
 to match Codex quota readings to their account. The raw account ID stays
 out of the saved reading and the app's state.
+Codex can use quota from a rollout when the quota event names the current
+account. When the live read fails, the card can keep the last verified
+reading for that account and mark it stale. Without account evidence, the
+card reports that quota is unavailable.
 
 | provider | where `plan` comes from |
 | --- | --- |

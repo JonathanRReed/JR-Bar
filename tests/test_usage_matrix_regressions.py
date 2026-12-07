@@ -4,14 +4,21 @@ import json
 import socket
 import sqlite3
 from dataclasses import replace
+from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from jrbar import provider_usage_runtime as runtime
 from jrbar.core_projection import usage_document
+from jrbar.provider_usage_codex_claude import collect_codex
+from jrbar.provider_usage_collectors import ProviderHttpError, collect_opencode
 from jrbar.provider_usage_consent import ConsentGatedCollector
-from jrbar.provider_usage_qol import detect_reset_events, threshold_crossings
+from jrbar.provider_usage_feedback import alert_new_critical_pace
+from jrbar.provider_usage_qol import confirm_reset_events, detect_reset_events, threshold_crossings
 from jrbar.provider_usage_settings import default_provider_usage_settings
+from jrbar.usage_pace import critical_pace_transitions
+from tests.test_codex_usage_lineage import _meta, _tokens, _write
 from tests.test_usage_account_identity import NOW, WEEK, _codex_auth, _reading
 
 HOUR = 3600
@@ -178,7 +185,7 @@ def test_codex_shows_only_quota_bound_to_the_signed_in_account(tmp_path, monkeyp
     waiting = collect_codex(pref, home=tmp_path, observed_at=NOW + 60)
     assert waiting.account_discriminator != old.account_discriminator
     assert not waiting.lanes
-    assert waiting.reason_code == "waiting_for_first_reading"
+    assert waiting.reason_code == "reading_evidence_missing"
 
     facts["windows"] = [window_a]
     assert not collect_codex(pref, home=tmp_path, observed_at=NOW + 60).lanes
@@ -225,3 +232,155 @@ def test_codex_raw_id_is_removed_on_restore_and_resave(tmp_path):
     assert account_id not in json.dumps(usage_document(restored))
     save_provider_usage_state(restored, target)
     assert account_id not in target.read_text()
+
+
+def _state(snapshot):
+    return runtime.ProviderUsageState((snapshot,), snapshot.observed_at, None, False)
+
+
+def _edges(before, after, candidates=()):
+    confirmed = confirm_reset_events(
+        detect_reset_events(before.snapshots, after.snapshots, seen_event_ids=frozenset()),
+        after.snapshots, candidates=candidates,
+    )
+    return (
+        threshold_crossings(before.snapshots, after.snapshots, {after.snapshots[0].provider_id: 20}),
+        critical_pace_transitions(before.snapshots, after.snapshots,
+                                  now=after.refreshed_at, seen_keys=frozenset()),
+        confirmed,
+    )
+
+
+@pytest.mark.parametrize("late_error", [False, True])
+def test_opencode_inflight_old_key_cannot_raise_threshold(tmp_path, late_error):
+    pref = default_provider_usage_settings().with_usage_consent("opencode", True, source="settings").preference("opencode")
+    root = tmp_path / "opencode"
+    root.mkdir()
+    auth = root / "auth.json"
+
+    def set_key(key):
+        auth.write_text(json.dumps({"opencode-go": {"type": "api", "key": key}}))
+
+    def usage(percent):
+        return {"usage": {"rolling": {"percent": percent, "resetsAt": NOW + HOUR}}}
+
+    def collect(stamp, transport):
+        return collect_opencode(pref, observed_at=stamp, home=tmp_path,
+                                env={"XDG_DATA_HOME": str(tmp_path)}, http_json=transport)
+
+    set_key("review-flight-a")
+    before = collect(NOW, lambda *_a, **_kw: usage(20))
+
+    requests = []
+
+    def switch(*_a, **kwargs):
+        authorization = kwargs["headers"]["Authorization"]
+        requests.append(authorization)
+        if authorization == "Bearer review-flight-b":
+            return usage(35)
+        assert authorization == "Bearer review-flight-a"
+        set_key("review-flight-b")
+        if late_error:
+            raise ProviderHttpError(401, "authentication_required")
+        return usage(95)
+
+    after = collect(NOW + 60, switch)
+    assert before.lanes[0].remaining_percent == 80
+    assert after.lanes[0].remaining_percent == 65
+    assert requests == ["Bearer review-flight-a", "Bearer review-flight-b"]
+    assert before.account_discriminator != after.account_discriminator
+    assert not threshold_crossings((before,), (after,), {"opencode": 20})
+
+
+def test_codex_switch_return_and_no_first_reading_pace_alert(tmp_path):
+    settings = default_provider_usage_settings().with_usage_consent("codex", True, source="settings")
+    stamp = [NOW]
+    live = [{}]
+    account_a, account_b = "review-codex-switch-a", "review-codex-switch-b"
+
+    def probe_for(account, used):
+        return {"account_id": account, "windows": [{
+            "label": "primary", "limit_id": "codex", "used_percent": used,
+            "window_minutes": 300, "resets_at": NOW + HOUR,
+        }]}
+
+    def collect(pref, home, now, _credentials):
+        return collect_codex(pref, home=home, observed_at=now, local_scanner=lambda *_: {},
+                             live_probe=lambda: live[0])
+
+    service = runtime.ProviderUsageService(
+        settings_loader=lambda: settings, home=tmp_path, credentials=object(),
+        collectors={"codex": ConsentGatedCollector("codex", collect)},
+        clock=lambda: stamp[0], incident_lookup=lambda *_: None,
+    )
+    try:
+        _codex_auth(tmp_path, account_a)
+        live[0] = probe_for(account_a, 20)
+        a = _state(service.refresh_now(force=True).by_provider("codex"))
+        live[0] = None
+        stale = service.refresh_now(force=True).by_provider("codex")
+        assert stale.state.value == "stale" and stale.lanes == a.snapshots[0].lanes
+        _codex_auth(tmp_path, account_b)
+        stamp[0] += 60
+        live[0] = probe_for(account_b, 100)
+        b = _state(service.refresh_now(force=True).by_provider("codex"))
+        assert [a.snapshots[0].lanes[0].remaining_percent, b.snapshots[0].lanes[0].remaining_percent] == [80, 0]
+        _codex_auth(tmp_path, account_a)
+        stamp[0] += 60
+        back = service.refresh_now(force=True).by_provider("codex")
+        assert back.account_discriminator == a.snapshots[0].account_discriminator
+        assert not back.lanes
+        assert back.reason_code == "reading_evidence_missing"
+        threshold, pace, reset = _edges(a, b)
+        assert not (threshold or reset.events or reset.candidates)
+        published = []
+        notifications = []
+        controller = SimpleNamespace(
+            settings=SimpleNamespace(quota_alerts_enabled=True),
+            _notification_client_for_use=lambda: SimpleNamespace(deliver=lambda *args: notifications.append(args)),
+            _core_publish_event=lambda event, **fields: published.append((event, fields)),
+        )
+        alert_new_critical_pace(
+            controller, a, b, log=pytest.fail, signal_kind=None, now=b.refreshed_at
+        )
+        assert not (pace or published or notifications), published
+    finally:
+        service.close()
+
+
+@pytest.mark.parametrize("history_enabled", [False, True])
+def test_codex_uses_proven_local_quota_when_probe_unavailable(tmp_path, monkeypatch, history_enabled):
+    monkeypatch.setattr("jrbar.token_history_index.history_enabled", lambda: history_enabled)
+    monkeypatch.setattr("jrbar.token_history_index.history_state", lambda *_: "ready")
+    monkeypatch.setattr("jrbar.token_history_index.cached_card", lambda *_a, **_kw: {"input_tokens": 1})
+    _codex_auth(tmp_path, "review-local-codex")
+    sessions = tmp_path / ".codex/sessions"
+    sessions.mkdir()
+    stamp = datetime.fromtimestamp(NOW, timezone.utc).isoformat()
+    path = sessions / "rollout-review.jsonl"
+    _write(path, [_meta("review-local-session", timestamp=stamp)])
+    pref = default_provider_usage_settings().with_usage_consent("codex", True, source="settings").preference("codex")
+
+    def collect():
+        return collect_codex(pref, home=tmp_path, observed_at=NOW, live_probe=lambda: {"windows": []})
+
+    evidence = _tokens(100, 100, stamp)
+    limits = {"limit_id": "codex", "primary": {
+        "used_percent": 42, "window_minutes": 300, "resets_at": NOW + HOUR,
+    }}
+    evidence["payload"]["rate_limits"] = limits
+    _write(path, [_meta("review-local-session", timestamp=stamp), evidence])
+    unbound = collect()
+    assert unbound.state.value == "unavailable" and not unbound.lanes
+    assert unbound.reason_code == "reading_evidence_missing"
+    limits["account_id"] = "review-local-codex"
+    _write(path, [_meta("review-local-session", timestamp=stamp), evidence])
+    from jrbar.provider_usage_codex_claude import _codex_windows_only
+    local_quota = _codex_windows_only(tmp_path)
+    assert local_quota["windows"][0]["used_percent"] == 42
+    reading = collect()
+    assert [lane.remaining_percent for lane in reading.lanes] == [58]
+    _codex_auth(tmp_path, "review-other-codex")
+    assert not collect().lanes
+    (tmp_path / ".codex/auth.json").unlink()
+    assert collect().reason_code == "account_identity_unavailable"

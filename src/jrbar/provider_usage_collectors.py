@@ -1548,15 +1548,29 @@ def collect_opencode(
             reason="opencode_no_quota_source",
             tokens=local,
         )
+    for _ in range(2):
+        error = None
+        try:
+            payload = http_json(
+                "GET",
+                OPENCODE_GO_USAGE_URL,
+                headers={"Authorization": f"Bearer {key}"},
+                timeout=OPENCODE_GO_TIMEOUT_SECONDS,
+            )
+        except ProviderHttpError as caught:
+            error = caught
+        active_auth = opencode_data_root(env=environment, home=home) / "auth.json"
+        active_key = _read_opencode_go_key(active_auth, environment)
+        if active_key == key:
+            break
+        if active_key is None:
+            return _opencode_unsupported(observed_at=observed_at, reason="opencode_no_quota_source", tokens=local)
+        key = active_key
+    else:
+        return _failure("opencode", observed_at=observed_at, state=ProviderSourceState.UNAVAILABLE,
+                        reason="source_changed", action="Retry")
     discriminator = "opencode-go:" + hashlib.sha256(key.encode()).hexdigest()
-    try:
-        payload = http_json(
-            "GET",
-            OPENCODE_GO_USAGE_URL,
-            headers={"Authorization": f"Bearer {key}"},
-            timeout=OPENCODE_GO_TIMEOUT_SECONDS,
-        )
-    except ProviderHttpError as error:
+    if error is not None:
         if error.status == 403:
             # A valid Zen key without a Go subscription: no quota exists.
             return _opencode_unsupported(

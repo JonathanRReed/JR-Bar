@@ -357,6 +357,8 @@ def may_carry_forward(previous: ProviderUsageSnapshot, failure: ProviderUsageSna
         return False
     if previous.account_discriminator != failure.account_discriminator:
         return False
+    if failure.provider_id == "codex" and failure.reason_code == "account_identity_unavailable":
+        return False
     if failure.account_discriminator is None and provider_descriptor(failure.provider_id).names_account:
         return False
     return failure.account_label is None or failure.account_label == previous.account_label
