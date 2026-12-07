@@ -340,7 +340,7 @@ struct ConnectionWordRow: View {
         SettingsRow("Connection") { Text(connectionWord).foregroundStyle(.secondary) }
     }
 
-    private var connectionWord: String { SettingsConnectionWords.line(store.core, live: store.isLive) }
+    private var connectionWord: String { SettingsConnectionWords.line(store.core) }
 }
 
 /// Advanced › Generations: the `state` count moves with every push, so
@@ -993,11 +993,9 @@ struct SettingsAdvancedGroups: View {
 /// plain reason after them. The raw reason stays in the log and diagnostics.
 enum SettingsConnectionWords {
     @MainActor
-    static func line(_ core: CoreModel, live: Bool) -> String {
+    static func line(_ core: CoreModel) -> String {
         let connection = core.connection
-        guard MonitorWords.isOffline(connection, supervisor: core.supervisorState) else {
-            return MonitorWords.connection(connection, hasState: live)
-        }
+        guard MonitorWords.isOffline(connection, supervisor: core.supervisorState) else { return core.serviceHeadline }
         return core.serviceHeadline + ". " + MonitorWords.offlineCause(connection, supervisor: core.supervisorState)
     }
 }

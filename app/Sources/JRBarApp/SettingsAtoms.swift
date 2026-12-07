@@ -1215,7 +1215,7 @@ struct SettingsConnectionBanner: View {
             if store.serviceStopped {
                 ServiceStoppedBanner(notice: store.offlineNotice, restart: store.onRestartService)
             } else {
-                StatusBanner(MonitorWords.starting).fixedSize(horizontal: false, vertical: true)
+                StatusBanner(store.core.serviceHeadline).fixedSize(horizontal: false, vertical: true)
             }
         } else if !store.hasDocument {
             StatusBanner(SettingsWords.settingsLoading)

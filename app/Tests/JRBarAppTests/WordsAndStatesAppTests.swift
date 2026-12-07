@@ -249,6 +249,7 @@ struct WordsAndStatesAppTests {
                                screenBarShown: false)
         #expect(panel.connectionTitle == MonitorWords.unavailable)
         #expect(panel.connectionTitle == core.serviceHeadline)
+        #expect(SettingsConnectionWords.line(core) == MonitorWords.unavailable)
     }
 
     /// Moments where nothing shows the process stopped, so no surface may say it did.
@@ -278,7 +279,7 @@ struct WordsAndStatesAppTests {
         let agent = SetupAgent(id: "claude", name: "Claude", hookStatus: nil)
         var words: [String] = [headline, dot.headline, bar, utility.service,
                                agent.statusWord(monitorLive: false, service: headline),
-                               SettingsConnectionWords.line(core, live: false),
+                               SettingsConnectionWords.line(core),
                                StatusMenuLines.monitor(core.connection, hasState: false, supervisor: state.supervisor)]
         words.append(UsageCenterStore(core: core).emptyState?.title ?? "")
         words.append(overview.links.first { $0.group == .core }?.subtitle ?? "")
