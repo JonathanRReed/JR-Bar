@@ -129,7 +129,7 @@ extension PanelStore {
             // An asking root is already visible. Its non-asking workers remain expandable.
             if !asks.contains(root.id) || !members.isEmpty {
                 result.append(PanelAgent(row: row(root), members: members, unlinked: false, workerCount: max(0, root.workers),
-                                          askingCount: proven.filter { asks.contains($0.id) }.count))
+                                          askingCount: proven.filter { askingRows[$0.id]?.ask?.isQuieted == false }.count))
             }
         }
         for session in sessions where !claimed.contains(session.id) && !asks.contains(session.id) {

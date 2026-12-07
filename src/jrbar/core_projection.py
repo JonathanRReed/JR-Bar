@@ -633,7 +633,7 @@ def aggregate_counts(
         # An ask counts for whichever listed session it names. A worker's ask
         # is in ``asks`` only while worker asks are on, and then it is as
         # real as a main session's: the panel gives it a row of its own.
-        "needs_you": sum(1 for ask in asks if str(ask.get("session") or "") in listed_ids),
+        "needs_you": sum(1 for ask in asks if not ask.get("quieted") and str(ask.get("session") or "") in listed_ids),
         "active": sum(
             1 for row in mains if row.get("mode") in working_values and not row.get("stale")
         ),
@@ -830,7 +830,7 @@ class _OperatorIndex:
         for request in getattr(operator_state, "requests", ()) or ():
             key = getattr(request, "key", None)
             work_key = getattr(key, "work_key", None)
-            if work_key is None or work_key in live:
+            if work_key is None or (work_key in live and not getattr(live[work_key], "quieted", False)):
                 continue
             phase = getattr(getattr(request, "phase", None), "value", "")
             if phase.startswith("live"):
@@ -844,14 +844,18 @@ def _request_for_status(operator_state: object, status: object, index: _Operator
         return None
     if index is not None:
         return index.live_requests_by_work_key.get(work_key)
+    quieted = None
     for request in getattr(operator_state, "requests", ()) or ():
         key = getattr(request, "key", None)
         if getattr(key, "work_key", None) != work_key:
             continue
         phase = getattr(getattr(request, "phase", None), "value", "")
         if phase.startswith("live"):
-            return request
-    return None
+            if not getattr(request, "quieted", False):
+                return request
+            if quieted is None:
+                quieted = request
+    return quieted
 
 
 def _work_for_status(operator_state: object, status: object, index: _OperatorIndex | None = None):
@@ -974,6 +978,7 @@ def ask_document(
     process_alive: bool | None = None,
 ) -> dict[str, Any]:
     request = _request_for_status(operator_state, status, operator_index)
+    quieted = bool(getattr(request, "quieted", getattr(status, "ask_quieted", False)))
     kind = getattr(getattr(request, "request_kind", None), "value", None)
     if kind in (None, "unknown"):
         event_name = getattr(status, "event_name", "")
@@ -1011,7 +1016,7 @@ def ask_document(
         # PermissionRequest the ingress saw, held or not.
         detail = ask_detail_for_request(request, ask_previews)  # type: ignore[arg-type]
     decided = parked is not None and parked.decided
-    if decided:
+    if decided or quieted:
         # Answered from JR-Bar: the agent's own events have not closed the
         # request yet, so the approved tool may still be running, and a
         # second answer is refused (``stale_ask``) before anything is typed.
@@ -1064,7 +1069,8 @@ def ask_document(
         "opened_at": opened_at,
         "last_activity_at": last_activity_at,
         "stale": may_be_stale,
-        "dismissible": may_be_stale and not remote_ask,
+        "dismissible": (may_be_stale or quieted) and not remote_ask,
+        **({"quieted": True} if quieted else {}),
         "summary": summary if isinstance(summary, str) else None,
         "answerable": answerable,
         "replyable": replyable,
@@ -1073,7 +1079,7 @@ def ask_document(
         # JR-Bar: when it falls through to the agent's own prompt, whether
         # an Always allow can be sent, whether it was just answered, and a
         # held question's options.
-        "decision": parked.document() if parked is not None else None,
+        "decision": parked.document() if parked is not None and not quieted else None,
         # What the agent wants to run, one bounded line, and a mark when it
         # is the kind of command that loses work if it runs by mistake --
         # from the held request, or from the PermissionRequest the ingress

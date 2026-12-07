@@ -87,6 +87,7 @@ from .project_names import repository_project as project_name
 from .provider_adapters import (
     TOOL_CALL_REQUEST_PREFIX,
     NormalizedProviderRecord,
+    NotificationKind,
     ProviderEventName,
     is_compaction_boundary,
     minimize_hook_event,
@@ -481,13 +482,19 @@ def _status_request_key(
     if not work.request_keys:
         return None
     if requests is not None:
+        quieted = None
         for key in work.request_keys:
             request = requests.get(key)
             if request is not None and request.phase in {
                 RequestPhase.LIVE_UNACKNOWLEDGED,
                 RequestPhase.LIVE_ACKNOWLEDGED,
             }:
-                return key
+                if not request.quieted:
+                    return key
+                if quieted is None:
+                    quieted = key
+        if quieted is not None:
+            return quieted
     return work.request_keys[0]
 
 
@@ -573,6 +580,8 @@ def agent_status_from_canonical_work(
     session_id = (
         work.parent_key.work_id.value if work.parent_key is not None else work.key.work_id.value
     )
+    request_key = _status_request_key(work, requests)
+    request = requests.get(request_key) if requests is not None and request_key is not None else None
     return AgentStatus(
         provider=provider,
         agent_id=_canonical_agent_id(work),
@@ -602,7 +611,8 @@ def agent_status_from_canonical_work(
         ),
         work_key=work.key,
         parent_links=overlay.status.parent_links if overlay is not None else (),
-        request_key=_status_request_key(work, requests),
+        request_key=request_key,
+        ask_quieted=bool(open_request and request is not None and request.quieted),
         terminal_cause=(work.terminal_cause if projected_mode is AgentMode.BLOCKED_ERROR
                         else ProviderTerminalCause.NONE),
     )
@@ -1813,11 +1823,13 @@ class LiveAgentMonitor(LiveSessionMemory):
                 }
                 and request.key.work_key.source_key.provider_id in {"claude", "codex"}
                 and request.request_kind is RequestKind.PERMISSION
+                and not request.quieted
                 and (request.permission_transcript is not None or request.key.work_key not in workers)
                 and (remaining := self._unsettled_transcript_calls(request)) is not None
             )
 
     def _unsettled_transcript_calls(self, request: CanonicalRequestTruth) -> frozenset[str] | None:
+        from .hook_pending import is_provider_pending_name
         from .reconcile_cursors import hook_log_covered
 
         identity = request.key.request_id.value
@@ -1833,7 +1845,7 @@ class LiveAgentMonitor(LiveSessionMemory):
         # Include in-flight drains and check the cursor after the spool.
         try:
             files = set(path.parent.iterdir())
-            if any(file.name.startswith(f"{source.provider_id}.pending.jsonl")
+            if any(is_provider_pending_name(file.name, source.provider_id)
                    or file.name == f"{source.provider_id}.overflow.jsonl" for file in files):
                 return None
             if files != set(path.parent.iterdir()) or not hook_log_covered(self, source, path):
@@ -1851,6 +1863,10 @@ class LiveAgentMonitor(LiveSessionMemory):
             return
         owner = WorkKey(record.source_key, work_id), hint.session_id
         event = record.event_name
+        if event is ProviderEventName.PERMISSION_REQUEST or record.notification_kind is NotificationKind.PERMISSION_REQUEST:
+            self._restore_permission_alert(owner, record)
+            if event is ProviderEventName.NOTIFICATION:
+                return
         if event in {ProviderEventName.SESSION_END, ProviderEventName.SUBAGENT_STOP}:
             if not hint.spooled:
                 self._permission_calls.pop(owner, None)
@@ -1886,7 +1902,17 @@ class LiveAgentMonitor(LiveSessionMemory):
                     admission = self._permission_admissions.get((record.key.work_key, record.admission.event_token))
                     if admission is not None:
                         self._permission_calls[admission.owner].update(dict.fromkeys(record.remaining, _SETTLED_CALL))
-                    self.ingest_batch(record.batch(clock.wall_epoch), clock=clock)
+                    if record.key.request_id.value.startswith(TOOL_CALL_REQUEST_PREFIX):
+                        self.ingest_batch(record.batch(clock.wall_epoch), clock=clock)
+                    else:
+                        with self.lock:
+                            self._save_permission_presentation(tuple(
+                                replace(request, quieted=True)
+                                if request.key == record.key and request.watermark == record.admission
+                                and request.phase is not RequestPhase.RESOLVED else request
+                                for request in self.operator_state.requests
+                            ))
+                        self.maybe_write_latest_state()
             return
         batch = _batch_for_hook_record(record, clock=clock)
         # A fresh process can reread thousands of rows that latest.json already
@@ -2023,6 +2049,30 @@ class LiveAgentMonitor(LiveSessionMemory):
                 self._latest_state_transition = True
             self.revision += 1
         self.maybe_write_latest_state()
+
+    def _save_permission_presentation(self, requests: tuple[CanonicalRequestTruth, ...]) -> None:
+        state = self.operator_state
+        if requests != state.requests:
+            self.operator_state = replace(state, requests=requests, generation=state.generation + 1)
+            self._latest_state_dirty = self._latest_state_transition = True
+            self.revision += 1
+
+    def _restore_permission_alert(self, owner: tuple[WorkKey, str], record: NormalizedProviderRecord) -> None:
+        with self.lock:
+            requests = []
+            for request in self.operator_state.requests:
+                hint = request.permission_transcript
+                if (request.quieted and request.phase is not RequestPhase.RESOLVED and hint is not None
+                        and (request.key.work_key, hint.session_id) == owner
+                        and record.occurred_at_epoch > request.watermark.occurred_at_epoch
+                        and request.watermark.event_token != record.event_token):
+                    self._permission_admissions.pop((owner[0], request.watermark.event_token), None)
+                    request = replace(request, quieted=False, phase=RequestPhase.LIVE_UNACKNOWLEDGED,
+                                      acknowledgement_eligibility=AcknowledgementEligibility.ELIGIBLE,
+                                      opened_at_epoch=max(request_opened_epoch(request) + 0.001, record.occurred_at_epoch),
+                                      eligible_elapsed_seconds=0.0)
+                requests.append(request)
+            self._save_permission_presentation(tuple(requests))
 
     def reconcile_refresh_hint(
         self,
@@ -2731,6 +2781,7 @@ def _request_to_payload(request: CanonicalRequestTruth) -> dict[str, object]:
         "opened_at_epoch": request.opened_at_epoch,
         "eligible_elapsed_seconds": request.eligible_elapsed_seconds,
         "observation_authority": int(request._observation_authority),
+        **({"quieted": True} if request.quieted else {}),
         **({"permission_transcript": request.permission_transcript.payload()}
            if request.permission_transcript else {}),
     }
@@ -2929,6 +2980,8 @@ def _request_from_payload(payload: object) -> CanonicalRequestTruth:
     expected_fields = _REQUEST_FIELDS | {"observed_at_epoch"} if type(payload) is dict and "observed_at_epoch" in payload else _REQUEST_FIELDS
     if type(payload) is dict and "permission_transcript" in payload:
         expected_fields = expected_fields | {"permission_transcript"}
+    if type(payload) is dict and "quieted" in payload:
+        expected_fields = expected_fields | {"quieted"}
     if not _has_exact_fields(payload, expected_fields):
         raise ValueError("invalid request restore row")
     key = request_key_from_payload(payload["key"])
@@ -2977,6 +3030,7 @@ def _request_from_payload(payload: object) -> CanonicalRequestTruth:
         observed_at_epoch=payload.get("observed_at_epoch"),
         permission_transcript=(PermissionTranscript.from_payload(payload["permission_transcript"])
                                if "permission_transcript" in payload else None),
+        quieted=payload.get("quieted", False),
     )
 
 

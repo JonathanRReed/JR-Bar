@@ -930,7 +930,8 @@ final class PanelStore {
         }
         let rows: [SessionRow] = built + orphans
         func rank(_ row: SessionRow) -> Int {
-            row.ask != nil ? 0 : row.activity.sortRank
+            if let ask = row.ask { return ask.isQuieted ? 1 : 0 }
+            return row.activity.sortRank + 1
         }
         /// An ask's age: `openedAt` when the daemon sent one, the row's
         /// `since` otherwise, and the far future when neither exists so an
@@ -941,7 +942,7 @@ final class PanelStore {
         let sorted = rows.sorted { a, b in
             let ra = rank(a), rb = rank(b)
             if ra != rb { return ra < rb }
-            if ra == 0 { return askAge(a) < askAge(b) }
+            if ra <= 1 { return askAge(a) < askAge(b) }
             return (a.since ?? .distantPast) > (b.since ?? .distantPast)
         }
         return RowsMemo(inputs: inputs, rows: sorted, byID: byID)
@@ -1033,7 +1034,7 @@ final class PanelStore {
     /// space open beside the notch.
     var screenBarWings: ScreenBarWings {
         var left: ScreenBarWingSlot? = focusPick.map {
-            Self.activitySlot(for: $0, askCount: askRows.count, now: Date().timeIntervalSince1970,
+            Self.activitySlot(for: $0, askCount: askRows.filter { $0.ask?.isQuieted == false }.count, now: Date().timeIntervalSince1970,
                               finalSeconds: escalationFinalSeconds)
         }
         // The media wing — Alcove's grammar: album art on the left

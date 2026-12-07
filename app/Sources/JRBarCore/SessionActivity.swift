@@ -133,7 +133,7 @@ public enum AgentAggregateState: String, Equatable, Sendable, CaseIterable {
 
     /// Retained panel failures cannot keep a menu bar signal alive.
     public static func from(state: CoreState, now: Double) -> AgentAggregateState {
-        if !state.asks.isEmpty || state.aggregate.needsYou > 0 { return .needsInput }
+        if state.hasAlertingAsks || state.aggregate.needsYou > 0 { return .needsInput }
         if state.sessions.contains(where: { $0.signalsFailure(at: now) }) { return .failed }
         if state.aggregate.active > 0 { return .working }
         if state.aggregate.ready > 0 { return .completed }

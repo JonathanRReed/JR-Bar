@@ -161,6 +161,8 @@ def stable_event_key(status: AgentStatus) -> str:
 
 
 def actionable_request(status: AgentStatus, settings: AgentMonitorSettings) -> bool:
+    if status.ask_quieted:
+        return False
     if status.is_subagent and not settings.subagent_asks_alert:
         return False
     return status.is_hard_ask
@@ -288,8 +290,10 @@ def project_attention(
     rows = _promote_delegating_parents(rows, resolution)
     rows = tuple(replace(
         row, unlinked_worker=row.agent_id in resolution.unlinked_workers,
-        actionable=row.actionable or (row.agent_id in resolution.unlinked_workers and row.source_status.is_hard_ask),
-        lifecycle_mode=LifecycleMode.WAITING if row.agent_id in resolution.unlinked_workers and row.source_status.is_hard_ask else row.lifecycle_mode,
+        actionable=row.actionable or (row.agent_id in resolution.unlinked_workers and row.source_status.is_hard_ask
+                                      and not row.source_status.ask_quieted),
+        lifecycle_mode=LifecycleMode.WAITING if (row.agent_id in resolution.unlinked_workers
+            and row.source_status.is_hard_ask and not row.source_status.ask_quieted) else row.lifecycle_mode,
     ) for row in rows)
     actionable = tuple(
         sorted(

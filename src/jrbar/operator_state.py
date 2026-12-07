@@ -423,6 +423,7 @@ class CanonicalRequestTruth:
     )
     observed_at_epoch: float | None = None
     permission_transcript: PermissionTranscript | None = None
+    quieted: bool = False
 
     def __post_init__(self) -> None:
         if type(self.watermark) is not ProviderWatermark:
@@ -449,6 +450,7 @@ class CanonicalRequestTruth:
             and _is_finite_nonnegative_number(self.eligible_elapsed_seconds)
             and type(self._observation_authority) is ObservationAuthority
             and (self.permission_transcript is None or type(self.permission_transcript) is PermissionTranscript)
+            and type(self.quieted) is bool
         ):
             raise OperatorStateValidationError("invalid canonical request truth")
         if self.opened_at_epoch is not None:
@@ -1531,7 +1533,7 @@ def _new_request_truth(
         # is the source proving the session is still out there, so the
         # ask reopens with a new clock rather than staying held on the
         # strength of the timestamp it was first seen with.
-        reopening = previous is None or previous.phase in {
+        reopening = previous is None or previous.quieted or previous.phase in {
             RequestPhase.RESOLVED,
             RequestPhase.UNKNOWN_EXPIRED,
             RequestPhase.STALE_HOLD,
@@ -1755,6 +1757,7 @@ def reduce_operator_state(
             result.state is ProviderRequestState.RESOLVED
             and result.request_kind is RequestKind.PERMISSION
             and request is not None
+            and result.key.request_id.value.startswith("tool:")
             and request_mark is not None
             and (
                 request_mark.authority is ObservationAuthority.DIRECT_PROVIDER_OBSERVATION

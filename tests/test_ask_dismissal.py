@@ -270,6 +270,20 @@ def test_dismiss_ask_records_it_and_answers_nothing(asking, tmp_path: Path) -> N
     assert load_ask_dismissals(asking.ask_dismissals_path).keys() == asking.ask_dismissals.keys()
 
 
+def test_a_quieted_fresh_ask_can_be_dismissed_without_answering(asking) -> None:
+    from dataclasses import replace
+
+    original = asking._core_ask_statuses()
+    quieted = replace(original[1], ask_quieted=True)
+    asking.last_snapshot.statuses = tuple(quieted if row.agent_id == quieted.agent_id else row
+                                          for row in asking.last_snapshot.statuses)
+    asking._core_ask_statuses = lambda: [original[0], quieted, original[2]]
+    reply = asking._core_dispatch("dismiss_ask", {"session": quieted.agent_id})
+    assert reply["dismissed"]
+    assert ask_dismissal_key(quieted.agent_id, reply["opened_at"]) in asking.ask_dismissals.keys()
+    assert asking.local_answer_surface.mock_calls == []
+
+
 def test_dismiss_ask_refuses_a_fresh_ask_a_remote_ask_and_a_stranger(asking) -> None:
     with pytest.raises(CommandError) as fresh:
         asking._core_dispatch("dismiss_ask", {"session": "claude:session:fresh"})

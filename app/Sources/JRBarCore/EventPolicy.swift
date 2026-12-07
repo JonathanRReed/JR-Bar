@@ -152,6 +152,14 @@ public enum EventPolicy {
         return holdingQuiet(decided, for: event, focus: state?.focus)
     }
 
+    public static func isQuietedAskEvent(_ event: CoreEvent, state: CoreState?) -> Bool {
+        guard event.kind == "ask_opened" || event.kind == "escalation_stage", let id = event.session else { return false }
+        let ask = state?.session(withID: id)?.ask
+        return state?.asks.contains {
+            $0.isQuieted && $0.session == id && (event.request == nil || $0.request == event.request)
+        } == true || (ask?.isQuieted == true && (event.request == nil || ask?.request == event.request))
+    }
+
     private static func decision(for event: CoreEvent, state: CoreState?, settings: SettingsDocument?,
                                  askingFrontmost: Bool, now: Double) -> EventDelivery {
         let focusMode = (state?.focus?.mode ?? "normal").lowercased()
@@ -165,6 +173,7 @@ public enum EventPolicy {
         let quotaProviderName = QuotaAccountCaption.provider(provider, instance: event.instance,
                                                            label: event.instanceLabel, privacyMode: state?.usage?.privacyMode)
         let label = SessionLabel.eventTitle(event, session: session) ?? providerName
+        if isQuietedAskEvent(event, state: state) { return .nothing }
 
         // Quiet's hold on sounds and banners is `holdingQuiet`, applied on
         // the way out; only the chime needs to know about it here.
@@ -206,7 +215,7 @@ public enum EventPolicy {
             var delivery = EventDelivery(withdrawNotification: "ask:\(event.session ?? event.id)")
             // The ask that was escalating is gone: stop shouting unless
             // another one is still open.
-            let stillOpen = (state?.asks.isEmpty == false) || (state?.mainSessions.contains { $0.ask != nil } ?? false)
+            let stillOpen = state?.hasAlertingAsks == true
             if !stillOpen {
                 delivery.statusPulse = false
                 delivery.chime = .stop

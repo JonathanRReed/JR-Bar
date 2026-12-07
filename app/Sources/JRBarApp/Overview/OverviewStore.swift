@@ -997,6 +997,7 @@ final class OverviewStore {
 
     func askVerbPlan(for entry: CoreRosterEntry) -> AskVerbPlan {
         guard let ask = entry.session.ask else { return AskVerbPlan() }
+        if ask.isQuieted { return AskVerbPlan(decidedLine: "Probably answered in \(SessionLabel.providerName(entry.session.provider))") }
         switch askAction(for: entry) {
         case .noAsk:
             return AskVerbPlan()

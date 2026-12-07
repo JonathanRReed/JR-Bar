@@ -271,7 +271,8 @@ def _settle(session):
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex"])
-@pytest.mark.parametrize("sequence,skew", [("incident", 0), ("parallel", -5), ("parallel", 5), ("spooled", 0), ("hook", 0)])
+@pytest.mark.parametrize("sequence,skew", [("incident", 0), ("parallel", -5), ("parallel", 5),
+                                          ("spooled", 0), ("private", 0), ("hook", 0)])
 def test_permission_settlement_uses_hook_admission_and_exact_results(tmp_path, monkeypatch, provider, sequence, skew):
     from jrbar.hook_ingress import AppOwnedHookIngressProcessor, DeferredRefreshHints
     from jrbar.hook_pending import drain_pending_hooks, spool_pending_hook
@@ -283,10 +284,14 @@ def test_permission_settlement_uses_hook_admission_and_exact_results(tmp_path, m
     session.at(2.9)
     if sequence == "parallel":
         session.send("PreToolUse", tool_use_id="second", tool_name="Bash", tool_input={"command": "pwd"})
-    elif sequence == "spooled":
+    elif sequence in {"spooled", "private"}:
         payload = json.dumps({"hook_event_name": "PreToolUse", "session_id": SESSION,
                               "tool_use_id": "second", "tool_name": "Bash"})
         assert spool_pending_hook(provider, payload, state_dir=tmp_path, now=lambda: START.timestamp() + 2.9)
+        if sequence == "private":
+            (tmp_path / f"{provider}.pending.jsonl").rename(
+                tmp_path / f".{provider}.pending-stage-fixture.pending.jsonl.draining-0-1",
+            )
     session.at(3.0)
     session.send("PermissionRequest", tool_name="Bash", transcript_path=str(path),
                  tool_input={"command": "rewritten", "description": "Approval reason"})
@@ -298,9 +303,9 @@ def test_permission_settlement_uses_hook_admission_and_exact_results(tmp_path, m
     else:
         _result(path, provider, "first")
     _settle(session)
-    if sequence in {"parallel", "spooled"}:
+    if sequence in {"parallel", "spooled", "private"}:
         assert len(session.asks()) == 1
-        if sequence == "spooled":
+        if sequence in {"spooled", "private"}:
             monkeypatch.setattr("jrbar.hook_ingress.time.time", lambda: START.timestamp() + session.offset)
             hints = DeferredRefreshHints(
                 lambda hint: session.monitor.reconcile_refresh_hint(hint, log_path=session.log),
@@ -314,9 +319,51 @@ def test_permission_settlement_uses_hook_admission_and_exact_results(tmp_path, m
                 assert len(session.asks()) == 1
         _result(path, provider, "second", 3.06 + skew)
         _settle(session)
+    snapshot = session.snapshot()
+    (quieted,) = snapshot.operator_state.requests
+    assert quieted.key == opened.key and quieted.phase is RequestPhase.LIVE_UNACKNOWLEDGED
+    assert quieted.quieted
     assert not session.asks()
-    (resolved,) = session.snapshot().operator_state.requests
-    assert resolved.key == opened.key and resolved.phase is RequestPhase.RESOLVED
+    assert not any(event.kind.value == "request_resolved" for event in snapshot.operator_events)
+    session.at(4.0)
+    session.send("SessionEnd")
+    assert [request.phase for request in session.snapshot().operator_state.requests] == [RequestPhase.RESOLVED]
+
+
+@pytest.mark.parametrize("event", ["PermissionRequest", "Notification"])
+def test_a_fresh_permission_prompt_restores_an_alert(tmp_path, monkeypatch, event):
+    from jrbar.core_projection import aggregate_counts, ask_document
+    from jrbar.core_runtime import _ask_event_identity, _diff_ask_episodes
+    from jrbar.mailbox import MailboxSectionKind, project_canonical_mailbox
+
+    session = _Session(tmp_path)
+    path = _result_file(tmp_path, monkeypatch, "claude")
+    session.at(2.9)
+    session.send("PreToolUse", tool_name="Bash", tool_use_id="call")
+    session.at(3.0)
+    session.ask("pwd")
+    (active,) = session.snapshot().statuses
+    _result(path, "claude", "call")
+    session.at(3.1)
+    _settle(session)
+    snapshot = session.snapshot()
+    (status,) = snapshot.statuses
+    ask = ask_document(status, snapshot.operator_state, with_session=True)
+    assert ask["quieted"] and ask["dismissible"]
+    assert aggregate_counts([{"id": status.agent_id}], asks=[ask])["needs_you"] == 0
+    mailbox = project_canonical_mailbox(snapshot.operator_state)
+    assert mailbox.needs_you_count == 0
+    assert next(section for section in mailbox.sections if section.kind is MailboxSectionKind.NEEDS_YOU).rows
+    identity = _ask_event_identity(status)
+    assert _diff_ask_episodes({status.agent_id: (active, identity)}, {status.agent_id: (status, identity)}) == []
+    session.at(3.2)
+    session.send(event, tool_name="Bash", tool_input={"command": "pwd"}, notification_type="permission_prompt")
+    assert len(session.asks()) == 1
+    _settle(session)
+    assert len(session.asks()) == 1
+    (active,) = session.snapshot().statuses
+    assert [event[0] for event in _diff_ask_episodes({status.agent_id: (status, identity)},
+                                                   {status.agent_id: (active, identity)})] == ["ask_opened"]
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex"])
@@ -334,10 +381,23 @@ def test_a_result_settles_only_the_transcript_owner(tmp_path, monkeypatch, provi
     _result(parent if owner == SESSION else worker, provider, "same-id")
     session.at(3.1)
     _settle(session)
-    assert {r.key.work_key.work_id.value: r.phase for r in session.snapshot().operator_state.requests} == {
-        agent: RequestPhase.RESOLVED if agent == owner else RequestPhase.LIVE_UNACKNOWLEDGED
-        for agent in (SESSION, "worker")
-    }
+    requests = session.snapshot().operator_state.requests
+    assert all(request.phase is RequestPhase.LIVE_UNACKNOWLEDGED for request in requests)
+    assert [request.key.work_key.work_id.value for request in requests if request.quieted] == [owner]
+
+
+def test_a_keyed_ask_closes_from_its_exact_transcript_result(tmp_path, monkeypatch):
+    session = _Session(tmp_path)
+    path = _result_file(tmp_path, monkeypatch, "claude")
+    session.at(3)
+    session.send("PermissionRequest", tool_name="Bash", tool_use_id="exact-call")
+    _result(path, "claude", "other-call")
+    _settle(session)
+    assert len(session.asks()) == 1
+    _result(path, "claude", "exact-call")
+    _settle(session)
+    (request,) = session.snapshot().operator_state.requests
+    assert request.phase is RequestPhase.RESOLVED and not request.quieted
 
 
 @pytest.mark.parametrize("explicit_match", [False, True])

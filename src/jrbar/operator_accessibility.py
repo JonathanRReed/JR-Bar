@@ -181,7 +181,8 @@ def status_item_accessibility(
     primary_requests = tuple(
         request for request in state.requests if request.key.work_key in primary_work_keys
     )
-    live_unacknowledged = sum(request.phase is RequestPhase.LIVE_UNACKNOWLEDGED for request in primary_requests)
+    live_unacknowledged = sum(request.phase is RequestPhase.LIVE_UNACKNOWLEDGED and not request.quieted
+                             for request in primary_requests)
     acknowledged = sum(request.phase is RequestPhase.LIVE_ACKNOWLEDGED for request in primary_requests)
     stale_holds = sum(request.phase is RequestPhase.STALE_HOLD for request in primary_requests)
     if live_unacknowledged:
@@ -264,6 +265,7 @@ def status_item_title(
     primary_keys = frozenset(work.key for work in primary_works)
     needs_you = sum(
         request.phase is RequestPhase.LIVE_UNACKNOWLEDGED
+        and not request.quieted
         for request in state.requests
         if request.key.work_key in primary_keys
     )

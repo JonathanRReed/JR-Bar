@@ -71,6 +71,8 @@ final class EventCoordinator {
         let deadline: Task<Void, Never>
     }
     private var waitingAskBanners: [String: WaitingBanner] = [:]
+    private var quietedSessions: Set<String> = []
+    var askWithdrawalSink: ((String) -> Void)?
     /// Where a banner click's refused open is said — the panel is closed
     /// when a banner is clicked, so the delegate points it at the HUD.
     /// Unset, the refusal is only logged.
@@ -292,6 +294,7 @@ final class EventCoordinator {
         guard let waiting = waitingAskBanners.removeValue(forKey: id) else { return }
         waiting.deadline.cancel()
         let ask = NotificationBridge.liveAsk(session: waiting.session, request: waiting.request, in: core.openAsks)
+        guard ask?.isQuieted != true else { return }
         var banner = waiting.notification
         banner.category = Self.bannerCategory(for: ask)
         let request = ask?.request ?? waiting.request
@@ -327,6 +330,7 @@ final class EventCoordinator {
                 if case .connected = self.core.connection {} else {
                     self.toys?.confetti.noteConnectionLost()
                 }
+                self.reconcileQuietedAsks()
                 self.reconcileHeldAskNotices()
                 self.deliverReadyAskBanners()
                 if let state = self.core.state {
@@ -437,6 +441,25 @@ final class EventCoordinator {
         }
     }
 
+    func reconcileQuietedAsks() {
+        let current = Set(core.openAsks.filter(\.isQuieted).compactMap(\.session))
+        let newlyQuieted = current.subtracting(quietedSessions)
+        quietedSessions = current
+        for session in newlyQuieted {
+            cancelHeldAskNotice(session: session)
+            withdrawAskBanner("ask:\(session)")
+        }
+        guard !newlyQuieted.isEmpty,
+              !asksStillOpen || lastEscalation?.session.map(current.contains) == true else { return }
+        lastEscalation = nil
+        sounds.stopChime()
+        if isPulsing {
+            isPulsing = false
+            onStatusPulse?(false)
+        }
+        toys?.notch.releaseTakeover()
+    }
+
     private func finishAskNotice(session: String, token: UUID) {
         guard let held = heldAskNotices[session], held.token == token else { return }
         let event = held.event
@@ -480,6 +503,7 @@ final class EventCoordinator {
     }
 
     private func deliver(_ event: CoreEvent) {
+        guard !EventPolicy.isQuietedAskEvent(event, state: core.state) else { return }
         let settings = core.settings.map { SettingsDocument($0.document) }
         let watching = askingPaneFrontmost(sessionID: event.session)
         let delivery = deliveryRules(EventPolicy.delivery(for: event, state: core.state, settings: settings,
@@ -513,8 +537,7 @@ final class EventCoordinator {
     func apply(_ delivery: EventDelivery, for event: CoreEvent) {
         if let sound = delivery.sound { sounds.play(sound, repeats: delivery.soundRepeats) }
         if let identifier = delivery.withdrawNotification {
-            waitingAskBanners.removeValue(forKey: identifier)?.deadline.cancel()
-            notifications.withdraw(identifier: identifier)
+            withdrawAskBanner(identifier)
         }
         if let notification = delivery.notification {
             if notification.category == .ask, let session = notification.session {
@@ -559,6 +582,12 @@ final class EventCoordinator {
                 toys?.notch.releaseTakeover()
             }
         }
+    }
+
+    private func withdrawAskBanner(_ id: String) {
+        waitingAskBanners.removeValue(forKey: id)?.deadline.cancel()
+        if let askWithdrawalSink { askWithdrawalSink(id) }
+        else { notifications.withdraw(identifier: id) }
     }
 
     /// The ask the event names is on screen: the user is already looking
@@ -661,12 +690,13 @@ final class EventCoordinator {
     }
 
     private var asksStillOpen: Bool {
-        (core.state?.asks.isEmpty == false) || (core.state?.mainSessions.contains { $0.ask != nil } ?? false)
+        core.state?.hasAlertingAsks == true
     }
 
     /// The daemon went away: nothing is escalating any more, and a
     /// takeover card's Approve would answer a daemon that is gone.
     func reset() {
+        quietedSessions.removeAll()
         lastEscalation = nil
         heldEscalation = nil
         for held in heldAskNotices.values { held.deadline.cancel() }

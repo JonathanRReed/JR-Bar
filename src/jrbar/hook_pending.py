@@ -244,6 +244,13 @@ def _pending_name(draining_name: str) -> str:
     return draining_name
 
 
+def is_provider_pending_name(name: str, provider: str) -> bool:
+    pending = _pending_name(name)
+    return pending == f"{provider}{PENDING_SUFFIX}" or (
+        pending.startswith(f".{provider}.pending-stage-") and pending.endswith(PENDING_SUFFIX)
+    )
+
+
 def _sibling(path: Path, suffix: str) -> Path:
     """``claude.pending.jsonl`` -> ``claude<suffix>``."""
     pending = _pending_name(path.name)

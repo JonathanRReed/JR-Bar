@@ -256,7 +256,8 @@ class NormalizedProviderRecord:
         if self.permission_transcript is not None and not (
             type(self.permission_transcript) is PermissionTranscript
             and self.source_key.provider_id in {"claude", "codex"}
-            and self.event_name in _PERMISSION_STREAM_EVENTS
+            and (self.event_name in _PERMISSION_STREAM_EVENTS
+                 or self.notification_kind is NotificationKind.PERMISSION_REQUEST)
         ):
             raise ProviderAdapterValidationError("invalid permission transcript metadata")
         if self.claude_activity is not None:
@@ -1661,20 +1662,6 @@ def minimize_hook_event(
         request_id = _record_request_identifier(record)
     event = rule.event_name
     tool_result_id = tool_call_request_id(record) if event in _TOOL_CALL_EVENTS else None
-    permission_transcript = None
-    if (
-        record.provider in {"claude", "codex"}
-        and _work_identifier(record.session_id) is not None
-        and event in _PERMISSION_STREAM_EVENTS
-    ):
-        path = record.raw.get("agent_transcript_path") if record.agent_id else None
-        path = (path or record.raw.get("transcript_path")) if event is ProviderEventName.PERMISSION_REQUEST else None
-        tool = record.tool_name
-        tool_digest = PermissionTranscript.digest(record.session_id, tool) if type(tool) is str and 0 < len(tool) <= 256 else None
-        path_digest = (PermissionTranscript.digest(record.session_id, path)
-                       if type(path) is str and path.startswith("/") and len(path) <= 4096 else None)
-        if tool_digest or path_digest or record.agent_id or event is not ProviderEventName.PERMISSION_REQUEST:
-            permission_transcript = PermissionTranscript(record.session_id, tool_digest, path_digest)
     notification_kind = None
     if rule.event_name is ProviderEventName.NOTIFICATION:
         notification_present, notification_kind = _notification_kind(
@@ -1685,6 +1672,20 @@ def minimize_hook_event(
             return _inert(source_key, occurred_at, "unknown_notification_kind")
         if notification_kind is NotificationKind.PERMISSION_REQUEST and request_id is None:
             request_id = tool_call_request_id(record)
+    permission_transcript = None
+    if (
+        record.provider in {"claude", "codex"}
+        and _work_identifier(record.session_id) is not None
+        and (event in _PERMISSION_STREAM_EVENTS or notification_kind is NotificationKind.PERMISSION_REQUEST)
+    ):
+        path = record.raw.get("agent_transcript_path") if record.agent_id else None
+        path = (path or record.raw.get("transcript_path")) if event is ProviderEventName.PERMISSION_REQUEST else None
+        tool = record.tool_name
+        tool_digest = PermissionTranscript.digest(record.session_id, tool) if type(tool) is str and 0 < len(tool) <= 256 else None
+        path_digest = (PermissionTranscript.digest(record.session_id, path)
+                       if type(path) is str and path.startswith("/") and len(path) <= 4096 else None)
+        if tool_digest or path_digest or record.agent_id or event is not ProviderEventName.PERMISSION_REQUEST:
+            permission_transcript = PermissionTranscript(record.session_id, tool_digest, path_digest)
     sequence = _sequence(record.raw)
     token = _event_token(_first_raw_value(record.raw, _EVENT_ID_FIELDS))
     if token is None:

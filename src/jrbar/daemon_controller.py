@@ -11270,14 +11270,19 @@ def recent_statuses(snapshot) -> list[AgentStatus]:
     return statuses[:12]
 
 
-def ask_statuses(projection, settings=None) -> list[AgentStatus]:
+def ask_statuses(projection, settings=None, *, include_quieted=False) -> list[AgentStatus]:
     """Source rows for the projection's proven actionable requests."""
     if not isinstance(projection, AttentionProjection):
         projection = project_attention(
             projection,
             settings or AgentMonitorSettings(),
         )
-    return [row.source_status for row in projection.actionable_attention]
+    rows = [row.source_status for row in projection.actionable_attention]
+    if include_quieted:
+        rows.extend(row.source_status for row in projection.all_rows
+                    if row.source_status.ask_quieted and row.source_status.is_hard_ask
+                    and (not row.is_subagent or row.unlinked_worker or settings.subagent_asks_alert))
+    return rows
 
 
 _symbol_image_cache: dict[tuple[str, str], object] = {}

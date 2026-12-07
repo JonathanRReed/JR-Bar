@@ -378,6 +378,17 @@ struct EventPolicyTests {
         #expect(another.chime == .unchanged)
     }
 
+    @Test func quietedAskStaysPresentWithoutTheWaitingBadgeOrAlerts() {
+        let state = CoreState(asks: [CoreAsk(session: "claude:1", request: "r1", isQuieted: true)])
+        let opened = CoreEvent(id: "open", kind: "ask_opened", session: "claude:1", request: "r1")
+        let stage = CoreEvent(id: "stage", kind: "escalation_stage", session: "claude:1", stage: 3)
+        #expect(state.asks.count == 1)
+        #expect(!state.hasAlertingAsks)
+        #expect(AgentAggregateState.from(state: state, now: 0) == .idle)
+        #expect(EventPolicy.delivery(for: opened, state: state, settings: nil).isSilent)
+        #expect(EventPolicy.delivery(for: stage, state: state, settings: nil).isSilent)
+    }
+
     @Test("failures, quota and devices")
     func rest() {
         let failed = EventPolicy.delivery(for: CoreEvent(id: "11", kind: "failed", session: "gemini:1", label: "docs-sweep", sound: "basso", notify: true, detail: "Exit 1"), state: Self.state(), settings: nil)
