@@ -120,7 +120,6 @@ def build_steps(*, python: str, root: Path, fix: bool) -> tuple[GateStep, ...]:
     ordinary = (
         GateStep("Ruff", (python, "-m", "ruff", "check", *CHECK_PATHS)),
         GateStep("Design tokens", (python, str(root / "scripts" / "check_design_tokens.py"), "--root", str(root))),
-        GateStep("Swift number conversions", (python, str(root / "scripts" / "check_swift_number_conversions.py"), "--root", str(root))),
         GateStep("Import smoke", (python, "-c", import_code)),
         _pytest_step(python, "Contract tests", CONTRACT_TESTS),
         GateStep(

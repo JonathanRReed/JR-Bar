@@ -24,7 +24,6 @@ def test_fast_gate_has_explicit_ordered_evidence_layers__and_2_more() -> None:
     assert tuple(step.name for step in steps) == (
         "Ruff",
         "Design tokens",
-        "Swift number conversions",
         "Import smoke",
         "Contract tests",
         "Tracked secret scan",
