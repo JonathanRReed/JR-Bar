@@ -20,7 +20,6 @@ struct CoreStateAccumulator {
     @discardableResult
     mutating func replace(_ incoming: CoreState, frame: Data? = nil, preserving previous: CoreState? = nil) -> CoreState {
         var accepted = incoming
-        accepted.sessions = accepted.sessions.firstRows(by: \.id)
         if let prior = previous ?? state {
             accepted.keepLastGoodSlices(from: prior)
             accepted.keepLastGoodProviders(from: prior.usage)
@@ -82,7 +81,7 @@ struct CoreStateAccumulator {
                 if Self.patchable.contains(key) { slices[key] = raw }
                 if key == .sessions { sessions = Self.sessionFields(raw) }
                 switch key {
-                case .sessions: next.sessions = value.sessions.firstRows(by: \.id)
+                case .sessions: next.sessions = value.sessions
                 case .aggregate: next.aggregate = value.aggregate
                 case .asks: next.asks = value.asks
                 case .devices: next.devices = value.devices

@@ -496,7 +496,8 @@ seconds.
   counts. Kept usage is stale and account labels are hidden while privacy
   is unknown.
 - A delta with an unreadable slice leaves the last accepted generation in
-  place. The app reconnects to get a full snapshot.
+  place. The app reconnects and waits for a readable full snapshot before
+  requesting deltas again.
 - A frame that is not a JSON object, or whose `generation` is not a
   number, is rejected whole.
 - Within a list whose rows can stand on their own, the app skips

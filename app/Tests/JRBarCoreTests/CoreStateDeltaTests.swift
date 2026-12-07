@@ -7,6 +7,43 @@ import Testing
 @MainActor
 struct CoreStateDeltaTests {
 
+    @Test(arguments: [false, true])
+    func recoveryWaitsOnTheSameSocketForAReadableSnapshot(badEnvelope: Bool) async throws {
+        let stub = CoreClientTests.ReplayStubCore(path: CoreClientTests.temporarySocketPath())
+        stub.hellos = [#"{"t":"hello","v":1,"capabilities":["state_slices"]}"#]
+        stub.replyToCommands = true
+        let health = #"{"t":"state_delta","v":1,"generation":3,"base_generation":2,"slices":{"health":{"generation":2,"value":{"progress":1}}}}"#
+        let bad = #"{"t":"state","v":1,"generation":2,"usage":{"providers":false}}"#
+        let barrier = #"{"t":"event","v":1,"id":"recovery-barrier","kind":"fixture"}"#
+        let rejected = badEnvelope
+            ? #"{"t":"state_delta","v":1,"generation":2,"base_generation":1,"slices":false}"#
+            : #"{"t":"state_delta","v":1,"generation":2,"base_generation":1,"slices":{"usage":{"generation":2,"value":{"providers":false}}}}"#
+        stub.pushes = [
+            [#"{"t":"state","v":1,"generation":1}"#, rejected],
+            [health, bad, health, barrier],
+            [barrier],
+        ]
+        try stub.start()
+        defer { stub.stop() }
+        let model = CoreModel(socketPath: stub.path)
+        model.start()
+        defer { model.stop() }
+        try #require(await MockCoreIntegrationTests.wait { model.lastEvent?.id == "recovery-barrier" })
+        #expect(stub.receivedCommands.count == 2)
+        #expect(model.state?.generation == (badEnvelope ? nil : 1))
+        #expect(model.health == nil)
+        #expect(!model.isLive)
+        #expect(stub.receivedCommands.last?.contains("subscribe") == false)
+        stub.pushFrame(#"{"t":"state","v":1,"generation":2}"#)
+        stub.pushFrame(health)
+        try #require(await MockCoreIntegrationTests.wait {
+            model.state?.generation == 3 && stub.receivedCommands.last?.contains("subscribe") == true
+        })
+        #expect(model.isLive)
+        #expect(model.health?["progress"]?.doubleValue == 1)
+        #expect(stub.receivedCommands.count == 2)
+    }
+
     @Test func unrelatedReaderDeltaKeepsQuotaRetainedAcrossReconnect() throws {
         let model = CoreModel()
         model.apply(.state(CoreState(generation: 1, usage: CoreUsage(providers: [

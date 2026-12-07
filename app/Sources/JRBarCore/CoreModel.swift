@@ -251,7 +251,8 @@ public final class CoreModel {
         clientGeneration &+= 1
         let generation = clientGeneration
         let readerState = CoreReaderState()
-        let client = CoreClient(socketPath: socketPath, replyClock: replyClock, auth: authSecret) { [weak self] event, frame in
+        let client = CoreClient(socketPath: socketPath, replyClock: replyClock, auth: authSecret,
+                                waitForReadableSnapshot: stateRejected != nil) { [weak self] event, frame in
             readerState.state.withLock { reader in
                 switch event {
                 case .message(.stateDelta(let delta)):
@@ -1482,6 +1483,7 @@ public final class CoreModel {
     public private(set) var aggregate: CoreAggregate?
     public private(set) var power: CorePower?
     public private(set) var focus: CoreFocus?
+    public private(set) var focusIsStale = false
     public private(set) var presence: CorePresence?
     public private(set) var deck: DeckState?
     public private(set) var health: JSONValue?
@@ -1522,7 +1524,10 @@ public final class CoreModel {
         if includes(.hiddenCount) { assign(\.hiddenCount, state?.hiddenCount) }
         if includes(.aggregate) { assign(\.aggregate, state?.rosterIsStale == true ? nil : state?.aggregate) }
         if includes(.power) { assign(\.power, state?.power) }
-        if includes(.focus) { assign(\.focus, state?.focus) }
+        if includes(.focus) {
+            assign(\.focus, state?.focus)
+            assign(\.focusIsStale, state?.malformedSlices.contains(.focus) == true)
+        }
         if includes(.presence) { assign(\.presence, state?.presence) }
         if includes(.deck) { assign(\.deck, state?.deck) }
         if includes(.health) { assign(\.health, state?.health) }
