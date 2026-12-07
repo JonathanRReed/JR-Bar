@@ -538,10 +538,11 @@ class PermissionTranscript:
     tool_digest: str | None
     path_digest: str | None
     spooled: bool = False
+    prompts: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         WorkIdentifier(self.session_id)
-        for value in (self.tool_digest, self.path_digest):
+        for value in (self.tool_digest, self.path_digest, *self.prompts):
             if value is not None and (type(value) is not str or not re.fullmatch(r"[0-9a-f]{64}", value)):
                 raise ProviderFactValidationError("invalid permission transcript metadata")
 
@@ -549,13 +550,17 @@ class PermissionTranscript:
     def digest(session: str, value: str) -> str:
         return hashlib.sha256(f"{session}\0{value}".encode("utf-8", errors="surrogatepass")).hexdigest()
 
-    def payload(self) -> list[str | bool | None]:
+    def payload(self) -> list[object]:
+        if self.prompts:
+            return [self.session_id, self.tool_digest, self.path_digest, self.spooled, list(self.prompts)]
         return [self.session_id, self.tool_digest, self.path_digest, True] if self.spooled else [
             self.session_id, self.tool_digest, self.path_digest,
         ]
 
     @classmethod
     def from_payload(cls, value: object) -> PermissionTranscript:
+        if type(value) is list and len(value) == 5 and type(value[3]) is bool and type(value[4]) is list:
+            return cls(*value[:4], tuple(value[4]))
         if type(value) is not list or not (len(value) == 3 or (len(value) == 4 and value[3] is True)):
             raise ProviderFactValidationError("invalid permission transcript metadata")
         return cls(*value)

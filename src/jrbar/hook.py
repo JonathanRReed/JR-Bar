@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from collections.abc import Callable
@@ -263,6 +264,10 @@ def process_hook_payload(
         return HookProcessingOutcome.IGNORED
     if (_recent_replay or not refresh) and type(record) is NormalizedProviderRecord and record.permission_transcript:
         record = replace(record, permission_transcript=replace(record.permission_transcript, spooled=True))
+    if type(record) is NormalizedProviderRecord and record.permission_transcript and record.provider_request_id:
+        if record.event_name.value in {"permission_request", "notification"}:
+            token = hashlib.sha256(payload_text.encode("utf-8", errors="surrogatepass")).hexdigest()
+            record = replace(record, permission_transcript=replace(record.permission_transcript, prompts=(token,)))
     hint = _refresh_hint_for_record(actual_provider, record)
     if hint is not None and _recent_replay:
         import time

@@ -164,13 +164,24 @@ struct AskNoticeHoldTests {
 
         fixture.state("r1")
         fixture.open("r1", eventID: "reopened-r1")
+        var pending: DispatchWorkItem?
+        fixture.coordinator.sounds.scheduleBurst = { pending = $0 }
+        fixture.coordinator.deliveryRules = { delivery, _ in
+            var delivery = delivery
+            delivery.soundRepeats = 2
+            return delivery
+        }
         let fresh = try #require(fixture.deadlines.last)
         fresh.fire()
         #expect(fixture.banners == ["r1"])
+        #expect(fixture.toys.notch.activeCapsule?.ask?.request == "r1")
         #expect(await waitForObservedState { fixture.core.openAsks.first?.isQuieted == false })
         fixture.coordinator.reconcileQuietedAsks()
         fixture.state("r1", quieted: true)
         #expect(try await withdrawn.next() == "ask:\(Self.session)")
+        try #require(pending).perform()
+        #expect(fixture.sounds == [EventPolicy.askSound])
+        #expect(fixture.toys.notch.activeCapsule == nil)
     }
 
     @Test func deadlineRequiresTheSameRequestInState() throws {

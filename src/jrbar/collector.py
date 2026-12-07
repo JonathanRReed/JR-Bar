@@ -75,6 +75,7 @@ from .operator_state import (
     empty_operator_state,
     reduce_operator_state,
     request_opened_epoch,
+    select_live_request,
     semantic_event_key_from_payload,
     semantic_event_key_to_payload,
 )
@@ -87,7 +88,6 @@ from .project_names import repository_project as project_name
 from .provider_adapters import (
     TOOL_CALL_REQUEST_PREFIX,
     NormalizedProviderRecord,
-    NotificationKind,
     ProviderEventName,
     is_compaction_boundary,
     minimize_hook_event,
@@ -467,37 +467,6 @@ def _canonical_datetime(epoch: float) -> datetime:
         return datetime.max.replace(tzinfo=timezone.utc)
 
 
-def _status_request_key(
-    work: CanonicalWorkTruth,
-    requests: Mapping[RequestKey, CanonicalRequestTruth] | None,
-) -> RequestKey | None:
-    """The request a session row stands for: its first open ask, the one the
-    card, the answer and the attention gate all mean.
-
-    Resolved tombstones stay linked to the work, and one may sort ahead of
-    the ask that is open now. Naming it would gate the real ask out as "no
-    longer live", so a tombstone is named only when nothing is open (which is
-    what lets that gate demote a row whose ask the state has closed).
-    """
-    if not work.request_keys:
-        return None
-    if requests is not None:
-        quieted = None
-        for key in work.request_keys:
-            request = requests.get(key)
-            if request is not None and request.phase in {
-                RequestPhase.LIVE_UNACKNOWLEDGED,
-                RequestPhase.LIVE_ACKNOWLEDGED,
-            }:
-                if not request.quieted:
-                    return key
-                if quieted is None:
-                    quieted = key
-        if quieted is not None:
-            return quieted
-    return work.request_keys[0]
-
-
 def _canonical_agent_id(work: CanonicalWorkTruth) -> str:
     provider = work.key.source_key.provider_id
     is_worker = work.parent_key is not None or (
@@ -517,24 +486,8 @@ def agent_status_from_canonical_work(
         raise ValueError("invalid canonical work truth")
     if overlay is not None and type(overlay) is not CanonicalStatusOverlay:
         raise ValueError("invalid canonical status overlay")
-    if requests is None:
-        # Without the request map the phase cannot be known, so any linked
-        # request reads as pending -- the same conservative rule the
-        # pre-canonical pending-signature tracker applied.
-        open_request = bool(work.request_keys)
-    else:
-        # An unanswered ask pins the session to waiting even while the
-        # agent keeps other tool calls moving: the prompt on screen is the
-        # fact the user has to act on, and lifecycle stays ACTIVE for the
-        # unrelated work. Resolved tombstones stay linked (a PostToolUse
-        # resolves by derived identity) but must not hold the ask open.
-        open_request = any(
-            request.phase
-            in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
-            and request.next_actor is NextActor.USER
-            for key in work.request_keys
-            if (request := requests.get(key)) is not None
-        )
+    request = select_live_request(requests.get(key) for key in work.request_keys) if requests is not None else None
+    open_request = bool(work.request_keys) if requests is None else request is not None and request.next_actor is NextActor.USER
     mode, event_name = {
         WorkLifecycle.IDLE: (AgentMode.IDLE_READY, "SessionStart"),
         WorkLifecycle.ACTIVE: (AgentMode.WORKING, "UserPromptSubmit"),
@@ -580,8 +533,7 @@ def agent_status_from_canonical_work(
     session_id = (
         work.parent_key.work_id.value if work.parent_key is not None else work.key.work_id.value
     )
-    request_key = _status_request_key(work, requests)
-    request = requests.get(request_key) if requests is not None and request_key is not None else None
+    request_key = request.key if request is not None else next(iter(work.request_keys), None)
     return AgentStatus(
         provider=provider,
         agent_id=_canonical_agent_id(work),
@@ -603,7 +555,7 @@ def agent_status_from_canonical_work(
         ),
         message=overlay.status.message if matching_overlay and overlay.preserve_details else None,
         origin=overlay.status.origin if matching_overlay and overlay.preserve_details else None,
-        stale=work.source_freshness
+        stale=not (request is not None and request.quieted) and work.source_freshness
         not in {SourceFreshness.FRESH, SourceFreshness.PARTIAL}
         and not (
             work.source_freshness is SourceFreshness.RESTORED
@@ -1863,10 +1815,8 @@ class LiveAgentMonitor(LiveSessionMemory):
             return
         owner = WorkKey(record.source_key, work_id), hint.session_id
         event = record.event_name
-        if event is ProviderEventName.PERMISSION_REQUEST or record.notification_kind is NotificationKind.PERMISSION_REQUEST:
-            self._restore_permission_alert(owner, record)
-            if event is ProviderEventName.NOTIFICATION:
-                return
+        if event is ProviderEventName.NOTIFICATION:
+            return
         if event in {ProviderEventName.SESSION_END, ProviderEventName.SUBAGENT_STOP}:
             if not hint.spooled:
                 self._permission_calls.pop(owner, None)
@@ -2056,23 +2006,6 @@ class LiveAgentMonitor(LiveSessionMemory):
             self.operator_state = replace(state, requests=requests, generation=state.generation + 1)
             self._latest_state_dirty = self._latest_state_transition = True
             self.revision += 1
-
-    def _restore_permission_alert(self, owner: tuple[WorkKey, str], record: NormalizedProviderRecord) -> None:
-        with self.lock:
-            requests = []
-            for request in self.operator_state.requests:
-                hint = request.permission_transcript
-                if (request.quieted and request.phase is not RequestPhase.RESOLVED and hint is not None
-                        and (request.key.work_key, hint.session_id) == owner
-                        and record.occurred_at_epoch > request.watermark.occurred_at_epoch
-                        and request.watermark.event_token != record.event_token):
-                    self._permission_admissions.pop((owner[0], request.watermark.event_token), None)
-                    request = replace(request, quieted=False, phase=RequestPhase.LIVE_UNACKNOWLEDGED,
-                                      acknowledgement_eligibility=AcknowledgementEligibility.ELIGIBLE,
-                                      opened_at_epoch=max(request_opened_epoch(request) + 0.001, record.occurred_at_epoch),
-                                      eligible_elapsed_seconds=0.0)
-                requests.append(request)
-            self._save_permission_presentation(tuple(requests))
 
     def reconcile_refresh_hint(
         self,
@@ -3011,8 +2944,7 @@ def _request_from_payload(payload: object) -> CanonicalRequestTruth:
     SourceFreshness(payload["source_freshness"])
     phase = (
         RequestPhase.STALE_HOLD
-        if persisted_phase
-        in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
+        if not payload.get("quieted") and persisted_phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
         else persisted_phase
     )
     return CanonicalRequestTruth(

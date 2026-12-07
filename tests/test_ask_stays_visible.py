@@ -348,7 +348,9 @@ def test_a_fresh_permission_prompt_restores_an_alert(tmp_path, monkeypatch, even
     _settle(session)
     snapshot = session.snapshot()
     (status,) = snapshot.statuses
+    monkeypatch.setattr("jrbar.core_projection._answer_flags", lambda *_args, **_kwargs: (True, False))
     ask = ask_document(status, snapshot.operator_state, with_session=True)
+    assert ask["answerable"]
     assert ask["quieted"] and ask["dismissible"]
     assert aggregate_counts([{"id": status.agent_id}], asks=[ask])["needs_you"] == 0
     mailbox = project_canonical_mailbox(snapshot.operator_state)
@@ -356,8 +358,12 @@ def test_a_fresh_permission_prompt_restores_an_alert(tmp_path, monkeypatch, even
     assert next(section for section in mailbox.sections if section.kind is MailboxSectionKind.NEEDS_YOU).rows
     identity = _ask_event_identity(status)
     assert _diff_ask_episodes({status.agent_id: (active, identity)}, {status.agent_id: (status, identity)}) == []
+    session.at(3.15)
+    session.ask("pwd")
+    assert not session.asks()
     session.at(3.2)
-    session.send(event, tool_name="Bash", tool_input={"command": "pwd"}, notification_type="permission_prompt")
+    session.send(event, tool_name="Bash", tool_input={"command": "pwd"}, notification_type="permission_prompt",
+                 request_id=status.request_key.request_id.value)
     assert len(session.asks()) == 1
     _settle(session)
     assert len(session.asks()) == 1

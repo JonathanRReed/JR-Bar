@@ -26,7 +26,7 @@ from .completion_visibility import (
     filter_visible_sessions,
 )
 from .models import AgentMode
-from .operator_state import CanonicalOperatorState
+from .operator_state import CanonicalOperatorState, select_live_request
 from .provider_facts import WorkKey
 
 PROTOCOL_VERSION: Final = 1
@@ -814,48 +814,29 @@ class _OperatorIndex:
     whole state per row. ``first`` wins for duplicate live requests, the
     order the old scans kept."""
 
-    __slots__ = ("live_requests_by_work_key", "works_by_key")
+    __slots__ = ("requests_by_key", "works_by_key")
 
     def __init__(self, operator_state: object) -> None:
         if type(operator_state) is CanonicalOperatorState:
             self.works_by_key = operator_state.works_by_key
+            self.requests_by_key = operator_state.requests_by_key
         else:
-            works_by_key: dict[object, object] = {}
-            for work in getattr(operator_state, "works", ()) or ():
-                key = getattr(work, "key", None)
-                if key is not None and key not in works_by_key:
-                    works_by_key[key] = work
-            self.works_by_key = works_by_key
-        live: dict[object, object] = {}
-        for request in getattr(operator_state, "requests", ()) or ():
-            key = getattr(request, "key", None)
-            work_key = getattr(key, "work_key", None)
-            if work_key is None or (work_key in live and not getattr(live[work_key], "quieted", False)):
-                continue
-            phase = getattr(getattr(request, "phase", None), "value", "")
-            if phase.startswith("live"):
-                live[work_key] = request
-        self.live_requests_by_work_key = live
+            self.works_by_key = {work.key: work for work in getattr(operator_state, "works", ())}
+            self.requests_by_key = None
 
 
 def _request_for_status(operator_state: object, status: object, index: _OperatorIndex | None = None):
     work_key = getattr(status, "work_key", None)
     if operator_state is None or work_key is None:
         return None
-    if index is not None:
-        return index.live_requests_by_work_key.get(work_key)
-    quieted = None
-    for request in getattr(operator_state, "requests", ()) or ():
-        key = getattr(request, "key", None)
-        if getattr(key, "work_key", None) != work_key:
-            continue
-        phase = getattr(getattr(request, "phase", None), "value", "")
-        if phase.startswith("live"):
-            if not getattr(request, "quieted", False):
-                return request
-            if quieted is None:
-                quieted = request
-    return quieted
+    requests = (index if index is not None else _OperatorIndex(operator_state)).requests_by_key
+    pin = getattr(status, "request_key", None)
+    if requests is None:
+        return select_live_request(request for request in getattr(operator_state, "requests", ())
+                                   if request.key.work_key == work_key and (pin is None or request.key == pin))
+    if pin is not None:
+        return select_live_request((requests.get(pin),))
+    return select_live_request(request for key, request in requests.items() if key.work_key == work_key)
 
 
 def _work_for_status(operator_state: object, status: object, index: _OperatorIndex | None = None):
@@ -1016,7 +997,7 @@ def ask_document(
         # PermissionRequest the ingress saw, held or not.
         detail = ask_detail_for_request(request, ask_previews)  # type: ignore[arg-type]
     decided = parked is not None and parked.decided
-    if decided or quieted:
+    if decided:
         # Answered from JR-Bar: the agent's own events have not closed the
         # request yet, so the approved tool may still be running, and a
         # second answer is refused (``stale_ask``) before anything is typed.
@@ -1079,7 +1060,7 @@ def ask_document(
         # JR-Bar: when it falls through to the agent's own prompt, whether
         # an Always allow can be sent, whether it was just answered, and a
         # held question's options.
-        "decision": parked.document() if parked is not None and not quieted else None,
+        "decision": parked.document() if parked is not None else None,
         # What the agent wants to run, one bounded line, and a mark when it
         # is the kind of command that loses work if it runs by mistake --
         # from the held request, or from the PermissionRequest the ingress

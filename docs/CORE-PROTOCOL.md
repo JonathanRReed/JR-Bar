@@ -168,9 +168,10 @@ For an unkeyed Claude or Codex ask, earlier matching calls that have all
 settled can only quiet it. The daemon sends `quieted: true` on the existing
 ask, both in `asks` and on its session. An absent field means false. A
 quieted ask keeps its request ID and stays in Needs You with Dismiss. The app
-cancels pending banners and withdraws delivered ones. The ask earns no alert,
-escalation or waiting count. A fresh permission prompt from its owner clears
-`quieted` and can emit `ask_opened` again. Quieting sends no verdict.
+cancels pending banners and tones and withdraws delivered banners. The ask
+earns no alert, escalation or waiting count. Answer routing stays the same.
+A fresh prompt for that request clears `quieted` and can emit `ask_opened`
+again. Replayed prompts leave it quiet.
 
 ## Provider identities
 

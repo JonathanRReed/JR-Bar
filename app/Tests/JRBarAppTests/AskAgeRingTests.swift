@@ -81,6 +81,12 @@ struct AskAgeRingTests {
         // The same minute and twelfth: the same slot, so no relayout.
         #expect(PanelStore.activitySlot(for: asking, askCount: 2, now: opened + 160, finalSeconds: 300) == slot)
 
+        let quiet = CoreAsk(session: asking.id, openedAt: opened, isQuieted: true)
+        let session = CoreSession(id: asking.id, provider: "claude", mode: "waiting", ask: quiet)
+        let row = SessionRow(session: session, pinnedAsk: quiet)
+        let neutral = PanelStore.activitySlot(for: row, askCount: 0, now: opened + 150, finalSeconds: 300)
+        #expect(neutral.meter == nil && neutral.tone == .neutral && !neutral.text.hasPrefix("Needs you"))
+
         let working = SessionRow(session: CoreSession(
             id: "claude:session:b", provider: "claude", mode: "working", lifecycle: "active"), pinnedAsk: nil)
         let bare = PanelStore.activitySlot(for: working, askCount: 0, now: opened, finalSeconds: 300)

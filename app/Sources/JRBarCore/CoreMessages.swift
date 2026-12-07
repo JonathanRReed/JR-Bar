@@ -205,7 +205,7 @@ public struct CoreAsk: Codable, Hashable, Sendable, Identifiable {
     }
 
     /// The agent's hook is holding this ask for JR-Bar's Approve/Deny.
-    public var isHeldForDecision: Bool { !isQuieted && (decision.map { !$0.decided } ?? false) }
+    public var isHeldForDecision: Bool { decision.map { !$0.decided } ?? false }
     /// JR-Bar already answered this ask through the agent's hook, and the
     /// agent's own events have not closed the request yet, so the approved
     /// tool may still be running. The daemon says `answerable: false` for
@@ -233,7 +233,7 @@ public struct CoreAsk: Codable, Hashable, Sendable, Identifiable {
 
     /// What the buttons may claim: assume yes when the daemon is too old
     /// to say, so nothing regresses against pre-0.8.2 cores.
-    public var canAnswer: Bool { !isQuieted && (answerable ?? true) }
+    public var canAnswer: Bool { answerable ?? true }
     public var wantsTextReply: Bool { replyable ?? false }
 
     public init(session: String? = nil, kind: String? = nil, openedAt: Double? = nil, summary: String? = nil,

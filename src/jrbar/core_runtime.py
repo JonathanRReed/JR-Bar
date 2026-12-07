@@ -798,8 +798,6 @@ def _cmd_answer_ask(self, args):
     # held here" and the keystroke path below takes it as before.
     from .answer_decisions import answer_through_decision_lane
 
-    if getattr(status, "ask_quieted", False):
-        raise CommandError("stale_ask", "That ask was probably answered. Open the session to check it.")
     lane_reply = answer_through_decision_lane(
         self, status, args, journal_for=_command_journal, on_main=on_main
     )

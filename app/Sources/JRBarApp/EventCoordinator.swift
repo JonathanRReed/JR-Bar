@@ -71,7 +71,7 @@ final class EventCoordinator {
         let deadline: Task<Void, Never>
     }
     private var waitingAskBanners: [String: WaitingBanner] = [:]
-    private var quietedSessions: Set<String> = []
+    private var quietedRequests: Set<String> = []
     var askWithdrawalSink: ((String) -> Void)?
     /// Where a banner click's refused open is said — the panel is closed
     /// when a banner is clicked, so the delegate points it at the HUD.
@@ -442,15 +442,17 @@ final class EventCoordinator {
     }
 
     func reconcileQuietedAsks() {
-        let current = Set(core.openAsks.filter(\.isQuieted).compactMap(\.session))
-        let newlyQuieted = current.subtracting(quietedSessions)
-        quietedSessions = current
-        for session in newlyQuieted {
+        let current = core.openAsks.filter(\.isQuieted)
+        let newlyQuieted = current.filter { !quietedRequests.contains($0.id) }
+        quietedRequests = Set(current.map(\.id))
+        for ask in newlyQuieted {
+            guard let session = ask.session else { continue }
             cancelHeldAskNotice(session: session)
-            withdrawAskBanner("ask:\(session)")
+            withdrawAskBanner("ask:\(session)", request: ask.request)
+            toys?.notch.resolveAsk(session: session, request: ask.request)
         }
         guard !newlyQuieted.isEmpty,
-              !asksStillOpen || lastEscalation?.session.map(current.contains) == true else { return }
+              !asksStillOpen || current.contains(where: { $0.session == lastEscalation?.session }) else { return }
         lastEscalation = nil
         sounds.stopChime()
         if isPulsing {
@@ -535,9 +537,12 @@ final class EventCoordinator {
     }
 
     func apply(_ delivery: EventDelivery, for event: CoreEvent) {
-        if let sound = delivery.sound { sounds.play(sound, repeats: delivery.soundRepeats) }
+        if let sound = delivery.sound {
+            sounds.play(sound, repeats: delivery.soundRepeats,
+                        askSession: event.kind == "ask_opened" ? event.session : nil, request: event.request)
+        }
         if let identifier = delivery.withdrawNotification {
-            withdrawAskBanner(identifier)
+            withdrawAskBanner(identifier, request: event.request)
         }
         if let notification = delivery.notification {
             if notification.category == .ask, let session = notification.session {
@@ -584,7 +589,8 @@ final class EventCoordinator {
         }
     }
 
-    private func withdrawAskBanner(_ id: String) {
+    private func withdrawAskBanner(_ id: String, request: String?) {
+        if id.hasPrefix("ask:") { sounds.cancelAskBurst(session: String(id.dropFirst(4)), request: request) }
         waitingAskBanners.removeValue(forKey: id)?.deadline.cancel()
         if let askWithdrawalSink { askWithdrawalSink(id) }
         else { notifications.withdraw(identifier: id) }
@@ -696,7 +702,7 @@ final class EventCoordinator {
     /// The daemon went away: nothing is escalating any more, and a
     /// takeover card's Approve would answer a daemon that is gone.
     func reset() {
-        quietedSessions.removeAll()
+        quietedRequests.removeAll()
         lastEscalation = nil
         heldEscalation = nil
         for held in heldAskNotices.values { held.deadline.cancel() }

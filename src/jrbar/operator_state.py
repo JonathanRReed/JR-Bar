@@ -717,6 +717,10 @@ class CanonicalOperatorState:
     def works_by_key(self) -> Mapping[WorkKey, CanonicalWorkTruth]:
         return self._tables.works
 
+    @property
+    def requests_by_key(self) -> Mapping[RequestKey, CanonicalRequestTruth]:
+        return self._tables.requests
+
     def __post_init__(self, _reduced_tables: _ReducedTables | None) -> None:
         if not (
             type(self.schema_version) is int
@@ -1461,6 +1465,11 @@ def _request_actionable(fact: ProviderRequestFact) -> bool:
     return fact.request_kind is not RequestKind.UNKNOWN and fact.next_actor is NextActor.USER
 
 
+def select_live_request(requests):
+    return min((request for request in requests if request is not None and request.phase.value.startswith("live")),
+               key=lambda request: getattr(request, "quieted", False), default=None)
+
+
 def _retained_request_is_live(request: CanonicalRequestTruth) -> bool:
     return (
         request.request_kind is not RequestKind.UNKNOWN
@@ -1568,6 +1577,10 @@ def _new_request_truth(
             opened_at = previous.opened_at_epoch
             eligible = previous.eligible_elapsed_seconds
 
+    transcript = fact.permission_transcript
+    if transcript and previous and _retained_request_is_live(previous) and previous.permission_transcript:
+        prompts = (*previous.permission_transcript.prompts, *transcript.prompts)
+        transcript = replace(transcript, prompts=tuple(dict.fromkeys(prompts))[:64])
     return (
         CanonicalRequestTruth(
             key=fact.key,
@@ -1585,7 +1598,7 @@ def _new_request_truth(
             eligible_elapsed_seconds=eligible,
             _observation_authority=observation_authority,
             observed_at_epoch=replay_observed_at,
-            permission_transcript=fact.permission_transcript,
+            permission_transcript=transcript,
         ),
         transition,
     )
@@ -2007,6 +2020,13 @@ def reduce_operator_state(
         for fact in (*batch.request_facts, *superseded_requests):
             existing = previous_requests.get(fact.key)
             exact_result = fact is transcript_resolution
+            if existing is not None and existing.quieted and fact.state is ProviderRequestState.LIVE:
+                prior = existing.permission_transcript.prompts if existing.permission_transcript else ()
+                incoming = fact.permission_transcript.prompts if fact.permission_transcript else ()
+                if batch_order is not WatermarkOrder.NEWER or not incoming or len(prior) >= 64 or any(
+                    token in prior for token in incoming
+                ):
+                    continue
             if not semantic_allowed and not exact_result:
                 continue
             if fact._transcript_admission is not None and not exact_result:

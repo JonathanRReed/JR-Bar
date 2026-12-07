@@ -708,20 +708,12 @@ struct AskRow: View {
     private func verbs(now: Date) -> some View {
         HStack(spacing: 6) {
             Spacer()
-            staleDismiss
             if quieted {
                 Text(quietedLine)
                     .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary).lineLimit(1)
                     .accessibilityHidden(true)
-            } else {
-                answerVerbs(now: now)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func answerVerbs(now: Date) -> some View {
-        Group {
+            staleDismiss
             if let ask = row.ask, !row.isRemote, let left = AskHold.remaining(ask, at: now) {
                 AskHoldRing(fraction: left, reduced: store.reduceMotion)
                     .help(AskHold.help(ask, at: now) ?? "")

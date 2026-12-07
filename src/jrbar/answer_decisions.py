@@ -1549,14 +1549,9 @@ _DECISION_NAMES: Final = {
 
 
 def _live_request(controller: object, status: object) -> object | None:
-    state = getattr(controller, "current_operator_state", None)
-    work_key = getattr(status, "work_key", None)
-    if state is None or work_key is None:
-        return None
-    for candidate in getattr(state, "requests", ()) or ():
-        if candidate.key.work_key == work_key and candidate.phase.value.startswith("live"):
-            return candidate
-    return None
+    from .core_projection import _request_for_status
+
+    return _request_for_status(getattr(controller, "current_operator_state", None), status)
 
 
 def answer_through_decision_lane(

@@ -957,7 +957,7 @@ final class PanelStore {
     }
 
     private func focusPick(at now: Double) -> SessionRow? {
-        rows.first { $0.ask != nil }
+        rows.first { $0.ask?.isQuieted == false }
             ?? rows.first { $0.activity == .failed && core.state?.session(withID: $0.id)?.signalsFailure(at: now) == true }
             ?? workingFocus(at: now)
             ?? rows.first { $0.activity == .done }
@@ -1086,17 +1086,19 @@ final class PanelStore {
     /// clock never re-lays the ears.
     static func activitySlot(for pick: SessionRow, askCount: Int, now: Double,
                              finalSeconds: Double) -> ScreenBarWingSlot {
-        var text = pick.ask != nil ? "Needs you" : pick.activity.word
-        if pick.ask != nil, askCount > 1 { text += " ·\(askCount)" }
-        let opened = pick.ask.flatMap { $0.openedAt ?? pick.since?.timeIntervalSince1970 }
+        let ask = pick.ask?.isQuieted == true ? nil : pick.ask
+        let activity: SessionActivity = pick.ask?.isQuieted == true && pick.activity == .waiting ? .idle : pick.activity
+        var text = ask != nil ? "Needs you" : activity.word
+        if ask != nil, askCount > 1 { text += " ·\(askCount)" }
+        let opened = ask.flatMap { $0.openedAt ?? pick.since?.timeIntervalSince1970 }
         if let opened, let waited = askWaitWords(opened: opened, now: now) { text += " · \(waited)" }
         var slot = ScreenBarWingSlot(
             text: text, provider: pick.style.id,
             meter: opened.map { askAgeFraction(opened: $0, now: now, finalSeconds: finalSeconds) },
-            tone: pick.activity == .failed ? .alert
-                : pick.ask != nil || pick.activity == .waiting ? .attention
+            tone: activity == .failed ? .alert
+                : ask != nil || activity == .waiting ? .attention
                 : .neutral)
-        slot.workingActivity = pick.activity == .working && pick.ask == nil
+        slot.workingActivity = activity == .working && ask == nil
         return slot
     }
 
@@ -1131,7 +1133,7 @@ final class PanelStore {
         if includeEarMarks { _ = screenBarEarMarks(at: now) }
         let awakeTick = includeEarMarks ? compactAwakeCarousel.nextChange : nil
         let failureTick = nextFailureTick(now: now)
-        guard rows.allSatisfy({ $0.ask == nil }), failureTick == nil, manualWorkingFocus == nil else {
+        guard rows.allSatisfy({ $0.ask?.isQuieted != false }), failureTick == nil, manualWorkingFocus == nil else {
             return [askTick, awakeTick, failureTick].compactMap { $0 }.min()
         }
         return [askTick, awakeTick, workingProviderCarousel.nextChange].compactMap { $0 }.min()
