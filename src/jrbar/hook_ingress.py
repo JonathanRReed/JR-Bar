@@ -241,7 +241,7 @@ def _replay_arguments(request: HookIngressRequest) -> dict[str, object]:
     if queued_at is None:
         # A decision frame can wait for admission while a later resolution
         # reaches the monitor. Let the reducer compare their request keys.
-        return {**flags, "logged_at": hook_logged_at(received_at), "_recent_replay": True}
+        return {**flags, "logged_at": hook_logged_at(received_at), "_recent_replay": request.decide_ms is not None}
     if time.time() - queued_at <= PENDING_REPLAY_HORIZON_SECONDS:
         return {"logged_at": hook_logged_at(queued_at), "_recent_replay": True}
     return {"logged_at": hook_logged_at(queued_at), "refresh": False}
