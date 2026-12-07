@@ -417,7 +417,12 @@ final class PanelStore {
 
     /// The child daemon's state when the app supervises it; nil when it
     /// only connects to whatever is listening.
-    var supervisorState: CoreSupervisor.State?
+    var supervisorState: CoreSupervisor.State? {
+        didSet {
+            if case .running(let pid) = supervisorState { core.setSupervisedChild(pid) }
+            else { core.setSupervisedChild(nil) }
+        }
+    }
     /// The "Why this light" row's frame in the hosting view (for the popover).
     var whyRowFrame: CGRect = .zero
 
@@ -648,7 +653,7 @@ final class PanelStore {
 
     var connectionDot: ConnectionDot {
         if core.isLive { return .live }
-        if core.stateRejected != nil { return .fileFeeds }
+        if core.stateRejected != nil || core.supervisedStartup == .timedOut { return .fileFeeds }
         if case .connecting = core.connection { return .connecting }
         if case .connected = core.connection { return .connecting }
         return .fileFeeds
@@ -662,11 +667,12 @@ final class PanelStore {
     }
 
     /// The panel banner's title while the background service is not live, in the
-    /// shared words: "Starting the background service…", "Reconnecting…", "Not connected".
+    /// shared monitor words.
     var connectionTitle: String {
         if case .backingOff = supervisorState { return MonitorWords.reconnecting }
         return MonitorWords.connection(core.connection, hasState: core.state != nil,
-                                       supervisor: core.stateRejected == nil ? supervisorState : nil)
+                                       supervisor: core.stateRejected == nil ? supervisorState : nil,
+                                       startup: core.supervisedStartup)
     }
 
     /// The connection in a plain sentence, for the banner's detail, the
@@ -677,6 +683,7 @@ final class PanelStore {
             return MonitorWords.restarting(failures: failures, delay: delay)
         }
         if coreCrashed { return coreCrashDetail }
+        if core.supervisedStartup == .timedOut { return "JR-Bar is still waiting for a valid update." }
         if core.stateRejected != nil {
             return "Connected, but the background service's last update could not be read. Showing the file feeds until a good one arrives."
         }
@@ -688,8 +695,9 @@ final class PanelStore {
             if let stale = staleUpdateText { return "\(MonitorWords.connected), quiet: \(stale)" }
             return MonitorWords.connected
         case .connected: return MonitorWords.waiting
-        case .connecting(let attempt):
-            return attempt <= 1 ? "The app is starting the background service." : "The connection dropped. JR-Bar is reconnecting."
+        case .connecting:
+            return connectionTitle == MonitorWords.starting
+                ? "The app is starting the background service." : "The connection dropped. JR-Bar is reconnecting."
         case .disconnected(let reason): return MonitorWords.reason(reason)
         case .idle: return MonitorWords.sentence
         }

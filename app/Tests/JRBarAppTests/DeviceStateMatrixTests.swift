@@ -37,6 +37,26 @@ struct DeviceStateMatrixTests {
         #expect(AppCoreRefresh.screenBarHardware(store.core) == [])
     }
 
+    @Test func unavailableInventoryShowsUntilARetrySucceeds() throws {
+        let store = Self.fixture(.pro, .notConnected)
+        let suite = ScratchDefaults.suiteName("device-unavailable")
+        defer { ScratchDefaults.remove(suite) }
+        let panel = PanelStore(core: store.core, draftsDefaults: ScratchDefaults.open(suite))
+        let failed = try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":1,"devices_error":"Device check timed out.","devices":[]}
+        """)
+        store.core.apply(failed)
+        #expect(store.deviceConnection("pro").rawValue == "Unavailable")
+        #expect(PanelDevicesRow(store: panel).chips.first { $0.id == "pro" }?.state == "Unavailable")
+        #expect(AppCoreRefresh.screenBarHardware(store.core) == nil)
+
+        let recovered = try CoreCodec.decode(line: """
+        {"t":"state_delta","v":1,"generation":2,"base_generation":1,"slices":{"devices_error":{"generation":2,"value":null}}}
+        """)
+        store.core.apply(recovered)
+        #expect(store.deviceConnection("pro") == .notConnected)
+    }
+
     static func fixture(_ hardware: Hardware, _ state: DeviceConnectionState) -> SettingsStore {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-device-matrix.sock")
         core.handle(.connected)
@@ -128,7 +148,7 @@ struct DeviceStateMatrixTests {
     }
 
     @Test func deviceVocabularyAndBannerOwnTheState() {
-        #expect(Set(DeviceConnectionState.allCases.map(\.rawValue)) == ["Connected", "Not connected", "Off", "Checking"])
+        #expect(Set(DeviceConnectionState.allCases.map(\.rawValue)) == ["Connected", "Not connected", "Off", "Checking", "Unavailable"])
         for state in DeviceConnectionState.allCases {
             #expect(state.badgeWord(live: false) == nil)
             #expect(state.badgeWord(live: true) == state.rawValue)

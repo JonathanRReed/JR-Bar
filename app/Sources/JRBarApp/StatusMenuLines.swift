@@ -70,17 +70,17 @@ enum StatusMenuLines {
     /// connected. The background service is not running.", or the supervisor's own
     /// sentence while it restarts or has given up.
     static func monitor(_ connection: CoreModel.Connection, hasState: Bool,
-                        supervisor: CoreSupervisor.State? = nil) -> String {
+                        supervisor: CoreSupervisor.State? = nil, startup: CoreModel.SupervisedStartup? = nil) -> String {
         switch supervisor {
         case .crashed(let failures)?: return MonitorWords.crashed(failures: failures)
         case .backingOff(let failures, let delay)?: return MonitorWords.restarting(failures: failures, delay: delay)
         default: break
         }
-        let status = MonitorWords.connection(connection, hasState: hasState, supervisor: supervisor)
-        if status == MonitorWords.starting { return status }
+        let status = MonitorWords.connection(connection, hasState: hasState, supervisor: supervisor, startup: startup)
+        if status == MonitorWords.starting || status == MonitorWords.unavailable { return status }
         if case .disconnected(let reason) = connection {
             return MonitorWords.reason(reason) == MonitorWords.notRunning
-                ? "JR-Bar's background service stopped" : "Background service unavailable"
+                ? "JR-Bar's background service stopped" : MonitorWords.unavailable
         }
         if case .connecting = connection { return status }
         return "Background service · \(status)"

@@ -34,12 +34,10 @@ struct StatusMenuLinesTests {
         #expect(item.isHidden)
     }
 
-    @MainActor @Test func summaryVisibilityUsesConnectionAndState() throws {
+    @MainActor @Test func summaryVisibilityUsesKnownCounts() throws {
         _ = NSApplication.shared
         let controller = StatusItemController(desktop: DesktopServices())
         defer { controller.tearDown() }
-        controller.update(state: .working, detail: "2 working")
-        controller.setFeed(description: "Lights · Sample")
         let items = controller.preparedMenu().items
         try #require(items.count > 4)
         let summary = [items[1], items[2], items[4]]
@@ -49,9 +47,12 @@ struct StatusMenuLinesTests {
         #expect(summaryVisibility() == [false, false, false])
         #expect(monitor.attributedTitle?.string == MonitorWords.starting)
 
-        controller.setCore(connection: .connecting(attempt: 3), hasState: false, isLive: false)
-        #expect(summaryVisibility() == [false, false, false])
-        #expect(monitor.attributedTitle?.string == MonitorWords.reconnecting)
+        controller.update(state: .working, detail: "2 working")
+        controller.setFeed(description: "Lights · Sample")
+        controller.setCore(connection: .connecting(attempt: 3), hasState: false, isLive: false,
+                           supervisor: .running(pid: 123))
+        #expect(summaryVisibility() == [true, true, true])
+        #expect(monitor.attributedTitle?.string == MonitorWords.starting)
 
         controller.setCore(connection: .connecting(attempt: 3), hasState: true, isLive: false)
         #expect(summaryVisibility() == [true, true, true])
@@ -92,6 +93,49 @@ struct StatusMenuLinesTests {
         let refused: CoreModel.Connection = .disconnected(reason: "connect: Connection refused")
         #expect(StatusMenuLines.monitor(refused, hasState: false, supervisor: .running(pid: 123))
                 == MonitorWords.starting)
+    }
+
+    @MainActor @Test func firstStateDeadlineSurvivesRetriesAndResetsForANewChild() async {
+        let clock = TestReplyClock()
+        let core = CoreModel(socketPath: "/tmp/jrbar-startup-unused.sock", replyClock: clock.clock)
+        let suite = ScratchDefaults.suiteName("first-state")
+        defer { ScratchDefaults.remove(suite) }
+        let panel = PanelStore(core: core, draftsDefaults: ScratchDefaults.open(suite))
+        panel.supervisorState = .running(pid: 123)
+        core.handle(.connecting(attempt: 2))
+        #expect(panel.connectionTitle == MonitorWords.starting)
+        clock.advance(by: 9)
+        await drainMainQueue()
+        core.handle(.connected)
+        core.handle(.stateRejected("synthetic bad frame"))
+        #expect(!core.isLive)
+
+        clock.advance(by: 1)
+        await drainMainQueue()
+        core.handle(.connecting(attempt: 24))
+        #expect(panel.connectionTitle == MonitorWords.unavailable)
+        #expect(StatusMenuLines.monitor(core.connection, hasState: false,
+                                        supervisor: panel.supervisorState, startup: core.supervisedStartup)
+                == MonitorWords.unavailable)
+
+        core.handle(.connected)
+        core.apply(.hello(CoreHello(pid: 123)))
+        core.apply(.state(CoreState()))
+        #expect(panel.connectionTitle == MonitorWords.connected)
+        core.handle(.disconnected(reason: "synthetic disconnect"))
+        core.handle(.connecting(attempt: 1))
+        #expect(panel.connectionTitle == MonitorWords.reconnecting)
+        #expect(panel.connectionDescription == "The connection dropped. JR-Bar is reconnecting.")
+
+        panel.supervisorState = .running(pid: 124)
+        #expect(panel.connectionTitle == MonitorWords.starting)
+        core.handle(.connected)
+        core.apply(.hello(CoreHello(pid: 124)))
+        core.apply(.state(CoreState()))
+        clock.advance(by: 10)
+        await drainMainQueue()
+        #expect(core.isLive)
+        #expect(panel.connectionTitle == MonitorWords.connected)
     }
 
     @Test func noLineShowsRawText() {

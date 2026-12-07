@@ -21,7 +21,8 @@ struct IntegrationsPage: View {
             ForEach(["pro", "dot"], id: \.self) { kind in
                 let devices = hardware(kind: kind)
                 if devices.isEmpty {
-                    let state = DeviceConnectionState.device(nil, live: store.isLive, checking: store.core.devicesChecking)
+                    let state = DeviceConnectionState.device(nil, live: store.isLive, checking: store.core.devicesChecking,
+                                                            unavailable: store.core.deviceInventoryError != nil)
                     connection(kind == "pro" ? "SidePulse Pro" : "PulseDot",
                                status: state.rawValue, page: .devices)
                 } else {

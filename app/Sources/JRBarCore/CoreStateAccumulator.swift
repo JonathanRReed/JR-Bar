@@ -72,6 +72,7 @@ struct CoreStateAccumulator {
                 case .asks: next.asks = value.asks
                 case .devices: next.devices = value.devices
                 case .deviceInventoryPending: next.deviceInventoryPending = value.deviceInventoryPending
+                case .deviceInventoryError: next.deviceInventoryError = value.deviceInventoryError
                 case .usage: next.usage = value.usage
                 case .power: next.power = value.power
                 case .focus: next.focus = value.focus

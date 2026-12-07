@@ -253,7 +253,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
         menu.autoenablesItems = false
         menu.delegate = self
-        update(state: .idle, detail: "Starting")
+        update(state: .idle, detail: "")
         setFeed(description: StatusMenuLines.lightsStarting)
         setCore(connection: .connecting(attempt: 1), hasState: false, isLive: false)
     }
@@ -970,6 +970,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             .foregroundColor: NSColor.labelColor,
         ])
         menuDetail = detail
+        let hidesSummary = detail.isEmpty || detail == AgentMonitorFeed.noStateDetail
+        headerItem.isHidden = hidesSummary
+        detailItem.isHidden = hidesSummary
+        feedItem.isHidden = hidesSummary
         refreshMenuDetail()
         aggregateTint = state.tint
         stateSummary = "JR-Bar · \(state.label)" + (detail.isEmpty ? "" : " · \(detail)")
@@ -1161,16 +1165,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     /// The background service line, whole (`StatusMenuLines.monitor`).
     func setCore(connection: CoreModel.Connection, hasState: Bool, isLive: Bool,
-                 supervisor: CoreSupervisor.State? = nil) {
-        let hidesSummary: Bool
-        if case .connecting = connection { hidesSummary = !hasState }
-        else { hidesSummary = false }
-        if headerItem.isHidden != hidesSummary {
-            headerItem.isHidden = hidesSummary
-            detailItem.isHidden = hidesSummary
-            feedItem.isHidden = hidesSummary
-        }
-        let monitor = StatusMenuLines.monitor(connection, hasState: hasState, supervisor: supervisor)
+                 supervisor: CoreSupervisor.State? = nil, startup: CoreModel.SupervisedStartup? = nil) {
+        let monitor = StatusMenuLines.monitor(connection, hasState: hasState, supervisor: supervisor, startup: startup)
         let description = hasState && !isLive ? "\(monitor) · Last known state" : monitor
         guard description != lastCoreDescription else { return }
         lastCoreDescription = description

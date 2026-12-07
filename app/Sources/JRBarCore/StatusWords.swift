@@ -13,6 +13,7 @@ import Foundation
 public enum MonitorWords {
     public static let label = "Background service stopped"
     public static let sentence = "The \(SurfaceWords.backgroundService) is not connected."
+    public static let unavailable = "Background service unavailable"
     public static let reconnecting = "Reconnecting…"
     public static let starting = "Starting the \(SurfaceWords.backgroundService)…"
     public static let connected = "Connected"
@@ -25,8 +26,10 @@ public enum MonitorWords {
     /// state document has arrived on this connection. A supervised child
     /// waiting for its first state reads as starting.
     public static func connection(_ connection: CoreModel.Connection, hasState: Bool = true,
-                                  supervisor: CoreSupervisor.State? = nil) -> String {
-        if case .running = supervisor, !hasState {
+                                  supervisor: CoreSupervisor.State? = nil,
+                                  startup: CoreModel.SupervisedStartup? = nil) -> String {
+        if startup == .timedOut { return unavailable }
+        if case .running = supervisor, !hasState, startup != .receivedState {
             if case .disconnected(let raw) = connection {
                 if reason(raw) == notRunning { return starting }
             } else {
@@ -35,7 +38,7 @@ public enum MonitorWords {
         }
         switch connection {
         case .connected: return hasState ? self.connected : self.waiting
-        case .connecting(let attempt): return attempt <= 1 ? self.starting : self.reconnecting
+        case .connecting(let attempt): return attempt <= 1 && startup != .receivedState ? self.starting : self.reconnecting
         case .disconnected: return self.notConnected
         case .idle: return self.notStarted
         }
