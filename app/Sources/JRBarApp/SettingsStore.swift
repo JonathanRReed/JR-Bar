@@ -663,6 +663,7 @@ final class SettingsStore {
     var searchEntries: [SettingsSearchEntry] {
         let providerOptions = [SettingsFormRows.showInMenuBar.title, SettingsFormRows.showInPanel.title,
                                SettingsFormRows.openSessionsIn.title]
+        let providers = providerList.providers
         var entries = SettingsSearch.rows.filter {
             $0.chapter != .agents || !providerOptions.contains($0.title)
         }
@@ -678,7 +679,11 @@ final class SettingsStore {
                                     keywords: entry.keywords + [device.name], hint: entry.hint, deviceID: device.id)
             }
         }
-        entries += providerList.providers.flatMap { row -> [SettingsSearchEntry] in
+        if !providers.contains(where: { $0.id == "factory" }) {
+            entries.append(SettingsSearchEntry(.agents, "Providers", "Providers",
+                                             keywords: ["Factory", "Droid", "API key", "usage"]))
+        }
+        entries += providers.flatMap { row -> [SettingsSearchEntry] in
             let name = ProviderPalette.displayName(for: row.id)
             let card = "provider:\(row.id)"
             let names = [name, row.id, ProviderStyle.style(for: row.id).name]
@@ -699,7 +704,7 @@ final class SettingsStore {
             }
             return rows
         }
-        if !ProviderUsageRoadmap.upcoming(availableProviderIDs: Set(providerList.providers.map(\.id))).isEmpty {
+        if !ProviderUsageRoadmap.upcoming(availableProviderIDs: Set(providers.map(\.id))).isEmpty {
             entries.append(SettingsSearchEntry(.usage, "Coming soon", "Coming soon", keywords: ["copilot"]))
         }
         entries += MenuBarHotkeyAction.allCases.filter { $0 != .commandBar }.map {
@@ -966,6 +971,10 @@ final class SettingsStore {
         self.pageResetter = { try await core.resetSettings(paths: $0) }
         self.providerList = providerList ?? ProviderListStore(core: core)
         self.firmware = firmware ?? FirmwareStore { name, args in try await core.send(name, args: args) }
+        self.providerList.onSearchRowsChange = { [weak self] in
+            guard let self, self.searchWork == nil, !self.searchQuery.isEmpty else { return }
+            self.settleSearch()
+        }
         watchSettings()
         watchFacts()
         syncMirrors()

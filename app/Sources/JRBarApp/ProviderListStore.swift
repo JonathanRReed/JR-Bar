@@ -9,7 +9,9 @@ final class ProviderListStore {
     enum Surface { case menuBar, panel, all }
 
     let core: CoreModel
-    private(set) var rows: [ProviderRow] = []
+    private(set) var rows: [ProviderRow] = [] {
+        didSet { if rows != oldValue { onSearchRowsChange?() } }
+    }
     private(set) var preferences = MenuBarProviderPreferences()
     private(set) var loading = false
     private(set) var writingPresentation = false
@@ -17,6 +19,7 @@ final class ProviderListStore {
     private(set) var failure: String?
     @ObservationIgnored var onPresentationChange: (() -> Void)?
     @ObservationIgnored var onRowsChange: (() -> Void)?
+    @ObservationIgnored var onSearchRowsChange: (() -> Void)?
     @ObservationIgnored private var legacy: MenuBarProviderPreferences
     @ObservationIgnored private var migrationScheduled = false
     @ObservationIgnored private var refreshAgain = false

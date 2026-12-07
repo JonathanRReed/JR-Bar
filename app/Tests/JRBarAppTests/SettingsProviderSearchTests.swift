@@ -21,6 +21,46 @@ struct SettingsProviderSearchTests {
         return try JSONDecoder().decode(ProviderRow.self, from: Data(json.utf8))
     }
 
+    @Test(arguments: ["Factory", "Factory API key"])
+    func factoryFallbackRoutesToProviders(query: String) throws {
+        let store = SettingsStore(core: CoreModel(socketPath: "/nonexistent-factory-search.sock"))
+        store.searchQuery = query
+        let hit = try #require(store.searchHits.first { $0.title == "Providers" })
+        store.reveal(hit)
+        #expect(store.page == .agents && store.sheet == nil)
+        #expect(store.selectedProvider == nil && store.searchHit == hit)
+        #expect(hit.group == "Providers")
+        #expect(!store.isLive)
+    }
+
+    @Test func searchHitsFollowFactoryRowsThatArriveAfterTyping() async throws {
+        let store = SettingsStore(core: connectedCore())
+        store.searchQuery = "Factory API key"
+        #expect(!store.searchHits.contains { $0.providerID == "factory" })
+        let factory = try row(on: false)
+        store.providerList.readRows = { [factory] }
+        await store.providerList.refresh()
+        #expect(store.searchHits.contains { $0.providerID == "factory" && $0.title == "API key" })
+        #expect(!store.searchHits.contains { $0.title == "Providers" })
+    }
+
+    @Test func savingACredentialUpdatesTheActiveSearchLabel() async throws {
+        let store = SettingsStore(core: connectedCore())
+        var kilo = try row(on: false)
+        kilo.id = "kilo"
+        store.providerList.readRows = { [kilo] }
+        await store.providerList.refresh()
+        store.searchQuery = "Kilo API key"
+        let before = try #require(store.searchHits.first { $0.providerID == "kilo" })
+        #expect(before.title == "Add API key…")
+
+        kilo.credentials = try JSONDecoder().decode([ProviderCredentialRow].self,
+            from: Data(#"[{"account":"api-key","available":true}]"#.utf8))
+        await store.providerList.refresh()
+        #expect(store.searchHits.contains { $0.providerID == "kilo" && $0.title == "Replace API key…" })
+        #expect(!store.searchHits.contains { $0.providerID == "kilo" && $0.title == before.title })
+    }
+
     @Test("search reuses actual default-provider controls without starting a read or write")
     func metadataRowsAreSharedAndSearchIsReadOnly() async throws {
         let core = connectedCore()
