@@ -492,6 +492,7 @@ class CanonicalOperatorEvent:
     source_freshness: SourceFreshness
     terminal_cause: ProviderTerminalCause = ProviderTerminalCause.NONE
     began_at_epoch: float | None = None
+    history_only: bool = False
 
     def __post_init__(self) -> None:
         if not (
@@ -1240,6 +1241,8 @@ def _determine_continuity(
     clock: ClockSample,
     retained_watermark: ProviderWatermark | None,
     diagnostics: dict[str, int],
+    *,
+    _startup_replay: bool,
 ) -> _ContinuityDecision:
     source_timing = {item.source_key: item for item in previous._source_timing}
     discontinuous = _clock_discontinuous(previous.last_clock, clock)
@@ -1275,11 +1278,14 @@ def _determine_continuity(
 
     if discontinuous:
         diagnostics["clock_discontinuity"] = 1
+    if discontinuous or (_startup_replay and batch.source_key in source_timing):
+        # The synced log can restore ordered history while the source is
+        # quarantined. Only new observations can confirm clock recovery.
         return _continuity_decision(
             source_timing,
             live_sources=live_sources,
-            semantic_allowed=False,
-            metadata_allowed=False,
+            semantic_allowed=_startup_replay,
+            metadata_allowed=_startup_replay,
             clock_quarantine=True,
         )
 
@@ -1722,6 +1728,7 @@ def reduce_operator_state(
     clock: ClockSample,
     acknowledged_requests: frozenset[RequestKey] = frozenset(),
     _replay: object = None,
+    _startup_replay: bool = False,
 ) -> ReductionResult:
     """Reduce one provider batch into deterministic bounded canonical truth."""
     if type(previous) is not CanonicalOperatorState:
@@ -1776,6 +1783,7 @@ def reduce_operator_state(
         clock,
         retained_source_watermark,
         diagnostics,
+        _startup_replay=_startup_replay,
     )
     restored_batch = _restored(batch)
     batch_order = (
@@ -2516,6 +2524,11 @@ def reduce_operator_state(
         *(event for key, event in work_events.items() if key in works),
         *(event for key, event in request_events.items() if key in requests),
     ]
+    if _startup_replay and decision.clock_quarantine:
+        events = [
+            replace(event, source_freshness=SourceFreshness.RESTORED, history_only=True)
+            for event in events if event.kind is TransitionKind.COMPLETED
+        ]
     unique_events = {event.key: event for event in events}
     sorted_events = sorted(unique_events.values(), key=_event_sort_key)
     if len(sorted_events) > MAX_EVENTS_PER_REDUCTION:

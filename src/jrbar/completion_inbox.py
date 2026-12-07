@@ -67,6 +67,7 @@ class CompletionInbox:
                     key.provider_watermark.occurred_at_epoch, SourceFreshness.RESTORED,
                     terminal_cause=ProviderTerminalCause(row.get("terminal_cause", "none")),
                     began_at_epoch=_finite_number(row.get("began_at_epoch")),
+                    history_only=row.get("history_only") is True,
                 )
             except ValueError:
                 continue
@@ -81,6 +82,7 @@ class CompletionInbox:
                 {
                     "event": semantic_event_key_to_payload(event.key),
                     "began_at_epoch": event.began_at_epoch,
+                    **({"history_only": True} if event.history_only else {}),
                     **({"terminal_cause": event.terminal_cause.value}
                        if event.terminal_cause is not ProviderTerminalCause.NONE else {}),
                 }

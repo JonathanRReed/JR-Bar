@@ -9,7 +9,7 @@ from jrbar import daemon_controller, hook_ingress, hook_pending
 from jrbar.activity_ledger import ActivityKind
 from jrbar.activity_ledger_store import load_activity_ledger
 from jrbar.hook import HookProcessingOutcome, process_live_hook_batch
-from jrbar.operator_state import TransitionKind
+from jrbar.operator_state import BootIdentifier, TransitionKind
 from tests.hook_sequence import START, HookSequence
 from tests.test_completion_order import send
 from tests.test_completion_receipts import controller_for, history, refresh, restart_monitor
@@ -50,7 +50,7 @@ def done_times(run, controller):
     ]
 
 
-@pytest.mark.parametrize("interruption", ["none", "before_apply", "receipt_write"])
+@pytest.mark.parametrize("interruption", ["none", "before_apply", "receipt_write", "changed_boot"])
 def test_synced_turns_reach_history_after_restart(run, monkeypatch, interruption):
     run.event("claude", "UserPromptSubmit", prompt="First turn", turn_id="t1")
     run.monitor.write_latest_state()
@@ -61,6 +61,8 @@ def test_synced_turns_reach_history_after_restart(run, monkeypatch, interruption
         ("Stop", {"turn_id": "t2"}),
         ("UserPromptSubmit", {"prompt": "Third turn", "turn_id": "t3"}),
     )
+    if interruption == "changed_boot":
+        rows = rows[:2] + rows[3:]
     times = tuple(run.wall + index for index in range(1, len(rows) + 1))
     payloads = tuple(json.dumps(dict(hook_event_name=name, session_id="s1", **fields))
                      for name, fields in rows)
@@ -82,7 +84,7 @@ def test_synced_turns_reach_history_after_restart(run, monkeypatch, interruption
         raise OSError("fixture receipt write failed")
 
     with monkeypatch.context() as patch:
-        if interruption == "before_apply":
+        if interruption in {"before_apply", "changed_boot"}:
             with pytest.raises(KeyboardInterrupt):
                 batch(before_apply=interrupt)
         else:
@@ -92,18 +94,35 @@ def test_synced_turns_reach_history_after_restart(run, monkeypatch, interruption
             run.monitor.write_latest_state()
     assert [json.loads(line)["occurred_at_epoch"] for line in log.read_text().splitlines()[-len(rows):]] == list(times)
 
+    expected_history = [(ActivityKind.COMPLETED, times[0])]
+    if interruption == "changed_boot":
+        run.boot = BootIdentifier("boot:next")
+        run.monotonic = 1.0
+    else:
+        expected_history.append((ActivityKind.COMPLETED, times[2]))
     monkeypatch.setattr(daemon_controller, "detect_log_path", lambda _: log)
     for attempt in range(2):
         run.tick(5)
         run.monitor = restart_monitor(run)
         expected_replay = len(rows) if attempt == 0 and interruption != "none" else 0
         assert daemon_controller.replay_recent_debug_logs(run.monitor, providers=("claude",)) == expected_replay
+        if attempt == 0 and interruption == "changed_boot":
+            assert run.monitor.operator_state.timing_uncertain_sources
+            (receipt,) = restart_monitor(run)._completion_inbox.ready(run.wall)
+            assert receipt.kind is TransitionKind.COMPLETED and receipt.history_only
         recovered = controller_for(run)
-        refresh(run, recovered)
-        assert sorted(history(recovered)) == [
-            (ActivityKind.COMPLETED, times[0]),
-            (ActivityKind.COMPLETED, times[2]),
-        ]
+        snapshot = refresh(run, recovered)
+        assert sorted(history(recovered)) == expected_history
+        if attempt == 1:
+            assert snapshot.operator_events == ()
+        if interruption == "changed_boot":
+            recovered.post_completion_notification.assert_not_called()
+            recovered.post_webhook.assert_not_called()
+            if attempt == 0:
+                for session in ("s2", "s3"):
+                    run.event("claude", "UserPromptSubmit", session=session, prompt="Later turn")
+                refresh(run, recovered)
+                assert sorted(history(recovered)) == expected_history
         run.monitor.write_latest_state()
 
 

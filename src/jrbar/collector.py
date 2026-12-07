@@ -2145,7 +2145,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                         return PermissionTranscript.digest(hint.prompts[0], call)
         return None
 
-    def ingest_record(self, record: HookEvent | _TranscriptSettlement) -> None:
+    def ingest_record(self, record: HookEvent | _TranscriptSettlement, *, _startup_replay: bool = False) -> None:
         clock = self._clock_sampler()
         if type(record) is _TranscriptSettlement:
             with self._hook_reads_lock:
@@ -2258,7 +2258,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                 self._pending_permissions_by_key.pop(record.status_key, None)
             self.revision += 1
         if batch is not None and not ignored:
-            self.ingest_batch(batch, clock=clock)
+            self.ingest_batch(batch, clock=clock, _startup_replay=_startup_replay)
 
     def ingest_batch(
         self,
@@ -2266,6 +2266,7 @@ class LiveAgentMonitor(LiveSessionMemory):
         *,
         clock: ClockSample | None = None,
         _replay: object = None,
+        _startup_replay: bool = False,
     ) -> None:
         sampled_clock = self._clock_sampler() if clock is None else clock
         with self.lock:
@@ -2276,6 +2277,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                 clock=sampled_clock,
                 acknowledged_requests=acknowledged,
                 _replay=_replay,
+                _startup_replay=_startup_replay,
             )
             self._canonical_projection.advance(self.operator_state, reduced.state, reduced.changed_works)
             self.operator_state = reduced.state

@@ -1579,8 +1579,10 @@ def replay_recent_debug_logs(
             record.status_key,
         ),
     )
-    for record in (*selected, *unapplied):
+    for record in selected:
         monitor.ingest_record(record)
+    for record in unapplied:
+        monitor.ingest_record(record, _startup_replay=record.raw.get("record_kind") == "normalized")
     return len(selected) + len(unapplied)
 
 
@@ -5223,6 +5225,7 @@ class StatusBarController(NSObject):
                     status.completion_began_at if status.completion_began_at is not None else active_since.get(agent_id),
                     event.key if event is not None else None,
                     ready_times.get(agent_id),
+                    history_only=event is not None and event.history_only,
                 )
         released = earlier
         for status in batch.statuses:
@@ -5251,7 +5254,10 @@ class StatusBarController(NSObject):
         # metadata) and is replaced by the next tick's batch.
         fresh = CompletionBatch(tuple(
             status for status, ready_at in released
-            if is_recent(observed_at, datetime.fromtimestamp(max(
+            if not (
+                (event := by_event_key.get(status.completion_event_key)) is not None and event.history_only
+            )
+            and is_recent(observed_at, datetime.fromtimestamp(max(
                 status.updated_at.timestamp(), ready_at,
             ), timezone.utc), COMPLETION_NOTIFY_FRESHNESS_SECONDS)
         ))

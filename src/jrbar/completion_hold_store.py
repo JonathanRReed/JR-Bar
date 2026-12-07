@@ -28,6 +28,7 @@ class CompletionHold:
     started_at: float | None
     event_key: SemanticEventKey | None
     ready_after: float | None = None
+    history_only: bool = False
 
     @property
     def event(self) -> CanonicalOperatorEvent | None:
@@ -37,8 +38,10 @@ class CompletionHold:
         return CanonicalOperatorEvent(
             key, key.subject_key, key.transition_kind,
             classify_operator_event(key.transition_kind),
-            key.provider_watermark.occurred_at_epoch, SourceFreshness.FRESH,
+            key.provider_watermark.occurred_at_epoch,
+            SourceFreshness.RESTORED if self.history_only else SourceFreshness.FRESH,
             began_at_epoch=self.started_at,
+            history_only=self.history_only,
         )
 
 
@@ -67,7 +70,10 @@ def load_completion_holds(path: Path) -> dict[str, CompletionHold]:
             or type(key.subject_key) is not WorkKey
         ):
             continue
-        result[agent_id] = CompletionHold(stopped, started, key, _finite_number(row.get("ready_after")))
+        result[agent_id] = CompletionHold(
+            stopped, started, key, _finite_number(row.get("ready_after")),
+            history_only=row.get("history_only") is True,
+        )
     return result
 
 
@@ -78,6 +84,7 @@ def save_completion_holds(path: Path, holds: dict[str, CompletionHold]) -> None:
             "started_at": hold.started_at,
             "ready_after": hold.ready_after,
             "event": semantic_event_key_to_payload(hold.event_key) if hold.event_key is not None else None,
+            **({"history_only": True} if hold.history_only else {}),
         }
         for agent_id, hold in sorted(holds.items())
     }
