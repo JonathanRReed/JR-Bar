@@ -458,28 +458,29 @@ def test_direct_and_queued_paths_write_the_same_minimized_record(
 
 def test_close_waits_until_app_owned_refresh_handler_finishes(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from jrbar.hook import process_hook_payload
 
+    timeout = 5.0
     payload = json.dumps(
         {
             "hook_event_name": "PermissionRequest",
             "session_id": "shutdown-tail",
             "request_id": "permission:shutdown-tail",
             "logged_at": "2026-08-29T12:00:00Z",
+            "agent_origin": "Fixture",
         }
     )
     log_path = tmp_path / "claude.jsonl"
     refresh_started = threading.Event()
     release_refresh = threading.Event()
-    close_started = threading.Event()
-    timeline: list[str] = []
+    refresh_finished = threading.Event()
 
     def apply_refresh(_hint: object) -> None:
-        timeline.append("refresh_started")
         refresh_started.set()
-        assert release_refresh.wait(1.0)
-        timeline.append("refresh_finished")
+        assert release_refresh.wait(timeout)
+        refresh_finished.set()
 
     def process(request: HookIngressRequest) -> object:
         return process_hook_payload(
@@ -489,36 +490,29 @@ def test_close_waits_until_app_owned_refresh_handler_finishes(
             refresh_hint_handler=apply_refresh,
         )
 
-    service = HookIngressService(process=process)
-    assert (
-        service.submit(HookIngressRequest("claude", str(log_path), payload))
-        is HookIngressDisposition.ACCEPTED
-    )
-    assert refresh_started.wait(1.0)
+    service = HookIngressService(process=process, monotonic=lambda: 0.0)
+    try:
+        assert (
+            service.submit(HookIngressRequest("claude", str(log_path), payload))
+            is HookIngressDisposition.ACCEPTED
+        )
+        assert refresh_started.wait(timeout)
+        worker = service._worker
+        assert worker is not None
+        join_worker = worker.join
 
-    close_result: list[bool] = []
+        def release_and_join(timeout: float) -> None:
+            # Keep the refresh in flight until close reaches the worker join.
+            release_refresh.set()
+            join_worker(timeout=timeout)
 
-    def close_service() -> None:
-        timeline.append("close_started")
-        close_started.set()
-        close_result.append(service.close(timeout_seconds=1.0))
-        timeline.append("close_finished")
-
-    close_thread = threading.Thread(target=close_service)
-    close_thread.start()
-    assert close_started.wait(1.0)
-
-    release_refresh.set()
-    close_thread.join(timeout=1.0)
-    assert not close_thread.is_alive()
-    assert close_result == [True]
-    assert timeline == [
-        "refresh_started",
-        "close_started",
-        "refresh_finished",
-        "close_finished",
-    ]
-    assert log_path.is_file()
+        monkeypatch.setattr(worker, "join", release_and_join)
+        assert service.close(timeout_seconds=timeout)
+        assert refresh_finished.is_set()
+        assert log_path.is_file()
+    finally:
+        release_refresh.set()
+        service.close(timeout_seconds=timeout)
 
 
 def test_waits_reject_invalid_timeouts() -> None:
