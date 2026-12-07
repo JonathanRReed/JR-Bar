@@ -6077,6 +6077,8 @@ class StatusBarController(NSObject):
         monitor = getattr(self, "transcript_monitor", None)
         if monitor is None:
             return
+        for settlement in monitor.iter_targeted_settlements():
+            self.monitor.ingest_record(settlement)
         try:
             signature = monitor.input_signature()
         except Exception:
@@ -6094,10 +6096,7 @@ class StatusBarController(NSObject):
         watermark = getattr(self, "transcript_watermark", None)
         newest = watermark
         for record in records:
-            if (
-                watermark is not None and record.logged_at <= watermark
-                and not self.monitor.has_pending_transcript_result(record)
-            ):
+            if watermark is not None and record.logged_at <= watermark:
                 continue
             self.monitor.ingest_record(record)
             if newest is None or record.logged_at > newest:

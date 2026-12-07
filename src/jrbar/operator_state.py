@@ -1765,8 +1765,6 @@ def reduce_operator_state(
             )
             and _retained_request_is_live(request)
             and result._transcript_admission == request.watermark
-            and result.watermark.occurred_at_epoch > request.watermark.occurred_at_epoch
-            and decision.semantic_allowed
             and (not minted_replay or replay)
         ):
             transcript_resolution = result
@@ -2013,19 +2011,13 @@ def reduce_operator_state(
             mark = request_marks.get(fact.key)
             authority = max(mark.authority, batch.observation_authority) if exact_result else batch.observation_authority
             coverage = mark if mark is not None else floors.get(fact.key.work_key.source_key) if replay_needs_coverage else None
-            if coverage is not None and (
+            if not exact_result and coverage is not None and (
                 compare_watermarks(fact.watermark, coverage.watermark) is not WatermarkOrder.NEWER
                 or authority < coverage.authority
             ):
                 continue
-            order = (
-                WatermarkOrder.NEWER
-                if existing is None
-                else compare_watermarks(fact.watermark, existing.watermark)
-            )
-            if order is WatermarkOrder.EQUAL and existing is not None:
-                continue
-            if order is not WatermarkOrder.NEWER:
+            if (not exact_result and existing is not None
+                    and compare_watermarks(fact.watermark, existing.watermark) is not WatermarkOrder.NEWER):
                 continue
             owner = previous_works.get(fact.key.work_key)
             if (
@@ -2077,16 +2069,11 @@ def reduce_operator_state(
                 work = works.get(work_key)
                 if (
                     work is not None and work.lifecycle is WorkLifecycle.WAITING
-                    and compare_watermarks(fact.watermark, work.watermark) is WatermarkOrder.NEWER
                     and not any(key.work_key == work_key and _retained_request_is_live(other)
                                 for key, other in requests.items())
                 ):
                     edit_works()[work_key] = replace(
                         work, lifecycle=WorkLifecycle.ACTIVE, next_actor=NextActor.PROVIDER,
-                        watermark=fact.watermark, observed_at_epoch=fact.watermark.occurred_at_epoch,
-                    )
-                    work_marks[work_key] = RetainedOrderMark(
-                        fact.watermark, work.observation_authority, fact.watermark.occurred_at_epoch,
                     )
                     work_events[work_key] = _event(
                         work_key, TransitionKind.BECAME_ACTIVE, fact.watermark, batch.source_freshness,

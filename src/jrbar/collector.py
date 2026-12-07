@@ -87,6 +87,7 @@ from .project_names import repository_project as project_name
 from .provider_adapters import (
     TOOL_CALL_REQUEST_PREFIX,
     NormalizedProviderRecord,
+    ProviderEventName,
     is_compaction_boundary,
     minimize_hook_event,
     normalized_provider_record_from_payload,
@@ -1097,14 +1098,13 @@ class LiveSessionMemory:
 class _TranscriptSettlement:
     key: RequestKey
     admission: ProviderWatermark
-    logged_at: datetime
+    remaining: frozenset[str]
 
     def batch(self, observed_at: float) -> ProviderFactBatch:
         source = self.key.work_key.source_key
-        event = f"transcript-result:{self.admission.event_token.value}:{self.logged_at.isoformat()}"
-        watermark = ProviderWatermark(
-            source, WatermarkBasis.PROVIDER_EVENT_ID, self.logged_at.timestamp(),
-            EventToken(hashlib.sha256(event.encode()).hexdigest()), None, 90,
+        event = f"transcript-result:{self.admission.event_token.value}"
+        watermark = replace(
+            self.admission, event_token=EventToken(hashlib.sha256(event.encode()).hexdigest()),
         )
         return ProviderFactBatch(
             source, ObservationAuthority.FALLBACK_OBSERVATION, SourceHealth.HEALTHY,
@@ -1112,6 +1112,16 @@ class _TranscriptSettlement:
             (ProviderRequestFact(self.key, ProviderRequestState.RESOLVED, RequestKind.PERMISSION,
                                  NextActor.NONE, watermark, _transcript_admission=self.admission),), (),
         )
+
+
+@dataclass(slots=True)
+class _PermissionAdmission:
+    owner: tuple[WorkKey, str]
+    tool: str | None
+    calls: set[str | None]
+
+
+_SETTLED_CALL = object()
 
 
 class AgentMonitor(LiveSessionMemory):
@@ -1129,13 +1139,14 @@ class AgentMonitor(LiveSessionMemory):
         transcript_records_cache_max_bytes: int = TRANSCRIPT_RECORDS_CACHE_MAX_BYTES,
         clock_sampler: Callable[[], ClockSample] = _default_clock_sample,
         acknowledged_requests_supplier: Callable[[], frozenset[RequestKey]] | None = None,
-        transcript_requests_supplier: Callable[[], tuple[CanonicalRequestTruth, ...]] | None = None,
+        transcript_requests_supplier: Callable[[], tuple[tuple[CanonicalRequestTruth, frozenset[str]], ...]] | None = None,
         transcript_extra_homes: Mapping[str, list[str]] | None = None,
     ) -> None:
         self.transcript_records_cache_max_bytes = max(0, transcript_records_cache_max_bytes)
         self.sources = tuple(sources) if sources is not None else default_sources()
         self._transcript_requests_supplier = transcript_requests_supplier
         self._transcript_extra_homes = transcript_extra_homes or {}
+        self._settlement_reads = {}
         self.stale_after_seconds = stale_after_seconds
         self.tool_running_timeout_seconds = tool_running_timeout_seconds
         self.completed_visible_seconds = completed_visible_seconds
@@ -1450,29 +1461,7 @@ class AgentMonitor(LiveSessionMemory):
                 continue
 
             parts.append((source.provider, str(source.path), file_signature(source.path)))
-        parts.extend(
-            (path, tuple((request.key, request.watermark) for request in requests), file_signature(path))
-            for (_, _, _, path), requests in self._request_transcripts().items()
-        )
         return tuple(parts)
-
-    def _request_transcripts(self):
-        requests = self._transcript_requests_supplier
-        if requests is None:
-            return {}
-        from .session_timeline import permission_transcript_path
-
-        sessions = {}
-        for request in requests():
-            work = request.key.work_key
-            provider, owner = work.source_key.provider_id, work.work_id.value
-            hint = request.permission_transcript or PermissionTranscript(owner, None, None)
-            path = permission_transcript_path(
-                provider, owner, hint, extras=tuple(self._transcript_extra_homes.get(provider, ())),
-            )
-            if path is not None:
-                sessions.setdefault((provider, hint.session_id, owner, path), []).append(request)
-        return sessions
 
     def _transcript_source_signature(
         self,
@@ -1490,32 +1479,36 @@ class AgentMonitor(LiveSessionMemory):
             )
         )
 
-    def iter_records(self) -> Iterable[HookEvent | _TranscriptSettlement]:
-        """All records this monitor's sources currently contain --
-        public so the status bar's transcript-fallback path can feed
-        them into LiveAgentMonitor's own state machine."""
-        from .session_timeline import permission_transcript_tools
+    def iter_records(self) -> Iterable[HookEvent]:
+        return self._iter_records()
 
-        for (provider, session, owner, path), requests in self._request_transcripts().items():
-            tools = permission_transcript_tools(path, provider, session, owner)
-            if tools is None:
-                continue
-            calls, results = tools
-            for request in requests:
-                request_id = request.key.request_id.value
-                admitted_at = _canonical_datetime(request.watermark.occurred_at_epoch)
-                if request_id.startswith(TOOL_CALL_REQUEST_PREFIX):
-                    settled_at = results.get(request_id.removeprefix(TOOL_CALL_REQUEST_PREFIX))
-                else:
-                    hint = request.permission_transcript
-                    candidates = {call for call, (tool, when) in calls.items()
-                                  if when <= admitted_at and hint.digest(session, tool) == hint.tool_digest}
-                    settled_at = max((results[call] for call in candidates), default=None) if all(
-                        call in results and results[call] >= calls[call][1] for call in candidates
-                    ) else None
-                if settled_at is not None and settled_at > admitted_at:
-                    yield _TranscriptSettlement(request.key, request.watermark, settled_at)
-        yield from self._iter_records()
+    def iter_targeted_settlements(self) -> Iterable[_TranscriptSettlement]:
+        from .session_timeline import permission_transcript_path, permission_transcript_results
+
+        targets = {}
+        for request, remaining in self._transcript_requests_supplier() if self._transcript_requests_supplier else ():
+            work = request.key.work_key
+            provider, owner = work.source_key.provider_id, work.work_id.value
+            hint = request.permission_transcript or PermissionTranscript(owner, None, None)
+            path = permission_transcript_path(
+                provider, owner, hint, extras=tuple(self._transcript_extra_homes.get(provider, ())),
+            ) if remaining else None
+            if path is not None or not remaining:
+                targets.setdefault((provider, hint.session_id, owner, path), []).append((request, remaining))
+        self._settlement_reads = {key: value for key, value in self._settlement_reads.items() if key in targets}
+        for key, requests in targets.items():
+            provider, session, owner, path = key
+            results = frozenset()
+            if path is not None and (signature := file_signature(path)) is not None:
+                cached_signature, results = self._settlement_reads.get(key, (None, frozenset()))
+                if cached_signature != signature:
+                    results = permission_transcript_results(path, provider, session, owner)
+                    if file_signature(path) != signature:
+                        continue
+                    self._settlement_reads[key] = signature, results
+            for request, remaining in requests:
+                if remaining <= results:
+                    yield _TranscriptSettlement(request.key, request.watermark, remaining)
 
     def _iter_records(self) -> Iterable[HookEvent]:
         for source in self.sources:
@@ -1762,6 +1755,12 @@ class LiveAgentMonitor(LiveSessionMemory):
         self.restore_work_keys = restore_work_keys
         self._clock_sampler = clock_sampler
         self.lock = threading.RLock()
+        self._hook_reads_lock = threading.RLock()
+        self._permission_logs: dict[SourceKey, Path] = {}
+        self._permission_tail: dict[SourceKey, str] = {}
+        self._permission_gaps: set[SourceKey] = set()
+        self._permission_calls: dict[tuple[WorkKey, str], dict[str | None, object]] = {}
+        self._permission_admissions: dict[tuple[WorkKey, EventToken], _PermissionAdmission] = {}
         self.operator_state = empty_operator_state()
         self._canonical_projection = _CanonicalProjection()
         self._pending_operator_events: tuple[CanonicalOperatorEvent, ...] = ()
@@ -1804,28 +1803,90 @@ class LiveAgentMonitor(LiveSessionMemory):
         self.load_latest_state()
         self._external_statuses_by_source: dict[str, tuple[AgentStatus, ...]] = {}
 
-    def transcript_requests(self) -> tuple[CanonicalRequestTruth, ...]:
-        with self.lock:
+    def transcript_requests(self) -> tuple[tuple[CanonicalRequestTruth, frozenset[str]], ...]:
+        with self._hook_reads_lock, self.lock:
             workers = {work.key for work in self.operator_state.works if work.parent_key is not None}
             return tuple(
-                request for request in self.operator_state.requests
+                (request, remaining) for request in self.operator_state.requests
                 if request.phase in {
                     RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED, RequestPhase.STALE_HOLD,
                 }
                 and request.key.work_key.source_key.provider_id in {"claude", "codex"}
                 and request.request_kind is RequestKind.PERMISSION
                 and (request.permission_transcript is not None or request.key.work_key not in workers)
-                and (request.key.request_id.value.startswith(TOOL_CALL_REQUEST_PREFIX)
-                     or (request.key.request_id.value.startswith("derived:") and request.permission_transcript))
+                and (remaining := self._unsettled_transcript_calls(request)) is not None
             )
 
-    def has_pending_transcript_result(self, record: object) -> bool:
-        return type(record) is _TranscriptSettlement
+    def _unsettled_transcript_calls(self, request: CanonicalRequestTruth) -> frozenset[str] | None:
+        from .reconcile_cursors import hook_log_covered
+
+        identity = request.key.request_id.value
+        if identity.startswith(TOOL_CALL_REQUEST_PREFIX):
+            return frozenset({identity.removeprefix(TOOL_CALL_REQUEST_PREFIX)})
+        admission = self._permission_admissions.get((request.key.work_key, request.watermark.event_token))
+        if admission is None or not admission.calls:
+            return None
+        source = request.key.work_key.source_key
+        path = self._permission_logs.get(source)
+        if path is None or source in self._permission_gaps:
+            return None
+        # Include in-flight drains and check the cursor after the spool.
+        try:
+            files = set(path.parent.iterdir())
+            if any(file.name.startswith(f"{source.provider_id}.pending.jsonl")
+                   or file.name == f"{source.provider_id}.overflow.jsonl" for file in files):
+                return None
+            if files != set(path.parent.iterdir()) or not hook_log_covered(self, source, path):
+                return None
+        except OSError:
+            return None
+        calls = self._permission_calls.get(admission.owner, {})
+        if None in admission.calls or None in calls:
+            return None
+        return frozenset(call for call in admission.calls if calls.get(call) is not _SETTLED_CALL)
+
+    def _note_permission_hook(self, record: NormalizedProviderRecord) -> None:
+        hint, work_id = record.permission_transcript, record.provider_work_id
+        if hint is None or work_id is None:
+            return
+        owner = WorkKey(record.source_key, work_id), hint.session_id
+        event = record.event_name
+        if event in {ProviderEventName.SESSION_END, ProviderEventName.SUBAGENT_STOP}:
+            if not hint.spooled:
+                self._permission_calls.pop(owner, None)
+            return
+        calls = self._permission_calls.setdefault(owner, {})
+        if len(calls) > MAX_CANONICAL_REQUESTS:
+            calls.clear()
+            calls[None] = None
+        call = record.tool_result_id.value.removeprefix(TOOL_CALL_REQUEST_PREFIX) if record.tool_result_id else None
+        if event is ProviderEventName.PRE_TOOL_USE:
+            calls.setdefault(call, hint.tool_digest)
+            if hint.spooled:
+                for admission in self._permission_admissions.values():
+                    if admission.owner == owner and hint.tool_digest in {admission.tool, None}:
+                        admission.calls.add(call)
+        elif call is not None:
+            if call not in calls or any(ask.owner == owner and call in ask.calls
+                                        for ask in self._permission_admissions.values()):
+                calls[call] = _SETTLED_CALL
+            else:
+                del calls[call]
+        elif record.provider_request_id and record.provider_request_id.value.startswith("derived:"):
+            self._permission_admissions.setdefault((owner[0], record.event_token), _PermissionAdmission(
+                owner, hint.tool_digest, {call for call, tool in calls.items() if tool in {hint.tool_digest, None}},
+            ))
 
     def ingest_record(self, record: HookEvent | _TranscriptSettlement) -> None:
         clock = self._clock_sampler()
         if type(record) is _TranscriptSettlement:
-            self.ingest_batch(record.batch(clock.wall_epoch), clock=clock)
+            with self._hook_reads_lock:
+                if any(request.key == record.key and request.watermark == record.admission and remaining == record.remaining
+                       for request, remaining in self.transcript_requests()):
+                    admission = self._permission_admissions.get((record.key.work_key, record.admission.event_token))
+                    if admission is not None:
+                        self._permission_calls[admission.owner].update(dict.fromkeys(record.remaining, _SETTLED_CALL))
+                    self.ingest_batch(record.batch(clock.wall_epoch), clock=clock)
             return
         batch = _batch_for_hook_record(record, clock=clock)
         # A fresh process can reread thousands of rows that latest.json already
@@ -1978,17 +2039,24 @@ class LiveAgentMonitor(LiveSessionMemory):
         if source is None:
             return
         # Only newly appended bytes (see reconcile_cursors).
-        from .reconcile_cursors import take_new_lines
+        from .reconcile_cursors import hook_log_cursor, take_new_lines
 
-        lines = take_new_lines(
-            self,
-            hint.source_key,
-            Path(log_path),
-            max_bytes=LATEST_STATE_MAX_BYTES,
-        )
-        if lines is None:
-            return
-        self._ingest_hint_lines(hint, source, lines)
+        with self._hook_reads_lock:
+            path = Path(log_path)
+            key = hint.source_key
+            self._permission_logs[key] = path
+            before = hook_log_cursor(self, key)
+            lines = take_new_lines(self, key, path, max_bytes=LATEST_STATE_MAX_BYTES)
+            if lines is not None:
+                overlap = 0
+                after = hook_log_cursor(self, key)
+                if before and after and (before[:2] != after[:2] or before[2] > after[2]):
+                    anchor = self._permission_tail.get(key)
+                    if anchor in lines:
+                        overlap = lines.index(anchor) + 1
+                    else:
+                        self._permission_gaps.add(key)
+                self._ingest_hint_lines(hint, source, lines, permission_overlap=overlap)
 
     def reconcile_appended_line(
         self,
@@ -2012,16 +2080,12 @@ class LiveAgentMonitor(LiveSessionMemory):
         source = self._hint_source(hint)
         if source is None:
             return
-        if (
-            type(at) is tuple
-            and len(at) == 4
-            and type(line) is str
-            and line.endswith("\n")
-            and take_own_append(self, hint.source_key, at)
-        ):
-            self._ingest_hint_lines(hint, source, line.splitlines())
-            return
-        self.reconcile_refresh_hint(hint, log_path=log_path)
+        with self._hook_reads_lock:
+            if (type(at) is tuple and len(at) == 4 and type(line) is str and line.endswith("\n")
+                    and take_own_append(self, hint.source_key, at)):
+                self._ingest_hint_lines(hint, source, line.splitlines())
+            else:
+                self.reconcile_refresh_hint(hint, log_path=log_path)
 
     def _hint_source(self, hint):
         return next(
@@ -2034,11 +2098,13 @@ class LiveAgentMonitor(LiveSessionMemory):
             None,
         )
 
-    def _ingest_hint_lines(self, hint, source, lines) -> None:
+    def _ingest_hint_lines(self, hint, source, lines, *, permission_overlap=0) -> None:
         clock = self._clock_sampler()
         batches: list[ProviderFactBatch] = []
         lineage = []
-        for line in lines:
+        if lines:
+            self._permission_tail[hint.source_key] = lines[-1]
+        for index, line in enumerate(lines):
             normalized = None
             try:
                 payload = _decode_strict_json_document(line)
@@ -2076,6 +2142,8 @@ class LiveAgentMonitor(LiveSessionMemory):
             )
             batches.append(batch)
             if type(normalized) is NormalizedProviderRecord:
+                if index >= permission_overlap:
+                    self._note_permission_hook(normalized)
                 lineage.extend(normalized.parent_links)
         if lineage:
             from .lineage_adapters import hook_lineage_statuses
@@ -2107,6 +2175,12 @@ class LiveAgentMonitor(LiveSessionMemory):
             ):
                 retained_watermark = batch.watermark
                 equal_watermark_confirmed = True
+        if self._permission_admissions:
+            with self.lock:
+                current = {(request.key.work_key, request.watermark.event_token) for request in self.operator_state.requests
+                           if request.phase is not RequestPhase.RESOLVED}
+            self._permission_admissions = {token: ask for token, ask in self._permission_admissions.items()
+                                           if token in current}
 
     def _reapply_acknowledgements_locked(self) -> None:
         """Fold the current acknowledgement set into stored state.

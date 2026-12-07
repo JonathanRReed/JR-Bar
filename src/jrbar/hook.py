@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -260,10 +261,11 @@ def process_hook_payload(
     record = _normalized_hook_record(actual_provider, line)
     if record is None:
         return HookProcessingOutcome.IGNORED
+    if (_recent_replay or not refresh) and type(record) is NormalizedProviderRecord and record.permission_transcript:
+        record = replace(record, permission_transcript=replace(record.permission_transcript, spooled=True))
     hint = _refresh_hint_for_record(actual_provider, record)
     if hint is not None and _recent_replay:
         import time
-        from dataclasses import replace
 
         from .ipc import _replay_admission
 

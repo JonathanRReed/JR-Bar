@@ -23,6 +23,7 @@ class TranscriptFallbackBatch:
     signature: object | None
     records: tuple[object, ...]
     reason: str | None = None
+    settlements: tuple[object, ...] = ()
 
     @property
     def accepted(self) -> bool:
@@ -162,7 +163,11 @@ class TranscriptFallbackService:
                 (),
                 TRANSCRIPT_REASON_INVALID_MONITOR,
             )
+        settlements = ()
         try:
+            read_settlements = getattr(monitor, "iter_targeted_settlements", None)
+            if read_settlements is not None:
+                settlements = tuple(read_settlements())
             signature = signature_reader()
             records = (
                 ()
@@ -176,6 +181,7 @@ class TranscriptFallbackService:
                 None,
                 (),
                 TRANSCRIPT_REASON_SCAN_BUDGET,
+                settlements,
             )
         except Exception:
             return TranscriptFallbackBatch(
@@ -184,12 +190,14 @@ class TranscriptFallbackService:
                 None,
                 (),
                 TRANSCRIPT_REASON_SCAN_FAILED,
+                settlements,
             )
         return TranscriptFallbackBatch(
             request.generation,
             id(monitor),
             signature,
             records,
+            settlements=settlements,
         )
 
     def _run(self, request: _Request) -> None:

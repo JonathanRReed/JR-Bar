@@ -537,6 +537,7 @@ class PermissionTranscript:
     session_id: str
     tool_digest: str | None
     path_digest: str | None
+    spooled: bool = False
 
     def __post_init__(self) -> None:
         WorkIdentifier(self.session_id)
@@ -548,12 +549,14 @@ class PermissionTranscript:
     def digest(session: str, value: str) -> str:
         return hashlib.sha256(f"{session}\0{value}".encode("utf-8", errors="surrogatepass")).hexdigest()
 
-    def payload(self) -> list[str | None]:
-        return [self.session_id, self.tool_digest, self.path_digest]
+    def payload(self) -> list[str | bool | None]:
+        return [self.session_id, self.tool_digest, self.path_digest, True] if self.spooled else [
+            self.session_id, self.tool_digest, self.path_digest,
+        ]
 
     @classmethod
     def from_payload(cls, value: object) -> PermissionTranscript:
-        if type(value) is not list or len(value) != 3:
+        if type(value) is not list or not (len(value) == 3 or (len(value) == 4 and value[3] is True)):
             raise ProviderFactValidationError("invalid permission transcript metadata")
         return cls(*value)
 

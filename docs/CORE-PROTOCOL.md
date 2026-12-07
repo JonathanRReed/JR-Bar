@@ -163,12 +163,12 @@ An unresolved subagent alias cannot override a database session parent.
 Local lineage evidence augments observed sessions and creates no activity rows.
 
 When a permission hook names the tool call, JR-Bar keys the ask to that call.
-An unkeyed Claude or Codex ask retains its derived ID. The transcript worker
-checks the owning session or worker's file under a configured provider home.
-It settles an unkeyed ask when every same-name call recorded by admission has
-a result and at least one result follows admission. A keyed ask only needs its
-own result. The hook log keeps the session ID and fingerprints of the tool
-name and reported path. Settlement publishes `ask_resolved` and sends no verdict.
+An unkeyed Claude or Codex ask retains its derived ID. It uses the unresolved
+same-name calls admitted by the hook stream. JR-Bar waits for every candidate
+to settle by call ID and for the spool and hook log to catch up. The owning
+transcript can supply results without comparing hook and transcript clocks.
+A verified path hint selects its own copy. Settlement publishes `ask_resolved`
+and sends no verdict.
 
 ## Provider identities
 

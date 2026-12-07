@@ -1019,7 +1019,7 @@ def test_record_decoder_rejects_extra_missing_invalid_and_secret_shaped_fields__
     valid = normalized_provider_record_to_payload(record)
 
     for payload in (
-        {**valid, "event_name": "post_tool_use_failure"},
+        {**valid, "event_name": "permission_denied"},
         {
             **valid,
             "event_name": "notification",

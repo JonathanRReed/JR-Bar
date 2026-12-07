@@ -98,4 +98,16 @@ def take_own_append(
     return True
 
 
+def hook_log_covered(monitor: object, source_key: SourceKey, path: Path) -> bool:
+    try:
+        stat = path.stat()
+    except OSError:
+        return False
+    return hook_log_cursor(monitor, source_key) == (stat.st_dev, stat.st_ino, stat.st_size)
+
+
+def hook_log_cursor(monitor: object, source_key: SourceKey) -> tuple[int, int, int] | None:
+    return getattr(monitor, _CURSORS_ATTR, {}).get(source_key)
+
+
 __all__ = ["FRESH_START_MAX_LINES", "take_new_lines", "take_own_append"]

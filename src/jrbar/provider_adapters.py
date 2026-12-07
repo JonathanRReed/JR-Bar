@@ -250,13 +250,13 @@ class NormalizedProviderRecord:
             raise ProviderAdapterValidationError("invalid normalized provider parent")
         if self.tool_result_id is not None and (
             self.source_key.provider_id not in _TOOL_ID_PROVIDERS
-            or self.event_name not in _TOOL_RESULT_EVENTS
+            or self.event_name not in _TOOL_CALL_EVENTS
         ):
             raise ProviderAdapterValidationError("invalid tool result identity")
         if self.permission_transcript is not None and not (
             type(self.permission_transcript) is PermissionTranscript
             and self.source_key.provider_id in {"claude", "codex"}
-            and self.event_name is ProviderEventName.PERMISSION_REQUEST
+            and self.event_name in _PERMISSION_STREAM_EVENTS
         ):
             raise ProviderAdapterValidationError("invalid permission transcript metadata")
         if self.claude_activity is not None:
@@ -565,6 +565,7 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "ActivityProgress": _ACTIVITY_PROGRESS,
         "PreToolUse": _PRE_TOOL,
         "PostToolUse": _POST_TOOL,
+        "PostToolUseFailure": _FAILURE,
         "PermissionRequest": _PERMISSION_REQUEST,
         "PreCompact": _PRE_COMPACT,
         "PostCompact": _POST_COMPACT,
@@ -865,6 +866,10 @@ _NOTIFICATION_KIND_FIELDS: Final = ("notification_type", "notificationType")
 _TOOL_RESULT_EVENTS: Final = {
     ProviderEventName.POST_TOOL_USE, ProviderEventName.POST_TOOL_USE_FAILURE, ProviderEventName.PERMISSION_DENIED,
 }
+_TOOL_CALL_EVENTS: Final = _TOOL_RESULT_EVENTS | {ProviderEventName.PRE_TOOL_USE}
+_PERMISSION_STREAM_EVENTS: Final = _TOOL_CALL_EVENTS | {
+    ProviderEventName.PERMISSION_REQUEST, ProviderEventName.SESSION_END, ProviderEventName.SUBAGENT_STOP,
+}
 _TOOL_ID_PROVIDERS: Final = {"claude", "codex", "devin", "gemini", "grok"}
 TOOL_CALL_REQUEST_PREFIX: Final = "tool:"
 
@@ -1153,22 +1158,7 @@ _REQUEST_SIGNATURE_IGNORED_ANSWERS: Final = {"AskUserQuestion": frozenset({"answ
 
 
 def _derived_request_identifier(record: HookEvent) -> RequestIdentifier | None:
-    """A request identity for hook payloads that name the tool call but no id.
-
-    Codex and Claude Code PermissionRequest hooks carry ``session_id``,
-    ``turn_id`` (Codex), ``tool_name`` and ``tool_input`` and nothing
-    that names the request. The turn and input distinguish asks in the same
-    session. Claude and Codex use transcript evidence to settle these asks.
-    A payload without a tool name and input still gets no identity, except
-    one the compiled shim cut down because it passed 1 MiB
-    (``payload_truncated``): when even its input was too large to keep, the
-    call is "the one that was cut down", so a very large Write's
-    PermissionRequest still opens a request. A cut-down payload that kept its
-    small input names the same request as the whole one would have. The shim also sends
-    a fingerprint of the input it could not keep (``payload_fingerprint``),
-    which joins the identity, so two different huge calls in one session are
-    two requests.
-    """
+    """Name an unkeyed ask from its turn and input, even if the shim truncated it."""
     raw = record.raw if type(record.raw) is dict else {}
     tool_name = raw.get("tool_name")
     if type(tool_name) is not str or not tool_name:
@@ -1669,20 +1659,21 @@ def minimize_hook_event(
     request_id = _request_identifier(_first_raw_value(record.raw, _REQUEST_ID_FIELDS))
     if request_id is None and rule.request_state is not None:
         request_id = _record_request_identifier(record)
-    tool_result_id = tool_call_request_id(record) if rule.event_name in _TOOL_RESULT_EVENTS else None
+    event = rule.event_name
+    tool_result_id = tool_call_request_id(record) if event in _TOOL_CALL_EVENTS else None
     permission_transcript = None
     if (
-        rule.event_name is ProviderEventName.PERMISSION_REQUEST
-        and record.provider in {"claude", "codex"}
+        record.provider in {"claude", "codex"}
         and _work_identifier(record.session_id) is not None
+        and event in _PERMISSION_STREAM_EVENTS
     ):
         path = record.raw.get("agent_transcript_path") if record.agent_id else None
-        path = path or record.raw.get("transcript_path")
+        path = (path or record.raw.get("transcript_path")) if event is ProviderEventName.PERMISSION_REQUEST else None
         tool = record.tool_name
         tool_digest = PermissionTranscript.digest(record.session_id, tool) if type(tool) is str and 0 < len(tool) <= 256 else None
         path_digest = (PermissionTranscript.digest(record.session_id, path)
                        if type(path) is str and path.startswith("/") and len(path) <= 4096 else None)
-        if tool_digest or path_digest or record.agent_id:
+        if tool_digest or path_digest or record.agent_id or event is not ProviderEventName.PERMISSION_REQUEST:
             permission_transcript = PermissionTranscript(record.session_id, tool_digest, path_digest)
     notification_kind = None
     if rule.event_name is ProviderEventName.NOTIFICATION:
