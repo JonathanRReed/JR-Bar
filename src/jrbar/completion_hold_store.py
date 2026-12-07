@@ -27,6 +27,7 @@ class CompletionHold:
     stopped_at: float
     started_at: float | None
     event_key: SemanticEventKey | None
+    ready_after: float | None = None
 
     @property
     def event(self) -> CanonicalOperatorEvent | None:
@@ -66,7 +67,7 @@ def load_completion_holds(path: Path) -> dict[str, CompletionHold]:
             or type(key.subject_key) is not WorkKey
         ):
             continue
-        result[agent_id] = CompletionHold(stopped, started, key)
+        result[agent_id] = CompletionHold(stopped, started, key, _finite_number(row.get("ready_after")))
     return result
 
 
@@ -75,6 +76,7 @@ def save_completion_holds(path: Path, holds: dict[str, CompletionHold]) -> None:
         agent_id: {
             "stopped_at": hold.stopped_at,
             "started_at": hold.started_at,
+            "ready_after": hold.ready_after,
             "event": semantic_event_key_to_payload(hold.event_key) if hold.event_key is not None else None,
         }
         for agent_id, hold in sorted(holds.items())

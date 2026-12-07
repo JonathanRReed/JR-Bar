@@ -52,6 +52,7 @@ def test_one_shot_done_uses_the_stop_edge(tmp_path, provider, arrival):
 
     def refresh():
         snapshot = run.monitor.snapshot()
+        controller.last_snapshot = snapshot
         events.extend(snapshot.operator_events)
         daemon_controller.StatusBarController.track_completions(
             controller, (*snapshot.statuses, *snapshot.stale_statuses),
@@ -99,6 +100,7 @@ def test_one_shot_done_uses_the_stop_edge(tmp_path, provider, arrival):
         assert event.subject_key == controller.post_completion_notification.call_args.args[0].work_key
     else:
         assert not entries
+        assert not any(event.kind is TransitionKind.COMPLETED for event in events)
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
@@ -147,6 +149,7 @@ def test_each_turn_in_one_refresh_has_its_own_done_and_duration(tmp_path, provid
 
     def refresh(controller):
         snapshot = run.monitor.snapshot()
+        controller.last_snapshot = snapshot
         controller.current_operator_state = snapshot.operator_state
         daemon_controller.StatusBarController.track_completions(
             controller, (*snapshot.statuses, *snapshot.stale_statuses),

@@ -13505,7 +13505,7 @@ class ModernNotificationControllerTests(unittest.TestCase):
             provider="codex",
             agent_id="codex:notification",
             display_name="PRIVATE PROMPT /Users/private",
-            updated_at=datetime.now(timezone.utc),
+            updated_at=datetime.fromtimestamp(watermark.occurred_at_epoch, timezone.utc),
             event_name="Test",
             work_key=work_key,
         )
@@ -13524,17 +13524,19 @@ class ModernNotificationControllerTests(unittest.TestCase):
 
     def _deliver_completion(self):
         working, completed, event = self._completion_fixture()
-        self.controller.track_completions((working,), operator_events=())
+        now = completed.updated_at
+        self.controller.track_completions((working,), operator_events=(), now=now)
         self.controller.last_snapshot = SimpleNamespace(
             statuses=(completed,),
             stale_statuses=(),
             operator_events=(event,),
             operator_state=self.controller.current_operator_state,
-            collected_at=datetime.now(timezone.utc),
+            collected_at=now,
         )
         self.controller.track_completions(
             (completed,),
             operator_events=(event,),
+            now=now,
         )
         return completed, event
 
@@ -13605,9 +13607,9 @@ class ModernNotificationControllerTests(unittest.TestCase):
         from jrbar.dnd_policy import DndMode, DndOverride
 
         working, completed, event = self._completion_fixture()
-        self.controller.track_completions((working,), operator_events=())
+        self.controller.track_completions((working,), operator_events=(), now=working.updated_at)
         self.controller.settings = self.controller.settings.with_completion_notification_enabled(False)
-        self.controller.track_completions((completed,), operator_events=(event,))
+        self.controller.track_completions((completed,), operator_events=(event,), now=completed.updated_at)
         self.assertEqual(self.client.deliveries, [])
 
         self.controller.last_agent_modes = {working.agent_id: AgentMode.WORKING}
@@ -13621,7 +13623,7 @@ class ModernNotificationControllerTests(unittest.TestCase):
             )
         )
         self.controller.dnd_controller.start()
-        self.controller.track_completions((completed,), operator_events=(event,))
+        self.controller.track_completions((completed,), operator_events=(event,), now=completed.updated_at)
         self.assertEqual(self.client.deliveries, [])
 
         # --- scenario: escalation_notification_uses_current_request_and_latches_once

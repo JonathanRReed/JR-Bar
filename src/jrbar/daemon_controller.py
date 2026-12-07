@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import replace as dataclass_replace
 from datetime import datetime, timedelta, timezone
@@ -207,6 +208,8 @@ from .completions import (
     canonical_current_statuses,
     detect_attention_transitions,
     detect_completion_batch,
+    worker_completion_times,
+    worker_ready_at,
 )
 from .credentials import (
     CLAUDE_CODE_KEYCHAIN,
@@ -2715,10 +2718,14 @@ class StatusBarController(NSObject):
         # fire for the LAST session alive (the missed-celebration bug,
         # reproduced live with an injected session). The transition
         # detector's own freshness gate keeps replays silent.
-        self.track_completions(
+        released_completions = self.track_completions(
             (*snapshot.statuses, *snapshot.stale_statuses),
             operator_events=snapshot.operator_events,
             now=snapshot.collected_at,
+        )
+        presentation_events = (
+            *(event for event in snapshot.operator_events if event.kind is not TransitionKind.COMPLETED),
+            *(released_completions or ()),
         )
         # Before set_status, so the menu bar never says "Idle" on a tick
         # where JR-Bar already knows it cannot hear anything.
@@ -2727,7 +2734,7 @@ class StatusBarController(NSObject):
         capacity = self.presentation_capacity_glance()
         resolved_glance = self.resolve_presentation_glance(
             projection,
-            operator_events=snapshot.operator_events,
+            operator_events=presentation_events,
             capacity=capacity,
             presentation_time=presentation_time,
         )
@@ -2760,7 +2767,7 @@ class StatusBarController(NSObject):
             led_display_kind,
             snapshot.statuses,
             projection=projection,
-            operator_events=snapshot.operator_events,
+            operator_events=presentation_events,
             capacity=capacity,
             presentation_time=presentation_time,
             resolved_glance=resolved_glance,
@@ -4975,19 +4982,18 @@ class StatusBarController(NSObject):
                 log_status_bar(f"capacity detail refused: {exc}")
         return tuple(models)
 
-    def track_completions(self, statuses, *, operator_events=(), now: datetime | None = None) -> None:
+    def track_completions(
+        self, statuses, *, operator_events=(), now: datetime | None = None,
+    ) -> tuple[CanonicalOperatorEvent, ...]:
         """Detect completion transitions once and route each channel."""
         statuses = tuple(statuses or ())
         operator_events = tuple(operator_events or ())
         if not all(type(event) is CanonicalOperatorEvent for event in operator_events):
             operator_events = ()
-        from .provider_adapters import hook_watermark_ends_session
-
         ordered_completions = sorted((
             event
             for event in operator_events
             if event.kind is TransitionKind.COMPLETED
-            and not hook_watermark_ends_session(event.key.provider_watermark)
             and type(event.subject_key) is WorkKey
             and event.interruption_class
             in {
@@ -4999,6 +5005,7 @@ class StatusBarController(NSObject):
         by_event_key = {event.key: event for event in ordered_completions}
         previous_modes = dict(getattr(self, "last_agent_modes", {}) or {})
         observed_at = now if now is not None else datetime.now(timezone.utc)
+        observed_epoch = observed_at.timestamp()
         hold_path = getattr(self, "completion_hold_path", None)
         pending = getattr(self, "_completion_holds", None)
         if type(pending) is not dict:
@@ -5043,9 +5050,19 @@ class StatusBarController(NSObject):
                 request_key=None,
             )
 
+        by_work = {status.work_key: status for status in statuses_by_id.values()}
+        restored_parents = {
+            status.agent_id for event in ordered_completions
+            if event.source_freshness is SourceFreshness.RESTORED
+            and (status := by_work.get(event.subject_key)) is not None
+        }
+        workers = worker_completion_times(statuses, allow_stale_for=held | restored_parents, works=works)
+        activations = {}
+        for event in operator_events:
+            if event.kind is TransitionKind.BECAME_ACTIVE:
+                activations.setdefault(event.subject_key, []).append(event.occurred_at_epoch)
         stops = {}
         earlier = []
-        by_work = {status.work_key: status for status in statuses_by_id.values()}
         for completion in ordered_completions:
             status = by_work.get(completion.subject_key)
             if status is None:
@@ -5057,7 +5074,6 @@ class StatusBarController(NSObject):
             if (
                 completion is completion_events[completion.subject_key]
                 and status.mode is AgentMode.COMPLETED
-                and is_recent(observed_at, stop.updated_at, COMPLETION_NOTIFY_FRESHNESS_SECONDS)
             ):
                 if completion.began_at_epoch is not None or (
                     status.session_ended and previous_modes.get(status.agent_id) is AgentMode.COMPLETED
@@ -5065,9 +5081,14 @@ class StatusBarController(NSObject):
                     previous_modes[status.agent_id] = AgentMode.WORKING
                 stops[status.agent_id] = stop
             elif completion.began_at_epoch is not None:
-                # A subsequent turn, or a delayed refresh, cannot erase a Stop.
-                # Only the current completed turn can still be waiting on workers.
-                earlier.append(stop)
+                # Match the separate-refresh path: a new turn absorbs a Stop
+                # that was still waiting for its workers when the prompt landed.
+                ready_at = worker_ready_at(workers, status.agent_id, completion.occurred_at_epoch)
+                if ready_at <= observed_epoch and not any(
+                    completion.occurred_at_epoch <= began < ready_at
+                    for began in activations.get(completion.subject_key, ())
+                ):
+                    earlier.append((stop, ready_at))
         if stops:
             statuses = tuple(status for status in statuses if status.agent_id not in stops) + tuple(stops.values())
             statuses_by_id.update(stops)
@@ -5111,7 +5132,6 @@ class StatusBarController(NSObject):
         # duration would be a guess. From the second tick on, a session
         # newly appearing live just started, and a ``SessionStart`` row
         # seeds on its own event time either way.
-        observed_epoch = observed_at.timestamp()
         active_since = self._session_active_since
         warm = getattr(self, "_activity_tracking_warm", False)
         for agent_id, status in statuses_by_id.items():
@@ -5133,19 +5153,24 @@ class StatusBarController(NSObject):
                         active_since[agent_id] = observed_epoch
         self._activity_tracking_warm = True
         prior_holds = {agent_id: pending[agent_id] for agent_id in held}
-        observed_children = {status.parent_agent_id for status in statuses if status.is_subagent}
-        still_waiting = {
-            agent_id for agent_id, receipt in prior_holds.items()
-            if isinstance(hold_path, Path) and agent_id not in observed_children
-            and 0 <= observed_epoch - receipt.stopped_at <= SUBAGENT_HOLD_SECONDS
+        ready_times = {
+            agent_id: worker_ready_at(workers, agent_id, status.updated_at.timestamp())
+            for agent_id, status in statuses_by_id.items() if status.mode is AgentMode.COMPLETED
         }
+        for agent_id, receipt in prior_holds.items():
+            ready_times[agent_id] = (
+                worker_ready_at(workers, agent_id, receipt.stopped_at)
+                or receipt.ready_after or receipt.stopped_at + SUBAGENT_HOLD_SECONDS
+            )
         batch = detect_completion_batch(
-            previous_modes, statuses, observed_at, held=held, still_waiting=still_waiting,
+            previous_modes, statuses, observed_at, held=held,
+            confirmed={agent_id for agent_id in stops if previous_modes.get(agent_id) in _ACTIVE_MODES},
+            ready_times=ready_times,
         )
         next_pending = {}
         for agent_id in held:
             if agent_id in prior_holds:
-                next_pending[agent_id] = prior_holds[agent_id]
+                next_pending[agent_id] = dataclass_replace(prior_holds[agent_id], ready_after=ready_times[agent_id])
             else:
                 status = statuses_by_id[agent_id]
                 event = completion_events.get(status.work_key)
@@ -5153,6 +5178,7 @@ class StatusBarController(NSObject):
                     status.updated_at.timestamp(),
                     status.completion_began_at if status.completion_began_at is not None else active_since.get(agent_id),
                     event.key if event is not None else None,
+                    ready_times.get(agent_id),
                 )
         # Remove released receipts before any delivery so a restart cannot
         # deliver them a second time. A failed write leaves them eligible for retry.
@@ -5164,7 +5190,7 @@ class StatusBarController(NSObject):
                     log_status_bar(f"completion holds: could not save: {exc}")
                 for status in batch.statuses:
                     receipt = prior_holds.get(status.agent_id)
-                    if receipt is not None and observed_epoch - receipt.stopped_at <= COMPLETION_NOTIFY_FRESHNESS_SECONDS:
+                    if receipt is not None:
                         next_pending[status.agent_id] = receipt
                 batch = CompletionBatch(tuple(status for status in batch.statuses if status.agent_id not in next_pending))
                 self._completion_holds_dirty = True
@@ -5188,8 +5214,9 @@ class StatusBarController(NSObject):
                     updated_at=datetime.fromtimestamp(receipt.stopped_at, timezone.utc),
                     completion_began_at=receipt.started_at,
                 )
-            released.append(status)
-        batch = CompletionBatch(tuple(sorted(released, key=lambda status: (status.agent_id, status.updated_at))))
+            released.append((status, ready_times[status.agent_id]))
+        released.sort(key=lambda item: (item[0].agent_id, item[0].updated_at))
+        batch = CompletionBatch(tuple(status for status, _ in released))
         self._notification_events_by_work_key = dict(
             sorted(
                 completion_events.items(), key=lambda item: item[1].occurred_at_epoch, reverse=True,
@@ -5199,8 +5226,10 @@ class StatusBarController(NSObject):
         # rides the live ``completed`` event only (the ledger row stays
         # metadata) and is replaced by the next tick's batch.
         fresh = CompletionBatch(tuple(
-            status for status in batch.statuses
-            if is_recent(observed_at, status.updated_at, COMPLETION_NOTIFY_FRESHNESS_SECONDS)
+            status for status, ready_at in released
+            if is_recent(observed_at, datetime.fromtimestamp(max(
+                status.updated_at.timestamp(), ready_at,
+            ), timezone.utc), COMPLETION_NOTIFY_FRESHNESS_SECONDS)
         ))
         self._completion_summaries = summaries_for_finished(fresh.statuses)
         # The ledger records BEFORE the early return below: an ask and an
@@ -5241,7 +5270,11 @@ class StatusBarController(NSObject):
             del active_since[gone]
         batch = fresh
         if not batch:
-            return
+            return ()
+        released_events = tuple(
+            by_event_key[status.completion_event_key] for status in batch.statuses
+            if status.completion_event_key in by_event_key
+        )
         log_status_bar(
             "completion batch: "
             + ", ".join(status.display_name for status in batch.statuses)
@@ -5311,7 +5344,7 @@ class StatusBarController(NSObject):
                     )
 
         if not self.settings.completion_sweep_enabled:
-            return
+            return released_events
 
         # The burst budget owns both halves of this: whether the sweep
         # may fire at all (courtesy -- held by a Focus or a Quiet Hour)
@@ -5321,7 +5354,7 @@ class StatusBarController(NSObject):
         # consumed above, so a Focus ending later must not replay it.
         hold = self.interrupt_hold_seconds(signals_module.SIGNAL_COMPLETION)
         if hold is None:
-            return
+            return released_events
         # Attended completions do not celebrate: you prompted this
         # session seconds ago, you are watching it finish. Only a
         # completion arriving AFTER you stepped away (no prompt within
@@ -5336,7 +5369,7 @@ class StatusBarController(NSObject):
             > ATTENDED_COMPLETION_QUIET_SECONDS
         ]
         if not unattended:
-            return
+            return released_events
         visual_status = unattended[0]
         self.completion_sweep_color = completion_color(visual_status)
         self.completion_sweep_until = time.monotonic() + hold
@@ -5353,6 +5386,7 @@ class StatusBarController(NSObject):
         if all_done and no_asks:
             self.all_clear_until = self.completion_sweep_until + 3.6
         self._reconcile_current_presentation_inputs()
+        return released_events
 
     def quiet_active(self) -> bool:
         """Compatibility read for the durable one-hour Mute override."""

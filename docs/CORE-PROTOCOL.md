@@ -633,9 +633,9 @@ Vocabulary:
     several turns between two refreshes keep their order and timing. A
     finished turn waits for its workers to finish or go
     silent for five minutes. The daemon saves the original Stop and retains
-    its time in History. An alert is sent only within the two-minute
-    freshness window of that Stop. The daemon consumes the receipt before
-    delivering the alert. **A real terminal
+    its time in History. The two-minute alert window begins when the turn
+    finishes, including any time spent waiting for its workers. The daemon
+    consumes the receipt before delivering the alert. **A real terminal
     event wins over a dead process**: `codex exec`, `claude -p` and `pi -p`
     each send a real `Stop` and `SessionEnd` and then exit, and that is the
     normal, expected life of a one-shot run -- it reads `completed`, not

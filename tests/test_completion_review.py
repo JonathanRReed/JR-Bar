@@ -34,12 +34,13 @@ def test_collected_completion_survives_restart_and_releases_once(tmp_path, contr
 
     def step(controller):
         snapshot = run.monitor.snapshot()
+        controller.last_snapshot = snapshot
         controller_clock[0] = run.now
-        daemon_controller.StatusBarController.track_completions(
+        released = daemon_controller.StatusBarController.track_completions(
             controller, (*snapshot.statuses, *snapshot.stale_statuses),
             operator_events=snapshot.operator_events,
         )
-        return snapshot.operator_events
+        return snapshot.operator_events, released
 
     controller = controller_for()
     run.event("claude", "SessionStart")
@@ -54,7 +55,9 @@ def test_collected_completion_survives_restart_and_releases_once(tmp_path, contr
         run.monitor.latest_state_path = None
     run.event("claude", "Stop")
     stopped = run.wall
-    (event,) = [event for event in step(controller) if event.kind is TransitionKind.COMPLETED]
+    events, released = step(controller)
+    (event,) = [event for event in events if event.kind is TransitionKind.COMPLETED]
+    assert released == ()
     controller.post_completion_notification.assert_not_called()
     if restart:
         if restart != "prior_state":
@@ -75,20 +78,16 @@ def test_collected_completion_survives_restart_and_releases_once(tmp_path, contr
     else:
         run.tick(delay - 5)
         run.event("claude", "SubagentStop", agent_id="child")
-    step(controller)
-    step(controller)
+    _, released = step(controller)
+    assert [edge.key for edge in released] == [event.key]
+    assert step(controller)[1] == ()
 
-    if delay <= 120:
-        controller.post_completion_notification.assert_called_once()
-        controller.post_phone_alert.assert_called_once()
-        controller.post_webhook.assert_called_once()
-        controller._deliver_semantic_notification.assert_called_once_with(
-            event.key, event.interruption_class, prefix="completion", banner_allowed=True,
-        )
-    else:
-        controller.post_completion_notification.assert_not_called()
-        controller.post_phone_alert.assert_not_called()
-        controller.post_webhook.assert_not_called()
+    controller.post_completion_notification.assert_called_once()
+    controller.post_phone_alert.assert_called_once()
+    controller.post_webhook.assert_called_once()
+    controller._deliver_semantic_notification.assert_called_once_with(
+        event.key, event.interruption_class, prefix="completion", banner_allowed=True,
+    )
     entries = [
         entry for call in controller.record_activity_entries.call_args_list
         for entry in call.args[0] if entry.kind is ActivityKind.COMPLETED
@@ -133,7 +132,7 @@ def test_coalesced_prompt_and_stop_still_hold_the_canonical_completion(tmp_path)
     step()
     controller.post_completion_notification.assert_not_called()
     assert controller._held_completions == {"claude:session:s1"}
-    run.tick(30)
+    run.tick(180)
     run.event("claude", "SubagentStop", agent_id="child")
     step()
     step()
@@ -193,3 +192,65 @@ def test_overnight_hold_records_the_stop_without_alerting(tmp_path, restart, rem
     ]
     assert [entry.occurred_at_epoch for entry in entries] == ([] if removed else [stopped])
     assert controller._completion_holds == {}
+
+
+@pytest.mark.parametrize("provider", ["claude", "hermes"])
+@pytest.mark.parametrize("restart", [False, True])
+def test_a_queued_prompt_does_not_release_a_stop_thats_still_waiting(tmp_path, provider, restart):
+    run = HookSequence(tmp_path)
+    latest = tmp_path / "latest.json"
+
+    class NoTimer:
+        def cancel(self):
+            pass
+
+    def monitor():
+        return LiveAgentMonitor(
+            latest_state_path=latest, clock_sampler=run.clock,
+            schedule_latest_state_flush=lambda *_: NoTimer(),
+        )
+
+    def controller():
+        item = _controller()
+        item.completion_hold_path = tmp_path / "completion-holds.json"
+        return item
+
+    def step(item):
+        snapshot = run.monitor.snapshot()
+        item.last_snapshot = snapshot
+        item.current_operator_state = snapshot.operator_state
+        daemon_controller.StatusBarController.track_completions(
+            item, (*snapshot.statuses, *snapshot.stale_statuses),
+            operator_events=snapshot.operator_events, now=run.now,
+        )
+
+    run.monitor = monitor()
+    item = controller()
+    run.event(provider, "UserPromptSubmit")
+    step(item)
+    if provider == "hermes":
+        run.event(provider, "subagent_start", child_subagent_id="child", parent_session_id="s1")
+        run.event(provider, "on_session_end", completed=True, failed=False, interrupted=False)
+    else:
+        run.event(provider, "SubagentStart", agent_id="child")
+        run.event(provider, "Stop")
+    if restart:
+        run.monitor.write_latest_state()
+        run.monitor = monitor()
+        item = controller()
+        step(item)
+        item.post_completion_notification.assert_not_called()
+    run.event(provider, "UserPromptSubmit")
+    step(item)
+    item.post_completion_notification.assert_not_called()
+
+
+def test_a_failed_worker_releases_a_completed_parent_immediately():
+    from jrbar.completions import detect_completion_batch
+    from jrbar.models import AgentMode
+    from tests.test_daemon_completion_edges import NOW, _status
+
+    done = _status("claude", AgentMode.COMPLETED, "Stop")
+    failed = _status("claude", AgentMode.BLOCKED_ERROR, "StopFailure", worker=True)
+    batch = detect_completion_batch({done.agent_id: AgentMode.WORKING}, (done, failed), NOW)
+    assert batch.statuses == (done,)

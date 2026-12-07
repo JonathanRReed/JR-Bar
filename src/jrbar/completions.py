@@ -6,7 +6,8 @@ from datetime import datetime
 
 from .freshness import is_recent
 from .models import AgentMode, AgentStatus
-from .operator_state import CanonicalOperatorEvent, TransitionKind
+from .operator_state import CanonicalOperatorEvent, CanonicalWorkTruth, TransitionKind
+from .provider_facts import WorkKey
 
 COMPLETION_NOTIFY_FRESHNESS_SECONDS = 120.0
 
@@ -96,48 +97,47 @@ def canonical_current_statuses(
     return current
 
 
-def parents_with_running_subagents(
+_RUNNING_WORKER_MODES = frozenset({
+    AgentMode.WORKING, AgentMode.TOOL_RUNNING,
+    AgentMode.WAITING_FOR_INPUT, AgentMode.LONG_TASK_PROGRESS,
+})
+
+
+def worker_completion_times(
     statuses: Sequence[AgentStatus],
-    now: datetime | None = None,
     *,
     allow_stale_for: Set[str] = frozenset(),
-) -> set[str]:
-    """Main sessions that still have at least one sub-agent *plausibly alive*.
-
-    Sub-agents are never shown and never signal on their own -- but a
-    parent is not FINISHED while its own workers are still going. One
-    main agent can fan out to 100+ workers, so celebrating the parent's
-    turn-end mid-fan-out is both wrong and, at that scale, relentless.
-
-    "Plausibly alive" is load-bearing, not defensive coding. This gate is
-    fed the FULL timeline -- live *and* stale statuses -- because
-    completions would otherwise be missed entirely (see the caller). A
-    sub-agent that is killed, crashes, or has its process reaped never
-    emits a terminal event, so it stays non-COMPLETED forever. Counting
-    it would silently retire that parent from ever completing again: no
-    celebration, no notification, for the rest of the session. At 100+
-    workers per parent, at least one dying without a terminal event is
-    the expected case, not the edge case.
-
-    So a worker holds its parent open only while it is still reporting.
-    Once it goes quiet past the hold window, the parent is released.
-    """
-    running: set[str] = set()
+    works: Mapping[WorkKey, CanonicalWorkTruth] | None = None,
+) -> dict[str, list[tuple[float, float]]]:
+    """Start and end (or silence deadline) of each parent's workers."""
+    times: dict[str, list[tuple[float, float]]] = {}
     for status in statuses:
-        if not status.is_subagent or status.mode == AgentMode.COMPLETED:
+        parent = status.parent_agent_id
+        if not status.is_subagent or not parent:
             continue
-        parent = getattr(status, "parent_agent_id", None)
-        if getattr(status, "stale", False) and parent not in allow_stale_for:
+        running = status.mode in _RUNNING_WORKER_MODES
+        if running and status.stale and parent not in allow_stale_for:
             continue
-        if now is not None and not is_recent(
-            now,
-            status.updated_at,
-            SUBAGENT_HOLD_SECONDS,
-        ):
-            continue
-        if parent:
-            running.add(parent)
-    return running
+        # An inferred end retains the worker's last activity stamp. The
+        # five-minute worker lease still sets when its parent became ready.
+        inferred_end = status.mode is AgentMode.ENDED_UNCONFIRMED and status.event_name not in {
+            "Interrupt", "StopUnconfirmed", "SessionEnd",
+        }
+        work = works.get(status.work_key) if works is not None and status.work_key is not None else None
+        last_activity = status.updated_at.timestamp() if work is None else work.watermark.occurred_at_epoch
+        began = work.turn_started_at_epoch if work is not None else None
+        # Backlog replay can leave the observed start later than the event.
+        began = began if began is not None and began <= last_activity else 0.0
+        deadline = last_activity + (SUBAGENT_HOLD_SECONDS if running or inferred_end else 0)
+        times.setdefault(parent, []).append((began, deadline))
+    return times
+
+
+def worker_ready_at(
+    workers: Mapping[str, Sequence[tuple[float, float]]], agent_id: str, stopped_at: float,
+) -> float:
+    """Only workers that started by this Stop can keep it waiting."""
+    return max((end for began, end in workers.get(agent_id, ()) if began <= stopped_at), default=0.0)
 
 
 def detect_attention_transitions(
@@ -188,6 +188,8 @@ def detect_completion_batch(
     *,
     held: set[str] | None = None,
     still_waiting: Set[str] = frozenset(),
+    confirmed: Set[str] = frozenset(),
+    ready_times: Mapping[str, float] | None = None,
 ) -> CompletionBatch:
     """Return fresh main-session active-to-completed transitions.
 
@@ -197,7 +199,13 @@ def detect_completion_batch(
     while a hundred workers keep running.
     """
     current_by_agent = canonical_current_statuses(statuses)
-    busy_parents = parents_with_running_subagents(statuses, now, allow_stale_for=held or frozenset()) | still_waiting
+    if ready_times is None:
+        workers = worker_completion_times(statuses, allow_stale_for=(held or frozenset()) | confirmed)
+        ready_times = {
+            agent_id: worker_ready_at(workers, agent_id, status.updated_at.timestamp())
+            for agent_id, status in current_by_agent.items() if status.mode is AgentMode.COMPLETED
+        }
+    busy_parents = {parent for parent, at in ready_times.items() if at > now.timestamp()} | still_waiting
     next_held: set[str] = set()
 
     eligible_by_agent: dict[str, AgentStatus] = {}
@@ -208,7 +216,7 @@ def detect_completion_batch(
         ):
             continue
         was_held = held is not None and status.agent_id in held
-        if not was_held and (
+        if not was_held and status.agent_id not in confirmed and (
             status.session_ended
             or previous_modes.get(status.agent_id) not in _ACTIVE_MODES
             or not is_recent(now, status.updated_at, COMPLETION_NOTIFY_FRESHNESS_SECONDS)
