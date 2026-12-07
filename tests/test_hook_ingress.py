@@ -706,21 +706,31 @@ def test_a_connection_still_unread_at_shutdown_is_answered_refused_closed(tmp_pa
 def test_sequential_connections_reuse_one_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with tempfile.TemporaryDirectory(prefix="jrb-reuse-", dir="/tmp") as directory:
         served = []
+        reader_idle = threading.Event()
         service = HookIngressService(process=lambda _: None, socket_path=Path(directory) / "hooks.sock",
                                      rejection_path=tmp_path / "rejections.jsonl")
         original = service._handle_connection
+        wait_for_work = service._readers_ready.wait
 
         def handle(connection):
             served.append(threading.current_thread())
             return original(connection)
 
+        def wait_for_connection(timeout: float | None = None) -> bool:
+            # The reply can reach the client before the reader returns its slot.
+            reader_idle.set()
+            return wait_for_work(timeout)
+
         monkeypatch.setattr(service, "_handle_connection", handle)
+        monkeypatch.setattr(service._readers_ready, "wait", wait_for_connection)
         service.start()
         try:
             for index in range(12):
+                reader_idle.clear()
                 assert submit_hook_ingress(_request(f"fixture-{index}"), socket_path=service.socket_path) is (
                     HookIngressDisposition.ACCEPTED
                 )
+                assert reader_idle.wait(timeout=3.0)
             assert len(served) == 12 and len(set(served)) == 1
         finally:
             assert service.close(timeout_seconds=3)
