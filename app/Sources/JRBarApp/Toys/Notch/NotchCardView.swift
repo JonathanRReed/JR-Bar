@@ -735,6 +735,7 @@ struct NotchCardView: View {
             }
             .buttonStyle(.plain)
             .help("Don't show this hint again")
+            .accessibilityLabel("Don't show this hint again")
         }
     }
 
