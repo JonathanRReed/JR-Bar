@@ -19,6 +19,10 @@ struct PanelComposition {
     let agentsHeight: CGFloat
     let totalHeight: CGFloat
 
+    static func askRowHeight(_ row: SessionRow) -> CGFloat {
+        CGFloat(PanelLayout.askRowHeight) + (row.ask?.isQuieted == true ? 18 : 0)
+    }
+
     init(store: PanelStore) {
         let agents = store.currentPanelAgents + (store.earlierExpanded ? store.earlierPanelAgents : [])
         let memberCount = agents.filter { store.expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.displayMembers.count }
@@ -26,13 +30,12 @@ struct PanelComposition {
         var agentHeight = min(naturalAgents, Self.rowHeight * 5)
         let asks = [store.demoRow].compactMap { $0 } + store.visibleAskRows
         var detailHeight = CGFloat(PanelLayout.askDetailHeight)
-        var naturalAsks = asks.reduce(CGFloat.zero) { height, row in
-            height + CGFloat(PanelLayout.askRowHeight) + (AskExpansion.shared.isShowing(row.ask) ? detailHeight : 0)
+        func cardHeight(_ row: SessionRow) -> CGFloat {
+            Self.askRowHeight(row) + (AskExpansion.shared.isShowing(row.ask) ? detailHeight : 0)
         }
-        var askHeight = min(naturalAsks, CGFloat(store.screenHeight) * 0.35)
-        var minimumAsks = asks.first.map {
-            CGFloat(PanelLayout.askRowHeight) + (AskExpansion.shared.isShowing($0.ask) ? detailHeight : 0)
-        } ?? 0
+        let askLimit = CGFloat(store.screenHeight) * 0.35
+        var askHeight = min(asks.map(cardHeight).reduce(0, +), askLimit)
+        var minimumAsks = asks.first.map(cardHeight) ?? 0
         let earlier = store.earlierPanelAgents.isEmpty && store.hiddenCount == 0 ? 0 : Self.sectionHeight
         let banner: CGFloat = store.coreCrashed || !store.isLive || store.providerList.failure != nil ? 70 : 0
         let rows = store.editingProviders ? store.panelEditProviders.count : store.panelUsage.count
@@ -52,13 +55,10 @@ struct PanelComposition {
         let target = max(CGFloat(store.screenHeight) * 0.85, minimum)
         let cap = min(CGFloat(store.screenHeight) - JRBarTokens.Space.md, target)
         if let first = asks.first, AskExpansion.shared.isShowing(first.ask) {
-            let fixed = chrome + header + minimumUsage + moreRoom + Self.rowHeight + CGFloat(PanelLayout.askRowHeight)
+            let fixed = chrome + header + minimumUsage + moreRoom + Self.rowHeight + Self.askRowHeight(first)
             detailHeight = min(detailHeight, max(JRBarTokens.Space.xl, cap - fixed))
-            minimumAsks = CGFloat(PanelLayout.askRowHeight) + detailHeight
-            naturalAsks = asks.reduce(CGFloat.zero) { height, row in
-                height + CGFloat(PanelLayout.askRowHeight) + (AskExpansion.shared.isShowing(row.ask) ? detailHeight : 0)
-            }
-            askHeight = min(naturalAsks, CGFloat(store.screenHeight) * 0.35)
+            minimumAsks = cardHeight(first)
+            askHeight = min(asks.map(cardHeight).reduce(0, +), askLimit)
         }
         askDetailHeight = detailHeight
         var excess = max(0, chrome + header + minimumUsage + moreRoom + askHeight + agentHeight - cap)
@@ -69,7 +69,7 @@ struct PanelComposition {
         // A scroll viewport ends after a whole card, including its open detail.
         var wholeAsks: CGFloat = 0
         for row in asks {
-            let height = CGFloat(PanelLayout.askRowHeight) + (AskExpansion.shared.isShowing(row.ask) ? detailHeight : 0)
+            let height = cardHeight(row)
             if wholeAsks + height > askHeight { break }
             wholeAsks += height
         }

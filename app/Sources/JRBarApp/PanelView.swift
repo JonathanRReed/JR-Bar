@@ -579,11 +579,16 @@ struct AskRow: View {
                 AskDetailView(ask: ask, height: detailHeight - 6,
                               onOpenSession: row.isRemote || ask.session == nil ? nil : { store.open(row) })
             }
+            if quieted {
+                Text(quietedLine)
+                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary).lineLimit(1)
+                    .accessibilityHidden(true)
+            }
             verbRow
         }
         .opacity(snoozed ? 0.55 : 1)
         .padding(.horizontal, 8)
-        .frame(height: CGFloat(PanelLayout.askRowHeight) + (showsDetail ? detailHeight : 0))
+        .frame(height: PanelComposition.askRowHeight(row) + (showsDetail ? detailHeight : 0))
         .background(AskCardPlate(selected: store.selectedID == row.id, quiet: snoozed || quieted, demo: isDemo))
         .overlay(
             RoundedRectangle(cornerRadius: AskCardPlate.radius, style: .continuous)
@@ -708,11 +713,6 @@ struct AskRow: View {
     private func verbs(now: Date) -> some View {
         HStack(spacing: 6) {
             Spacer()
-            if quieted {
-                Text(quietedLine)
-                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary).lineLimit(1)
-                    .accessibilityHidden(true)
-            }
             staleDismiss
             if let ask = row.ask, !row.isRemote, let left = AskHold.remaining(ask, at: now) {
                 AskHoldRing(fraction: left, reduced: store.reduceMotion)

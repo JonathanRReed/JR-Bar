@@ -106,37 +106,37 @@ struct PanelDecidedAskTests {
     }
 }
 
-/// A picture of the panel with a decided ask beside an open one. Off by
+/// A picture of the panel with a decided ask beside a quiet one. Off by
 /// default; set `JRBAR_RENDER_PROOF=1` to write PNGs into
 /// `JRBAR_RENDER_PROOF_DIR`.
 @Suite("Panel decided ask render proof", .serialized, .renderProofAppearance)
 @MainActor
 struct PanelDecidedAskRenderProofTests {
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func decidedCardBesideAnOpenOne() throws {
+    func decidedCardBesideAQuietOne() throws {
         let now = WindowsRenderProofTests.t
         let decided = CoreAsk(session: "claude:cleanup", kind: "permission", openedAt: now - 95,
                               summary: "Clear the build folder before the release",
                               answerable: false, replyable: false, request: "r-decided",
                               decision: CoreAskDecision(holdUntil: now + 20, always: false, decided: true),
                               preview: "rm -rf build dist", risk: "destructive")
-        let open = CoreAsk(session: "codex:tests", kind: "permission", openedAt: now - 12,
-                           summary: "Run the test suite before the merge", answerable: true, request: "r-open",
-                           decision: CoreAskDecision(holdUntil: now + 35, always: true),
-                           preview: "npm test -- --runInBand")
+        let quiet = CoreAsk(session: "claude:tests", kind: "permission", openedAt: now - 12,
+                            summary: "Run the test suite before the merge", answerable: true, request: "r-open",
+                            preview: "npm test -- --runInBand", isDismissible: true, isQuieted: true)
         let sessions = [
             CoreSession(id: "claude:cleanup", provider: "claude", label: "release cleanup", cwd: "/demo/release",
                         mode: "waiting", since: now - 95, ask: decided),
-            CoreSession(id: "codex:tests", provider: "codex", label: "merge check", cwd: "/demo/site",
-                        mode: "waiting", since: now - 12, ask: open),
+            CoreSession(id: "claude:tests", provider: "claude", label: "merge check", cwd: "/demo/site",
+                        mode: "waiting", since: now - 12, ask: quiet),
         ]
-        let state = CoreState(now: now, aggregate: CoreAggregate(mode: "waiting", needsYou: 2),
-                              sessions: sessions, asks: [decided, open],
+        let state = CoreState(now: now, aggregate: CoreAggregate(mode: "waiting", needsYou: 1),
+                              sessions: sessions, asks: [decided, quiet],
                               devices: [WindowsRenderProofTests.devices[2]],
                               usage: WindowsRenderProofTests.usage(heavy: false))
         let store = WindowsRenderProofTests.panelStore(state)
-        try WindowsRenderProofTests.write("panel-decided-ask", size: WindowsRenderProofTests.panelSize(store),
-                                          plate: .glass) { WindowsRenderProofTests.panel(store) }
+        let size = WindowsRenderProofTests.panelSize(store)
+        #expect(size.width == 372)
+        try WindowsRenderProofTests.write("panel-decided-ask", size: size, plate: .glass) { WindowsRenderProofTests.panel(store) }
     }
 
     @Test("the session menu offers a decided ask no verb, from the daemon or from an older one")
