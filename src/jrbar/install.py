@@ -605,7 +605,7 @@ def install_claude_hooks(
         if not isinstance(entries, list):
             raise ValueError(f"Expected hooks.{event_name} array in {config}")
         cleaned = remove_claude_hooks_for_log(entries, target_log)
-        minimum = _CLAUDE_ACTIVITY_HOOK_MINIMUMS.get(event_name)
+        minimum = _CLAUDE_HOOK_MINIMUMS.get(event_name)
         if minimum is not None and (version is None or version < minimum):
             if cleaned:
                 hooks[event_name] = cleaned
@@ -638,10 +638,11 @@ def install_claude_hooks(
     return InstallResult("claude", config, target_log, changed, backup, dry_run)
 
 
-_CLAUDE_ACTIVITY_HOOK_MINIMUMS = {
+_CLAUDE_HOOK_MINIMUMS = {
     "TaskCompleted": (2, 1, 33),
     "TeammateIdle": (2, 1, 33),
     "TaskCreated": (2, 1, 84),
+    "PermissionDenied": (2, 1, 89),
     "PostModelSwitch": (2, 1, 251),
 }
 

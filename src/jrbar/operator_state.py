@@ -1736,6 +1736,30 @@ def reduce_operator_state(
         current_source_authority is not None
         and batch.observation_authority < current_source_authority
     )
+    # The transcript can settle the exact earlier call even if a later hook
+    # has already moved this source's watermark. It cannot open a request.
+    transcript_resolution = None
+    if (
+        batch.source_key.provider_id in {"claude", "codex"}
+        and batch.observation_authority is ObservationAuthority.FALLBACK_OBSERVATION
+        and len(batch.request_facts) == 1
+    ):
+        (result,) = batch.request_facts
+        request = previous_requests.get(result.key)
+        request_mark = request_marks.get(result.key)
+        if (
+            result.has_transcript_result_provenance
+            and result.state is ProviderRequestState.RESOLVED
+            and result.request_kind is RequestKind.PERMISSION
+            and request is not None
+            and request_mark is not None
+            and request_mark.authority is ObservationAuthority.DIRECT_PROVIDER_OBSERVATION
+            and _retained_request_is_live(request)
+            and result.watermark.occurred_at_epoch > request.watermark.occurred_at_epoch
+            and decision.semantic_allowed
+            and (not minted_replay or replay)
+        ):
+            transcript_resolution = result
     typed_terminal_exception = any(
         _activity_can_resume_failed_work(previous_works.get(fact.key), batch, fact)
         or _codex_usage_limit_can_close_direct_work(
@@ -1818,14 +1842,26 @@ def reduce_operator_state(
 
     work_events: dict[WorkKey, CanonicalOperatorEvent] = {}
     superseded_requests: list[ProviderRequestFact] = []
-    if semantic_allowed:
+    if semantic_allowed or transcript_resolution is not None:
         for fact in batch.work_facts:
             existing = previous_works.get(fact.key)
             mark = work_marks.get(fact.key)
+            resumes_wait = (
+                transcript_resolution is not None
+                and transcript_resolution.key.work_key == fact.key
+                and fact.lifecycle is WorkLifecycle.ACTIVE
+                and existing is not None
+                and existing.lifecycle is WorkLifecycle.WAITING
+                and mark is not None
+                and mark.authority <= ObservationAuthority.DIRECT_PROVIDER_OBSERVATION
+            )
+            if not semantic_allowed and not resumes_wait:
+                continue
             coverage = mark if mark is not None else floors.get(fact.key.source_key) if replay_needs_coverage else None
             if coverage is not None and (
                 compare_watermarks(fact.watermark, coverage.watermark) is not WatermarkOrder.NEWER
                 or (batch.observation_authority < coverage.authority
+                    and not resumes_wait
                     and not _codex_usage_limit_can_close_direct_work(existing, batch, fact)
                     and not _activity_can_resume_failed_work(existing, batch, fact))
             ):
@@ -1844,6 +1880,7 @@ def reduce_operator_state(
                 and existing.source_freshness is SourceFreshness.FRESH
                 and not existing.timing_uncertain
                 and batch.observation_authority < existing.observation_authority
+                and not resumes_wait
                 and not _activity_can_resume_failed_work(existing, batch, fact)
                 and not _codex_usage_limit_can_close_direct_work(
                     existing,
@@ -1859,7 +1896,7 @@ def reduce_operator_state(
                 key=fact.key,
                 lifecycle=fact.lifecycle,
                 watermark=fact.watermark,
-                observation_authority=batch.observation_authority,
+                observation_authority=mark.authority if resumes_wait else batch.observation_authority,
                 source_health=batch.source_health,
                 source_freshness=batch.source_freshness,
                 next_actor=fact.next_actor,
@@ -1968,14 +2005,20 @@ def reduce_operator_state(
                             )
 
     request_events: dict[RequestKey, CanonicalOperatorEvent] = {}
-    if semantic_allowed:
+    if semantic_allowed or transcript_resolution is not None:
         for fact in (*batch.request_facts, *superseded_requests):
             existing = previous_requests.get(fact.key)
+            exact_result = fact is transcript_resolution
+            if not semantic_allowed and not exact_result:
+                continue
+            if fact.has_transcript_result_provenance and not exact_result:
+                continue
             mark = request_marks.get(fact.key)
+            authority = mark.authority if exact_result else batch.observation_authority
             coverage = mark if mark is not None else floors.get(fact.key.work_key.source_key) if replay_needs_coverage else None
             if coverage is not None and (
                 compare_watermarks(fact.watermark, coverage.watermark) is not WatermarkOrder.NEWER
-                or batch.observation_authority < coverage.authority
+                or authority < coverage.authority
             ):
                 continue
             order = (
@@ -1993,12 +2036,13 @@ def reduce_operator_state(
                     owner is not None
                     and owner.source_freshness is SourceFreshness.FRESH
                     and not owner.timing_uncertain
-                    and batch.observation_authority < owner.observation_authority
+                    and not exact_result
+                    and authority < owner.observation_authority
                 )
                 or (
                     existing is not None
                     and existing.source_freshness is SourceFreshness.FRESH
-                    and batch.observation_authority < existing._observation_authority
+                    and authority < existing._observation_authority
                 )
             ):
                 diagnostics["lower_authority_fact_ignored"] = (
@@ -2006,7 +2050,7 @@ def reduce_operator_state(
                 )
                 continue
             request_marks[fact.key] = RetainedOrderMark(
-                fact.watermark, batch.observation_authority,
+                fact.watermark, authority,
                 fact.watermark.occurred_at_epoch if replay_observed is None else replay_observed,
             )
             if fact.key not in requests and fact.state is ProviderRequestState.RESOLVED:
@@ -2018,7 +2062,7 @@ def reduce_operator_state(
                 restored=restored_batch,
                 acknowledged=fact.key in acknowledged_requests,
                 clock=clock,
-                observation_authority=batch.observation_authority,
+                observation_authority=authority,
                 replay_observed_at=replay_observed,
             )
             if requests is previous_requests:

@@ -8162,7 +8162,7 @@ class TranscriptFallbackTests(unittest.TestCase):
         self.controller.settings = self.controller.settings.with_transcript_provider(
             "codex", False
         ).with_transcript_provider("claude", False)
-        self.assertIsNone(self.controller.build_transcript_monitor())
+        self.assertEqual(self.controller.build_transcript_monitor().sources, ())
 
         self.controller.settings = self.controller.settings.with_transcript_provider("codex", True)
         monitor = self.controller.build_transcript_monitor()

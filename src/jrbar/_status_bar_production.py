@@ -358,6 +358,10 @@ else:
                 logged_at = getattr(record, "logged_at", None)
                 if logged_at is None or (
                     replay.cutoff is not None and logged_at <= replay.cutoff
+                    and not (
+                        isinstance(self.monitor, _legacy.LiveAgentMonitor)
+                        and self.monitor.has_pending_transcript_result(record)
+                    )
                 ):
                     replay.index = index + 1
                     continue

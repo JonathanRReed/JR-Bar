@@ -116,10 +116,12 @@ def test_claude_hook_refresh_keeps_global_disable_and_foreign_hooks(tmp_path, mo
     ("2.1.32", ()),
     ("2.1.33", ("TaskCompleted", "TeammateIdle")),
     ("2.1.84", ("TaskCompleted", "TeammateIdle", "TaskCreated")),
-    ("2.1.250", ("TaskCompleted", "TeammateIdle", "TaskCreated")),
-    ("2.1.251", ("TaskCompleted", "TeammateIdle", "TaskCreated", "PostModelSwitch")),
+    ("2.1.88", ("TaskCompleted", "TeammateIdle", "TaskCreated")),
+    ("2.1.89", ("TaskCompleted", "TeammateIdle", "TaskCreated", "PermissionDenied")),
+    ("2.1.250", ("TaskCompleted", "TeammateIdle", "TaskCreated", "PermissionDenied")),
+    ("2.1.251", ("TaskCompleted", "TeammateIdle", "TaskCreated", "PermissionDenied", "PostModelSwitch")),
 ])
-def test_claude_installs_only_supported_activity_hooks(tmp_path, monkeypatch, version, supported):
+def test_claude_installs_only_supported_versioned_hooks(tmp_path, monkeypatch, version, supported):
     from jrbar import hook_compatibility
 
     config = tmp_path / "settings.json"
@@ -133,5 +135,5 @@ def test_claude_installs_only_supported_activity_hooks(tmp_path, monkeypatch, ve
     )
     install_claude_hooks(config_path=config, log_path=log)
     hooks = json.loads(config.read_text())["hooks"]
-    assert set(hooks) & install._CLAUDE_ACTIVITY_HOOK_MINIMUMS.keys() == set(supported)
+    assert set(hooks) & install._CLAUDE_HOOK_MINIMUMS.keys() == set(supported)
     assert "PermissionRequest" in hooks

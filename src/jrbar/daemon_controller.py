@@ -6041,7 +6041,7 @@ class StatusBarController(NSObject):
         """The asks the person dismissed locally (``ask_dismissals``)."""
         return self.ask_dismissals.keys()
 
-    def build_transcript_monitor(self) -> AgentMonitor | None:
+    def build_transcript_monitor(self) -> AgentMonitor:
         """The transcript-fallback scanner behind the Agents pane's
         "Watch ... transcripts" switches. Those switches used to save a
         setting nothing in the app ever read -- transcript scanning
@@ -6049,7 +6049,8 @@ class StatusBarController(NSObject):
         saw "fallback enabled" and a menu bar that stayed idle forever.
         This restricted AgentMonitor reads ONLY the transcript sources;
         ingest_transcript_fallback feeds its records into the live
-        monitor's own state machine on every refresh."""
+        monitor's own state machine on every refresh. A hook ask with a
+        tool ID also gets a targeted result read from its own session."""
         wanted = {
             provider
             for provider, enabled in (
@@ -6060,18 +6061,15 @@ class StatusBarController(NSObject):
             )
             if enabled
         }
-        if not wanted:
-            return None
         sources = tuple(
             source
-            for source in default_sources(self.settings)
+            for source in (default_sources(self.settings) if wanted else ())
             if source.provider in wanted
         )
-        if not sources:
-            return None
         return AgentMonitor(
             sources=sources,
             acknowledged_requests_supplier=self._acknowledged_request_keys,
+            transcript_requests_supplier=self.monitor.transcript_requests,
         )
 
     def ingest_transcript_fallback(self) -> None:
@@ -6095,7 +6093,10 @@ class StatusBarController(NSObject):
         watermark = getattr(self, "transcript_watermark", None)
         newest = watermark
         for record in records:
-            if watermark is not None and record.logged_at <= watermark:
+            if (
+                watermark is not None and record.logged_at <= watermark
+                and not self.monitor.has_pending_transcript_result(record)
+            ):
                 continue
             self.monitor.ingest_record(record)
             if newest is None or record.logged_at > newest:

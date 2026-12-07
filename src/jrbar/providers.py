@@ -65,6 +65,7 @@ CLAUDE_EVENTS = (
     "PostToolUse",
     "PostToolUseFailure",
     "PermissionRequest",
+    "PermissionDenied",
     "Notification",
     "PreCompact",
     "PostCompact",

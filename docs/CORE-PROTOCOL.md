@@ -162,6 +162,15 @@ They reconcile hook worker IDs with the session database after restart.
 An unresolved subagent alias cannot override a database session parent.
 Local lineage evidence augments observed sessions and creates no activity rows.
 
+When a permission hook names the tool call, JR-Bar keys the ask to that call.
+Normalized tool results may carry `tool_result_id` alongside the existing
+request identity for hooks that lack a call ID. A timestamped Claude or Codex
+transcript result can close an open ask for the same session and call ID,
+even after a newer hook arrives. JR-Bar checks that session's transcript
+while the ask is open, independent of the transcript activity setting.
+The daemon publishes the normal `ask_resolved` event and sends no verdict
+to the provider.
+
 ## Provider identities
 
 Provider IDs use the explicit alias table in `src/jrbar/provider_ids.py`.

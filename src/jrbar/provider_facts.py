@@ -30,6 +30,7 @@ from .provider_contracts import (
 )
 
 _CODEX_TRANSCRIPT_USAGE_LIMIT_PROVENANCE = object()
+_TRANSCRIPT_TOOL_RESULT_PROVENANCE = object()
 
 MAX_IDENTIFIER_LENGTH: Final = 64
 MAX_WORK_FACTS_PER_BATCH: Final = 1_000
@@ -538,6 +539,11 @@ class ProviderRequestFact:
     request_kind: RequestKind
     next_actor: NextActor
     watermark: ProviderWatermark
+    _result_provenance: object | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def has_transcript_result_provenance(self) -> bool:
+        return self._result_provenance is _TRANSCRIPT_TOOL_RESULT_PROVENANCE
 
     def __post_init__(self) -> None:
         if not (

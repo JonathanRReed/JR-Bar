@@ -561,7 +561,7 @@ _CONFORMANCE = (
     ("grok", "PreToolUse", "pre_tool_use", WorkLifecycle.ACTIVE, False),
     ("grok", "PostToolUse", "post_tool_use", WorkLifecycle.ACTIVE, False),
     ("grok", "PostToolUseFailure", "post_tool_use_failure", WorkLifecycle.ACTIVE, False),
-    ("grok", "PermissionDenied", "permission_denied", WorkLifecycle.FAILED, False),
+    ("grok", "PermissionDenied", "permission_denied", WorkLifecycle.ACTIVE, False),
     ("grok", "Notification", "notification", None, False),
     ("grok", "PreCompact", "pre_compact", WorkLifecycle.ACTIVE, False),
     ("grok", "PostCompact", "post_compact", WorkLifecycle.ACTIVE, False),
@@ -1118,8 +1118,10 @@ def test_permission_request_with_tool_call_derives_its_request_identity__and_1_m
     assert len(opened_batch.request_facts) == 1
     assert opened_batch.request_facts[0].state is ProviderRequestState.LIVE
     assert opened_batch.source_health is SourceHealth.HEALTHY
-    assert len(resolved_batch.request_facts) == 1
-    assert resolved_batch.request_facts[0].state is ProviderRequestState.RESOLVED
+    assert {fact.key.request_id.value for fact in resolved_batch.request_facts} == {
+        opened.provider_request_id.value, "tool:call_1",
+    }
+    assert all(fact.state is ProviderRequestState.RESOLVED for fact in resolved_batch.request_facts)
 
     # --- scenario: record_level_diagnostics_do_not_read_as_source_loss
     """A record without a request identity is still a fresh observation.

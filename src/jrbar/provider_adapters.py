@@ -43,6 +43,7 @@ from .provider_contracts import (
     SourceInstanceIdentifier,
 )
 from .provider_facts import (
+    _TRANSCRIPT_TOOL_RESULT_PROVENANCE,
     DEVIN_SUBAGENT_WORK_PREFIX,
     MAX_SAFE_LABEL_LENGTH,
     EventToken,
@@ -208,6 +209,7 @@ class NormalizedProviderRecord:
     identity_aliases: tuple[tuple[str, str], ...] = ()
     _terminal_provenance: object | None = dataclass_field(default=None, compare=False, repr=False)
     claude_activity: ClaudeActivityUpdate | None = None
+    tool_result_id: RequestIdentifier | None = None
 
     def __post_init__(self) -> None:
         if type(self.parent_links) is not tuple or any(type(link) is not ParentLink for link in self.parent_links):
@@ -230,6 +232,7 @@ class NormalizedProviderRecord:
             and type(self.event_token) is EventToken
             and _optional_exact(self.provider_work_id, WorkIdentifier)
             and _optional_exact(self.provider_request_id, RequestIdentifier)
+            and _optional_exact(self.tool_result_id, RequestIdentifier)
             and _optional_exact(self.parent_work_id, WorkIdentifier)
             and safe_label_is_valid(
                 self.source_key,
@@ -244,6 +247,11 @@ class NormalizedProviderRecord:
             raise ProviderAdapterValidationError("invalid normalized provider record")
         if self.parent_work_id is not None and self.parent_work_id == self.provider_work_id:
             raise ProviderAdapterValidationError("invalid normalized provider parent")
+        if self.tool_result_id is not None and (
+            self.source_key.provider_id not in _TOOL_ID_PROVIDERS
+            or self.event_name not in _TOOL_RESULT_EVENTS
+        ):
+            raise ProviderAdapterValidationError("invalid tool result identity")
         if self.claude_activity is not None:
             activity = self.claude_activity
             valid_event = {
@@ -376,8 +384,8 @@ _PERMISSION_REQUEST = _rule(
 )
 _PERMISSION_DENIED = _rule(
     ProviderEventName.PERMISSION_DENIED,
-    WorkLifecycle.FAILED,
-    NextActor.NONE,
+    WorkLifecycle.ACTIVE,
+    NextActor.PROVIDER,
     91,
     request_state=ProviderRequestState.RESOLVED,
     request_kind=RequestKind.PERMISSION,
@@ -572,6 +580,7 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "PostToolUse": _POST_TOOL,
         "PostToolUseFailure": _FAILURE,
         "PermissionRequest": _PERMISSION_REQUEST,
+        "PermissionDenied": _PERMISSION_DENIED,
         "Notification": _NOTIFICATION,
         "PreCompact": _CLAUDE_PRE_COMPACT,
         "PostCompact": _CLAUDE_POST_COMPACT,
@@ -846,6 +855,11 @@ _REQUEST_ID_FIELDS: Final = (
 )
 _SEQUENCE_FIELDS: Final = ("sequence", "event_sequence", "eventSequence")
 _NOTIFICATION_KIND_FIELDS: Final = ("notification_type", "notificationType")
+_TOOL_RESULT_EVENTS: Final = {
+    ProviderEventName.POST_TOOL_USE, ProviderEventName.POST_TOOL_USE_FAILURE, ProviderEventName.PERMISSION_DENIED,
+}
+_TOOL_ID_PROVIDERS: Final = {"claude", "codex", "devin", "gemini", "grok"}
+TOOL_CALL_REQUEST_PREFIX: Final = "tool:"
 
 
 def _finite_nonnegative(value: object) -> bool:
@@ -1189,9 +1203,18 @@ def _derived_request_identifier(record: HookEvent) -> RequestIdentifier | None:
 def _record_request_identifier(record: HookEvent) -> RequestIdentifier | None:
     """The payload's own request id, else the derived turn-and-call one."""
     request_id = _request_identifier(_first_raw_value(record.raw, _REQUEST_ID_FIELDS))
-    if request_id is None:
+    if request_id is None and record.event_name in {"PermissionRequest", "PermissionDenied"}:
+        request_id = tool_call_request_id(record)
+    if request_id is None and record.event_name != "PermissionDenied":
         request_id = _derived_request_identifier(record)
     return request_id
+
+
+def tool_call_request_id(record: HookEvent) -> RequestIdentifier | None:
+    if record.provider not in _TOOL_ID_PROVIDERS:
+        return None
+    value = _first_raw_value(record.raw, ("tool_use_id", "toolUseId"))
+    return _request_identifier(f"{TOOL_CALL_REQUEST_PREFIX}{value}") if type(value) is str and value else None
 
 
 def hook_request_identity(record: object) -> str | None:
@@ -1634,18 +1657,7 @@ def minimize_hook_event(
     request_id = _request_identifier(_first_raw_value(record.raw, _REQUEST_ID_FIELDS))
     if request_id is None and rule.request_state is not None:
         request_id = _record_request_identifier(record)
-    sequence = _sequence(record.raw)
-    token = _event_token(_first_raw_value(record.raw, _EVENT_ID_FIELDS))
-    if token is None:
-        token = _derived_event_token(
-            source_key,
-            rule.event_name,
-            occurred_at,
-            work_id,
-            request_id,
-            sequence,
-            activity,
-        )
+    tool_result_id = tool_call_request_id(record) if rule.event_name in _TOOL_RESULT_EVENTS else None
     notification_kind = None
     if rule.event_name is ProviderEventName.NOTIFICATION:
         notification_present, notification_kind = _notification_kind(
@@ -1654,6 +1666,20 @@ def minimize_hook_event(
         )
         if notification_present and notification_kind is None:
             return _inert(source_key, occurred_at, "unknown_notification_kind")
+        if notification_kind is NotificationKind.PERMISSION_REQUEST and request_id is None:
+            request_id = tool_call_request_id(record)
+    sequence = _sequence(record.raw)
+    token = _event_token(_first_raw_value(record.raw, _EVENT_ID_FIELDS))
+    if token is None:
+        token = _derived_event_token(
+            source_key,
+            rule.event_name,
+            occurred_at,
+            work_id,
+            tool_result_id or request_id,
+            sequence,
+            activity,
+        )
     safe_label = _safe_label(source_key, work_id)
     if source_key.provider_id == "devin" and work_id is not None:
         if work_id.value.startswith(DEVIN_SUBAGENT_WORK_PREFIX):
@@ -1682,6 +1708,7 @@ def minimize_hook_event(
         notification_kind=notification_kind,
         sequence=sequence,
         claude_activity=activity,
+        tool_result_id=tool_result_id,
         _terminal_provenance=record._terminal_provenance,
         parent_links=hook_parent_links(record),
         identity_aliases=hermes_identity_aliases(record.raw) if record.provider == "hermes" else (),
@@ -1862,7 +1889,18 @@ def provider_facts_for_record(
             )
 
     if rule.request_state is not None:
-        if record.provider_request_id is None:
+        transcript_result = (
+            observation_authority is ObservationAuthority.FALLBACK_OBSERVATION
+            and record._terminal_provenance is _TRANSCRIPT_TOOL_RESULT_PROVENANCE
+            and record.tool_result_id is not None
+        )
+        request_ids = tuple(dict.fromkeys(
+            request_id for request_id in (record.provider_request_id, record.tool_result_id)
+            if request_id is not None
+        ))
+        if transcript_result:
+            request_ids = (record.tool_result_id,)
+        if not request_ids:
             if rule.request_state is ProviderRequestState.LIVE:
                 diagnostics.append(_diagnostic("missing_request_identity"))
         elif work_key is None:
@@ -1870,12 +1908,12 @@ def provider_facts_for_record(
                 diagnostics.append(_diagnostic("missing_work_identity"))
         elif not _has_observation_capability(contract, _ACTIONABLE_REQUESTS_CAPABILITY):
             diagnostics.append(_diagnostic("request_capability_unavailable"))
-        elif observation_authority < ObservationAuthority.DIRECT_PROVIDER_OBSERVATION:
+        elif observation_authority < ObservationAuthority.DIRECT_PROVIDER_OBSERVATION and not transcript_result:
             diagnostics.append(_diagnostic("insufficient_request_authority"))
         else:
-            request_facts = (
+            request_facts = tuple(
                 ProviderRequestFact(
-                    key=RequestKey(work_key, record.provider_request_id),
+                    key=RequestKey(work_key, request_id),
                     state=rule.request_state,
                     request_kind=rule.request_kind,
                     next_actor=(
@@ -1884,7 +1922,9 @@ def provider_facts_for_record(
                         else NextActor.NONE
                     ),
                     watermark=watermark,
-                ),
+                    _result_provenance=record._terminal_provenance if transcript_result else None,
+                )
+                for request_id in request_ids
             )
 
     if observation_authority is ObservationAuthority.UNTRUSTED_HINT:
@@ -1968,6 +2008,7 @@ def normalized_provider_record_to_payload(
                 None if record.notification_kind is None else record.notification_kind.value
             ),
             "sequence": record.sequence,
+            **({"tool_result_id": record.tool_result_id.value} if record.tool_result_id is not None else {}),
             **({"claude_activity": [record.claude_activity.kind, record.claude_activity.value]}
                if record.claude_activity is not None else {}),
             **({"parent_links": [link.to_dict() for link in record.parent_links]} if record.parent_links else {}),
@@ -2061,6 +2102,10 @@ def normalized_provider_record_from_payload(
         expected_fields = expected_fields | {"parent_links"}
     if kind == "normalized" and "identity_aliases" in payload:
         expected_fields = expected_fields | {"identity_aliases"}
+    if kind == "normalized" and "tool_result_id" in payload:
+        if type(payload["tool_result_id"]) is not str:
+            return None
+        expected_fields = expected_fields | {"tool_result_id"}
     activity = None
     if kind == "normalized" and "claude_activity" in payload:
         expected_fields = expected_fields | {"claude_activity"}
@@ -2110,7 +2155,8 @@ def normalized_provider_record_from_payload(
         work_id = _optional_work_identifier(payload["provider_work_id"])
         request_id = _optional_request_identifier(payload["provider_request_id"])
         parent_id = _optional_work_identifier(payload["parent_work_id"])
-        if work_id is False or request_id is False or parent_id is False:
+        tool_result_id = _optional_request_identifier(payload.get("tool_result_id"))
+        if work_id is False or request_id is False or parent_id is False or tool_result_id is False:
             return None
         return NormalizedProviderRecord(
             source_key=source_key,
@@ -2119,6 +2165,7 @@ def normalized_provider_record_from_payload(
             event_token=EventToken(event_token),
             provider_work_id=work_id,
             provider_request_id=request_id,
+            tool_result_id=tool_result_id,
             parent_work_id=parent_id,
             safe_label=safe_label,
             notification_kind=(

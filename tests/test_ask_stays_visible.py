@@ -19,11 +19,11 @@ from pathlib import Path
 import pytest
 
 from jrbar.attention import LifecycleMode, project_attention, regate_actionable_attention
-from jrbar.collector import LiveAgentMonitor
+from jrbar.collector import LiveAgentMonitor, iter_claude_transcript_file, iter_codex_transcript_file
 from jrbar.hook import process_hook_payload
 from jrbar.mailbox import MailboxSectionKind, project_canonical_mailbox
 from jrbar.operator_accessibility import _present_primary_works
-from jrbar.operator_state import BootIdentifier, ClockSample, RequestPhase
+from jrbar.operator_state import BootIdentifier, ClockSample, RequestPhase, TransitionKind
 from jrbar.settings import AgentMonitorSettings
 
 START = datetime(2026, 9, 30, 12, 0, 0, tzinfo=timezone.utc)
@@ -235,3 +235,155 @@ def test_the_ask_outlives_the_day_old_work_retention(tmp_path: Path) -> None:
     session.neighbour_speaks()
     (row,) = session.asks()
     assert row.actionable
+
+
+def _permission_result_records(session: _Session, *call_ids: str):
+    path = session.log.parent / f"transcript-{SESSION}.jsonl"
+    at = (START + timedelta(seconds=3.042)).isoformat()
+    if session.provider == "claude":
+        rows = [{
+            "type": "user",
+            "timestamp": at,
+            "sourceToolAssistantUUID": "assistant-message",
+            "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": call_id, "is_error": True,
+                 "content": "Tool use rejected by policy."}
+                for call_id in call_ids
+            ]},
+        }]
+        parser = iter_claude_transcript_file
+    else:
+        rows = [
+            {"type": "response_item", "timestamp": at, "payload": {
+                "type": "function_call_output", "call_id": call_id,
+                "output": "Tool use rejected by policy.",
+            }}
+            for call_id in call_ids
+        ]
+        parser = iter_codex_transcript_file
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return parser(path)
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "opencode", "grok"])
+def test_a_provider_rejection_resolves_only_its_ask(tmp_path: Path, provider: str) -> None:
+    session = _Session(tmp_path, provider)
+    session.at(3.0)
+    if provider in {"claude", "codex"}:
+        ask = {"tool_use_id": "ask-tool"}
+    else:
+        ask = {"request_id": "ask-tool"}
+    session.send(
+        "Notification" if provider == "grok" else "PermissionRequest",
+        notification_type="permission_prompt",
+        tool_name="Bash", tool_input={"command": "pwd"}, **ask,
+    )
+    assert len(session.asks()) == 1
+    session.at(3.042)
+    if provider == "opencode":
+        session.send("PostToolUse", request_id="ask-tool")
+    elif provider == "grok":
+        session.send("PermissionDenied", request_id="ask-tool")
+    session.at(3.1)
+    session.send("PreToolUse", tool_name="Read", tool_use_id="next-tool")
+    if provider in {"claude", "codex"}:
+        # The next hook can reach the daemon before the transcript scan.
+        for record in _permission_result_records(session, "parallel-tool", "ask-tool"):
+            session.monitor.ingest_record(record)
+    assert session.asks() == []
+    assert [r.phase for r in session.snapshot().operator_state.requests] == [RequestPhase.RESOLVED]
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+@pytest.mark.parametrize("ask_id", ["ask-tool", None])
+def test_an_unrelated_result_and_subagent_tool_leave_an_ask_open(tmp_path, provider, ask_id):
+    session = _Session(tmp_path, provider)
+    session.at(3.0)
+    session.send("PermissionRequest", tool_name="Bash", tool_input={"command": "pwd"}, tool_use_id=ask_id)
+    session.at(3.1)
+    session.send("PreToolUse", tool_name="Read", tool_use_id="next-tool")
+    session.send("PostToolUse", agent_id="worker", tool_name="Bash",
+                 tool_input={"command": "pwd"}, tool_use_id="ask-tool")
+    for record in _permission_result_records(session, "parallel-tool" if ask_id else "ask-tool"):
+        session.monitor.ingest_record(record)
+    assert len(session.asks()) == 1
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_a_transcript_result_after_the_person_answers_closes_once(tmp_path, provider):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from jrbar.answer_decisions import DecisionBroker, DecisionResult, DecisionVerb, permission_facts
+
+    session = _Session(tmp_path, provider)
+    fields = {"tool_name": "Bash", "tool_input": {"command": "pwd"}, "tool_use_id": "ask-tool"}
+    session.at(3.0)
+    session.send("PermissionRequest", **fields)
+    broker = DecisionBroker(watching=lambda *_: False)
+    facts = permission_facts(provider, json.dumps({
+        "hook_event_name": "PermissionRequest", "session_id": SESSION, **fields,
+    }))
+    assert facts is not None
+    slot = broker.park(facts, wait_limit_seconds=50)
+    assert slot is not None
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        decision = executor.submit(broker.decide, provider, facts.request_id, DecisionVerb.DENY)
+        assert slot.event.wait(timeout=2)
+        assert broker.wait(slot) is not None
+        broker.delivered(slot, True)
+        assert decision.result(timeout=2) is DecisionResult.SENT
+    session.at(3.1)
+    (record,) = _permission_result_records(session, "ask-tool")
+    session.monitor.ingest_record(record)
+    session.monitor.ingest_record(record)
+    snapshot = session.snapshot()
+    assert not any(status.is_hard_ask for status in snapshot.statuses)
+    assert sum(
+        event.kind is TransitionKind.REQUEST_RESOLVED
+        for event in snapshot.operator_events
+    ) == 1
+
+
+@pytest.mark.parametrize("provider", ["claude", "grok"])
+def test_denial_hook_resolves_a_matching_call_and_keeps_work_active(tmp_path, provider):
+    session = _Session(tmp_path, provider)
+    fields = {"tool_name": "Bash", "tool_input": {"command": "pwd"}}
+    session.at(3.0)
+    if provider == "grok":
+        session.send("Notification", notification_type="permission_prompt", toolUseId="ask-tool", **fields)
+    else:
+        session.send("PermissionRequest", tool_use_id="ask-tool", **fields)
+    session.at(3.042)
+    session.send("PermissionDenied", tool_use_id="parallel-tool", **fields)
+    assert len(session.asks()) == 1
+    session.at(3.1)
+    session.send("PermissionDenied", tool_use_id="ask-tool", **fields)
+    (status,) = session.snapshot().statuses
+    assert not status.is_hard_ask
+    assert status.mode.value == "working"
+
+
+def test_targeted_result_reaches_production_replay_behind_the_scan_watermark(tmp_path, monkeypatch):
+    from jrbar import _status_bar_production as production
+    from jrbar.transcript_runtime import TranscriptFallbackBatch
+
+    session = _Session(tmp_path)
+    session.at(3.0)
+    session.send("PermissionRequest", tool_use_id="ask-tool", tool_name="Bash",
+                 tool_input={"command": "pwd"})
+    tuple(_permission_result_records(session, "parallel-tool", "ask-tool"))
+    path = tmp_path / f"transcript-{SESSION}.jsonl"
+    monkeypatch.setattr("jrbar.session_timeline.find_transcript", lambda provider, sid: path)
+    controller = production.JRStatusBarController()
+    controller.settings = AgentMonitorSettings()
+    controller.monitor = session.monitor
+    scanner = controller.transcript_monitor = controller.build_transcript_monitor()
+    assert not scanner.sources
+    session.at(4.0)
+    controller.transcript_watermark = START + timedelta(seconds=4)
+    records = tuple(scanner.iter_records())
+    assert [record.raw["tool_use_id"] for record in records] == ["ask-tool"]
+    controller.applyTranscriptFallbackBatch_(
+        TranscriptFallbackBatch(1, id(scanner), scanner.input_signature(), records),
+    )
+    assert session.asks() == []
