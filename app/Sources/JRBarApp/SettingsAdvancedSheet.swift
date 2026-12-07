@@ -340,15 +340,7 @@ struct ConnectionWordRow: View {
         SettingsRow("Connection") { Text(connectionWord).foregroundStyle(.secondary) }
     }
 
-    /// The shared monitor words; a dropped connection adds its plain reason.
-    /// The raw reason stays in the log and Copy diagnostics.
-    private var connectionWord: String {
-        let connection = store.core.connection
-        guard MonitorWords.isOffline(connection, supervisor: store.core.supervisorState) else {
-            return MonitorWords.connection(connection, hasState: store.isLive)
-        }
-        return MonitorWords.label + ". " + MonitorWords.offlineCause(connection, supervisor: store.core.supervisorState)
-    }
+    private var connectionWord: String { SettingsConnectionWords.line(store.core, live: store.isLive) }
 }
 
 /// Advanced › Generations: the `state` count moves with every push, so
@@ -994,5 +986,18 @@ struct SettingsAdvancedGroups: View {
         case .diagnostics:
             GeneralAdvanced(store: store)
         }
+    }
+}
+
+/// Advanced's Connection row: the shared monitor words, and for an outage the
+/// plain reason after them. The raw reason stays in the log and diagnostics.
+enum SettingsConnectionWords {
+    @MainActor
+    static func line(_ core: CoreModel, live: Bool) -> String {
+        let connection = core.connection
+        guard MonitorWords.isOffline(connection, supervisor: core.supervisorState) else {
+            return MonitorWords.connection(connection, hasState: live)
+        }
+        return core.serviceHeadline + ". " + MonitorWords.offlineCause(connection, supervisor: core.supervisorState)
     }
 }

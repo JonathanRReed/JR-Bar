@@ -235,7 +235,8 @@ final class OverviewStore {
             time: time,
             peers: core.state?.peers ?? [], devices: core.devices,
             providers: core.usage,
-            deck: core.deck?.device, deckEnabled: core.deck?.settings.enabled
+            deck: core.deck?.device, deckEnabled: core.deck?.settings.enabled,
+            service: core.serviceHeadline
         )
         if let cached = linksCache, cached.key == key { return cached.value }
         let value = OverviewLinkage.links(OverviewLinkage.Snapshot(
@@ -247,7 +248,8 @@ final class OverviewStore {
             stateAge: core.stateAge(at: clock), stateStale: time.stale,
             localName: localName,
             localSessions: key.localSessions, peers: key.peers,
-            devices: key.devices, providers: key.providers, deck: key.deck, deckEnabled: key.deckEnabled
+            devices: key.devices, providers: key.providers, deck: key.deck, deckEnabled: key.deckEnabled,
+            service: key.service
         ), now: clock)
         linksCache = (key, value)
         return value
@@ -269,6 +271,7 @@ final class OverviewStore {
         var providers: [CoreProviderUsage]
         var deck: DeckDevice?
         var deckEnabled: Bool?
+        var service: String
     }
 
     /// What the chips draw from the clock, at the precision they draw it:

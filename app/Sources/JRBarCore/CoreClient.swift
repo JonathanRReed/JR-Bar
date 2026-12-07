@@ -502,7 +502,11 @@ public final class CoreClient: @unchecked Sendable {
         while !isStopped {
             let attempt = failures + 1
             handler(.connecting(attempt: attempt))
+            connectRefusal = nil
             guard let socket = connect() else {
+                // A service that is there and will not let JR-Bar in is said
+                // so; a missing one is just retried.
+                if let connectRefusal { handler(.disconnected(reason: connectRefusal)) }
                 failures += 1
                 wait(CoreBackoff.delay(afterFailures: failures))
                 continue
@@ -580,6 +584,9 @@ public final class CoreClient: @unchecked Sendable {
         wakeup.unlock()
     }
 
+    /// Why the last attempt was turned away. Only the client thread touches it.
+    private var connectRefusal: String?
+
     private func connect() -> Int32? {
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
@@ -611,6 +618,7 @@ public final class CoreClient: @unchecked Sendable {
         var result = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(socket, $0, length) }
         }
+        if result != 0, errno == EACCES || errno == EPERM { connectRefusal = "permission denied" }
         if result != 0, errno == EINPROGRESS {
             var descriptor = pollfd(fd: socket, events: Int16(POLLOUT), revents: 0)
             let remaining = Int32(max(1, connectTimeout * 1000))
@@ -636,6 +644,7 @@ public final class CoreClient: @unchecked Sendable {
             if getpeereid(socket, &uid, &gid) == 0, uid != expected {
                 close(socket)
                 handler(.decodeFailure("refusing socket owned by uid \(uid)"))
+                connectRefusal = "refusing socket owned by uid \(uid)"
                 return nil
             }
         }

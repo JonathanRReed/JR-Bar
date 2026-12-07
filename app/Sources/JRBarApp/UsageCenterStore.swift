@@ -853,7 +853,7 @@ final class UsageCenterStore {
     struct EmptyState: Equatable {
         let title: String
         let text: String
-        let actionTitle: String
+        let actionTitle: String?
     }
 
     var emptyState: EmptyState? {
@@ -863,8 +863,13 @@ final class UsageCenterStore {
                               text: "Agents appear here once the \(SurfaceWords.backgroundService) reports them. Choose which ones to watch.",
                               actionTitle: "Choose \(SettingsPageNames.agents.lowercased())")
         }
+        guard MonitorWords.isOffline(core.connection, supervisor: core.supervisorState) else {
+            return EmptyState(title: core.serviceHeadline, text: "Usage will show here with its first update.",
+                              actionTitle: nil)
+        }
         let notice = offlineNotice
-        return EmptyState(title: notice.title, text: notice.detail, actionTitle: notice.actionTitle)
+        return EmptyState(title: notice.title, text: notice.detail,
+                          actionTitle: restartService == nil ? nil : notice.actionTitle)
     }
 
     /// The one offline notice, with what this window still shows.

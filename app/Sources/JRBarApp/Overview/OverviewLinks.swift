@@ -89,6 +89,8 @@ enum OverviewLinkage {
         var providers: [CoreProviderUsage] = []
         var deck: DeckDevice?
         var deckEnabled: Bool?
+        /// The shared headline for a service that is not live.
+        var service = MonitorWords.label
     }
 
     static func links(_ s: Snapshot, now: Date = Date()) -> [OverviewLink] {
@@ -111,7 +113,7 @@ enum OverviewLinkage {
 
     private static func coreLink(_ s: Snapshot, now: Date) -> OverviewLink {
         var facts: [OverviewLinkFact] = []
-        facts.append(.init("Link", s.connected ? "Connected" : (s.connecting ? MonitorWords.reconnecting : MonitorWords.label)))
+        facts.append(.init("Link", s.connected ? "Connected" : s.service))
         if let version = s.coreVersion { facts.append(.init("Version", version)) }
         if let pid = s.corePID { facts.append(.init("Background service pid", "\(pid)")) }
         if s.connected, let at = s.connectedAt {
@@ -138,7 +140,7 @@ enum OverviewLinkage {
             subtitle = s.stateStale ? "Connected · quiet" : "Connected"
         } else {
             tone = s.connecting ? .busy : .down
-            subtitle = s.connecting ? MonitorWords.reconnecting : MonitorWords.label
+            subtitle = s.service
         }
         return OverviewLink(
             id: "core", group: .core,

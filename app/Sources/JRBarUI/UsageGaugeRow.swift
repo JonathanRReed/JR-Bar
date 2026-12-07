@@ -225,6 +225,8 @@ public struct UsageGaugeRow: View {
     public let windowNames: [String]
     public let compactColumnWidth: CGFloat
     public let suppressDisconnectedStatus: Bool
+    /// The shared headline for a service that is not live.
+    public var service: String = MonitorWords.label
     public let snapshotReceivedAt: Double?
     public let locale: Locale
     public let timeZone: TimeZone
@@ -298,7 +300,7 @@ public struct UsageGaugeRow: View {
         !connected || provider.isStale || ["missing_recent", "source_idle", "failing"].contains(provider.availability)
     }
     private var status: String? {
-        if !connected && !suppressDisconnectedStatus { return MonitorWords.label }
+        if !connected && !suppressDisconnectedStatus { return service }
         if provider.availability == "not_found" { return provider.statusText ?? "Not found on this Mac" }
         if provider.usageIsOff { return UsageStatus.off.word }
         let recovery = UsageStatus.provider(provider)

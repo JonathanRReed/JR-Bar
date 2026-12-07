@@ -12,11 +12,10 @@ import Foundation
 ///   supervisor's two bad states.
 public enum MonitorWords {
     public static let label = "Background service stopped"
-    /// The headline when the service is there but JR-Bar cannot use it, so
-    /// nobody is told it stopped when it did not.
-    public static let unavailableLabel = "Background service unavailable"
     public static let sentence = "The \(SurfaceWords.backgroundService) is not connected."
+    public static let unavailable = "Background service unavailable"
     public static let reconnecting = "Reconnecting…"
+    public static let startingSlowly = "Still waiting for the \(SurfaceWords.backgroundService)"
     public static let starting = "Starting the \(SurfaceWords.backgroundService)…"
     public static let connected = "Connected"
     public static let waiting = "Connected, waiting for the first update"
@@ -54,10 +53,10 @@ public enum MonitorWords {
         return sentence
     }
 
-    /// The supervisor restarts a monitor that exited.
+    /// The supervisor restarts a monitor that exited. Nothing redraws this
+    /// line as the wait runs down, so it does not count.
     public static func restarting(failures: Int, delay: TimeInterval) -> String {
-        let seconds = max(1, Int(delay.rounded(.up)))
-        return "The background service stopped. Restarting in \(seconds) s."
+        "The background service stopped. A restart is scheduled."
     }
 
     /// The supervisor gave up after too many exits in a short time. The
@@ -118,19 +117,27 @@ public enum MonitorWords {
         }
     }
 
-    /// The headline for this state: "stopped", unless JR-Bar is still retrying,
-    /// or the reason shows the service is there and does not answer or will
-    /// not let JR-Bar in.
-    public static func headline(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil) -> String {
+    /// The one headline for a service that is not live. It says "stopped" only
+    /// on evidence: the supervisor saw the process go, or nothing it runs
+    /// answers. A process that is running, or a socket that is there and will
+    /// not let JR-Bar in, is "unavailable".
+    public static func headline(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil,
+                                hasState: Bool = false) -> String {
+        var processRunning = false
         switch supervisor {
         case .crashed?, .backingOff?: return label
+        case .running?: processRunning = true
         default: break
         }
-        if case .connecting = connection { return reconnecting }
-        guard case .disconnected(let raw) = connection else { return label }
-        let text = raw.lowercased()
-        let present = ["permission denied", "owned by uid", "no hello", "timed out", "did not reply", "frame over"]
-        return present.contains(where: text.contains) ? unavailableLabel : label
+        switch connection {
+        case .connecting(let attempt): return attempt <= 1 ? starting : reconnecting
+        case .connected: return hasState ? connected : waiting
+        case .idle: return processRunning ? starting : label
+        case .disconnected(let raw):
+            let text = raw.lowercased()
+            let present = ["permission denied", "owned by uid", "no hello", "timed out", "did not reply", "frame over"]
+            return processRunning || present.contains(where: text.contains) ? unavailable : label
+        }
     }
 
     /// What a surface says while the service is stopped: the headline, the
@@ -140,6 +147,11 @@ public enum MonitorWords {
         public let title: String
         public let detail: String
         public let actionTitle: String
+
+        /// The same notice with what this surface adds after the cause.
+        public func adding(_ line: String) -> OfflineNotice {
+            OfflineNotice(title: title, detail: detail + " " + line, actionTitle: actionTitle)
+        }
     }
 
     public static func offlineNotice(_ connection: CoreModel.Connection = .idle, supervisor: CoreSupervisor.State? = nil,
@@ -181,6 +193,15 @@ public enum MonitorWords {
         ("frame over", "The background service sent an update too large to read."),
         ("stopped", "The connection was closed."),
     ]
+}
+
+extension CoreModel {
+    /// The headline every surface prints while the service is not live, so no
+    /// two of them can call the same moment by different names.
+    public var serviceHeadline: String {
+        if connection == .connected, stateRejected != nil { return MonitorWords.unavailable }
+        return MonitorWords.headline(connection, supervisor: supervisorState, hasState: state != nil)
+    }
 }
 
 public enum HookStatus: String, CaseIterable, Sendable {

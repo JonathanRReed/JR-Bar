@@ -78,7 +78,7 @@ struct DeviceCard: View {
                 DeviceRightNowRow(store: store, deviceID: device.id)
             }
             if connection.isConnected, device.kind == "pro" || device.kind == "dot" {
-                FirmwareRows(firmware: firmware, device: device, isLive: store.isLive,
+                FirmwareRows(firmware: firmware, device: device, isLive: store.isLive, service: store.core.serviceHeadline,
                              isFirst: isFirstFirmware, stateJob: store.core.firmware)
             }
             if connection.isConnected {
@@ -548,7 +548,8 @@ struct ScreenBarRightNowRow: View {
             followingAlcove: status.followingAlcove,
             steppedAsideForVideo: status.steppedAsideForVideo,
             cue: surface?.cue?.name,
-            offlineFeed: status.offlineFeed)
+            offlineFeed: status.offlineFeed,
+            service: store.core.serviceHeadline)
     }
 }
 

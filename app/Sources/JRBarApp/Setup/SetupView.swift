@@ -122,10 +122,9 @@ struct SetupAgentsStep: View {
             if let notice = store.offlineNotice {
                 // Nothing about what was found is true while the service is
                 // stopped, so the step says that and offers the way back.
-                StatusBanner(notice.title, detail: notice.detail + " Hooks and usage choices wait for it.") {
-                    Button(notice.actionTitle) { store.onRestartService() }
-                }
-                .padding(.bottom, 10)
+                ServiceStoppedBanner(notice: notice.adding("Hooks and usage choices wait for it."),
+                                     restart: store.onRestartService)
+                    .padding(.bottom, 10)
             } else if !store.monitorLive {
                 Label("\(MonitorWords.starting) Hooks and usage choices wait for it.",
                       systemImage: "bolt.horizontal.circle")
@@ -207,7 +206,7 @@ struct SetupAgentRow: View {
                 Text(agent.name)
                 HStack(spacing: 5) {
                     Circle().fill(statusColor).frame(width: 6, height: 6)
-                    Text(agent.statusWord(monitorLive: store.monitorLive))
+                    Text(agent.statusWord(monitorLive: store.monitorLive, service: store.serviceHeadline))
                         .jrbarType(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

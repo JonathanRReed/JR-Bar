@@ -2546,7 +2546,8 @@ final class PanelStore {
     }
 
     func restartCore() {
-        onRestartCore?()
+        guard let onRestartCore else { return }
+        onRestartCore()
         show(toast: MonitorWords.restartingNow, kind: .confirmation)
     }
 

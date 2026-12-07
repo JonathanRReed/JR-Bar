@@ -229,7 +229,7 @@ private struct StudioPlanInspector: View {
     var body: some View {
         SnapshotScrollView {
             VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
-                EffectLiveOutput(lights: lights.core.lights, connected: lights.core.isLive)
+                EffectLiveOutput(lights: lights.core.lights, connected: lights.core.isLive, service: lights.core.serviceHeadline)
                 Text("Devices").jrbarType(.headline)
                 if let failure = lights.planFailure { Text(failure).foregroundStyle(Tone.failure.color) }
                 ForEach(lights.plan?.devices ?? []) { device in

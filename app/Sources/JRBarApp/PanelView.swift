@@ -8,6 +8,12 @@ struct PanelView: View {
     var panelWidth: CGFloat = PanelComposition.width
     static let width = PanelComposition.width
 
+    /// Nil when the app supervises nothing, so the notice offers no button.
+    private var restart: (@MainActor () -> Void)? {
+        guard store.onRestartCore != nil else { return nil }
+        return { store.restartCore() }
+    }
+
     /// A message to read, in its own row so it covers no control.
     private var readerToast: ToastView {
         ToastView(text: store.readerToast, action: store.toastAction, reduced: store.reduceMotion,
@@ -29,7 +35,7 @@ struct PanelView: View {
         VStack(spacing: 0) {
             PanelTitleBar(store: store)
             if let notice = store.offlineNotice {
-                ServiceStoppedBanner(notice: notice, stacked: true) { store.restartCore() }
+                ServiceStoppedBanner(notice: notice, stacked: true, restart: restart)
                     .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.offlineBannerHeight)
             } else if !store.isLive {
                 StatusBanner(store.connectionTitle, detail: store.connectionDescription)

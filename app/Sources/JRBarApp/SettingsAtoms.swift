@@ -1190,11 +1190,18 @@ struct ServiceStoppedBanner: View {
     var notice: MonitorWords.OfflineNotice = MonitorWords.offlineNotice()
     /// The panel's narrow column puts the button under the words.
     var stacked = false
-    let restart: @MainActor () -> Void
+    /// Nil where the app supervises nothing, so there is no button to press.
+    let restart: (@MainActor () -> Void)?
 
     var body: some View {
-        StatusBanner(notice.title, detail: notice.detail, actionBelow: stacked) {
-            Button(notice.actionTitle, action: restart)
+        Group {
+            if let restart {
+                StatusBanner(notice.title, detail: notice.detail, actionBelow: stacked) {
+                    Button(notice.actionTitle, action: restart)
+                }
+            } else {
+                StatusBanner(notice.title, detail: notice.detail)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -1206,7 +1213,7 @@ struct SettingsConnectionBanner: View {
     var body: some View {
         if !store.isLive {
             if store.serviceStopped {
-                ServiceStoppedBanner(notice: store.offlineNotice) { store.onRestartService?() }
+                ServiceStoppedBanner(notice: store.offlineNotice, restart: store.onRestartService)
             } else {
                 StatusBanner(MonitorWords.starting).fixedSize(horizontal: false, vertical: true)
             }

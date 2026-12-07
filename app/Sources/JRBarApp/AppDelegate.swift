@@ -184,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let panel = PanelController(store: store)
         let settingsStore = SettingsStore(core: core, providerList: providerList)
         settingsStore.seal = sealCoordinator
+        settingsStore.onRestartService = store.onRestartCore
         let settingsWindow = SettingsWindowController(store: settingsStore)
         self.settingsStore = settingsStore
         self.settingsWindow = settingsWindow
@@ -304,7 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         statusItem.onTogglePanel = { [weak panel] in panel?.toggle() }
         statusItem.onUnsnoozeAll = { [weak core] in core?.snooze(session: nil, seconds: 0) }
-        statusItem.onRestartService = { [weak store] in store?.restartCore() }
+        if store.onRestartCore != nil { statusItem.onRestartService = { [weak store] in store?.restartCore() } }
         // Menu open is the reader's moment: force a usage refresh so the
         // meters answer with now, not the idle cadence's last reading.
         // The daemon admission-controls the poke, so rapid opens cost
@@ -597,7 +598,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onOpenSettings = { [weak settingsWindow] page in settingsWindow?.show(page: page) }
         statusItem.onOpenSettings = { [weak settingsWindow] in settingsWindow?.show() }
 
-        let restartService: @MainActor () -> Void = { [weak store] in store?.onRestartCore?() }
+        // Nil when the app supervises nothing: a window then offers no restart.
+        let restartService = store.onRestartCore
 
         // History window (⌘Y).
         let historyStore = HistoryStore(core: core)
@@ -863,7 +865,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if isolatedPreview == nil {
             let setup = SetupWindowController.shared
             setup.store.model = .live(core: core)
-            setup.store.onRestartService = { [weak self] in self?.store?.restartCore() }
+            if store.onRestartCore != nil {
+                setup.store.onRestartService = { [weak self] in self?.store?.restartCore() }
+            }
             setup.store.model.permissionPlan = { [weak self, weak core] in
                 guard let self else { return SetupPermissionPlan(active: []) }
                 let toys = self.toysStore?.state ?? self.appState.toys
@@ -1232,7 +1236,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.coreLifecycle.async { supervisor.restart() }
         }
         store.onRestartCore = restart
-        settingsStore?.onRestartService = store.onRestartCore
         watchAuthentication(of: core, restart: restart)
         store.supervisorState = .idle
         core.appendLocalLog(level: "supervisor", "supervising \(description)")

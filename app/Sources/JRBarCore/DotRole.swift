@@ -104,10 +104,11 @@ public struct DotRoleReadout: Equatable, Sendable {
                             link: CoreDotLink? = nil,
                             lidClosed: Bool = false, now: Date = Date(),
                             live: Bool = true,
+                            service: String = MonitorWords.label,
                             dot: CoreLightSurface?) -> DotRoleReadout {
         guard live else {
             return DotRoleReadout(chosen: chosen, active: nil, rendersItself: false,
-                                  headline: MonitorWords.label,
+                                  headline: service,
                                   detail: MonitorWords.waitingFor("What the Dot is doing"))
         }
         let active = dot?.role.map(DotRole.parse)

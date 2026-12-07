@@ -937,11 +937,12 @@ struct ScenePackRow: View {
 struct EffectLiveOutput: View {
     let lights: CoreLights?
     let connected: Bool
+    var service: String = MonitorWords.label
 
     var body: some View {
         if let lights, !lights.surfaces.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text(connected ? "Current output" : "Last output · \(MonitorWords.label.lowercased())")
+                Text(connected ? "Current output" : "Last output · \(service.lowercased())")
                     .jrbarType(.caption).fontWeight(.semibold)
                     .foregroundStyle(.secondary)
                 ForEach(lights.surfaces.keys.sorted(), id: \.self) { name in

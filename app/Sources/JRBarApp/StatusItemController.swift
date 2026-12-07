@@ -1183,8 +1183,9 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             feedItem.isHidden = hidesSummary
         }
         let offline = MonitorWords.isOffline(connection, supervisor: supervisor)
-        restartItem.isHidden = !offline
-        let tip = offline ? MonitorWords.menuHint(connection, supervisor: supervisor) : nil
+        let canRestart = offline && onRestartService != nil
+        restartItem.isHidden = !canRestart
+        let tip = canRestart ? MonitorWords.menuHint(connection, supervisor: supervisor) : nil
         if tip != offlineTip {
             offlineTip = tip
             syncTooltip()

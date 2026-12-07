@@ -45,7 +45,7 @@ struct UsageCenterView: View {
                     } else {
                         if !store.isLive {
                             let notice = store.offlineNotice
-                            ServiceStoppedBanner(notice: notice) { store.restartService?() }
+                            ServiceStoppedBanner(notice: notice, restart: store.restartService)
                         }
                         if store.resetSaveFailure != nil { ResetSaveNotice { store.loadResetStatus(retry: true) } }
                         if visibleSelection == "overview" {
