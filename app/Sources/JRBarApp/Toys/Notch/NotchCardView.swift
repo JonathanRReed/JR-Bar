@@ -3060,7 +3060,7 @@ struct NotchAskChoices: View {
     var busy = false
     /// The verb the keyboard's ring is on, if it is one of these.
     var focus: NotchAskVerbKey?
-    var isCurrent: () -> Bool = { true }
+    var isCurrent: @MainActor () -> Bool = { true }
 
     private var choices: [CoreAskChoice] { ask.decision?.choices ?? [] }
 
@@ -3077,7 +3077,7 @@ struct NotchAskChoices: View {
         case .menu:
             let picks = desk.picks(for: ask)
             Menu {
-                AskChoiceMenuItems(choices: choices, picks: picks, pick: pick, send: { send() })
+                AskChoiceMenuItems(choices: choices, picks: picks, pick: { _ = pick($0, in: $1) }, send: { send() })
             } label: {
                 Text(AskChoiceLayout.menuTitle(choices, picks: picks))
                     .font(.system(size: 10, weight: .semibold)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
@@ -3095,9 +3095,10 @@ struct NotchAskChoices: View {
         }
     }
 
-    func pick(_ label: String, in choice: CoreAskChoice) {
-        guard isCurrent() else { return }
-        desk.pick(label, in: choice, of: ask)
+    @discardableResult
+    func pick(_ label: String, in choice: CoreAskChoice) -> Task<Void, Never>? {
+        guard isCurrent() else { return nil }
+        return desk.pick(label, in: choice, of: ask, whileCurrent: isCurrent)
     }
 
     @discardableResult

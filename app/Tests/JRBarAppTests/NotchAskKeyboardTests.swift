@@ -317,6 +317,36 @@ struct NotchAskKeyboardTests {
         #expect(order == [.deny, .choice("A"), .choice("B"), .open])
         await toy.performAskVerb(.choice("B"))?.value
         #expect(sent.answers.first?.0 == Self.session)
+        #expect(sent.answers.first?.1 == .choose(["Which?": .string("B")]))
+        #expect(sent.answers.first?.2 == "r1")
+    }
+
+    @Test(arguments: [false, true])
+    func clickedOptionChecksItsRequestWhenTheTaskRuns(replaced: Bool) async throws {
+        let choice = CoreAskChoice(question: "Which?", options: ["A", "B"])
+        var live = state(decision: CoreAskDecision(choices: [choice]))
+        let (toy, store, sent, _) = makeToy(state: live)
+        defer { withExtendedLifetime(store) {} }
+        toy.offer(notice())
+        let shown = try #require(toy.activeCapsule)
+        let ask = try #require(toy.liveAsk(for: shown))
+        let desk = try #require(toy.cardModel.askDesk())
+        let choices = NotchAskChoices(ask: ask, desk: desk, style: .island) {
+            toy.liveAskForAnswer(shown, request: ask.request).map(AskVerbs.chooses) == true
+        }
+
+        let answer = try #require(choices.pick("B", in: choice))
+        if replaced {
+            live.asks[0].request = "r2"
+            toy.core.apply(.state(live))
+        }
+        await answer.value
+        if replaced {
+            #expect(sent.answers.isEmpty)
+        } else {
+            #expect(sent.answers.first?.1 == .choose(["Which?": .string("B")]))
+            #expect(sent.answers.first?.2 == "r1")
+        }
     }
 
     enum AnswerControl: CaseIterable {
