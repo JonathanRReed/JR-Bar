@@ -1090,6 +1090,7 @@ def test_canonical_mailbox_uses_only_safe_label_and_never_request_or_identifier_
         "updated_at_epoch",
         "stable_order",
         "timing_uncertain",
+        "quieted",
     )
     assert tuple(field.name for field in __import__("dataclasses").fields(AgentMailboxProjection)) == (
         "sections",

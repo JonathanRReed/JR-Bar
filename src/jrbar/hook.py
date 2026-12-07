@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from collections.abc import Callable, Sequence
@@ -342,7 +343,7 @@ def process_live_hook_batch(
             actual_provider, actual_path, line = routed_hook_payload(
                 target_provider, target_path, payload, admitted_at=admitted_at, infer_provider=infer_provider,
             )
-            record = _normalized_hook_record(actual_provider, line)
+            record = _shape_permission_record(_normalized_hook_record(actual_provider, line), payload)
             hint = _refresh_hint_for_record(actual_provider, record) if record is not None else None
             if hint is not None and actual_path == log_path and isinstance(deduplicator, ResidentHookDeduplicator):
                 encoded = _encode_hook_record(record)
@@ -378,6 +379,7 @@ def process_hook_payload(
     observation_only: bool = False,
     admitted_at: float | None = None,
     _failed_live_write: bool = False,
+    _live_decision: bool = False,
 ) -> HookProcessingOutcome:
     """Normalize and persist one payload without owning process stdio.
 
@@ -412,8 +414,11 @@ def process_hook_payload(
     record = _normalized_hook_record(actual_provider, line)
     if record is None:
         return HookProcessingOutcome.IGNORED
-    if observation_only and type(record) is NormalizedProviderRecord and record.event_name is ProviderEventName.PERMISSION_REQUEST:
-        record = replace(record, observation_only=True)
+    record = _shape_permission_record(
+        record, payload_text,
+        spooled=(_recent_replay and not _live_decision) or not refresh,
+        observation_only=observation_only,
+    )
     hint = _refresh_hint_for_record(actual_provider, record)
     if hint is not None and _recent_replay:
         import time
@@ -434,6 +439,22 @@ def process_hook_payload(
         refresh_hint_handler=refresh_hint_handler, appended_handler=appended_handler,
         deduplicator_for=deduplicator_for,
     )
+
+
+def _shape_permission_record(record, payload_text, *, spooled=False, observation_only=False):
+    if type(record) is not NormalizedProviderRecord:
+        return record
+    if observation_only and record.event_name is ProviderEventName.PERMISSION_REQUEST:
+        record = replace(record, observation_only=True)
+    transcript = record.permission_transcript
+    if transcript is None:
+        return record
+    if spooled:
+        transcript = replace(transcript, spooled=True)
+    if record.provider_request_id and record.event_name in {ProviderEventName.PERMISSION_REQUEST, ProviderEventName.NOTIFICATION}:
+        token = hashlib.sha256(payload_text.encode("utf-8", errors="surrogatepass")).hexdigest()
+        transcript = replace(transcript, prompts=(token,))
+    return record if transcript is record.permission_transcript else replace(record, permission_transcript=transcript)
 
 
 def _persist_hook_record(

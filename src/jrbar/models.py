@@ -171,6 +171,7 @@ class AgentStatus:
     stale: bool = False
     work_key: WorkKey | None = None
     request_key: RequestKey | None = None
+    ask_quieted: bool = False
 
     parent_links: tuple[ParentLink, ...] = ()
     t3_thread_id: str | None = None

@@ -302,6 +302,13 @@ else:
             revision = (batch.monitor_identity, batch.generation)
             if previous is not None and previous[0] == revision[0] and previous[1] >= revision[1]:
                 return
+            if batch.settlements:
+                edge = self._event_refresh_edge()
+                for settlement in batch.settlements:
+                    self.monitor.ingest_record(settlement)
+                self.monitor.statuses_by_key = self.monitor.current_statuses_by_key()
+                if getattr(self, "_runtime_started", False) and edge != self._event_refresh_edge():
+                    self.schedule_event_refresh(urgent=True)
             active = getattr(self, "_transcript_replay", None) or getattr(self, "_transcript_replay_retry", None)
             if active is not None and active.source is monitor:
                 pending = getattr(self, "_transcript_pending_batch", None)

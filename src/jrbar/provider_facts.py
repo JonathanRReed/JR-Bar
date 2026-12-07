@@ -7,6 +7,7 @@ state reduction.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
@@ -323,6 +324,11 @@ def work_key_from_payload(payload: object) -> WorkKey | None:
     return WorkKey(source_key, work_id)
 
 
+def late_observation_order_key(key: RequestKey) -> RequestKey:
+    """Keep derived result order separate from live request order."""
+    return RequestKey(key.work_key, RequestIdentifier(f"observation:{key.request_id.value}"))
+
+
 def request_key_from_payload(payload: object) -> RequestKey | None:
     """Decode only the exact built-in-dict v1 request-key shape."""
     components = _decode_key_components(payload, _REQUEST_KEY_FIELDS)
@@ -541,12 +547,48 @@ class ProviderWorkFact:
 
 
 @dataclass(frozen=True, slots=True)
+class PermissionTranscript:
+    session_id: str
+    tool_digest: str | None
+    path_digest: str | None
+    spooled: bool = False
+    prompts: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        WorkIdentifier(self.session_id)
+        for value in (self.tool_digest, self.path_digest, *self.prompts):
+            if value is not None and (type(value) is not str or not re.fullmatch(r"[0-9a-f]{64}", value)):
+                raise ProviderFactValidationError("invalid permission transcript metadata")
+
+    @staticmethod
+    def digest(session: str, value: str) -> str:
+        return hashlib.sha256(f"{session}\0{value}".encode("utf-8", errors="surrogatepass")).hexdigest()
+
+    def payload(self) -> list[object]:
+        if self.prompts:
+            return [self.session_id, self.tool_digest, self.path_digest, self.spooled, list(self.prompts)]
+        return [self.session_id, self.tool_digest, self.path_digest, True] if self.spooled else [
+            self.session_id, self.tool_digest, self.path_digest,
+        ]
+
+    @classmethod
+    def from_payload(cls, value: object) -> PermissionTranscript:
+        if type(value) is list and len(value) == 5 and type(value[3]) is bool and type(value[4]) is list:
+            return cls(*value[:4], tuple(value[4]))
+        if type(value) is not list or not (len(value) == 3 or (len(value) == 4 and value[3] is True)):
+            raise ProviderFactValidationError("invalid permission transcript metadata")
+        return cls(*value)
+
+
+@dataclass(frozen=True, slots=True)
 class ProviderRequestFact:
     key: RequestKey
     state: ProviderRequestState
     request_kind: RequestKind
     next_actor: NextActor
     watermark: ProviderWatermark
+    _transcript_admission: ProviderWatermark | None = field(default=None, compare=False, repr=False)
+    permission_transcript: PermissionTranscript | None = None
 
     def __post_init__(self) -> None:
         if not (
@@ -556,6 +598,7 @@ class ProviderRequestFact:
             and type(self.next_actor) is NextActor
             and type(self.watermark) is ProviderWatermark
             and self.watermark.source_key == self.key.work_key.source_key
+            and (self.permission_transcript is None or type(self.permission_transcript) is PermissionTranscript)
         ):
             raise ProviderFactValidationError("invalid request fact")
 

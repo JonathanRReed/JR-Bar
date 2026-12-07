@@ -1899,7 +1899,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if core.isLive, let state = core.state {
             let ceiling = EventPolicy.escalationCeiling(document?.string("escalation_tier"))
             let stage = min(state.escalation?.stageNumber ?? 0, ceiling)
-            let asksOpen = !state.asks.isEmpty || state.mainSessions.contains { $0.ask != nil }
+            let asksOpen = state.hasAlertingAsks
             statusItem.setEscalation(stage: stage, asksOpen: asksOpen)
         } else {
             statusItem.setEscalation(stage: 0, asksOpen: false)
@@ -1972,6 +1972,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// A row's dot colour: an open ask (or a wait) is amber, a failure
     /// red, a working run its provider's accent, a fresh completion green.
     static func sessionDotState(for row: SessionRow, now: Date = Date()) -> StatusDotState {
+        if row.ask?.isQuieted == true { return .idle }
         if row.ask != nil { return .ask }
         switch row.activity {
         case .waiting: return .ask
@@ -1987,7 +1988,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// peer's session gets "… · on studio-mac" so the tooltip never
     /// implies a local window exists for it.
     static func sessionTooltipLine(for row: SessionRow, now: Date) -> String {
-        var word = row.activity.word.lowercased()
+        var word = row.ask?.isQuieted == true ? "probably answered" : row.activity.word.lowercased()
         // Whole minutes only: the line is refreshed once a minute, and a
         // count of seconds would be stale before anyone hovered to read it.
         if let since = row.since, now.timeIntervalSince(since) >= 60,
@@ -2077,7 +2078,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     static func meterDotState(state: CoreState, now: Double, lastCompletionAt: Double? = nil) -> StatusDotState {
-        if !state.asks.isEmpty || state.mainSessions.contains(where: { $0.ask != nil }) { return .ask }
+        if state.hasAlertingAsks { return .ask }
         if state.sessions.contains(where: { $0.signalsFailure(at: now) }) { return .error }
         if state.aggregate.active > 0 || state.sessions.contains(where: { SessionActivity.reduce($0) == .working }) { return .working }
         if let at = lastCompletionAt, now - at < Self.completionDotWindow { return .done }
@@ -2366,7 +2367,7 @@ extension AppDelegate {
         }
         router.waitingAgentNames = { [weak self] in
             guard let core = self?.core, core.isLive else { return nil }
-            let waiting = Set(core.asks.compactMap(\.session))
+            let waiting = Set(core.asks.filter { !$0.isQuieted }.compactMap(\.session))
             return core.sessions.filter { waiting.contains($0.id) }.map(\.displayLabel)
         }
         router.revealAsk = { [weak self] in

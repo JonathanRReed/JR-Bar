@@ -684,7 +684,7 @@ def _ask_event_identity(status) -> str | None:
         return None
 
 
-def _diff_ask_episodes(previous: dict, current: dict) -> list[tuple[str, str, object, str | None]]:
+def _diff_ask_episodes(previous: dict, current: dict, *, retained=frozenset()) -> list[tuple[str, str, object, str | None]]:
     """(kind, agent_id, status, request_identity) for the ask-set change.
 
     Keyed by session AND episode: a session present on both sides whose
@@ -694,17 +694,26 @@ def _diff_ask_episodes(previous: dict, current: dict) -> list[tuple[str, str, ob
     prove a replacement; presence alone decides, as before.
     """
     events: list[tuple[str, str, object, str | None]] = []
+    def closes(status) -> bool:
+        return not getattr(status, "ask_quieted", False) or getattr(status, "request_key", None) not in retained
+
     for agent_id, (status, identity) in current.items():
+        quieted = getattr(status, "ask_quieted", False)
         previous_entry = previous.get(agent_id)
         if previous_entry is None:
-            events.append(("ask_opened", agent_id, status, identity))
+            if not quieted:
+                events.append(("ask_opened", agent_id, status, identity))
             continue
         prev_status, prev_identity = previous_entry
         if identity is not None and prev_identity is not None and identity != prev_identity:
-            events.append(("ask_resolved", agent_id, prev_status, prev_identity))
+            if closes(prev_status):
+                events.append(("ask_resolved", agent_id, prev_status, prev_identity))
+            if not quieted:
+                events.append(("ask_opened", agent_id, status, identity))
+        elif not quieted and getattr(prev_status, "ask_quieted", False):
             events.append(("ask_opened", agent_id, status, identity))
     for agent_id, (status, identity) in previous.items():
-        if agent_id not in current:
+        if agent_id not in current and closes(status):
             events.append(("ask_resolved", agent_id, status, identity))
     return events
 
@@ -816,10 +825,9 @@ def _cmd_answer_ask(self, args):
                 "invalid_args", "reply_text must be non-empty printable text"
             )
         reply_text = normalized
-    state = getattr(self, "current_operator_state", None)
-    work_key = getattr(status, "work_key", None)
     from .core_projection import _request_for_status
 
+    state = getattr(self, "current_operator_state", None)
     request = _request_for_status(state, status)
     if request is None:
         raise CommandError("not_found", "no live ask for that session")
@@ -891,7 +899,7 @@ def _cmd_answer_ask(self, args):
                 if raise_application(bundle_id):
                     break
         command_payload = AnswerBrowserCommand(
-            work_key=work_key,
+            work_key=request.key.work_key,
             generation=state.generation,
             request_identity=announcer_alert_identity(request.key),
             action=(
@@ -1286,7 +1294,7 @@ def _cmd_dismiss_ask(self, args):
             "that request was replaced — the card is stale; look at the current ask",
         )
     if not document.get("dismissible"):
-        raise CommandError("refused", "only an ask that may be stale can be dismissed")
+        raise CommandError("refused", "only a quieted or possibly stale ask can be dismissed")
     opened_at = document.get("opened_at")
     store = _ask_dismissal_store(self)
     if not store.add(agent_id, opened_at, at=time.time()):
@@ -6390,12 +6398,14 @@ def build_headless_controller_class() -> type:
                 status.agent_id: (status, _ask_event_identity(status))
                 for status in self._core_ask_statuses()
             }
+            reopened = []
             if previous_asks is not None:
+                operator = getattr(self, "current_operator_state", None)
+                retained = frozenset(r.key for r in getattr(operator, "requests", ()) if r.phase.value != "resolved")
                 for kind, agent_id, status, identity in _diff_ask_episodes(
-                    previous_asks, asks
+                    previous_asks, asks, retained=retained,
                 ):
-                    self._core_publish_event(
-                        kind,
+                    fields = dict(
                         session=agent_id,
                         provider=status.provider,
                         label=self._core_label(status),
@@ -6406,6 +6416,11 @@ def build_headless_controller_class() -> type:
                         ),
                         request=identity,
                     )
+                    prior = previous_asks.get(agent_id)
+                    if kind == "ask_opened" and prior is not None and getattr(prior[0], "ask_quieted", False):
+                        reopened.append(fields)
+                    else:
+                        self._core_publish_event(kind, **fields)
             self._core_prev_asks = asks
             physical = [
                 d
@@ -6431,6 +6446,8 @@ def build_headless_controller_class() -> type:
                 # heartbeat refresh still publishes whatever time moved.
                 return result
             self._core_publish_state()
+            for fields in reopened:
+                self._core_publish_event("ask_opened", **fields)
             self._core_publish_lights()
             return result
 
@@ -8844,7 +8861,7 @@ def build_headless_controller_class() -> type:
             if projection is None:
                 return []
             try:
-                return legacy.ask_statuses(projection, self.settings)
+                return legacy.ask_statuses(projection, self.settings, include_quieted=True)
             except Exception:
                 return []
 

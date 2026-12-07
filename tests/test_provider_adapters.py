@@ -1020,7 +1020,7 @@ def test_record_decoder_rejects_extra_missing_invalid_and_secret_shaped_fields__
     valid = normalized_provider_record_to_payload(record)
 
     for payload in (
-        {**valid, "event_name": "post_tool_use_failure"},
+        {**valid, "event_name": "permission_denied"},
         {
             **valid,
             "event_name": "notification",
@@ -1079,10 +1079,8 @@ def test_permission_request_with_tool_call_derives_its_request_identity__and_1_m
     # --- scenario: permission_request_with_tool_call_derives_its_request_identity
     """Codex and Claude Code PermissionRequest hooks name the call, never the request.
 
-    The identity is the turn plus the exact tool call (Codex's escalation
-    ``description`` excluded), so the PostToolUse for that call resolves the
-    request a PermissionRequest opened, and a payload naming no tool still
-    gets no identity.
+    A derived ask keeps its identity. A keyed result can settle only its
+    own call. A permission payload naming no tool gets no derived identity.
     """
     opened, opened_batch = _batch(
         _event(
@@ -1113,14 +1111,14 @@ def test_permission_request_with_tool_call_derives_its_request_identity__and_1_m
     assert opened.provider_request_id is not None
     assert opened.provider_request_id.value.startswith("derived:")
     assert type(resolved) is NormalizedProviderRecord
-    assert resolved.provider_request_id == opened.provider_request_id
+    assert resolved.provider_request_id is None
     assert type(other) is NormalizedProviderRecord
     assert other.provider_request_id != opened.provider_request_id
     assert len(opened_batch.request_facts) == 1
     assert opened_batch.request_facts[0].state is ProviderRequestState.LIVE
     assert opened_batch.source_health is SourceHealth.HEALTHY
-    assert len(resolved_batch.request_facts) == 1
-    assert resolved_batch.request_facts[0].state is ProviderRequestState.RESOLVED
+    assert {fact.key.request_id.value for fact in resolved_batch.request_facts} == {"tool:call_1"}
+    assert all(fact.state is ProviderRequestState.RESOLVED for fact in resolved_batch.request_facts)
 
     # --- scenario: record_level_diagnostics_do_not_read_as_source_loss
     """A record without a request identity is still a fresh observation.

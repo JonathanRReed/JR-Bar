@@ -1159,6 +1159,9 @@ final class OverviewStore {
     /// "waiting 23m" — the age of the row's open ask (`ask.openedAt`),
     /// the one duration that matters on a waiting row. nil without ask.
     static func waitingText(_ entry: CoreRosterEntry, now: Date) -> String? {
+        if entry.session.ask?.isQuieted == true {
+            return "Probably answered in \(SessionLabel.providerName(entry.session.provider))"
+        }
         // A long-unanswered ask says so, with its age in words.
         if let stale = entry.session.ask?.staleLine(now: now) { return stale }
         guard let openedAt = entry.session.ask?.openedAt else { return nil }

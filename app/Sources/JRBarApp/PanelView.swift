@@ -575,6 +575,8 @@ struct AskRow: View {
 
     /// The Try it ask: violet, labelled "Demo", answering nothing.
     private var isDemo: Bool { row.ask?.isDemo == true }
+    private var quieted: Bool { row.ask?.isQuieted == true }
+    private var quietedLine: String { "Probably answered in \(row.style.name)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -587,7 +589,7 @@ struct AskRow: View {
                 Spacer(minLength: 6)
                 VStack(alignment: .trailing, spacing: 1) {
                     AskWaitMark(since: store.answerPendingSince(row.ask), accent: row.style.accent,
-                                reduced: store.reduceMotion, active: store.marksMove && !snoozed)
+                                reduced: store.reduceMotion, active: store.marksMove && !snoozed && !quieted)
                         .padding(.top, 3)
                     ClockedReadout(clock: store.readoutClock) { now in
                         Text(ageText(now: now))
@@ -599,12 +601,17 @@ struct AskRow: View {
                 AskDetailView(ask: ask, height: detailHeight - 6,
                               onOpenSession: row.isRemote || ask.session == nil ? nil : { store.open(row) })
             }
+            if quieted {
+                Text(quietedLine)
+                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary).lineLimit(1)
+                    .accessibilityHidden(true)
+            }
             verbRow
         }
         .opacity(snoozed ? 0.55 : 1)
         .padding(.horizontal, 8)
-        .frame(height: CGFloat(PanelLayout.askRowHeight) + (showsDetail ? detailHeight : 0))
-        .background(AskCardPlate(selected: store.selectedID == row.id, quiet: snoozed, demo: isDemo))
+        .frame(height: PanelComposition.askRowHeight(row) + (showsDetail ? detailHeight : 0))
+        .background(AskCardPlate(selected: store.selectedID == row.id, quiet: snoozed || quieted, demo: isDemo))
         .overlay(
             RoundedRectangle(cornerRadius: AskCardPlate.radius, style: .continuous)
                 .inset(by: 1)
@@ -639,6 +646,7 @@ struct AskRow: View {
     /// slower CI runner's type checker timing out on the whole body.
     private var accessibilityLabel: String {
         var label = "\(isDemo ? "Demo, not a real ask," : row.label) asks: \(row.ask?.summary ?? "")"
+        if quieted { label += ", \(quietedLine)" }
         if let stale = row.ask?.staleLine(now: store.now) { label += ", \(stale)" }
         if let preview = row.ask?.previewLine { label += ", runs \(preview)" }
         if row.ask?.isDestructive == true { label += ", destructive" }
@@ -654,7 +662,7 @@ struct AskRow: View {
             if isDemo {
                 DemoAskBadge()
             } else {
-                StatusBadge(AskKindWords.title(row.ask?.kind), tone: .ask)
+                StatusBadge(AskKindWords.title(row.ask?.kind), tone: quieted ? .stale : .ask)
             }
             staleCapsule
             if row.ask?.isDestructive == true {

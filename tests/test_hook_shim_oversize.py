@@ -106,7 +106,7 @@ def _delivered(shim: Path, state_dir: Path, provider: str, payload: str | bytes,
 
 
 def test_an_oversize_post_tool_use_reaches_the_daemon_as_a_metadata_record(shim: Path, sock_dir: Path) -> None:
-    payload = _compact(_post_tool_use())
+    payload = _compact({"tool_use_id": "toolu_01", **_post_tool_use()})
     assert len(payload) > MIB
     request = _delivered(shim, sock_dir, "claude", payload)
     assert request.provider == "claude"
@@ -116,6 +116,7 @@ def test_an_oversize_post_tool_use_reaches_the_daemon_as_a_metadata_record(shim:
         "hook_event_name": "PostToolUse",
         "session_id": "session-1",
         "tool_name": "mcp__shots__capture",
+        "tool_use_id": "toolu_01",
         "transcript_path": TRANSCRIPT,
         # The call's own input, small: it is what names the request this
         # PostToolUse resolves. The giant tool_response is gone.

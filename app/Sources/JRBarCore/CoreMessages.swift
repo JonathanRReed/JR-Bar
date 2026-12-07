@@ -186,6 +186,7 @@ public struct CoreAsk: Codable, Hashable, Sendable, Identifiable {
     /// Whether the daemon would accept `dismiss_ask` for it: stale, on a
     /// local session. A dismissal sends nothing to the agent.
     public var isDismissible: Bool
+    public var isQuieted: Bool
 
     public var id: String { request ?? ((session ?? "") + "|" + (summary ?? "") + "|" + String(openedAt ?? 0)) }
 
@@ -239,7 +240,7 @@ public struct CoreAsk: Codable, Hashable, Sendable, Identifiable {
                 answerable: Bool? = nil, replyable: Bool? = nil, request: String? = nil,
                 decision: CoreAskDecision? = nil, preview: String? = nil, risk: String? = nil,
                 lastActivityAt: Double? = nil, isStale: Bool = false, isDismissible: Bool = false,
-                detail: CoreAskDetail? = nil) {
+                detail: CoreAskDetail? = nil, isQuieted: Bool = false) {
         self.session = session
         self.kind = kind
         self.openedAt = openedAt
@@ -254,6 +255,7 @@ public struct CoreAsk: Codable, Hashable, Sendable, Identifiable {
         self.lastActivityAt = lastActivityAt
         self.isStale = isStale
         self.isDismissible = isDismissible
+        self.isQuieted = isQuieted
     }
 
     enum CodingKeys: String, CodingKey {
@@ -263,6 +265,7 @@ public struct CoreAsk: Codable, Hashable, Sendable, Identifiable {
         case lastActivityAt = "last_activity_at"
         case isStale = "stale"
         case isDismissible = "dismissible"
+        case isQuieted = "quieted"
     }
 
     public init(from decoder: Decoder) throws {
@@ -281,6 +284,7 @@ public struct CoreAsk: Codable, Hashable, Sendable, Identifiable {
         lastActivityAt = try? c.decodeIfPresent(Double.self, forKey: .lastActivityAt)
         isStale = (try? c.decodeIfPresent(Bool.self, forKey: .isStale)) ?? false
         isDismissible = (try? c.decodeIfPresent(Bool.self, forKey: .isDismissible)) ?? false
+        isQuieted = (try? c.decodeIfPresent(Bool.self, forKey: .isQuieted)) ?? false
     }
 }
 
@@ -2096,6 +2100,9 @@ public struct CoreState: Codable, Hashable, Sendable {
     public var sessions: [CoreSession]
     public var agentGroups: [CoreAgentGroup]
     public var asks: [CoreAsk]
+    public var hasAlertingAsks: Bool {
+        asks.contains { !$0.isQuieted } || mainSessions.contains { $0.ask?.isQuieted == false }
+    }
     public var devices: [CoreDevice]
     public var usage: CoreUsage?
     public var power: CorePower?

@@ -221,6 +221,8 @@ static const struct meta_key META_KEYS[] = {
     { "hook_event_name", META_VALUE_BYTES },
     { "session_id", META_VALUE_BYTES },
     { "tool_name", META_VALUE_BYTES },
+    { "tool_use_id", META_VALUE_BYTES },
+    { "toolUseId", META_VALUE_BYTES },
     { "turn_id", META_VALUE_BYTES },
     { "work_id", META_VALUE_BYTES },
     { "request_id", META_VALUE_BYTES },

@@ -77,6 +77,8 @@ final class EventCoordinator {
     }
     private var askBanners: [AskBannerKey: AskBanner] = [:]
     private var watchingBannerState = false
+    private var quietedRequests: Set<String> = []
+    var askWithdrawalSink: ((String) -> Void)?
     /// Where a banner click's refused open is said — the panel is closed
     /// when a banner is clicked, so the delegate points it at the HUD.
     /// Unset, the refusal is only logged.
@@ -278,6 +280,7 @@ final class EventCoordinator {
         guard let connectedAt = core.connectedAt else { return }
         let key = AskBannerKey(session: session, request: request)
         retireAskBanner(key)
+        guard liveAsk(for: key)?.isQuieted != true else { return }
         let token = UUID()
         var owned = notification
         owned.identifier += ":\(token.uuidString)"
@@ -302,8 +305,9 @@ final class EventCoordinator {
                 retireAskBanner(key)
                 continue
             }
-            if liveAsk(for: key) != nil {
-                if banner.deadline != nil { finishAskBanner(key) }
+            if let ask = liveAsk(for: key) {
+                if ask.isQuieted { retireAskBanner(key) }
+                else if banner.deadline != nil { finishAskBanner(key) }
                 else if banner.matchedVersion.map({ version > $0 }) ?? true {
                     askBanners[key]?.matchedVersion = version
                 }
@@ -336,7 +340,7 @@ final class EventCoordinator {
         guard let banner = askBanners[key], banner.token == token, banner.connectedAt == core.connectedAt else {
             return false
         }
-        if liveAsk(for: key) != nil { return true }
+        if let ask = liveAsk(for: key) { return !ask.isQuieted }
         let version = bannerStateVersion
         guard !bannerStateCaughtUp(banner, at: version) else { return false }
         if version.generation > 0 { return true }
@@ -425,6 +429,7 @@ final class EventCoordinator {
                 if case .connected = self.core.connection {} else {
                     self.toys?.confetti.noteConnectionLost()
                 }
+                self.reconcileQuietedAsks()
                 self.reconcileHeldAskNotices()
                 self.deliverReadyAskBanners()
                 if let state = self.core.state {
@@ -535,6 +540,27 @@ final class EventCoordinator {
         }
     }
 
+    func reconcileQuietedAsks() {
+        let current = core.openAsks.filter(\.isQuieted)
+        let newlyQuieted = current.filter { !quietedRequests.contains($0.id) }
+        quietedRequests = Set(current.map(\.id))
+        for ask in newlyQuieted {
+            guard let session = ask.session else { continue }
+            cancelHeldAskNotice(session: session)
+            withdrawAskBanner("ask:\(session)", request: ask.request)
+            toys?.notch.resolveAsk(session: session, request: ask.request)
+        }
+        guard !newlyQuieted.isEmpty,
+              !asksStillOpen || current.contains(where: { $0.session == lastEscalation?.session }) else { return }
+        lastEscalation = nil
+        sounds.stopChime()
+        if isPulsing {
+            isPulsing = false
+            onStatusPulse?(false)
+        }
+        toys?.notch.releaseTakeover()
+    }
+
     private func finishAskNotice(session: String, token: UUID) {
         guard let held = heldAskNotices[session], held.token == token else { return }
         let event = held.event
@@ -578,6 +604,7 @@ final class EventCoordinator {
     }
 
     private func deliver(_ event: CoreEvent) {
+        guard !EventPolicy.isQuietedAskEvent(event, state: core.state) else { return }
         let settings = core.settings.map { SettingsDocument($0.document) }
         let watching = askingPaneFrontmost(sessionID: event.session)
         let delivery = deliveryRules(EventPolicy.delivery(for: event, state: core.state, settings: settings,
@@ -611,14 +638,12 @@ final class EventCoordinator {
     @discardableResult
     func apply(_ delivery: EventDelivery, for event: CoreEvent) -> Bool {
         var withdrewBanner = false
-        if let sound = delivery.sound { sounds.play(sound, repeats: delivery.soundRepeats) }
+        if let sound = delivery.sound {
+            sounds.play(sound, repeats: delivery.soundRepeats,
+                        askSession: event.kind == "ask_opened" ? event.session : nil, request: event.request)
+        }
         if let identifier = delivery.withdrawNotification {
-            if event.kind == "ask_resolved", let session = event.session {
-                withdrewBanner = retireAskBanner(AskBannerKey(session: session, request: event.request))
-            } else {
-                notifications.withdraw(identifier: identifier)
-                withdrewBanner = true
-            }
+            withdrewBanner = withdrawAskBanner(identifier, request: event.request)
         }
         if let notification = delivery.notification {
             if notification.category == .ask, let session = notification.session {
@@ -664,6 +689,19 @@ final class EventCoordinator {
             }
         }
         return withdrewBanner
+    }
+
+    @discardableResult
+    private func withdrawAskBanner(_ id: String, request: String?) -> Bool {
+        guard id.hasPrefix("ask:") else {
+            notifications.withdraw(identifier: id)
+            return true
+        }
+        let session = String(id.dropFirst(4))
+        sounds.cancelAskBurst(session: session, request: request)
+        let withdrew = retireAskBanner(AskBannerKey(session: session, request: request))
+        askWithdrawalSink?(id)
+        return withdrew
     }
 
     /// The ask the event names is on screen: the user is already looking
@@ -766,13 +804,14 @@ final class EventCoordinator {
     }
 
     private var asksStillOpen: Bool {
-        (core.state?.asks.isEmpty == false) || (core.state?.mainSessions.contains { $0.ask != nil } ?? false)
+        core.state?.hasAlertingAsks == true
     }
 
     /// The daemon went away: nothing is escalating any more, and a
     /// takeover card's Approve would answer a daemon that is gone.
     func reset() {
         clearAskBanners()
+        quietedRequests.removeAll()
         lastEscalation = nil
         heldEscalation = nil
         for held in heldAskNotices.values { held.deadline.cancel() }

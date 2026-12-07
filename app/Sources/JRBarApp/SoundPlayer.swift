@@ -127,6 +127,7 @@ final class SoundPlayer {
     private var players: [String: AVAudioPlayer] = [:]
     private var burst: DispatchWorkItem?
     private var burstGeneration = 0
+    private var burstAsk: (session: String, request: String?)?
     var scheduleBurst: (DispatchWorkItem) -> Void = {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: $0)
     }
@@ -213,12 +214,13 @@ final class SoundPlayer {
 
     /// Plays `name` `repeats` times, 0.45 s apart — or the person's
     /// choice for that moment, or nothing when they chose silence.
-    func play(_ name: String, repeats: Int = 1) {
+    func play(_ name: String, repeats: Int = 1, askSession: String? = nil, request: String? = nil) {
         guard let once = eventPlayback(for: name) else { return }
         burstGeneration &+= 1
         let generation = burstGeneration
         burst?.cancel()
         burst = nil
+        burstAsk = askSession.map { ($0, request) }
         once()
         guard repeats > 1, generation == burstGeneration else { return }
         var remaining = repeats - 1
@@ -237,6 +239,14 @@ final class SoundPlayer {
         }
         burst = work
         scheduleBurst(work)
+    }
+
+    func cancelAskBurst(session: String, request: String?) {
+        guard let ask = burstAsk, ask.session == session, request == nil || ask.request == request else { return }
+        burstGeneration &+= 1
+        burst?.cancel()
+        burst = nil
+        burstAsk = nil
     }
 
     private func eventPlayback(for name: String) -> (() -> Void)? {

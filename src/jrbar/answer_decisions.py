@@ -125,7 +125,7 @@ MAX_CHOICE_INPUT_BYTES: Final = 24 * 1024
 _TURN_OVER_EVENTS: Final = frozenset(
     {"Stop", "StopFailure", "SessionEnd", "UserPromptSubmit", "Interrupt"}
 )
-_TOOL_RAN_EVENTS: Final = frozenset({"PostToolUse", "PostToolUseFailure"})
+_TOOL_RAN_EVENTS: Final = frozenset({"PostToolUse", "PostToolUseFailure", "PermissionDenied"})
 
 #: What Claude reads when the owner denies from JR-Bar. With
 #: ``interrupt`` the turn stops, the same as Esc on Claude's own prompt.
@@ -1226,23 +1226,28 @@ class DecisionBroker:
             self._forget_decided(provider, session_id=session_id)
             return self.release(provider, session_id=session_id)
         if event in _TOOL_RAN_EVENTS or event == "PermissionRequest":
-            from .provider_adapters import hook_request_identity
+            from .provider_adapters import hook_request_identity, tool_call_request_id
 
             routed = _request_identity(provider, payload_text)
             if routed is None:
                 return 0
-            request_id = hook_request_identity(routed[1])
-            if request_id is None:
-                return 0
             # The call ran under one work: its twin under another still waits.
             record = routed[1]
+            request_id = hook_request_identity(record)
             ran_session = record.session_id if type(record.session_id) is str else session_id
             work_id = record.agent_id if type(record.agent_id) is str and record.agent_id else ran_session
-            self._forget_decided(provider, request_id=request_id, work_id=work_id)
             if event == "PermissionRequest":
                 # A new ask: it is the ingress's to hold, not this event's to release.
+                if request_id is not None:
+                    self._forget_decided(provider, request_id=request_id, work_id=work_id)
                 return 0
-            return self.release(provider, request_id=request_id, work_id=work_id)
+            tool_id = tool_call_request_id(record)
+            request_ids = {request_id, tool_id.value if tool_id is not None else None} - {None}
+            released = 0
+            for identity in request_ids:
+                self._forget_decided(provider, request_id=identity, work_id=work_id)
+                released += self.release(provider, request_id=identity, work_id=work_id)
+            return released
         return 0
 
     def _forget_decided(

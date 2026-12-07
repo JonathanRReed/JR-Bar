@@ -6304,7 +6304,7 @@ class StatusBarController(NSObject):
         """The asks the person dismissed locally (``ask_dismissals``)."""
         return self.ask_dismissals.keys()
 
-    def build_transcript_monitor(self) -> AgentMonitor | None:
+    def build_transcript_monitor(self) -> AgentMonitor:
         """The transcript-fallback scanner behind the Agents pane's
         "Watch ... transcripts" switches. Those switches used to save a
         setting nothing in the app ever read -- transcript scanning
@@ -6312,7 +6312,8 @@ class StatusBarController(NSObject):
         saw "fallback enabled" and a menu bar that stayed idle forever.
         This restricted AgentMonitor reads ONLY the transcript sources;
         ingest_transcript_fallback feeds its records into the live
-        monitor's own state machine on every refresh."""
+        monitor's own state machine on every refresh. Claude and Codex
+        permission asks also get targeted reads of their own transcripts."""
         wanted = {
             provider
             for provider, enabled in (
@@ -6323,24 +6324,24 @@ class StatusBarController(NSObject):
             )
             if enabled
         }
-        if not wanted:
-            return None
         sources = tuple(
             source
-            for source in default_sources(self.settings)
+            for source in (default_sources(self.settings) if wanted else ())
             if source.provider in wanted
         )
-        if not sources:
-            return None
         return AgentMonitor(
             sources=sources,
             acknowledged_requests_supplier=self._acknowledged_request_keys,
+            transcript_requests_supplier=self.monitor.transcript_requests,
+            transcript_extra_homes=self.settings.provider_extra_homes,
         )
 
     def ingest_transcript_fallback(self) -> None:
         monitor = getattr(self, "transcript_monitor", None)
         if monitor is None:
             return
+        for settlement in monitor.iter_targeted_settlements():
+            self.monitor.ingest_record(settlement)
         try:
             signature = monitor.input_signature()
         except Exception:
@@ -11581,14 +11582,19 @@ def recent_statuses(snapshot) -> list[AgentStatus]:
     return statuses[:12]
 
 
-def ask_statuses(projection, settings=None) -> list[AgentStatus]:
+def ask_statuses(projection, settings=None, *, include_quieted=False) -> list[AgentStatus]:
     """Source rows for the projection's proven actionable requests."""
     if not isinstance(projection, AttentionProjection):
         projection = project_attention(
             projection,
             settings or AgentMonitorSettings(),
         )
-    return [row.source_status for row in projection.actionable_attention]
+    rows = [row.source_status for row in projection.actionable_attention]
+    if include_quieted:
+        rows.extend(row.source_status for row in projection.all_rows
+                    if row.source_status.ask_quieted and row.source_status.is_hard_ask
+                    and (not row.is_subagent or row.unlinked_worker or settings.subagent_asks_alert))
+    return rows
 
 
 _symbol_image_cache: dict[tuple[str, str], object] = {}
