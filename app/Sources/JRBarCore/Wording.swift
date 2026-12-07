@@ -64,8 +64,7 @@ public enum UsageNumber {
     }
 
     public static func thresholdPercent(_ value: Double) -> String {
-        guard value.isFinite else { return "—" }
-        let number = value.formatted(.number.precision(.fractionLength(0...1)).rounded(rule: .towardZero))
+        guard let number = Int(clampingFinite: value) else { return "—" }
         return "\(number) %"
     }
 

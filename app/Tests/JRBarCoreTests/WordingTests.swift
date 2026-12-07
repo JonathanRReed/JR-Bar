@@ -5,10 +5,8 @@ import Testing
 @Suite("Shared wording")
 struct WordingTests {
 
-    @Test func batteryThresholdKeepsItsFraction() {
-        let decimal = Locale.current.decimalSeparator ?? "."
-        #expect(UsageNumber.thresholdPercent(5.9) == "5\(decimal)9 %")
-        #expect(UsageNumber.thresholdPercent(5.99) == "5\(decimal)9 %")
+    @Test func batteryThresholdTruncatesToWholePercent() {
+        #expect(UsageNumber.thresholdPercent(5.9) == "5 %")
         #expect(UsageNumber.thresholdPercent(5) == "5 %")
     }
 
