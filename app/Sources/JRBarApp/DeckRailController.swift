@@ -168,7 +168,8 @@ final class DeckRailController {
         // answered ask. An unchanged pill keeps its buttons in place.
         if store.railHoveredCell == nil, pillCell == cell, pillContent == current,
            label?.isVisible == true { return }
-        if store.railHoveredCell == nil, current.ask?.previewLine == nil, !DeckStore.pillAnswers(current.ask) {
+        let canDisclosePreview = current.ask?.isDecided == false && current.ask?.previewLine != nil
+        if store.railHoveredCell == nil, !canDisclosePreview, !DeckStore.pillAnswers(current.ask) {
             pillCell = nil
             pillContent = nil
             store.railPillHovered = false
