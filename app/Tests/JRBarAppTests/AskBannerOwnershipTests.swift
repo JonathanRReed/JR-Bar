@@ -52,6 +52,49 @@ struct AskBannerOwnershipTests {
         #expect(!wentOut)
     }
 
+    @Test func anOlderFrameCannotRetireAReplacementBanner() throws {
+        let core = CoreModel()
+        core.handle(.connected)
+        let old = CoreAsk(session: session, request: "old")
+        let replacement = CoreAsk(session: session, request: "replacement")
+        let older = CoreState(now: 100, asks: [old])
+        core.apply(.state(older))
+        let coordinator = EventCoordinator(core: core, askNoticeHold: .zero, hudAnchor: { nil })
+        coordinator.quietWhenPaneFrontmost = { false }
+        var fire: (@MainActor () -> Void)?
+        coordinator.scheduleAskBannerDeadline = { deadline in
+            fire = deadline
+            return Task<Void, Never> {}
+        }
+        var posted: [EventDelivery.Notification] = []
+        var withdrawn: [String] = []
+        coordinator.bannerSink = { banner, request in
+            #expect(request == "replacement")
+            posted.append(banner)
+        }
+        coordinator.bannerWithdrawSink = { withdrawn.append($0) }
+
+        coordinator.handle(CoreEvent(id: "resolution", kind: "ask_resolved", session: session, request: "old"))
+        coordinator.deliverAskBanner(banner, session: session, request: "replacement", openedAt: 101)
+        let deadline = try #require(fire)
+        deadline()
+        #expect(posted.map(\.category) == [.plain])
+
+        core.apply(.state(CoreState(now: 102, asks: [replacement])))
+        coordinator.deliverReadyAskBanners()
+        core.apply(.state(older))
+        coordinator.deliverReadyAskBanners()
+        #expect(withdrawn.isEmpty)
+
+        core.apply(.state(CoreState(now: 101, asks: [old])))
+        coordinator.deliverReadyAskBanners()
+        #expect(withdrawn.isEmpty)
+
+        core.apply(.state(CoreState(now: 103, asks: [old])))
+        coordinator.deliverReadyAskBanners()
+        #expect(withdrawn == posted.map(\.identifier))
+    }
+
     @Test(arguments: [false, true])
     func newStateRetiresAnUnmatchedBanner(replaced: Bool) throws {
         let core = CoreModel()

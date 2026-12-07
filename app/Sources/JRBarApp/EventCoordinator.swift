@@ -76,6 +76,7 @@ final class EventCoordinator {
         var sawAsk = false
     }
     private var askBanners: [AskBannerKey: AskBanner] = [:]
+    private var watchingBannerState = false
     /// Where a banner click's refused open is said — the panel is closed
     /// when a banner is clicked, so the delegate points it at the HUD.
     /// Unset, the refusal is only logged.
@@ -304,8 +305,10 @@ final class EventCoordinator {
             if liveAsk(for: key) != nil {
                 if banner.deadline != nil { finishAskBanner(key) }
                 else { askBanners[key]?.sawAsk = true }
-            } else if banner.sawAsk || stateCaughtUp(openedAt: banner.openedAt, since: banner.stateAt) {
+            } else if bannerStateCaughtUp(banner) {
                 retireAskBanner(key)
+            } else if banner.deadline == nil {
+                watchForBannerState()
             }
         }
     }
@@ -314,13 +317,19 @@ final class EventCoordinator {
         NotificationBridge.liveAsk(session: key.session, request: key.request, in: core.openAsks)
     }
 
+    private func bannerStateCaughtUp(_ banner: AskBanner) -> Bool {
+        if let openedAt = banner.openedAt, let built = core.state?.now { return built > openedAt }
+        return banner.sawAsk || core.lastStateAt != banner.stateAt
+    }
+
     private func canPostAskBanner(_ key: AskBannerKey, token: UUID) -> Bool {
         guard let banner = askBanners[key], banner.token == token, banner.connectedAt == core.connectedAt else {
             return false
         }
         if liveAsk(for: key) != nil { return true }
-        return !(banner.sawAsk || stateCaughtUp(openedAt: banner.openedAt, since: banner.stateAt))
-            && NotificationBridge.liveAsk(session: key.session, request: nil, in: core.openAsks) == nil
+        guard !bannerStateCaughtUp(banner) else { return false }
+        if banner.openedAt != nil, core.state?.now != nil { return true }
+        return NotificationBridge.liveAsk(session: key.session, request: nil, in: core.openAsks) == nil
     }
 
     private func finishAskBanner(_ key: AskBannerKey) {
@@ -342,21 +351,20 @@ final class EventCoordinator {
                 self?.canPostAskBanner(key, token: token) == true
             }
         }
-        if !banner.sawAsk { watchForBannerState(key, token: token) }
+        if ask == nil { watchForBannerState() }
     }
 
-    /// Only a fallback banner that has never matched an ask needs the
-    /// next state timestamp. Keep other observers on their existing slices.
-    private func watchForBannerState(_ key: AskBannerKey, token: UUID) {
+    /// Unmatched posted banners share one wait for the next state timestamp.
+    private func watchForBannerState() {
+        guard !watchingBannerState else { return }
+        watchingBannerState = true
         withObservationTracking {
             _ = core.lastStateAt
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self, self.askBanners[key]?.token == token else { return }
+                guard let self else { return }
+                self.watchingBannerState = false
                 self.deliverReadyAskBanners()
-                if let banner = self.askBanners[key], banner.token == token, !banner.sawAsk {
-                    self.watchForBannerState(key, token: token)
-                }
             }
         }
     }
