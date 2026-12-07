@@ -488,25 +488,28 @@ normal. A client that wants the age of what it holds stamps its own arrival
 time, as the app's `CoreModel.lastStateAt` does. Timestamps are Unix epoch
 seconds.
 
-How the app reads a state frame or a delta slice whose contents it cannot
-read:
+**Malformed state and history**
 
-- A malformed top-level slice (a wrong type, such as `"sessions": "nope"`
-  or a `power` it cannot read) does not reject the frame. The app keeps
-  that slice's last good value and accepts every other slice. Kept `usage`
-  is marked stale, and no usage sample is taken from it.
+- A full state can keep the last good value of an unreadable slice while
+  accepting the other slices. If sessions, asks or aggregate are unreadable,
+  the panel marks the roster stale and withholds answers, alerts and live
+  counts. Kept usage is stale and account labels are hidden while privacy
+  is unknown.
+- A delta with an unreadable slice leaves the last accepted generation in
+  place. The app reconnects to get a full snapshot.
 - A frame that is not a JSON object, or whose `generation` is not a
-  number, is still rejected whole.
-- Within a list (`sessions`, `asks`, `devices`, `agent_groups`,
-  `usage.providers`, `peers`, and the rows of `history`, `list_providers`,
-  `usage_history`, `usage_graph`, `session_usage` and `effect_catalog`
-  replies), a malformed row is skipped and the rest are kept. A row still
-  needs its required fields: a session or a usage provider without an
-  `id`, or a peer without a `machine`, is skipped. One malformed optional field inside a row reads as
-  absent and keeps the row. A `stale` flag that is not true or false
-  is never read as fresh: it skips the session row, and it fails a
-  `usage_history` reply. A `usage_graph` series value that is not a
-  number is a gap (`-1`), so the other days keep their positions.
+  number, is rejected whole.
+- Within a list whose rows can stand on their own, the app skips
+  unreadable rows. A row still needs its required fields, such as a
+  peer's `machine`. A malformed optional field normally reads as absent.
+- Malformed quota fields keep the affected provider's last reading as stale
+  and add no forecast sample. A valid reading restores freshness.
+- An unreadable usage history list fails the refresh. Rows with unreadable
+  counters are skipped. The app shows the last usable history as stale when
+  it has one. Otherwise it shows surviving rows with the totals withheld.
+- A `stale` flag that is not true or false skips the session row or fails
+  the usage history reply. An unreadable usage graph value is a gap
+  (`-1`), so the other days keep their positions.
 - Two rows with one id (`sessions` by `id`, `usage.providers` by
   provider and instance) keep the first.
 - Numbers outside what the app can show (larger than a whole number can

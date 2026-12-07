@@ -55,9 +55,9 @@ public struct UsageHistoryDay: Codable, Hashable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         date = try c.decodeIfPresent(String.self, forKey: .date) ?? ""
-        tokensIn = c.optional(Int.self, forKey: .tokensIn) ?? 0
-        tokensOut = c.optional(Int.self, forKey: .tokensOut) ?? 0
-        cacheRead = c.optional(Int.self, forKey: .cacheRead) ?? 0
+        tokensIn = c.contains(.tokensIn) ? try c.decode(Int.self, forKey: .tokensIn) : 0
+        tokensOut = c.contains(.tokensOut) ? try c.decode(Int.self, forKey: .tokensOut) : 0
+        cacheRead = c.contains(.cacheRead) ? try c.decode(Int.self, forKey: .cacheRead) : 0
         costUsd = c.amount(forKey: .costUsd)
     }
 
@@ -98,9 +98,9 @@ public struct UsageHistoryHour: Codable, Hashable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         hour = try c.decodeIfPresent(String.self, forKey: .hour) ?? ""
         at = c.optional(Double.self, forKey: .at)
-        tokensIn = c.optional(Int.self, forKey: .tokensIn) ?? 0
-        tokensOut = c.optional(Int.self, forKey: .tokensOut) ?? 0
-        cacheRead = c.optional(Int.self, forKey: .cacheRead) ?? 0
+        tokensIn = c.contains(.tokensIn) ? try c.decode(Int.self, forKey: .tokensIn) : 0
+        tokensOut = c.contains(.tokensOut) ? try c.decode(Int.self, forKey: .tokensOut) : 0
+        cacheRead = c.contains(.cacheRead) ? try c.decode(Int.self, forKey: .cacheRead) : 0
         costUsd = c.amount(forKey: .costUsd)
     }
 
@@ -320,6 +320,7 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     public var partial: Bool
     /// The rows are a previous reading while a background refresh runs.
     public var stale: Bool
+    public private(set) var hasUnreadableRows = false
     /// How many transcripts the scan has not finished reading: it reads a
     /// large history in bounded passes and carries on from where each stopped.
     /// 0 once every transcript in the range is read.
@@ -364,13 +365,21 @@ public struct UsageHistory: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? ""
         range = try c.decodeIfPresent(String.self, forKey: .range) ?? ""
-        days = c.rows(UsageHistoryDay.self, forKey: .days)
-        hours = c.rows(UsageHistoryHour.self, forKey: .hours)
+        let dayRows = c.contains(.days) ? try c.decode(LenientRows<UsageHistoryDay>.self, forKey: .days) : nil
+        let hourRows = c.contains(.hours) ? try c.decode(LenientRows<UsageHistoryHour>.self, forKey: .hours) : nil
+        days = dayRows?.values ?? []
+        hours = hourRows?.values ?? []
+        hasUnreadableRows = dayRows?.discarded == true || hourRows?.discarded == true
+        if hasUnreadableRows, !days.contains(where: { $0.totalTokens > 0 || ($0.costUsd ?? 0) > 0 }),
+           !hours.contains(where: { $0.totalTokens > 0 || ($0.costUsd ?? 0) > 0 }) {
+            throw DecodingError.dataCorruptedError(forKey: .days, in: c, debugDescription: "Usage history has no usable totals.")
+        }
         pricing = c.optional(UsagePricing.self, forKey: .pricing)
         account = c.optional(UsageAccount.self, forKey: .account)
-        records = try? c.decodeIfPresent(Int.self, forKey: .records)
+        records = hasUnreadableRows ? nil : try? c.decodeIfPresent(Int.self, forKey: .records)
         partial = (try? c.decodeIfPresent(Bool.self, forKey: .partial)) ?? false
-        stale = try c.decodeIfPresent(Bool.self, forKey: .stale) ?? false
+        let reportedStale = try c.decodeIfPresent(Bool.self, forKey: .stale) ?? false
+        stale = reportedStale || hasUnreadableRows
         readingFiles = max(0, (try? c.decodeIfPresent(Int.self, forKey: .readingFiles)) ?? 0)
         estimatedRecords = (try? c.decodeIfPresent(Int.self, forKey: .estimatedRecords)) ?? 0
         unpricedRecords = (try? c.decodeIfPresent(Int.self, forKey: .unpricedRecords)) ?? 0

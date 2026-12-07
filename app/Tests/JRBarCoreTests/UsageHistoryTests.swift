@@ -4,6 +4,26 @@ import Testing
 
 @Suite("Usage history")
 struct UsageHistoryTests {
+
+    @Test func malformedDayListIsAnUnreadableRefresh() {
+        let data = Data(#"{"days":false}"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(UsageHistory.self, from: data) }
+    }
+
+    @Test func unreadableCountersLeaveOnlyUsableHistoryRows() throws {
+        let data = Data("""
+        {"days":[{"date":"2026-12-05","tokens_in":"broken","tokens_out":12},
+                 {"date":"2026-12-06","tokens_in":50,"tokens_out":10}],
+         "hours":[{"hour":"2026-12-05T15:00","tokens_out":false}]}
+        """.utf8)
+        let history = try JSONDecoder().decode(UsageHistory.self, from: data)
+        #expect(history.days.map(\.date) == ["2026-12-06"])
+        #expect(history.hours.isEmpty)
+        #expect(history.stale)
+        #expect(!history.hasNoLocalRecords)
+        let noUsableDays = Data(#"{"records":0,"days":[{"date":"2026-12-05","tokens_in":false}]}"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(UsageHistory.self, from: noUsableDays) }
+    }
     static func fixture() throws -> UsageHistory {
         try JSONDecoder().decode(UsageHistory.self, from: CoreFixtures.data("usage_history.json"))
     }

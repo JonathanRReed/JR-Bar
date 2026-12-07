@@ -40,7 +40,8 @@ struct UsageTokenChart: View {
                         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
                             Label(kind, systemImage: hidden.contains(kind) ? "circle" : "circle.fill") // jrbar-token-exception: Chart kinds are Input, Output, Cache reads and Cost
                                 .font(JRBarTokens.TypeStyle.caption.font)
-                            Text(formatted(total)).font(JRBarTokens.TypeStyle.heading.font)
+                            Text(history.hasUnreadableRows ? "—" : formatted(total))
+                                .font(JRBarTokens.TypeStyle.heading.font)
                                 .monospacedDigit()
                         }.foregroundStyle(hidden.contains(kind) ? JRBarTokens.Ink.stale : color(kind))
                     }
