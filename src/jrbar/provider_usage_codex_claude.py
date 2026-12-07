@@ -11,6 +11,9 @@ from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
 
+from .credentials import read_codex_tokens
+from .provider_account_identity import codex_account_discriminator
+from .provider_homes import primary_codex_home
 from .provider_usage_parsers import parse_claude_usage, parse_codex_usage
 from .provider_usage_platform import (
     ProviderSourceState,
@@ -45,14 +48,8 @@ def _default_provider_local_scan(
     provider_id: str,
     home: Path,
     observed_at: float,
-    *,
-    read_account: bool = True,
 ) -> dict[str, object] | None:
-    """Use JR-Bar's bounded transcript scanner for exactly one provider.
-
-    ``read_account`` false skips Codex's ``auth.json``, the only sign-in this
-    scan would otherwise read for the account label.
-    """
+    """Use JR-Bar's bounded transcript scanner for exactly one provider."""
     from .token_history_index import history_enabled
 
     if not history_enabled():
@@ -115,16 +112,6 @@ def _default_provider_local_scan(
             for window in tuple(getattr(totals, "codex_rate_limit_evidence", ()))[:64]
             if isinstance(window, dict)
         ]
-        if read_account:
-            try:
-                from .credentials import read_codex_tokens
-
-                tokens = read_codex_tokens(Path(home) / ".codex" / "auth.json")
-            except Exception:
-                tokens = None
-            if tokens is not None:
-                document["account_id"] = getattr(tokens, "account_id", None)
-                document["account_label"] = getattr(tokens, "account_label", None) or getattr(tokens, "account_id", None)
     return document
 
 
@@ -175,7 +162,7 @@ def _note_once(key: str, message: str) -> None:
 
 def _cached_provider_local_scan(
     provider_id: str, home: Path, observed_at: float, *,
-    extra_homes: Iterable[str] | None = None, read_account: bool = True,
+    extra_homes: Iterable[str] | None = None,
 ) -> dict[str, object] | None:
     """Read indexed totals only. Retired JSON caches cannot replace them."""
     from .token_history_index import cached_card, history_enabled, history_state
@@ -185,15 +172,6 @@ def _cached_provider_local_scan(
         indexed = cached_card(provider_id, home, observed_at, extra_homes=extra_homes)
     except (OSError, ValueError, TypeError):
         indexed = None
-    if indexed is not None and provider_id == "codex" and read_account:
-        try:
-            from .credentials import read_codex_tokens
-            tokens = read_codex_tokens(Path(home) / ".codex" / "auth.json")
-            if tokens is not None:
-                indexed["account_id"] = getattr(tokens, "account_id", None)
-                indexed["account_label"] = getattr(tokens, "account_label", None) or getattr(tokens, "account_id", None)
-        except Exception:
-            pass
     if indexed is None:
         indexed = _codex_windows_only(home) if provider_id == "codex" else {}
         indexed = {**(indexed or {}), "history_state": history_state(home)}
@@ -298,8 +276,7 @@ def _codex_plan(
     local_facts: dict[str, object],
     live: object,
     *,
-    home: Path,
-    read_auth: bool = True,
+    auth_plan: str | None,
 ) -> str | None:
     """The ChatGPT plan this Codex account is on, as OpenAI states it.
 
@@ -317,16 +294,7 @@ def _codex_plan(
     plan = local_facts.get("plan_type")
     if isinstance(plan, str) and plan.strip():
         return plan.strip()[:64]
-    if not read_auth:
-        return None
-    try:
-        from .credentials import read_codex_tokens
-
-        tokens = read_codex_tokens(Path(home) / ".codex" / "auth.json")
-    except Exception:
-        return None
-    plan = getattr(tokens, "plan_type", None)
-    return plan.strip()[:64] if isinstance(plan, str) and plan.strip() else None
+    return auth_plan
 
 
 def collect_codex(
@@ -338,13 +306,31 @@ def collect_codex(
     live_probe: Callable[[], dict | None] | None = None,
     read_auth: bool = True,
 ) -> ProviderUsageSnapshot:
+    home = Path(home)
     default_instance = getattr(preference, "source_instance_id", "default") == "default"
+    auth_path = primary_codex_home(home=home) / "auth.json"
+    auth_before = read_codex_tokens(auth_path) if read_auth and callable(live_probe) else None
     live = live_probe() if callable(live_probe) else None
     if isinstance(live, dict) and local_scanner is _default_codex_local_scan:
-        facts = _cached_codex_local_scan(Path(home), observed_at)
+        facts = _cached_codex_local_scan(home, observed_at)
     else:
-        facts = local_scanner(Path(home), observed_at)
-    if not isinstance(facts, dict) and not isinstance(live, dict):
+        facts = local_scanner(home, observed_at)
+    auth = read_codex_tokens(auth_path) if read_auth else None
+    account_id = getattr(auth, "account_id", None)
+    discriminator = codex_account_discriminator(home, account_id)
+    account_label = getattr(auth, "account_label", None)
+    if isinstance(account_id, str) and account_label == account_id.strip():
+        account_label = None
+    if isinstance(live, dict):
+        live_account = live.get("account_id")
+        reported = codex_account_discriminator(home, live_account)
+        if auth != auth_before or (live_account is not None and discriminator is not None and reported != discriminator):
+            live = None
+        else:
+            discriminator = reported or discriminator
+        if read_auth and discriminator is None:
+            live = None
+    if not isinstance(facts, dict) and not isinstance(live, dict) and auth is None:
         return _failure(
             "codex",
             observed_at=observed_at,
@@ -357,9 +343,14 @@ def collect_codex(
     windows = local_facts.get("windows")
     if not isinstance(windows, (list, tuple)):
         windows = ()
+    if read_auth or local_scanner is _default_codex_local_scan:
+        # An index can keep quota after a sign-in changes. Only the identity
+        # recorded with a window can tie it to the current account.
+        windows = tuple(window for window in windows if discriminator is not None
+                        and isinstance(window, dict) and window.get("account_discriminator") == discriminator)
     source_id = "codex-rollouts"
     observed_evidence_at = local_facts.get("windows_observed_at")
-    account_plan = _codex_plan(local_facts, live, home=Path(home), read_auth=read_auth)
+    account_plan = _codex_plan(local_facts if windows else {}, live, auth_plan=getattr(auth, "plan_type", None))
     if isinstance(live, dict):
         live_windows = live.get("windows")
         live_windows = (
@@ -432,11 +423,7 @@ def collect_codex(
             model_count=max(0, int(local_totals.get("model_count", 0))),
             estimated_cost_usd=local_totals.get("estimated_cost_usd"),
             cache_savings_usd=local_totals.get("cache_savings_usd"),
-            account_label=(
-                str(local_facts["account_label"])
-                if local_facts.get("account_label") is not None
-                else None
-            ),
+            account_label=account_label if discriminator is not None else None,
             account_plan=account_plan,
             source_id=source_id,
         )
@@ -444,14 +431,11 @@ def collect_codex(
         if isinstance(credits, int) and not isinstance(credits, bool):
             # A count only: JR-Bar never redeems a reset credit.
             snapshot = replace(snapshot, reset_credits=credits)
-        # The account the sign-in names, so a switched account is never
-        # compared with, or kept as, the previous account's reading.
-        from .provider_account_identity import codex_account_discriminator
-
         snapshot = replace(snapshot, token_history_state=local_facts.get("history_state"),
-                           account_id=local_facts.get("account_id"),
-                           account_discriminator=codex_account_discriminator(
-                               Path(home), local_facts.get("account_id")))
+                           account_discriminator=discriminator)
+        if read_auth and not snapshot.lanes:
+            snapshot = replace(snapshot, state=ProviderSourceState.UNAVAILABLE,
+                               reason_code="waiting_for_first_reading", action_label="Retry")
         return _codex_reading_freshness(
             snapshot, observed_evidence_at, observed_at=observed_at
         )
@@ -468,10 +452,10 @@ def collect_codex(
 def _codex_rollouts_scan(home: Path, observed_at: float) -> dict[str, object] | None:
     """Codex's own rollout files and JR-Bar's scan cache, and nothing that
     holds a sign-in."""
-    cached = _cached_provider_local_scan("codex", home, observed_at, read_account=False)
+    cached = _cached_provider_local_scan("codex", home, observed_at)
     if isinstance(cached, dict):
         return cached
-    return _default_provider_local_scan("codex", home, observed_at, read_account=False)
+    return _default_provider_local_scan("codex", home, observed_at)
 
 
 def collect_codex_local_only(

@@ -47,7 +47,9 @@ from .provider_instances import ProviderInstanceKey
 #: session), so there is no file to watch and a sign-in failure retries on
 #: the slow schedule instead (``note_failure``).
 def _codex_auth(home: Path) -> tuple[Path, ...]:
-    return (home / ".codex" / "auth.json",)
+    from .provider_homes import primary_codex_home
+
+    return (primary_codex_home(home=home) / "auth.json",)
 
 
 def _claude_credentials(home: Path) -> tuple[Path, ...]:

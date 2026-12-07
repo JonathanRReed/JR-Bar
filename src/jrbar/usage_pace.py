@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from .duration_words import duration
-from .provider_usage_platform import LEGACY_WINDOW_MINUTES_BY_LANE_ID, lane_window_minutes
+from .provider_usage_platform import LEGACY_WINDOW_MINUTES_BY_LANE_ID, lane_window_minutes, same_account
 
 #: The window lengths older readings imply by their lane id. Kept for
 #: callers that still import it; a lane's own ``window_minutes`` wins.
@@ -186,13 +186,21 @@ def critical_pace_transitions(
                 found[key] = pace.verdict
         return found
 
-    before = verdicts(previous_snapshots)
+    previous = tuple(previous_snapshots)
+    before = verdicts(previous)
+    baselines = {snapshot.identity: snapshot for snapshot in previous if snapshot.lanes}
     alerts: list[tuple[str, str, str]] = []
     for snapshot in current_snapshots:
         # A stale snapshot's numbers were read earlier; projected to now they
         # would announce a window running dry that nobody has just observed.
         if getattr(getattr(snapshot, "state", None), "value", "ready") != "ready":
             continue
+        # These sources need a reading under the current credential or
+        # profile before a pace alert can describe a change.
+        if snapshot.provider_id in {"kimi", "kilo", "kiro", "opencode"}:
+            baseline = baselines.get(snapshot.identity)
+            if baseline is None or not same_account(baseline, snapshot):
+                continue
         for lane in getattr(snapshot, "lanes", ()):
             if getattr(lane, "bindable", True) is False:
                 continue

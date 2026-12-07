@@ -226,7 +226,9 @@ def test_a_saved_reading_that_cannot_be_proved_waits_for_its_account(tmp_path, p
     for answer, carried in ((same, True), (other, False)):
         service = _service(tmp_path, provider_id, [answer], restored=restored)
         try:
-            assert _shown(service.snapshot(), provider_id) is None
+            waiting = _shown(service.snapshot(), provider_id)
+            assert waiting.reason_code == "waiting_for_first_reading"
+            assert not waiting.lanes
             shown = service.refresh_now(force=True).by_provider(provider_id)
             assert bool(shown.lanes) is carried
         finally:
@@ -251,16 +253,9 @@ def _collect_codex(home, account_id: str) -> ProviderUsageSnapshot:
     _codex_auth(home, account_id)
     settings = default_provider_usage_settings()
 
-    def scanner(path, observed):
-        from jrbar.credentials import read_codex_tokens
-
-        tokens = read_codex_tokens(path / ".codex" / "auth.json")
-        return {"windows": [{"label": "primary", "used_percent": 20.0, "window_minutes": 300,
-                             "resets_at": NOW + 3600.0}],
-                "windows_observed_at": observed, "account_id": tokens.account_id}
-
     return collect_codex(settings.preference("codex"), home=home, observed_at=NOW,
-                         local_scanner=scanner, read_auth=False)
+                         local_scanner=lambda *_: {},
+                         live_probe=lambda: {"account_id": account_id, "used_percent": 20})
 
 
 def test_codex_records_a_private_account_name(tmp_path) -> None:
@@ -289,5 +284,7 @@ def test_a_saved_codex_reading_comes_back_only_for_its_account(tmp_path) -> None
     service.close()
     _codex_auth(tmp_path, "synthetic-account-id-2")
     service = launch()
-    assert _shown(service.snapshot(), "codex") is None
+    waiting = _shown(service.snapshot(), "codex")
+    assert waiting.reason_code == "waiting_for_first_reading"
+    assert not waiting.lanes
     service.close()

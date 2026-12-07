@@ -8,6 +8,7 @@ permission, or transport failure to a generic "no reading" row.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import math
 import os
@@ -1547,6 +1548,7 @@ def collect_opencode(
             reason="opencode_no_quota_source",
             tokens=local,
         )
+    discriminator = "opencode-go:" + hashlib.sha256(key.encode()).hexdigest()
     try:
         payload = http_json(
             "GET",
@@ -1570,7 +1572,8 @@ def collect_opencode(
                 reason="authentication_required",
                 action="Check your OpenCode Go key",
             )
-        return _http_failure("opencode", observed_at, error)
+        return replace(_http_failure("opencode", observed_at, error),
+                       account_discriminator=discriminator)
     input_tokens, output_tokens, model_count, incident = local
     try:
         snapshot = parse_opencode_go_usage(
@@ -1588,7 +1591,7 @@ def collect_opencode(
             reason="invalid_provider_response",
             action="Retry",
         )
-    return replace(snapshot, incident=incident) if incident else snapshot
+    return replace(snapshot, incident=incident, account_discriminator=discriminator)
 
 
 __all__ = [

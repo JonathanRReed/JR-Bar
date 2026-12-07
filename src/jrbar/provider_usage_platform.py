@@ -169,6 +169,7 @@ _PROVIDER_DESCRIPTORS: Final = (
         False,
         True,
         True,
+        names_account=True,
     ),
     ProviderDescriptor(
         "factory",
@@ -191,9 +192,7 @@ _PROVIDER_DESCRIPTORS: Final = (
         # window, so the card says "no quota source" rather than an empty meter.
         False,
     ),
-    # Kimi, Kilo and Kiro name the sign-in each reading was made with (the
-    # key or CLI session, hashed), on every reading and every failure that
-    # kept its sign-in.
+    # Kimi and Kilo track credential provenance. Kiro names its profile.
     ProviderDescriptor(
         "kimi", "Kimi Code", ("kimi-code-api", "kimi-web", "kimi-cli"), False, False, True,
         names_account=True,
@@ -424,7 +423,6 @@ class ProviderUsageSnapshot:
     #: only when an older reading is carried forward, and never invented.
     read_at: float | None = None
     token_history_state: str | None = None
-    account_id: str | None = None
 
     def __post_init__(self) -> None:
         provider_descriptor(self.provider_id)

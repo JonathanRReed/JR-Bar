@@ -567,7 +567,7 @@ def test_devin_uses_a_manual_stored_token_when_browser_sources_are_enabled__and_
         }
 
     result = collect_codex(
-        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan
+        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan, read_auth=False
     )
     assert result.state.value == "stale"
     assert result.reason_code == "local_reading_stale"
@@ -593,7 +593,7 @@ def test_devin_uses_a_manual_stored_token_when_browser_sources_are_enabled__and_
         }
 
     result = collect_codex(
-        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan
+        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan, read_auth=False
     )
     assert result.state.value == "ready"
     assert result.action_label is None
@@ -613,7 +613,7 @@ def test_devin_uses_a_manual_stored_token_when_browser_sources_are_enabled__and_
         }
 
     result = collect_codex(
-        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan
+        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan, read_auth=False
     )
     assert result.state.value == "ready"
     assert result.read_at is None

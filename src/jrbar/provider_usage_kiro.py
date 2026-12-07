@@ -178,8 +178,7 @@ def collect_kiro(preference, *, observed_at, home=None, environment=None, databa
     except (OSError, ValueError, sqlite3.Error):
         return failure(ProviderSourceState.NEEDS_SIGN_IN, "cli_session_unavailable", "Run kiro-cli login")
     token, arn, endpoint = identity
-    discriminator = "kiro-profile-credential:" + hashlib.sha256(
-        json.dumps([arn, token, str(database.resolve())], separators=(",", ":")).encode()).hexdigest()
+    discriminator = "kiro-profile:" + hashlib.sha256(arn.encode()).hexdigest()
 
     def context_error():
         try:

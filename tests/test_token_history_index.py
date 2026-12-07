@@ -787,13 +787,21 @@ def test_history_off_preserves_codex_quota_without_token_parsing(tmp_path, monke
     from jrbar import token_history_index as module
     from jrbar.provider_usage_settings import ProviderPreference
     from tests.test_codex_usage_lineage import _meta, _tokens, _write
+    from tests.test_usage_account_identity import _codex_auth
     row = _tokens(100, 100, "2026-10-25T10:00:00Z")
     row["payload"]["rate_limits"] = {"primary": {"used_percent": 40, "window_minutes": 300, "resets_at": 1792933200}}
     _write(tmp_path / ".codex/sessions/one.jsonl", [_meta("one"), row])
     monkeypatch.setattr(module, "_ENABLED", False)
     monkeypatch.setattr(usage, "_parse_codex_file", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("token parser")))
-    snapshot = cards.collect_codex(ProviderPreference("codex", True, False), home=tmp_path, observed_at=1792929600, read_auth=False)
-    assert snapshot.lanes[0].remaining_percent == 60
+    _codex_auth(tmp_path, "synthetic-account")
+    preference = ProviderPreference("codex", True, False)
+    waiting = cards.collect_codex(preference, home=tmp_path, observed_at=1792929600)
+    assert not waiting.lanes and waiting.reason_code == "waiting_for_first_reading"
+    snapshot = cards.collect_codex(
+        preference, home=tmp_path, observed_at=1792929600,
+        live_probe=lambda: {"used_percent": 30, "window_minutes": 300},
+    )
+    assert snapshot.lanes[0].remaining_percent == 70
     assert snapshot.model_count == 0
     assert not (tmp_path / ".local/state/jrbar/token-history.sqlite3").exists()
 

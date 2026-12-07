@@ -68,8 +68,9 @@ def _grok_local_account(home: Path, now: float) -> str | None:
 def _codex_local_account(home: Path, _now: float) -> str | None:
     from .credentials import read_codex_tokens
     from .provider_account_identity import codex_account_discriminator
+    from .provider_homes import primary_codex_home
 
-    tokens = read_codex_tokens(Path(home) / ".codex" / "auth.json")
+    tokens = read_codex_tokens(primary_codex_home(home=home) / "auth.json")
     return codex_account_discriminator(home, getattr(tokens, "account_id", None))
 
 
@@ -824,21 +825,22 @@ class ProviderUsageService:
             if snapshot.account_discriminator is None:
                 # An unnamed reading of a provider that always names its
                 # account cannot be tied to the account signed in now.
-                if provider_descriptor(snapshot.provider_id).names_account and (
-                    snapshot.lanes or names_an_account(snapshot)
-                ):
+                if provider_descriptor(snapshot.provider_id).names_account and (snapshot.lanes or names_an_account(snapshot)):
                     continue
                 kept.append(snapshot)
                 continue
-            if snapshot.provider_id in current:
-                if current[snapshot.provider_id] == snapshot.account_discriminator:
-                    kept.append(snapshot)
+            if current.get(snapshot.provider_id) == snapshot.account_discriminator:
+                kept.append(snapshot)
                 continue
-            if snapshot.provider_id in LOCAL_ACCOUNT_PROBES:
-                # A named profile, or usage off: this Mac's files do not
-                # speak for it, and its own first read will.
+            if snapshot.provider_id in LOCAL_ACCOUNT_PROBES and snapshot.provider_id != "codex":
                 continue
-            withheld.append(snapshot)
+            if snapshot.provider_id not in LOCAL_ACCOUNT_PROBES:
+                withheld.append(snapshot)
+            kept.append(_empty_snapshot(
+                snapshot.provider_id, observed_at=snapshot.observed_at,
+                state=ProviderSourceState.UNAVAILABLE, reason="waiting_for_first_reading",
+                action="Retry", source_instance_id=snapshot.source_instance_id,
+            ))
         if tuple(kept) == tuple(state.snapshots):
             return state, ()
         return replace(state, snapshots=tuple(kept), next_refresh_at=None), tuple(withheld)
@@ -1672,7 +1674,7 @@ class ProviderUsageService:
                 fingerprint=job.fingerprint,
             )
         elif (candidate.state in _TRANSIENT_FAILURE_STATES
-              and candidate.reason_code != "quota_service_not_running"):
+              and candidate.reason_code not in {"quota_service_not_running", "waiting_for_first_reading"}):
             books.failure_gates[identity] = note_failure(
                 job.gate,
                 now=observed_at,

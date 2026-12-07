@@ -3359,7 +3359,7 @@ Added 2026-09-10 after a Pro account's Codex row carried a permanent red
 ### `usage.providers[].account`
 
 ```json
-"account": {"plan": "pro", "label": "sample@example.test", "id": "source-account-id", "fidelity": "official"}
+"account": {"plan": "pro", "label": "sample@example.test", "fidelity": "official"}
 ```
 
 `plan` is the provider's own word for the subscription, never inferred from
@@ -3367,8 +3367,9 @@ which windows arrived. Which windows an account *has* follows from its plan,
 so the plan is carried as a fact and applicability is derived from it rather
 than guessed backwards. The block appears as soon as either half is known;
 `plan` is `null` when no first-party source stated one. `label` is the human
-account label when available. The optional `id` carries the source account
-identifier for help only; views never shorten it into the account line.
+account label when available. JR-Bar uses a private, salted discriminator
+to match Codex quota readings to their account. The raw account ID stays
+out of the saved reading and the app's state.
 
 | provider | where `plan` comes from |
 | --- | --- |

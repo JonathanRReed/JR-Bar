@@ -208,6 +208,8 @@ def armed(monkeypatch: pytest.MonkeyPatch) -> Iterator[Tripwire]:
     monkeypatch.setattr(urllib.request, "urlopen", refusing_network("urlopen"))
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", refusing_network("OpenerDirector.open"))
     monkeypatch.setattr("socket.create_connection", refusing_network("socket.create_connection"))
+    monkeypatch.setattr("socket.socket.connect", refusing_network("socket.connect"))
+    monkeypatch.setattr("socket.socket.connect_ex", refusing_network("socket.connect_ex"))
     monkeypatch.setattr(provider_usage_runtime, "credential_fingerprint", recording_fingerprint)
     yield wire
 
