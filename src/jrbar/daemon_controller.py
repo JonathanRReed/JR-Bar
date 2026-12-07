@@ -8703,6 +8703,9 @@ class StatusBarController(NSObject):
             return False
         return disposition is not SubmissionDisposition.REFUSED
 
+    def _discover_inventory_devices(self, excluded_roots):
+        return discover_devices(excluded_roots=excluded_roots) if excluded_roots else discover_devices()
+
     def _execute_os_poll_command(self, command: RuntimeWorkCommand) -> object:
         if command.domain is not RuntimeWorkerDomain.OS_POLL:
             raise ValueError("invalid OS poll command")
@@ -8724,7 +8727,7 @@ class StatusBarController(NSObject):
         if command.key == "device-inventory" and type(command.payload) is DeviceInventoryRequest:
             try:
                 excluded = tuple(set(command.payload.excluded_roots) | set(self.settings.disabled_device_paths()))
-                discovered = discover_devices(excluded_roots=excluded) if excluded else discover_devices()
+                discovered = self._discover_inventory_devices(excluded)
                 candidates = tuple(discovered)[:MAX_RUNTIME_PHYSICAL_DEVICES]
             except Exception as exc:
                 return DeviceInventoryResult((), f"Device check failed: {exc}"[:256])
@@ -10001,6 +10004,7 @@ class StatusBarController(NSObject):
                 key="device-inventory",
                 generation=self._os_poll_generation,
                 deadline=now + DEVICE_INVENTORY_SCAN_TIMEOUT,
+                accept_late_result=True,
                 payload=DeviceInventoryRequest(excluded_roots=self.settings.disabled_device_paths()),
             )
         )

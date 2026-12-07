@@ -5436,6 +5436,9 @@ def build_headless_controller_class() -> type:
             self._core_device_inventory_known = False
             self._core_inventory_error: str | None = None
             self._core_inventory_timer = None
+            self._core_inventory_slow = False
+            self._core_inventory_watch = None
+            self._core_inventory_unmounts: set[Path] = set()
             self._core_inventory_start_mounts: dict[Path, str] | None = None
             self._core_extras: dict[str, tuple[float, SessionExtras]] = {}
             self._core_process_records_seen: dict[str, tuple[object, float]] = {}
@@ -6000,7 +6003,7 @@ def build_headless_controller_class() -> type:
                     if watch is not None:
                         watch.watch_mounts(self._core_mount_changed if active else None)
             super()._set_device_inventory_active(active, now=now)
-            if changed and active and self._core_devices_loading():
+            if changed and active and self._core_devices_loading() and not self._core_inventory_slow:
                 wait = legacy.STATUS_BAR_DEVICE_POLL_SECONDS + legacy.DEVICE_INVENTORY_SCAN_TIMEOUT
                 self._core_inventory_timer = _schedule_timer(wait, self, "coreInventoryDeadline:", False)
             elif changed and not active:
@@ -6013,21 +6016,46 @@ def build_headless_controller_class() -> type:
 
         def coreInventoryDeadline_(self, timer) -> None:
             if timer is self._core_inventory_timer and self._core_devices_loading():
-                self._apply_device_inventory_result(legacy.DeviceInventoryResult((), "Device check timed out."))
+                self._core_inventory_timer = None
+                self._core_inventory_slow = True
+                self._core_publish_state()
 
-        def _execute_os_poll_command(self, command):
-            if (command.key == "device-inventory" and not self._core_device_inventory_known
-                    and self._core_inventory_start_mounts is None):
-                from .device_writer import iter_mounts
+        def _device_inventory_timer_fired(self) -> None:
+            if self._device_inventory_active and not self._core_device_inventory_known and self._core_inventory_watch is None:
+                from .file_tree_watch import FileTreeWatch
 
-                # The worker keeps the baseline even if its first result expires.
                 try:
-                    self._core_inventory_start_mounts = {
-                        root: legacy.device_mount_key(root) for root in iter_mounts(legacy.MOUNT_ROOT)
-                    }
-                except OSError as exc:
-                    return legacy.DeviceInventoryResult((), f"Device check failed: {exc}"[:256])
-            return super()._execute_os_poll_command(command)
+                    self._core_inventory_watch = FileTreeWatch(
+                        (legacy.MOUNT_ROOT,), None, on_unmount=self._core_inventory_note_unmounts,
+                    )
+                except OSError:
+                    # The inventory can still compare its first mount identities.
+                    pass
+            super()._device_inventory_timer_fired()
+
+        def _core_inventory_note_unmounts(self, paths) -> None:
+            with self._core_lock:
+                self._core_inventory_unmounts.update(path for path in paths if path.parent == legacy.MOUNT_ROOT)
+
+        def _core_close_inventory_watch(self) -> None:
+            watcher, self._core_inventory_watch = self._core_inventory_watch, None
+            if watcher is not None:
+                watcher.close()
+
+        def _core_record_inventory_mounts(self, mounts) -> None:
+            self._core_inventory_start_mounts = mounts
+
+        def _discover_inventory_devices(self, excluded_roots):
+            if self._core_device_inventory_known:
+                return super()._discover_inventory_devices(excluded_roots)
+            options: dict[str, Any] = {"excluded_roots": excluded_roots} if excluded_roots else {}
+            if self._core_inventory_start_mounts is None:
+                options["record_mounts"] = self._core_record_inventory_mounts
+            candidates = legacy.discover_devices(**options)
+            watcher = self._core_inventory_watch
+            if watcher is not None:
+                watcher.flush()
+            return candidates
 
         def _device_inventory_interval(self) -> float:
             watch = self._core_liveness_watch
@@ -8189,6 +8217,8 @@ def build_headless_controller_class() -> type:
 
         def _core_stop_server(self) -> None:
             _stop_usage_history(self)
+            self._core_cancel_inventory_deadline()
+            self._core_close_inventory_watch()
             self._core_close_eventkit_watch()
             watcher = getattr(self, "_core_settings_watcher", None)
             self._core_settings_watcher = None
@@ -9046,6 +9076,7 @@ def build_headless_controller_class() -> type:
             first_inventory = not self._core_device_inventory_known
             if first_inventory:
                 self._core_cancel_inventory_deadline()
+                self._core_inventory_slow = False
                 if result.error is None:
                     self._core_device_inventory_known = True
                     self._core_prev_devices = None
@@ -9058,7 +9089,13 @@ def build_headless_controller_class() -> type:
                     d for d in self.status_bar_devices(remember=False)
                     if d.device_id != legacy.VIRTUAL_DEVICE_ID
                 ]
-                mounts = self._core_inventory_start_mounts
+                self._core_close_inventory_watch()
+                with self._core_lock:
+                    mounts = self._core_inventory_start_mounts
+                    if mounts is not None:
+                        for path in self._core_inventory_unmounts:
+                            mounts.pop(path, None)
+                    self._core_inventory_unmounts.clear()
                 identities = {key: identity for key, _, identity in self.last_connected_device_signature or ()}
                 baseline = None if mounts is None else {
                     d.name: True for d in physical if d.connected and d.root in mounts
@@ -9430,6 +9467,8 @@ def build_headless_controller_class() -> type:
             )
             if devices_loading:
                 document["devices_loading"] = True
+                if self._core_inventory_slow:
+                    document["devices_loading_slow"] = True
             elif devices_error is not None:
                 document["devices_error"] = devices_error
             firmware = getattr(self, "_jrbar_firmware", None)
