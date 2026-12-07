@@ -142,7 +142,7 @@ struct FactoryConnectionCleanupTests {
                     name: "factory-\(state.name)-minimum-window", title: "Usage Center",
                     size: CGSize(width: 800, height: 480), dark: dark)
                 if state.name == "no-key" || state.key {
-                    try await U5Proof.render(ProviderUsageSwitchRow(row: row, model: ProviderUsageSwitchesModel(), core: store.core).padding(20),
+                    try await U5Proof.render(ProviderCredentialControls(row: row, core: store.core, onChanged: {}).padding(20),
                         name: "factory-\(state.name)-row", width: 580, dark: dark)
                 }
             }

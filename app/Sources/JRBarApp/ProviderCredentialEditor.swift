@@ -239,6 +239,8 @@ struct ProviderCredentialEditor: View {
 
 @MainActor
 struct ProviderCredentialControls: View {
+    nonisolated static let apiKeyAnchorTitle = "API key"
+
     let row: ProviderRow
     let core: CoreModel
     let onChanged: @MainActor () -> Void
@@ -280,12 +282,14 @@ struct ProviderCredentialControls: View {
                         keyExpanded = true
                         localKeyRequest += 1
                     }, onChanged: onChanged)
-                DisclosureGroup("API key", isExpanded: $keyExpanded) {
+                DisclosureGroup(Self.apiKeyTitle(row), isExpanded: $keyExpanded) {
                     keyControls.padding(.top, 6)
                 }
                 .jrbarType(.callout)
+                .modifier(FeatureRowAnchor(title: Self.apiKeyAnchorTitle))
             } else {
                 ProviderSavedCredentialControls(row: row, core: core, account: "api-key", onChanged: onChanged)
+                    .modifier(FeatureRowAnchor(title: Self.apiKeyAnchorTitle))
                 if row.id == "kimi" {
                     DisclosureGroup("Manual web session") {
                         VStack(alignment: .leading, spacing: 6) {
@@ -315,6 +319,12 @@ struct ProviderCredentialControls: View {
             localKeyRequest += 1
             onKeyConnectPresented()
         }
+    }
+
+    nonisolated static func apiKeyTitle(_ row: ProviderRow) -> String {
+        if ["factory", "devin"].contains(row.id) { return apiKeyAnchorTitle }
+        let hasKey = row.credentials.contains { $0.account == "api-key" && $0.available }
+        return ProviderSavedCredentialControls.actionTitle(credential: "API key", saved: hasKey)
     }
 
     private var keyControls: some View {
@@ -398,7 +408,11 @@ struct ProviderSavedCredentialControls: View {
 
     private var credentialActionTitle: String {
         let credential = model.isFactoryKey ? "Factory API key" : model.credentialName
-        return model.available ? "Replace \(credential)…" : "Add \(credential)…"
+        return Self.actionTitle(credential: credential, saved: model.available)
+    }
+
+    nonisolated static func actionTitle(credential: String, saved: Bool) -> String {
+        saved ? "Replace \(credential)…" : "Add \(credential)…"
     }
 }
 

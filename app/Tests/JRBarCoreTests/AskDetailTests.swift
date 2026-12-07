@@ -35,7 +35,6 @@ struct AskDetailTests {
         #expect(AskDetailCopy.toggleTitle(detail, expanded: false) == "Show plan")
         #expect(AskDetailCopy.toggleTitle(detail, expanded: true) == "Hide plan")
         #expect(AskDetailCopy.footnote(detail) == "Showing the first 2,000 characters")
-        #expect(AskDetailCopy.sessionActionTitle == "Answer in the session")
     }
 
     @Test("an edit says how many files and lines, in the words the card uses")

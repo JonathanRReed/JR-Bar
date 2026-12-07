@@ -13,7 +13,6 @@ struct TokenHistoryDisabledTests {
         }
         #expect(reply.ok == false)
         #expect(reply.error?.isTokenHistoryDisabled == true)
-        #expect(CoreReplyError.tokenHistoryOffMessage == "Token history is off")
     }
 
     @Test func otherErrorsKeepTheirMeaning() throws {

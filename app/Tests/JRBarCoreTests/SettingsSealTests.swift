@@ -346,13 +346,18 @@ struct SettingsSealTests {
 
         #expect(daemon.sent == ["keep_protected_change"])
         #expect(daemon.sentArgs == [[:]])
-        #expect(seal.resultLine == "The change was kept and protected.")
+        #expect(seal.result?.line == "The change was kept and protected.")
+        #expect(seal.result?.succeeded == true)
         daemon.reply = CoreReply(id: "x", ok: false, error: CoreReplyError(code: "nothing_to_keep", message: "there is no ignored change to keep"))
         await seal.keepChange()
-        #expect(seal.resultLine == "There is no ignored change to keep.")
+        #expect(seal.result?.line == "There is no ignored change to keep.")
+        #expect(seal.result?.succeeded == false)
+        #expect(seal.result?.recovery?.isEmpty == false)
         daemon.throwing = true
         await seal.keepChange()
-        #expect(seal.resultLine == "The background service did not answer.")
+        #expect(seal.result?.line == "The background service did not answer.")
+        #expect(seal.result?.succeeded == false)
+        #expect(seal.result?.recovery?.isEmpty == false)
     }
 
     @MainActor
@@ -378,7 +383,7 @@ struct SettingsSealTests {
 
         #expect(daemon.sent == ["adopt_seal"])
         #expect(store.stored?.sealedBefore == true)
-        #expect(seal.resultLine == "The current settings are protected.")
+        #expect(seal.result?.line == "The current settings are protected.")
         #expect(!seal.working)
     }
 
@@ -413,6 +418,6 @@ struct SettingsSealTests {
 
         #expect(restarts == 0)
         #expect(seal.keyProblem == .denied)
-        #expect(seal.resultLine == "macOS still would not let JR-Bar use its Keychain item.")
+        #expect(seal.result?.line == "macOS still would not let JR-Bar use its Keychain item.")
     }
 }

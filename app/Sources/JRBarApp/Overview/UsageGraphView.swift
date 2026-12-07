@@ -16,6 +16,7 @@ import SwiftUI
 ///  - the summary line is the daemon's own sentence, not ours.
 struct UsageGraphView: View {
     @Bindable var store: OverviewStore
+    @Environment(\.locale) private var locale
     /// Hovered day index within `0..<graph.days`; drives the rule mark
     /// and the readout. `ViewState` not `@State` — no SwiftUIMacros
     /// plugin on the Command Line Tools toolchain.
@@ -480,28 +481,20 @@ struct UsageGraphView: View {
     private func dayLabel(_ day: Int, graph: CoreUsageGraph) -> String {
         let iso = calendar.days
         if day >= 0, day < iso.count {
-            if let date = Self.isoDay.date(from: iso[day]) {
-                return Self.readoutDay.string(from: date)
-            }
-            return iso[day]
+            return Self.readoutLabel(iso[day], locale: locale)
         }
         return day < graph.labels.count && !graph.labels[day].isEmpty
             ? graph.labels[day]
             : "Day \(day + 1)"
     }
 
-    private static let isoDay: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter
-    }()
-
-    private static let readoutDay: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEE, MMM d"
-        return formatter
-    }()
+    static func readoutLabel(_ iso: String, locale: Locale) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        guard let date = HistoryDayParse.date(iso, calendar: calendar) else { return iso }
+        return date.formatted(Date.FormatStyle(locale: locale, timeZone: .gmt)
+            .weekday(.abbreviated).month(.abbreviated).day())
+    }
 
     // MARK: Legend + disclosures
 

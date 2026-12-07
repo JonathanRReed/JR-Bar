@@ -32,6 +32,7 @@ struct UsageCompositionView: View {
     let comparison: UsageComparison
     let calendar: UsageChartCalendar
     var onSelectDay: (String) -> Void
+    @Environment(\.locale) private var locale
     @ViewState private var selectedDay: Int?
 
     private var day: UsageComparison.Day? {
@@ -128,7 +129,9 @@ struct UsageCompositionView: View {
         onSelectDay(iso)
     }
 
-    private func label(_ index: Int) -> String { calendar.label(index) }
+    private func label(_ index: Int) -> String {
+        UsageGraphView.readoutLabel(calendar.label(index), locale: locale)
+    }
 
     private func disclosure(_ word: String, providers: [String]) -> some View {
         Text(word + ": " + providers.map { ProviderStyle.style(for: $0).name }.joined(separator: ", "))

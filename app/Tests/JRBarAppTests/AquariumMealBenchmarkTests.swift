@@ -32,9 +32,8 @@ struct AquariumMealBenchmarkTests {
         return (view, roster)
     }
 
-    @Test("6, 24 and 100 fish compare duplicate meal construction with frame reuse")
+    @Test("6, 24 and 100 fish compare duplicate meal construction with frame reuse", .enabled(if: ProcessInfo.processInfo.environment["JRBAR_AQUARIUM_BENCHMARK"] == "1"))
     func scales() {
-        guard ProcessInfo.processInfo.environment["JRBAR_AQUARIUM_BENCHMARK"] == "1" else { return }
         for fishCount in [6, 24, 100] {
             for leaverCount in [0, 1, min(8, fishCount)] {
                 let (view, roster) = fixture(fishCount: fishCount, leaverCount: leaverCount)

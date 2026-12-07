@@ -122,7 +122,7 @@ import Testing
         state.noteDaemonHold(hold, live: true)
         let utility = KeepAwakeUtility(toggles: SystemTogglesStore(state: state))
         #expect(utility.isOn)
-        #expect(utility.status.text == "Still held")
+        #expect(utility.status == .failed("Couldn't let go"))
         for width: CGFloat in [430, 580] {
             let scene = Form {
                 Section {

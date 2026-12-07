@@ -1343,13 +1343,14 @@ final class OverviewStore {
         if page.hasMore {
             notes.append("Only the rows loaded in the inspector are here; Load earlier there to include older ones.")
         }
-        let when = DateFormatter()
-        when.dateFormat = "yyyy-MM-dd HH:mm"
         var facts: [SessionMarkdown.Fact] = [.init("Provider", SessionLabel.providerName(session.provider))]
         facts.append(.init("State", SessionActivity.reduce(session).word))
         if let cwd = session.cwd { facts.append(.init("Folder", cwd)) }
         if let head = workspace(for: entry)?.headLabel { facts.append(.init("Branch", head)) }
-        if let since = session.since { facts.append(.init("Last activity", when.string(from: Date(timeIntervalSince1970: since)))) }
+        if let since = session.since {
+            let activity = Date(timeIntervalSince1970: since).formatted(date: .abbreviated, time: .shortened)
+            facts.append(.init("Last activity", activity))
+        }
         if let usage = usage(for: entry) {
             if let model = usage.modelName { facts.append(.init("Model", model)) }
             if usage.tokens.total > 0 {

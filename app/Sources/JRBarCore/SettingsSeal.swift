@@ -541,8 +541,18 @@ public final class SettingsSealCoordinator {
     public private(set) var working = false
     /// Advanced › Reset protection asked "are you sure?" and is waiting.
     public var confirmingReset = false
-    /// The last thing a button did, for the banner to say.
-    public private(set) var resultLine: String?
+    public enum ActionPlace: Equatable, Sendable {
+        case banner, providerUsage, advanced
+    }
+
+    public struct ActionResult: Sendable {
+        public let place: ActionPlace
+        public let line: String
+        public let recovery: String?
+        public var succeeded: Bool { recovery == nil }
+    }
+
+    public private(set) var result: ActionResult?
     @ObservationIgnored public var onNeedsDaemonRestart: (@MainActor () -> Void)?
     /// The sealing the app asked for on a new key, so a test can wait for it.
     @ObservationIgnored public private(set) var pendingAdoption: Task<Void, Never>?
@@ -625,23 +635,33 @@ public final class SettingsSealCoordinator {
     /// "Keep the change": the ignored values become the settings, sealed.
     /// `keys` names what the button showed; the daemon refuses if anything
     /// else is waiting, so one click never keeps a change it did not show.
-    public func keepChange(keys: [String]? = nil) async {
+    public func keepChange(keys: [String]? = nil, place: ActionPlace = .banner) async {
         guard !working else { return }
+        result = nil
         working = true
         defer { working = false }
         let args: [String: JSONValue] = keys.map { ["keys": .array($0.map { JSONValue.string($0) })] } ?? [:]
         do {
             let reply = try await send("keep_protected_change", args)
-            resultLine = reply.ok ? "The change was kept and protected." : (Self.plain(reply.error) ?? reply.error?.message ?? "The change could not be kept.")
+            if reply.ok {
+                result = ActionResult(place: place, line: "The change was kept and protected.", recovery: nil)
+            } else {
+                let line = Self.plain(reply.error) ?? reply.error?.message ?? "The change could not be kept."
+                let recovery = reply.error?.code == "changed"
+                    ? "Review every ignored change in the banner at the top of Settings."
+                    : "Review the change in Settings before trying again."
+                result = ActionResult(place: place, line: line, recovery: recovery)
+            }
         } catch {
-            resultLine = "The background service did not answer."
+            result = serviceDidNotAnswer(at: place)
         }
     }
 
     /// "Reset protection" (and "Discard the change"): seal what the monitor
     /// holds now, dropping any ignored edit.
-    public func resetProtection() async {
+    public func resetProtection(place: ActionPlace = .banner) async {
         guard !working else { return }
+        result = nil
         working = true
         defer { working = false }
         do {
@@ -649,12 +669,14 @@ public final class SettingsSealCoordinator {
             if reply.ok {
                 adoptFailure = nil
                 await holder.recordSealed()
-                resultLine = "The current settings are protected."
+                result = ActionResult(place: place, line: "The current settings are protected.", recovery: nil)
             } else {
-                resultLine = Self.plain(reply.error) ?? reply.error?.message ?? "Protection could not be reset."
+                let line = Self.plain(reply.error) ?? reply.error?.message ?? "Protection could not be reset."
+                result = ActionResult(place: place, line: line,
+                                      recovery: "Check that the background service is running and try again.")
             }
         } catch {
-            resultLine = "The background service did not answer."
+            result = serviceDidNotAnswer(at: place)
         }
     }
 
@@ -663,31 +685,37 @@ public final class SettingsSealCoordinator {
     /// so the daemon is restarted for it.
     public func tryKeychainAgain() async {
         guard !working else { return }
+        result = nil
         working = true
         defer { working = false }
         let gotKey = holder.retry(allowPrompt: true)
         keyProblem = holder.currentProblem
         if gotKey {
             adoptTried = false
-            resultLine = "macOS allowed it. Restarting the background service to protect the settings."
+            result = ActionResult(place: .banner,
+                                  line: "macOS allowed it. Restarting the background service to protect the settings.",
+                                  recovery: nil)
             onNeedsDaemonRestart?()
         } else if keyProblem == nil {
-            resultLine = "JR-Bar can already use its Keychain item."
+            result = ActionResult(place: .banner, line: "JR-Bar can already use its Keychain item.", recovery: nil)
         } else {
-            resultLine = "macOS still would not let JR-Bar use its Keychain item."
+            result = ActionResult(place: .banner, line: "macOS still would not let JR-Bar use its Keychain item.",
+                                  recovery: "Unlock your Keychain, then choose Try again and approve access.")
         }
     }
 
-    public func clearResultLine() { resultLine = nil }
+    private func serviceDidNotAnswer(at place: ActionPlace) -> ActionResult {
+        ActionResult(place: place, line: "The background service did not answer.",
+                     recovery: "Reconnect to the background service and try again.")
+    }
 
-    /// The daemon's refusals of these three commands, in plain words. Its own
-    /// messages talk about seals and keys; a person reads what it means for
-    /// the settings. Nil for a refusal this does not know, so the daemon's own
-    /// reason is shown rather than lost.
+    public func dismissResult() { result = nil }
+
+    /// Turn known daemon refusals into settings feedback.
     static func plain(_ error: CoreReplyError?) -> String? {
         switch error?.code {
         case "seal_unavailable": return "JR-Bar could not use its Keychain item, so the settings cannot be protected."
-        case "changed": return "More than this change is waiting. Review every ignored change in the banner at the top of Settings."
+        case "changed": return "More than this change is waiting."
         case "nothing_to_keep": return "There is no ignored change to keep."
         // A refusal can follow a change that was already written, so this
         // says only what is known.

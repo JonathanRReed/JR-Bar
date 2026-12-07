@@ -196,13 +196,15 @@ final class MenuBarReveal {
             handler: { [weak self] event in self?.noteGlobalEvent(event) })
         watchFocus()
         watchPresence()
-        if MenuBarStateRunner.screenIsLocked() { park(.locked) }
-        startHoverPoll()
+        startHoverPoll(initialPresence: DesktopPresence.current())
     }
 
     /// The hover poll alone, without the gestures' monitor — `start()`
     /// runs it, and a test can.
-    func startHoverPoll() {
+    func startHoverPoll(initialPresence: DesktopPresence = .init()) {
+        if initialPresence.displaysAsleep { park(.displaysAsleep) }
+        if initialPresence.locked { park(.locked) }
+        if initialPresence.sessionInactive { park(.sessionInactive) }
         polling = true
         guard !isParked else { return }
         armPointerWatch()

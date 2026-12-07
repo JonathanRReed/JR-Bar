@@ -30,11 +30,10 @@ struct ProviderCredentialRenderProofTests {
           "detail":"Asks Factory for billing and subscription usage. Off until you turn it on."}}
         """#.utf8))
         let core = CoreModel()
-        let switches = ProviderUsageSwitchesModel()
         for dark in [false, true] {
             try write(ProviderCredentialEditor(model: model, dismiss: {}),
                 name: "factory-key-editor-\(dark ? "dark" : "light")", size: CGSize(width: 470, height: 330), dark: dark, directory: directory)
-            try write(ProviderUsageSwitchRow(row: row, model: switches, core: core).padding(20),
+            try write(ProviderCredentialControls(row: row, core: core, onChanged: {}).padding(20),
                 name: "factory-saved-key-offline-row-\(dark ? "dark" : "light")", size: CGSize(width: 580, height: 210), dark: dark, directory: directory)
         }
     }
@@ -62,7 +61,7 @@ struct ProviderCredentialRenderProofTests {
                 try write(ProviderCredentialEditor(model: model, dismiss: {}),
                     name: "\(provider)-key-editor-\(dark ? "dark" : "light")",
                     size: CGSize(width: 470, height: 350), dark: dark, directory: directory)
-                try write(ProviderUsageSwitchRow(row: row, model: ProviderUsageSwitchesModel(), core: core).padding(20),
+                try write(ProviderCredentialControls(row: row, core: core, onChanged: {}).padding(20),
                     name: "\(provider)-saved-key-row-\(dark ? "dark" : "light")",
                     size: CGSize(width: 620, height: 550), dark: dark, directory: directory)
             }
@@ -148,7 +147,7 @@ struct ProviderCredentialRenderProofTests {
             ?? "/tmp/jrbar-factory-credential-proof", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for dark in [false, true] {
-            try await writeKey(ProviderUsageSwitchRow(row: connectedRow, model: ProviderUsageSwitchesModel(), core: core).padding(20),
+            try await writeKey(ProviderCredentialControls(row: connectedRow, core: core, onChanged: {}).padding(20),
                 name: "factory-connected-row-\(dark ? "dark" : "light")",
                 size: CGSize(width: 580, height: 210), dark: dark, directory: directory)
             try await writeKey(UsageProviderDetail(provider: provider, store: store, showCost: true).padding(20),

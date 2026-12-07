@@ -355,12 +355,12 @@ struct GenerationsRow: View {
 
 struct LogTail: View {
     let entries: [CoreLog]
+    @Environment(\.locale) private var locale
+    @Environment(\.timeZone) private var timeZone
 
-    private static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
+    static func timeLabel(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .standard, locale: locale, timeZone: timeZone))
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -370,8 +370,11 @@ struct LogTail: View {
                         Text("No log lines yet.").foregroundStyle(.tertiary).padding(6)
                     }
                     ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+                        let clock = entry.at.map {
+                            Self.timeLabel(Date(timeIntervalSince1970: $0), locale: locale, timeZone: timeZone)
+                        }
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(entry.at.map { Self.clock.string(from: Date(timeIntervalSince1970: $0)) } ?? "--:--:--")
+                            Text(clock ?? "--:--:--")
                                 .foregroundStyle(.tertiary)
                             // The daemon's level words run to "UPDATER";
                             // a fixed column that wraps broke it across two

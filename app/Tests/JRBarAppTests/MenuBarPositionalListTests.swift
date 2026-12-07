@@ -79,9 +79,8 @@ struct MenuBarPositionalListTests {
         #expect(MenuBarSuggestionsContent.make(suggestions: [], plan: plan) { $0 }.rows.isEmpty)
     }
 
-    @Test("the words say what to do, and one app reads in the singular")
+    @Test("suggestions distinguish shown and absent apps and one app reads in the singular")
     func words() {
-        #expect(MenuBarPositionCopy.hint == "Hold ⌘ and drag an app left of the JR-Bar icon to hide it")
         #expect(MenuBarPositionCopy.suggestionsLead(count: 1) == "1 saved pick needs a placement check.")
         #expect(MenuBarPositionCopy.suggestionLine(name: "Typeless", state: .shown)
                 == "Typeless is shown. Hold ⌘ and drag it left of the icon to hide it.")

@@ -222,6 +222,12 @@ struct NotchUtilityReliabilityTests {
         #expect(tray.selectedIDs == [saved[2].id])
     }
 
+    @Test func firedTimerAfterClockMovesBackward() {
+        let (model, clock) = timerAfterClockMovesBackward()
+        #expect(model.entries.first?.fired == true)
+        #expect(model.entries.first?.overdue(at: clock) == false)
+    }
+
     @Test("calendar filtering rejects impossible events and handles a zero limit")
     func calendarBounds() {
         let now = Date(timeIntervalSinceReferenceDate: 1000)
@@ -236,17 +242,8 @@ struct NotchUtilityReliabilityTests {
 @MainActor
 struct NotchTimerRowRenderProofTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func firedTimerAfterClockMovesBackward() throws {
-        var clock = Date()
-        let url = TestTemporaryDirectory.currentURL.appendingPathComponent("jrbar-clock-back-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-        let model = ShelfTimerModel(storeURL: url, schedulingEnabled: false, clock: { clock })
-        let timer = model.add(label: "Tea", duration: 3600, now: clock)
-        clock = timer.deadline
-        model.sweep()
-        clock = clock.addingTimeInterval(-3600)
-        #expect(model.entries.first?.fired == true)
-        #expect(model.entries.first?.overdue(at: clock) == false)
+    func firedTimerAfterClockMovesBackwardProof() throws {
+        let (model, _) = timerAfterClockMovesBackward()
         let row = ShelfTimersRow(timers: model, style: .island)
             .padding(12)
             .frame(width: 350, height: 60)
@@ -321,4 +318,17 @@ struct NotchTimerRowRenderProofTests {
         }
     }
 
+}
+
+@MainActor
+private func timerAfterClockMovesBackward() -> (ShelfTimerModel, Date) {
+    var clock = Date(timeIntervalSince1970: 1_800_000_000)
+    let url = TestTemporaryDirectory.currentURL.appendingPathComponent("jrbar-clock-back-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let model = ShelfTimerModel(storeURL: url, schedulingEnabled: false, clock: { clock })
+    let timer = model.add(label: "Tea", duration: 3600, now: clock)
+    clock = timer.deadline
+    model.sweep()
+    clock = clock.addingTimeInterval(-3600)
+    return (model, clock)
 }

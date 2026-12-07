@@ -5,6 +5,12 @@ import Testing
 
 @Suite("Notch shared wording stays byte-identical")
 struct NotchWordingParityTests {
+    @Test func cardLabels() {
+        #expect(NotchCardWords.flickHint
+            == "Flick a mark outward to hide it · swipe the bar sideways to bring it back")
+        #expect(NotchCardWords.agentsButton == "Agents")
+    }
+
     @Test func resetCountdown() {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         // Typed tables keep CI's older type checker inside its time limit.

@@ -56,6 +56,109 @@ struct FeatureLifecycleTests {
         stopped(tank.lifecycleResources, feature: "aquarium")
     }
 
+    @Test(arguments: [DesktopPresence(displaysAsleep: true), DesktopPresence(locked: true),
+                      DesktopPresence(sessionInactive: true)])
+    func aquariumWaitsForTheDesktopBeforeReadingIdleTime(_ initial: DesktopPresence) throws {
+        let toys = store(CoreModel(socketPath: "/nonexistent-aquarium-presence.sock"))
+        defer { toys.shutdown() }
+        let tank = try #require(toys.aquarium)
+        tank.isOn = true
+        toys.state.aquarium.idleFillMinutes = 5
+        var reads = 0
+        let locks = NotificationCenter()
+        let ambient = AquariumAmbientController(toy: tank, readIdle: {
+            reads += 1
+            return 0
+        }, readPresence: { initial }, lockNotifications: locks)
+        defer { ambient.tearDown() }
+
+        ambient.scheduleIdleDeadline()
+        #expect(!ambient.hasIdleDeadline)
+        #expect(reads == 0)
+        postAquariumPresence(initial, parked: false, locks: locks)
+        #expect(ambient.hasIdleDeadline)
+        #expect(reads == 1)
+    }
+
+    @Test(arguments: [DesktopPresence(displaysAsleep: true), DesktopPresence(locked: true),
+                      DesktopPresence(sessionInactive: true)])
+    func aquariumRecoversWhenTheNoticeLeadsThePresenceSample(_ parked: DesktopPresence) throws {
+        let toys = store(CoreModel(socketPath: "/nonexistent-aquarium-return.sock"))
+        defer { toys.shutdown() }
+        let tank = try #require(toys.aquarium)
+        tank.isOn = true
+        toys.state.aquarium.idleFillMinutes = 5
+        var presence = DesktopPresence()
+        var reads = 0
+        let locks = NotificationCenter()
+        let ambient = AquariumAmbientController(toy: tank, readIdle: {
+            reads += 1
+            return 0
+        }, readPresence: { presence }, lockNotifications: locks)
+        defer { ambient.tearDown() }
+        ambient.scheduleIdleDeadline()
+        #expect(ambient.hasIdleDeadline)
+
+        presence = parked
+        postAquariumPresence(parked, parked: true, locks: locks)
+        #expect(!ambient.hasIdleDeadline)
+        postAquariumPresence(parked, parked: false, locks: locks)
+        presence = DesktopPresence()
+        #expect(ambient.hasIdleDeadline)
+        #expect(reads == 2)
+    }
+
+    private func postAquariumPresence(_ reason: DesktopPresence, parked: Bool, locks: NotificationCenter) {
+        if reason.locked {
+            locks.post(name: parked ? FoldSessionState.lockedNotification : FoldSessionState.unlockedNotification, object: nil)
+        } else {
+            let notice = reason.displaysAsleep
+                ? (parked ? NSWorkspace.screensDidSleepNotification : NSWorkspace.screensDidWakeNotification)
+                : (parked ? NSWorkspace.sessionDidResignActiveNotification : NSWorkspace.sessionDidBecomeActiveNotification)
+            NSWorkspace.shared.notificationCenter.post(name: notice, object: nil)
+        }
+    }
+
+    @Test func foldSeedsDisplaySleepBeforeArming() {
+        let core = CoreModel(socketPath: "/nonexistent-fold-presence.sock")
+        let toys = store(core)
+        defer { toys.shutdown() }
+        let pumps = PumpFactory()
+        var runtime = FoldToy.Runtime()
+        runtime.displaysAreAsleep = { true }
+        runtime.initialSessionState = { (false, true) }
+        runtime.receivesSystemNotifications = false
+        let fold = FoldToy(core: core, store: toys, makeTickLink: { _ in nil },
+                           sensor: LidAngleSensor(makePump: { pumps.make() }), runtime: runtime)
+        defer { fold.shutdown() }
+        fold.isOn = true
+        #expect(fold.screenAsleep)
+        #expect(fold.overlay == nil)
+    }
+
+    @Test func foldResamplesPresenceAfterWakingWhileDisabled() {
+        let core = CoreModel(socketPath: "/nonexistent-fold-return.sock")
+        let toys = store(core)
+        defer { toys.shutdown() }
+        let pumps = PumpFactory()
+        var presence = DesktopPresence(displaysAsleep: true, locked: true, sessionInactive: true)
+        var runtime = FoldToy.Runtime()
+        runtime.displaysAreAsleep = { presence.displaysAsleep }
+        runtime.initialSessionState = { (presence.locked, !presence.sessionInactive) }
+        runtime.displayFacts = { (true, false) }
+        runtime.hasCapturePermission = { false }
+        let fold = FoldToy(core: core, store: toys, makeTickLink: { _ in nil },
+                           sensor: LidAngleSensor(makePump: { pumps.make() }), runtime: runtime)
+        defer { fold.shutdown() }
+        #expect(!fold.isOn && fold.notificationObserverCount == 0)
+        #expect(fold.screenAsleep && fold.screenLocked && fold.sessionInactive)
+
+        presence = DesktopPresence()
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        fold.isOn = true
+        #expect(!fold.screenAsleep && !fold.screenLocked && !fold.sessionInactive)
+    }
+
     @Test("Fold retires its panel after the arming cooldown", arguments: [false, true])
     func foldRetiresItsPanelAtRest(reduceMotion: Bool) async throws {
         let screen = try #require(NSScreen.main)
@@ -77,6 +180,7 @@ struct FeatureLifecycleTests {
         var time = CACurrentMediaTime()
         let runtime = FoldToy.Runtime(now: { time }, screen: { screen },
             displayFacts: { (true, false) }, reduceMotion: { reduceMotion },
+            displaysAreAsleep: { false },
             initialSessionState: { (false, true) }, receivesSystemNotifications: false,
             hasCapturePermission: { false },
             makeShaderCache: { shaders }, makeCapture: { _, _ in EmptyFoldSource() })

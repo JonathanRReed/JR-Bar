@@ -1085,7 +1085,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Our own Launch Services fallback (`WindowFront`) is no one looking
         // for the icon: the window it was bringing forward is the answer.
         if WindowFront.consumeOwnReopen() {
-            statusIconWatchdog?.reopened()
+            statusIconWatchdog?.tick()
             return false
         }
         bringUp()

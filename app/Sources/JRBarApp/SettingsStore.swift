@@ -255,7 +255,6 @@ final class SettingsStore {
     }
 
     let core: CoreModel
-    let providerUsage = ProviderUsageSwitchesModel(active: false)
     /// Settings › Devices & Lighting › Firmware (`FirmwareStore.swift`).
     let firmware: FirmwareStore
     let t3Integration = T3CodeModel()
@@ -668,7 +667,13 @@ final class SettingsStore {
     /// the shortcut catalogue, the toys and utilities as they are, and
     /// the titled rows inside their cards.
     var searchEntries: [SettingsSearchEntry] {
-        var entries = SettingsSearch.rows + SettingsSearch.pages + SettingsSearch.shortcutRows
+        let providerOptions = [SettingsFormRows.showInMenuBar.title, SettingsFormRows.showInPanel.title,
+                               SettingsFormRows.openSessionsIn.title]
+        let providers = providerList.providers
+        var entries = SettingsSearch.rows.filter {
+            $0.chapter != .agents || !providerOptions.contains($0.title)
+        }
+        entries += SettingsSearch.pages + SettingsSearch.shortcutRows
         for device in deviceEntries where device.kind != "screen_bar" {
             let isDot = device.kind == "dot"
             let hardware = SettingsSearch.rows.filter {
@@ -680,23 +685,32 @@ final class SettingsStore {
                                     keywords: entry.keywords + [device.name], hint: entry.hint, deviceID: device.id)
             }
         }
-        entries += providerList.providers.flatMap { row -> [SettingsSearchEntry] in
+        if !providers.contains(where: { $0.id == "factory" }) {
+            entries.append(SettingsSearchEntry(.agents, "Providers", "Providers",
+                                             keywords: ["Factory", "Droid", "API key", "usage"]))
+        }
+        entries += providers.flatMap { row -> [SettingsSearchEntry] in
             let name = ProviderPalette.displayName(for: row.id)
             let card = "provider:\(row.id)"
-            var rows = [SettingsSearchEntry(.agents, "Providers", name, card: card)]
-            rows += ["Show in menu bar", "Show in panel", "Open sessions in"].map { title in
-                SettingsSearchEntry(.agents, "Provider options", title, keywords: [name], card: card)
+            let names = [name, row.id, ProviderStyle.style(for: row.id).name]
+            let providerAliases = row.id == "factory" ? names + ["droid", "browser", "sign in"] : names
+            var rows = [SettingsSearchEntry(.agents, "Providers", name, keywords: providerAliases, card: card)]
+            rows += providerOptions.map { title in
+                SettingsSearchEntry(.agents, "Provider options", title, keywords: names, card: card)
             }
             if row.usageConsent != nil {
-                rows.append(SettingsSearchEntry(.usage, "Provider usage", "Show \(name) usage",
-                                                subtitle: row.usageConsent?.detail, card: card))
+                rows.append(SettingsSearchEntry(.usage, "Provider usage", SettingsProviderDetail.readUsageTitle,
+                                                subtitle: row.usageConsent?.detail,
+                                                keywords: providerAliases + ["show", "quota", "subscription"], card: card))
             }
             if ["factory", "kimi", "kilo"].contains(row.id) {
-                rows.append(SettingsSearchEntry(.usage, "Provider usage", "\(name) API key", card: card))
+                rows.append(SettingsSearchEntry(.usage, "Provider usage", ProviderCredentialControls.apiKeyTitle(row),
+                                                keywords: names + ["credentials", "billing", "sign in"], card: card,
+                                                anchorTitle: ProviderCredentialControls.apiKeyAnchorTitle))
             }
             return rows
         }
-        if !ProviderUsageRoadmap.upcoming(availableProviderIDs: Set(providerList.providers.map(\.id))).isEmpty {
+        if !ProviderUsageRoadmap.upcoming(availableProviderIDs: Set(providers.map(\.id))).isEmpty {
             entries.append(SettingsSearchEntry(.usage, "Coming soon", "Coming soon", keywords: ["copilot"]))
         }
         entries += MenuBarHotkeyAction.allCases.filter { $0 != .commandBar }.map {
@@ -804,8 +818,8 @@ final class SettingsStore {
         }
         if entry.title == SettingsFormRows.openTheShelf.title { sheet = .feature("notch") }
         openFolds.formUnion(folds(holding: entry))
-        if let card = entry.card, card.hasPrefix("provider:") {
-            selectedProvider = String(card.dropFirst("provider:".count))
+        if let provider = entry.providerID {
+            selectedProvider = provider
             subpage = nil
         } else if let card = entry.card {
             expandedCards.insert(card)
@@ -963,6 +977,10 @@ final class SettingsStore {
         self.pageResetter = { try await core.resetSettings(paths: $0) }
         self.providerList = providerList ?? ProviderListStore(core: core)
         self.firmware = firmware ?? FirmwareStore { name, args in try await core.send(name, args: args) }
+        self.providerList.onSearchRowsChange = { [weak self] in
+            guard let self, self.searchWork == nil, !self.searchQuery.isEmpty else { return }
+            self.settleSearch()
+        }
         watchSettings()
         watchFacts()
         syncMirrors()

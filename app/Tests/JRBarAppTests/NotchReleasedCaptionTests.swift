@@ -64,13 +64,4 @@ struct NotchReleasedCaptionTests {
         #expect(meter.cardPercentText == "—")
         #expect(meter.percentText == "No reading")
     }
-
-    @Test func theCardsOwnWordsAreDecidedNotInherited() {
-        // 0.10.3 (dfdda736) said "Flick an ear" and "Agent Overview". The
-        // hint now names what Settings calls the slots, Marks, and the
-        // button carries the window's one name.
-        #expect(NotchCardWords.flickHint
-            == "Flick a mark outward to hide it · swipe the bar sideways to bring it back")
-        #expect(NotchCardWords.agentsButton == "Agents")
-    }
 }
