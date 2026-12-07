@@ -97,7 +97,7 @@ public final class CoreModel {
     @ObservationIgnored public var onSettingsFrame: (@MainActor (CoreSettings) -> Void)?
     public private(set) var connection: Connection = .idle
     public enum SupervisedStartup: Equatable, Sendable {
-        case waiting, timedOut, receivedState
+        case waiting, waitingLonger, receivedState
     }
     public private(set) var supervisedStartup: SupervisedStartup?
     @ObservationIgnored private var supervisedChildPID: Int32?
@@ -338,15 +338,13 @@ public final class CoreModel {
         return CoreSocketPeer.isSupervised(peer: peer, supervised: pid)
     }
 
-    private func armFirstStateDeadline(retrying connectionTime: Date? = nil) {
+    private func armFirstStateDeadline() {
         let generation = supervisedChildGeneration
         replyClock.schedule(CoreClient.defaultReplyTimeout) { [weak self] in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.supervisedChildGeneration == generation,
                       self.supervisedStartup != .receivedState else { return }
-                if let connectionTime, self.connectedAt != connectionTime { return }
-                self.supervisedStartup = .timedOut
-                self.client?.reconnectForFirstState()
+                self.supervisedStartup = .waitingLonger
             }
         }
     }
@@ -1362,7 +1360,6 @@ public final class CoreModel {
             hasStateForConnection = false
             connection = .connected
             connectedAt = Date()
-            if supervisedStartup == .timedOut { armFirstStateDeadline(retrying: connectedAt) }
             hello = nil
             authState = .unproven
         case .authenticated:
@@ -1498,6 +1495,8 @@ public final class CoreModel {
     public private(set) var devices: [CoreDevice] = []
     private var deviceInventoryPending = false
     public var devicesChecking: Bool { isLive && deviceInventoryPending }
+    private var deviceInventorySlow = false
+    public var devicesStillChecking: Bool { devicesChecking && deviceInventorySlow }
     private var inventoryError: String?
     public var deviceInventoryError: String? { isLive ? inventoryError : nil }
     /// `state.usage.providers`.
@@ -1542,6 +1541,7 @@ public final class CoreModel {
         if includes(.deviceInventoryPending) {
             assign(\.deviceInventoryPending, state?.deviceInventoryPending == true)
         }
+        if includes(.deviceInventorySlow) { assign(\.deviceInventorySlow, state?.deviceInventorySlow == true) }
         if includes(.deviceInventoryError) { assign(\.inventoryError, state?.deviceInventoryError) }
         if includes(.usage) { assign(\.usage, state?.usage?.providers ?? []) }
         if includes(.escalation) { assign(\.escalation, state?.escalation) }

@@ -69,6 +69,71 @@ struct StatusMenuLinesTests {
         #expect(monitor.attributedTitle?.string == "Background service unavailable")
     }
 
+    @MainActor @Test func menuKeepsTheLastCountWhenThePanelFallsBackToAnEmptyFeed() throws {
+        _ = NSApplication.shared
+        let core = CoreModel(socketPath: "/tmp/jrbar-status-count-unused.sock")
+        let suite = ScratchDefaults.suiteName("menu-count-reconnect")
+        defer { ScratchDefaults.remove(suite) }
+        let panel = PanelStore(core: core, draftsDefaults: ScratchDefaults.open(suite))
+        let controller = StatusItemController(desktop: DesktopServices())
+        defer { controller.tearDown() }
+        let items = controller.preparedMenu().items
+        try #require(items.count > 4)
+        let count = items[2]
+        let monitor = items[3]
+        func refresh() {
+            controller.setCore(connection: core.connection, hasState: core.state != nil, isLive: core.isLive)
+            controller.update(state: panel.aggregate, detail: panel.headerCounts)
+        }
+
+        core.handle(.connected)
+        core.apply(.state(CoreState(aggregate: CoreAggregate(active: 2))))
+        refresh()
+        #expect(count.attributedTitle?.string == "2 working")
+
+        core.handle(.disconnected(reason: "closed the socket"))
+        refresh()
+        core.handle(.connecting(attempt: 2))
+        refresh()
+        #expect(!count.isHidden)
+        #expect(count.attributedTitle?.string == "2 working · Last known")
+        #expect(monitor.attributedTitle?.string == MonitorWords.reconnecting)
+        panel.fallbackDetail = "Background service quiet"
+        refresh()
+        #expect(count.attributedTitle?.string == "2 working · Last known")
+
+        core.handle(.connected)
+        core.apply(.state(CoreState(aggregate: CoreAggregate(active: 3))))
+        refresh()
+        #expect(count.attributedTitle?.string == "3 working")
+        #expect(monitor.attributedTitle?.string == "Background service · Connected")
+    }
+
+    @MainActor @Test(.hangGuard) func lateFirstStateUsesTheOriginalSocket() async throws {
+        let fixture = try CoreCommandReplyFixture(holdFirstState: true)
+        do {
+            try await fixture.start()
+            let core = fixture.core
+            let suite = ScratchDefaults.suiteName("late-first-state")
+            defer { ScratchDefaults.remove(suite) }
+            let panel = PanelStore(core: core, draftsDefaults: ScratchDefaults.open(suite))
+            let pid = try #require(core.hello?.pid)
+            panel.supervisorState = .running(pid: Int32(pid))
+            #expect(panel.connectionTitle == MonitorWords.starting)
+            fixture.replyClock.advance(by: 10)
+            await drainMainQueue()
+            #expect(panel.connectionTitle == "Still waiting for the background service")
+            let reply = try await core.send("fixture_first_state")
+            #expect(reply.ok)
+            #expect(await fixture.until { core.isLive })
+            #expect(panel.connectionTitle == MonitorWords.connected)
+            await fixture.stop()
+        } catch {
+            await fixture.stop()
+            throw error
+        }
+    }
+
     @Test func monitorLinesUseTheSharedWords() {
         #expect(StatusMenuLines.monitor(.connected, hasState: true) == "Background service · Connected")
         #expect(StatusMenuLines.monitor(.connected, hasState: false) == "Background service · \(MonitorWords.waiting)")
@@ -113,10 +178,10 @@ struct StatusMenuLinesTests {
         clock.advance(by: 1)
         await drainMainQueue()
         core.handle(.connecting(attempt: 24))
-        #expect(panel.connectionTitle == MonitorWords.unavailable)
+        #expect(panel.connectionTitle == "Still waiting for the background service")
         #expect(StatusMenuLines.monitor(core.connection, hasState: false,
                                         supervisor: panel.supervisorState, startup: core.supervisedStartup)
-                == MonitorWords.unavailable)
+                == "Still waiting for the background service")
 
         core.handle(.connected)
         core.apply(.hello(CoreHello(pid: 123)))

@@ -12,16 +12,18 @@ final class CoreCommandReplyFixture {
     private let process = Process()
     private let ready = Pipe()
     private var started = false
+    private let holdFirstState: Bool
     let replyClock = TestReplyClock()
     private let exits = AsyncStream<Void>.makeStream()
 
-    init() throws {
+    init(holdFirstState: Bool = false) throws {
+        self.holdFirstState = holdFirstState
         temporaryDirectory = try TestTemporaryDirectory()
         root = temporaryDirectory.url
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         core = CoreModel(socketPath: root.appendingPathComponent("s").path, replyClock: replyClock.clock)
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        process.arguments = ["-u", "-c", Self.script, core.socketPath]
+        process.arguments = ["-u", "-c", Self.script, core.socketPath, holdFirstState ? "hold" : "send"]
         process.environment = ["PATH": "/usr/bin:/bin", "HOME": root.path, "TMPDIR": root.path,
                                "PYTHONDONTWRITEBYTECODE": "1"]
         process.standardOutput = ready
@@ -38,7 +40,7 @@ final class CoreCommandReplyFixture {
         let readiness = await Task.detached { [ready] in ready.fileHandleForReading.availableData }.value
         try #require(readiness == Data([0x52]))
         try #require(process.isRunning)
-        try #require(await until { core.isLive })
+        try #require(await until { holdFirstState ? core.hello != nil : core.isLive })
     }
 
     func stop() async {
@@ -91,7 +93,7 @@ final class CoreCommandReplyFixture {
     }
 
     private static let script = #"""
-import json, socket, sys
+import json, os, socket, sys
 server = socket.socket(socket.AF_UNIX)
 server.bind(sys.argv[1])
 server.listen(1)
@@ -110,8 +112,11 @@ def reply(request, result=None, error=None, message=None):
     else:
         value['result'] = result or {}
     send(value)
-send({'t': 'hello', 'v': 1, 'core_version': 'synthetic', 'pid': 1, 'capabilities': []})
-send({'t': 'state', 'v': 1, 'generation': 1, 'sessions': []})
+def send_first_state():
+    send({'t': 'state', 'v': 1, 'generation': 1, 'sessions': []})
+send({'t': 'hello', 'v': 1, 'core_version': 'synthetic', 'pid': os.getpid(), 'capabilities': []})
+if sys.argv[2] != "hold":
+    send_first_state()
 pending = []
 waiters = []
 def pending_changed():
@@ -160,6 +165,9 @@ for line in stream:
             else:
                 reply(held, {'graph': {'days': 30, 'series': [{'provider_id': 'claude', 'values': [42] * 30}]},
                              'summary': 'Synthetic usage', 'padding': list(range(120000))})
+        reply(request)
+    elif name == 'fixture_first_state':
+        send_first_state()
         reply(request)
     elif name == 'list_history':
         reply(request, {'rows': []})

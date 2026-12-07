@@ -15,6 +15,7 @@ public enum MonitorWords {
     public static let sentence = "The \(SurfaceWords.backgroundService) is not connected."
     public static let unavailable = "Background service unavailable"
     public static let reconnecting = "Reconnecting…"
+    public static let startingSlowly = "Still waiting for the \(SurfaceWords.backgroundService)"
     public static let starting = "Starting the \(SurfaceWords.backgroundService)…"
     public static let connected = "Connected"
     public static let waiting = "Connected, waiting for the first update"
@@ -28,7 +29,7 @@ public enum MonitorWords {
     public static func connection(_ connection: CoreModel.Connection, hasState: Bool = true,
                                   supervisor: CoreSupervisor.State? = nil,
                                   startup: CoreModel.SupervisedStartup? = nil) -> String {
-        if startup == .timedOut { return unavailable }
+        if startup == .waitingLonger { return startingSlowly }
         if case .running = supervisor, !hasState, startup != .receivedState {
             if case .disconnected(let raw) = connection {
                 if reason(raw) == notRunning { return starting }

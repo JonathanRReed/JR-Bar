@@ -37,6 +37,16 @@ struct DeviceStateMatrixTests {
         #expect(AppCoreRefresh.screenBarHardware(store.core) == [])
     }
 
+    @Test func slowInventoryStillShowsChecking() throws {
+        let store = Self.fixture(.pro, .notConnected)
+        let slow = try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":1,"devices_loading":true,"devices_loading_slow":true}
+        """)
+        store.core.apply(slow)
+        #expect(store.core.devicesChecking)
+        #expect(store.deviceConnection("pro").rawValue == "Still checking")
+    }
+
     @Test func unavailableInventoryShowsUntilARetrySucceeds() throws {
         let store = Self.fixture(.pro, .notConnected)
         let suite = ScratchDefaults.suiteName("device-unavailable")
@@ -148,7 +158,7 @@ struct DeviceStateMatrixTests {
     }
 
     @Test func deviceVocabularyAndBannerOwnTheState() {
-        #expect(Set(DeviceConnectionState.allCases.map(\.rawValue)) == ["Connected", "Not connected", "Off", "Checking", "Unavailable"])
+        #expect(Set(DeviceConnectionState.allCases.map(\.rawValue)) == ["Connected", "Not connected", "Off", "Checking", "Still checking", "Unavailable"])
         for state in DeviceConnectionState.allCases {
             #expect(state.badgeWord(live: false) == nil)
             #expect(state.badgeWord(live: true) == state.rawValue)

@@ -282,12 +282,6 @@ public final class CoreClient: @unchecked Sendable {
         wakeup.unlock()
     }
 
-    func reconnectForFirstState() {
-        lock.lock()
-        if fd >= 0 { shutdown(fd, SHUT_RDWR) }
-        lock.unlock()
-    }
-
     // MARK: Commands
 
     public func nextCommandID() -> String {

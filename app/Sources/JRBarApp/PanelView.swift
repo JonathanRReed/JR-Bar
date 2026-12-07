@@ -1035,7 +1035,8 @@ struct PanelDevicesRow: View {
                 let hasTarget = store.hasHardware
                     || store.devices.contains { $0.kind == "screen_bar" && $0.isPresent }
                 let inventoryError = store.core.deviceInventoryError.map { _ in "Unavailable" }
-                let inventoryStatus = store.core.devicesChecking ? "Checking" : inventoryError
+                let checkingStatus = store.core.devicesStillChecking ? "Still checking" : "Checking"
+                let inventoryStatus = store.core.devicesChecking ? checkingStatus : inventoryError
                 Text("Devices").font(JRBarTokens.TypeStyle.section.font).foregroundStyle(JRBarTokens.Ink.secondary)
                 Slider(value: Binding(
                     get: { store.brightness },
@@ -1067,6 +1068,7 @@ struct PanelDevicesRow: View {
     /// One brightness story: while the devices disagree the tooltip
     /// names each, and says the slider sets them all.
     private var brightnessHelp: String {
+        if store.core.devicesStillChecking { return "Still checking for devices" }
         if store.core.devicesChecking { return "Checking for devices" }
         if let error = store.core.deviceInventoryError { return error }
         guard store.isLive else { return "Brightness needs the background service" }

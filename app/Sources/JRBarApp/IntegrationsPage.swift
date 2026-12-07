@@ -22,6 +22,7 @@ struct IntegrationsPage: View {
                 let devices = hardware(kind: kind)
                 if devices.isEmpty {
                     let state = DeviceConnectionState.device(nil, live: store.isLive, checking: store.core.devicesChecking,
+                                                            stillChecking: store.core.devicesStillChecking,
                                                             unavailable: store.core.deviceInventoryError != nil)
                     connection(kind == "pro" ? "SidePulse Pro" : "PulseDot",
                                status: state.rawValue, page: .devices)

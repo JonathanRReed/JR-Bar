@@ -34,7 +34,7 @@ struct DevicesPage: View {
         if store.core.devicesChecking || error != nil || !connected.isEmpty || store.creatorMicroConnection.isConnected {
             SettingGroup("Devices") {
                 if store.core.devicesChecking {
-                    Text("Checking for devices").foregroundStyle(.secondary)
+                    Text(store.core.devicesStillChecking ? "Still checking" : "Checking for devices").foregroundStyle(.secondary)
                 } else if let error {
                     Text("Devices unavailable").foregroundStyle(.secondary).help(error)
                 }
@@ -541,6 +541,7 @@ struct ScreenBarRightNowRow: View {
     }
 
     private var line: String {
+        if store.core.devicesStillChecking { return "Still checking for devices" }
         if store.core.deviceInventoryError != nil { return "Devices unavailable" }
         let status = ScreenBarLiveStatus.shared
         let surface = store.screenBarSurface

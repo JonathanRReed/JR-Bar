@@ -653,7 +653,7 @@ final class PanelStore {
 
     var connectionDot: ConnectionDot {
         if core.isLive { return .live }
-        if core.stateRejected != nil || core.supervisedStartup == .timedOut { return .fileFeeds }
+        if core.stateRejected != nil { return .fileFeeds }
         if case .connecting = core.connection { return .connecting }
         if case .connected = core.connection { return .connecting }
         return .fileFeeds
@@ -683,7 +683,7 @@ final class PanelStore {
             return MonitorWords.restarting(failures: failures, delay: delay)
         }
         if coreCrashed { return coreCrashDetail }
-        if core.supervisedStartup == .timedOut { return "JR-Bar is still waiting for a valid update." }
+        if core.supervisedStartup == .waitingLonger { return "Startup is taking longer than usual." }
         if core.stateRejected != nil {
             return "Connected, but the background service's last update could not be read. Showing the file feeds until a good one arrives."
         }

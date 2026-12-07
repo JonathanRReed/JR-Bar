@@ -87,6 +87,7 @@ enum OverviewLinkage {
         var peers: [CorePeer] = []
         var devices: [CoreDevice] = []
         var devicesChecking = false
+        var devicesStillChecking = false
         var deviceInventoryError: String?
         var providers: [CoreProviderUsage] = []
         var deck: DeckDevice?
@@ -99,7 +100,7 @@ enum OverviewLinkage {
         out.append(contentsOf: s.devices.map { deviceLink($0, live: s.stateUsable) })
         if s.devicesChecking {
             out.append(.init(id: "devices:checking", group: .devices, symbol: "lightbulb",
-                             title: "Devices", subtitle: "Checking", tone: .busy, facts: []))
+                             title: "Devices", subtitle: s.devicesStillChecking ? "Still checking" : "Checking", tone: .busy, facts: []))
         } else if let error = s.deviceInventoryError {
             out.append(.init(id: "devices:unavailable", group: .devices, symbol: "lightbulb",
                              title: "Devices", subtitle: "Unavailable", tone: .warn, facts: [.init("Check", error)]))
