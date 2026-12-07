@@ -995,7 +995,7 @@ enum SettingsConnectionWords {
     @MainActor
     static func line(_ core: CoreModel) -> String {
         let connection = core.connection
-        guard MonitorWords.isOffline(connection, supervisor: core.supervisorState) else { return core.serviceHeadline }
+        guard core.serviceIsOffline else { return core.serviceHeadline }
         return core.serviceHeadline + ". " + MonitorWords.offlineCause(connection, supervisor: core.supervisorState)
     }
 }

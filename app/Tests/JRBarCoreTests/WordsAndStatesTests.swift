@@ -74,9 +74,12 @@ struct WordsAndStatesTests {
     func stoppedNeedsEvidence() {
         #expect(MonitorWords.headline(.connecting(attempt: 1)) == MonitorWords.starting)
         for raw in ["core closed the socket", "connection refused", "something new"] {
-            #expect(MonitorWords.headline(.disconnected(reason: raw), supervisor: .running(pid: 7))
+            #expect(MonitorWords.headline(.disconnected(reason: raw), supervisor: .running(pid: 7), hasState: true)
                     == "Background service unavailable", "its process is running: \(raw)")
         }
+        // Not listening yet, before the first update, is starting.
+        #expect(MonitorWords.headline(.disconnected(reason: "connection refused"), supervisor: .running(pid: 7))
+                == MonitorWords.starting)
     }
 
     @Test("a socket JR-Bar may not open says so instead of only retrying", .timeLimit(.minutes(1)))

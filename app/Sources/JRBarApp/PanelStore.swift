@@ -417,7 +417,12 @@ final class PanelStore {
 
     /// The child daemon's state when the app supervises it; nil when it
     /// only connects to whatever is listening.
-    var supervisorState: CoreSupervisor.State?
+    var supervisorState: CoreSupervisor.State? {
+        didSet {
+            if case .running(let pid) = supervisorState { core.setSupervisedChild(pid) }
+            else { core.setSupervisedChild(nil) }
+        }
+    }
     /// The "Why this light" row's frame in the hosting view (for the popover).
     var whyRowFrame: CGRect = .zero
 
@@ -644,8 +649,12 @@ final class PanelStore {
     /// The one offline notice, when the background service is stopped and not
     /// merely coming up. Every offline state offers the restart.
     var offlineNotice: MonitorWords.OfflineNotice? {
-        guard !core.isLive, MonitorWords.isOffline(core.connection, supervisor: supervisorState) else { return nil }
-        return MonitorWords.offlineNotice(core.connection, supervisor: supervisorState)
+        let hasState = core.state != nil
+        let startup = core.supervisedStartup
+        guard !core.isLive, MonitorWords.isOffline(core.connection, supervisor: supervisorState,
+                                                   hasState: hasState, startup: startup) else { return nil }
+        return MonitorWords.offlineNotice(core.connection, supervisor: supervisorState,
+                                          hasState: hasState, startup: startup)
     }
 
     var coreCrashDetail: String {
@@ -669,12 +678,13 @@ final class PanelStore {
     }
 
     /// The panel banner's title while the background service is not live, in the
-    /// shared words: "Starting the background service…", "Reconnecting…", "Not connected".
+    /// shared monitor words.
     var connectionTitle: String {
         if case .backingOff = supervisorState { return MonitorWords.reconnecting }
         // Connected, with an update that cannot be read, is not "Connected".
         if core.connection == .connected, core.stateRejected != nil { return core.serviceHeadline }
-        return MonitorWords.connection(core.connection, hasState: core.state != nil)
+        return MonitorWords.connection(core.connection, hasState: core.state != nil,
+                                       supervisor: supervisorState, startup: core.supervisedStartup)
     }
 
     /// The connection in a plain sentence, for the banner's detail, the
@@ -685,16 +695,21 @@ final class PanelStore {
             return MonitorWords.restarting(failures: failures, delay: delay)
         }
         if coreCrashed { return coreCrashDetail }
+        if core.supervisedStartup == .waitingLonger { return "Startup is taking longer than usual." }
         if core.stateRejected != nil {
             return "Connected, but the background service's last update could not be read. Showing the file feeds until a good one arrives."
+        }
+        if case .running = supervisorState, connectionTitle == MonitorWords.starting {
+            return "Waiting for the first update."
         }
         switch core.connection {
         case .connected where core.state != nil:
             if let stale = staleUpdateText { return "\(MonitorWords.connected), quiet: \(stale)" }
             return MonitorWords.connected
         case .connected: return MonitorWords.waiting
-        case .connecting(let attempt):
-            return attempt <= 1 ? "The app is starting the background service." : "The connection dropped. JR-Bar is reconnecting."
+        case .connecting:
+            return connectionTitle == MonitorWords.starting
+                ? "The app is starting the background service." : "The connection dropped. JR-Bar is reconnecting."
         case .disconnected(let reason): return MonitorWords.reason(reason)
         case .idle: return MonitorWords.sentence
         }

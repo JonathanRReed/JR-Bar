@@ -324,16 +324,19 @@ final class SetupStore {
 
     /// Where the background service is, for what the Agents step may say.
     var servicePhase: MonitorWords.Phase {
-        monitorLive ? .live : MonitorWords.phase(model.connection(), hasState: false, supervisor: model.supervisor())
+        monitorLive ? .live : MonitorWords.phase(model.connection(), hasState: false, supervisor: model.supervisor(), startup: model.startup())
     }
 
     /// The shared headline for a service that is not live.
-    var serviceHeadline: String { MonitorWords.headline(model.connection(), supervisor: model.supervisor()) }
+    var serviceHeadline: String {
+        MonitorWords.headline(model.connection(), supervisor: model.supervisor(), startup: model.startup())
+    }
 
     /// The one offline notice, when the service is stopped. Nothing the step
     /// would say about what it found is true until the service answers.
     var offlineNotice: MonitorWords.OfflineNotice? {
-        servicePhase == .offline ? MonitorWords.offlineNotice(model.connection(), supervisor: model.supervisor()) : nil
+        servicePhase == .offline
+            ? MonitorWords.offlineNotice(model.connection(), supervisor: model.supervisor(), startup: model.startup()) : nil
     }
 
     var agentRows: [SetupAgent] { model.agents() }

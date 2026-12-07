@@ -266,11 +266,11 @@ final class SettingsStore {
     var onRestartService: (@MainActor () -> Void)?
     /// The one offline notice, with what this window still shows.
     var offlineNotice: MonitorWords.OfflineNotice {
-        MonitorWords.offlineNotice(core.connection, supervisor: core.supervisorState, kept: "Your settings are saved.")
+        core.offlineNotice(kept: "Your settings are saved.")
     }
 
     /// Whether the background service is stopped, rather than still coming up.
-    var serviceStopped: Bool { MonitorWords.isOffline(core.connection, supervisor: core.supervisorState) }
+    var serviceStopped: Bool { core.serviceIsOffline }
 
     var page: Page = .general {
         // A search hit names its row only on its own page; choosing any

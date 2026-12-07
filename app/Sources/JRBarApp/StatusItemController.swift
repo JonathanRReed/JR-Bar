@@ -54,6 +54,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// One line per metered provider, under the lights line.
     private(set) var usageItems: [NSMenuItem] = []
     private var lastCoreDescription: String?
+    private var coreIsLive = false
+    private var retainingCounts = false
     private let snoozedItem = NSMenuItem()
     private let escalationItem = NSMenuItem()
     private let showBarItem: NSMenuItem
@@ -264,7 +266,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
         menu.autoenablesItems = false
         menu.delegate = self
-        update(state: .idle, detail: "Starting")
+        update(state: .idle, detail: "")
         setFeed(description: StatusMenuLines.lightsStarting)
         setCore(connection: .connecting(attempt: 1), hasState: false, isLive: false)
     }
@@ -959,10 +961,11 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     private func syncTooltip() {
+        let headline = retainingCounts ? "\(stateSummary) · Last known" : stateSummary
         guard let button = statusItem.button else { return }
         var tip = currentSpec.map {
-            StatusIconRenderer.tooltip($0, headline: stateSummary, sessionLines: sessionLines)
-        } ?? stateSummary
+            StatusIconRenderer.tooltip($0, headline: headline, sessionLines: sessionLines)
+        } ?? headline
         if let offlineTip { tip += "\n" + offlineTip }
         if let desiredLabel { tip += "\n" + desiredLabel }
         if hiddenCount > 0 {
@@ -977,16 +980,33 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     func update(state: AgentAggregateState, detail: String) {
+        let hidesSummary = detail.isEmpty || detail == AgentMonitorFeed.noStateDetail
+        if !coreIsLive, !Self.hasUsableCount(detail), Self.hasUsableCount(menuDetail) {
+            if !retainingCounts {
+                retainingCounts = true
+                refreshMenuDetail()
+                syncTooltip()
+            }
+            return
+        }
+        retainingCounts = false
         headerItem.attributedTitle = NSAttributedString(string: "JR-Bar · \(state.label)", attributes: [
             .font: NSFont.menuBarFont(ofSize: 0).withWeight(.semibold),
             .foregroundColor: NSColor.labelColor,
         ])
         menuDetail = detail
+        headerItem.isHidden = hidesSummary
+        detailItem.isHidden = hidesSummary
+        feedItem.isHidden = hidesSummary
         refreshMenuDetail()
         aggregateTint = state.tint
         stateSummary = "JR-Bar · \(state.label)" + (detail.isEmpty ? "" : " · \(detail)")
         syncTooltip()
         redraw()
+    }
+
+    private static func hasUsableCount(_ detail: String) -> Bool {
+        detail.first?.isNumber == true || detail == "No agents running" || detail == "No sessions"
     }
 
     /// "JR-Bar · Working · 2 working · 1 needs you", the tooltip's first half.
@@ -996,7 +1016,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private func refreshMenuDetail() {
         let alert = showsMark && visibleLabelWidth == 0 ? markState.face(for: .mark).label : nil
         let extra = alert.flatMap { menuDetail.contains($0) ? nil : $0 }
-        let parts = [menuDetail.isEmpty ? nil : menuDetail, extra, boundaryRoomNotice?()]
+        let retained = retainingCounts ? "Last known" : nil
+        let parts = [menuDetail.isEmpty ? nil : menuDetail, retained, extra, boundaryRoomNotice?()]
         let text = parts.compactMap { $0 }.joined(separator: " · ")
         detailItem.attributedTitle = NSAttributedString(string: text, attributes: [
             .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
@@ -1173,24 +1194,18 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     /// The background service line, whole (`StatusMenuLines.monitor`).
     func setCore(connection: CoreModel.Connection, hasState: Bool, isLive: Bool,
-                 supervisor: CoreSupervisor.State? = nil) {
-        let hidesSummary: Bool
-        if case .connecting = connection { hidesSummary = !hasState }
-        else { hidesSummary = false }
-        if headerItem.isHidden != hidesSummary {
-            headerItem.isHidden = hidesSummary
-            detailItem.isHidden = hidesSummary
-            feedItem.isHidden = hidesSummary
-        }
-        let offline = MonitorWords.isOffline(connection, supervisor: supervisor)
+                 supervisor: CoreSupervisor.State? = nil, startup: CoreModel.SupervisedStartup? = nil) {
+        coreIsLive = isLive
+        let offline = MonitorWords.isOffline(connection, supervisor: supervisor, hasState: hasState, startup: startup)
         let canRestart = offline && onRestartService != nil
         restartItem.isHidden = !canRestart
-        let tip = canRestart ? MonitorWords.menuHint(connection, supervisor: supervisor) : nil
+        let tip = canRestart
+            ? MonitorWords.menuHint(connection, supervisor: supervisor, hasState: hasState, startup: startup) : nil
         if tip != offlineTip {
             offlineTip = tip
             syncTooltip()
         }
-        let monitor = StatusMenuLines.monitor(connection, hasState: hasState, supervisor: supervisor)
+        let monitor = StatusMenuLines.monitor(connection, hasState: hasState, supervisor: supervisor, startup: startup)
         let description = hasState && !isLive ? "\(monitor) · Last known state" : monitor
         guard description != lastCoreDescription else { return }
         lastCoreDescription = description

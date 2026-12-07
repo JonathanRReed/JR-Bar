@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -685,14 +685,18 @@ def discover_devices(
     mount_root: Path = MOUNT_ROOT,
     file_name: str = DEFAULT_FILE_NAME,
     excluded_roots: tuple[str, ...] = (),
+    record_mounts: Callable[[dict[Path, str]], None] | None = None,
 ) -> list[DeviceCandidate]:
     file_name = _validated_file_name(file_name)
-    if not _is_unlinked_directory(mount_root):
-        return []
-
     candidates: list[DeviceCandidate] = []
     excluded = frozenset(excluded_roots)
-    for volume in sorted(iter_mounts(mount_root), key=lambda path: path.name.lower()):
+    if record_mounts is None:
+        mounts = iter_mounts(mount_root)
+    else:
+        mount_keys: dict[Path, str] = {}
+        mounts = iter_mounts(mount_root, mount_keys=mount_keys)
+        record_mounts(mount_keys)
+    for volume in sorted(mounts, key=lambda path: path.name.lower()):
         if str(volume) in excluded:
             continue
         if not _is_unlinked_directory(mount_root) or not _is_unlinked_directory(
@@ -742,13 +746,11 @@ def _is_unlinked_directory(path: Path) -> bool:
     return not stat.S_ISLNK(info.st_mode) and stat.S_ISDIR(info.st_mode)
 
 
-def iter_mounts(mount_root: Path) -> Iterable[Path]:
-    if not _is_unlinked_directory(mount_root):
+def iter_mounts(mount_root: Path, *, mount_keys: dict[Path, str] | None = None) -> Iterable[Path]:
+    mode = mount_root.lstat().st_mode
+    if not stat.S_ISDIR(mode):
         return ()
-    try:
-        children = list(mount_root.iterdir())
-    except OSError:
-        return ()
+    children = list(mount_root.iterdir())
 
     mounts: list[Path] = []
     for child in children:
@@ -759,10 +761,13 @@ def iter_mounts(mount_root: Path) -> Iterable[Path]:
         try:
             if not child.is_dir():
                 continue
+            info = child.lstat()
         except OSError:
             continue
-        if _is_unlinked_directory(child):
+        if stat.S_ISDIR(info.st_mode):
             mounts.append(child)
+            if mount_keys is not None:
+                mount_keys[child] = f"{info.st_dev}:{info.st_ino}"
     return mounts
 
 

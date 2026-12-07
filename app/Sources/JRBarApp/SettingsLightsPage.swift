@@ -30,8 +30,14 @@ struct DevicesPage: View {
             SettingToggle(store, SettingsFormRows.dimWhenNothingIsRunning.title, path: SettingsFormRows.dimWhenNothingIsRunning.path, default: true)
         }
         let connected = Layout(entries: store.deviceEntries).devices.filter { store.deviceConnection($0.id).isConnected }
-        if !connected.isEmpty || store.creatorMicroConnection.isConnected {
+        let error = store.core.deviceInventoryError
+        if store.core.devicesChecking || error != nil || !connected.isEmpty || store.creatorMicroConnection.isConnected {
             SettingGroup("Devices") {
+                if store.core.devicesChecking {
+                    Text(store.core.devicesStillChecking ? "Still checking" : "Checking for devices").foregroundStyle(.secondary)
+                } else if let error {
+                    Text("Devices unavailable").foregroundStyle(.secondary).help(error)
+                }
                 ForEach(connected) { device in
                     SettingsNavigationRow(device.name) { store.sheet = .device(device.id) }
                 }
@@ -535,6 +541,8 @@ struct ScreenBarRightNowRow: View {
     }
 
     private var line: String {
+        if store.core.devicesStillChecking { return "Still checking for devices" }
+        if store.core.deviceInventoryError != nil { return "Devices unavailable" }
         let status = ScreenBarLiveStatus.shared
         let surface = store.screenBarSurface
         return ScreenBarSourceLine.describe(
@@ -549,6 +557,7 @@ struct ScreenBarRightNowRow: View {
             steppedAsideForVideo: status.steppedAsideForVideo,
             cue: surface?.cue?.name,
             offlineFeed: status.offlineFeed,
+            devicesChecking: store.core.devicesChecking,
             service: store.core.serviceHeadline)
     }
 }

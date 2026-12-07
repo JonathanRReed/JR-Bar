@@ -27,15 +27,30 @@ public enum MonitorWords {
     public static let tryAgainLater = "\(sentence) Try again once it is running."
 
     /// The connection as a short status. `hasState` is whether the first
-    /// state document has arrived on this connection. The first attempt
-    /// reads "Starting the monitor…"; later ones read "Reconnecting…".
-    public static func connection(_ connection: CoreModel.Connection, hasState: Bool = true) -> String {
+    /// state document has arrived on this connection. A supervised child
+    /// waiting for its first state reads as starting.
+    public static func connection(_ connection: CoreModel.Connection, hasState: Bool = true,
+                                  supervisor: CoreSupervisor.State? = nil,
+                                  startup: CoreModel.SupervisedStartup? = nil) -> String {
+        if let words = startingWords(connection, hasState: hasState, supervisor: supervisor, startup: startup) {
+            return words
+        }
         switch connection {
         case .connected: return hasState ? self.connected : self.waiting
-        case .connecting(let attempt): return attempt <= 1 ? self.starting : self.reconnecting
+        case .connecting(let attempt): return attempt <= 1 && startup != .receivedState ? self.starting : self.reconnecting
         case .disconnected: return self.notConnected
         case .idle: return self.notStarted
         }
+    }
+
+    /// The words while the service JR-Bar started has not sent its first
+    /// update, or nil once that is not what is happening.
+    static func startingWords(_ connection: CoreModel.Connection, hasState: Bool, supervisor: CoreSupervisor.State?,
+                              startup: CoreModel.SupervisedStartup?) -> String? {
+        if startup == .waitingLonger { return startingSlowly }
+        guard case .running? = supervisor, !hasState, startup != .receivedState else { return nil }
+        if case .disconnected(let raw) = connection, reason(raw) != notRunning { return nil }
+        return starting
     }
 
     /// A plain sentence for the client's raw disconnect reason. Unknown
@@ -81,11 +96,13 @@ public enum MonitorWords {
     /// that is still coming up. The first couple of attempts and a connection
     /// that is waiting for its first update are progress, not an outage;
     /// every other state that is not live offers the restart.
-    public static func isOffline(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil) -> Bool {
+    public static func isOffline(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil,
+                                 hasState: Bool = false, startup: CoreModel.SupervisedStartup? = nil) -> Bool {
         switch supervisor {
         case .crashed?, .backingOff?: return true
         default: break
         }
+        if startingWords(connection, hasState: hasState, supervisor: supervisor, startup: startup) != nil { return false }
         switch connection {
         case .connected: return false
         case .connecting(let attempt): return attempt > 2
@@ -97,8 +114,9 @@ public enum MonitorWords {
     public enum Phase: Equatable, Sendable { case live, starting, offline }
 
     public static func phase(_ connection: CoreModel.Connection, hasState: Bool,
-                             supervisor: CoreSupervisor.State? = nil) -> Phase {
-        if isOffline(connection, supervisor: supervisor) { return .offline }
+                             supervisor: CoreSupervisor.State? = nil,
+                             startup: CoreModel.SupervisedStartup? = nil) -> Phase {
+        if isOffline(connection, supervisor: supervisor, hasState: hasState, startup: startup) { return .offline }
         return connection == .connected && hasState ? .live : .starting
     }
 
@@ -122,15 +140,18 @@ public enum MonitorWords {
     /// answers. A process that is running, or a socket that is there and will
     /// not let JR-Bar in, is "unavailable".
     public static func headline(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil,
-                                hasState: Bool = false) -> String {
+                                hasState: Bool = false, startup: CoreModel.SupervisedStartup? = nil) -> String {
         var processRunning = false
         switch supervisor {
         case .crashed?, .backingOff?: return label
         case .running?: processRunning = true
         default: break
         }
+        if let words = startingWords(connection, hasState: hasState, supervisor: supervisor, startup: startup) {
+            return words
+        }
         switch connection {
-        case .connecting(let attempt): return attempt <= 1 ? starting : reconnecting
+        case .connecting(let attempt): return attempt <= 1 && startup != .receivedState ? starting : reconnecting
         case .connected: return hasState ? connected : waiting
         case .idle: return processRunning ? starting : label
         case .disconnected(let raw):
@@ -155,15 +176,18 @@ public enum MonitorWords {
     }
 
     public static func offlineNotice(_ connection: CoreModel.Connection = .idle, supervisor: CoreSupervisor.State? = nil,
+                                     hasState: Bool = false, startup: CoreModel.SupervisedStartup? = nil,
                                      kept: String? = nil) -> OfflineNotice {
         let cause = offlineCause(connection, supervisor: supervisor)
-        return OfflineNotice(title: headline(connection, supervisor: supervisor), detail: kept.map { cause + " " + $0 } ?? cause, actionTitle: restartAction)
+        let title = headline(connection, supervisor: supervisor, hasState: hasState, startup: startup)
+        return OfflineNotice(title: title, detail: kept.map { cause + " " + $0 } ?? cause, actionTitle: restartAction)
     }
 
     /// The status item's tooltip line while the service is stopped: what is
     /// wrong, and where the action is.
-    public static func menuHint(_ connection: CoreModel.Connection = .idle, supervisor: CoreSupervisor.State? = nil) -> String {
-        let title = headline(connection, supervisor: supervisor)
+    public static func menuHint(_ connection: CoreModel.Connection = .idle, supervisor: CoreSupervisor.State? = nil,
+                                hasState: Bool = false, startup: CoreModel.SupervisedStartup? = nil) -> String {
+        let title = headline(connection, supervisor: supervisor, hasState: hasState, startup: startup)
         let cause = offlineCause(connection, supervisor: supervisor)
         return "\(title). \(cause) Choose \(restartAction) in this menu."
     }
@@ -199,8 +223,20 @@ extension CoreModel {
     /// The headline every surface prints while the service is not live, so no
     /// two of them can call the same moment by different names.
     public var serviceHeadline: String {
-        if connection == .connected, stateRejected != nil { return MonitorWords.unavailable }
-        return MonitorWords.headline(connection, supervisor: supervisorState, hasState: state != nil)
+        if connection == .connected, stateRejected != nil, supervisedStartup != .waitingLonger {
+            return MonitorWords.unavailable
+        }
+        return MonitorWords.headline(connection, supervisor: supervisorState, hasState: state != nil,
+                                     startup: supervisedStartup)
+    }
+
+    public var serviceIsOffline: Bool {
+        MonitorWords.isOffline(connection, supervisor: supervisorState, hasState: state != nil, startup: supervisedStartup)
+    }
+
+    public func offlineNotice(kept: String? = nil) -> MonitorWords.OfflineNotice {
+        MonitorWords.offlineNotice(connection, supervisor: supervisorState, hasState: state != nil,
+                                   startup: supervisedStartup, kept: kept)
     }
 }
 

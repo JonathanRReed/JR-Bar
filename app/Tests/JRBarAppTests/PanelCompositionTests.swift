@@ -97,6 +97,27 @@ struct PanelCompositionTests {
         #expect(ConnectionDot.spokenLabel(.fileFeeds) == MonitorWords.label)
     }
 
+    @Test func supervisedStartupKeepsLastKnownCounts() {
+        let store = Self.store()
+        let latest = Data(#"{"agents":{"lifecycle_counts":{"waiting":1,"active":2}}}"#.utf8)
+        let fallback = AgentMonitorFeed.reduce(latest, now: store.now, fileModifiedAt: store.now)
+        store.fallbackState = fallback.state
+        store.fallbackDetail = fallback.detail
+        store.core.handle(.disconnected(reason: "connect: Connection refused"))
+        store.supervisorState = .running(pid: 123)
+
+        #expect(store.connectionTitle == MonitorWords.starting)
+        #expect(store.connectionDescription == "Waiting for the first update.")
+        #expect(store.headerWord == "Needs you")
+        #expect(store.headerCounts == "1 waiting on you · 2 working")
+        #expect(store.screenBarFocus.word == "Needs you")
+
+        store.core.handle(.connected)
+        store.core.apply(.state(CoreState()))
+        #expect(store.isLive)
+        #expect(store.connectionTitle == MonitorWords.connected)
+    }
+
     static func session(_ id: String, provider: String = "claude", mode: String = "working",
                         since: Double = time - 120, group: String? = nil, worker: Bool = false,
                         unlinked: Bool = false, workers: Int = 0, ask: CoreAsk? = nil) -> CoreSession {

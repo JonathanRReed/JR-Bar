@@ -97,8 +97,8 @@ enum WindowContentLifecycle {
     static func hosting<Content: View>(_ rootView: Content, core: CoreModel,
                                        restart: (@MainActor () -> Void)?) -> NSViewController {
         hosting(VStack(spacing: 0) {
-            if !core.isLive, MonitorWords.isOffline(core.connection, supervisor: core.supervisorState) {
-                ServiceStoppedBanner(notice: MonitorWords.offlineNotice(core.connection, supervisor: core.supervisorState),
+            if !core.isLive, core.serviceIsOffline {
+                ServiceStoppedBanner(notice: core.offlineNotice(),
                                      restart: restart)
                     .padding(.horizontal, JRBarTokens.Space.lg)
                     .padding(.vertical, JRBarTokens.Space.sm)

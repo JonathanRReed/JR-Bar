@@ -233,7 +233,8 @@ final class OverviewStore {
             localSessions: roster.reduce(into: 0) { $0 += $1.session.remote ? 0 : 1 },
             connectedAt: core.connectedAt,
             time: time,
-            peers: core.state?.peers ?? [], devices: core.devices,
+            peers: core.state?.peers ?? [], devices: core.devices, devicesChecking: core.devicesChecking,
+            devicesStillChecking: core.devicesStillChecking, deviceInventoryError: core.deviceInventoryError,
             providers: core.usage,
             deck: core.deck?.device, deckEnabled: core.deck?.settings.enabled,
             service: core.serviceHeadline
@@ -248,7 +249,9 @@ final class OverviewStore {
             stateAge: core.stateAge(at: clock), stateStale: time.stale,
             localName: localName,
             localSessions: key.localSessions, peers: key.peers,
-            devices: key.devices, providers: key.providers, deck: key.deck, deckEnabled: key.deckEnabled,
+            devices: key.devices, devicesChecking: key.devicesChecking,
+            devicesStillChecking: key.devicesStillChecking, deviceInventoryError: key.deviceInventoryError,
+            providers: key.providers, deck: key.deck, deckEnabled: key.deckEnabled,
             service: key.service
         ), now: clock)
         linksCache = (key, value)
@@ -268,6 +271,9 @@ final class OverviewStore {
         var time: LinksTime
         var peers: [CorePeer]
         var devices: [CoreDevice]
+        var devicesChecking: Bool
+        var devicesStillChecking: Bool
+        var deviceInventoryError: String?
         var providers: [CoreProviderUsage]
         var deck: DeckDevice?
         var deckEnabled: Bool?

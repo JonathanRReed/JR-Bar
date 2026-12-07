@@ -1621,6 +1621,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         _ = core.aggregate
         _ = core.usage
         _ = core.devices
+        _ = core.devicesChecking
+        _ = core.deviceInventoryError
         _ = core.escalation
         _ = core.unseenCompletions
         _ = core.hiddenCount
@@ -1635,6 +1637,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let core else { return }
         withObservationTracking {
             _ = core.connection
+            _ = core.supervisedStartup
             Self.observedAppFacts(core)
             _ = core.lights
             _ = ScreenBarLiveStatus.shared.motionNote
@@ -1703,10 +1706,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             refreshScreenBarFacts()
             rearmAskAgeTick()
         }
-        if changes.contains(.devices) { screenBar?.hardware = core.isLive ? core.devices : nil }
+        if changes.contains(.devices) { screenBar?.hardware = AppCoreRefresh.screenBarHardware(core) }
         refreshPackagedHooksIfNeeded(core: core)
         statusItem.setCore(connection: core.connection, hasState: core.state != nil, isLive: core.isLive,
-                           supervisor: store?.supervisorState)
+                           supervisor: store?.supervisorState, startup: core.supervisedStartup)
         let live = core.isLive
         if rosterChanged, live { askAnnouncer.note(core.asks) }
         if wasLive, !live { events?.reset() }

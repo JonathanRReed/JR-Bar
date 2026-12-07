@@ -499,6 +499,21 @@ unless a newer request is now pending. These checks establish transport
 availability, not a new state reading; a quiet responsive daemon retains
 its deduplicated state.
 
+When `devices_loading` is true, the daemon is checking for physical
+devices. The Screen Bar can already appear in `devices`. The daemon
+continues to publish agents, asks and usage. After eight seconds,
+`devices_loading_slow` tells the app the check is still running.
+A scan can finish after this deadline. Success clears both flags.
+A read failure clears the flags and sets `devices_error` to the reason.
+The daemon retries and clears the error on success. These fields are
+optional. A full state without a field or a delta with a null slice
+clears it. Commands that depend on the physical inventory return
+`checking_devices` while the check runs and `devices_unavailable` while
+the error is present. `what_plays` can return the mix catalog throughout.
+Mounts already present when the first scan starts stay quiet unless they
+unmount during the scan. Devices that arrive after the scan starts can
+produce a `device_connected` event.
+
 ```json
 {"t":"state","v":1,"generation":4812,"now":1788982892.4,
  "aggregate":{"mode":"needs_you","needs_you":1,"active":1,"ready":1,"failed":0,"total":3},

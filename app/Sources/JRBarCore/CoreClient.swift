@@ -113,6 +113,7 @@ public final class CoreClient: @unchecked Sendable {
     }
 
     public let socketPath: String
+    public static let defaultReplyTimeout: TimeInterval = 10
     public let replyTimeout: TimeInterval
     /// How long a connected daemon may take to speak its `hello` before
     /// the client drops the socket and reconnects instead of parking at
@@ -186,7 +187,7 @@ public final class CoreClient: @unchecked Sendable {
     private var deliveredEventIDSet: Set<String> = []
     private let deliveredEventIDCap = 1024
 
-    public convenience init(socketPath: String = CoreSocketPath.resolve(), replyTimeout: TimeInterval = 10,
+    public convenience init(socketPath: String = CoreSocketPath.resolve(), replyTimeout: TimeInterval = CoreClient.defaultReplyTimeout,
                 helloTimeout: TimeInterval = 10, connectTimeout: TimeInterval = 5,
                 writeTimeout: TimeInterval = 5, idleProbeInterval: TimeInterval = 30,
                 replyClock: CoreReplyClock = .continuous,
@@ -197,7 +198,7 @@ public final class CoreClient: @unchecked Sendable {
                   replyClock: replyClock, auth: auth) { event, _ in handler(event) }
     }
 
-    init(socketPath: String = CoreSocketPath.resolve(), replyTimeout: TimeInterval = 10,
+    init(socketPath: String = CoreSocketPath.resolve(), replyTimeout: TimeInterval = CoreClient.defaultReplyTimeout,
                 helloTimeout: TimeInterval = 10, connectTimeout: TimeInterval = 5,
                 writeTimeout: TimeInterval = 5, idleProbeInterval: TimeInterval = 30,
                 replyClock: CoreReplyClock = .continuous,

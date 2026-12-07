@@ -99,6 +99,12 @@ public final class CoreModel {
     /// What the app's supervisor says about the daemon process, so every
     /// surface tells the same cause when the service is stopped.
     public var supervisorState: CoreSupervisor.State?
+    public enum SupervisedStartup: Equatable, Sendable {
+        case waiting, waitingLonger, receivedState
+    }
+    public private(set) var supervisedStartup: SupervisedStartup?
+    @ObservationIgnored private var supervisedChildPID: Int32?
+    @ObservationIgnored private var supervisedChildGeneration: UInt64 = 0
     public private(set) var hello: CoreHello?
     // Keep the stored name used by the app's unobserved snapshot reader.
     @ObservationIgnored private var _state: CoreState?
@@ -218,6 +224,9 @@ public final class CoreModel {
     /// only a change so its readers are not woken for nothing.
     private func refreshLive() {
         let live = connection.isConnected && hasStateForConnection && state != nil && stateRejected == nil
+        if live, supervisedStartup != .receivedState, let supervisedChildPID, stateIsFromChild(supervisedChildPID) {
+            supervisedStartup = .receivedState
+        }
         if isLive != live {
             isLive = live
             for changed in Array(livenessObservers.values) { changed(live) }
@@ -310,6 +319,38 @@ public final class CoreModel {
     }
 
     public func retryNow() { client?.retryNow() }
+
+    public func setSupervisedChild(_ pid: Int32?) {
+        guard pid != supervisedChildPID else { return }
+        supervisedChildPID = pid
+        supervisedChildGeneration &+= 1
+        guard let pid else {
+            supervisedStartup = nil
+            return
+        }
+        if isLive, stateIsFromChild(pid) {
+            supervisedStartup = .receivedState
+        } else {
+            supervisedStartup = .waiting
+            armFirstStateDeadline()
+        }
+    }
+
+    private func stateIsFromChild(_ pid: Int32) -> Bool {
+        let peer = hello?.pid.flatMap { Int32(exactly: $0) }
+        return CoreSocketPeer.isSupervised(peer: peer, supervised: pid)
+    }
+
+    private func armFirstStateDeadline() {
+        let generation = supervisedChildGeneration
+        replyClock.schedule(CoreClient.defaultReplyTimeout) { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.supervisedChildGeneration == generation,
+                      self.supervisedStartup != .receivedState else { return }
+                self.supervisedStartup = .waitingLonger
+            }
+        }
+    }
 
     func handle(_ event: CoreClient.Event, generation: UInt64) {
         guard clientGeneration == generation else { return }
@@ -1455,6 +1496,12 @@ public final class CoreModel {
     public private(set) var agentGroups: [CoreAgentGroup] = []
     public private(set) var asks: [CoreAsk] = []
     public private(set) var devices: [CoreDevice] = []
+    private var deviceInventoryPending = false
+    public var devicesChecking: Bool { isLive && deviceInventoryPending }
+    private var deviceInventorySlow = false
+    public var devicesStillChecking: Bool { devicesChecking && deviceInventorySlow }
+    private var inventoryError: String?
+    public var deviceInventoryError: String? { isLive ? inventoryError : nil }
     /// `state.usage.providers`.
     public private(set) var usage: [CoreProviderUsage] = []
     public private(set) var escalation: CoreEscalation?
@@ -1494,6 +1541,11 @@ public final class CoreModel {
         if includes(.asks) { assign(\.asks, state?.asks ?? []) }
         if includes(.agentGroups) { assign(\.agentGroups, state?.agentGroups ?? []) }
         if includes(.devices) { assign(\.devices, state?.devices ?? []) }
+        if includes(.deviceInventoryPending) {
+            assign(\.deviceInventoryPending, state?.deviceInventoryPending == true)
+        }
+        if includes(.deviceInventorySlow) { assign(\.deviceInventorySlow, state?.deviceInventorySlow == true) }
+        if includes(.deviceInventoryError) { assign(\.inventoryError, state?.deviceInventoryError) }
         if includes(.usage) { assign(\.usage, state?.usage?.providers ?? []) }
         if includes(.escalation) { assign(\.escalation, state?.escalation) }
         if includes(.unseenCompletions) { assign(\.unseenCompletions, state?.unseenCompletions ?? []) }

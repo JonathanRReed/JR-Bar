@@ -2016,10 +2016,13 @@ enum ScreenBarSourceLine {
     static func describe(live: Bool, mirrorSetting: Bool, stripPresent: Bool, phaseOffsetMs: Double?,
                          why: String?, rejection: String?, motionNote: String?, followingAlcove: Bool,
                          steppedAsideForVideo: Bool = false, cue: String? = nil,
-                         offlineFeed: OfflineFeed? = nil, service: String = MonitorWords.label) -> String {
+                         offlineFeed: OfflineFeed? = nil, devicesChecking: Bool = false,
+                         service: String = MonitorWords.label) -> String {
         var parts: [String] = []
         if !live {
             parts.append("\(service) · " + (offlineFeed ?? .strip).playing)
+        } else if devicesChecking {
+            parts.append("Checking for devices")
         } else if mirrorSetting, stripPresent {
             var mirror = "Mirroring the strip, phase-locked"
             if let offset = phaseOffsetMs, abs(offset) >= 1 {

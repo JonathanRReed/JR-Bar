@@ -252,6 +252,32 @@ struct WordsAndStatesAppTests {
         #expect(SettingsConnectionWords.line(core) == MonitorWords.unavailable)
     }
 
+    @Test("through start-up every surface says the start-up branch's words, never stopped")
+    func startupIsOneStory() async {
+        let clock = TestReplyClock()
+        let core = CoreModel(socketPath: "/tmp/jrbar-startup-unused.sock", replyClock: clock.clock)
+        let panel = PanelStore(core: core, draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.tests"))!,
+                               screenBarShown: false)
+        panel.supervisorState = .running(pid: 123)
+        core.supervisorState = .running(pid: 123)
+        core.handle(.connecting(attempt: 5))
+        func words() -> [String] {
+            let menu = StatusMenuLines.monitor(core.connection, hasState: false, supervisor: core.supervisorState,
+                                               startup: core.supervisedStartup)
+            return [panel.connectionTitle, menu, core.serviceHeadline, SettingsConnectionWords.line(core)]
+        }
+        #expect(words() == Array(repeating: MonitorWords.starting, count: 4))
+        #expect(panel.offlineNotice == nil)
+        #expect(!SettingsStore(core: core).serviceStopped)
+        #expect(UsageCenterStore(core: core).emptyState?.actionTitle == nil)
+
+        clock.advance(by: 10)
+        await drainMainQueue()
+        #expect(words() == Array(repeating: MonitorWords.startingSlowly, count: 4))
+        #expect(panel.offlineNotice == nil)
+        #expect(!SettingsStore(core: core).serviceStopped)
+    }
+
     /// Moments where nothing shows the process stopped, so no surface may say it did.
     private static let unproven: [Stopped] = [
         Stopped(name: "first attempt", connection: .connecting(attempt: 1), supervisor: nil),

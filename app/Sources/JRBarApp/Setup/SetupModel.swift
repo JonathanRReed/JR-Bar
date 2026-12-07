@@ -230,6 +230,7 @@ struct SetupModel {
     /// for the one offline notice every surface shares.
     var connection: () -> CoreModel.Connection = { .idle }
     var supervisor: () -> CoreSupervisor.State? = { nil }
+    var startup: () -> CoreModel.SupervisedStartup? = { nil }
     /// The Agents step's rows — `health.detected` / `health.hooks` flattened.
     var agents: () -> [SetupAgent] = { [] }
     /// The usage questions for the providers found on this Mac, one each,
@@ -314,6 +315,7 @@ extension SetupModel {
         model.monitorLive = { [weak core] in core?.isLive ?? false }
         model.connection = { [weak core] in core?.connection ?? .idle }
         model.supervisor = { [weak core] in core?.supervisorState }
+        model.startup = { [weak core] in core?.supervisedStartup }
         model.agents = { [weak core] in
             guard let core else { return [] }
             let document = SettingsDocument(core.settings?.document ?? .object([:]))

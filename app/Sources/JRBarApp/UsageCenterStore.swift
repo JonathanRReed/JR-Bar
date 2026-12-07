@@ -863,7 +863,7 @@ final class UsageCenterStore {
                               text: "Agents appear here once the \(SurfaceWords.backgroundService) reports them. Choose which ones to watch.",
                               actionTitle: "Choose \(SettingsPageNames.agents.lowercased())")
         }
-        guard MonitorWords.isOffline(core.connection, supervisor: core.supervisorState) else {
+        guard core.serviceIsOffline else {
             return EmptyState(title: core.serviceHeadline, text: "Usage will show here with its first update.",
                               actionTitle: nil)
         }
@@ -874,8 +874,7 @@ final class UsageCenterStore {
 
     /// The one offline notice, with what this window still shows.
     var offlineNotice: MonitorWords.OfflineNotice {
-        MonitorWords.offlineNotice(core.connection, supervisor: core.supervisorState,
-                                   kept: providers.isEmpty ? nil : MonitorWords.keptLine("readings"))
+        core.offlineNotice(kept: providers.isEmpty ? nil : MonitorWords.keptLine("readings"))
     }
 
     /// Restart the background service: the shared action, wired by the window's
