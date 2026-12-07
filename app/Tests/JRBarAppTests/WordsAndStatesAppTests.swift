@@ -239,6 +239,18 @@ struct WordsAndStatesAppTests {
         #expect(offline == nil)
     }
 
+    @Test("an update that cannot be read has one name on the panel and everywhere else")
+    func rejectedUpdateTitle() {
+        let core = CoreModel()
+        core.handle(.connected)
+        core.apply(.state(CoreState()))
+        core.handle(.stateRejected("synthetic bad frame"))
+        let panel = PanelStore(core: core, draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.tests"))!,
+                               screenBarShown: false)
+        #expect(panel.connectionTitle == MonitorWords.unavailable)
+        #expect(panel.connectionTitle == core.serviceHeadline)
+    }
+
     /// Moments where nothing shows the process stopped, so no surface may say it did.
     private static let unproven: [Stopped] = [
         Stopped(name: "first attempt", connection: .connecting(attempt: 1), supervisor: nil),

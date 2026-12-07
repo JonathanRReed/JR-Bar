@@ -672,6 +672,8 @@ final class PanelStore {
     /// shared words: "Starting the background service…", "Reconnecting…", "Not connected".
     var connectionTitle: String {
         if case .backingOff = supervisorState { return MonitorWords.reconnecting }
+        // Connected, with an update that cannot be read, is not "Connected".
+        if core.connection == .connected, core.stateRejected != nil { return core.serviceHeadline }
         return MonitorWords.connection(core.connection, hasState: core.state != nil)
     }
 
