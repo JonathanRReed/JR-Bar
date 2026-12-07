@@ -492,6 +492,7 @@ struct UsageGraphView: View {
 
     private static let readoutDay: DateFormatter = {
         let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "EEE, MMM d"
         return formatter
     }()

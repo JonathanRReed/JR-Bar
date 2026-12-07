@@ -3,6 +3,12 @@ import Testing
 @testable import JRBarCore
 
 struct NonGregorianISODateTests {
+
+    @Test func invalidGregorianDaysAreRejected() {
+        #expect(HistoryDayParse.date("2026-02-31") == nil)
+        #expect(HistoryDayParse.date("2026--02-01") == nil)
+        #expect(HistoryDayParse.date("2028-02-29") != nil)
+    }
     @Test("HistoryDayParse.date interprets YYYY-MM-DD in Gregorian even under Buddhist and Japanese calendars")
     func historyDayParseNonGregorian() throws {
         var gregorian = Calendar(identifier: .gregorian)

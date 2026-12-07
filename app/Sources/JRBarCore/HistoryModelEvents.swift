@@ -168,10 +168,15 @@ public enum HistoryDayParse {
     /// The daemon's dates are Gregorian whatever calendar the person reads
     /// in, so they are placed on a Gregorian calendar in `calendar`'s zone.
     public static func date(_ iso: String, calendar: Calendar = .current) -> Date? {
-        let parts = iso.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return wireCalendar(timeZone: calendar.timeZone)
-            .date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        let parts = iso.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } }),
+              let year = Int(parts[0]), (1...9999).contains(year),
+              let month = Int(parts[1]), (1...12).contains(month),
+              let day = Int(parts[2]), (1...31).contains(day) else { return nil }
+        let gregorian = wireCalendar(timeZone: calendar.timeZone)
+        let components = DateComponents(year: year, month: month, day: day)
+        guard components.isValidDate(in: gregorian) else { return nil }
+        return gregorian.date(from: components)
     }
 
     /// `2026-09-16T14:00` (a usage hour key) → that local hour; nil for
