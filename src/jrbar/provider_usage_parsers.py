@@ -131,7 +131,9 @@ def _snapshot(
         state=ProviderSourceState.READY,
         reason_code=None,
         action_label=None,
-        lanes=lanes,
+        # Every parser builds its reading here, so one window a provider
+        # names twice can never refuse the whole reading.
+        lanes=_distinct_lanes(list(lanes)),
         input_tokens=input_tokens,
         cached_input_tokens=cached_input_tokens,
         output_tokens=output_tokens,
@@ -147,6 +149,33 @@ def _snapshot(
 #: Codex windows. Mirrors ``usage_stats.CODEX_ACCOUNT_LIMIT_IDS``; kept here
 #: so this module stays importable on its own.
 CODEX_ACCOUNT_LIMIT_IDS = frozenset({"codex"})
+
+
+#: The length of each named period, in minutes.
+PERIOD_MINUTES = {
+    "five-hour": 5 * 60,
+    "daily": 24 * 60,
+    "weekly": 7 * 24 * 60,
+    "monthly": 30 * 24 * 60,
+}
+
+
+def _window_minutes(stated: float | None, period: str | None) -> float | None:
+    """A lane's window length: what the provider stated, else the length of
+    the period the parser recognised (``five-hour``, ``daily``, ``weekly``,
+    ``monthly``), else None. Never guessed from anything else."""
+    from .provider_usage_platform import MAX_WINDOW_MINUTES
+
+    if stated is not None and 0.0 < stated <= MAX_WINDOW_MINUTES:
+        return float(stated)
+    return None if period is None else PERIOD_MINUTES.get(period)
+
+
+def _ascii_slug(value: str, fallback: str) -> str:
+    """Lowercase letters, digits and single hyphens, at most 48 characters:
+    always a valid piece of a lane id, whatever a provider names a group."""
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower())[:48].strip("-")
+    return slug or fallback
 
 
 def _slug(value: str, fallback: str) -> str:
@@ -289,6 +318,7 @@ def parse_codex_usage(
                     else source_id
                 ),
                 known_lane_ids={"five-hour", "weekly"},
+                window_minutes=_window_minutes(minutes, horizon[0] if horizon is not None else None),
             )
         )
     return _snapshot(
@@ -353,6 +383,10 @@ def parse_claude_usage(
                 reset_at=_reset_epoch(entry.get("resets_at", entry.get("reset_at"))),
                 source_id="claude-oauth",
                 known_lane_ids={"five-hour", "weekly", "weekly-opus", "weekly-sonnet"},
+                window_minutes=_window_minutes(
+                    _number(entry.get("window_minutes")),
+                    lane_id if lane_id in {"five-hour", "weekly"} else None,
+                ),
             )
         )
     return _snapshot(
@@ -378,6 +412,15 @@ def parse_cursor_usage(payload: object, *, observed_at: float) -> ProviderUsageS
     if isinstance(reset_value, str) and re.fullmatch(r"[0-9]{10,16}", reset_value):
         reset_value = int(reset_value)
     reset = _reset_epoch(reset_value)
+    start_value = payload.get("billingCycleStart", payload.get("billing_cycle_start"))
+    if isinstance(start_value, str) and re.fullmatch(r"[0-9]{10,16}", start_value):
+        start_value = int(start_value)
+    cycle_start = _reset_epoch(start_value)
+    cycle_minutes = (
+        _window_minutes((reset - cycle_start) / 60.0, None)
+        if reset is not None and cycle_start is not None and reset > cycle_start
+        else None
+    )
     plan = payload.get("planUsage", payload.get("plan"))
     dashboard = plan if isinstance(plan, dict) else {}
     split_dashboard = "autoPercentUsed" in dashboard or "apiPercentUsed" in dashboard
@@ -411,6 +454,7 @@ def parse_cursor_usage(payload: object, *, observed_at: float) -> ProviderUsageS
             feature=lane_id,
             bindable=True,
             source_id="cursor-account-api",
+            window_minutes=cycle_minutes,
         ))
     extra_cents = _number(
         payload.get("extraUsageCents", payload.get("extra_usage_cents"))
@@ -491,6 +535,7 @@ def parse_devin_usage(payload: object, *, observed_at: float) -> ProviderUsageSn
                 feature=None,
                 bindable=True,
                 source_id="devin-account-api",
+                window_minutes=_window_minutes(None, lane_id),
             )
         )
     organization = payload.get("organization")
@@ -536,6 +581,13 @@ def parse_grok_usage(payload: object, *, observed_at: float) -> ProviderUsageSna
     )
     if reset is None:
         reset = _reset_epoch(config.get("billingPeriodEnd"))
+    period = config.get("currentPeriod") if isinstance(config.get("currentPeriod"), dict) else {}
+    period_start = _reset_epoch(period.get("start", config.get("billingPeriodStart")))
+    period_minutes = (
+        _window_minutes((reset - period_start) / 60.0, None)
+        if reset is not None and period_start is not None and reset > period_start
+        else None
+    )
     cycle_seconds = None if reset is None else reset - observed_at
     if cycle_seconds is not None and 4 * 86400 <= cycle_seconds <= 10 * 86400:
         label = "Weekly"
@@ -555,6 +607,7 @@ def parse_grok_usage(payload: object, *, observed_at: float) -> ProviderUsageSna
         feature="credits",
         bindable=True,
         source_id="grok-billing",
+        window_minutes=period_minutes,
     )
     raw_plan = config.get("planName", config.get("tier", payload.get("plan")))
     # SuperGrok's usage-limit reset coupons usually live on a separate
@@ -610,10 +663,15 @@ def parse_antigravity_usage(
     if not isinstance(groups, list):
         raise ValueError("Antigravity payload has no quota groups")
     lanes: list[UsageLane] = []
+    #: Which group first claimed each pool. A second group that maps to the
+    #: same pool ("Gemini Pro" and "Gemini Flash") is a different limit, so
+    #: it keeps its own lanes under its own name instead of clashing.
+    pool_owner: dict[str, str] = {}
     for group in groups[:16]:
         if not isinstance(group, dict):
             continue
-        group_name = str(group.get("displayName") or "").lower()
+        display_name = str(group.get("displayName") or "").strip()[:64]
+        group_name = display_name.lower()
         buckets = group.get("buckets")
         if not isinstance(buckets, list):
             continue
@@ -623,6 +681,7 @@ def parse_antigravity_usage(
             bucket_id = str(bucket.get("bucketId") or bucket.get("displayName") or "")
             bucket_text = f"{bucket_id} {bucket.get('displayName') or ''}".lower()
             pool_text = f"{group_name} {bucket_text}"
+            bindable = True
             if re.search(r"(?<![a-z0-9])argon(?![a-z0-9])", pool_text):
                 prefix, scope, model = "Gemini 4 Argon", "gemini-argon", "gemini-4-argon"
             elif "gemini" in group_name:
@@ -630,7 +689,16 @@ def parse_antigravity_usage(
             elif "claude" in group_name or "gpt" in group_name:
                 prefix, scope, model = "Claude + GPT", "claude-gpt", None
             else:
-                continue
+                # A group this parser does not know is still a real limit:
+                # shown under its own name, never driving the lights.
+                prefix = display_name or "Other models"
+                scope = "other-" + _ascii_slug(group_name, "models")
+                model, bindable = None, False
+            owner = pool_owner.setdefault(scope, group_name)
+            if owner != group_name and display_name:
+                prefix = display_name
+                scope = f"{scope}-{_ascii_slug(group_name, 'group')}"
+                bindable = False
             # The bucket's own `window` field is the cadence when it states one;
             # a name like "Limit Remaining" says nothing about length.
             stated = _antigravity_stated_cadence(bucket.get("window"))
@@ -645,6 +713,11 @@ def parse_antigravity_usage(
             elif stated is None and "session" in str(bucket.get("displayName") or "").lower():
                 window = "session"
                 window_label = "Session"
+            elif scope.startswith("other-") and not re.search(
+                r"(?<![a-z0-9])(?:5|five)[\s_-]*h(?:ours?)?(?![a-z0-9])", bucket_text
+            ):
+                window = "unknown-" + _ascii_slug(bucket_id.lower(), "quota")
+                window_label = ""
             elif scope == "gemini-argon" and not re.search(
                 r"(?<![a-z0-9])(?:5|five)[\s_-]*h(?:ours?)?(?![a-z0-9])", bucket_text
             ):
@@ -662,7 +735,7 @@ def parse_antigravity_usage(
                 UsageLane(
                     provider_id="antigravity",
                     lane_id=f"{scope}-{window}",
-                    label=f"{prefix} {window_label}",
+                    label=f"{prefix} {window_label}".rstrip(),
                     remaining_percent=(
                         None
                         if fraction is None
@@ -674,8 +747,9 @@ def parse_antigravity_usage(
                     scope=scope,
                     model=model,
                     feature=None,
-                    bindable=True,
+                    bindable=bindable,
                     source_id="antigravity-app",
+                    window_minutes=_window_minutes(None, window),
                 )
             )
     raw_plan = (
@@ -847,9 +921,9 @@ def parse_gemini_usage(
 #: subscription's own limits, so both may drive the lights. The monthly
 #: figure is shown as detail only.
 _OPENCODE_GO_WINDOWS = (
-    ("rolling", "go-rolling", "5-hour", True),
-    ("weekly", "go-weekly", "Weekly", True),
-    ("monthly", "go-monthly", "Monthly", False),
+    ("rolling", "go-rolling", "5-hour", True, "five-hour"),
+    ("weekly", "go-weekly", "Weekly", True, "weekly"),
+    ("monthly", "go-monthly", "Monthly", False, "monthly"),
 )
 
 #: Lanes a provider reports only for reference, which the app lists as a
@@ -879,7 +953,7 @@ def parse_opencode_go_usage(
         raise ValueError("invalid OpenCode Go usage payload")
     usage = payload["usage"]
     lanes: list[UsageLane] = []
-    for key, lane_id, label, bindable in _OPENCODE_GO_WINDOWS:
+    for key, lane_id, label, bindable, period in _OPENCODE_GO_WINDOWS:
         entry = usage.get(key)
         if not isinstance(entry, dict):
             continue
@@ -898,6 +972,7 @@ def parse_opencode_go_usage(
                 feature=None,
                 bindable=bindable,
                 source_id="opencode-go-api",
+                window_minutes=_window_minutes(None, period),
             )
         )
     return _snapshot(

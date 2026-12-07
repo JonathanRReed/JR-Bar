@@ -15,6 +15,12 @@ _PROVIDER_ID = re.compile(r"[a-z][a-z0-9-]{0,31}\Z")
 _LANE_ID = re.compile(r"[a-z0-9][a-z0-9._:-]{0,127}\Z")
 _SOURCE_INSTANCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._~:-]{0,63}\Z")
 _MAX_LANES: Final = 64
+#: The longest window a lane may state: a year. Anything longer is a
+#: misread number, not a quota period.
+MAX_WINDOW_MINUTES: Final = 366 * 24 * 60
+#: A window this long is a weekly one, whatever the lane is called: six to
+#: eight days, so a "7d" lane and a "weekly" lane are judged alike.
+WEEKLY_WINDOW_MINUTES: Final = (6 * 24 * 60, 8 * 24 * 60)
 DEFAULT_SOURCE_INSTANCE_ID: Final = "default"
 
 
@@ -59,6 +65,14 @@ class ProviderDescriptor:
     supports_browser_sources: bool
     supports_local_tokens: bool
     supports_quota: bool
+    #: True when every reading this provider's collector makes names the
+    #: account it was read for (a private ``account_discriminator``). For
+    #: such a provider a reading WITHOUT one proves nothing about the
+    #: account, so it is never compared with, kept for or restored over any
+    #: other reading (``same_account``). False for a provider that names its
+    #: account only sometimes or never; its readings follow the same rule by
+    #: whatever they do name.
+    names_account: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -77,6 +91,7 @@ class ProviderDescriptor:
             or type(self.supports_browser_sources) is not bool
             or type(self.supports_local_tokens) is not bool
             or type(self.supports_quota) is not bool
+            or type(self.names_account) is not bool
         ):
             raise ValueError("invalid provider descriptor")
 
@@ -93,10 +108,13 @@ _PROVIDER_DESCRIPTORS: Final = (
     ProviderDescriptor(
         "claude",
         "Claude",
-        ("claude-keychain", "claude-oauth", "claude-transcripts", "claude-browser"),
+        ("claude-keychain", "claude-oauth", "claude-transcripts"),
+        # No Claude collector reads a browser session.
+        False,
         True,
         True,
-        True,
+        # The account is the email in ~/.claude.json, salted and hashed.
+        names_account=True,
     ),
     ProviderDescriptor(
         "cursor",
@@ -117,10 +135,13 @@ _PROVIDER_DESCRIPTORS: Final = (
     ProviderDescriptor(
         "grok",
         "Grok",
-        ("grok-auth", "grok-rpc", "grok-billing", "grok-browser"),
+        ("grok-auth", "grok-rpc", "grok-billing"),
+        # No Grok collector reads a browser session.
+        False,
         True,
         True,
-        True,
+        # The account is the email on the CLI sign-in, salted and hashed.
+        names_account=True,
     ),
     ProviderDescriptor(
         "gemini",
@@ -135,7 +156,8 @@ _PROVIDER_DESCRIPTORS: Final = (
         "Antigravity",
         ("antigravity-app", "agy-server", "antigravity-oauth"),
         False,
-        True,
+        # Antigravity keeps no token history on this Mac.
+        False,
         True,
     ),
     ProviderDescriptor(
@@ -147,6 +169,7 @@ _PROVIDER_DESCRIPTORS: Final = (
         False,
         True,
         True,
+        names_account=True,
     ),
     ProviderDescriptor(
         "factory",
@@ -155,23 +178,32 @@ _PROVIDER_DESCRIPTORS: Final = (
         False,
         False,
         True,
+        # The account is the user and organization ids on the sign-in.
+        names_account=True,
     ),
     ProviderDescriptor(
         "openai-api",
         "OpenAI API",
         ("openai-admin-key", "openai-usage-api"),
         False,
-        True,
-        True,
+        # Its token totals come from OpenAI's servers, not from this Mac.
+        False,
+        # The organization usage API reports tokens and cost, never a quota
+        # window, so the card says "no quota source" rather than an empty meter.
+        False,
     ),
+    # Kimi and Kilo track credential provenance. Kiro names its profile.
     ProviderDescriptor(
         "kimi", "Kimi Code", ("kimi-code-api", "kimi-web", "kimi-cli"), False, False, True,
+        names_account=True,
     ),
     ProviderDescriptor(
         "kilo", "Kilo", ("kilo-cli", "kilo-api"), False, False, True,
+        names_account=True,
     ),
     ProviderDescriptor(
         "kiro", "Kiro", ("kiro-cli-api",), False, False, True,
+        names_account=True,
     ),
 )
 
@@ -199,6 +231,12 @@ class UsageLane:
     feature: str | None
     bindable: bool
     source_id: str
+    #: How long this lane's window is, in minutes, when the provider says so
+    #: or the parser knows it (a 5-hour window, a 7-day window, a billing
+    #: period with a stated start and end). Pace and the weekly-reset rule
+    #: read the period from here, not from the lane's name. None means the
+    #: length is unknown, and nothing is inferred from it.
+    window_minutes: float | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -227,6 +265,13 @@ class UsageLane:
             or float(self.reset_at) < 0.0
         ):
             raise ValueError("reset_at must be a finite nonnegative timestamp")
+        if self.window_minutes is not None and (
+            isinstance(self.window_minutes, bool)
+            or not isinstance(self.window_minutes, (int, float))
+            or not math.isfinite(float(self.window_minutes))
+            or not 0.0 < float(self.window_minutes) <= MAX_WINDOW_MINUTES
+        ):
+            raise ValueError("window_minutes must be a positive length of at most a year")
         if self.model is not None and (
             not isinstance(self.model, str) or not self.model.strip()
         ):
@@ -245,6 +290,83 @@ class UsageLane:
             "reset_at",
             None if self.reset_at is None else float(self.reset_at),
         )
+        object.__setattr__(
+            self,
+            "window_minutes",
+            None if self.window_minutes is None else float(self.window_minutes),
+        )
+
+
+def same_account(before: ProviderUsageSnapshot, after: ProviderUsageSnapshot) -> bool:
+    """Whether two readings of one provider were read for the same account.
+
+    The one rule every usage consumer applies before it compares, keeps or
+    restores a reading against another: threshold crossings, reset detection
+    and confirmation, the edge baseline, the last good reading and saved
+    state. A reading from a different account never alerts against, merges
+    with or restores over another account's reading.
+
+    - The private account names (``account_discriminator``) must be equal:
+      two different ones are two accounts, and a named reading cannot be
+      tied to an unnamed one.
+    - The display labels (``account_label``) must be equal too: a reading
+      that says it is for another email is for another account.
+    - A provider whose descriptor says it names its account on every reading
+      (``names_account``) proves nothing with an unnamed reading, so such a
+      reading matches nothing.
+
+    A provider that names no account at all (no discriminator, no label) is
+    therefore one account per source instance, which is all it can show.
+    """
+    if before.identity != after.identity:
+        return False
+    return accounts_match(
+        after.provider_id,
+        before.account_discriminator,
+        before.account_label,
+        after.account_discriminator,
+        after.account_label,
+    )
+
+
+def accounts_match(
+    provider_id: str,
+    before_discriminator: str | None,
+    before_label: str | None,
+    after_discriminator: str | None,
+    after_label: str | None,
+) -> bool:
+    """``same_account`` on the account fields alone, for records (a saved
+    reset candidate) that carry the fields but not a whole snapshot."""
+    if before_discriminator != after_discriminator or before_label != after_label:
+        return False
+    return after_discriminator is not None or not provider_descriptor(provider_id).names_account
+
+
+def may_carry_forward(previous: ProviderUsageSnapshot, failure: ProviderUsageSnapshot) -> bool:
+    """Whether a failed read may show ``previous`` as its last good reading,
+    marked stale.
+
+    ``same_account`` for a read that failed: the private account names must
+    be equal, and a provider that always names its account carries nothing
+    for a failure that names none. A failure seldom learns the account's
+    display name, so a missing label says nothing; a label that differs
+    names another account, and that account never shows these numbers.
+    """
+    if previous.identity != failure.identity:
+        return False
+    if previous.account_discriminator != failure.account_discriminator:
+        return False
+    if failure.provider_id == "codex" and failure.reason_code == "account_identity_unavailable":
+        return False
+    if failure.account_discriminator is None and provider_descriptor(failure.provider_id).names_account:
+        return False
+    return failure.account_label is None or failure.account_label == previous.account_label
+
+
+def names_an_account(snapshot: ProviderUsageSnapshot) -> bool:
+    """Whether a reading says which account it is for at all."""
+    return snapshot.account_discriminator is not None or snapshot.account_label is not None
 
 
 def account_display_label(value: object) -> str | None:
@@ -303,7 +425,6 @@ class ProviderUsageSnapshot:
     #: only when an older reading is carried forward, and never invented.
     read_at: float | None = None
     token_history_state: str | None = None
-    account_id: str | None = None
 
     def __post_init__(self) -> None:
         provider_descriptor(self.provider_id)
@@ -433,6 +554,7 @@ def normalize_dynamic_lane(
     scope: str = "all",
     model: str | None = None,
     feature: str | None = None,
+    window_minutes: float | None = None,
 ) -> UsageLane:
     known = lane_id in known_lane_ids
     inferred_model = model or _model_from_lane(lane_id, label)
@@ -447,7 +569,52 @@ def normalize_dynamic_lane(
         feature=feature,
         bindable=known,
         source_id=source_id,
+        window_minutes=window_minutes,
     )
+
+
+def is_weekly_window(lane: UsageLane) -> bool:
+    """Whether this lane's own window is a week long.
+
+    Read from the lane's stated window, so Factory's ``standard-7d`` and
+    Antigravity's ``gemini-weekly`` count alike. A lane that states no
+    window falls back to the canonical ids a reading saved before lanes
+    carried their window used.
+    """
+    minutes = lane_window_minutes(lane)
+    if minutes is None:
+        return False
+    low, high = WEEKLY_WINDOW_MINUTES
+    return low <= minutes <= high
+
+
+def lane_window_minutes(lane: object) -> float | None:
+    """The lane's window length in minutes, or None when it is unknown.
+
+    The lane's own ``window_minutes`` wins. A lane read before lanes carried
+    their window (a saved reading, a peer on an older build) falls back to
+    the canonical ids every parser used for those windows.
+    """
+    stated = getattr(lane, "window_minutes", None)
+    if isinstance(stated, (int, float)) and not isinstance(stated, bool) and stated > 0:
+        return float(stated)
+    return LEGACY_WINDOW_MINUTES_BY_LANE_ID.get(getattr(lane, "lane_id", ""))
+
+
+#: The window lengths older readings imply by their lane id alone. Only a
+#: fallback for lanes that do not state their window: a new parser states it
+#: on the lane instead of adding a row here.
+LEGACY_WINDOW_MINUTES_BY_LANE_ID: Final = {
+    "five-hour": 5 * 60,
+    "weekly": 7 * 24 * 60,
+    "weekly-opus": 7 * 24 * 60,
+    "weekly-sonnet": 7 * 24 * 60,
+    "fable-only": 7 * 24 * 60,
+    "monthly": 30 * 24 * 60,
+    "daily": 24 * 60,
+    "gemini-weekly": 7 * 24 * 60,
+    "claude-gpt-weekly": 7 * 24 * 60,
+}
 
 
 def select_authoritative_snapshot(
@@ -618,14 +785,20 @@ __all__ = [
     "ProviderSourceState",
     "ProviderUsageSnapshot",
     "UsageLane",
+    "accounts_match",
     "failure_snapshot",
     "is_invented_antigravity_lane",
     "is_invented_antigravity_reading",
+    "is_weekly_window",
+    "lane_window_minutes",
+    "may_carry_forward",
     "most_constrained_lane",
+    "names_an_account",
     "normalize_dynamic_lane",
     "provider_descriptor",
     "provider_descriptors",
     "provider_status_line",
     "provider_usage_identity",
+    "same_account",
     "select_authoritative_snapshot",
 ]

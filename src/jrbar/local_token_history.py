@@ -15,8 +15,8 @@ The formats come from ccusage's MIT adapters, read as documentation:
   session already recorded and are skipped.
 - Grok: ``$GROK_HOME`` or ``~/.grok/sessions/**/updates.jsonl``, only
   ``turn_completed`` updates, where ``inputTokens`` includes cached reads.
-- Gemini CLI: ``~/.gemini/tmp/*/chats/*.json``, ``messages[]`` of type
-  ``gemini`` with ``tokens.{input, output, cached, thoughts, tool}``.
+- Gemini CLI: JSON and JSONL under ``~/.gemini/tmp/*/chats/``, messages of
+  type ``gemini`` with ``tokens.{input, output, cached, thoughts, tool}``.
 - OpenClaw: ``$OPENCLAW_DIR`` or ``~/.openclaw``, session JSONL and the
   per-agent ``agents/*/agent/openclaw-agent.sqlite`` ``transcript_events``,
   which win over a migrated JSONL copy of the same event.
@@ -36,11 +36,21 @@ import math
 import os
 import sqlite3
 from collections.abc import Iterable, Iterator, Mapping
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+#: The record shape every reader here emits. It is part of the token index's
+#: format (``token_history_index.semantics``), so changing it rebuilds the
+#: whole index, Claude and Codex included; it stays put.
 PARSER_VERSION = 1
+#: What each reader makes of its files. A change to one reader bumps its
+#: entry, and the index drops that provider's stored rows and reads its files
+#: again, so a fix never leaves old rows beside new ones.
+#: 2 (2026-12-06): a timestamp without a zone is UTC, not local time, and
+#: Gemini's tool-use prompt tokens count as input.
+#: Gemini 3 reads the last version of each message in JSONL chats.
+PROVIDER_PARSER_VERSIONS = {"pi": 2, "grok": 2, "gemini": 3, "openclaw": 2}
 
 LOCAL_HISTORY_PROVIDERS = ("pi", "grok", "gemini", "openclaw")
 MAX_FILES = 4000
@@ -119,7 +129,12 @@ def _epoch(value: object) -> float | None:
         return number / 1000.0 if number > 1e11 else number
     if isinstance(value, str) and value.strip():
         try:
-            return datetime.fromisoformat(value.strip().replace("Z", "+00:00")).timestamp()
+            stamp = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            # A stamp without a zone was written in UTC (a tool's utcnow());
+            # read as local time it would move every record by the offset.
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            return stamp.timestamp()
         except (ValueError, OverflowError, OSError):
             return None
     return None
@@ -304,7 +319,9 @@ def _gemini_tokens(tokens: dict) -> tuple[int, int, int]:
     """(uncached input, cached, output) from a Gemini ``tokens`` block.
 
     When ``total`` shows the cached tokens were already inside ``input``,
-    they are taken out of it so no token counts twice."""
+    they are taken out of it so no token counts twice. ``tool`` is the
+    prompt the model read back from tool results, billed as input, so it
+    joins the input; ``thoughts`` are billed as output."""
     input_tokens = _number(tokens.get("input", tokens.get("prompt")))
     output = _number(tokens.get("output", tokens.get("candidates")))
     cached = _number(tokens.get("cached"))
@@ -314,39 +331,56 @@ def _gemini_tokens(tokens: dict) -> tuple[int, int, int]:
     inclusive = input_tokens + output + thoughts + tool
     if cached and isinstance(total, (int, float)) and int(total) == inclusive:
         input_tokens = max(0, input_tokens - cached)
-    return input_tokens, cached, output + thoughts
+    return input_tokens + tool, cached, output + thoughts
+
+
+def _gemini_record(message: dict, session: str, fallback: float | None, since_epoch: float, key: str) -> tuple | None:
+    tokens = message.get("tokens")
+    if message.get("type") != "gemini" or not isinstance(tokens, dict):
+        return None
+    epoch = _epoch(message.get("timestamp")) or fallback
+    if epoch is None or epoch < since_epoch:
+        return None
+    uncached, cached, output = _gemini_tokens(tokens)
+    model = message.get("model") if isinstance(message.get("model"), str) else "gemini"
+    return ("gemini", session, model[:128], epoch, uncached, cached, 0, output, key)
 
 
 def scan_gemini_records(root: Path, since_epoch: float, *, files=None) -> list[tuple]:
     records = []
     if not root.is_dir():
         return records
-    for path in (_files(root, "*.json", since_epoch) if files is None else files):
+    if files is None:
+        files = (*_files(root, "*.json", since_epoch),
+                 *_files(root, "*.jsonl", since_epoch, MAX_STREAMED_FILE_BYTES))
+    for path in files:
         if path.parent.name != "chats":
             continue
-        try:
-            document = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, ValueError):
-            continue
-        if not isinstance(document, dict) or not isinstance(document.get("messages"), list):
-            continue
+        jsonl = path.suffix == ".jsonl"
+        if jsonl:
+            messages = _json_lines(path)
+            document = next(messages, {})
+        else:
+            try:
+                document = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, ValueError):
+                continue
+            if not isinstance(document, dict) or not isinstance(document.get("messages"), list):
+                continue
+            messages = document["messages"]
         session = f"gemini:{document.get('sessionId') or path.stem}"
         fallback = _epoch(document.get("startTime")) or _epoch(document.get("lastUpdated"))
-        for index, message in enumerate(document["messages"]):
-            if not isinstance(message, dict) or message.get("type") != "gemini":
+        by_message = {}
+        for index, message in enumerate(messages):
+            if not isinstance(message, dict):
                 continue
-            tokens = message.get("tokens")
-            if not isinstance(tokens, dict):
-                continue
-            epoch = _epoch(message.get("timestamp")) or fallback
-            if epoch is None or epoch < since_epoch:
-                continue
-            uncached, cached, output = _gemini_tokens(tokens)
-            model = message.get("model") if isinstance(message.get("model"), str) else "gemini"
-            records.append(
-                ("gemini", session, model[:128], epoch, uncached, cached, 0, output,
-                 f"gemini:{session}:{message.get('id') or index}")
-            )
+            message_id = message.get("id")
+            key = message_id if jsonl and isinstance(message_id, str) and message_id else index
+            by_message.pop(key, None)
+            record = _gemini_record(message, session, fallback, since_epoch, f"gemini:{session}:{message_id or index}")
+            if record is not None:
+                by_message[key] = record
+        records.extend(by_message.values())
     return records
 
 
@@ -440,6 +474,7 @@ def scan_local_records(
 
 __all__ = [
     "LOCAL_HISTORY_PROVIDERS",
+    "PROVIDER_PARSER_VERSIONS",
     "roots",
     "scan_gemini_records",
     "scan_grok_records",

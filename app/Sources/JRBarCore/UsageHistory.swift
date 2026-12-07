@@ -340,6 +340,13 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     /// Tokens and dollars per model over the range, most tokens first —
     /// empty from a daemon that predates the split.
     public var models: [UsageHistoryModel] = []
+    /// Where the rows come from: `local` (this Mac's own records) or `none`
+    /// (this provider keeps no token history here). Nil from a daemon that
+    /// predates the field, which is read as `local`.
+    public var historySource: String?
+    /// False when this provider keeps no token history on this Mac: its zero
+    /// rows are an absence, not a quiet range.
+    public var hasLocalSource: Bool { historySource != "none" }
 
     public init(provider: String, range: String, days: [UsageHistoryDay] = [], hours: [UsageHistoryHour] = [], pricing: UsagePricing? = nil,
                 account: UsageAccount? = nil, records: Int? = nil, partial: Bool = false,
@@ -361,6 +368,7 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case provider, range, days, hours, pricing, account, records, partial, stale, models
         case readingFiles = "reading_files"
+        case historySource = "history_source"
         case estimatedRecords = "estimated_records"
         case unpricedRecords = "unpriced_records"
         case unpricedModels = "unpriced_models"
@@ -382,6 +390,7 @@ public struct UsageHistory: Codable, Hashable, Sendable {
         unpricedRecords = (try? c.decodeIfPresent(Int.self, forKey: .unpricedRecords)) ?? 0
         unpricedModels = (try? c.decodeIfPresent([String].self, forKey: .unpricedModels)) ?? []
         models = (try? c.decodeIfPresent([UsageHistoryModel].self, forKey: .models)) ?? []
+        historySource = (try? c.decodeIfPresent(String.self, forKey: .historySource)) ?? nil
     }
 
     /// Newest day first, the days that carried anything — ccusage's daily

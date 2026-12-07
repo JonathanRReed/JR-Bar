@@ -258,3 +258,13 @@ def test_cli_auth_without_local_usage_history_does_not_claim_local_tokens() -> N
     assert by_id["kiro"].source_order == ("kiro-cli-api",)
     assert by_id["kiro"].supports_quota is True
     assert by_id["kiro"].supports_browser_sources is False
+
+
+def test_openai_api_says_it_has_no_quota_source() -> None:
+    """The organization usage API reports tokens and cost only."""
+    from jrbar.core_projection import _provider_supports_quota
+    from jrbar.provider_usage_parsers import parse_openai_api_usage
+    from tests.test_provider_usage_fixture_contract import CLOCK, _load
+
+    assert parse_openai_api_usage(_load("openai-api-usage.json"), observed_at=CLOCK).lanes == ()
+    assert _provider_supports_quota("openai-api") is False

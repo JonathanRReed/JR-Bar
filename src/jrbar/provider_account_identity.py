@@ -142,6 +142,24 @@ def grok_account_metadata(home: Path, email: object) -> tuple[str | None, str | 
     return normalized, f"grok-account-{digest}"
 
 
+def codex_account_discriminator(home: Path, account_id: object) -> str | None:
+    """Bind Codex's ChatGPT account id (from its own ``auth.json``) to a
+    private account identity. None when there is no account id (an API-key
+    sign-in) or no identity key; never derived from anything else."""
+    if not isinstance(account_id, str):
+        return None
+    normalized = account_id.strip()
+    if not normalized or len(normalized) > 256:
+        return None
+    salt = _identity_salt(Path(home))
+    if salt is None:
+        return None
+    digest = hmac.new(
+        salt, f"codex\0{normalized}".encode(), hashlib.sha256,
+    ).hexdigest()[:32]
+    return f"codex-account-{digest}"
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderAccountIdentityPresentation:
     """Only labels that are safe to hand to a renderer."""
@@ -250,6 +268,7 @@ def project_provider_account_identity(
 __all__ = [
     "ProviderAccountIdentityPresentation",
     "claude_account_metadata",
+    "codex_account_discriminator",
     "configured_user_alias",
     "grok_account_metadata",
     "human_readable_account_label",

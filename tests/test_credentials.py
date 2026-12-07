@@ -217,7 +217,7 @@ def test_a_secret_never_appears_in_a_repr() -> None:
     )
     rendered = repr(tokens)
     assert "tok-secret" not in rendered and "refresh-secret" not in rendered
-    assert "acct-1" in rendered, "non-secret identity is useful in diagnostics"
+    assert "acct-1" not in rendered
 
 
 def test_codex_tokens_read_from_disk__and_2_more(tmp_path: Path) -> None:

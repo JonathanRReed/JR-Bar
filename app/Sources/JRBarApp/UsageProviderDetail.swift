@@ -182,6 +182,9 @@ enum UsageHistoryPresentation {
     static func state(provider: CoreProviderUsage, history: UsageHistory?, disabled: Bool,
                       loading: Bool, scanning: Bool, error: String?) -> State? {
         if disabled { return State(title: "Token history is off", detail: nil) }
+        if history?.hasLocalSource == false {
+            return State(title: "No local history", detail: "This provider keeps no token history on this Mac.")
+        }
         switch provider.tokenHistoryState {
         case "disk_full": return State(title: TokenHistoryWords.title(provider.tokenHistoryState), detail: "Free space to resume token history. Last totals stay visible.", failure: true)
         case "damaged": return State(title: TokenHistoryWords.title(provider.tokenHistoryState), detail: "The cache is damaged. Recovery will retry from local transcripts.", failure: true, retry: true)

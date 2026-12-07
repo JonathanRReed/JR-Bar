@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .provider_auth_paths import kimi_code_home
 from .provider_usage_collectors import ProviderHttpError, _credential, _default_http_json
-from .provider_usage_parsers import _snapshot
+from .provider_usage_parsers import PERIOD_MINUTES, _snapshot
 from .provider_usage_platform import ProviderSourceState, UsageLane, failure_snapshot
 
 
@@ -98,7 +98,8 @@ def parse_kimi_usage(payload, *, observed_at: float, source_id: str = "kimi-code
                 reading = counted
         if reading is not None:
             lanes.append(UsageLane("kimi", lane_id, label, reading[0], reading[1],
-                                   "account", None, "coding", True, source_id))
+                                   "account", None, "coding", True, source_id,
+                                   PERIOD_MINUTES[lane_id]))
     if not lanes:
         raise ValueError("no observed Kimi Code quota")
     user = payload.get("user")

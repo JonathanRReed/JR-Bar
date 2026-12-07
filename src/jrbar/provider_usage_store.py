@@ -40,6 +40,9 @@ def _lane_document(lane: UsageLane) -> dict[str, object]:
         "feature": lane.feature,
         "bindable": lane.bindable,
         "source_id": lane.source_id,
+        # Optional on read: an older file or peer has no window, and an
+        # older reader ignores the key.
+        **({"window_minutes": lane.window_minutes} if lane.window_minutes is not None else {}),
     }
 
 
@@ -47,7 +50,6 @@ def _snapshot_document(snapshot: ProviderUsageSnapshot) -> dict[str, object]:
     return {
         "provider_id": snapshot.provider_id,
         "account_label": snapshot.account_label,
-        **({"account_id": snapshot.account_id} if snapshot.account_id else {}),
         "account_plan": snapshot.account_plan,
         "observed_at": snapshot.observed_at,
         "state": snapshot.state.value,
@@ -124,6 +126,7 @@ def _lane(value: object) -> UsageLane | None:
             feature=value.get("feature"),
             bindable=value.get("bindable"),
             source_id=value.get("source_id"),
+            window_minutes=value.get("window_minutes"),
         )
     except (OverflowError, TypeError, ValueError):
         return None
@@ -141,15 +144,23 @@ def _snapshot(value: object) -> ProviderUsageSnapshot | None:
                 lanes.append(lane)
     try:
         state = ProviderSourceState(value.get("state"))
+        label = value.get("account_label")
+        legacy_id = value.get("account_id")
+        legacy_codex = value.get("provider_id") == "codex" and isinstance(legacy_id, str) and bool(legacy_id)
+        if legacy_codex:
+            if label == legacy_id:
+                label = None
+            # Older snapshots could assign indexed windows to the wrong account.
+            lanes = []
+            state = ProviderSourceState.UNAVAILABLE
         return ProviderUsageSnapshot(
             provider_id=value.get("provider_id"),
-            account_label=value.get("account_label"),
-            account_id=value.get("account_id") if isinstance(value.get("account_id"), str) else None,
+            account_label=label,
             account_plan=value.get("account_plan"),
             observed_at=value.get("observed_at"),
             state=state,
-            reason_code=value.get("reason_code"),
-            action_label=value.get("action_label"),
+            reason_code="waiting_for_first_reading" if legacy_codex else value.get("reason_code"),
+            action_label="Retry" if legacy_codex else value.get("action_label"),
             lanes=tuple(lanes),
             input_tokens=value.get("input_tokens", 0),
             cached_input_tokens=value.get("cached_input_tokens", 0),
@@ -160,7 +171,7 @@ def _snapshot(value: object) -> ProviderUsageSnapshot | None:
             credits_remaining=value.get("credits_remaining"),
             incident=value.get("incident"),
             source_instance_id=value.get("source_instance_id", DEFAULT_SOURCE_INSTANCE_ID),
-            reset_credits=_reset_credits(value.get("reset_credits")),
+            reset_credits=None if legacy_codex else _reset_credits(value.get("reset_credits")),
             account_discriminator=value.get("account_discriminator"),
             read_at=_read_at(value.get("read_at")),
             token_history_state=value.get("token_history_state"),

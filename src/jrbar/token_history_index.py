@@ -31,6 +31,7 @@ MAX_DATABASE_BYTES = 4 * 1024**3
 VIEW_BYTES = 4 * 1024 * 1024
 INCREMENTAL_CPU_SECONDS = 0.05
 PARSE_CHECK_LIMIT = 50000 // usage._BUDGET_CHECK_WEIGHT
+GEMINI_BATCH_ROWS = 512
 
 
 def _acquire_build_lock(path):
@@ -115,7 +116,11 @@ class _CancelableBudget:
 def _inventory(provider, root, *, checkpoint=None):
     if provider not in local.LOCAL_HISTORY_PROVIDERS:
         return usage._provider_inventory(provider, root, checkpoint=checkpoint)
-    suffixes = (".json",) if provider == "gemini" else (".jsonl", ".sqlite") if provider == "openclaw" else (".jsonl",)
+    suffixes = (".jsonl",)
+    if provider == "gemini":
+        suffixes += (".json",)
+    elif provider == "openclaw":
+        suffixes += (".sqlite",)
     sources = [
         usage._provider_inventory(
             provider,
@@ -409,6 +414,9 @@ class TokenHistoryIndex:
                     db.commit()
                     if expected.st_size:
                         db.execute("VACUUM")
+                db.execute("CREATE TABLE IF NOT EXISTS gemini_progress (file INTEGER PRIMARY KEY, resume TEXT)")
+                db.execute("""CREATE TABLE IF NOT EXISTS gemini_stage (
+                    file INTEGER, dedupe BLOB, record TEXT, PRIMARY KEY(file,dedupe)) WITHOUT ROWID""")
                 self.checked_identity = (expected.st_dev, expected.st_ino)
                 self.writer = db
                 self.writer_version = db.execute("PRAGMA data_version").fetchone()
@@ -493,6 +501,8 @@ class TokenHistoryIndex:
 
     def _remove(self, db, key):
         self._delete_file_rows(db, key)
+        db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+        db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
         db.execute("DELETE FROM files WHERE id=?", (key,))
         self.file_metadata = {k: v for k, v in self.file_metadata.items() if v[2] != key}
 
@@ -506,7 +516,7 @@ class TokenHistoryIndex:
             if identity_fields != previous_identity:
                 interned_identity = tuple(self._intern(db, field) for field in identity_fields)
                 previous_identity = identity_fields
-            digest = _digest(dedupe)
+            digest = dedupe if isinstance(dedupe, bytes) else _digest(dedupe)
             bucket = int(epoch // 900)
             facts.append((digest, key, seq + offset, *interned_identity, bucket,
                           epoch - bucket * 900, inp, cached, created, out, int(usage.is_long_context_request(provider, model, inp + cached + created)), 1))
@@ -541,6 +551,84 @@ class TokenHistoryIndex:
             db.execute("""INSERT OR IGNORE INTO parent_dirty SELECT l.owner FROM incoming i CROSS JOIN lineage l USING(dedupe)
                 LEFT JOIN parents p ON p.owner=l.owner WHERE l.parent IS NOT NULL AND p.parent IS NOT l.parent""")
         db.execute("DROP TABLE incoming")
+
+    def _stage_gemini_file(self, db, key, candidate, budget, cutoff):
+        """Save a bounded pass of the last version of each message."""
+        path, info = candidate.path, candidate.info
+        stamp = [info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+        saved = db.execute("SELECT resume FROM gemini_progress WHERE file=?", (key,)).fetchone()
+        resume = json.loads(saved[0]) if saved else None
+        # The saved tail hash proves only the bytes near the cursor. Any
+        # change, including growth, may have replaced rows earlier in the file.
+        if resume is None or resume[0] != stamp:
+            db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
+            db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+            resume = [stamp, 0, None, None, None, 0]
+        _, offset, prefix, session, fallback, index = resume
+        snapshot = usage._open_snapshot(path, info, offset, budget, tuple(prefix) if prefix else None)
+        if snapshot is None:
+            db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
+            db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+            return usage._ParseResult([], 0, False)
+        batch = {}
+        for line in snapshot.lines((b"{",)):
+            if not isinstance(line, str):
+                continue
+            try:
+                message = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(message, dict):
+                continue
+            if session is None:
+                session_id = message.get("sessionId")
+                if not isinstance(session_id, str) or not 0 < len(session_id) <= 256:
+                    session_id = path.stem
+                session = f"gemini:{session_id}"
+                fallback = local._epoch(message.get("startTime")) or local._epoch(message.get("lastUpdated"))
+                continue
+            message_id = message.get("id")
+            dedupe = f"gemini:{session}:{message_id or index}"
+            record = local._gemini_record(message, session, fallback, cutoff, dedupe)
+            batch[_digest(dedupe)] = json.dumps(record[:8]) if record is not None else None
+            index += 1
+            if len(batch) >= GEMINI_BATCH_ROWS:
+                db.executemany("INSERT OR REPLACE INTO gemini_stage VALUES (?,?,?)",
+                               ((key, digest, row) for digest, row in batch.items()))
+                batch.clear()
+        if not snapshot.read_ok or not usage._physical_file_unchanged(path, info):
+            db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
+            db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+            return usage._ParseResult([], 0, False)
+        try:
+            current = path.lstat()
+        except OSError:
+            current = None
+        if current is None or (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns) != (
+            info.st_dev, info.st_ino, *stamp,
+        ):
+            db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
+            db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+            return usage._ParseResult([], 0, True, stopped_early=True)
+        db.executemany("INSERT OR REPLACE INTO gemini_stage VALUES (?,?,?)",
+                       ((key, digest, row) for digest, row in batch.items()))
+        progress = [stamp, snapshot.parsed_size, snapshot.prefix_check, session, fallback, index]
+        db.execute("INSERT OR REPLACE INTO gemini_progress VALUES (?,?)", (key, json.dumps(progress)))
+        return usage._ParseResult([], 0, True, parsed_size=snapshot.parsed_size, stopped_early=snapshot.stopped_early)
+
+    def _publish_gemini_file(self, db, key):
+        last = b""
+        count = 0
+        while batch := db.execute(
+            "SELECT dedupe,record FROM gemini_stage WHERE file=? AND dedupe>? AND record IS NOT NULL ORDER BY dedupe LIMIT ?",
+            (key, last, GEMINI_BATCH_ROWS),
+        ).fetchall():
+            self._append(db, key, ((*json.loads(record), digest) for digest, record in batch))
+            last = batch[-1][0]
+            count += len(batch)
+        db.execute("DELETE FROM gemini_stage WHERE file=?", (key,))
+        db.execute("DELETE FROM gemini_progress WHERE file=?", (key,))
+        return count
 
     @staticmethod
     def _add_hours(db, query, sign):
@@ -913,10 +1001,18 @@ class TokenHistoryIndex:
                                     codex_state=entry.get("resume"),
                                 )
                             append = result is not None and result.read_ok
+                            gemini_jsonl = provider == "gemini" and candidate.path.suffix == ".jsonl"
                             if not append:
                                 if self.background_build is True and entry is not None:
                                     raise _RebuildRequired()
-                                if provider in local.LOCAL_HISTORY_PROVIDERS:
+                                if gemini_jsonl:
+                                    result = self._stage_gemini_file(
+                                        db, key, candidate, _CancelableBudget(self, parse_budget), cutoff,
+                                    )
+                                    if result.stopped_early or self._stopped() or not self.enabled:
+                                        state.pending_files += 1
+                                        continue
+                                elif provider in local.LOCAL_HISTORY_PROVIDERS:
                                     records = local._SCANNERS[provider](Path(root), 0, files=(candidate.path,))
                                     result = usage._ParseResult(
                                         records,
@@ -932,7 +1028,10 @@ class TokenHistoryIndex:
                                 continue
                             if not append and entry is not None:
                                 self._delete_file_rows(db, key)
-                            self._append(db, key, (row for row in result.records if row[3] >= cutoff))
+                            if gemini_jsonl:
+                                rows_since_commit += self._publish_gemini_file(db, key)
+                            else:
+                                self._append(db, key, (row for row in result.records if row[3] >= cutoff))
                             metadata = {
                                 "size": result.parsed_size,
                                 "next_seq": self.next_seq.get(key, 0),
@@ -1214,7 +1313,7 @@ def scan_history(
     }
     for provider in provider_ids:
         if provider in local.LOCAL_HISTORY_PROVIDERS:
-            allowed[provider] = {"provider_id": provider, "parser_version": local.PARSER_VERSION}
+            allowed[provider] = {"provider_id": provider, "parser_version": local.PROVIDER_PARSER_VERSIONS[provider]}
     roots = history_roots((p for p in provider_ids if p in allowed), home=home, env=env, extras=extras)
     if not roots:
         return usage.UsageTotals()

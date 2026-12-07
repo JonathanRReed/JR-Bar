@@ -75,6 +75,7 @@ _CAUSES = {
     "usage_connection_required": "Connect {label} usage in Settings > Providers.",
     "usage_consent_required": "Turn on {label} usage in Settings > Providers.",
     "usage_permission_missing": "{label}'s sign-in lacks usage access. Reconnect {label}.",
+    "waiting_for_first_reading": "Waiting for first reading.",
     "web_session_account_changed": "The {label} browser session is for another account. Reconnect it in Settings > Providers.",
     "web_session_changed": "The {label} browser session changed. Reconnect it in Settings > Providers.",
     "web_session_unavailable": "Connect a {label} browser session in Settings > Providers.",
@@ -170,6 +171,9 @@ def availability_document(snapshot, *, now: float, installed: bool | None, hidde
     age = max(0.0, now - snapshot.effective_read_at) if measured else None
     fields = {"availability": "available", "status_text": None,
               "last_good_age_seconds": age, "panel_visible": not hidden, "action_kind": None}
+    if reason == "waiting_for_first_reading":
+        fields["status_text"] = status_sentence(reason, label).removesuffix(".")
+        return fields
     # A named account or hub does not depend on a local executable.
     if snapshot.source_instance_id != "default":
         installed = None

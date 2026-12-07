@@ -320,7 +320,7 @@ def provider_rows(
                 "usage_consent": usage_consent_row(preference),
                 "menu_visible": preference.menu_visible,
                 "browser_sources_enabled": preference.browser_sources,
-                "supports_browser_sources": provider_id in BROWSER_CONSENT_SCOPES,
+                "supports_browser_sources": descriptor.supports_browser_sources,
                 "supports_local_tokens": descriptor.supports_local_tokens,
                 "supports_quota": descriptor.supports_quota,
                 "supports_instances": supports_provider_instances(provider_id),
