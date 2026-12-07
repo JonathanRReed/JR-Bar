@@ -278,7 +278,7 @@ final class FactoryBrowserConnectionModel {
 
     private func failureWords(_ error: Error) -> String {
         if let client = error as? CoreClientError, client == .notConnected {
-            return "\(MonitorWords.sentence) Reconnect and try again."
+            return MonitorWords.tryAgainLater
         }
         switch (error as? CoreReplyError)?.code {
         case "browser_token_unavailable":

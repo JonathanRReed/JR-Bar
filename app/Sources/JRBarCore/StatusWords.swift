@@ -23,6 +23,9 @@ public enum MonitorWords {
     public static let notConnected = "Not connected"
     public static let notRunning = "The \(SurfaceWords.backgroundService) is not running."
     public static let notStarted = "Not started"
+    /// What a refused action says: nothing here reconnects by hand, so it
+    /// does not ask the person to.
+    public static let tryAgainLater = "\(sentence) Try again once it is running."
 
     /// The connection as a short status. `hasState` is whether the first
     /// state document has arrived on this connection. The first attempt

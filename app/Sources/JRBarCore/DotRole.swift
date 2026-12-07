@@ -108,7 +108,7 @@ public struct DotRoleReadout: Equatable, Sendable {
         guard live else {
             return DotRoleReadout(chosen: chosen, active: nil, rendersItself: false,
                                   headline: MonitorWords.label,
-                                  detail: "Reconnect the background service to see what the Dot is doing.")
+                                  detail: MonitorWords.waitingFor("What the Dot is doing"))
         }
         let active = dot?.role.map(DotRole.parse)
         let rendersItself = dot != nil && dot?.role == nil

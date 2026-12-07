@@ -131,11 +131,41 @@ struct WordsAndStatesAppTests {
         #expect(!setup.monitorLive)
         #expect(setup.offlineNotice == expected)
 
+        // The command palette's one row.
+        let commands = AgentPaletteRows.commandItems(
+            .init(live: false, connection: panel.connectionDescription, canRestart: true, completed: 0,
+                  headline: expected.title),
+            verbs: .init(restart: {}, openPanel: {}, clearFinished: {}, undoClear: {}))
+        #expect(commands.first?.title == expected.title)
+        #expect(commands.first?.actions.first?.title == expected.actionTitle)
+
         // The status item: the menu line is the headline, the tooltip names the action.
         #expect(StatusMenuLines.monitor(core.connection, hasState: false, supervisor: state.supervisor) == expected.title)
         let hint = MonitorWords.menuHint(core.connection, supervisor: state.supervisor)
         #expect(hint.hasPrefix(expected.title))
         #expect(hint.contains(expected.actionTitle))
+    }
+
+    /// Wordings the surfaces used to write for themselves. Nothing reconnects by hand, so no line
+    /// asks a person to, and the one headline and action come from `MonitorWords`.
+    private static let ownOfflineWords = [
+        "Reconnect and try", "Reconnect to check", "Reconnect to manage", "Reconnect the background service",
+        "when it connects", "once it connects", "when the background service connects",
+        "when the background service reconnects", "Turn on the background service",
+        "Waiting for the background service\"", "Restart the background service\"",
+    ]
+
+    @Test("no source writes its own offline wording")
+    func offlineWordsComeFromOnePlace() throws {
+        let files = Self.swiftFiles()
+        try #require(files.count > 100)
+        for file in files {
+            let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+            let text = lines.filter { !$0.drop(while: \.isWhitespace).hasPrefix("//") }.joined(separator: "\n")
+            for words in Self.ownOfflineWords {
+                #expect(!text.contains(words), "\(file.lastPathComponent) writes \(words)")
+            }
+        }
     }
 
     @Test("a service that is only starting is not called stopped anywhere")

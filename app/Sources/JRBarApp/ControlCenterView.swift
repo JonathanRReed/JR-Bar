@@ -180,8 +180,8 @@ struct DeckOfflinePad: View {
     var body: some View {
         VStack(spacing: 22) {
             DeckNotice(symbol: "bolt.horizontal.circle",
-                       title: "Waiting for the background service",
-                       text: "The Creator Micro 2 is driven by JR-Bar's background service. Its keys light up here again as soon as the background service is back.",
+                       title: "The keys are not live",
+                       text: MonitorWords.waitingFor("The Creator Micro 2's keys"),
                        tint: Tone.neutral.color)
             PadIllustration(store: store)
                 .opacity(0.45)

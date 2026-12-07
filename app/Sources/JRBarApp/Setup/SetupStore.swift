@@ -578,7 +578,7 @@ final class SetupStore {
         let hooked = agents.filter { $0.hookStatus == "ok" }
         if !monitorLive {
             rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
-                                   detail: "\(MonitorWords.sentence) Reconnect to check the installed hooks.", ok: false))
+                                   detail: MonitorWords.waitingFor("Installed hooks"), ok: false))
         } else if !hooked.isEmpty {
             rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
                                    detail: "\(hooked.count) provider\(hooked.count == 1 ? "" : "s") reporting.", ok: true))

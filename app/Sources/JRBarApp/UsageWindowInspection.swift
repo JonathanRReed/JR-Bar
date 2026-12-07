@@ -64,7 +64,7 @@ struct UsageWindowInspection {
 
     var explanation: String {
         if !hasAmount { return "The provider reports this window without a quota percentage." }
-        if !isLive { return "Forecasts resume when the background service reconnects." }
+        if !isLive { return "Forecasts resume once the background service is running." }
         if readingNotice != nil { return "Forecasts resume with a fresh quota reading." }
         return displayForecast.headline(now: now)
     }

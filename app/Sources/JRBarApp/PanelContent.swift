@@ -159,11 +159,11 @@ struct PanelAgentsSection: View {
     /// The empty line's shorter wording, for the narrow panel: the banner
     /// above already names the background service.
     private var emptyLabelShort: String {
-        store.isLive ? emptyLabel : "Agents appear once it connects"
+        store.isLive ? emptyLabel : "Agents appear once it is running"
     }
 
     private var emptyLabel: String {
-        if !store.isLive { return "Agents appear when the background service connects" }
+        if !store.isLive { return "Agents appear once the background service is running" }
         if !store.trimmedFindQuery.isEmpty { return "No matching agents" }
         if !store.visibleAskRows.isEmpty { return "No other agents running" }
         return "No agents running"

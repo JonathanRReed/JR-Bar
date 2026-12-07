@@ -344,6 +344,8 @@ enum AgentPaletteRows {
         var completed: Int
         /// Rows the standing undo would put back, while it stands.
         var undoable: Int?
+        /// The stopped-service headline every other surface shows now.
+        var headline: String = MonitorWords.label
     }
 
     struct CommandVerbs {
@@ -358,7 +360,7 @@ enum AgentPaletteRows {
         guard state.live else {
             var actions: [PaletteAction] = []
             if state.canRestart {
-                actions.append(PaletteAction(id: "restart", title: "Restart the \(SurfaceWords.backgroundService)",
+                actions.append(PaletteAction(id: "restart", title: MonitorWords.restartAction,
                                              symbol: "arrow.clockwise") {
                     verbs.restart()
                     return nil
@@ -369,7 +371,7 @@ enum AgentPaletteRows {
                 return nil
             })
             return [PaletteItem(
-                id: "agents.offline", title: MonitorWords.label, subtitle: state.connection,
+                id: "agents.offline", title: state.headline, subtitle: state.connection,
                 keywords: ["daemon", "monitor", "core", "restart", "sessions"],
                 icon: .symbol("bolt.horizontal.circle.fill", .semantic(.failure)), kind: "JR-Bar", section: .sessions,
                 actions: actions)]

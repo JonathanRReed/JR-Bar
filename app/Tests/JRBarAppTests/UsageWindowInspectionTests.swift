@@ -73,7 +73,7 @@ struct UsageWindowInspectionTests {
         #expect(result.readingNotice == "The background service is not connected. This is the last reading.")
         #expect(result.verdictText == "Paused")
         #expect(result.forecastEvidence == nil)
-        #expect(result.explanation == "Forecasts resume when the background service reconnects.")
+        #expect(result.explanation == "Forecasts resume once the background service is running.")
         #expect(result.readingAge == "Read 1m ago")
     }
 

@@ -885,7 +885,7 @@ struct HistoryEmptyState: View {
     var body: some View {
         if !store.isLive {
             WindowEmptyState(symbol: "antenna.radiowaves.left.and.right.slash", title: "No history to show",
-                             text: store.error ?? MonitorWords.waitingFor("History"),
+                             text: MonitorWords.waitingFor("History"),
                              tint: Tone.neutral.color)
         } else if store.loading {
             WindowEmptyState(symbol: "clock.arrow.circlepath", title: "Loading history…",
