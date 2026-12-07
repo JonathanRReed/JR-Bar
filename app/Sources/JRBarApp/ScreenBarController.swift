@@ -2047,7 +2047,7 @@ enum ScreenBarSourceLine {
                          why: String?, rejection: String?, motionNote: String?, followingAlcove: Bool,
                          steppedAsideForVideo: Bool = false, cue: String? = nil,
                          offlineFeed: OfflineFeed? = nil, devicesChecking: Bool = false,
-                         service: String = MonitorWords.label) -> String {
+                         service: String = MonitorWords.unavailable) -> String {
         var parts: [String] = []
         if !live {
             parts.append("\(service) · " + (offlineFeed ?? .strip).playing)

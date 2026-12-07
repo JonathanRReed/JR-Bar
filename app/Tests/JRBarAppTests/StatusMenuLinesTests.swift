@@ -66,7 +66,7 @@ struct StatusMenuLinesTests {
 
         controller.setCore(connection: .disconnected(reason: "synthetic disconnect"), hasState: false, isLive: false)
         #expect(summaryVisibility() == [true, true, true])
-        #expect(monitor.attributedTitle?.string == MonitorWords.label)
+        #expect(monitor.attributedTitle?.string == MonitorWords.unavailable)
     }
 
     @MainActor @Test func menuKeepsTheLastCountWhenThePanelFallsBackToAnEmptyFeed() throws {
@@ -141,7 +141,7 @@ struct StatusMenuLinesTests {
         #expect(StatusMenuLines.monitor(.connecting(attempt: 3), hasState: false) == MonitorWords.reconnecting)
         #expect(StatusMenuLines.monitor(.disconnected(reason: "connect: Connection refused"), hasState: false)
                 == MonitorWords.label)
-        #expect(StatusMenuLines.monitor(.idle, hasState: false) == MonitorWords.label)
+        #expect(StatusMenuLines.monitor(.idle, hasState: false) == MonitorWords.unavailable)
         #expect(StatusMenuLines.monitor(.disconnected(reason: "x"), hasState: false, supervisor: .crashed(failures: 10))
                 == MonitorWords.label)
         #expect(StatusMenuLines.monitor(.disconnected(reason: "x"), hasState: false,

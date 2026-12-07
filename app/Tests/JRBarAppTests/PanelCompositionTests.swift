@@ -94,7 +94,7 @@ struct PanelCompositionTests {
         #expect(store.connectionDescription == "The background service stopped. A restart is scheduled.")
         store.supervisorState = .crashed(failures: 10)
         #expect(store.coreCrashDetail == "The background service crashed 10 times.")
-        #expect(ConnectionDot.spokenLabel(.fileFeeds) == MonitorWords.label)
+        #expect(ConnectionDot.spokenLabel(.fileFeeds) == MonitorWords.unavailable)
     }
 
     @Test func supervisedStartupKeepsLastKnownCounts() {

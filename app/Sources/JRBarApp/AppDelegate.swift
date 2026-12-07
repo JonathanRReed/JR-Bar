@@ -639,7 +639,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         toysStore.notch.onOpenOverview = { [weak overviewWindow] in overviewWindow?.show() }
         utilitiesStore.agents.onOpenOverview = { [weak overviewWindow] in overviewWindow?.show() }
         utilitiesStore.agents.connectionDescription = { [weak store] in
-            store?.connectionDescription ?? MonitorWords.label
+            store?.connectionDescription ?? MonitorWords.unavailable
         }
         utilitiesStore.agents.onOpenMonitorDetails = { [weak overviewWindow] in
             overviewWindow?.show(link: "core")

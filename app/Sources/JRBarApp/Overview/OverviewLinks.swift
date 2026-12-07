@@ -93,7 +93,7 @@ enum OverviewLinkage {
         var deck: DeckDevice?
         var deckEnabled: Bool?
         /// The shared headline for a service that is not live.
-        var service = MonitorWords.label
+        var service = MonitorWords.unavailable
     }
 
     static func links(_ s: Snapshot, now: Date = Date()) -> [OverviewLink] {

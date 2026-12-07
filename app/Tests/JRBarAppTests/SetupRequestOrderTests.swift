@@ -84,7 +84,7 @@ struct SetupRequestOrderTests {
         var model = SetupModel()
         model.agents = { [SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "ok")] }
         let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
-        #expect(store.agentRows[0].statusWord(monitorLive: false) == "Background service stopped")
+        #expect(store.agentRows[0].statusWord(monitorLive: false) == "Background service unavailable")
         #expect(store.summaryRows.first { $0.text == "Agents" }?.ok == false)
     }
 

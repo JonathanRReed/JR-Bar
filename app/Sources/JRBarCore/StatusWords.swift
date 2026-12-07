@@ -100,7 +100,7 @@ public enum MonitorWords {
     public static func isOffline(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil,
                                  hasState: Bool = false, startup: CoreModel.SupervisedStartup? = nil) -> Bool {
         switch supervisor {
-        case .crashed?, .backingOff?, .externalDaemon?: return true
+        case .crashed?, .backingOff?, .stopped?, .externalDaemon?: return true
         default: break
         }
         if startingWords(connection, hasState: hasState, supervisor: supervisor, startup: startup) != nil { return false }
@@ -128,6 +128,7 @@ public enum MonitorWords {
         case .externalDaemon?: return externalDaemon
         case .crashed(let failures)?: return crashed(failures: failures)
         case .backingOff(let failures, let delay)?: return restarting(failures: failures, delay: delay)
+        case .stopped?: return notRunning
         default: break
         }
         switch connection {
@@ -146,7 +147,7 @@ public enum MonitorWords {
         var processRunning = false
         switch supervisor {
         case .externalDaemon?: return unavailable
-        case .crashed?, .backingOff?: return label
+        case .crashed?, .backingOff?, .stopped?: return label
         case .running?: processRunning = true
         default: break
         }
@@ -156,11 +157,9 @@ public enum MonitorWords {
         switch connection {
         case .connecting(let attempt): return attempt <= 1 && startup != .receivedState ? starting : reconnecting
         case .connected: return hasState ? connected : waiting
-        case .idle: return processRunning ? starting : label
+        case .idle: return processRunning ? starting : unavailable
         case .disconnected(let raw):
-            let text = raw.lowercased()
-            let present = ["permission denied", "owned by uid", "no hello", "timed out", "did not reply", "frame over"]
-            return processRunning || present.contains(where: text.contains) ? unavailable : label
+            return !processRunning && reason(raw) == notRunning ? label : unavailable
         }
     }
 

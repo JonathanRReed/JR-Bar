@@ -104,7 +104,7 @@ public struct DotRoleReadout: Equatable, Sendable {
                             link: CoreDotLink? = nil,
                             lidClosed: Bool = false, now: Date = Date(),
                             live: Bool = true,
-                            service: String = MonitorWords.label,
+                            service: String = MonitorWords.unavailable,
                             dot: CoreLightSurface?) -> DotRoleReadout {
         guard live else {
             return DotRoleReadout(chosen: chosen, active: nil, rendersItself: false,
