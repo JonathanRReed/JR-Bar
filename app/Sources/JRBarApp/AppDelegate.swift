@@ -363,6 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                       utility: isolatedPreview == nil ? nil : ShelfUtilityModel(power: AlcovePowerState(
                                           hasBattery: false, onAC: true, charging: false, percent: nil, fullyCharged: false)),
                                       runtimeEnabled: isolatedPreview == nil))
+        notchCard.model.core = core
         // The Dock's player row borrows the Shelf's synced line — one
         // LRCLIB cache for the notch and the Dock, never a second lookup.
         utilitiesStore.dock.enhance.lyrics = { [weak notchCard, weak toysStore] in

@@ -112,9 +112,9 @@ extension NotchToy {
 
     /// Only the request drawn by this capsule can still take an answer.
     func liveAskForAnswer(_ notice: AlcoveNotice, request: String?) -> CoreAsk? {
-        guard isCurrentAskCapsule(notice), let request, !request.isEmpty,
-              let ask = liveAsk(for: notice), ask.request == request else { return nil }
-        return ask
+        guard isCurrentAskCapsule(notice) else { return nil }
+        if let pinned = notice.ask?.request, pinned != request { return nil }
+        return NotchIsland.liveAskForAnswer(session: notice.session, request: request, state: core.state)
     }
 
     /// The one door every way of pressing a verb goes through: the
@@ -143,5 +143,13 @@ extension NotchToy {
             guard let ask = self?.liveAskForAnswer(notice, request: request) else { return }
             _ = await desk.answer(ask, verdict)
         }
+    }
+}
+
+extension NotchIsland {
+    static func liveAskForAnswer(session: String?, request: String?, state: CoreState?) -> CoreAsk? {
+        guard let session, let request, !request.isEmpty,
+              let ask = liveAsk(session: session, state: state), ask.request == request else { return nil }
+        return ask
     }
 }

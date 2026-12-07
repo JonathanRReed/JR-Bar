@@ -295,6 +295,7 @@ final class NotchToy: Toy {
         self.mediaFeed = mediaFeed ?? MediaFeed.shared
         self.runtimeEnabled = runtimeEnabled
         self.nativeSourcesEnabled = nativeSourcesEnabled
+        cardModel.core = core
         sensorIndicatorsEnabled = UserDefaults.standard.object(
             forKey: Self.sensorIndicatorsDefaultsKey) as? Bool ?? true
         // The queue only ever runs on the main actor, inside the toy's

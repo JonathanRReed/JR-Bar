@@ -349,6 +349,31 @@ struct NotchAskKeyboardTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func expandedCardChoiceChecksItsRequestWhenTheTaskRuns(replaced: Bool) async throws {
+        let choice = CoreAskChoice(question: "Which?", options: ["A", "B"])
+        var live = state(decision: CoreAskDecision(choices: [choice]))
+        let (toy, store, sent, _) = makeToy(state: live)
+        defer { withExtendedLifetime(store) {} }
+        let ask = try #require(live.asks.first)
+        let desk = try #require(toy.cardModel.askDesk())
+        let card = NotchCardView(model: toy.cardModel, style: .island, pinnedLayout: true)
+        let options = card.askChoices(for: ask, desk: desk, busy: false)
+
+        let answer = try #require(options.pick("B", in: choice))
+        if replaced {
+            live.asks[0].request = "r2"
+            toy.core.apply(.state(live))
+        }
+        await answer.value
+        if replaced {
+            #expect(sent.answers.isEmpty)
+        } else {
+            #expect(sent.answers.first?.1 == .choose(["Which?": .string("B")]))
+            #expect(sent.answers.first?.2 == "r1")
+        }
+    }
+
     enum AnswerControl: CaseIterable {
         case approve, deny, always, heldDeny, choice
 

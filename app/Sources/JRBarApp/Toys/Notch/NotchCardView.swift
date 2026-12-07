@@ -330,6 +330,7 @@ final class NotchCardModel {
     /// answer path only ever offers the click-to-open. Tests hand in
     /// their own.
     @ObservationIgnored var askDesk: @MainActor () -> AskAnswerDesk? = { AskAnswerDesk.shared }
+    @ObservationIgnored weak var core: CoreModel?
     /// How long an open's refusal stays under its row.
     @ObservationIgnored var openNoteLife: TimeInterval = 4
     @ObservationIgnored var openNoteTimer: @MainActor (TimeInterval, DispatchWorkItem) -> Void = { delay, work in
@@ -1063,6 +1064,14 @@ struct NotchCardView: View {
         return failed > 0 ? "\(count) · \(failed) failed" : count
     }
 
+    func askChoices(for ask: CoreAsk, desk: AskAnswerDesk, busy: Bool) -> NotchAskChoices {
+        NotchAskChoices(ask: ask, desk: desk, style: style, busy: busy) { [model] in
+            let live = NotchIsland.liveAskForAnswer(session: ask.session, request: ask.request,
+                                                   state: model.core?.state)
+            return live.map(AskVerbs.chooses) == true
+        }
+    }
+
     /// One live session under the header: the provider's dot, its label,
     /// and the same activity word the island would say. A click opens
     /// the session. A waiting row carries its verbs inline instead of
@@ -1111,7 +1120,7 @@ struct NotchCardView: View {
                     NotchVerbButton(title: "Deny", style: style, prominent: false, busy: pending) {
                         Task { await desk.answer(ask, .deny) }
                     }
-                    NotchAskChoices(ask: ask, desk: desk, style: style, busy: pending)
+                    askChoices(for: ask, desk: desk, busy: pending)
                 } else if answering, let ask, let desk {
                     NotchVerbButton(title: "Deny", style: style, prominent: false,
                                     busy: pending) {
@@ -3060,7 +3069,7 @@ struct NotchAskChoices: View {
     var busy = false
     /// The verb the keyboard's ring is on, if it is one of these.
     var focus: NotchAskVerbKey?
-    var isCurrent: @MainActor () -> Bool = { true }
+    let isCurrent: @MainActor () -> Bool
 
     private var choices: [CoreAskChoice] { ask.decision?.choices ?? [] }
 
