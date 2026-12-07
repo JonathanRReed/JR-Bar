@@ -91,6 +91,8 @@ struct MenuBarCoverAppearance: Equatable, Sendable {
 /// visible menu bar. The container's layer carries the corner radius
 /// so the run's ends round as a unit.
 final class MenuBarCoverView: NSView {
+    var onClick: (@MainActor (NSPoint) -> Void)?
+    private var clickPending = false
     let effect = NSVisualEffectView()
     private let tintView = NSView()
     private let leadingHairline = NSView()
@@ -132,6 +134,24 @@ final class MenuBarCoverView: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        clickPending = !event.modifierFlags.contains(.command)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let clicked = clickPending
+        clickPending = false
+        let point = event.locationInWindow
+        guard clicked, bounds.contains(convert(point, from: nil)), let window else { return }
+        onClick?(window.convertPoint(toScreen: point))
+    }
+
     /// Restyle in place — every reconcile reapplies, so a settings
     /// change lands on the next pass without churning panels.
     func apply(_ appearance: MenuBarCoverAppearance) {
@@ -170,11 +190,8 @@ final class MenuBarCoverView: NSView {
 /// fully opaque to the items beneath (glass ghosts them through;
 /// `.menu` does not) while reading as ordinary empty menu bar.
 ///
-/// The shutter takes its clicks (`ignoresMouseEvents = false`): a
-/// covered item must not still answer a click, and the press the
-/// shutter swallows is exactly the reveal gesture — the global
-/// monitor sees the `leftMouseDown` before delivery, hit-tests the
-/// row, and fires `onReveal`.
+/// The shutter takes the press and release. On release, its view hands
+/// the click to the same reveal handler as an empty-space click.
 ///
 /// One panel per covered run — a hidden item may sit between two
 /// shown items, and the gap a shown item occupies is never covered.
@@ -182,10 +199,11 @@ final class MenuBarCoverView: NSView {
 /// sight rather than churning windows.
 @MainActor
 final class MenuBarShutter {
+    var onClick: (@MainActor (NSPoint) -> Void)?
     /// The covered x-ranges in Quartz coordinates, for diagnostics.
     private(set) var coveredRanges: [ClosedRange<CGFloat>] = []
     private var panels: [NSPanel] = []
-    private var rowHeight: CGFloat = 0
+    private var row: CGRect = .zero
     private(set) var appearance = MenuBarCoverAppearance()
 
     /// `ranges` with every part inside `cut` taken out; slivers of 4 pt
@@ -207,23 +225,23 @@ final class MenuBarShutter {
     func clip(away cut: ClosedRange<CGFloat>) {
         let clipped = Self.ranges(coveredRanges, without: cut)
         guard clipped != coveredRanges else { return }
-        cover(clipped, rowHeight: rowHeight, appearance: appearance)
+        cover(clipped, row: row, appearance: appearance)
     }
 
     /// Restyle the standing covers in place, for a colour that landed
     /// after they were painted.
     func restyle(_ appearance: MenuBarCoverAppearance) {
         guard appearance != self.appearance else { return }
-        cover(coveredRanges, rowHeight: rowHeight, appearance: appearance)
+        cover(coveredRanges, row: row, appearance: appearance)
     }
 
     /// Cover `ranges` (Quartz x) on the menu bar row — one panel each,
     /// extras ordered out — styled by `appearance`. Re-applying the
     /// same set is a no-op; an appearance change reapplies in place.
-    func cover(_ ranges: [ClosedRange<CGFloat>], rowHeight: CGFloat,
+    func cover(_ ranges: [ClosedRange<CGFloat>], row: CGRect,
                appearance: MenuBarCoverAppearance = MenuBarCoverAppearance()) {
         let clean = ranges.filter { $0.upperBound - $0.lowerBound > 4 }
-        self.rowHeight = rowHeight
+        self.row = row
         self.appearance = appearance
         if coveredRanges != clean {
             coveredRanges = clean
@@ -239,9 +257,9 @@ final class MenuBarShutter {
             let range = clean[index]
             // Quartz top-left origin → AppKit bottom-left.
             let frame = NSRect(x: range.lowerBound,
-                               y: displayHeight - rowHeight,
+                               y: displayHeight - row.maxY,
                                width: range.upperBound - range.lowerBound,
-                               height: rowHeight)
+                               height: row.height)
             if panel.frame != frame { panel.setFrame(frame, display: false) }
             (panel.contentView as? MenuBarCoverView)?.apply(appearance)
             if !panel.isVisible { WindowPresenter.automatic.order(panel) }
@@ -283,7 +301,9 @@ final class MenuBarShutter {
         // `.menu` over behind-window blending reads as the bar's own
         // material and — unlike glass — fully occludes the items it
         // covers; `apply` restyles it from settings every reconcile.
-        panel.contentView = MenuBarCoverView()
+        let cover = MenuBarCoverView()
+        cover.onClick = { [weak self] point in self?.onClick?(point) }
+        panel.contentView = cover
         panel.title = "JR-Bar Menu Bar Cover"
         return panel
     }

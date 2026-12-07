@@ -123,6 +123,7 @@ enum MenuBarCardCopy {
                 : "\(name) is closed, so it is hiding no items."
         }
         if input.overlay == .showEverything { return "All items are showing for now." }
+        if input.positionHidingUnavailable { return "JR-Bar can't hide items on this menu bar right now." }
         if input.overlay == .hideEverything {
             return input.liveActivityNote ?? "JR-Bar is hiding every item it can for now."
         }

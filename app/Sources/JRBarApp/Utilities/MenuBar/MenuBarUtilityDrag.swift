@@ -14,8 +14,9 @@ extension MenuBarUtility {
     func dragBarRows() -> [CGRect] {
         if let dragRows { return dragRows() }
         let rows = MenuBarItemLister.menuBarRows()
-        let primary = rows.first ?? MenuBarItemLister.menuBarRow()
-        return [primary] + rows.filter { $0 != primary }
+        let main = rows.first ?? MenuBarItemLister.menuBarRow()
+        let managed = hider.usesPositionCovers ? hider.rowRect() : main
+        return [managed] + rows.filter { $0 != managed }
     }
 
     /// The icon's span on x as the person sees it: the real icon.

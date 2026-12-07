@@ -207,6 +207,14 @@ enum MenuBarItemLister {
         return CGRect(x: main.minX, y: main.minY, width: main.width, height: max(depth, 1))
     }
 
+    @MainActor
+    static func menuBarRow(on screen: NSScreen?) -> CGRect {
+        let display = screen.map { ScreenBarGeometry.displayID(of: $0) } ?? CGMainDisplayID()
+        let bounds = CGDisplayBounds(display)
+        let depth = max(NSStatusBar.system.thickness, screen.map { ScreenBarGeometry.notchDepth(of: $0) } ?? 0)
+        return CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: max(depth, 1))
+    }
+
     /// Every display's menu bar row — each screen carries its own strip
     /// in Quartz space, and an extras item reports the frame on the bar
     /// it actually stands on. A single main-display row misclassifies a
@@ -247,6 +255,9 @@ enum MenuBarItemLister {
         infosCache = (Date(), infos)
         return infos
     }
+
+    @MainActor
+    static func invalidateWindowListing() { infosCache = nil }
 
     /// The latest Accessibility snapshot. macOS 26 draws the extras
     /// region in full-width layer-0 windows, so the window list no

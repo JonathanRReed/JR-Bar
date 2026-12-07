@@ -307,12 +307,21 @@ final class MenuBarUtility: Toy {
         // Our own control is never covered — its live frame splits
         // cover runs even on the no-AX path where it cannot list.
         hider.protectedFrames = { [weak self] in
-            guard let self, let frame = self.host?.boundaryOccupiedFrame else { return [] }
-            return [frame]
+            guard let self else { return [] }
+            var frames = [self.host?.boundaryOccupiedFrame].compactMap { $0 }
+            if self.hider.usesPositionCovers {
+                let row = self.hider.rowRect()
+                if let edge = AppMenuExtent.shared.rightEdge(on: row), edge > row.minX {
+                    frames.append(CGRect(x: row.minX, y: row.minY, width: edge - row.minX, height: row.height))
+                }
+            }
+            return frames
         }
         hider.controlFrames = { [weak self] in
             self?.controlFrames() ?? MenuBarControlFrames()
         }
+        hider.boundaryScreen = { [weak self] in self?.host?.boundaryScreen }
+        hider.onCoverClick = { [weak self] point in self?.reveal.pointerDown(at: point) }
         // A cover's colour is keyed on the bar's own appearance.
         hider.barAppearanceName = { [weak self] in
             self?.host?.barAppearance.map { $0.bestMatch(from: [.darkAqua, .aqua])?.rawValue ?? $0.name.rawValue }
@@ -326,16 +335,16 @@ final class MenuBarUtility: Toy {
             guard let self else { return [] }
             let settings = self.settings()
             guard settings.hideUnderNotch || settings.hideOnMenuOverlap else { return [] }
-            let row = MenuBarItemLister.menuBarRow()
+            let row = self.hider.rowRect()
             var frames: [CGRect] = []
-            if settings.hideUnderNotch, let screen = MenuBarItemLister.managedScreen,
+            if settings.hideUnderNotch, let screen = self.hider.screen,
                let left = screen.auxiliaryTopLeftArea,
                let right = screen.auxiliaryTopRightArea, right.minX > left.maxX {
                 frames.append(CGRect(x: left.maxX, y: row.minY,
                                      width: right.minX - left.maxX, height: row.height))
             }
             if settings.hideOnMenuOverlap,
-               let edge = MenuBarItemLister.appMenuEdge, edge > row.minX {
+               let edge = self.hider.menuRight(on: row), edge > row.minX {
                 frames.append(CGRect(x: row.minX, y: row.minY,
                                      width: edge - row.minX, height: row.height))
             }
@@ -361,6 +370,13 @@ final class MenuBarUtility: Toy {
         // covered stretch is exactly the space a gesture lands on.
         reveal.itemFrames = { [weak self] in self?.shownItemFrames() ?? [] }
         reveal.revealZone = { [weak self] in self?.revealZone() }
+        reveal.row = { [weak self] in
+            guard let self, self.hider.usesPositionCovers else { return MenuBarReveal.currentMenuBarRow() }
+            let row = self.hider.rowRect()
+            let height = CGDisplayBounds(CGMainDisplayID()).height
+            return NSRect(x: row.minX, y: height - row.maxY, width: row.width, height: row.height)
+                .insetBy(dx: 0, dy: -MenuBarReveal.rowSlack)
+        }
         reveal.gestureOwnedElsewhere = { [weak self] point in self?.earAnswersGesture(point) ?? false }
         // The blank spacer reveals items. The icon opens the panel.
         reveal.hotFrames = { [weak self] in
@@ -1403,6 +1419,7 @@ final class MenuBarUtility: Toy {
         if inputs.inventoryComplete { inputs.visibleLiveActivityApps = lastPlan.visibleLiveActivityApps }
         inputs.rivals = runningRivals.map(\.name)
         inputs.dividerHidden = dividerHiddenCount
+        inputs.positionHidingUnavailable = lastPlan.positionHidingUnavailable
         inputs.revealed = hider.revealed.contains(.hidden) || hider.revealed.contains(.alwaysHidden)
         inputs.recovery = hider.wake.verdict
         inputs.noRoom = dividerRoom.room == .noRoom
