@@ -5629,6 +5629,8 @@ def build_headless_controller_class() -> type:
         def _core_launch(self) -> None:
             self._core_launch_started = time.monotonic()
             self.load_operator_local_state()
+            # Apply synced hooks before a trim or a spooled prompt can hide them.
+            self.replay_debug_logs()
             self.trim_oversized_state_logs()
             legacy.log_status_bar("core: launching headless")
             # The login shell's PATH is asked for on a thread of its own, so
@@ -5668,7 +5670,6 @@ def build_headless_controller_class() -> type:
                 legacy.log_status_bar(f"hook_pending drain failed: {exc}")
             self.start_event_server()
             self.start_cloud_ingest_server()
-            self.replay_debug_logs()
             self._runtime_started = True
             self._install_dnd_environment_observers()
             self._refresh_dnd_environment("start")

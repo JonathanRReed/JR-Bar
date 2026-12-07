@@ -36,6 +36,7 @@ class CompletionInbox:
         self.path = state_path.with_name(_INBOX_NAME)
         self.pending: dict[str, CanonicalOperatorEvent] = {}
         self.consumed: dict[str, float] = {}
+        self._dirty = False
         try:
             document = json.loads(read_private_text(self.path, max_bytes=_MAX_BYTES))
         except (OSError, ValueError, RecursionError):
@@ -99,7 +100,13 @@ class CompletionInbox:
         }
         if added:
             self.pending.update(added)
+            self._dirty = True
+        self.flush()
+
+    def flush(self) -> None:
+        if self._dirty:
             self._save(self.pending, self.consumed)
+            self._dirty = False
 
     def ready(self, now_epoch: float) -> tuple[CanonicalOperatorEvent, ...]:
         # A rollback may leave a valid saved event ahead of the clock.
@@ -117,3 +124,4 @@ class CompletionInbox:
         self._save(pending, consumed)
         self.pending = pending
         self.consumed = consumed
+        self._dirty = False
