@@ -40,8 +40,8 @@ struct HotkeyChord: Codable, Hashable, Sendable {
 
         var sentence: String {
             switch self {
-            case .needsModifier: return "Add ⌃, ⌥ or ⌘ — a bare key would be taken from typing everywhere."
-            case .commandAlone: return "Add ⌃, ⌥ or ⇧ — ⌘ alone is every app's menu shortcut."
+            case .needsModifier: return "Add ⌃, ⌥ or ⌘. A bare key would be taken from typing everywhere."
+            case .commandAlone: return "Add ⌃, ⌥ or ⇧. ⌘ alone is every app's menu shortcut."
             case .reserved(let what): return "macOS uses this for \(what)."
             }
         }

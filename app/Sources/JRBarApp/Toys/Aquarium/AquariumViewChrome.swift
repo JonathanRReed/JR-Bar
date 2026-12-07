@@ -130,7 +130,7 @@ extension AquariumView {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(game.pearls) pearls")
-        .help("Pearls — earned while sessions work, spent in the shop.")
+        .help("Pearls: earned while sessions work, spent in the shop.")
         .onGeometryChange(for: CGPoint.self) { proxy in
             let frame = proxy.frame(in: .named(Self.tankSpace))
             return CGPoint(x: frame.minX + 12, y: frame.midY)
@@ -299,7 +299,7 @@ extension AquariumView {
             Image(systemName: "moon.zzz.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color(red: 0.72, green: 0.84, blue: 1.0))
-            Text("While you were away — \(parts.joined(separator: " · "))")
+            Text("While you were away: \(parts.joined(separator: " · "))")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(2)
@@ -783,8 +783,8 @@ extension AquariumView {
                 .jrbarType(.caption)
                 .fixedSize()
                 .accessibilityLabel("\(item.displayName) in tank")
-                .help(game.shows(item) ? "In the tank — switch off to put it away."
-                                       : "Put away — switch on to bring it back.")
+                .help(game.shows(item) ? "In the tank. Switch off to put it away."
+                                       : "Put away: switch on to bring it back.")
         }
     }
 
@@ -875,7 +875,7 @@ extension AquariumView {
     func captionLayout(canvas: inout GraphicsContext, size: CGSize)
         -> (text: GraphicsContext.ResolvedText, rect: CGRect) {
         let resolved = canvas.resolve(
-            Text("Quiet water — fish arrive when agents start")
+            Text("Quiet water: fish arrive when agents start")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.white.opacity(0.78)))
         let textSize = resolved.measure(in: CGSize(width: size.width - 64, height: 40))

@@ -67,8 +67,8 @@ import Testing
     func theNoticeNamesTheBundle() {
         let backup = URL(fileURLWithPath: "/Applications/JR-Bar.app.bak-20260921-105351")
         #expect(InstalledCopies.noticeText(for: backup, home: home)
-                == "JR-Bar.app.bak-20260921-105351 in /Applications is another JR-Bar — updates replace only this one")
+                == "JR-Bar.app.bak-20260921-105351 in /Applications is another JR-Bar. Updates replace only this one")
         #expect(InstalledCopies.noticeText(for: running, home: home)
-                == "JR-Bar.app in ~/Applications is another JR-Bar — updates replace only this one")
+                == "JR-Bar.app in ~/Applications is another JR-Bar. Updates replace only this one")
     }
 }

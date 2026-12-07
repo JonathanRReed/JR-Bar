@@ -37,6 +37,7 @@ struct DotRoleControls: View {
         DotRoleReadout.make(chosen: chosen, includeCompletions: includeCompletions, linked: linked,
                             link: link, lidClosed: lidClosed,
                             live: store.isLive,
+                            service: store.core.serviceHeadline,
                             dot: store.dotSurface)
     }
 

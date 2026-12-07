@@ -140,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             NSLog("JR-Bar: %@", notice)
             lockNotice = notice
         }) else {
-            let line = "JR-Bar is already running — this instance yields."
+            let line = "JR-Bar is already running. This instance yields."
             instanceLog.notice("\(line, privacy: .public)")
             print(line)
             // Whoever opened this copy wanted JR-Bar in front of them: ask
@@ -198,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let panel = PanelController(store: store)
         let settingsStore = SettingsStore(core: core, providerList: providerList)
         settingsStore.seal = sealCoordinator
+        settingsStore.onRestartService = store.onRestartCore
         let settingsWindow = SettingsWindowController(store: settingsStore)
         self.settingsStore = settingsStore
         self.settingsWindow = settingsWindow
@@ -318,6 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         statusItem.onTogglePanel = { [weak panel] in panel?.toggle() }
         statusItem.onUnsnoozeAll = { [weak core] in core?.snooze(session: nil, seconds: 0) }
+        if store.onRestartCore != nil { statusItem.onRestartService = { [weak store] in store?.restartCore() } }
         // Menu open is the reader's moment: force a usage refresh so the
         // meters answer with now, not the idle cadence's last reading.
         // The daemon admission-controls the poke, so rapid opens cost
@@ -610,7 +612,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onOpenSettings = { [weak settingsWindow] page in settingsWindow?.show(page: page) }
         statusItem.onOpenSettings = { [weak settingsWindow] in settingsWindow?.show() }
 
-        let restartService: @MainActor () -> Void = { [weak store] in store?.onRestartCore?() }
+        // Nil when the app supervises nothing: a window then offers no restart.
+        let restartService = store.onRestartCore
 
         // History window (⌘Y).
         let historyStore = HistoryStore(core: core)
@@ -876,6 +879,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if isolatedPreview == nil {
             let setup = SetupWindowController.shared
             setup.store.model = .live(core: core)
+            if store.onRestartCore != nil {
+                setup.store.onRestartService = { [weak self] in self?.store?.restartCore() }
+            }
             setup.store.model.permissionPlan = { [weak self, weak core] in
                 guard let self else { return SetupPermissionPlan(active: []) }
                 let toys = self.toysStore?.state ?? self.appState.toys
@@ -1234,6 +1240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         supervisor.onStateChange = { [weak self, weak core, weak store] state in
             Task { @MainActor [weak self, weak core, weak store] in
                 store?.supervisorState = state
+                core?.supervisorState = state
                 Self.updateCoreConnection(for: state, start: {
                     core?.start()
                     core?.retryNow()
@@ -1248,7 +1255,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.coreLifecycle.async { supervisor.restart() }
         }
         store.onRestartCore = restart
-        settingsStore?.onRestartService = store.onRestartCore
         watchAuthentication(of: core, restart: restart)
         store.supervisorState = .idle
         core.appendLocalLog(level: "supervisor", "supervising \(description)")
@@ -1642,6 +1648,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         _ = core.aggregate
         _ = core.usage
         _ = core.devices
+        _ = core.devicesChecking
+        _ = core.deviceInventoryError
         _ = core.escalation
         _ = core.unseenCompletions
         _ = core.hiddenCount
@@ -1656,6 +1664,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let core else { return }
         withObservationTracking {
             _ = core.connection
+            _ = core.supervisedStartup
             Self.observedAppFacts(core)
             _ = core.lights
             _ = ScreenBarLiveStatus.shared.motionNote
@@ -1724,10 +1733,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             refreshScreenBarFacts()
             rearmAskAgeTick()
         }
-        if changes.contains(.devices) { screenBar?.hardware = core.isLive ? core.devices : nil }
+        if changes.contains(.devices) { screenBar?.hardware = AppCoreRefresh.screenBarHardware(core) }
         refreshPackagedHooksIfNeeded(core: core)
         statusItem.setCore(connection: core.connection, hasState: core.state != nil, isLive: core.isLive,
-                           supervisor: store?.supervisorState)
+                           supervisor: store?.supervisorState, startup: core.supervisedStartup)
         let live = core.isLive
         if rosterChanged, live { askAnnouncer.note(core.asks) }
         if wasLive, !live { events?.reset() }
@@ -2334,7 +2343,7 @@ extension AppDelegate {
         }
         router.menuBar = { [weak self] verb in
             guard let menuBar = self?.utilitiesStore?.menuBar, menuBar.isOn else {
-                return "The Menu Bar utility is off — turn it on in Utilities."
+                return "The Menu Bar utility is off. Turn it on in \(SettingsPageNames.path(SettingsPageNames.notchAndTools))."
             }
             switch verb {
             case .reveal: menuBar.menuBarActionsRevealHidden(menuBar.actions)

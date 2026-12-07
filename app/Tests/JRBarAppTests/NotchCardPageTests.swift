@@ -212,7 +212,7 @@ struct NotchCardPageTests {
         toy.toggleGlassShelf = { "The Shelf card has nowhere to open right now." }
         #expect(toy.toggleShelf() == "The Shelf card has nowhere to open right now.")
         store.state.notch.enabled = false
-        #expect(toy.toggleShelf() == "The Notch utility is off — turn it on in Utilities.")
+        #expect(toy.toggleShelf() == "The Notch utility is off. Turn it on in \(SettingsPageNames.path(SettingsPageNames.notchAndTools)).")
         #expect(glassToggles == 1)
     }
 

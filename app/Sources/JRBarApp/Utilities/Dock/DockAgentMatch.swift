@@ -364,7 +364,7 @@ struct DockAgentGuard {
     /// ⌘W again to close".
     static func note(for mark: DockAgentMark, again: String) -> String {
         let state = mark.isWaiting ? "waiting on you" : "working"
-        return "\(mark.providerName) is \(state) here — \(again)"
+        return "\(mark.providerName) is \(state) here: \(again)"
     }
 }
 

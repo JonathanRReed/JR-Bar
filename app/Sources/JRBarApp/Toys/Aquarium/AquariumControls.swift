@@ -39,7 +39,7 @@ struct AquariumControlsView: View {
                     dayNightRow
                     Toggle(isOn: bind(\.sound)) {
                         SettingLabel(title: "Sound",
-                            subtitle: "Play tank sounds at the volume set in Alerts & Sounds. Respects Focus, quiet hours and calls.")
+                            subtitle: "Play tank sounds at the volume set in \(SettingsPageNames.alerts). Respects Focus, quiet hours and calls.")
                     }
                 }
                 SettingGroup("Fish and scenery") { fineTuneRows }
@@ -230,7 +230,7 @@ struct AquariumControlsView: View {
             .fixedSize()
         } label: {
             SettingLabel(title: "Screensaver",
-                subtitle: "Idle that long, the tank fills your screens until you're back — never over a video, a call or a fullscreen app.")
+                subtitle: "Idle that long, the tank fills your screens until you're back. Never over a video, a call or a fullscreen app.")
         }
         if settings.idleFillMinutes > 0 {
             Toggle(isOn: bind(\.saverClock)) {

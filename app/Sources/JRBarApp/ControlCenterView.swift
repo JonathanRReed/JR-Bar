@@ -164,7 +164,7 @@ struct DeckAbsentPad: View {
             DeckNotice(symbol: "power",
                        title: "Turn on your \(SurfaceWords.creatorMicro) 2 or plug it in",
                        text: "It connects over USB or Bluetooth (USB wins when both are up). The first pad seen with a stable serial is offered for approval here. The slots work without it.",
-                       footnote: "JR-Bar's hardware pad is the Creator Micro 2. For Stream Deck, see Settings > Devices.")
+                       footnote: "JR-Bar's hardware pad is the Creator Micro 2. For Stream Deck, see \(SettingsPageNames.path(SettingsPageNames.lights)).")
             PadIllustration(store: store)
                 .opacity(0.72)
         }
@@ -180,8 +180,8 @@ struct DeckOfflinePad: View {
     var body: some View {
         VStack(spacing: 22) {
             DeckNotice(symbol: "bolt.horizontal.circle",
-                       title: "Waiting for the background service",
-                       text: "The Creator Micro 2 is driven by JR-Bar's background service. Its keys light up here again as soon as the background service is back.",
+                       title: "The keys are not live",
+                       text: MonitorWords.waitingFor("The Creator Micro 2's keys"),
                        tint: Tone.neutral.color)
             PadIllustration(store: store)
                 .opacity(0.45)
@@ -983,7 +983,7 @@ struct ApplyKeymapSheet: View {
                     Picker("", selection: Binding(
                         get: { store.applyScope(for: row) },
                         set: { store.setApplyScope($0, for: row) })) {
-                        Text("Automatic — all sessions").tag("automatic")
+                        Text("Automatic: all sessions").tag("automatic")
                         ForEach(store.providerScopes, id: \.self) { scope in
                             Text(store.scopeName(scope)).tag(scope)
                         }
@@ -1100,7 +1100,7 @@ struct RestoreKeymapSheet: View {
                     .foregroundStyle(Tone.neutral.color)
             }
             if store.keymap.generation != nil {
-                Text("The pad reconnected since this transfer — start over; nothing resumes on its own.")
+                Text("The pad reconnected since this transfer. Start over; nothing resumes on its own.")
                     .jrbarType(.caption)
                     .foregroundStyle(.tertiary)
             }

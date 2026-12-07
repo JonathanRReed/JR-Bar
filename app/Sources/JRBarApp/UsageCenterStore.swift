@@ -846,6 +846,47 @@ final class UsageCenterStore {
     /// Settings › Agents & Usage from this window: the app menu's selector builds
     /// the Settings window if it has never been shown, then the window's
     /// controller (its delegate) selects the page.
+    /// What the window shows when no provider is listed, and the one action
+    /// for it. Live and empty means no agent is chosen yet, so the action is to
+    /// choose some; stopped means nothing can be read until the service runs,
+    /// and the action is to restart it. Never one label for both.
+    struct EmptyState: Equatable {
+        let title: String
+        let text: String
+        let actionTitle: String?
+    }
+
+    var emptyState: EmptyState? {
+        guard providers.isEmpty else { return nil }
+        if core.isLive {
+            return EmptyState(title: "No usage yet",
+                              text: "Agents appear here once the \(SurfaceWords.backgroundService) reports them. Choose which ones to watch.",
+                              actionTitle: "Choose \(SettingsPageNames.agents.lowercased())")
+        }
+        guard core.serviceIsOffline else {
+            return EmptyState(title: core.serviceHeadline, text: "Usage will show here with its first update.",
+                              actionTitle: nil)
+        }
+        let notice = offlineNotice
+        return EmptyState(title: notice.title, text: notice.detail,
+                          actionTitle: restartService == nil ? nil : notice.actionTitle)
+    }
+
+    /// The one offline notice, with what this window still shows.
+    var offlineNotice: MonitorWords.OfflineNotice {
+        core.offlineNotice(kept: providers.isEmpty ? nil : MonitorWords.keptLine("readings"))
+    }
+
+    /// Restart the background service: the shared action, wired by the window's
+    /// controller to the app's restart.
+    @ObservationIgnored var restartService: (@MainActor () -> Void)?
+
+    /// The empty state's button: the restart while the service is stopped,
+    /// else the Agents page.
+    func performEmptyAction() {
+        if core.isLive { openUsageSettings() } else { restartService?() }
+    }
+
     func openUsageSettings() {
         NSApp.sendAction(Selector(("openSettings:")), to: nil, from: nil)
         if let controller = NSApp.windows

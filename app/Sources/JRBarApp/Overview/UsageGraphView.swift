@@ -103,8 +103,8 @@ struct UsageGraphView: View {
                     Button("Turn on") { store.enableTokenHistory() }.disabled(!store.isLive)
                 }.padding()
             } else if !store.isLive {
-                OverviewEmptyState(symbol: "bolt.horizontal.circle", title: MonitorWords.label,
-                                   text: "The chart comes from the background service's local transcript scan.")
+                OverviewEmptyState(symbol: "bolt.horizontal.circle", title: "No chart to show",
+                                   text: MonitorWords.waitingFor("The chart"))
             } else if let error = store.graphError, graph == nil {
                 errorState(error)
             } else if let presentation = store.usagePresentation {
@@ -127,7 +127,7 @@ struct UsageGraphView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.yellow)
-                        Text("Refresh failed — showing the previous chart. \(error)")
+                        Text("Refresh failed: showing the previous chart. \(error)")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
@@ -277,7 +277,7 @@ struct UsageGraphView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Choose which providers the chart covers — the background service's stored set stays untouched")
+        .help("Choose which providers the chart covers. The background service's stored set stays untouched")
         .disabled(store.graphProviderOptions.isEmpty)
     }
 
@@ -578,7 +578,7 @@ struct UsageGraphView: View {
     private func disclosures(_ graph: CoreUsageGraph) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             if graph.costSemantics == "api_equivalent_estimate" {
-                Label("Cost is an API-equivalent estimate — transcript tokens priced at list rates, not subscription spend.",
+                Label("Cost is an API-equivalent estimate. Transcript tokens priced at list rates, not subscription spend.",
                       systemImage: "info.circle")
             }
             if !graph.partialProviderIds.isEmpty {
@@ -849,7 +849,7 @@ struct UsageGraphFacts: View {
                     }
                     if graph.costSemantics == "api_equivalent_estimate" {
                         sectionTitle("Cost")
-                        Text("API-equivalent estimate — transcript tokens priced at list rates. It is not subscription spend.")
+                        Text("API-equivalent estimate: transcript tokens priced at list rates. It is not subscription spend.")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }

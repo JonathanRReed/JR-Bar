@@ -1184,12 +1184,24 @@ extension SettingsStore {
 }
 
 
+/// The one offline notice: the headline, the cause and the restart, the same
+/// words on the panel, in Settings, Usage Center, Setup and every window.
 struct ServiceStoppedBanner: View {
-    let restart: @MainActor () -> Void
+    var notice: MonitorWords.OfflineNotice = MonitorWords.offlineNotice()
+    /// The panel's narrow column puts the button under the words.
+    var stacked = false
+    /// Nil where the app supervises nothing, so there is no button to press.
+    let restart: (@MainActor () -> Void)?
 
     var body: some View {
-        StatusBanner(SettingsWords.serviceOffline) {
-            Button(SettingsWords.restart, action: restart)
+        Group {
+            if let restart {
+                StatusBanner(notice.title, detail: notice.detail, actionBelow: stacked) {
+                    Button(notice.actionTitle, action: restart)
+                }
+            } else {
+                StatusBanner(notice.title, detail: notice.detail)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -1200,7 +1212,11 @@ struct SettingsConnectionBanner: View {
 
     var body: some View {
         if !store.isLive {
-            ServiceStoppedBanner { store.onRestartService?() }
+            if store.serviceStopped {
+                ServiceStoppedBanner(notice: store.offlineNotice, restart: store.onRestartService)
+            } else {
+                StatusBanner(store.core.serviceHeadline).fixedSize(horizontal: false, vertical: true)
+            }
         } else if !store.hasDocument {
             StatusBanner(SettingsWords.settingsLoading)
                 .fixedSize(horizontal: false, vertical: true)

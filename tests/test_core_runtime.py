@@ -422,6 +422,9 @@ def headless(request: pytest.FixtureRequest, tmp_path: Path):
     controller_class = core_runtime.build_headless_controller_class()
     assert controller_class.headless is True
     controller = controller_class.alloc().init()
+    # These fixtures supply their inventory directly instead of running the worker.
+    # Tests for the first scan clear this flag before applying a result.
+    controller._core_device_inventory_known = True
     # What the daemon really builds, kept for the test that pins its type.
     controller.screen_bar_as_built = controller.virtual_status_device
     controller.virtual_status_device = SimpleNamespace(
@@ -618,6 +621,205 @@ def test_ready_comes_before_the_pad_the_agents_and_the_peers(headless, monkeypat
     controller._runtime_termination_started = True
     controller.coreLaunchDeferred_(None)
     assert started == []
+
+
+def test_device_commands_report_pending_inventory(headless, monkeypatch):
+    from jrbar import claude_statusline_source
+    from jrbar.daemon_controller import DeviceInventoryResult
+
+    monkeypatch.setattr(claude_statusline_source, "publish_statusline_text", lambda *args: None)
+    headless._core = _FakeServer()
+    headless._runtime_started = True
+    headless._core_device_inventory_known = False
+    headless._core_publish_state()
+    args = {"device": "fixture-strip", "value": 0.5}
+    with pytest.raises(CommandError) as pending:
+        headless._core_dispatch("set_brightness", args)
+    assert pending.value.code == "checking_devices"
+    assert headless._core.published[-1][1]["devices_loading"] is True
+    assert headless._core_dispatch("ping", {})["pong"] is True
+    preview = {"surface": "screen_bar", "program": "#000000"}
+    assert headless._core_dispatch("preview_program", preview)["surface"] == "screen_bar"
+
+    assert headless._core_dispatch("what_plays", {})["mixes"]
+    with pytest.raises(CommandError) as physical_plan:
+        headless._core_dispatch("what_plays", {"device": "fixture-strip"})
+    assert physical_plan.value.code == "checking_devices"
+
+    headless._apply_device_inventory_result(DeviceInventoryResult(()))
+    assert "devices_loading" not in headless._core.published[-1][1]
+    headless._device_discovery_cache = None
+    with pytest.raises(CommandError) as missing:
+        headless._core_dispatch("set_brightness", args)
+    assert missing.value.code == "not_found"
+
+
+def test_first_inventory_failure_publishes_unavailable_and_recovers(headless, monkeypatch):
+    from jrbar.daemon_controller import DeviceInventoryResult
+
+    monkeypatch.setattr("jrbar.claude_statusline_source.publish_statusline_text", lambda *args: None)
+    headless._core = _FakeServer()
+    headless._runtime_started = True
+    headless._core_device_inventory_known = False
+    headless._apply_device_inventory_result(DeviceInventoryResult((), "Unreadable mount directory."))
+    state = headless._core_documents["state"]
+    assert "devices_loading" not in state
+    assert state["devices_error"] == "Unreadable mount directory."
+    with pytest.raises(CommandError) as unavailable:
+        headless._core_dispatch("what_plays", {"device": "fixture-strip"})
+    assert unavailable.value.code == "devices_unavailable"
+    assert headless._core_dispatch("what_plays", {})["mixes"]
+
+    headless._apply_device_inventory_result(DeviceInventoryResult(()))
+    state = headless._core_documents["state"]
+    assert "devices_loading" not in state and "devices_error" not in state
+
+
+def test_late_first_inventory_keeps_checking_and_accepts_worker_success(headless, monkeypatch):
+    from jrbar import daemon_controller
+    from jrbar.runtime_scheduler import LatestWinsWorker, RuntimeWorkerDomain
+
+    monkeypatch.setattr("jrbar.claude_statusline_source.publish_statusline_text", lambda *args: None)
+    monkeypatch.setattr(headless, "_core_start_kernel_watch", lambda: None)
+    headless._core_inventory_watch = SimpleNamespace(close=lambda: None)
+    headless._core = _FakeServer()
+    headless._runtime_started = True
+    headless._core_device_inventory_known = False
+    clock = [20.0]
+    headless._presentation_monotonic = lambda: clock[0]
+    headless._runtime_worker_monotonic = lambda: clock[0]
+    timers = []
+
+    def schedule(delay, _target, selector, _repeats):
+        timer = SimpleNamespace(invalidate=lambda: None)
+        if selector == "coreInventoryDeadline:":
+            timers.append((clock[0] + delay, timer))
+        return timer
+
+    monkeypatch.setattr(core_runtime, "_schedule_timer", schedule)
+    monkeypatch.setattr(threading, "Thread", REAL_THREAD)
+    started, release = threading.Event(), threading.Event()
+    drains = []
+    dispatched = threading.Event()
+
+    def dispatch(drain):
+        drains.append(drain)
+        dispatched.set()
+
+    def scan(_command):
+        started.set()
+        assert release.wait(3)
+        return daemon_controller.DeviceInventoryResult(())
+
+    worker = LatestWinsWorker(RuntimeWorkerDomain.OS_POLL, executor=scan,
+                               result_handler=headless._apply_os_poll_result,
+                               dispatch_main=dispatch, monotonic=lambda: clock[0])
+    headless._os_poll_worker = worker
+    try:
+        headless._set_device_inventory_active(True)
+        headless._core_publish_state()
+        assert headless._core_documents["state"]["devices_loading"] is True
+        clock[0] = 22.0
+        headless._device_inventory_timer_fired()
+        assert started.wait(3)
+        at, timer = timers[0]
+        assert at == 28.0
+        clock[0] = at
+        headless.coreInventoryDeadline_(timer)
+        state = headless._core_documents["state"]
+        assert state.get("devices_loading") is True
+        assert state.get("devices_loading_slow") is True
+        assert "devices_error" not in state
+        with pytest.raises(CommandError) as pending:
+            headless._core_dispatch("what_plays", {"device": "fixture-strip"})
+        assert pending.value.code == "checking_devices"
+        clock[0] = 31.0
+        release.set()
+        assert dispatched.wait(3), "the running scan finished successfully after its display deadline"
+        drains.pop()()
+        state = headless._core_documents["state"]
+        assert not {"devices_loading", "devices_loading_slow", "devices_error"} & state.keys()
+    finally:
+        release.set()
+        worker.close(timeout_seconds=3)
+
+
+def test_inventory_preserves_mount_listing_error(headless, monkeypatch, tmp_path):
+    from jrbar import daemon_controller
+    from jrbar.device_writer import discover_devices
+
+    def unreadable(_path):
+        raise PermissionError("fixture mount listing denied")
+
+    monkeypatch.setattr(type(tmp_path), "iterdir", unreadable)
+    monkeypatch.setattr(daemon_controller, "MOUNT_ROOT", tmp_path)
+    monkeypatch.setattr(daemon_controller, "discover_devices", lambda **kwargs: discover_devices(mount_root=tmp_path, **kwargs))
+    command = daemon_controller.RuntimeWorkCommand(
+        domain=daemon_controller.RuntimeWorkerDomain.OS_POLL,
+        key="device-inventory", generation=1, deadline=30,
+        payload=daemon_controller.DeviceInventoryRequest(),
+    )
+    result = headless._execute_os_poll_command(command)
+    assert result.error and "fixture mount listing denied" in result.error
+
+
+@pytest.mark.parametrize("arrival", ["first_scan", "next_scan", "same_key_replug"])
+def test_first_device_inventory_seeds_arrival_notices(headless, monkeypatch, tmp_path, arrival):
+    from jrbar import claude_statusline_source, daemon_controller, file_tree_watch
+    from jrbar.device_writer import DeviceCandidate, discover_devices
+
+    monkeypatch.setattr(daemon_controller.StatusBarController, "refresh_", lambda self, sender: None)
+    monkeypatch.setattr(claude_statusline_source, "publish_statusline_text", lambda *args: None)
+    monkeypatch.setattr(daemon_controller, "MOUNT_ROOT", tmp_path)
+    attached = tmp_path / "SidePulsePro"
+    attached.mkdir()
+    dot = tmp_path / "PulseDot"
+    initial_key = daemon_controller.device_mount_key(attached)
+    pending_unmounts = []
+
+    def watch(_roots, _changed, *, on_unmount):
+        return SimpleNamespace(flush=lambda: on_unmount(tuple(pending_unmounts)), close=lambda: None)
+
+    monkeypatch.setattr(file_tree_watch, "FileTreeWatch", watch)
+
+    def discover(**kwargs):
+        rows = discover_devices(mount_root=tmp_path, **kwargs)
+        if not dot.exists() and arrival == "first_scan":
+            dot.mkdir()
+            rows.append(DeviceCandidate(dot, dot / "LEDS.LED", "synthetic arrival"))
+        if arrival == "same_key_replug" and not pending_unmounts:
+            detached = tmp_path / "detached"
+            attached.rename(detached)
+            detached.rename(attached)
+            assert daemon_controller.device_mount_key(attached) == initial_key
+            pending_unmounts.append(attached)
+        return rows
+
+    monkeypatch.setattr(daemon_controller, "discover_devices", discover)
+    headless._core = _FakeServer()
+    headless._runtime_started = True
+    headless._core_device_inventory_known = False
+    headless._device_inventory_active = True
+    headless._os_poll_worker = MagicMock()
+    headless._hardware_write_worker = MagicMock()
+    headless.play_transition_flourish = MagicMock()
+    headless.refresh_ = lambda sender: type(headless).refresh_(headless, sender)
+    headless.refresh_(None)
+
+    def scan_and_refresh():
+        headless._device_inventory_timer_fired()
+        command = headless._os_poll_worker.submit.call_args.args[0]
+        headless._apply_os_poll_result(command, headless._execute_os_poll_command(command))
+        headless.refresh_(None)
+        return [doc["label"] for frame, doc in headless._core.published
+                if frame == "event" and doc["kind"] == "device_connected"]
+
+    expected = {"first_scan": ["SidePulse Dot"], "next_scan": [], "same_key_replug": ["SidePulse Pro"]}
+    assert scan_and_refresh() == expected[arrival]
+    assert any(row["connected"] for row in headless._core_documents["state"]["devices"])
+    if arrival == "next_scan":
+        dot.mkdir()
+    assert scan_and_refresh() == (["SidePulse Pro"] if arrival == "same_key_replug" else ["SidePulse Dot"])
 
 
 def test_commands_run_on_the_main_thread_and_unknown_ones_are_refused__and_2_more(headless) -> None:

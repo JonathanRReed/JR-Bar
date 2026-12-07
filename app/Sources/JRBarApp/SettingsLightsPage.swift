@@ -30,8 +30,14 @@ struct DevicesPage: View {
             SettingToggle(store, SettingsFormRows.dimWhenNothingIsRunning.title, path: SettingsFormRows.dimWhenNothingIsRunning.path, default: true)
         }
         let connected = Layout(entries: store.deviceEntries).devices.filter { store.deviceConnection($0.id).isConnected }
-        if !connected.isEmpty || store.creatorMicroConnection.isConnected {
+        let error = store.core.deviceInventoryError
+        if store.core.devicesChecking || error != nil || !connected.isEmpty || store.creatorMicroConnection.isConnected {
             SettingGroup("Devices") {
+                if store.core.devicesChecking {
+                    Text(store.core.devicesStillChecking ? "Still checking" : "Checking for devices").foregroundStyle(.secondary)
+                } else if let error {
+                    Text("Devices unavailable").foregroundStyle(.secondary).help(error)
+                }
                 ForEach(connected) { device in
                     SettingsNavigationRow(device.name) { store.sheet = .device(device.id) }
                 }
@@ -78,7 +84,7 @@ struct DeviceCard: View {
                 DeviceRightNowRow(store: store, deviceID: device.id)
             }
             if connection.isConnected, device.kind == "pro" || device.kind == "dot" {
-                FirmwareRows(firmware: firmware, device: device, isLive: store.isLive,
+                FirmwareRows(firmware: firmware, device: device, isLive: store.isLive, service: store.core.serviceHeadline,
                              isFirst: isFirstFirmware, stateJob: store.core.firmware)
             }
             if connection.isConnected {
@@ -302,7 +308,7 @@ struct CreatorMicroCard: View {
                     case "no_device":
                         text = "No Creator Micro found. If Codex Micro is open, remove its device connection there first, then plug the pad in"
                     case "ambiguous_device_identity", "device_identity_unavailable":
-                        text = "More than one pad found — approve it in Creator Micro"
+                        text = "More than one pad found. Approve it in Creator Micro"
                     default:
                         text = reply?.error?.message ?? "Approval failed"
                     }
@@ -386,7 +392,7 @@ struct CreatorMicroCard: View {
                         .foregroundStyle(.secondary)
                 }
                 SettingsRow("Board scope") {
-                    Text(deck.scope == "automatic" ? "Automatic — all providers"
+                    Text(deck.scope == "automatic" ? "Automatic: all providers"
                          : ProviderStyle.style(for: deck.scope).name)
                         .foregroundStyle(.secondary)
                 }
@@ -402,7 +408,7 @@ struct CreatorMicroCard: View {
                     ForEach(deck.keymap.layers.sorted(by: { $0.layer < $1.layer })) { layer in
                         if layer.layer == 0 {
                             SettingsRow("Layer 1") {
-                                Text("JR-Bar — the auto layer")
+                                Text("JR-Bar: the auto layer")
                                     .foregroundStyle(.secondary)
                             }
                         } else {
@@ -535,6 +541,8 @@ struct ScreenBarRightNowRow: View {
     }
 
     private var line: String {
+        if store.core.devicesStillChecking { return "Still checking for devices" }
+        if store.core.deviceInventoryError != nil { return "Devices unavailable" }
         let status = ScreenBarLiveStatus.shared
         let surface = store.screenBarSurface
         return ScreenBarSourceLine.describe(
@@ -548,7 +556,9 @@ struct ScreenBarRightNowRow: View {
             followingAlcove: status.followingAlcove,
             steppedAsideForVideo: status.steppedAsideForVideo,
             cue: surface?.cue?.name,
-            offlineFeed: status.offlineFeed)
+            offlineFeed: status.offlineFeed,
+            devicesChecking: store.core.devicesChecking,
+            service: store.core.serviceHeadline)
     }
 }
 

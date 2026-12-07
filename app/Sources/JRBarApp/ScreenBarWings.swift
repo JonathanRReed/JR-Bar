@@ -442,11 +442,11 @@ struct ScreenBarEarMarks: Equatable {
         guard let runway = battery?.runway else { return nil }
         if runway.short == true {
             return Awake(symbol: runwaySymbol,
-                         text: "The battery won't outlast the agents — under half an hour left",
+                         text: "The battery won't outlast the agents. Under half an hour left",
                          tone: .attention)
         }
         if runway.adapterShort == true {
-            let fix = runway.fullSpeedWatts.map { " — a \(Int(saturating: $0.rounded())) W adapter keeps up" } ?? ""
+            let fix = runway.fullSpeedWatts.map { ": a \(Int(saturating: $0.rounded())) W adapter keeps up" } ?? ""
             return Awake(symbol: adapterSymbol,
                          text: "The charger can't keep up with the agents" + fix,
                          tone: .attention)
@@ -470,7 +470,7 @@ struct ScreenBarEarMarks: Equatable {
         if let yielded = hold.suspended {
             let why = yielded == "thermal" ? "the Mac is too warm"
                 : yielded == "battery" ? "the battery is low" : "it yielded"
-            return Awake(symbol: leaseSymbol, text: "Keep-awake paused — \(why)", tone: .attention)
+            return Awake(symbol: leaseSymbol, text: "Keep-awake paused: \(why)", tone: .attention)
         }
         var text: String
         switch lease.kind {

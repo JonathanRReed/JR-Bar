@@ -103,7 +103,7 @@ struct SettingsSealGroup: View {
 
     var body: some View {
         SettingGroup(
-            note: "The settings that switch on answering from the status server, a webhook, cloud ingest, remote peers or a program JR-Bar runs are protected with a key only JR-Bar can read from your Keychain. Editing them in the settings file by hand changes nothing, and JR-Bar tells you it was ignored."
+            note: "The settings that switch on answering from the status server, a webhook, cloud ingest, remote peers or a program JR-Bar runs are protected so that only JR-Bar can change them. Editing them in the settings file by hand changes nothing, and JR-Bar tells you it was ignored."
         ) {
             SettingRow("Protect", subtitle: seal.stateWord) {
                 Button("Reset protection…") { seal.confirmingReset = true }

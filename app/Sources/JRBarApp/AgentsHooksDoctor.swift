@@ -84,14 +84,14 @@ enum HooksDoctor {
     static func repairReason(_ entry: HooksDoctorEntry) -> String? {
         guard entry.installed, entry.error == nil else { return nil }
         if entry.hooksEnabled == false {
-            return "Hooks are turned off in the agent's own settings — Repair turns them back on"
+            return "Hooks are turned off in the agent's own settings. Repair turns them back on"
         }
         if entry.decide == "missing" {
-            return "Answering from JR-Bar isn't hooked up — Repair adds the permission hook"
+            return "Answering from JR-Bar isn't hooked up. Repair adds the permission hook"
         }
         let current = entry.wouldInstall ?? "shim"
         if entry.registered.contains(where: { $0 == "legacy" || $0 == "python" }), current == "shim" {
-            return "Runs an older hook command — Repair moves it to the fast one"
+            return "Runs an older hook command. Repair moves it to the fast one"
         }
         return nil
     }

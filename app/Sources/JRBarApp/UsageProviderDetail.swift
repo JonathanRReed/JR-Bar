@@ -146,12 +146,14 @@ struct UsageProviderDetail: View {
     var quotaRow: UsageGaugeRow {
         var shown = provider
         shown.windows = UsageSourceNotes.ringWindows(provider.windows)
-        return UsageGaugeRow(provider: shown, name: store.providerTitle(provider),
+        var row = UsageGaugeRow(provider: shown, name: store.providerTitle(provider),
                       now: store.now.timeIntervalSince1970, connected: store.isLive,
                       accent: accent, style: .detail, pace: pace,
                       forecasts: Dictionary(inspections.map { ($0.window.id, $0.displayForecast) }, uniquingKeysWith: { first, _ in first }),
                       onInspect: { inspectedWindow = $0 },
                       onAction: connectionOwnsAction ? nil : { store.runProviderAction(provider) }, onRetry: quotaRetry)
+        row.service = store.core.serviceHeadline
+        return row
     }
 
     var connectionOwnsAction: Bool {

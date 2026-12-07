@@ -25,8 +25,8 @@ struct SetupAgent: Identifiable, Equatable, Sendable {
 
     /// The Settings › Agents & Usage row's words, shared so the walkthrough and
     /// the page can never disagree.
-    func statusWord(monitorLive: Bool) -> String {
-        monitorLive ? HookStatus(hookStatus).word : MonitorWords.label
+    func statusWord(monitorLive: Bool, service: String = MonitorWords.label) -> String {
+        monitorLive ? HookStatus(hookStatus).word : service
     }
 }
 
@@ -103,27 +103,27 @@ enum SetupPermission: String, CaseIterable, Sendable, Identifiable {
         case .calendar:
             return "The next meeting on the notch card, with a Join button."
         case .reminders:
-            return "The shelf's reminder list — checking one off writes back to Reminders."
+            return "The shelf's reminder list. Checking one off writes back to Reminders."
         case .camera:
-            return "The notch card's Mirror row — the Mac's own camera, live only while the row is on."
+            return "The notch card's Mirror row. The Mac's own camera, live only while the row is on."
         case .screenRecording:
             return "Lets Fold see the desktop to fold it; nothing is uploaded."
         case .audioCapture:
-            return "The media row's live visualizer — it taps the playing app's output, keeps nothing."
+            return "The media row's live visualizer. It taps the playing app's output, keeps nothing."
         case .bluetooth:
-            return "The notch's connect announcements — \"AirPods connected\"."
+            return "The notch's connect announcements, such as \"AirPods connected\"."
         case .accessibility:
             return Self.accessibilityDetail(modern: Self.scopedAccessibility)
         case .automation:
             return "System Events for appearance and Dock controls."
         case .location:
-            return "Wi-Fi rules in the Menu Bar utility — macOS only tells apps a network's name with Location on. Nothing reads where you are."
+            return "Wi-Fi rules in the Menu Bar utility. macOS only tells apps a network's name with Location on. Nothing reads where you are."
         case .fullDiskAccess:
             return "Names of active Focus modes for individual dimming, alert and calibration rules. JR-Bar's background helper needs access too."
         case .focusStatus:
             return "Whether Focus is on, for React to Focus modes, Menu Bar rules and the status item's moon. Mode names use Full Disk Access."
         case .lidHelper:
-            return "Agents keep running with the lid shut (Utilities & Toys › Keep Awake). Copy the command, paste it in Terminal; it asks for your password once."
+            return "Agents keep running with the lid shut (\(SettingsPageNames.path(SettingsPageNames.notchAndTools, "Keep Awake"))). Copy the command, paste it in Terminal; it asks for your password once."
         }
     }
 
@@ -226,6 +226,11 @@ enum SetupPermissionStatus: String, Equatable, Sendable {
 struct SetupModel {
     /// Whether the daemon is connected with a state frame.
     var monitorLive: () -> Bool = { false }
+    /// How the background service is connected, and what its supervisor says,
+    /// for the one offline notice every surface shares.
+    var connection: () -> CoreModel.Connection = { .idle }
+    var supervisor: () -> CoreSupervisor.State? = { nil }
+    var startup: () -> CoreModel.SupervisedStartup? = { nil }
     /// The Agents step's rows — `health.detected` / `health.hooks` flattened.
     var agents: () -> [SetupAgent] = { [] }
     /// The usage questions for the providers found on this Mac, one each,
@@ -308,6 +313,9 @@ extension SetupModel {
     static func live(core: CoreModel) -> SetupModel {
         var model = SetupModel()
         model.monitorLive = { [weak core] in core?.isLive ?? false }
+        model.connection = { [weak core] in core?.connection ?? .idle }
+        model.supervisor = { [weak core] in core?.supervisorState }
+        model.startup = { [weak core] in core?.supervisedStartup }
         model.agents = { [weak core] in
             guard let core else { return [] }
             let document = SettingsDocument(core.settings?.document ?? .object([:]))
@@ -358,7 +366,7 @@ extension SetupModel {
     /// `set_provider_usage_consent` with source `setup`, read the way
     /// `installHooks` reads its reply: the daemon's words on a refusal.
     static func setUsage(_ provider: String, on: Bool, core: CoreModel?) async -> SetupNote {
-        guard let core, core.isLive else { return SetupNote(MonitorWords.label, isError: true) }
+        guard let core, core.isLive else { return SetupNote(core?.serviceHeadline ?? MonitorWords.label, isError: true) }
         do {
             try await core.setProviderUsageConsent(provider, enabled: on, source: "setup")
             return SetupNote(on ? "Usage on" : "Usage off", isError: false)
@@ -374,7 +382,7 @@ extension SetupModel {
     /// line, `results[provider].ok == false` carries the per-provider
     /// failure, a `warning` shows instead of a bare success.
     static func installHooks(_ provider: String, on core: CoreModel?) async -> SetupNote {
-        guard let core, core.isLive else { return SetupNote(MonitorWords.label, isError: true) }
+        guard let core, core.isLive else { return SetupNote(core?.serviceHeadline ?? MonitorWords.label, isError: true) }
         do {
             let reply = try await core.installHooksNow(providers: [provider])
             if !reply.ok {

@@ -281,7 +281,7 @@ private struct ConfettiMannersSection: View {
             Toggle(isOn: toy.bind(\.sound)) {
                 SettingLabel(title: "Sound",
                     subtitle:
-                        "A soft pop and rustle with the burst, at Settings › Alerts & Sounds' volume and on its device. Silent while JR-Bar is quiet."
+                        "A soft pop and rustle with the burst, at the volume and on the device set in \(SettingsPageNames.path(SettingsPageNames.alerts)). Silent while JR-Bar is quiet."
                 )
             }
 

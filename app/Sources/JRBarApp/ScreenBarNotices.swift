@@ -93,7 +93,7 @@ enum ScreenBarNotices {
         let glyph = dot ? "circle.grid.2x1" : "light.beacon.max"
         return present
             ? ScreenBarWingSlot(text: "\(name) connected", symbol: glyph + ".fill", tone: .neutral)
-            : ScreenBarWingSlot(text: "\(name) unplugged — its light is dark until it is back",
+            : ScreenBarWingSlot(text: "\(name) unplugged: its light is dark until it is back",
                                 symbol: glyph, tone: .attention)
     }
 

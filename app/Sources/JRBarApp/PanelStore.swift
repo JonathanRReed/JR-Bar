@@ -159,8 +159,8 @@ struct SessionRow: Identifiable, Equatable {
         var parts: [String] = [label]
         if let observedFacts { parts.append(observedFacts) }
         if isRemote {
-            parts.append(remoteMachine.map { "Runs on \($0) — a remote session; answer it there" }
-                         ?? "A remote session — answer it on the machine it runs on")
+            parts.append(remoteMachine.map { "Runs on \($0). A remote session; answer it there" }
+                         ?? "A remote session. Answer it on the machine it runs on")
         }
         if let cwd, !cwd.isEmpty { parts.append(cwd) }
         if let line = ask?.staleLine(now: now) {
@@ -186,11 +186,11 @@ struct SessionRow: Identifiable, Equatable {
             parts.append(usage.summary)
         }
         if activity == .ended {
-            parts.append("Went away without confirming it finished — the agent may have been closed or killed")
+            parts.append("Went away without confirming it finished. The agent may have been closed or killed")
         }
-        if stale { parts.append("No signal in a while — the session may have ended without a goodbye") }
+        if stale { parts.append("No signal in a while. The session may have ended without a goodbye") }
         if let quiet = quietText(now: now) {
-            parts.append("Listed as working and its process still vouches for it, with no tool running — but the last signal was \(quiet) ago")
+            parts.append("Listed as working and its process still vouches for it, with no tool running. But the last signal was \(quiet) ago")
         }
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
@@ -417,7 +417,12 @@ final class PanelStore {
 
     /// The child daemon's state when the app supervises it; nil when it
     /// only connects to whatever is listening.
-    var supervisorState: CoreSupervisor.State?
+    var supervisorState: CoreSupervisor.State? {
+        didSet {
+            if case .running(let pid) = supervisorState { core.setSupervisedChild(pid) }
+            else { core.setSupervisedChild(nil) }
+        }
+    }
     /// The "Why this light" row's frame in the hosting view (for the popover).
     var whyRowFrame: CGRect = .zero
 
@@ -643,6 +648,17 @@ final class PanelStore {
         }
     }
 
+    /// The one offline notice, when the background service is stopped and not
+    /// merely coming up. Every offline state offers the restart.
+    var offlineNotice: MonitorWords.OfflineNotice? {
+        let hasState = core.state != nil
+        let startup = core.supervisedStartup
+        guard !core.isLive, MonitorWords.isOffline(core.connection, supervisor: supervisorState,
+                                                   hasState: hasState, startup: startup) else { return nil }
+        return MonitorWords.offlineNotice(core.connection, supervisor: supervisorState,
+                                          hasState: hasState, startup: startup)
+    }
+
     var coreCrashDetail: String {
         if case .externalDaemon = supervisorState { return MonitorWords.externalDaemon }
         if case .crashed(let failures) = supervisorState { return MonitorWords.crashed(failures: failures) }
@@ -665,10 +681,13 @@ final class PanelStore {
     }
 
     /// The panel banner's title while the background service is not live, in the
-    /// shared words: "Starting the background service…", "Reconnecting…", "Not connected".
+    /// shared monitor words.
     var connectionTitle: String {
         if case .backingOff = supervisorState { return MonitorWords.reconnecting }
-        return MonitorWords.connection(core.connection, hasState: core.state != nil)
+        // Connected, with an update that cannot be read, is not "Connected".
+        if core.connection == .connected, core.stateRejected != nil { return core.serviceHeadline }
+        return MonitorWords.connection(core.connection, hasState: core.state != nil,
+                                       supervisor: supervisorState, startup: core.supervisedStartup)
     }
 
     /// The connection in a plain sentence, for the banner's detail, the
@@ -679,16 +698,21 @@ final class PanelStore {
             return MonitorWords.restarting(failures: failures, delay: delay)
         }
         if coreCrashed { return coreCrashDetail }
+        if core.supervisedStartup == .waitingLonger { return "Startup is taking longer than usual." }
         if core.stateRejected != nil {
             return "Connected, but the background service's last update could not be read. Showing the file feeds until a good one arrives."
+        }
+        if case .running = supervisorState, connectionTitle == MonitorWords.starting {
+            return "Waiting for the first update."
         }
         switch core.connection {
         case .connected where core.state != nil:
             if let stale = staleUpdateText { return "\(MonitorWords.connected), quiet: \(stale)" }
             return MonitorWords.connected
         case .connected: return MonitorWords.waiting
-        case .connecting(let attempt):
-            return attempt <= 1 ? "The app is starting the background service." : "The connection dropped. JR-Bar is reconnecting."
+        case .connecting:
+            return connectionTitle == MonitorWords.starting
+                ? "The app is starting the background service." : "The connection dropped. JR-Bar is reconnecting."
         case .disconnected(let reason): return MonitorWords.reason(reason)
         case .idle: return MonitorWords.sentence
         }
@@ -721,7 +745,7 @@ final class PanelStore {
     /// "Monitor is quiet — last update 3m ago": the one-line disclosure
     /// that takes the header's count slot and the empty state's detail
     /// while the frame on screen is old.
-    var staleDetail: String? { staleUpdateText.map { "Background service is quiet — \($0)" } }
+    var staleDetail: String? { staleUpdateText.map { "Background service is quiet: \($0)" } }
 
     var aggregate: AgentAggregateState {
         if core.isLive, let state = core.state { return AgentAggregateState.from(state: state, now: providerClock()) }
@@ -1277,9 +1301,9 @@ final class PanelStore {
         guard !row.isRemote else { return }
         if doneWatches.remove(row.id) == nil {
             doneWatches.insert(row.id)
-            show(toast: "Will tell you when \(row.label) is done")
+            show(toast: "Will tell you when \(row.label) is done", kind: .confirmation)
         } else {
-            show(toast: "Won't ping for \(row.label)")
+            show(toast: "Won't ping for \(row.label)", kind: .confirmation)
         }
     }
 
@@ -1544,7 +1568,8 @@ final class PanelStore {
             }
             if feedback {
                 switch result {
-                case .applied(let message), .refused(let message): self.show(toast: message)
+                case .applied(let message): self.show(toast: message)
+                case .refused(let message): self.show(toast: message, kind: .refusal)
                 }
             }
             return result
@@ -1607,7 +1632,7 @@ final class PanelStore {
                 } else {
                     self.show(toast: try await self.core.providerAction(usage.id, instance: usage.instance, action: action))
                 }
-            } catch { self.show(toast: MonitorWords.reason(error)) }
+            } catch { self.show(toast: MonitorWords.reason(error), kind: .refusal) }
         }
     }
     var devices: [CoreDevice] { core.isLive ? core.devices : [] }
@@ -1775,7 +1800,7 @@ final class PanelStore {
     /// A stale reading's tag help: old, and the daemon's fix when it
     /// has one ("Reconnect Claude"), so the hover says what to do.
     static func staleHelp(action: String?) -> String {
-        let old = "This reading is old — the last refresh did not land"
+        let old = "This reading is old. The last refresh did not land"
         guard let action = action?.trimmingCharacters(in: .whitespaces), !action.isEmpty else { return old }
         return "\(old). \(action) to get a new one."
     }
@@ -1965,7 +1990,7 @@ final class PanelStore {
     func sendPicks(_ ask: CoreAsk) {
         guard let choices = ask.decision?.choices,
               let answers = askDesk.picks(for: ask).answers(choices) else {
-            show(toast: "Pick an answer for every question first")
+            show(toast: "Pick an answer for every question first", kind: .refusal)
             return
         }
         send(ask, .choose(answers))
@@ -1981,11 +2006,11 @@ final class PanelStore {
         // would refuse it, so the panel does not send one, and says what is
         // happening instead of pointing at the session's window.
         if let line = ask.decidedLine {
-            show(toast: line)
+            show(toast: line, kind: .refusal)
             return
         }
         if let line = askDesk.refusal(ask, verdict) {
-            show(toast: line)
+            show(toast: line, kind: .refusal)
             return
         }
         Task { [weak self] in
@@ -2000,7 +2025,7 @@ final class PanelStore {
     /// into System Settings' Accessibility pane.
     private func showAnswer(_ outcome: AskAnswerDesk.Outcome) {
         guard outcome.code == "accessibility_required" else {
-            show(toast: outcome.line)
+            show(toast: outcome.line, kind: outcome.ok ? .confirmation : .refusal)
             return
         }
         show(toast: outcome.line, actionTitle: "Open Settings") {
@@ -2040,7 +2065,7 @@ final class PanelStore {
             let refusal = await open(id)
             guard let self, self.panelGeneration == generation,
                   self.openRequestGeneration == request, self.selectedID == selection else { return }
-            if let refusal { self.show(toast: refusal) } else { self.onClose?() }
+            if let refusal { self.show(toast: refusal, kind: .refusal) } else { self.onClose?() }
         }
     }
 
@@ -2054,12 +2079,12 @@ final class PanelStore {
             do {
                 let reply = try await self.core.dismissSession(row.id)
                 if reply.ok {
-                    self.show(toast: "Dismissed \(row.label) — it returns when it next speaks")
+                    self.show(toast: "Dismissed \(row.label). It returns when it next speaks.")
                 } else {
-                    self.show(toast: reply.error?.sentence ?? "Could not dismiss \(row.label).")
+                    self.show(toast: reply.error?.sentence ?? "Could not dismiss \(row.label).", kind: .refusal)
                 }
             } catch {
-                self.show(toast: MonitorWords.sentence)
+                self.show(toast: MonitorWords.sentence, kind: .refusal)
             }
         }
     }
@@ -2075,12 +2100,12 @@ final class PanelStore {
             do {
                 let reply = try await self.core.dismissAsk(session: session, request: ask.request)
                 if reply.ok {
-                    self.show(toast: "Dismissed — the agent was not told, and its own prompt is unchanged")
+                    self.show(toast: "Dismissed. The agent was not told, and its own prompt is unchanged.")
                 } else {
-                    self.show(toast: reply.error?.sentence ?? "Could not dismiss that ask.")
+                    self.show(toast: reply.error?.sentence ?? "Could not dismiss that ask.", kind: .refusal)
                 }
             } catch {
-                self.show(toast: MonitorWords.sentence)
+                self.show(toast: MonitorWords.sentence, kind: .refusal)
             }
         }
     }
@@ -2133,7 +2158,7 @@ final class PanelStore {
     /// footer, for the whole 300 s window rather than in a toast that is
     /// gone in two seconds.
     func clearCompleted() {
-        guard completedCount > 0 else { show(toast: "Nothing to clear"); return }
+        guard completedCount > 0 else { show(toast: "Nothing to clear", kind: .confirmation); return }
         runClear(sessions: nil, expected: completedCount)
     }
 
@@ -2149,19 +2174,19 @@ final class PanelStore {
                 let reply = try await self.sendClearCompleted(sessions)
                 guard self.clearRequestGeneration == generation else { return }
                 guard reply.ok else {
-                    self.show(toast: "Clear failed: \(reply.error?.sentence ?? "The background service refused that.")")
+                    self.show(toast: "Clear failed: \(reply.error?.sentence ?? "The background service refused that.")", kind: .refusal)
                     return
                 }
                 let cleared = reply.result?["cleared"]?.arrayValue?.count ?? expected ?? sessions?.count ?? 0
                 if let batch = reply.result?["batch"]?.stringValue {
                     self.undoOffer = (batch, Date(), cleared)
-                    self.show(toast: cleared == 1 ? "Cleared 1 · Undo in the footer" : "Cleared \(cleared) · Undo in the footer")
+                    self.show(toast: cleared == 1 ? "Cleared 1 · Undo in the footer" : "Cleared \(cleared) · Undo in the footer", kind: .message)
                 } else {
-                    self.show(toast: "Cleared \(cleared)")
+                    self.show(toast: "Cleared \(cleared)", kind: .confirmation)
                 }
             } catch {
                 guard self.clearRequestGeneration == generation else { return }
-                self.show(toast: "Clear failed: \(MonitorWords.sentence)")
+                self.show(toast: "Clear failed: \(MonitorWords.sentence)", kind: .refusal)
             }
         }
     }
@@ -2190,17 +2215,17 @@ final class PanelStore {
                 if reply.ok {
                     retainOfferOnFailure = false
                     let count = reply.result?["restored"]?.arrayValue?.count ?? offer.cleared
-                    self.show(toast: count == 1 ? "Restored 1 session" : "Restored \(count) sessions")
+                    self.show(toast: count == 1 ? "Restored 1 session" : "Restored \(count) sessions", kind: .confirmation)
                 } else {
                     if let code = reply.error?.code, code == "expired" || code == "not_found" {
                         retainOfferOnFailure = false
                     }
-                    self.show(toast: "Undo failed: \(reply.error?.sentence ?? "The background service refused that.")")
+                    self.show(toast: "Undo failed: \(reply.error?.sentence ?? "The background service refused that.")", kind: .refusal)
                 }
             } catch {
                 guard self.undoOfferGeneration == offerGeneration,
                       self.clearRequestGeneration == clearGeneration else { return }
-                self.show(toast: "Undo failed: \(MonitorWords.sentence)")
+                self.show(toast: "Undo failed: \(MonitorWords.sentence)", kind: .refusal)
             }
         }
     }
@@ -2256,6 +2281,22 @@ final class PanelStore {
         return .ask(id: only)
     }
 
+    /// The one card that carries a chord's glyph: the ask the chord answers, and
+    /// no other. With several asks open and none selected the chord answers
+    /// none of them, so no card advertises it; selecting a card (↑ ↓) makes it
+    /// the owner, and its selection is the indication.
+    nonisolated static func chordOwner(_ chord: AskChord, selectedID: String?, askRows: [SessionRow],
+                                       now: Date = Date()) -> String? {
+        if case .ask(let id) = chordTarget(chord, typingInField: false, selectedID: selectedID, askRows: askRows, now: now) {
+            return id
+        }
+        return nil
+    }
+
+    func chordOwner(_ chord: AskChord) -> String? {
+        Self.chordOwner(chord, selectedID: selectedID, askRows: visibleAskRows)
+    }
+
     /// How long a freshly opened panel waits before a chord can answer.
     /// A link, the daemon or a hotkey can open the panel under the
     /// person's fingers; a ⌘↩ typed for another app a moment before
@@ -2304,7 +2345,7 @@ final class PanelStore {
         case .none:
             return false
         case .ambiguous:
-            show(toast: Self.chordAmbiguousLine)
+            show(toast: Self.chordAmbiguousLine, kind: .refusal)
             return true
         case .ask(let id):
             guard let ask = askRows.first(where: { $0.id == id })?.ask else { return false }
@@ -2319,6 +2360,12 @@ final class PanelStore {
             return true
         }
     }
+
+    /// The toast that gets a row of its own; a brief confirmation floats.
+    var readerToast: String? { toastWaitsForReader ? toast : nil }
+
+    /// The ask heading's cue for choosing which card the keys answer.
+    var askKeyCue: String? { visibleAskRows.count > 1 ? "↑ ↓ to choose" : nil }
 
     static let chordAmbiguousLine = "More than one ask is open. Move to one with ↑ ↓ first."
 
@@ -2348,7 +2395,7 @@ final class PanelStore {
             let until = Date().addingTimeInterval(TimeInterval(seconds))
             show(toast: "Snoozed \(row.label) until \(Self.clockTime(until))")
         } else {
-            show(toast: "Unsnoozed \(row.label)")
+            show(toast: "Unsnoozed \(row.label)", kind: .confirmation)
         }
     }
 
@@ -2365,7 +2412,7 @@ final class PanelStore {
         guard let cwd = row.cwd, !cwd.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(cwd, forType: .string)
-        show(toast: "Copied \(cwd)")
+        show(toast: "Copied \(cwd)", kind: .confirmation)
     }
 
     /// The working directory selected in a Finder window.
@@ -2519,8 +2566,9 @@ final class PanelStore {
     }
 
     func restartCore() {
-        onRestartCore?()
-        show(toast: "Restarting the background service…")
+        guard let onRestartCore else { return }
+        onRestartCore()
+        show(toast: MonitorWords.restartingNow, kind: .confirmation)
     }
 
     func quit() { onQuit?() }
@@ -2529,16 +2577,51 @@ final class PanelStore {
     /// set only by `show(toast:actionTitle:action:)`, cleared with the text.
     var toastAction: (title: String, run: () -> Void)?
 
-    func show(toast text: String) {
+    func show(toast text: String, kind: ToastLife.Kind = .message) {
         toastAction = nil
-        present(toast: text, life: 2.2)
+        present(toast: text, kind: kind)
     }
 
     /// A toast with a button (the refused-answer "Open Settings"); it stays
     /// up long enough to be read and clicked.
     func show(toast text: String, actionTitle: String, action: @escaping () -> Void) {
         toastAction = (actionTitle, action)
-        present(toast: text, life: 6)
+        present(toast: text, kind: .refusal)
+    }
+
+    /// How long the toast on screen was given, for a test.
+    @ObservationIgnored private(set) var toastLifeSeconds: TimeInterval = 0
+    /// Whether the toast on screen waits for a pointer or focus that is on it.
+    private(set) var toastWaitsForReader = false
+    /// The pointer or keyboard focus is on the toast: it stays until they leave.
+    @ObservationIgnored private(set) var toastHeld = false
+
+    /// The pointer or focus came onto the toast, or left it. While it is on
+    /// the toast the toast stays; after it leaves the toast lingers a moment
+    /// so the last words can be finished.
+    func toastHold(_ holding: Bool) {
+        guard toast != nil, holding != toastHeld else { return }
+        toastHeld = holding
+        toastClear?.cancel()
+        toastClear = nil
+        if !holding { scheduleToastClear(after: ToastLife.afterHold) }
+    }
+
+    /// A click on a toast puts it away.
+    func dismissToast() {
+        toastClear?.cancel()
+        toastClear = nil
+        toastHeld = false
+        toast = nil
+        toastAction = nil
+    }
+
+    private func scheduleToastClear(after life: TimeInterval) {
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.dismissToast() }
+        }
+        toastClear = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + life, execute: work)
     }
 
     /// Where a line that did not come from a panel click is said.
@@ -2555,17 +2638,17 @@ final class PanelStore {
         panelOpen || paletteListening ? .toast : .hud
     }
 
-    private func present(toast text: String, life: TimeInterval) {
+    private func present(toast text: String, kind: ToastLife.Kind) {
         toast = text
         // A palette verb's answer: the ticket it runs under hears it, so
         // the palette's HUD says this line and no other.
         PaletteVerbScope.ticket?.hear(text)
         toastClear?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.toast = nil; self?.toastAction = nil }
-        }
-        toastClear = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + life, execute: work)
+        toastHeld = false
+        let hasAction = toastAction != nil
+        toastLifeSeconds = ToastLife.seconds(text, kind: kind, hasAction: hasAction)
+        toastWaitsForReader = ToastLife.waitsForReader(text, kind: kind, hasAction: hasAction)
+        scheduleToastClear(after: toastLifeSeconds)
     }
 
     // MARK: Keyboard

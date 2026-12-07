@@ -16,7 +16,9 @@ _CALLBACK = c.CFUNCTYPE(None, _POINTER, _POINTER, c.c_size_t, c.POINTER(c.c_char
 _DRAIN = c.CFUNCTYPE(None, _POINTER)(lambda _: None)
 # MustScanSubDirs, UserDropped, KernelDropped, EventIdsWrapped, RootChanged.
 _RESCAN = 0x2F
-_WATCH_ROOT_AND_FILES = 0x04 | 0x10
+_WATCH_ROOT = 0x04
+_FILE_EVENTS = 0x10
+_UNMOUNT = 0x80
 
 
 def _bind(library, name, result, *arguments):
@@ -35,6 +37,7 @@ def _bindings():
           c.c_uint64, c.c_double, c.c_uint32)
     _bind(fs, "FSEventStreamSetDispatchQueue", None, _POINTER, _POINTER)
     _bind(fs, "FSEventStreamStart", c.c_bool, _POINTER)
+    _bind(fs, "FSEventStreamFlushSync", None, _POINTER)
     for name in ("FSEventStreamStop", "FSEventStreamInvalidate", "FSEventStreamRelease"):
         _bind(fs, name, None, _POINTER)
     _bind(cf, "CFArrayCreate", _POINTER, _POINTER, c.POINTER(_POINTER), c.c_long, _POINTER)
@@ -49,7 +52,10 @@ def _bindings():
 class FileTreeWatch:
     """Report path hints. None means the watched tree needs reconciliation."""
 
-    def __init__(self, directories: Iterable[Path], changed: Callable[[tuple[Path, ...] | None], None]):
+    def __init__(
+        self, directories: Iterable[Path], changed: Callable[[tuple[Path, ...] | None], None] | None,
+        *, on_unmount: Callable[[tuple[Path, ...]], None] | None = None,
+    ):
         if sys.platform != "darwin":
             raise OSError("FSEvents is unavailable")
         fs, cf, dispatch = _bindings()
@@ -65,10 +71,17 @@ class FileTreeWatch:
         def receive(_stream, _context, count, paths, flags, _ids):
             if self._closing:
                 return
-            if any(flags[i] & _RESCAN for i in range(count)):
-                changed(None)
-            else:
-                changed(tuple(Path(os.fsdecode(paths[i])) for i in range(count) if paths[i]))
+            if on_unmount is not None:
+                unmounted = tuple(
+                    Path(os.fsdecode(paths[i])) for i in range(count) if flags[i] & _UNMOUNT and paths[i]
+                )
+                if unmounted:
+                    on_unmount(unmounted)
+            if changed is not None:
+                if any(flags[i] & _RESCAN for i in range(count)):
+                    changed(None)
+                else:
+                    changed(tuple(Path(os.fsdecode(paths[i])) for i in range(count) if paths[i]))
 
         self._receive = receive
         strings = []
@@ -86,7 +99,8 @@ class FileTreeWatch:
             self._queue = dispatch.dispatch_queue_create(b"devin.jrbar.file-tree", None)
             if not self._queue:
                 raise OSError("Could not create the FSEvents queue")
-            self._stream = fs.FSEventStreamCreate(None, receive, None, paths, 2**64 - 1, 0.5, _WATCH_ROOT_AND_FILES)
+            flags = _WATCH_ROOT | (_FILE_EVENTS if changed is not None else 0)
+            self._stream = fs.FSEventStreamCreate(None, receive, None, paths, 2**64 - 1, 0.5, flags)
             if not self._stream:
                 raise OSError("Could not create the FSEvents stream")
             fs.FSEventStreamSetDispatchQueue(self._stream, self._queue)
@@ -101,6 +115,11 @@ class FileTreeWatch:
                 cf.CFRelease(paths)
             for value in strings:
                 cf.CFRelease(value)
+
+    def flush(self) -> None:
+        with self._close_lock:
+            if self._stream and self._started:
+                self._fs.FSEventStreamFlushSync(self._stream)
 
     def close(self) -> None:
         """Synchronously drain callbacks. Call from outside the callback queue."""

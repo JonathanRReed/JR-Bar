@@ -156,7 +156,8 @@ final class EffectStudioLights {
     var mix: String { settings.values.string("colors.blend_mode") ?? "color_blend" }
     var previewKey: String {
         let catalog = plan?.mixes.map(\.id).joined(separator: ",") ?? ""
-        return "\(core.isLive)-\(settings.settingsRevision)-\(scenario.rawValue)-\(catalog)"
+        let inventory = core.devicesChecking ? "checking" : core.deviceInventoryError == nil ? "ready" : "unavailable"
+        return "\(core.isLive)-\(inventory)-\(settings.settingsRevision)-\(scenario.rawValue)-\(catalog)"
     }
     private func cacheKey(_ mode: String) -> String { "\(scenario.rawValue)|\(mode)" }
     func preview(_ mode: String) -> StudioFleetPreview? { previews[cacheKey(mode)] }
@@ -186,7 +187,7 @@ final class EffectStudioLights {
     }
 
     func refreshPlan() async {
-        guard core.isLive, !Task.isCancelled else { return }
+        guard core.isLive, !core.devicesChecking, !Task.isCancelled else { return }
         planRevision += 1
         let revision = planRevision
         do {

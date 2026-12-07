@@ -75,13 +75,17 @@ public struct StatusBanner<Action: View>: View {
     public let message: String
     public let kind: Kind
     public let detail: String?
+    /// Under the words instead of beside them, for a column too narrow to
+    /// hold a sentence and a long button side by side.
+    private let actionBelow: Bool
     private let action: Action
 
-    public init(_ message: String, kind: Kind = .information, detail: String? = nil,
+    public init(_ message: String, kind: Kind = .information, detail: String? = nil, actionBelow: Bool = false,
                 @ViewBuilder action: () -> Action) {
         self.message = message
         self.kind = kind
         self.detail = detail
+        self.actionBelow = actionBelow
         self.action = action()
     }
 
@@ -100,10 +104,11 @@ public struct StatusBanner<Action: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 if !message.isEmpty { Text(message).jrbarType(.headline) }
                 if let detail { Text(detail).jrbarType(.caption).foregroundStyle(neutralInk.secondary) }
+                if actionBelow { action.buttonStyle(.bordered).controlSize(.small).padding(.top, JRBarTokens.Space.xs) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            action.buttonStyle(.bordered).controlSize(.small)
+            if !actionBelow { action.buttonStyle(.bordered).controlSize(.small) }
         }
         .font(JRBarTokens.TypeStyle.body.font)
         .foregroundStyle(neutralInk.label)

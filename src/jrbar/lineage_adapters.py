@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import re
-import sqlite3
 import threading
 import time
 from collections import OrderedDict
@@ -196,11 +196,24 @@ def hook_parent_links(record) -> tuple[ParentLink, ...]:
     return ()
 
 
+@lru_cache(maxsize=1)
+def _lineage_sqlite():
+    try:
+        import sqlite3
+    except ImportError:
+        logging.getLogger(__name__).warning("Native lineage is unavailable because SQLite is unavailable")
+        return None
+    return sqlite3
+
+
 def read_hermes_links(database: Path, *, observed_at: float, active_ids=None) -> tuple[ParentLink, ...]:
     """Read identities and creation times only, never session content."""
     if active_ids is not None and not active_ids:
         return ()
     if not database.is_file():
+        return ()
+    sqlite3 = _lineage_sqlite()
+    if sqlite3 is None:
         return ()
     try:
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as connection:
@@ -229,6 +242,9 @@ def read_opencode_links(database: Path, *, observed_at: float, active_ids=None) 
     if active_ids is not None and not active_ids:
         return ()
     if not database.is_file():
+        return ()
+    sqlite3 = _lineage_sqlite()
+    if sqlite3 is None:
         return ()
     try:
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as connection:
@@ -634,6 +650,9 @@ def t3_subagent_key(worker: dict, keys: dict, *, registry_providers=None) -> str
 
 def read_devin_links(database: Path, *, observed_at: float) -> tuple[ParentLink, ...]:
     if not database.is_file():
+        return ()
+    sqlite3 = _lineage_sqlite()
+    if sqlite3 is None:
         return ()
     try:
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as connection:

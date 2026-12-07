@@ -66,22 +66,16 @@ struct StatusMarkState: Equatable {
 /// the lights are playing, and one line per provider shown in the menu bar.
 /// Raw socket reasons and the daemon's `why` codes stay in the log.
 enum StatusMenuLines {
-    /// "Monitor · Connected", "Monitor · Reconnecting…", "Monitor · Not
-    /// connected. The background service is not running.", or the supervisor's own
-    /// sentence while it restarts or has given up.
+    /// "Background service · Connected", "Starting the background service…",
+    /// or, whatever stopped it, the one headline every surface uses. The cause
+    /// is in the tooltip, the panel and Settings; the restart is an item below.
     static func monitor(_ connection: CoreModel.Connection, hasState: Bool,
-                        supervisor: CoreSupervisor.State? = nil) -> String {
-        switch supervisor {
-        case .externalDaemon?: return MonitorWords.externalDaemon
-        case .crashed(let failures)?: return MonitorWords.crashed(failures: failures)
-        case .backingOff(let failures, let delay)?: return MonitorWords.restarting(failures: failures, delay: delay)
-        default: break
+                        supervisor: CoreSupervisor.State? = nil, startup: CoreModel.SupervisedStartup? = nil) -> String {
+        if MonitorWords.isOffline(connection, supervisor: supervisor, hasState: hasState, startup: startup) {
+            return MonitorWords.headline(connection, supervisor: supervisor, hasState: hasState, startup: startup)
         }
-        let status = MonitorWords.connection(connection, hasState: hasState)
-        if case .disconnected(let reason) = connection {
-            return MonitorWords.reason(reason) == MonitorWords.notRunning
-                ? "JR-Bar's background service stopped" : "Background service unavailable"
-        }
+        let status = MonitorWords.connection(connection, hasState: hasState, supervisor: supervisor, startup: startup)
+        if status == MonitorWords.starting || status == MonitorWords.startingSlowly { return status }
         if case .connecting = connection { return status }
         return "Background service · \(status)"
     }

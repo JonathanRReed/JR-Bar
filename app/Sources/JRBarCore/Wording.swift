@@ -24,6 +24,33 @@ public enum SurfaceWords {
     public static let hiddenItemsList = "Hidden Items List"
 }
 
+/// The Settings pages by the names the sidebar shows, and the one place a
+/// sentence, a button or a Setup step gets a page's name. `SettingsStore.Page.title`
+/// reads these, so a sentence that points at a page cannot drift from the
+/// sidebar. Advanced is the sheet the pages open, named here so a path into it
+/// is spelled one way too.
+public enum SettingsPageNames {
+    public static let general = "General"
+    public static let agents = SurfaceWords.agents
+    public static let alerts = "Alerts"
+    public static let lights = "Lights"
+    public static let notchAndTools = "Notch & Tools"
+    public static let toys = SurfaceWords.toys
+    public static let advanced = "Advanced"
+
+    /// The sidebar, top to bottom.
+    public static let sidebar = [general, agents, alerts, lights, notchAndTools, toys]
+
+    /// Every name a sentence may point at: the sidebar and the Advanced sheet.
+    public static let reachable = sidebar + [advanced]
+
+    /// "Settings › Agents", "Settings › Lights › Brightness": the way every
+    /// sentence spells a trip into Settings.
+    public static func path(_ names: String...) -> String {
+        ([SurfaceWords.settings] + names).joined(separator: " › ")
+    }
+}
+
 // U5 Menu Bar rule labels.
 public enum MenuBarOptionWords {
     public static let hideAllWhileActiveTitle = "Hide all menu bar items"

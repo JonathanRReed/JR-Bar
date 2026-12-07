@@ -12,12 +12,17 @@ struct PanelComposition {
     static let memberHeight: CGFloat = 28
     static let sectionHeight: CGFloat = 28
     static let footerHeight: CGFloat = 44
+    /// The stopped-service notice: a headline, up to two lines of cause and
+    /// the restart under them.
+    static let offlineBannerHeight: CGFloat = 104
     let showsAgentHeading: Bool
     let asksHeight: CGFloat
     let askDetailHeight: CGFloat
     let usageLimit: Int
     let agentsHeight: CGFloat
     let totalHeight: CGFloat
+    /// The row a message to read takes above the footer; zero without one.
+    let toastHeight: CGFloat
 
     init(store: PanelStore) {
         let agents = store.currentPanelAgents + (store.earlierExpanded ? store.earlierPanelAgents : [])
@@ -34,7 +39,8 @@ struct PanelComposition {
             CGFloat(PanelLayout.askRowHeight) + (AskExpansion.shared.isShowing($0.ask) ? detailHeight : 0)
         } ?? 0
         let earlier = store.earlierPanelAgents.isEmpty && store.hiddenCount == 0 ? 0 : Self.sectionHeight
-        let banner: CGFloat = store.coreCrashed || !store.isLive || store.providerList.failure != nil ? 70 : 0
+        let otherBanner: CGFloat = !store.isLive || store.providerList.failure != nil ? 70 : 0
+        let banner: CGFloat = store.offlineNotice == nil ? otherBanner : Self.offlineBannerHeight
         let rows = store.editingProviders ? store.panelEditProviders.count : store.panelUsage.count
         let header: CGFloat = store.editingProviders ? 20 : 0
         let live = store.isLive
@@ -47,7 +53,11 @@ struct PanelComposition {
         let askLabel = asks.isEmpty ? 0 : Self.sectionHeight
         let agentLabel = showsAgentHeading ? Self.sectionHeight : 0
         let sectionLabels = askLabel + agentLabel + Self.sectionHeight
-        let chrome = Self.rowHeight + banner + Self.footerHeight + sectionLabels + earlier + 3
+        toastHeight = store.readerToast.map {
+            // Measured for the narrowest panel, so it fits every width.
+            ToastView.rowHeight($0, actionTitle: store.toastAction?.title, width: 320)
+        } ?? 0
+        let chrome = Self.rowHeight + banner + Self.footerHeight + sectionLabels + earlier + toastHeight + 3
         let minimum = chrome + header + minimumUsage + moreRoom + minimumAsks + Self.rowHeight
         let target = max(CGFloat(store.screenHeight) * 0.85, minimum)
         let cap = min(CGFloat(store.screenHeight) - JRBarTokens.Space.md, target)
@@ -158,11 +168,11 @@ struct PanelAgentsSection: View {
     /// The empty line's shorter wording, for the narrow panel: the banner
     /// above already names the background service.
     private var emptyLabelShort: String {
-        store.isLive ? emptyLabel : "Agents appear once it connects"
+        store.isLive ? emptyLabel : "Agents appear once it is running"
     }
 
     private var emptyLabel: String {
-        if !store.isLive { return "Agents appear when the background service connects" }
+        if !store.isLive { return "Agents appear once the background service is running" }
         if !store.trimmedFindQuery.isEmpty { return "No matching agents" }
         if !store.visibleAskRows.isEmpty { return "No other agents running" }
         return "No agents running"
@@ -500,7 +510,7 @@ struct PanelProviderSection: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name).font(JRBarTokens.TypeStyle.headline.font).lineLimit(1)
                         if !row.enabled {
-                            Text("Watching is off in \(SurfaceWords.settings) › Agents").font(JRBarTokens.TypeStyle.caption.font)
+                            Text("Watching is off in \(SettingsPageNames.path(SettingsPageNames.agents))").font(JRBarTokens.TypeStyle.caption.font)
                                 .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -645,8 +655,10 @@ struct PanelTitleBar: View {
                 Image(systemName: "moon.zzz.fill").font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(JRBarTokens.Ink.secondary).help(quiet).accessibilityLabel("Quiet: \(quiet)")
             }
-            if !store.isLive {
-                Label("Reconnecting…", systemImage: "circle.fill")
+            if !store.isLive, store.offlineNotice == nil {
+                // Coming up. A stopped service is said, with its restart, in
+                // the banner under the title.
+                Label(store.connectionTitle, systemImage: "circle.fill")
                     .font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(Tone.warning.color)
                     .help(store.connectionDescription)

@@ -83,9 +83,9 @@ struct ColorVisionNote: View {
         }
     }
 
-    /// "Colour vision: 2 pairs close — Review".
+    /// "Colour vision: 2 pairs close, Review".
     static func summary(_ count: Int) -> String {
-        "Colour vision: \(count) \(count == 1 ? "pair" : "pairs") close — Review"
+        "Colour vision: \(count) \(count == 1 ? "pair" : "pairs") close, Review"
     }
 
     var body: some View {
@@ -186,7 +186,7 @@ struct PaletteCheck: Decodable {
             let left = mine[pair.left] ?? theirs[pair.left]
             let right = mine[pair.right] ?? theirs[pair.right]
             guard let left, let right, mine[pair.left] != nil || mine[pair.right] != nil else { return nil }
-            let shipped = pair.shipped == true ? " — both as shipped" : ""
+            let shipped = pair.shipped == true ? ": both as shipped" : ""
             let text = "\(left.name) and \(right.name) look alike with \(visionName(pair.vision))\(shipped)."
             let moved = pair.suggestion.flatMap { suggestion in
                 (mine[suggestion.key] ?? theirs[suggestion.key]).map { (entry: $0, color: suggestion.color) }
@@ -215,7 +215,7 @@ struct MilestoneStepsField: View {
 
     var body: some View {
         Provided(store, "milestone_odometer_steps") {
-            SettingsRow("Milestones", subtitle: "Finished-session counts that earn the cue — up to sixteen.") {
+            SettingsRow("Milestones", subtitle: "Finished-session counts that earn the cue. Up to sixteen.") {
                 TextField("", text: Binding(get: { focused ? draft : currentText }, set: { draft = $0 }),
                           prompt: Text("10, 25, 50, 100"))
                     .labelsHidden()
@@ -254,7 +254,7 @@ struct ModeSwatch: View {
         "idle": ("Idle", "Nothing is running."),
         "working": ("Working", "An agent is busy."),
         "done": ("Done", "A run just finished."),
-        "ask": ("Ask", "Waiting on you — a permission prompt or a question."),
+        "ask": ("Ask", "Waiting on you. A permission prompt or a question."),
         "error": ("Error", "Something broke. Nothing you type answers it."),
     ]
 

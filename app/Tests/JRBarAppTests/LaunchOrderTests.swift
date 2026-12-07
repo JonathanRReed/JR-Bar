@@ -28,6 +28,16 @@ struct LaunchOrderTests {
         }
     }
 
+    @Test("the Settings restart button is wired once its store exists")
+    func settingsRestartWiring() throws {
+        let launch = try Self.launchSource()
+        let built = try #require(launch.range(of: "SettingsStore(core: core,"))
+        let wired = try #require(launch.range(of: "settingsStore.onRestartService = store.onRestartCore"),
+                                 "Settings is never given the restart")
+        #expect(built.lowerBound < wired.lowerBound)
+        #expect(!launch.contains("settingsStore?.onRestartService"), "assigned before the store exists, it is a no-op")
+    }
+
     @Test("four boot operations follow the first status item marker")
     func iconBeforeBootWork() throws {
         let launch = try Self.launchSource()

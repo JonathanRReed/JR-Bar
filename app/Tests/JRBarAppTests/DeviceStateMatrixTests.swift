@@ -12,6 +12,61 @@ struct DeviceStateMatrixTests {
         case pro, dot, streamDeck, creatorMicro
     }
 
+    @Test func pendingInventoryShowsCheckingUntilAnEmptyInventoryArrives() throws {
+        let store = Self.fixture(.pro, .notConnected)
+        let panel = PanelStore(core: store.core,
+            draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("device-checking"))!)
+        let pending = try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":1,"devices_loading":true,"devices":[]}"#)
+        store.core.apply(pending)
+        #expect(store.deviceConnection("pro").rawValue == "Checking")
+        #expect(PanelDevicesRow(store: panel).chips.first { $0.id == "pro" }?.state == "Checking")
+        #expect(AppCoreRefresh.screenBarHardware(store.core) == nil)
+        let source = ScreenBarSourceLine.describe(live: true, mirrorSetting: true, stripPresent: false,
+            phaseOffsetMs: nil, why: nil, rejection: nil, motionNote: nil, followingAlcove: false,
+            devicesChecking: store.core.devicesChecking)
+        #expect(source == "Checking for devices")
+        var refresh = AppCoreRefresh()
+        _ = refresh.take(store.core)
+
+        let settled = try CoreCodec.decode(line: """
+        {"t":"state_delta","v":1,"generation":2,"base_generation":1,"slices":{"devices_loading":{"generation":2,"value":null}}}
+        """)
+        store.core.apply(settled)
+        #expect(store.deviceConnection("pro") == .notConnected)
+        #expect(refresh.take(store.core) == .devices)
+        #expect(AppCoreRefresh.screenBarHardware(store.core) == [])
+    }
+
+    @Test func slowInventoryStillShowsChecking() throws {
+        let store = Self.fixture(.pro, .notConnected)
+        let slow = try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":1,"devices_loading":true,"devices_loading_slow":true}
+        """)
+        store.core.apply(slow)
+        #expect(store.core.devicesChecking)
+        #expect(store.deviceConnection("pro").rawValue == "Still checking")
+    }
+
+    @Test func unavailableInventoryShowsUntilARetrySucceeds() throws {
+        let store = Self.fixture(.pro, .notConnected)
+        let suite = ScratchDefaults.suiteName("device-unavailable")
+        defer { ScratchDefaults.remove(suite) }
+        let panel = PanelStore(core: store.core, draftsDefaults: ScratchDefaults.open(suite))
+        let failed = try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":1,"devices_error":"Device check timed out.","devices":[]}
+        """)
+        store.core.apply(failed)
+        #expect(store.deviceConnection("pro").rawValue == "Unavailable")
+        #expect(PanelDevicesRow(store: panel).chips.first { $0.id == "pro" }?.state == "Unavailable")
+        #expect(AppCoreRefresh.screenBarHardware(store.core) == nil)
+
+        let recovered = try CoreCodec.decode(line: """
+        {"t":"state_delta","v":1,"generation":2,"base_generation":1,"slices":{"devices_error":{"generation":2,"value":null}}}
+        """)
+        store.core.apply(recovered)
+        #expect(store.deviceConnection("pro") == .notConnected)
+    }
+
     static func fixture(_ hardware: Hardware, _ state: DeviceConnectionState) -> SettingsStore {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-device-matrix.sock")
         core.handle(.connected)
@@ -34,7 +89,7 @@ struct DeviceStateMatrixTests {
         return SettingsStore(core: core)
     }
 
-    @Test(arguments: Hardware.allCases, DeviceConnectionState.allCases)
+    @Test(arguments: Hardware.allCases, [.connected, .notConnected, .off] as [DeviceConnectionState])
     func matrix(hardware: Hardware, expected: DeviceConnectionState) throws {
         let store = Self.fixture(hardware, expected)
         let panel = PanelStore(core: store.core,
@@ -103,7 +158,7 @@ struct DeviceStateMatrixTests {
     }
 
     @Test func deviceVocabularyAndBannerOwnTheState() {
-        #expect(Set(DeviceConnectionState.allCases.map(\.rawValue)) == ["Connected", "Not connected", "Off"])
+        #expect(Set(DeviceConnectionState.allCases.map(\.rawValue)) == ["Connected", "Not connected", "Off", "Checking", "Still checking", "Unavailable"])
         for state in DeviceConnectionState.allCases {
             #expect(state.badgeWord(live: false) == nil)
             #expect(state.badgeWord(live: true) == state.rawValue)

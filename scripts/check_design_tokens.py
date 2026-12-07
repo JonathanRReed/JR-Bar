@@ -38,7 +38,8 @@ PATTERNS = {
     # Settings pages that no longer exist; the same list as
     # check_doc_links.RETIRED_PAGES.
     "retired-page": re.compile(
-        r"Agents &\s+Usage|Devices &\s+Lighting|Effect Studio|Show a Demo Ask"
+        r"Agents &\s+Usage|Devices &\s+Lighting|Alerts &\s+Sounds|Utilities &\s+Toys|Effect Studio|Show a Demo Ask"
+        r"|(?<!System )Settings\s+[\u203a>]\s+(?:Providers|Devices|Shortcuts|Remote|Screen Bar|Usage|Menu Bar|Utilities)\b"
         r"|Settings\s+[\u203a>]\s+General\s+[\u203a>]\s+(?:Power|Advanced)|Setup \(Settings\s+[\u203a>]\s+General\)"
     ),
     # A thrown error reaches people as `MonitorWords.reason(error)` or a

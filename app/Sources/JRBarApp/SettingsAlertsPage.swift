@@ -599,7 +599,7 @@ struct SoundsAdvanced: View {
         SettingGroup("Output", note: "The alert device is System Settings › Sound › Play sound effects through.") {
             Toggle(isOn: $store.soundPreferences.useAlertDevice) {
                 SettingLabel(title: SettingsFormRows.playThroughTheAlertDevice.title,
-                             subtitle: "Sounds go where macOS plays its own alerts, not to the current output — a chime stays off your AirPods on a call.")
+                             subtitle: "Sounds go where macOS plays its own alerts, not to the current output. A chime stays off your AirPods on a call.")
             }
             .settingRowStyle()
         }

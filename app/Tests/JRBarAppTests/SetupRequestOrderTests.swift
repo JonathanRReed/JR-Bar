@@ -104,7 +104,7 @@ struct SetupRequestOrderTests {
         #expect(core.connection.isConnected)
         #expect(store.hookStatus("claude") == "ok")
         #expect(!store.isLive)
-        #expect(row.statusWord == "Background service stopped")
+        #expect(row.statusWord == "Background service unavailable", "it is connected, so it did not stop")
         #expect(row.statusColor == JRBarUI.Tone.neutral.color)
         #expect(row.statusColor != JRBarUI.Tone.live.color)
     }

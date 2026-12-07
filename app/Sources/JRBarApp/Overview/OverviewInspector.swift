@@ -361,7 +361,7 @@ struct OverviewSessionInspector: View {
                 .padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.06)))
             } else if ask.isDestructive {
-                Label("Destructive — it can lose work if it runs by mistake", systemImage: "exclamationmark.triangle.fill")
+                Label("Destructive: it can lose work if it runs by mistake", systemImage: "exclamationmark.triangle.fill")
                     .jrbarType(.caption).foregroundStyle(JRBarUI.Tone.failure.color)
             }
             if ask.hasDetail {
@@ -426,8 +426,8 @@ struct OverviewSessionInspector: View {
             }
             .disabled(reason != nil || store.askDesk.isPending(entry.id))
             .help(reason ?? (ask.isHeldForDecision // jrbar-token-exception: askDisabledReason returns a sentence
-                ? "Answered through the agent's own permission hook — the background service's verdict is shown on the status line"
-                : "Send the answer to the session's terminal — the background service's verdict is shown on the status line"))
+                ? "Answered through the agent's own permission hook. The background service's verdict is shown on the status line"
+                : "Send the answer to the session's terminal. The background service's verdict is shown on the status line"))
             if let reason {
                 Label(reason, systemImage: "info.circle") // jrbar-token-exception: askDisabledReason returns a sentence
                     .jrbarType(.caption).foregroundStyle(.secondary)
@@ -447,7 +447,7 @@ struct OverviewSessionInspector: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(choices, id: \.question) { choice in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(choice.header.map { "\($0) — \(choice.question)" } ?? choice.question)
+                    Text(choice.header.map { "\($0): \(choice.question)" } ?? choice.question)
                         .jrbarType(.caption).fontWeight(.medium)
                         .foregroundStyle(.secondary)
                     WrapRow {
@@ -495,7 +495,7 @@ struct OverviewSessionInspector: View {
             // The transcript lives on the peer Mac — a local fetch can only
             // answer "not found", which reads as broken.
             OverviewInspectorSection("Timeline") {
-                Text("The transcript is on \(entry.session.origin?.label ?? "the remote Mac") — open the session there to read it.")
+                Text("The transcript is on \(entry.session.origin?.label ?? "the remote Mac"): open the session there to read it.")
                     .jrbarType(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .windowWell(padding: 10)
@@ -618,7 +618,7 @@ struct OverviewSessionInspector: View {
     @ViewBuilder
     private var actions: some View {
         if entry.session.remote {
-            Label("Remote row — open it on \(entry.session.origin?.label ?? "that Mac").", systemImage: "network")
+            Label("Remote row: open it on \(entry.session.origin?.label ?? "that Mac").", systemImage: "network")
                 .jrbarType(.caption).foregroundStyle(.secondary)
         } else {
             let app = entry.session.terminal?.app

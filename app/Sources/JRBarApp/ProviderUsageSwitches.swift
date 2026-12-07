@@ -194,7 +194,7 @@ struct ProviderUsageSwitchesGroup: View {
         SettingGroup(Self.title, note: Self.note) {
             if model.switchRows.isEmpty {
                 if !store.isLive {
-                    Text("\(MonitorWords.sentence) Turn on the background service to choose which providers show usage.")
+                    Text(MonitorWords.waitingFor("Provider switches"))
                         .jrbarType(.callout).foregroundStyle(.secondary)
                 } else if model.loading {
                     Text("Reading providers…").jrbarType(.callout).foregroundStyle(.secondary)

@@ -167,11 +167,21 @@ enum AskHold {
         return Date(timeIntervalSince1970: until)
     }
 
-    /// The ring's tooltip: how long JR-Bar still holds the ask.
-    static func help(_ ask: CoreAsk, at now: Date) -> String? {
+    /// Whole seconds of the hold left, for the words beside the ring.
+    static func secondsLeft(_ ask: CoreAsk, at now: Date) -> Int? {
         guard let end = end(ask, at: now) else { return nil }
-        let seconds = max(1, Int(end.timeIntervalSince(now).rounded(.up)))
-        return "JR-Bar holds this ask for \(seconds) s more — then the agent's own prompt takes over"
+        return max(1, Int(end.timeIntervalSince(now).rounded(.up)))
+    }
+
+    /// What the ring is, in words beside it: "40s left".
+    static func words(_ ask: CoreAsk, at now: Date) -> String? {
+        secondsLeft(ask, at: now).map { "\($0)s left" }
+    }
+
+    /// The ring's tooltip and what VoiceOver says for it.
+    static func help(_ ask: CoreAsk, at now: Date) -> String? {
+        guard let seconds = secondsLeft(ask, at: now) else { return nil }
+        return "JR-Bar is holding this ask for \(seconds) more \(seconds == 1 ? "second" : "seconds"). Then the agent's own prompt takes over."
     }
 }
 

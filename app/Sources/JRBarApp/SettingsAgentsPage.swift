@@ -46,7 +46,7 @@ struct AgentRow: View {
     private var status: String? { store.hookStatus(provider) }
 
     var statusWord: String {
-        store.isLive ? HookStatus(status).word : MonitorWords.label
+        store.isLive ? HookStatus(status).word : store.core.serviceHeadline
     }
 
     var statusColor: Color {

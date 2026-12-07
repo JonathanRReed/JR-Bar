@@ -38,16 +38,19 @@ public struct UsageGaugeReading: Equatable, Sendable {
     }
     /// True when the caption is a reset time, the one wording that windows
     /// sharing a row keep in step ("Resets in 40m" beside "Resets Tue 9:13 AM",
-    /// or "in 40m" beside "Tue 9:13 AM"). A warning or a stale age stands alone.
-    public var captionIsReset: Bool { !stale && footnote == resetFootnote }
+    /// or "in 40m" beside "Tue 9:13 AM"). A warning stands alone. A stale window keeps
+    /// its last reset time here; that the reading is stale is said in words by
+    /// `staleLine`, beside the provider's name.
+    public var captionIsReset: Bool { footnote == resetFootnote }
 
     /// The caption from its fullest wording to its shortest. A reset caption
     /// gives its named form, or with `compact` its short forms; any other
     /// caption gives every form it has either way.
     public func captionForms(compact: Bool) -> [String] {
         var forms: [String]
-        if stale {
-            forms = [readingAge, readingAge == "Reading age unknown" ? "Age unknown" : readingAge]
+        if stale && footnote.isEmpty {
+            // Nothing to say about a reset: say what is true, in the caption's room.
+            forms = ["Stale"]
         } else if case .runsOut(let at) = forecast?.verdict {
             let style = forecast?.runOutStyle ?? .timeLeft
             forms = footnoteForms + UsageTime.runOutForms(at: at, now: timestamp, locale: locale,
@@ -129,6 +132,21 @@ public struct UsageGaugeReading: Equatable, Sendable {
         return seconds.map { "Read \(UsageTime.ago($0 >= 60 ? floor($0 / 60) * 60 : $0))" } ?? "Reading age unknown"
     }
 
+    /// "Stale · read 1m ago": a kept reading, marked in words, with its age.
+    /// The one wording the panel's rows and Usage Center share.
+    public static func staleLine(provider: CoreProviderUsage, now: Double, snapshotReceivedAt: Double) -> String {
+        let age = age(provider: provider, now: now, snapshotReceivedAt: snapshotReceivedAt)
+        guard age.hasPrefix("Read ") else { return "\(UsageStatus.stale.word) · reading age unknown" }
+        return "\(UsageStatus.stale.word) · " + age.prefix(1).lowercased() + age.dropFirst()
+    }
+
+    /// "Stale · 1m ago", for a column too narrow for `staleLine`.
+    public static func staleShortLine(provider: CoreProviderUsage, now: Double, snapshotReceivedAt: Double) -> String {
+        let age = age(provider: provider, now: now, snapshotReceivedAt: snapshotReceivedAt)
+        guard age.hasPrefix("Read ") else { return UsageStatus.stale.word }
+        return "\(UsageStatus.stale.word) · " + age.dropFirst("Read ".count)
+    }
+
     public static func spokenAge(provider: CoreProviderUsage, now: Double, snapshotReceivedAt: Double) -> String {
         let seconds = provider.readingAt.map { now - $0 }
             ?? provider.lastGoodAgeSeconds.map { $0 + max(0, now - snapshotReceivedAt) }
@@ -207,6 +225,8 @@ public struct UsageGaugeRow: View {
     public let windowNames: [String]
     public let compactColumnWidth: CGFloat
     public let suppressDisconnectedStatus: Bool
+    /// The shared headline for a service that is not live.
+    public var service: String = MonitorWords.label
     public let snapshotReceivedAt: Double?
     public let locale: Locale
     public let timeZone: TimeZone
@@ -280,7 +300,7 @@ public struct UsageGaugeRow: View {
         !connected || provider.isStale || ["missing_recent", "source_idle", "failing"].contains(provider.availability)
     }
     private var status: String? {
-        if !connected && !suppressDisconnectedStatus { return MonitorWords.label }
+        if !connected && !suppressDisconnectedStatus { return service }
         if provider.availability == "not_found" { return provider.statusText ?? "Not found on this Mac" }
         if provider.usageIsOff { return UsageStatus.off.word }
         let recovery = UsageStatus.provider(provider)
@@ -326,7 +346,7 @@ public struct UsageGaugeRow: View {
             if isStale && showsWindows {
                 HStack(spacing: 3) {
                     Image(systemName: "clock")
-                    Text(UsageGaugeReading.age(provider: provider, now: now, snapshotReceivedAt: snapshotReceivedAt ?? fallbackSnapshotAt))
+                    Text(staleLine)
                 }
                 .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(neutralInk.stale).lineLimit(1)
                 .accessibilityLabel(spokenReadingAge)
@@ -478,6 +498,18 @@ public struct UsageGaugeRow: View {
                         .accessibilityLabel("Incident").help(incident)
                 }
             }
+            if style == .panel && isStale && showsWindows {
+                // The reading is kept and dimmed; this says so in words, so a
+                // reset time under the bar never has to carry the age.
+                ViewThatFits(in: .horizontal) {
+                    Text(staleLine)
+                    Text(UsageGaugeReading.staleShortLine(provider: provider, now: now,
+                                                          snapshotReceivedAt: snapshotReceivedAt ?? fallbackSnapshotAt))
+                    Text(UsageStatus.stale.word)
+                }
+                .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(neutralInk.stale)
+                .lineLimit(1).help(staleLine).accessibilityLabel(spokenReadingAge)
+            }
             if parts.count > 1 {
                 HStack(spacing: JRBarTokens.Space.xs) {
                     Text(parts.dropFirst().joined(separator: " · "))
@@ -495,6 +527,10 @@ public struct UsageGaugeRow: View {
         .help(style == .panel && showsWindows ? accessibilityValue : name)
     }
 
+    private var staleLine: String {
+        UsageGaugeReading.staleLine(provider: provider, now: now, snapshotReceivedAt: snapshotReceivedAt ?? fallbackSnapshotAt)
+    }
+
     private var spokenReadingAge: String {
         UsageGaugeReading.spokenAge(provider: provider, now: now, snapshotReceivedAt: snapshotReceivedAt ?? fallbackSnapshotAt)
     }
@@ -510,27 +546,44 @@ public struct UsageGaugeRow: View {
         return parts.joined(separator: ". ")
     }
 
+    /// The narrowest a cause may be squeezed to sit beside the reading's age.
+    private static let causeRoom: CGFloat = 130
+
     private var compactReadingStatus: some View {
-        let age = UsageGaugeReading.age(provider: provider, now: now, snapshotReceivedAt: snapshotReceivedAt ?? fallbackSnapshotAt)
-        return HStack(spacing: JRBarTokens.Space.sm) {
-            if let status {
-                HStack(spacing: 3) {
-                    if provider.quotaSource && provider.availability == "failing" {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(JRBarTokens.Ink.failure)
-                    }
-                    Text(status).foregroundStyle(provider.quotaSource && provider.availability == "failing" ? neutralInk.label : neutralInk.secondary)
-                        // Two lines fit the row's room; the full sentence is in the tooltip.
-                        .lineLimit(2).truncationMode(.tail)
-                }
-                .fixedSize(horizontal: false, vertical: true).help(status)
+        // Side by side while the cause keeps room to be read; in a narrow
+        // window the age goes under it rather than breaking its words.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: JRBarTokens.Space.sm) {
+                if let status { readingCause(status).frame(idealWidth: Self.causeRoom, alignment: .leading) }
+                staleAge
+                Spacer(minLength: 0)
             }
-            if style != .panel && isStale && showsWindows {
-                Label(age, systemImage: "clock").foregroundStyle(neutralInk.stale)
-                    .fixedSize().help(age).accessibilityLabel(spokenReadingAge)
+            VStack(alignment: .leading, spacing: 2) {
+                if let status { readingCause(status) }
+                staleAge
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(JRBarTokens.TypeStyle.caption.font)
+    }
+
+    private func readingCause(_ status: String) -> some View {
+        HStack(spacing: 3) {
+            if provider.quotaSource && provider.availability == "failing" {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(JRBarTokens.Ink.failure)
+            }
+            Text(status).foregroundStyle(provider.quotaSource && provider.availability == "failing" ? neutralInk.label : neutralInk.secondary)
+                // Two lines fit the row's room; the full sentence is in the tooltip.
+                .lineLimit(2).truncationMode(.tail)
+        }
+        .fixedSize(horizontal: false, vertical: true).help(status)
+    }
+
+    @ViewBuilder private var staleAge: some View {
+        if style != .panel && isStale && showsWindows {
+            Label(staleLine, systemImage: "clock").foregroundStyle(neutralInk.stale)
+                .fixedSize().help(staleLine).accessibilityLabel(spokenReadingAge)
+        }
     }
 
     private var detail: some View {

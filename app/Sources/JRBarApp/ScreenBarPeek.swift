@@ -358,7 +358,7 @@ struct ScreenBarPeekTile: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help(tile.name + " — click to open")
+        .help(tile.name + ": click to open")
         .accessibilityLabel(Self.spokenName(tile))
         .accessibilityHint("Opens its menu")
     }

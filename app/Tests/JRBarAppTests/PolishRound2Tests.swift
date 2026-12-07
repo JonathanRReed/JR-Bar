@@ -30,6 +30,10 @@ struct PolishRound2Tests {
         return [element] + children.flatMap(elements)
     }
 
+    static func element(_ host: NSView, labelled label: String) -> NSObject? {
+        elements(host).first { accessibilityValue($0, "accessibilityLabel") as? String == label }
+    }
+
     static func buttonLabels(_ host: NSView) -> [String] {
         let application = NSApplication.shared
         let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")

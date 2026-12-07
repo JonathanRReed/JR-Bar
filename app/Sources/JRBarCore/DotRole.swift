@@ -43,7 +43,7 @@ public enum DotRole: String, CaseIterable, Codable, Hashable, Sendable, Identifi
         case .asks:
             return "Dark until something needs you: amber for a permission request, red for a blocked error. A glance at the Dot alone answers \"do they need me?\"."
         case .call:
-            return "Steady red while a call has the mic or camera — held, never breathed, since it sits in view of the camera. Between calls it is the alert beacon."
+            return "Steady red while a call has the mic or camera. Held, never breathed, since it sits in view of the camera. Between calls it is the alert beacon."
         case .status:
             return "Its own two-LED status code, the way an unlinked Dot has always rendered. Nothing else drives it."
         }
@@ -104,11 +104,12 @@ public struct DotRoleReadout: Equatable, Sendable {
                             link: CoreDotLink? = nil,
                             lidClosed: Bool = false, now: Date = Date(),
                             live: Bool = true,
+                            service: String = MonitorWords.label,
                             dot: CoreLightSurface?) -> DotRoleReadout {
         guard live else {
             return DotRoleReadout(chosen: chosen, active: nil, rendersItself: false,
-                                  headline: MonitorWords.label,
-                                  detail: "Reconnect the background service to see what the Dot is doing.")
+                                  headline: service,
+                                  detail: MonitorWords.waitingFor("What the Dot is doing"))
         }
         let active = dot?.role.map(DotRole.parse)
         let rendersItself = dot != nil && dot?.role == nil

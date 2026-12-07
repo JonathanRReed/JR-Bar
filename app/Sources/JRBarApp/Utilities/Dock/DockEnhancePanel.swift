@@ -1843,7 +1843,7 @@ private struct DockAskRow: View {
                 Button("Approve") { answer(ask, .approve, on: desk) }
                     .buttonStyle(DockCapsuleButtonStyle(prominent: true, tint: mark.accent))
                     .disabled(busy)
-                    .help("Approve — \(mark.providerName) carries on")
+                    .help("Approve: \(mark.providerName) carries on")
             }
         case .none:
             EmptyView()

@@ -13,6 +13,7 @@ struct FirmwareSheet: View {
             firmware: store.firmware,
             fallbackName: fallbackName,
             isLive: store.isLive,
+            service: store.core.serviceHeadline,
             stateJob: store.core.firmware,
             onCalibrate: calibrate
         )
@@ -42,6 +43,7 @@ struct FirmwareSheetContent: View {
     let firmware: FirmwareStore
     let fallbackName: String
     let isLive: Bool
+    var service: String = MonitorWords.label
     var stateJob: FirmwareJob?
     var onCalibrate: () -> Void = {}
 
@@ -86,7 +88,7 @@ struct FirmwareSheetContent: View {
                                title: "The update did not start", detail: failure)
             }
             if !isLive {
-                SettingsBanner(symbol: "bolt.slash.fill", tint: Tone.neutral.color, title: MonitorWords.label,
+                SettingsBanner(symbol: "bolt.slash.fill", tint: Tone.neutral.color, title: service,
                                detail: "Start it again, then open this sheet again.")
             }
             HStack {

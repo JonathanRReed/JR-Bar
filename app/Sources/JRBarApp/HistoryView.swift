@@ -186,7 +186,7 @@ struct HistoryFilterBar: View {
                             Image(systemName: "xmark").jrbarType(.caption).fontWeight(.bold)
                         }
                     } action: { store.filter.day = nil }
-                    .help("Showing one day — click to show every day")
+                    .help("Showing one day. Click to show every day")
                 }
                 ForEach(store.providers, id: \.self) { provider in
                     let style = ProviderStyle.style(for: provider, document: store.document)
@@ -675,8 +675,8 @@ struct HistoryRowView: View {
         }
         .help(openable
               ? "Open the session"
-              : (expandable ? "Ended — click to see what it did"
-                            : (resumable ? "Ended — Resume picks it back up where it ran"
+              : (expandable ? "Ended: click to see what it did"
+                            : (resumable ? "Ended: Resume picks it back up where it ran"
                                          : "Ended; the session is gone from the background service so there is nothing to open")))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(row.displayTitle(privacyMode: store.core.state?.usage?.privacyMode)) \(row.kindWord) at \(HistoryStore.clock(row.date))"
@@ -706,10 +706,10 @@ struct EventLogView: View {
             if store.replay.events.isEmpty {
                 WindowEmptyState(
                     symbol: store.isLive ? "list.bullet.rectangle" : "antenna.radiowaves.left.and.right.slash",
-                    title: store.isLive ? (store.replay.loading ? "Reading the journal…" : "No events yet") : MonitorWords.label,
+                    title: store.isLive ? (store.replay.loading ? "Reading the journal…" : "No events yet") : "No events to show",
                     text: store.isLive
                         ? "The journal holds the events the background service published since it started."
-                        : "The background service keeps these events. They appear when it reconnects.",
+                        : MonitorWords.waitingFor("Events"),
                     tint: store.isLive ? .secondary : Tone.neutral.color)
             } else if store.events.isEmpty {
                 WindowEmptyState(symbol: "magnifyingglass", title: "Nothing matches",
@@ -884,8 +884,8 @@ struct HistoryEmptyState: View {
 
     var body: some View {
         if !store.isLive {
-            WindowEmptyState(symbol: "antenna.radiowaves.left.and.right.slash", title: MonitorWords.label,
-                             text: store.error ?? "History lives in the background service. The rows come back when the background service reconnects.",
+            WindowEmptyState(symbol: "antenna.radiowaves.left.and.right.slash", title: "No history to show",
+                             text: MonitorWords.waitingFor("History"),
                              tint: Tone.neutral.color)
         } else if store.loading {
             WindowEmptyState(symbol: "clock.arrow.circlepath", title: "Loading history…",

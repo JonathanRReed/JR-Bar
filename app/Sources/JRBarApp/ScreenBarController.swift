@@ -1870,10 +1870,10 @@ final class ScreenBarController {
             view.setAccessibilityCustomActions([])
             return
         }
-        let summary = focusProvider?().map { "\($0.label) — \($0.word.lowercased())" }
+        let summary = focusProvider?().map { "\($0.label): \($0.word.lowercased())" }
         view.setAccessibilityLabel(lastRejection == nil
-            ? "Screen Bar — \(summary ?? "agent status light")"
-            : "Screen Bar — \(summary ?? "agent status light"); a program was refused, showing the last safe one")
+            ? "Screen Bar: \(summary ?? "agent status light")"
+            : "Screen Bar: \(summary ?? "agent status light"); a program was refused, showing the last safe one")
         view.onAccessibilityPress = { [weak self] in self?.onAccessibilityPress?() ?? false }
         var actions: [NSAccessibilityCustomAction] = []
         if let slot = effectiveWings.left, view.leftWingRect != nil {
@@ -2037,10 +2037,13 @@ enum ScreenBarSourceLine {
     static func describe(live: Bool, mirrorSetting: Bool, stripPresent: Bool, phaseOffsetMs: Double?,
                          why: String?, rejection: String?, motionNote: String?, followingAlcove: Bool,
                          steppedAsideForVideo: Bool = false, cue: String? = nil,
-                         offlineFeed: OfflineFeed? = nil) -> String {
+                         offlineFeed: OfflineFeed? = nil, devicesChecking: Bool = false,
+                         service: String = MonitorWords.label) -> String {
         var parts: [String] = []
         if !live {
-            parts.append("\(MonitorWords.label) · " + (offlineFeed ?? .strip).playing)
+            parts.append("\(service) · " + (offlineFeed ?? .strip).playing)
+        } else if devicesChecking {
+            parts.append("Checking for devices")
         } else if mirrorSetting, stripPresent {
             var mirror = "Mirroring the strip, phase-locked"
             if let offset = phaseOffsetMs, abs(offset) >= 1 {
@@ -2048,7 +2051,7 @@ enum ScreenBarSourceLine {
             }
             parts.append(mirror)
         } else if mirrorSetting {
-            parts.append("Its own display — no strip to mirror")
+            parts.append("Its own display. No strip to mirror")
         } else {
             parts.append("Its own display")
         }

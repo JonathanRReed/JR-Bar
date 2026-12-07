@@ -53,7 +53,7 @@ struct OverviewLink: Identifiable, Hashable, Sendable {
     /// The tooltip text: title, subtitle, then every fact on its own
     /// line — what `help()` says and VoiceOver repeats.
     var helpText: String {
-        var lines = [subtitle.map { "\(title) — \($0)" } ?? title]
+        var lines = [subtitle.map { "\(title): \($0)" } ?? title]
         lines.append(contentsOf: facts.map { "\($0.label): \($0.value)" })
         return lines.joined(separator: "\n")
     }
@@ -86,15 +86,27 @@ enum OverviewLinkage {
         var localSessions = 0
         var peers: [CorePeer] = []
         var devices: [CoreDevice] = []
+        var devicesChecking = false
+        var devicesStillChecking = false
+        var deviceInventoryError: String?
         var providers: [CoreProviderUsage] = []
         var deck: DeckDevice?
         var deckEnabled: Bool?
+        /// The shared headline for a service that is not live.
+        var service = MonitorWords.label
     }
 
     static func links(_ s: Snapshot, now: Date = Date()) -> [OverviewLink] {
         var out: [OverviewLink] = [coreLink(s, now: now), localNode(s)]
         out.append(contentsOf: s.peers.map(peerLink))
         out.append(contentsOf: s.devices.map { deviceLink($0, live: s.stateUsable) })
+        if s.devicesChecking {
+            out.append(.init(id: "devices:checking", group: .devices, symbol: "lightbulb",
+                             title: "Devices", subtitle: s.devicesStillChecking ? "Still checking" : "Checking", tone: .busy, facts: []))
+        } else if let error = s.deviceInventoryError {
+            out.append(.init(id: "devices:unavailable", group: .devices, symbol: "lightbulb",
+                             title: "Devices", subtitle: "Unavailable", tone: .warn, facts: [.init("Check", error)]))
+        }
         if let deck = s.deck { out.append(deckLink(deck, enabled: s.deckEnabled, live: s.stateUsable)) }
         out.append(contentsOf: s.providers.map(providerLink))
         if s.usableState == false {
@@ -111,14 +123,14 @@ enum OverviewLinkage {
 
     private static func coreLink(_ s: Snapshot, now: Date) -> OverviewLink {
         var facts: [OverviewLinkFact] = []
-        facts.append(.init("Link", s.connected ? "Connected" : (s.connecting ? MonitorWords.reconnecting : "Not connected")))
+        facts.append(.init("Link", s.connected ? "Connected" : s.service))
         if let version = s.coreVersion { facts.append(.init("Version", version)) }
         if let pid = s.corePID { facts.append(.init("Background service pid", "\(pid)")) }
         if s.connected, let at = s.connectedAt {
             facts.append(.init("Connected for", AgentMonitorFeed.ageText(now.timeIntervalSince(at))))
         }
         if s.connected, s.stateStale, let age = s.stateAge {
-            facts.append(.init("Last update", "\(AgentMonitorFeed.ageText(age)) ago — the background service is quiet"))
+            facts.append(.init("Last update", "\(AgentMonitorFeed.ageText(age)) ago: the background service is quiet"))
         }
         if s.inFlight > 0 { facts.append(.init("In flight", "\(s.inFlight)")) }
         if let reason = s.offlineReason, !reason.isEmpty, !s.connected {
@@ -138,7 +150,7 @@ enum OverviewLinkage {
             subtitle = s.stateStale ? "Connected · quiet" : "Connected"
         } else {
             tone = s.connecting ? .busy : .down
-            subtitle = s.connecting ? MonitorWords.reconnecting : "Not connected"
+            subtitle = s.service
         }
         return OverviewLink(
             id: "core", group: .core,

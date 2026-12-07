@@ -14,24 +14,44 @@ public enum MonitorWords {
     public static let externalDaemon = "Another process is using JR-Bar's background service socket."
     public static let label = "Background service stopped"
     public static let sentence = "The \(SurfaceWords.backgroundService) is not connected."
+    public static let unavailable = "Background service unavailable"
     public static let reconnecting = "Reconnecting…"
+    public static let startingSlowly = "Still waiting for the \(SurfaceWords.backgroundService)"
     public static let starting = "Starting the \(SurfaceWords.backgroundService)…"
     public static let connected = "Connected"
     public static let waiting = "Connected, waiting for the first update"
     public static let notConnected = "Not connected"
     public static let notRunning = "The \(SurfaceWords.backgroundService) is not running."
     public static let notStarted = "Not started"
+    /// What a refused action says: nothing here reconnects by hand, so it
+    /// does not ask the person to.
+    public static let tryAgainLater = "\(sentence) Try again once it is running."
 
     /// The connection as a short status. `hasState` is whether the first
-    /// state document has arrived on this connection. The first attempt
-    /// reads "Starting the monitor…"; later ones read "Reconnecting…".
-    public static func connection(_ connection: CoreModel.Connection, hasState: Bool = true) -> String {
+    /// state document has arrived on this connection. A supervised child
+    /// waiting for its first state reads as starting.
+    public static func connection(_ connection: CoreModel.Connection, hasState: Bool = true,
+                                  supervisor: CoreSupervisor.State? = nil,
+                                  startup: CoreModel.SupervisedStartup? = nil) -> String {
+        if let words = startingWords(connection, hasState: hasState, supervisor: supervisor, startup: startup) {
+            return words
+        }
         switch connection {
         case .connected: return hasState ? self.connected : self.waiting
-        case .connecting(let attempt): return attempt <= 1 ? self.starting : self.reconnecting
+        case .connecting(let attempt): return attempt <= 1 && startup != .receivedState ? self.starting : self.reconnecting
         case .disconnected: return self.notConnected
         case .idle: return self.notStarted
         }
+    }
+
+    /// The words while the service JR-Bar started has not sent its first
+    /// update, or nil once that is not what is happening.
+    static func startingWords(_ connection: CoreModel.Connection, hasState: Bool, supervisor: CoreSupervisor.State?,
+                              startup: CoreModel.SupervisedStartup?) -> String? {
+        if startup == .waitingLonger { return startingSlowly }
+        guard case .running? = supervisor, !hasState, startup != .receivedState else { return nil }
+        if case .disconnected(let raw) = connection, reason(raw) != notRunning { return nil }
+        return starting
     }
 
     /// A plain sentence for the client's raw disconnect reason. Unknown
@@ -49,17 +69,140 @@ public enum MonitorWords {
         return sentence
     }
 
-    /// The supervisor restarts a monitor that exited.
+    /// The supervisor restarts a monitor that exited. Nothing redraws this
+    /// line as the wait runs down, so it does not count.
     public static func restarting(failures: Int, delay: TimeInterval) -> String {
-        let seconds = max(1, Int(delay.rounded(.up)))
-        return "The background service stopped. Restarting in \(seconds) s."
+        "The background service stopped. A restart is scheduled."
     }
 
-    /// The supervisor gave up after too many exits in a short time.
+    /// The supervisor gave up after too many exits in a short time. The
+    /// restart action sits beside this sentence on every surface, so it does
+    /// not name a place to find it.
     public static func crashed(failures: Int) -> String {
         let times = failures == 1 ? "once" : "\(failures) times"
-        return "The background service crashed \(times). Restart it from the panel."
+        return "The background service crashed \(times)."
     }
+
+    // MARK: The one offline state
+
+    /// The action every surface offers while the background service is
+    /// stopped. One verb, one object, so a person who learned it on the panel
+    /// finds the same button in Settings, Usage Center, Setup and the menu.
+    public static let restartAction = "Restart background service"
+
+    /// What the person is told after pressing the action.
+    public static let restartingNow = "Restarting the \(SurfaceWords.backgroundService)…"
+
+    /// Whether the connection is a service that has stopped, as opposed to one
+    /// that is still coming up. The first couple of attempts and a connection
+    /// that is waiting for its first update are progress, not an outage;
+    /// every other state that is not live offers the restart.
+    public static func isOffline(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil,
+                                 hasState: Bool = false, startup: CoreModel.SupervisedStartup? = nil) -> Bool {
+        switch supervisor {
+        case .crashed?, .backingOff?, .externalDaemon?: return true
+        default: break
+        }
+        if startingWords(connection, hasState: hasState, supervisor: supervisor, startup: startup) != nil { return false }
+        switch connection {
+        case .connected: return false
+        case .connecting(let attempt): return attempt > 2
+        case .disconnected, .idle: return true
+        }
+    }
+
+    /// Where the service is: serving, coming up, or stopped.
+    public enum Phase: Equatable, Sendable { case live, starting, offline }
+
+    public static func phase(_ connection: CoreModel.Connection, hasState: Bool,
+                             supervisor: CoreSupervisor.State? = nil,
+                             startup: CoreModel.SupervisedStartup? = nil) -> Phase {
+        if isOffline(connection, supervisor: supervisor, hasState: hasState, startup: startup) { return .offline }
+        return connection == .connected && hasState ? .live : .starting
+    }
+
+    /// The one-line cause under the headline, from what the connection and
+    /// the supervisor say. The same sentence on every surface.
+    public static func offlineCause(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil) -> String {
+        switch supervisor {
+        case .externalDaemon?: return externalDaemon
+        case .crashed(let failures)?: return crashed(failures: failures)
+        case .backingOff(let failures, let delay)?: return restarting(failures: failures, delay: delay)
+        default: break
+        }
+        switch connection {
+        case .disconnected(let reason): return self.reason(reason)
+        case .connecting: return "The connection dropped. JR-Bar is trying to reconnect."
+        case .connected, .idle: return sentence
+        }
+    }
+
+    /// The one headline for a service that is not live. It says "stopped" only
+    /// on evidence: the supervisor saw the process go, or nothing it runs
+    /// answers. A process that is running, or a socket that is there and will
+    /// not let JR-Bar in, is "unavailable".
+    public static func headline(_ connection: CoreModel.Connection, supervisor: CoreSupervisor.State? = nil,
+                                hasState: Bool = false, startup: CoreModel.SupervisedStartup? = nil) -> String {
+        var processRunning = false
+        switch supervisor {
+        case .externalDaemon?: return unavailable
+        case .crashed?, .backingOff?: return label
+        case .running?: processRunning = true
+        default: break
+        }
+        if let words = startingWords(connection, hasState: hasState, supervisor: supervisor, startup: startup) {
+            return words
+        }
+        switch connection {
+        case .connecting(let attempt): return attempt <= 1 && startup != .receivedState ? starting : reconnecting
+        case .connected: return hasState ? connected : waiting
+        case .idle: return processRunning ? starting : label
+        case .disconnected(let raw):
+            let text = raw.lowercased()
+            let present = ["permission denied", "owned by uid", "no hello", "timed out", "did not reply", "frame over"]
+            return processRunning || present.contains(where: text.contains) ? unavailable : label
+        }
+    }
+
+    /// What a surface says while the service is stopped: the headline, the
+    /// cause, the action. `kept` is what the surface still shows from before
+    /// ("Showing the last readings."), when it shows anything.
+    public struct OfflineNotice: Equatable, Sendable {
+        public let title: String
+        public let detail: String
+        public let actionTitle: String
+
+        /// The same notice with what this surface adds after the cause.
+        public func adding(_ line: String) -> OfflineNotice {
+            OfflineNotice(title: title, detail: detail + " " + line, actionTitle: actionTitle)
+        }
+    }
+
+    public static func offlineNotice(_ connection: CoreModel.Connection = .idle, supervisor: CoreSupervisor.State? = nil,
+                                     hasState: Bool = false, startup: CoreModel.SupervisedStartup? = nil,
+                                     kept: String? = nil) -> OfflineNotice {
+        let cause = offlineCause(connection, supervisor: supervisor)
+        let title = headline(connection, supervisor: supervisor, hasState: hasState, startup: startup)
+        return OfflineNotice(title: title, detail: kept.map { cause + " " + $0 } ?? cause, actionTitle: restartAction)
+    }
+
+    /// The status item's tooltip line while the service is stopped: what is
+    /// wrong, and where the action is.
+    public static func menuHint(_ connection: CoreModel.Connection = .idle, supervisor: CoreSupervisor.State? = nil,
+                                hasState: Bool = false, startup: CoreModel.SupervisedStartup? = nil) -> String {
+        let title = headline(connection, supervisor: supervisor, hasState: hasState, startup: startup)
+        let cause = offlineCause(connection, supervisor: supervisor)
+        return "\(title). \(cause) Choose \(restartAction) in this menu."
+    }
+
+    /// "Showing the last readings it reported." The old figures stay on the
+    /// screen, marked, rather than being erased.
+    public static func keptLine(_ what: String) -> String { "Showing the last \(what) it reported." }
+
+    /// What an empty window says while there is nothing to read: what is
+    /// missing and what brings it back. The headline and the action are the
+    /// banner's, so they are not said twice.
+    public static func waitingFor(_ what: String) -> String { "\(what) will show here once the \(SurfaceWords.backgroundService) is running." }
 
     /// Lowercased fragments of the client's reasons and strerror texts,
     /// each with its sentence. Checked in order.
@@ -77,6 +220,27 @@ public enum MonitorWords {
         ("frame over", "The background service sent an update too large to read."),
         ("stopped", "The connection was closed."),
     ]
+}
+
+extension CoreModel {
+    /// The headline every surface prints while the service is not live, so no
+    /// two of them can call the same moment by different names.
+    public var serviceHeadline: String {
+        if connection == .connected, stateRejected != nil, supervisedStartup != .waitingLonger {
+            return MonitorWords.unavailable
+        }
+        return MonitorWords.headline(connection, supervisor: supervisorState, hasState: state != nil,
+                                     startup: supervisedStartup)
+    }
+
+    public var serviceIsOffline: Bool {
+        MonitorWords.isOffline(connection, supervisor: supervisorState, hasState: state != nil, startup: supervisedStartup)
+    }
+
+    public func offlineNotice(kept: String? = nil) -> MonitorWords.OfflineNotice {
+        MonitorWords.offlineNotice(connection, supervisor: supervisorState, hasState: state != nil,
+                                   startup: supervisedStartup, kept: kept)
+    }
 }
 
 public enum HookStatus: String, CaseIterable, Sendable {

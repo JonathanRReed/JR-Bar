@@ -852,7 +852,7 @@ final class AquariumToy: Toy {
             case .fishGrew(let id):
                 toast = ("\(label(for: id)) grew a stage", now)
             case .fishShrank(let id):
-                toast = ("\(label(for: id)) got skinny — drop some food", now)
+                toast = ("\(label(for: id)) got skinny. Drop some food", now)
             case .streakDay(let days):
                 toast = (days == 1 ? "A completion streak begins" : "\(days)-day streak", now)
             case .achievementUnlocked(let a):
@@ -869,7 +869,7 @@ final class AquariumToy: Toy {
             case .purchaseLocked(let item, let needs):
                 toast = ("\(item.displayName) unlocks at tank level \(needs)", now)
             case .visitor(let v):
-                toast = (v == .alien ? "An alien is on its way — tap it to shoo it off"
+                toast = (v == .alien ? "An alien is on its way. Tap it to shoo it off"
                                      : "A \(v.displayName) drifts by", now)
             case .visitorDeparted(let v):
                 toast = ("The \(v.displayName) drifts on", now)
@@ -912,7 +912,7 @@ final class AquariumToy: Toy {
             if doubled { milestone = true }
         }
         if oysterOpened {
-            toast = ("The oyster opened — there's a pearl inside", now)
+            toast = ("The oyster opened. There's a pearl inside", now)
         }
         if let shooed {
             toast = ("The alien zips off · +\(shooed) pearls", now)

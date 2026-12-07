@@ -125,7 +125,7 @@ enum PaletteWiring {
         let state = AgentPaletteRows.Commands(
             live: panel.core.isLive, connection: panel.connectionDescription,
             canRestart: panel.supervisorState != nil, completed: panel.completedCount,
-            undoable: undoable)
+            undoable: undoable, headline: panel.core.serviceHeadline)
         let commands = AgentPaletteRows.commandItems(state, verbs: AgentPaletteRows.CommandVerbs(
             restart: { panel.restartCore() },
             openPanel: openPanel,

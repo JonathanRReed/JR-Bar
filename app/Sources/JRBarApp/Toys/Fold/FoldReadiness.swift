@@ -8,11 +8,11 @@ enum FoldReadiness {
                        visible: Bool) -> String {
         if captureStarted && !hasFrame { return "Waiting for a screen frame" }
         guard tilted > 0.1 else {
-            return movement ? "Parked — the next move folds from here"
-                : "Parked — close the lid past \(Int(activationAngle.rounded()))°"
+            return movement ? "Parked: the next move folds from here"
+                : "Parked: close the lid past \(Int(activationAngle.rounded()))°"
         }
-        if !hasFrame { return "Tilted \(Int(tilted))° — waiting for a screen frame" }
-        if !hasTexture { return "Tilted \(Int(tilted))° — frames not reaching the GPU" }
-        return visible ? "Holding \(Int(tilted))° of tilt" : "Tilted \(Int(tilted))° — overlay hidden"
+        if !hasFrame { return "Tilted \(Int(tilted))°: waiting for a screen frame" }
+        if !hasTexture { return "Tilted \(Int(tilted))°: frames not reaching the GPU" }
+        return visible ? "Holding \(Int(tilted))° of tilt" : "Tilted \(Int(tilted))°: overlay hidden"
     }
 }

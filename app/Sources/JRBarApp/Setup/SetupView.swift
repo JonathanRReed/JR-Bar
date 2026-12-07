@@ -119,8 +119,14 @@ struct SetupAgentsStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !store.monitorLive {
-                Label("Waiting for the background service. Once it connects, you can install hooks and choose which providers show usage.",
+            if let notice = store.offlineNotice {
+                // Nothing about what was found is true while the service is
+                // stopped, so the step says that and offers the way back.
+                ServiceStoppedBanner(notice: notice.adding("Hooks and usage choices wait for it."),
+                                     restart: store.onRestartService)
+                    .padding(.bottom, 10)
+            } else if !store.monitorLive {
+                Label("\(MonitorWords.starting) Hooks and usage choices wait for it.",
                       systemImage: "bolt.horizontal.circle")
                     .jrbarType(.callout)
                     .foregroundStyle(.secondary)
@@ -144,10 +150,15 @@ struct SetupAgentsStep: View {
                 }
                 .padding(.bottom, 10)
             }
-            Text("Other providers are available in Settings › Providers.")
-                .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
-            if store.installedAgentRows.isEmpty {
-                Text("No providers found on this Mac.")
+            if store.monitorLive {
+                Text("Other agents are available in \(SettingsPageNames.path(SettingsPageNames.agents)).")
+                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
+            }
+            if !store.monitorLive {
+                // The banner above says why the list is not here.
+                EmptyView()
+            } else if store.installedAgentRows.isEmpty {
+                Text("No agents found on this Mac.")
                     .jrbarType(.callout)
                     .foregroundStyle(.tertiary)
             } else {
@@ -195,7 +206,7 @@ struct SetupAgentRow: View {
                 Text(agent.name)
                 HStack(spacing: 5) {
                     Circle().fill(statusColor).frame(width: 6, height: 6)
-                    Text(agent.statusWord(monitorLive: store.monitorLive))
+                    Text(agent.statusWord(monitorLive: store.monitorLive, service: store.serviceHeadline))
                         .jrbarType(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -272,7 +283,7 @@ struct SetupUsageOfferView: View {
                         .controlSize(.small)
                         .disabled(busy)
                     if declined {
-                        Text("Off. Settings › Providers turns it on any time.")
+                        Text("Off. \(SettingsPageNames.path(SettingsPageNames.agents)) turns it on any time.")
                             .jrbarType(.caption)
                             .foregroundStyle(.tertiary)
                     }

@@ -233,7 +233,7 @@ struct EffectSituationPanel: View {
             ?? EffectSituationResolver.resolve(resolved, in: store.assignments)
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
             if outcome.reserved {
-                Text("\(situation.semantic == .asking ? "An ask" : "A failure") plays its reserved alert in every scene — no assignment can replace it.")
+                Text("\(situation.semantic == .asking ? "An ask" : "A failure") plays its reserved alert in every scene. No assignment can replace it.")
                     .foregroundStyle(.secondary).jrbarType(.caption)
             } else if let winner = outcome.winner {
                 let effect = store.catalog?.effect(winner.effectID)
@@ -273,9 +273,9 @@ struct EffectSituationPanel: View {
     /// "Plays Aurora — Provider · Codex decides."
     static func sentence(winner: EffectAssignment, effect: EffectDefinition?, where title: String) -> String {
         let decider = winner.scope == .global ? "the Everywhere row decides" : "\(winner.scope.label) · \(title) decides"
-        if winner.effectID == "none" { return "Nothing plays — \(decider)." }
+        if winner.effectID == "none" { return "Nothing plays: \(decider)." }
         guard let effect else { return "\(decider.prefix(1).uppercased() + decider.dropFirst()), but its effect is not installed, so the background service's default plays." }
-        return "Plays \(effect.label) — \(decider)."
+        return "Plays \(effect.label): \(decider)."
     }
 
     private func picker<Selection: Hashable, Content: View>(_ title: String, selection: Binding<Selection>,

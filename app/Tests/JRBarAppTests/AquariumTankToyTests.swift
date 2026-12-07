@@ -156,7 +156,7 @@ struct AquariumTankToyTests {
                                             [.oysterReady, .pearlsEarned(2)]] {
             tank.dismissToast()
             tank.note(batch, now: now)
-            #expect(tank.toast?.text == "The oyster opened — there's a pearl inside")
+            #expect(tank.toast?.text == "The oyster opened. There's a pearl inside")
         }
         // A batch without the oyster still counts its pearls.
         tank.note([.pearlsEarned(3)], now: now)

@@ -118,7 +118,7 @@ struct AskSurfacesTests {
         let log = Log()
         let ask = held(preview: "rm -rf build", risk: "destructive")
         let item = AgentPaletteRows.askItem(row: row("claude:s1", ask: ask), ask: ask, now: now, verbs: verbs(log))
-        #expect(item.subtitle == "Bash — rm -rf build")
+        #expect(item.subtitle == "Bash: rm -rf build")
         #expect(item.tags.contains(PaletteTag(text: "Destructive", tone: .alert)))
         #expect(item.accessibilityNote == AskRiskMark.help)
         #expect(PaletteRanking.rank([item], query: "rm -rf", usage: PaletteUsage(), now: now).count == 1)
@@ -383,7 +383,7 @@ struct AskSurfacesTests {
         #expect(HistoryStore.resumedText(.object(["raised": .string("new_tab"), "app": .string("Ghostty")]),
                                          title: "fix-ci") == "Resumed fix-ci in a new Ghostty tab")
         #expect(HistoryStore.resumedText(.object(["raised": .string("tab"), "app": .string("Terminal")]),
-                                         title: "fix-ci") == "fix-ci was still running — raised it in Terminal")
+                                         title: "fix-ci") == "fix-ci was still running. Raised it in Terminal")
     }
 
     @Test("History and the Overview open through the session opener, and its refusal is what they show")

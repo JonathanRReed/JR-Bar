@@ -43,11 +43,11 @@ public enum SettingsSealKeyProblem: Equatable, Sendable {
     public var sentence: String {
         switch self {
         case .needsApproval:
-            return "The Keychain needs your approval, and JR-Bar does not ask on its own."
+            return "macOS needs you to approve JR-Bar's Keychain item, and JR-Bar will not ask on its own."
         case .denied:
-            return "The Keychain did not give JR-Bar its key."
+            return "macOS would not let JR-Bar use the Keychain item that protects these settings."
         case .failed(let status):
-            return "The Keychain failed (status \(status))."
+            return "macOS could not open the Keychain item that protects these settings (error \(status))."
         }
     }
 
@@ -154,6 +154,7 @@ public final class InMemorySettingsSealKeyStore: SettingsSealKeyStoring, @unchec
 public struct KeychainSettingsSealKeyStore: SettingsSealKeyStoring {
     public static let service = "com.jonathanreed.jrbar.settings-seal"
     public static let account = "settings-seal-key"
+    /// The Keychain item's name in Keychain Access, which docs/user/recovery.md tells a person to search for. It never changes.
     public static let label = "JR-Bar settings seal"
 
     private let service: String
@@ -494,9 +495,9 @@ public enum SettingsSealNotice: Equatable, Sendable {
             let which = names.isEmpty ? "" : " (\(names.joined(separator: ", ")))"
             return "Review it in Settings\(which). Keep it only if you made the change yourself."
         case .keychainUnavailable(let problem):
-            return "\(problem.sentence) Until it does, a program running as you can change them by editing the settings file."
+            return "\(problem.sentence) Until that is fixed, a program running as you can change these settings by editing the settings file."
         case .notSealed(let reason):
-            return reason ?? "JR-Bar has a key but has not protected the current settings yet."
+            return reason ?? "JR-Bar has not protected the current settings yet. Choose Protect now."
         }
     }
 
@@ -520,7 +521,7 @@ public enum SettingsSealNotice: Equatable, Sendable {
             // The first launch of a build with protection: the app is about to ask.
             return adoptFailure.map { .notSealed(reason: $0) }
         case .unavailable:
-            return .notSealed(reason: "The background service did not take JR-Bar's key, so a program running as you can change them by editing the settings file.")
+            return .notSealed(reason: "The background service could not protect these settings, so a program running as you can change them by editing the settings file.")
         }
     }
 }
@@ -568,7 +569,7 @@ public final class SettingsSealCoordinator {
         case .sealed: return "Protected"
         case .notSealed: return "Not protected yet"
         case .unavailable: return "Not protected"
-        case nil: return "Waiting for the background service"
+        case nil: return "Not reported yet"
         }
     }
 
@@ -612,7 +613,7 @@ public final class SettingsSealCoordinator {
                 adoptFailure = nil
                 await holder.recordSealed()
             } else {
-                adoptFailure = reply.error?.message ?? "The background service would not protect the settings."
+                adoptFailure = Self.plain(reply.error) ?? reply.error?.message ?? "The background service would not protect the settings."
             }
         } catch {
             adoptFailure = "The background service did not answer when JR-Bar asked it to protect the settings."
@@ -631,7 +632,7 @@ public final class SettingsSealCoordinator {
         let args: [String: JSONValue] = keys.map { ["keys": .array($0.map { JSONValue.string($0) })] } ?? [:]
         do {
             let reply = try await send("keep_protected_change", args)
-            resultLine = reply.ok ? "The change was kept and protected." : (reply.error?.message ?? "The change could not be kept.")
+            resultLine = reply.ok ? "The change was kept and protected." : (Self.plain(reply.error) ?? reply.error?.message ?? "The change could not be kept.")
         } catch {
             resultLine = "The background service did not answer."
         }
@@ -650,7 +651,7 @@ public final class SettingsSealCoordinator {
                 await holder.recordSealed()
                 resultLine = "The current settings are protected."
             } else {
-                resultLine = reply.error?.message ?? "Protection could not be reset."
+                resultLine = Self.plain(reply.error) ?? reply.error?.message ?? "Protection could not be reset."
             }
         } catch {
             resultLine = "The background service did not answer."
@@ -668,14 +669,30 @@ public final class SettingsSealCoordinator {
         keyProblem = holder.currentProblem
         if gotKey {
             adoptTried = false
-            resultLine = "JR-Bar has its key. Restarting the background service to protect the settings."
+            resultLine = "macOS allowed it. Restarting the background service to protect the settings."
             onNeedsDaemonRestart?()
         } else if keyProblem == nil {
-            resultLine = "JR-Bar already has its key."
+            resultLine = "JR-Bar can already use its Keychain item."
         } else {
-            resultLine = "The Keychain still did not give JR-Bar its key."
+            resultLine = "macOS still would not let JR-Bar use its Keychain item."
         }
     }
 
     public func clearResultLine() { resultLine = nil }
+
+    /// The daemon's refusals of these three commands, in plain words. Its own
+    /// messages talk about seals and keys; a person reads what it means for
+    /// the settings. Nil for a refusal this does not know, so the daemon's own
+    /// reason is shown rather than lost.
+    static func plain(_ error: CoreReplyError?) -> String? {
+        switch error?.code {
+        case "seal_unavailable": return "JR-Bar could not use its Keychain item, so the settings cannot be protected."
+        case "changed": return "More than this change is waiting. Review every ignored change in the banner at the top of Settings."
+        case "nothing_to_keep": return "There is no ignored change to keep."
+        // A refusal can follow a change that was already written, so this
+        // says only what is known.
+        case "refused": return "JR-Bar could not finish protecting the settings."
+        default: return nil
+        }
+    }
 }

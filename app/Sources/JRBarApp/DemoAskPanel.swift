@@ -25,7 +25,7 @@ extension PanelStore {
     /// "Put away" on the demo card.
     func dismissDemo() {
         DemoAskStore.shared.dismiss()
-        show(toast: DemoAsk.dismissedLine)
+        show(toast: DemoAsk.dismissedLine, kind: .confirmation)
     }
 }
 

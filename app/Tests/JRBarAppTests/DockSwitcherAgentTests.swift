@@ -158,7 +158,7 @@ struct DockSwitcherAgentTests {
         #expect(presses == [false, true, false, false, false, true])
         #expect(guardState.armedKey == nil)
         #expect(DockAgentGuard.note(for: mark("z", label: "X", waiting: true), again: "⌘W again to close")
-                == "Claude is waiting on you here — ⌘W again to close")
+                == "Claude is waiting on you here: ⌘W again to close")
     }
 
     @Test("an old guard timeout preserves a newer guarded card")

@@ -21,8 +21,11 @@ struct IntegrationsPage: View {
             ForEach(["pro", "dot"], id: \.self) { kind in
                 let devices = hardware(kind: kind)
                 if devices.isEmpty {
+                    let state = DeviceConnectionState.device(nil, live: store.isLive, checking: store.core.devicesChecking,
+                                                            stillChecking: store.core.devicesStillChecking,
+                                                            unavailable: store.core.deviceInventoryError != nil)
                     connection(kind == "pro" ? "SidePulse Pro" : "PulseDot",
-                               status: DeviceConnectionState.device(nil, live: store.isLive).rawValue, page: .devices)
+                               status: state.rawValue, page: .devices)
                 } else {
                     ForEach(devices) { device in
                         let firmware = store.firmware.status?.devices.first { $0.id == device.id && $0.mounted }?.version
@@ -94,7 +97,7 @@ struct IntegrationsPage: View {
     }
 
     private var hookSummary: String {
-        guard store.isLive else { return MonitorWords.label }
+        guard store.isLive else { return store.core.serviceHeadline }
         let hooks = store.core.state?.health?["hooks"]?.objectValue ?? [:]
         guard !hooks.isEmpty else { return "Not reported" }
         return hooks.keys.sorted().map { "\(ProviderPalette.displayName(for: $0)): \(hooks[$0]?.stringValue ?? "Unknown")" }
@@ -102,7 +105,8 @@ struct IntegrationsPage: View {
     }
 
     private func connection(_ name: String, status: String, page: SettingsStore.Page, feature: String? = nil) -> some View {
-        SettingsNavigationRow(name, subtitle: status == MonitorWords.label ? nil : status) {
+        let subtitle = IntegrationStatus.subtitle(status, live: store.isLive, service: store.core.serviceHeadline)
+        return SettingsNavigationRow(name, subtitle: subtitle) {
             store.open(named: page.rawValue)
             if let feature { store.openFeature(feature) }
         }
@@ -115,6 +119,12 @@ struct IntegrationsPage: View {
 }
 
 enum IntegrationStatus {
+    /// While the service is not live a row that would only repeat the headline
+    /// says nothing. A live "Connected" is the row's own news and stays.
+    static func subtitle(_ status: String, live: Bool, service: String) -> String? {
+        !live && status == service ? nil : status
+    }
+
     static func app(installed: Bool, running: Bool) -> String {
         running ? "Running" : installed ? "Not running" : "Not installed"
     }

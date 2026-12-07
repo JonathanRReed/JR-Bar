@@ -356,11 +356,11 @@ enum MenuBarCommands {
     nonisolated static func parkedRows() -> [MenuBarCommand] {
         [MenuBarCommand(
             id: "menubar.off", kind: .command, title: "Menu Bar Utility Is Off",
-            subtitle: "Off or handed to another app — hiding, profiles and rules wait for it",
+            subtitle: "Off or handed to another app. Hiding, profiles and rules wait for it",
             symbol: "menubar.rectangle", tint: .gray,
             keywords: ["hide", "reveal", "show", "profile", "rule",
                        "bartender", "ice", "hidden bar"],
-            verbs: [MenuBarCommandVerb(id: "settings", title: "Open Utilities Settings",
+            verbs: [MenuBarCommandVerb(id: "settings", title: "Open \(SettingsPageNames.notchAndTools) Settings",
                                        symbol: "gearshape", action: .openSettings)])]
     }
 
@@ -372,12 +372,12 @@ enum MenuBarCommands {
                                         active: String? = nil) -> [MenuBarCommand] {
         var rows = [MenuBarCommand(
             id: "menubar.profile.\(MenuBarProfiles.noneID)", kind: .profile,
-            title: MenuBarProfiles.noneName, subtitle: "Built in — every app shown, the default look",
+            title: MenuBarProfiles.noneName, subtitle: "Built in: every app shown, the default look",
             symbol: "rectangle.dashed", tint: .gray, keywords: ["no profile", "reset layout"],
             note: active == MenuBarProfiles.noneID ? "Current" : nil,
             verbs: [MenuBarCommandVerb(id: "apply", title: "Apply Profile", symbol: "checkmark.circle",
                                        action: .applyProfile(id: MenuBarProfiles.noneID),
-                                       confirmation: "No profile — every app shown")])]
+                                       confirmation: "No profile: every app shown")])]
         for profile in profiles {
             let hidden = profile.concealedApps.values.filter { $0 != .shown }.count
                 + profile.sections.values.filter { $0 != .shown }.count

@@ -2089,6 +2089,9 @@ public struct CoreAgentGroup: Codable, Hashable, Sendable, Identifiable {
 public struct CoreState: Codable, Hashable, Sendable {
     public var generation: Int
     public var now: Double?
+    public var deviceInventoryPending: Bool?
+    public var deviceInventorySlow: Bool?
+    public var deviceInventoryError: String?
     public var aggregate: CoreAggregate
     public var sessions: [CoreSession]
     public var agentGroups: [CoreAgentGroup]
@@ -2157,6 +2160,9 @@ public struct CoreState: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case generation, now, aggregate, sessions, asks, devices, usage, power, focus, escalation, health, deck, firmware
+        case deviceInventoryPending = "devices_loading"
+        case deviceInventorySlow = "devices_loading_slow"
+        case deviceInventoryError = "devices_error"
         case agentGroups = "agent_groups"
         case providerUpdates = "provider_updates"
         case settingsGeneration = "settings_generation"
@@ -2171,6 +2177,9 @@ public struct CoreState: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         generation = try c.decodeIfPresent(Int.self, forKey: .generation) ?? 0
         now = try c.decodeIfPresent(Double.self, forKey: .now)
+        deviceInventoryPending = try? c.decodeIfPresent(Bool.self, forKey: .deviceInventoryPending)
+        deviceInventorySlow = try? c.decodeIfPresent(Bool.self, forKey: .deviceInventorySlow)
+        deviceInventoryError = try? c.decodeIfPresent(String.self, forKey: .deviceInventoryError)
         aggregate = try c.decodeIfPresent(CoreAggregate.self, forKey: .aggregate) ?? CoreAggregate()
         sessions = tolerantRows(
             CoreSession.self,
