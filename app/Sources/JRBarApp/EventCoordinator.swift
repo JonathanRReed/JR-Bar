@@ -291,6 +291,7 @@ final class EventCoordinator {
     private func finishAskBanner(_ id: String) {
         guard let waiting = waitingAskBanners.removeValue(forKey: id) else { return }
         waiting.deadline.cancel()
+        guard core.stateRejected == nil, core.state?.rosterIsStale != true else { return }
         let ask = NotificationBridge.liveAsk(session: waiting.session, request: waiting.request, in: core.openAsks)
         var banner = waiting.notification
         banner.category = Self.bannerCategory(for: ask)
@@ -327,10 +328,11 @@ final class EventCoordinator {
                 if case .connected = self.core.connection {} else {
                     self.toys?.confetti.noteConnectionLost()
                 }
+                if self.core.state?.rosterIsStale == true { self.reset() }
                 self.reconcileHeldAskNotices()
                 self.deliverReadyAskBanners()
                 if let state = self.core.state {
-                    self.toys?.confetti.noteState(state)
+                    if !state.rosterIsStale { self.toys?.confetti.noteState(state) }
                     self.toys?.notchBuddy.noteState(state)
                     self.hud.announcements.noteDaemonFocus(active: state.focus?.observedActive,
                                                           identifiers: state.focus?.observedIdentifiers ?? [])
@@ -480,6 +482,8 @@ final class EventCoordinator {
     }
 
     private func deliver(_ event: CoreEvent) {
+        if ["ask_opened", "escalation_stage", "failed"].contains(event.kind),
+           core.stateRejected != nil || core.state?.rosterIsStale == true { return }
         let settings = core.settings.map { SettingsDocument($0.document) }
         let watching = askingPaneFrontmost(sessionID: event.session)
         let delivery = deliveryRules(EventPolicy.delivery(for: event, state: core.state, settings: settings,

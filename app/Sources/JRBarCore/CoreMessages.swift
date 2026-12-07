@@ -1198,6 +1198,8 @@ public struct CoreUsageWindow: Codable, Hashable, Sendable, Identifiable {
     public var elapsed: Bool = false
     public var lastUsedPct: Double? = nil
 
+    var hasMalformedQuota = false
+
     public var id: String { key ?? name }
 
     /// The panel's short label for the window: `5h`, `7d`, `Daily`, `Monthly`, `Credits`.
@@ -1242,21 +1244,22 @@ public struct CoreUsageWindow: Codable, Hashable, Sendable, Identifiable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        key = c.optional(String.self, forKey: .key)
-        name = c.optional(String.self, forKey: .name) ?? key ?? "?"
+        var malformedQuota = false
+        key = c.optional(String.self, forKey: .key, malformed: &malformedQuota)
+        name = c.optional(String.self, forKey: .name, malformed: &malformedQuota) ?? key ?? "?"
         // `null` is the daemon saying "the window exists, nobody measured
         // it". A malformed value is no better a reading than a missing one,
         // and neither may become a number.
-        let raw = c.optional(Double.self, forKey: .usedPct) ?? nil
-        usedPct = raw.flatMap { $0.isFinite ? $0 : nil }
-        resetsAt = c.optional(Double.self, forKey: .resetsAt)
-        forecast = c.optional(CoreUsageForecast.self, forKey: .forecast)
-        bindable = c.optional(Bool.self, forKey: .bindable) ?? true
+        usedPct = c.optional(Double.self, forKey: .usedPct, malformed: &malformedQuota)
+        resetsAt = c.optional(Double.self, forKey: .resetsAt, malformed: &malformedQuota)
+        forecast = c.optional(CoreUsageForecast.self, forKey: .forecast, malformed: &malformedQuota)
+        bindable = c.optional(Bool.self, forKey: .bindable, malformed: &malformedQuota) ?? true
         source = c.optional(String.self, forKey: .source)
-        detail = c.optional(Bool.self, forKey: .detail) ?? false
-        elapsed = c.optional(Bool.self, forKey: .elapsed) ?? false
-        lastUsedPct = c.optional(Double.self, forKey: .lastUsedPct)
-        if elapsed { usedPct = nil }
+        detail = c.optional(Bool.self, forKey: .detail, malformed: &malformedQuota) ?? false
+        elapsed = c.optional(Bool.self, forKey: .elapsed, malformed: &malformedQuota) ?? false
+        lastUsedPct = c.optional(Double.self, forKey: .lastUsedPct, malformed: &malformedQuota)
+        hasMalformedQuota = malformedQuota || [usedPct, resetsAt, lastUsedPct].contains { $0?.isFinite == false }
+        if elapsed || hasMalformedQuota { usedPct = nil }
     }
 }
 
@@ -1438,6 +1441,7 @@ public struct CoreProviderUsage: Codable, Hashable, Sendable, Identifiable {
     public var lastGoodAgeSeconds: Double? = nil
     public var panelVisible: Bool = true
     public var actionKind: String? = nil
+    var hasMalformedQuota = false
 
     /// An absent provider has no panel row to show. Explicitly hidden rows
     /// keep their control so the person can restore them.
@@ -1470,35 +1474,49 @@ public struct CoreProviderUsage: Codable, Hashable, Sendable, Identifiable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        var malformedQuota = false
         id = try c.decode(String.self, forKey: .id)
-        windows = tolerantRows(
-            CoreUsageWindow.self,
-            c.optional([JSONValue].self, forKey: .windows)
-        )
-        fidelity = c.optional(String.self, forKey: .fidelity)
-        state = c.optional(String.self, forKey: .state)
-        forecast = c.optional(CoreUsageForecast.self, forKey: .forecast)
+        windows = c.optional([CoreUsageWindow].self, forKey: .windows, malformed: &malformedQuota) ?? []
+        fidelity = c.optional(String.self, forKey: .fidelity, malformed: &malformedQuota)
+        state = c.optional(String.self, forKey: .state, malformed: &malformedQuota)
+        forecast = c.optional(CoreUsageForecast.self, forKey: .forecast, malformed: &malformedQuota)
         account = c.optional(UsageAccount.self, forKey: .account)
         action = c.optional(String.self, forKey: .action)
         reason = c.optional(String.self, forKey: .reason)
-        instance = c.optional(String.self, forKey: .instance)
+        instance = try c.decodeIfPresent(String.self, forKey: .instance)
         instanceLabel = c.optional(String.self, forKey: .instanceLabel)
-        quotaSource = c.optional(Bool.self, forKey: .quotaSource) ?? true
-        tokens = c.optional(CoreUsageTokens.self, forKey: .tokens)
-        estimatedCostUSD = c.optional(Double.self, forKey: .estimatedCostUSD)
-        creditsRemaining = c.optional(Double.self, forKey: .creditsRemaining)
-        observedAt = c.optional(Double.self, forKey: .observedAt)
-        readAt = c.optional(Double.self, forKey: .readAt)
-        constrained = c.optional(CoreConstrainedLane.self, forKey: .constrained)
+        quotaSource = c.optional(Bool.self, forKey: .quotaSource, malformed: &malformedQuota) ?? true
+        tokens = c.optional(CoreUsageTokens.self, forKey: .tokens, malformed: &malformedQuota)
+        estimatedCostUSD = c.optional(Double.self, forKey: .estimatedCostUSD, malformed: &malformedQuota)
+        creditsRemaining = c.optional(Double.self, forKey: .creditsRemaining, malformed: &malformedQuota)
+        observedAt = c.optional(Double.self, forKey: .observedAt, malformed: &malformedQuota)
+        readAt = c.optional(Double.self, forKey: .readAt, malformed: &malformedQuota)
+        constrained = c.optional(CoreConstrainedLane.self, forKey: .constrained, malformed: &malformedQuota)
         incident = c.optional(String.self, forKey: .incident)
         tokenHistoryState = c.optional(String.self, forKey: .tokenHistoryState)
-        let credits = c.optional(Int.self, forKey: .resetCredits)
+        let credits = c.optional(Int.self, forKey: .resetCredits, malformed: &malformedQuota)
         resetCredits = credits.map { max(0, $0) }
         availability = c.optional(String.self, forKey: .availability)
         statusText = c.optional(String.self, forKey: .statusText)
-        lastGoodAgeSeconds = c.optional(Double.self, forKey: .lastGoodAgeSeconds)
+        lastGoodAgeSeconds = c.optional(Double.self, forKey: .lastGoodAgeSeconds, malformed: &malformedQuota)
         panelVisible = c.optional(Bool.self, forKey: .panelVisible) ?? true
         actionKind = c.optional(String.self, forKey: .actionKind)
+        hasMalformedQuota = malformedQuota || windows.contains(where: \.hasMalformedQuota)
+            || [observedAt, readAt, estimatedCostUSD, creditsRemaining, lastGoodAgeSeconds].contains { $0?.isFinite == false }
+        if hasMalformedQuota {
+            state = "stale"
+            fidelity = "stale"
+            windows = []
+            forecast = nil
+            tokens = nil
+            estimatedCostUSD = nil
+            creditsRemaining = nil
+            resetCredits = nil
+            constrained = nil
+            observedAt = nil
+            readAt = nil
+            lastGoodAgeSeconds = nil
+        }
     }
 
     /// A status needs its own panel row even when no window has a number.
@@ -1636,9 +1654,12 @@ public struct CoreUsage: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        privacyMode = c.optional(Bool.self, forKey: .privacyMode)
-        refreshedAt = c.optional(Double.self, forKey: .refreshedAt)
-        providers = (try c.decodeIfPresent(LenientRows<CoreProviderUsage>.self, forKey: .providers)?.values ?? [])
+        privacyMode = try c.decodeIfPresent(Bool.self, forKey: .privacyMode)
+        refreshedAt = try c.decodeIfPresent(Double.self, forKey: .refreshedAt)
+        guard refreshedAt?.isFinite != false else {
+            throw DecodingError.dataCorruptedError(forKey: .refreshedAt, in: c, debugDescription: "Invalid quota timestamp.")
+        }
+        providers = (c.contains(.providers) ? try c.decode([CoreProviderUsage].self, forKey: .providers) : [])
             .firstRows(by: \.identity)
     }
 }
@@ -2248,6 +2269,9 @@ public struct CoreState: Codable, Hashable, Sendable {
     public var firmware: FirmwareJob?
     /// Slices whose latest wire values could not be read.
     var malformedSlices: Set<CodingKeys> = []
+    private static let rosterSlices: Set<CodingKeys> = [.sessions, .asks, .aggregate]
+    public var rosterIsStale: Bool { !malformedSlices.isDisjoint(with: Self.rosterSlices) }
+    var staleAsks: [CoreAsk] = []
 
     public init(generation: Int = 0, now: Double? = nil, aggregate: CoreAggregate = CoreAggregate(),
                 sessions: [CoreSession] = [], asks: [CoreAsk] = [], devices: [CoreDevice] = [], usage: CoreUsage? = nil,
@@ -2296,7 +2320,10 @@ public struct CoreState: Codable, Hashable, Sendable {
         generation = try c.decodeIfPresent(Int.self, forKey: .generation) ?? 0
         var malformed: Set<CodingKeys> = []
         func read<T: Decodable>(_ type: T.Type, _ key: CodingKeys) -> T? {
-            do { return try c.decodeIfPresent(type, forKey: key) }
+            do {
+                if Self.rosterSlices.contains(key), c.contains(key) { return try c.decode(type, forKey: key) }
+                return try c.decodeIfPresent(type, forKey: key)
+            }
             catch {
                 malformed.insert(key)
                 logDroppedValue(type, at: c.codingPath + [key])
@@ -2305,9 +2332,13 @@ public struct CoreState: Codable, Hashable, Sendable {
         }
         now = read(Double.self, .now)
         aggregate = read(CoreAggregate.self, .aggregate) ?? CoreAggregate()
-        sessions = (read(LenientRows<CoreSession>.self, .sessions)?.values ?? []).firstRows(by: \.id)
+        let sessionRows = read(LenientRows<CoreSession>.self, .sessions)
+        sessions = (sessionRows?.values ?? []).firstRows(by: \.id)
+        if sessionRows?.discarded == true { malformed.insert(.sessions) }
         agentGroups = read(LenientRows<CoreAgentGroup>.self, .agentGroups)?.values ?? []
-        asks = read(LenientRows<CoreAsk>.self, .asks)?.values ?? []
+        let askRows = read(LenientRows<CoreAsk>.self, .asks)
+        asks = askRows?.values ?? []
+        if askRows?.discarded == true { malformed.insert(.asks) }
         devices = read(LenientRows<CoreDevice>.self, .devices)?.values ?? []
         usage = read(CoreUsage.self, .usage)
         power = read(CorePower.self, .power)
@@ -2340,8 +2371,44 @@ public struct CoreState: Codable, Hashable, Sendable {
     /// Marks every kept usage reading stale: the daemon sent usage this
     /// build could not read, so the last good numbers stand, said as old.
     mutating func markUsageStale() {
+        usage?.privacyMode = nil
         for index in usage?.providers.indices ?? 0..<0 {
             usage?.providers[index].fidelity = "stale"
+            usage?.providers[index].account?.label = nil
+            usage?.providers[index].instanceLabel = nil
+        }
+    }
+
+    mutating func keepLastGoodProviders(from previous: CoreUsage?) {
+        guard var usage, let previous, usage.providers.contains(where: \.hasMalformedQuota) else { return }
+        let last = Dictionary(previous.providers.map { ($0.identity, $0) }, uniquingKeysWith: { first, _ in first })
+        for index in usage.providers.indices where usage.providers[index].hasMalformedQuota {
+            guard var provider = last[usage.providers[index].identity] else { continue }
+            if provider.readingAt == nil { provider.readAt = previous.refreshedAt }
+            provider.state = "stale"
+            provider.fidelity = "stale"
+            if usage.privacyMode != false {
+                provider.account?.label = nil
+                provider.instanceLabel = nil
+            }
+            usage.providers[index] = provider
+        }
+        self.usage = usage
+    }
+
+    mutating func markRosterStale() {
+        staleAsks = asks
+        asks = []
+        aggregate = CoreAggregate()
+        for index in sessions.indices {
+            sessions[index].stale = true
+            sessions[index].ask = nil
+            sessions[index].mode = nil
+            sessions[index].lifecycle = nil
+            sessions[index].nextActor = nil
+            sessions[index].workers = 0
+            sessions[index].workersWaiting = nil
+            sessions[index].snoozedUntil = nil
         }
     }
 
@@ -2350,10 +2417,10 @@ public struct CoreState: Codable, Hashable, Sendable {
     mutating func keepLastGoodSlices(from previous: CoreState) {
         for key in malformedSlices {
             switch key {
-            case .aggregate: aggregate = previous.aggregate
+            case .aggregate: break
             case .sessions: sessions = previous.sessions
             case .agentGroups: agentGroups = previous.agentGroups
-            case .asks: asks = previous.asks
+            case .asks: asks = previous.rosterIsStale ? previous.staleAsks : previous.asks
             case .devices: devices = previous.devices
             case .usage:
                 usage = previous.usage

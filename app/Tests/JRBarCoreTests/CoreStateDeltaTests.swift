@@ -6,6 +6,63 @@ import Testing
 @Suite("State slices on the wire")
 @MainActor
 struct CoreStateDeltaTests {
+
+    @Test func unrelatedReaderDeltaKeepsQuotaRetainedAcrossReconnect() throws {
+        let model = CoreModel()
+        model.apply(.state(CoreState(generation: 1, usage: CoreUsage(providers: [
+            CoreProviderUsage(id: "claude", windows: [CoreUsageWindow(name: "Weekly", usedPct: 30)]),
+        ]))))
+        let frame = try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":2,"usage":{"providers":[{"id":"claude","windows":false}]}}
+        """)
+        guard case .state(let snapshot) = frame else { throw CoreCodecError.malformed("expected snapshot") }
+        let updateFrame = try CoreCodec.decode(line: """
+        {"t":"state_delta","v":1,"generation":3,"base_generation":2,"slices":{"health":{"generation":3,"value":{}}}}
+        """)
+        guard case .stateDelta(let delta) = updateFrame else { throw CoreCodecError.malformed("expected delta") }
+        var reader = CoreStateAccumulator()
+        reader.replace(snapshot)
+        model.apply(frame)
+        let accepted = try reader.apply(delta)
+        model.publish(try #require(accepted))
+        #expect(model.state?.usage?.providers == model.usage)
+        #expect(model.usage.first?.windows.first?.usedPct == 30)
+        #expect(model.usage.first?.isStale == true)
+    }
+
+    @Test func malformedUsageDeltaWaitsForFullSnapshot() throws {
+        let model = CoreModel()
+        model.handle(.connected)
+        model.apply(try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":1,"hidden_count":5,
+         "usage":{"privacy_mode":false,"providers":[{"id":"claude","instance":"fixture","instance_label":"Fixture account","windows":[{"used_pct":20}]}]}}
+        """))
+        model.apply(try CoreCodec.decode(line: """
+        {"t":"state_delta","v":1,"generation":2,"base_generation":1,"slices":{
+         "usage":{"generation":2,"value":{"privacy_mode":true,"providers":false}},
+         "hidden_count":{"generation":2,"value":99}}}
+        """))
+        #expect(model.state?.generation == 1)
+        #expect(model.stateRejected != nil)
+        #expect(model.hiddenCount == 5)
+        #expect(model.state?.usage?.privacyMode == nil)
+        #expect(model.usage.first?.instanceLabel == nil)
+        model.apply(try CoreCodec.decode(line: """
+        {"t":"state_delta","v":1,"generation":3,"base_generation":2,"slices":{
+         "usage":{"generation":3,"patch":[{"path":["providers"],"value":[{"id":"claude","windows":[{"used_pct":70}]}]}]}}}
+        """))
+        #expect(model.state?.generation == 1)
+        #expect(model.usage.first?.isStale == true)
+        #expect(model.usage.first?.windows.first?.usedPct == 20)
+        model.apply(try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":4,
+         "usage":{"privacy_mode":true,"providers":[{"id":"claude","windows":[{"used_pct":70}]}]}}
+        """))
+        #expect(model.stateRejected == nil)
+        #expect(model.state?.usage?.privacyMode == true)
+        #expect(model.usage.first?.windows.first?.usedPct == 70)
+        #expect(model.usage.first?.isStale == false)
+    }
     @Test("session metadata decodes from current and older daemon rows")
     func sessionMetadata() throws {
         let decoder = JSONDecoder()
@@ -159,13 +216,14 @@ struct CoreStateDeltaTests {
         #expect(model.stateRejected == nil)
     }
 
-    @Test("a missing delta baseline reconnects and receives a full snapshot", arguments: [2, 4])
+    @Test("an unreadable delta reconnects and receives a full snapshot", arguments: [2, 3, 4])
     func baselineRecoveryOverSocket(baseline: Int) async throws {
         let stub = CoreClientTests.ReplayStubCore(path: CoreClientTests.temporarySocketPath())
         stub.hellos = [#"{"t":"hello","v":1,"capabilities":["state_slices"]}"#]
         stub.replyToCommands = true
+        let value = baseline == 3 ? "false" : "99"
         let brokenDelta = "{\"t\":\"state_delta\",\"v\":1,\"generation\":5,\"base_generation\":\(baseline),"
-            + "\"slices\":{\"hidden_count\":{\"generation\":3,\"value\":99}}}"
+            + "\"slices\":{\"hidden_count\":{\"generation\":3,\"value\":\(value)}}}"
         stub.pushes = [
             [
                 #"{"t":"state","v":1,"generation":3,"hidden_count":7}"#,

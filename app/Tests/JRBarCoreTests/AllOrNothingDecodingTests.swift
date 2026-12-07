@@ -3,6 +3,41 @@ import Testing
 @testable import JRBarCore
 
 struct AllOrNothingDecodingTests {
+
+    @MainActor
+    @Test(arguments: [
+        #""fidelity":false,"windows":[{"name":"Weekly","used_pct":90}]"#,
+        #""windows":"broken""#,
+        #""windows":[{"name":"Weekly","used_pct":"broken"}]"#,
+        #""windows":[{"name":"Weekly","used_pct":90,"elapsed":"bad"}]"#,
+    ])
+    func malformedQuotaKeepsOnlyTheLastGoodProviderReading(fields: String) throws {
+        let core = CoreModel()
+        let broken = try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":2,"now":200,"usage":{"providers":[
+          {"id":"claude","state":"ready",\(fields)},
+          {"id":"codex","state":"ready","windows":[{"name":"Weekly","used_pct":40}]}]}}
+        """)
+        let cold = CoreModel()
+        cold.apply(broken)
+        #expect(cold.usage.first?.isStale == true)
+        #expect(cold.usage.first?.windows.compactMap(\.usedPct).isEmpty == true)
+        core.apply(try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":1,"now":100,"usage":{"providers":[
+          {"id":"claude","state":"ready","windows":[{"name":"Weekly","used_pct":30}]}]}}
+        """))
+        core.apply(broken)
+        #expect(core.usage.first?.isStale == true)
+        #expect(core.usage.first?.windows.first?.usedPct == 30)
+        #expect(core.usageSamples.samples(provider: "claude", window: "Weekly").map(\.usedPct) == [30])
+        #expect(core.usageSamples.samples(provider: "codex", window: "Weekly").map(\.usedPct) == [40])
+        core.apply(try CoreCodec.decode(line: """
+        {"t":"state","v":1,"generation":3,"now":300,"usage":{"providers":[
+          {"id":"claude","state":"ready","windows":[{"name":"Weekly","used_pct":50}]}]}}
+        """))
+        #expect(core.usage.first?.isStale == false)
+        #expect(core.usageSamples.samples(provider: "claude", window: "Weekly").map(\.usedPct) == [30, 50])
+    }
     @Test("A float battery percent does not drop the entire CoreState frame")
     func malformedPowerSliceDoesNotDropState() throws {
         let json = Data("""
@@ -121,6 +156,7 @@ struct AllOrNothingDecodingTests {
         #expect(core.stateRejected == nil)
         #expect(core.state?.sessions.map(\.id) == ["kept"])
         #expect(core.state?.hiddenCount == 3)
+        #expect(core.sessions.first?.stale == true)
     }
 
     @Test func oneRowPerSessionIDAndProviderInstance() throws {

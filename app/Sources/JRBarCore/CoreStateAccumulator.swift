@@ -21,7 +21,11 @@ struct CoreStateAccumulator {
     mutating func replace(_ incoming: CoreState, frame: Data? = nil, preserving previous: CoreState? = nil) -> CoreState {
         var accepted = incoming
         accepted.sessions = accepted.sessions.firstRows(by: \.id)
-        if let previous = previous ?? state { accepted.keepLastGoodSlices(from: previous) }
+        if let prior = previous ?? state {
+            accepted.keepLastGoodSlices(from: prior)
+            accepted.keepLastGoodProviders(from: prior.usage)
+        }
+        if accepted.rosterIsStale { accepted.markRosterStale() }
         self = Self()
         state = accepted
         baselineFrame = frame
@@ -39,15 +43,16 @@ struct CoreStateAccumulator {
         guard var next = state, delta.baseGeneration == next.generation else {
             throw CoreCodecError.malformed("state delta baseline does not match current state")
         }
+        guard next.malformedSlices.isEmpty else {
+            throw CoreCodecError.malformed("state delta requires a readable snapshot")
+        }
         if let baselineFrame {
             let fields = try CoreCodec.stateFields(frame: baselineFrame)
             for (key, value) in fields {
                 guard let slice = CoreState.CodingKeys(rawValue: key), Self.patchable.contains(slice) else { continue }
-                if !next.malformedSlices.contains(slice) { rawSlices[slice] = value }
+                rawSlices[slice] = value
             }
-            if !next.malformedSlices.contains(.sessions) {
-                rawSessions = Self.sessionFields(fields["sessions"])
-            }
+            rawSessions = Self.sessionFields(fields["sessions"])
             self.baselineFrame = nil
         }
 
@@ -71,15 +76,8 @@ struct CoreStateAccumulator {
                     raw = slice.value
                 }
                 let value = try ReplyDecoding.decode(CoreState.self, from: .object([name: raw]))
-                // An unreadable slice keeps the last good value. Usage that
-                // is kept says so: its readings are marked stale.
-                if value.malformedSlices.contains(key) {
-                    next.malformedSlices.insert(key)
-                    if key == .usage, next.usage != nil {
-                        next.markUsageStale()
-                        changed.insert(key)
-                    }
-                    continue
+                guard !value.malformedSlices.contains(key) else {
+                    throw CoreCodecError.malformed("unreadable state delta slice: \(name)")
                 }
                 if Self.patchable.contains(key) { slices[key] = raw }
                 if key == .sessions { sessions = Self.sessionFields(raw) }
@@ -106,10 +104,10 @@ struct CoreStateAccumulator {
                 case .generation, .now: continue
                 }
             }
-            next.malformedSlices.remove(key)
             changed.insert(key)
             accepted[key] = slice.generation
         }
+        if changed.contains(.usage) { next.keepLastGoodProviders(from: state?.usage) }
         next.generation = delta.generation
         next.now = delta.now
         rawSlices = slices

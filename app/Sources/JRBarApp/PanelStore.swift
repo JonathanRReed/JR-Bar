@@ -123,7 +123,8 @@ struct SessionRow: Identifiable, Equatable {
             : String(session.split(separator: ":").first ?? "")
     }
 
-    init(orphanAsk ask: CoreAsk, document: SettingsDocument? = nil, style: ProviderStyle? = nil) {
+    init(orphanAsk ask: CoreAsk, document: SettingsDocument? = nil, style: ProviderStyle? = nil,
+         stale: Bool = false) {
         let session = ask.session ?? ""
         let remote = CoreSession.isRemoteID(session)
         let provider = Self.orphanProvider(of: ask)
@@ -136,14 +137,14 @@ struct SessionRow: Identifiable, Equatable {
         terminalApp = nil
         answerHost = nil
         snoozedUntil = nil
-        activity = .waiting
+        activity = stale ? .idle : .waiting
         failureSignal = nil
         since = ask.openedAt.map { Date(timeIntervalSince1970: $0) }
         openToolCall = false
         workers = 0
         workersWaiting = 0
-        self.ask = ask
-        stale = false
+        self.ask = stale ? nil : ask
+        self.stale = stale
         isRemote = remote
         remoteMachine = CoreSession.remoteMachine(inID: session)
         activityFact = nil
@@ -731,6 +732,7 @@ final class PanelStore {
     var headerCounts: String {
         if core.stateRejected != nil { return Self.stateRejectedDetail }
         guard core.isLive, let state = core.state else { return fallbackDetail }
+        if state.rosterIsStale { return Self.stateRejectedDetail }
         // Past `stateStaleAfter` these counts are the last frame's, not
         // now's — the disclosure takes the line rather than present a
         // stale frame as current.
@@ -785,6 +787,7 @@ final class PanelStore {
         let live: Bool
         let sessionRevision: UInt64
         let asks: [CoreAsk]
+        let staleAsks: [CoreAsk]
         let settings: CoreSettings?
         let usage: [String: SessionUsage]
 
@@ -847,7 +850,8 @@ final class PanelStore {
     private var currentRows: RowsMemo {
         let sessions = core.allSessions
         let inputs = RowsInputs(live: core.isLive, sessionRevision: core.sessionRevision,
-                                asks: core.asks, settings: core.settings, usage: sessionUsage.usage)
+                                asks: core.asks, staleAsks: core.staleAsks,
+                                settings: core.settings, usage: sessionUsage.usage)
         if let memo = rowsMemo, memo.inputs == inputs { return memo }
         let memo = buildRows(inputs, sessions: sessions)
         rowsComputations += 1
@@ -866,7 +870,7 @@ final class PanelStore {
     /// The listed sessions supply the status item's snoozes and elapsed
     /// deadlines. Orphan asks have their own timestamps and no snooze.
     var statusSessions: [CoreSession] {
-        guard core.isLive else { return [] }
+        guard core.isLive, core.aggregate != nil else { return [] }
         return core.sessions + CoreState.askingWorkers(in: core.allSessions, asks: core.asks)
     }
 
@@ -879,9 +883,9 @@ final class PanelStore {
 
     private func buildRows(_ inputs: RowsInputs, sessions: [CoreSession]) -> RowsMemo {
         guard inputs.live else { return RowsMemo(inputs: inputs, rows: [], byID: [:]) }
-        let state = CoreState(sessions: sessions, asks: inputs.asks)
+        let state = CoreState(sessions: sessions, asks: inputs.asks + inputs.staleAsks)
         let document = inputs.settings.map { SettingsDocument($0.document) }
-        let pinned = Dictionary(state.asks.compactMap { ask in ask.session.map { ($0, ask) } }, uniquingKeysWith: { first, _ in first })
+        let pinned = Dictionary(inputs.asks.compactMap { ask in ask.session.map { ($0, ask) } }, uniquingKeysWith: { first, _ in first })
         // A provider's style is one lookup per provider per build — the
         // document's `agent_colors` path walk used to run once per row.
         var styles: [String: ProviderStyle] = [:]
@@ -900,7 +904,7 @@ final class PanelStore {
         let orphanAsks = state.orphanAsks.sorted { TimestampOrder.oldest($0.openedAt, $1.openedAt) }
         let orphans = orphanAsks.map {
             SessionRow(orphanAsk: $0, document: document,
-                       style: style(for: SessionRow.orphanProvider(of: $0)))
+                       style: style(for: SessionRow.orphanProvider(of: $0)), stale: !inputs.staleAsks.isEmpty)
         }.firstRows(by: \.id)
         // A sub-agent's ask, published only while sub-agent asks are on and
         // counted in the header like any other, gets a row of its own: its

@@ -10,8 +10,14 @@ func logDroppedValue(_ type: Any.Type, at path: [any CodingKey]) {
 
 extension KeyedDecodingContainer {
     func optional<T: Decodable>(_ type: T.Type, forKey key: Key) -> T? {
+        var malformed = false
+        return optional(type, forKey: key, malformed: &malformed)
+    }
+
+    func optional<T: Decodable>(_ type: T.Type, forKey key: Key, malformed: inout Bool) -> T? {
         do { return try decodeIfPresent(type, forKey: key) }
         catch {
+            malformed = true
             logDroppedValue(type, at: codingPath + [key])
             return nil
         }
@@ -39,13 +45,17 @@ extension KeyedDecodingContainer {
 
 struct LenientRows<Row: Decodable>: Decodable {
     var values: [Row] = []
+    var discarded = false
 
     init(from decoder: Decoder) throws {
         var rows = try decoder.unkeyedContainer()
         while !rows.isAtEnd {
             let row = try rows.superDecoder()
             do { values.append(try Row(from: row)) }
-            catch { logDroppedValue(Row.self, at: row.codingPath) }
+            catch {
+                discarded = true
+                logDroppedValue(Row.self, at: row.codingPath)
+            }
         }
     }
 }

@@ -317,6 +317,10 @@ public final class CoreModel {
 
     @discardableResult
     public func send(_ name: String, args: [String: JSONValue] = [:], timeout: TimeInterval? = nil) async throws -> CoreReply {
+        if (name == "answer_ask" || name == "dismiss_ask"), stateRejected != nil || state?.rosterIsStale == true {
+            return CoreReply(id: "", ok: false,
+                             error: CoreReplyError(code: "stale_request", message: "The current ask could not be verified."))
+        }
         guard let client else { throw CoreClientError.notConnected }
         inFlightCommands += 1
         defer { inFlightCommands -= 1 }
@@ -1422,16 +1426,28 @@ public final class CoreModel {
     }
 
     func publish(_ update: CoreStateAccumulator.Update) {
-        _state = update.state
-        applySlices(update.state, changed: update.changed)
+        var state = update.state
+        if update.changed.contains(.usage) {
+            state.keepLastGoodProviders(from: _state?.usage)
+        } else {
+            state.usage = _state?.usage
+        }
+        _state = state
+        applySlices(state, changed: update.changed)
         stateRevision &+= 1
         lastStateAt = Date()
-        if update.changed.contains(.usage), !update.state.malformedSlices.contains(.usage) {
-            usageSamples.record(update.state.usage, now: update.state.now ?? Date().timeIntervalSince1970)
+        if update.changed.contains(.usage) {
+            usageSamples.record(state.usage, now: state.now ?? Date().timeIntervalSince1970)
         }
     }
 
     private func rejectDelta(_ error: any Error) {
+        if var retained = _state, retained.usage != nil {
+            retained.markUsageStale()
+            _state = retained
+            applySlices(retained, changed: [.usage])
+            stateRevision &+= 1
+        }
         stateRejected = "invalid state delta: \(error)"
         refreshLive()
         if client != nil {
@@ -1455,6 +1471,8 @@ public final class CoreModel {
     public private(set) var allSessions: [CoreSession] = []
     public private(set) var agentGroups: [CoreAgentGroup] = []
     public private(set) var asks: [CoreAsk] = []
+    /// Kept for stale panel rows while the roster is unreadable.
+    public private(set) var staleAsks: [CoreAsk] = []
     public private(set) var devices: [CoreDevice] = []
     /// `state.usage.providers`.
     public private(set) var usage: [CoreProviderUsage] = []
@@ -1492,14 +1510,17 @@ public final class CoreModel {
                 assign(\.sessions, state?.mainSessions ?? [])
             }
         }
-        if includes(.asks) { assign(\.asks, state?.asks ?? []) }
+        if includes(.asks) {
+            assign(\.asks, state?.asks ?? [])
+            assign(\.staleAsks, state?.staleAsks ?? [])
+        }
         if includes(.agentGroups) { assign(\.agentGroups, state?.agentGroups ?? []) }
         if includes(.devices) { assign(\.devices, state?.devices ?? []) }
         if includes(.usage) { assign(\.usage, state?.usage?.providers ?? []) }
         if includes(.escalation) { assign(\.escalation, state?.escalation) }
         if includes(.unseenCompletions) { assign(\.unseenCompletions, state?.unseenCompletions ?? []) }
         if includes(.hiddenCount) { assign(\.hiddenCount, state?.hiddenCount) }
-        if includes(.aggregate) { assign(\.aggregate, state?.aggregate) }
+        if includes(.aggregate) { assign(\.aggregate, state?.rosterIsStale == true ? nil : state?.aggregate) }
         if includes(.power) { assign(\.power, state?.power) }
         if includes(.focus) { assign(\.focus, state?.focus) }
         if includes(.presence) { assign(\.presence, state?.presence) }
@@ -1519,6 +1540,7 @@ public final class CoreModel {
 
     /// Open asks, with the session's own record where the pinned list lacks one.
     public var openAsks: [CoreAsk] {
+        guard stateRejected == nil else { return [] }
         var result = asks
         let pinned = Set(result.compactMap(\.session))
         for session in sessions where !pinned.contains(session.id) {
