@@ -134,6 +134,17 @@ import Testing
         #expect(size.height < 760, "the card fits a laptop screen: \(size.height)")
     }
 
+    @Test func releaseCardRenderProofs() throws {
+        guard ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" else { return }
+        let card = WhatsNewView(entries: WhatsNewCatalog.entries, tryIt: { _ in nil }, onDone: {})
+        let hosting = NSHostingController(rootView: card)
+        let size = WhatsNewWindowController.contentSize(of: hosting)
+        for dark in [false, true] {
+            try ProofRender.write(card, size: size, name: "whats-new-\(dark ? "dark" : "light")",
+                                  dark: dark)
+        }
+    }
+
     @Test func theWindowIsAsTallAsTheCardAndStaysSoAcrossAReopen() {
         let controller = WhatsNewWindowController()
         let measured = WhatsNewWindowController.contentSize(of: NSHostingController(rootView: WhatsNewView(
