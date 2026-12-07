@@ -28,6 +28,15 @@ def test_legacy_hook_with_invalid_log_time_keeps_its_valid_event_epoch():
     assert parse_log_line("claude", json.dumps(payload)).logged_at == stamp
 
 
+def test_legacy_hook_falls_back_to_timestamp_when_logged_at_is_invalid():
+    stamp = datetime(2026, 12, 6, 12, tzinfo=timezone.utc)
+    payload = {
+        "hook_event_name": "Stop", "session_id": "s1", "logged_at": "bad",
+        "timestamp": stamp.isoformat(),
+    }
+    assert parse_log_line("claude", json.dumps(payload)).logged_at == stamp
+
+
 def test_out_of_range_datetime_uses_the_shared_parser_fallback():
     fallback = datetime(2026, 1, 1, tzinfo=timezone.utc)
     assert parse_datetime("0001-01-01T00:00:00+05:00", fallback) == fallback
