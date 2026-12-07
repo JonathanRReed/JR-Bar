@@ -185,7 +185,7 @@ final class MenuBarShutter {
     /// The covered x-ranges in Quartz coordinates, for diagnostics.
     private(set) var coveredRanges: [ClosedRange<CGFloat>] = []
     private var panels: [NSPanel] = []
-    private var rowHeight: CGFloat = 0
+    private var row: CGRect = .zero
     private(set) var appearance = MenuBarCoverAppearance()
 
     /// `ranges` with every part inside `cut` taken out; slivers of 4 pt
@@ -207,23 +207,23 @@ final class MenuBarShutter {
     func clip(away cut: ClosedRange<CGFloat>) {
         let clipped = Self.ranges(coveredRanges, without: cut)
         guard clipped != coveredRanges else { return }
-        cover(clipped, rowHeight: rowHeight, appearance: appearance)
+        cover(clipped, row: row, appearance: appearance)
     }
 
     /// Restyle the standing covers in place, for a colour that landed
     /// after they were painted.
     func restyle(_ appearance: MenuBarCoverAppearance) {
         guard appearance != self.appearance else { return }
-        cover(coveredRanges, rowHeight: rowHeight, appearance: appearance)
+        cover(coveredRanges, row: row, appearance: appearance)
     }
 
     /// Cover `ranges` (Quartz x) on the menu bar row — one panel each,
     /// extras ordered out — styled by `appearance`. Re-applying the
     /// same set is a no-op; an appearance change reapplies in place.
-    func cover(_ ranges: [ClosedRange<CGFloat>], rowHeight: CGFloat,
+    func cover(_ ranges: [ClosedRange<CGFloat>], row: CGRect,
                appearance: MenuBarCoverAppearance = MenuBarCoverAppearance()) {
         let clean = ranges.filter { $0.upperBound - $0.lowerBound > 4 }
-        self.rowHeight = rowHeight
+        self.row = row
         self.appearance = appearance
         if coveredRanges != clean {
             coveredRanges = clean
@@ -239,9 +239,9 @@ final class MenuBarShutter {
             let range = clean[index]
             // Quartz top-left origin → AppKit bottom-left.
             let frame = NSRect(x: range.lowerBound,
-                               y: displayHeight - rowHeight,
+                               y: displayHeight - row.maxY,
                                width: range.upperBound - range.lowerBound,
-                               height: rowHeight)
+                               height: row.height)
             if panel.frame != frame { panel.setFrame(frame, display: false) }
             (panel.contentView as? MenuBarCoverView)?.apply(appearance)
             if !panel.isVisible { WindowPresenter.automatic.order(panel) }

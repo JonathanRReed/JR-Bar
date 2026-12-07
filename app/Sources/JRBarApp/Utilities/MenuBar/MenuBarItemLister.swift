@@ -201,10 +201,15 @@ enum MenuBarItemLister {
     /// The menu bar row in Quartz coordinates, including the notch depth.
     @MainActor
     static func menuBarRow() -> CGRect {
-        let main = CGDisplayBounds(CGMainDisplayID())
-        let depth = max(NSStatusBar.system.thickness,
-                        managedScreen.map { ScreenBarGeometry.notchDepth(of: $0) } ?? 0)
-        return CGRect(x: main.minX, y: main.minY, width: main.width, height: max(depth, 1))
+        menuBarRow(on: managedScreen)
+    }
+
+    @MainActor
+    static func menuBarRow(on screen: NSScreen?) -> CGRect {
+        let display = screen.map { ScreenBarGeometry.displayID(of: $0) } ?? CGMainDisplayID()
+        let bounds = CGDisplayBounds(display)
+        let depth = max(NSStatusBar.system.thickness, screen.map { ScreenBarGeometry.notchDepth(of: $0) } ?? 0)
+        return CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: max(depth, 1))
     }
 
     /// Every display's menu bar row — each screen carries its own strip

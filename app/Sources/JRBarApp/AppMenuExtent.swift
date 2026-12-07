@@ -21,6 +21,9 @@ final class AppMenuExtent {
     private var appKitTitles: [CGRect] = []
     var titles: [CGRect] { clients.contains(.screenBar) ? appKitTitles : [] }
     private(set) var rightEdge: CGFloat?
+    func rightEdge(on row: CGRect) -> CGFloat? {
+        geometry.lazy.filter { $0.intersects(row) }.map(\.maxX).max()
+    }
     var onChange: (@MainActor () -> Void)?
 
     static let settleDelay: TimeInterval = 0.6

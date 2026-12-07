@@ -559,6 +559,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     // MARK: MenuBarBoundaryHost
 
+    var boundaryScreen: NSScreen? {
+        statusItem.button?.window?.screen ?? MenuBarItemLister.managedScreen
+    }
+
     /// The icon's frame in Quartz coordinates (top-left origin), the
     /// space the Menu Bar utility measures in.
     var boundaryFrame: CGRect? {

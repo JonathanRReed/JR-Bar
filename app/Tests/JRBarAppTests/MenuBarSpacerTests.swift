@@ -175,6 +175,95 @@ struct MenuBarSpacerTests {
     // MARK: The hider drives the controls
 
     @MainActor
+    @Test("Hiding removes the left run without shifting icons on either row",
+          arguments: [1280, 1440, 1920, 3440, 5120, 7680], [false, true])
+    func hideAcrossDisplayWidths(width: Int, notched: Bool) throws {
+        for secondary in [false, true] {
+            let row = CGRect(x: secondary ? -8000 : 0, y: secondary ? 480 : 0,
+                             width: width, height: 24)
+            let right = row.maxX - 96
+            let notchRight = notched ? row.midX + 80 : nil
+            let menuRight = row.minX + 320
+            let edge = MenuBarItemHider.baseFitEdge(screen: row, notchRight: notchRight, menuRight: menuRight)
+            let glyph: CGFloat = 24
+            let hiddenX = right - 56
+            let shownX = right + 8
+            var length = glyph
+            let hider = MenuBarItemHider()
+            hider.shuttersSuppressed = true
+            hider.now = Self.fastClock()
+            hider.rowRect = { row }
+            hider.usesPositionCovers = { !notched }
+            hider.guessedFitEdge = { edge }
+            hider.edgeKey = { "\(row)" }
+            hider.spacerCeiling = { MenuBarItemHider.spacerCeiling(screenWidth: row.width) }
+            hider.barIsVisible = { true }
+            hider.barShowing = { true }
+            hider.listingIsScanned = { false }
+            hider.recordingIndicatorShown = { false }
+            hider.controlFrames = {
+                .init(hidden: CGRect(x: right - length, y: row.minY, width: length, height: row.height))
+            }
+            hider.setControlLength = { _, written in length = written }
+            hider.listItems = {
+                let shiftedX = hiddenX - (length - glyph)
+                let hiddenY = shiftedX < edge ? row.maxY + 1000 : row.minY
+                return [item("Left", x: shiftedX, y: hiddenY), item("Right", x: shownX, y: row.minY)]
+            }
+            hider.reveal([.hidden])
+            hider.hide()
+            settle(hider)
+
+            let context = "\(width) pt, notched \(notched), secondary \(secondary), length \(length)"
+            let shown = try #require(hider.lastPlan.shown.first { $0.id == "Right" })
+            let hidden = try #require(hider.lastPlan.hidden.first { $0.id == "Left" })
+            #expect(shown.bounds.minX == shownX, Comment(rawValue: context))
+            if notched {
+                #expect(!hidden.bounds.intersects(row), Comment(rawValue: context))
+            } else {
+                #expect(hidden.bounds.minX == hiddenX, Comment(rawValue: context))
+                #expect(hider.lastPlan.hiddenCovers == [hiddenX...(hiddenX + glyph)], Comment(rawValue: context))
+                #expect(length == glyph, Comment(rawValue: context))
+                hider.reveal([.hidden])
+                #expect(hider.effectiveRevealedSections.contains(.hidden))
+                #expect(length == glyph, Comment(rawValue: context))
+            }
+        }
+    }
+
+    @MainActor
+    @Test("In-place hiding leaves items showing when the divider or cover cannot fit",
+          arguments: [0, 16, 24])
+    func inPlaceHidingUnavailable(actualWidth: Int) {
+        let left = item("Left", x: 960)
+        let right = item("Right", x: 1030)
+        let frame = controls.hidden.map {
+            CGRect(x: $0.maxX - CGFloat(actualWidth), y: $0.minY,
+                   width: CGFloat(actualWidth), height: $0.height)
+        }
+        let (hider, writes) = makeHider(controls: {
+            .init(hidden: actualWidth == 0 ? nil : frame, hasHost: true)
+        }, items: [left, right])
+        hider.usesPositionCovers = { true }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.listingIsScanned = { false }
+        // The full width draws, but the cover would overlap a protected frame.
+        hider.protectedFrames = { actualWidth == 24 ? [left.bounds.insetBy(dx: 6, dy: 0)] : [] }
+        settle(hider)
+        settle(hider)
+
+        let plan = hider.lastPlan
+        #expect(plan.shown == [left, right])
+        #expect(plan.hidden.isEmpty)
+        #expect(plan.hiddenCovers.isEmpty)
+        #expect(plan.positionHidingUnavailable)
+        #expect(writes().map(\.1) == [24])
+        let status = MenuBarHidingStatus.assess(.init(positionHidingUnavailable: plan.positionHidingUnavailable))
+        #expect(status.tone == .warning)
+    }
+
+    @MainActor
     private func makeHider(controls: @escaping @MainActor () -> MenuBarControlFrames,
                            items: [MenuBarItem] = [])
         -> (MenuBarItemHider, () -> [(MenuBarItemSection, CGFloat)]) {
