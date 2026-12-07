@@ -564,7 +564,7 @@ struct RailLabelView: View {
     var onHover: ((Bool) -> Void)? = nil
     var onDetailChange: (@MainActor () -> Void)?
 
-    var isInteractive: Bool { showsVerbs || ask?.previewLine != nil }
+    var isInteractive: Bool { showsVerbs || (ask?.isDecided == false && ask?.previewLine != nil) }
 
     private var showsVerbs: Bool { desk != nil && DeckStore.pillAnswers(ask) }
 
@@ -605,7 +605,8 @@ struct RailLabelView: View {
                         .padding(.top, 2)
                 }
                 if let ask, let preview = ask.previewLine {
-                    AskPreviewLine(text: preview, ask: ask, onDetailChange: onDetailChange)
+                    AskPreviewLine(text: preview, ask: ask, allowsDisclosure: !ask.isDecided,
+                                   onDetailChange: onDetailChange)
                         .frame(width: 220, alignment: .leading)
                 }
                 if showsVerbs, let ask, let desk {

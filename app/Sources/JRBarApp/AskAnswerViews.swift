@@ -122,13 +122,22 @@ struct AskPreviewLine: View {
     var size: CGFloat = 11
     var well = false
     var showsDetailBelow = true
+    var allowsDisclosure = true
     var onDetailChange: (@MainActor () -> Void)?
     @ViewState private var localExpansion = AskExpansion()
 
     var body: some View {
+        if allowsDisclosure {
+            disclosablePreview
+        } else {
+            preview
+        }
+    }
+
+    private var disclosablePreview: some View {
         let expansion = showsDetailBelow ? localExpansion : AskExpansion.shared
         let open = expansion.isShowing(ask, includingPreview: true)
-        VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 4) {
             if ask.hasDetail || open {
                 disclosedLine(expansion)
             } else {
