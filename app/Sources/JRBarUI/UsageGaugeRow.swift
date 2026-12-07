@@ -544,26 +544,44 @@ public struct UsageGaugeRow: View {
         return parts.joined(separator: ". ")
     }
 
+    /// The narrowest a cause may be squeezed to sit beside the reading's age.
+    private static let causeRoom: CGFloat = 130
+
     private var compactReadingStatus: some View {
-        HStack(spacing: JRBarTokens.Space.sm) {
-            if let status {
-                HStack(spacing: 3) {
-                    if provider.quotaSource && provider.availability == "failing" {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(JRBarTokens.Ink.failure)
-                    }
-                    Text(status).foregroundStyle(provider.quotaSource && provider.availability == "failing" ? neutralInk.label : neutralInk.secondary)
-                        // Two lines fit the row's room; the full sentence is in the tooltip.
-                        .lineLimit(2).truncationMode(.tail)
-                }
-                .fixedSize(horizontal: false, vertical: true).help(status)
+        // Side by side while the cause keeps room to be read; in a narrow
+        // window the age goes under it rather than breaking its words.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: JRBarTokens.Space.sm) {
+                if let status { readingCause(status).frame(idealWidth: Self.causeRoom, alignment: .leading) }
+                staleAge
+                Spacer(minLength: 0)
             }
-            if style != .panel && isStale && showsWindows {
-                Label(staleLine, systemImage: "clock").foregroundStyle(neutralInk.stale)
-                    .fixedSize().help(staleLine).accessibilityLabel(spokenReadingAge)
+            VStack(alignment: .leading, spacing: 2) {
+                if let status { readingCause(status) }
+                staleAge
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(JRBarTokens.TypeStyle.caption.font)
+    }
+
+    private func readingCause(_ status: String) -> some View {
+        HStack(spacing: 3) {
+            if provider.quotaSource && provider.availability == "failing" {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(JRBarTokens.Ink.failure)
+            }
+            Text(status).foregroundStyle(provider.quotaSource && provider.availability == "failing" ? neutralInk.label : neutralInk.secondary)
+                // Two lines fit the row's room; the full sentence is in the tooltip.
+                .lineLimit(2).truncationMode(.tail)
+        }
+        .fixedSize(horizontal: false, vertical: true).help(status)
+    }
+
+    @ViewBuilder private var staleAge: some View {
+        if style != .panel && isStale && showsWindows {
+            Label(staleLine, systemImage: "clock").foregroundStyle(neutralInk.stale)
+                .fixedSize().help(staleLine).accessibilityLabel(spokenReadingAge)
+        }
     }
 
     private var detail: some View {
