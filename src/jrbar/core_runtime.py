@@ -6370,10 +6370,15 @@ def build_headless_controller_class() -> type:
                 value = 0
             return bool(value and value > 0)
 
-        def record_activity_entries(self, entries) -> None:
-            super().record_activity_entries(entries)
+        def record_activity_entries(self, entries, *, before_notifying=None, notify_entries=None) -> bool:
+            if not super().record_activity_entries(
+                entries, before_notifying=before_notifying, notify_entries=notify_entries,
+            ):
+                return False
             if getattr(self, "_core", None) is None:
-                return
+                return True
+            if notify_entries is not None:
+                entries = notify_entries
             for entry in entries or ():
                 kind = getattr(getattr(entry, "kind", None), "value", "")
                 mapped = {"completed": "completed", "blocked": "failed", "threshold_crossed": "quota_crossed"}.get(kind)
@@ -6398,6 +6403,8 @@ def build_headless_controller_class() -> type:
                     at=entry.occurred_at_epoch,
                     **extra,
                 )
+
+            return True
 
         def apply_escalation(self, *, allow_refresh: bool = False) -> None:
             previous_stage = getattr(self, "escalation_last_stage", 0)

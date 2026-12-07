@@ -18,7 +18,7 @@ import weakref
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from functools import cached_property, partial
@@ -978,6 +978,7 @@ class MonitorSnapshot:
     operator_events: tuple[CanonicalOperatorEvent, ...] = ()
     restore_health: RestoreHealth = RestoreHealth.NOT_ATTEMPTED
     unusable_hooks: tuple[tuple[str, int], ...] = ()
+    consume_activity_events: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
 
     @cached_property
     def agent_group_resolution(self):
@@ -1690,10 +1691,16 @@ class AgentMonitor(LiveSessionMemory):
         )
 
 
-def _main_completion(event: CanonicalOperatorEvent, state: CanonicalOperatorState) -> bool:
-    if event.kind is not TransitionKind.COMPLETED or type(event.subject_key) is not WorkKey or event.began_at_epoch is None:
+def _durable_activity_edge(event: CanonicalOperatorEvent, state: CanonicalOperatorState) -> bool:
+    if event.kind is TransitionKind.REQUEST_OPENED and type(event.subject_key) is RequestKey:
+        key = event.subject_key.work_key
+    elif type(event.subject_key) is WorkKey and (
+        event.kind is TransitionKind.FAILED
+        or (event.kind is TransitionKind.COMPLETED and event.began_at_epoch is not None)
+    ):
+        key = event.subject_key
+    else:
         return False
-    key = event.subject_key
     work = state.works_by_key.get(key)
     return (
         work is not None and work.parent_key is None
@@ -1895,12 +1902,12 @@ class LiveAgentMonitor(LiveSessionMemory):
             self.operator_state = reduced.state
             self._acknowledged_applied = acknowledged
             if self._completion_inbox is not None:
-                completed = tuple(
+                activity = tuple(
                     event for event in reduced.events
-                    if _main_completion(event, reduced.state)
+                    if _durable_activity_edge(event, reduced.state)
                 )
                 try:
-                    self._completion_inbox.remember(completed)
+                    self._completion_inbox.remember(activity)
                 except (OSError, ValueError):
                     # The event stays queued in memory. A later snapshot
                     # can consume it once the private store is writable.
@@ -2203,14 +2210,12 @@ class LiveAgentMonitor(LiveSessionMemory):
             state = self.operator_state
             events = self._pending_operator_events
             self._pending_operator_events = ()
-            if self._completion_inbox is not None:
-                events = tuple(event for event in events if not _main_completion(event, state))
-                try:
-                    events += self._completion_inbox.take(now_epoch=now.timestamp())
-                except (OSError, ValueError):
-                    # A durable receipt might still be delivered on restart.
-                    # Leave it queued until it can be consumed safely.
-                    pass
+            inbox = self._completion_inbox
+            ready = ()
+            if inbox is not None:
+                events = tuple(event for event in events if not _durable_activity_edge(event, state))
+                ready = inbox.ready(now.timestamp())
+                events += ready
             unusable_hooks = tuple(sorted(self._unusable_hooks.items()))
             health = self.restore_health
             supplemental, project_works = self._snapshot_inputs_locked(state, now)
@@ -2239,7 +2244,17 @@ class LiveAgentMonitor(LiveSessionMemory):
         for _child, harness, reason in sorted(failures - previous):
             logging.getLogger(__name__).info("unlinked worker: harness=%s reason=%s", harness, reason)
         self._lineage_failures = failures
-        return replace(snapshot, unusable_hooks=unusable_hooks) if unusable_hooks else snapshot
+
+        def consume() -> bool:
+            assert inbox is not None
+            with self.lock:
+                try:
+                    inbox.consume(ready, now_epoch=now.timestamp())
+                except (OSError, ValueError):
+                    return False
+            return True
+
+        return replace(snapshot, unusable_hooks=unusable_hooks, consume_activity_events=consume if ready else None)
 
     def load_latest_state(self) -> None:
         if self.latest_state_path is None:

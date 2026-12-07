@@ -169,7 +169,8 @@ class ActivityEntry:
             and (self.source_instance_id is None
                  or _bounded_text(self.source_instance_id, MAX_ACTIVITY_SUBJECT_LENGTH))
             and (self.completion_id is None or (
-                self.kind is ActivityKind.COMPLETED and _bounded_text(self.completion_id, 64)
+                self.kind in {ActivityKind.COMPLETED, ActivityKind.ASKED, ActivityKind.BLOCKED, ActivityKind.CAPACITY_LIMITED}
+                and _bounded_text(self.completion_id, 64)
             ))
             and (self.instance_label is None
                  or _bounded_text(self.instance_label, MAX_ACTIVITY_LABEL_LENGTH))

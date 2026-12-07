@@ -4707,37 +4707,40 @@ class StatusBarController(NSObject):
         self._activity_ledger_revision += 1
         return self.activity_ledger
 
-    def _store_activity_ledger(self, ledger: ActivityLedger) -> None:
-        """Adopt a new ledger and persist it. Never raises into AppKit."""
+    def _store_activity_ledger(self, ledger: ActivityLedger) -> bool:
+        """Adopt a new ledger once it is durable."""
         if ledger is self.activity_ledger:
-            return
+            return True
+        path = getattr(self, "activity_ledger_path", None)
+        if path is not None:
+            try:
+                save_activity_ledger(path, ledger)
+            except Exception as exc:
+                log_status_bar(f"activity ledger save failed: {exc}")
+                return False
         self.activity_ledger = ledger
         self._activity_ledger_revision += 1
-        path = getattr(self, "activity_ledger_path", None)
-        if path is None:
-            return
-        try:
-            save_activity_ledger(path, ledger)
-        except Exception as exc:
-            log_status_bar(f"activity ledger save failed: {exc}")
+        return True
 
-    def record_activity_entries(self, entries: tuple[ActivityEntry, ...]) -> None:
-        """Fold a batch of facts into the ledger and persist the result.
-
-        The same edge also carries the opt-in moment webhooks: a ledger
-        entry exists exactly once per transition, so each ticked event
-        posts once and a refused batch posts nothing. ``completion`` is
-        deliberately absent from the map -- ``track_completions`` owns
-        that edge and already posts it."""
-        if not entries:
-            return
-        ledger = self.ensure_activity_ledger()
-        try:
-            updated = record_activities(ledger, tuple(entries))
-        except ActivityValidationError as exc:
-            log_status_bar(f"activity ledger refused an entry: {exc}")
-            return
-        self._store_activity_ledger(updated)
+    def record_activity_entries(
+        self, entries: tuple[ActivityEntry, ...], *,
+        before_notifying: Callable[[], bool] | None = None,
+        notify_entries: tuple[ActivityEntry, ...] | None = None,
+    ) -> bool:
+        """Write History, commit any durable delivery receipts, then notify."""
+        if entries:
+            ledger = self.ensure_activity_ledger()
+            try:
+                updated = record_activities(ledger, tuple(entries))
+            except ActivityValidationError as exc:
+                log_status_bar(f"activity ledger refused an entry: {exc}")
+                return False
+            if not self._store_activity_ledger(updated):
+                return False
+        if before_notifying is not None and not before_notifying():
+            return False
+        if notify_entries is not None:
+            entries = notify_entries
         for entry in entries:
             if entry.kind is ActivityKind.ASKED and getattr(self.settings, "ntfy_enabled", False) is True:
                 from .ntfy_alert import KIND_NEEDS_YOU
@@ -4761,6 +4764,8 @@ class StatusBarController(NSObject):
                 log_status_bar(
                     f"{event_key} webhook routing failed: {exc}"
                 )
+
+        return True
 
     def mark_activity_seen_now(self, epoch: float | None = None) -> None:
         """A look at History is the visit that clears "since you left"."""
@@ -5180,26 +5185,6 @@ class StatusBarController(NSObject):
                     event.key if event is not None else None,
                     ready_times.get(agent_id),
                 )
-        # Remove released receipts before any delivery so a restart cannot
-        # deliver them a second time. A failed write leaves them eligible for retry.
-        if isinstance(hold_path, Path) and (next_pending != pending or getattr(self, "_completion_holds_dirty", False) is True):
-            try:
-                save_completion_holds(hold_path, next_pending)
-            except (OSError, ValueError) as exc:
-                if getattr(self, "_completion_holds_dirty", False) is not True:
-                    log_status_bar(f"completion holds: could not save: {exc}")
-                for status in batch.statuses:
-                    receipt = prior_holds.get(status.agent_id)
-                    if receipt is not None:
-                        next_pending[status.agent_id] = receipt
-                batch = CompletionBatch(tuple(status for status in batch.statuses if status.agent_id not in next_pending))
-                self._completion_holds_dirty = True
-            else:
-                self._completion_holds_dirty = False
-        self._completion_holds = next_pending
-        self._held_completions = set(next_pending)
-        held = self._held_completions
-
         released = earlier
         for status in batch.statuses:
             receipt = prior_holds.get(status.agent_id)
@@ -5232,33 +5217,96 @@ class StatusBarController(NSObject):
             ), timezone.utc), COMPLETION_NOTIFY_FRESHNESS_SECONDS)
         ))
         self._completion_summaries = summaries_for_finished(fresh.statuses)
-        # The ledger records BEFORE the early return below: an ask and an
-        # error are news whether or not anything completed on the same tick,
-        # and this is the one place that still holds the previous modes.
-        self.record_activity_entries(
-            (
-                *self.activity_entries_for_statuses(
-                    batch.statuses,
-                    ActivityKind.COMPLETED,
-                ),
-                *(
-                    entry
-                    for status in detect_attention_transitions(
-                        previous_modes,
-                        tuple(statuses_by_id.values()),
-                        observed_at,
-                    )
-                    for entry in self.activity_entries_for_statuses(
-                        (status,),
-                        ActivityKind.ASKED
-                        if status.mode == AgentMode.WAITING_FOR_INPUT
-                        else ActivityKind.CAPACITY_LIMITED
-                        if status.is_capacity_limited
-                        else ActivityKind.BLOCKED,
-                    )
-                ),
+        # Canonical edges survive an outage and a coalesced refresh.
+        # Keep the row heuristic only for surfaces without a canonical edge.
+        attention_entries = []
+        attention_notifications = []
+        edged = set()
+        requests = {request.key: request for request in state.requests} if type(state) is CanonicalOperatorState else {}
+        for event in operator_events:
+            if event.kind not in {TransitionKind.REQUEST_OPENED, TransitionKind.FAILED}:
+                continue
+            key = event.subject_key
+            work_key = key.work_key if type(key) is RequestKey else key
+            status = by_work.get(work_key)
+            if status is None:
+                continue
+            edged.add(status.agent_id)
+            at = datetime.fromtimestamp(event.occurred_at_epoch, timezone.utc)
+            edge_status = dataclass_replace(status, updated_at=at, terminal_cause=event.terminal_cause)
+            if event.kind is TransitionKind.REQUEST_OPENED:
+                request = requests.get(key)
+                if request is None or request.phase is not RequestPhase.LIVE_UNACKNOWLEDGED:
+                    continue
+                kind = ActivityKind.ASKED
+            else:
+                edge_status = dataclass_replace(edge_status, event_name="StopFailure")
+                kind = (
+                    ActivityKind.CAPACITY_LIMITED
+                    if edge_status.is_capacity_limited else ActivityKind.BLOCKED
+                )
+            entries = tuple(
+                dataclass_replace(entry, completion_id=completion_identity(event.key))
+                for entry in self.activity_entries_for_statuses((edge_status,), kind)
             )
+            attention_entries.extend(entries)
+            if is_recent(observed_at, at, COMPLETION_NOTIFY_FRESHNESS_SECONDS) and not status.restored_ask:
+                attention_notifications.extend(entries)
+
+        for status in detect_attention_transitions(previous_modes, tuple(statuses_by_id.values()), observed_at):
+            if status.agent_id in edged:
+                continue
+            entries = self.activity_entries_for_statuses(
+                (status,),
+                ActivityKind.ASKED if status.mode is AgentMode.WAITING_FOR_INPUT
+                else ActivityKind.CAPACITY_LIMITED if status.is_capacity_limited else ActivityKind.BLOCKED,
+            )
+            attention_entries.extend(entries)
+            attention_notifications.extend(entries)
+
+        committed = False
+
+        def consume_receipts() -> bool:
+            nonlocal committed
+            if committed:
+                return True
+            if isinstance(hold_path, Path) and (
+                next_pending != pending or getattr(self, "_completion_holds_dirty", False) is True
+            ):
+                try:
+                    save_completion_holds(hold_path, next_pending)
+                except (OSError, ValueError) as exc:
+                    if getattr(self, "_completion_holds_dirty", False) is not True:
+                        log_status_bar(f"completion holds: could not save: {exc}")
+                    self._completion_holds_dirty = True
+                    self._completion_holds = pending | next_pending
+                    self._held_completions = set(self._completion_holds)
+                    return False
+                self._completion_holds_dirty = False
+            self._completion_holds = next_pending
+            self._held_completions = set(next_pending)
+            snapshot = getattr(self, "last_snapshot", None)
+            consume = snapshot.consume_activity_events if isinstance(snapshot, MonitorSnapshot) else None
+            committed = consume is None or consume()
+            return committed
+
+        history_entries = self.activity_entries_for_statuses(batch.statuses, ActivityKind.COMPLETED)
+        fresh_ids = {status.completion_event_key for status in fresh.statuses if status.completion_event_key}
+        fresh_tokens = {completion_identity(key) for key in fresh_ids}
+        fresh_rows = {(status.agent_id, status.updated_at.timestamp()) for status in fresh.statuses
+                      if status.completion_event_key is None}
+        notify_entries = tuple(attention_notifications) + tuple(
+            entry for entry in history_entries
+            if entry.completion_id in fresh_tokens
+            or (entry.completion_id is None and (entry.subject_id, entry.occurred_at_epoch) in fresh_rows)
         )
+        stored = self.record_activity_entries(
+            (*history_entries, *attention_entries),
+            before_notifying=consume_receipts, notify_entries=notify_entries,
+        )
+        if stored is False or not consume_receipts():
+            return ()
+        held = self._held_completions
         # Retire stints that ended: a session that left the live modes gets
         # a fresh clock next time it starts, and a session that vanished
         # frees its row. The recorded entries above already read the map,

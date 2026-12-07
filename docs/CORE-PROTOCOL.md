@@ -635,7 +635,8 @@ Vocabulary:
     silent for five minutes. The daemon saves the original Stop and retains
     its time in History. The two-minute alert window begins when the turn
     finishes, including any time spent waiting for its workers. The daemon
-    consumes the receipt before delivering the alert. **A real terminal
+    writes History, then consumes the receipt, then delivers the alert.
+    **A real terminal
     event wins over a dead process**: `codex exec`, `claude -p` and `pi -p`
     each send a real `Stop` and `SessionEnd` and then exit, and that is the
     normal, expected life of a one-shot run -- it reads `completed`, not

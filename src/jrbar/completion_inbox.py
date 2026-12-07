@@ -1,4 +1,4 @@
-"""Persist completed turns between hook ingestion and the next refresh."""
+"""Persist activity edges between hook ingestion and delivery."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from .operator_state import (
     semantic_event_key_to_payload,
 )
 from .private_io import atomic_private_write, read_private_text
-from .provider_facts import SourceFreshness, WorkKey
+from .provider_facts import ProviderTerminalCause, RequestKey, SourceFreshness, WorkKey
 from .reset_policy import _finite_number
 
 _INBOX_NAME = "completion-events.json"
@@ -30,7 +30,7 @@ def completion_identity(key: SemanticEventKey) -> str:
 
 
 class CompletionInbox:
-    """A single monitor's pending turns and recent delivery receipts."""
+    """A single monitor's pending activity and recent delivery receipts."""
 
     def __init__(self, state_path: Path):
         self.path = state_path.with_name(_INBOX_NAME)
@@ -55,13 +55,20 @@ class CompletionInbox:
             if not isinstance(row, dict):
                 continue
             key = semantic_event_key_from_payload(row.get("event"))
-            if key is None or type(key.subject_key) is not WorkKey or key.transition_kind is not TransitionKind.COMPLETED:
+            if key is None or not (
+                (type(key.subject_key) is WorkKey and key.transition_kind in {TransitionKind.COMPLETED, TransitionKind.FAILED})
+                or (type(key.subject_key) is RequestKey and key.transition_kind is TransitionKind.REQUEST_OPENED)
+            ):
                 continue
-            event = CanonicalOperatorEvent(
-                key, key.subject_key, key.transition_kind, classify_operator_event(key.transition_kind),
-                key.provider_watermark.occurred_at_epoch, SourceFreshness.RESTORED,
-                began_at_epoch=_finite_number(row.get("began_at_epoch")),
-            )
+            try:
+                event = CanonicalOperatorEvent(
+                    key, key.subject_key, key.transition_kind, classify_operator_event(key.transition_kind),
+                    key.provider_watermark.occurred_at_epoch, SourceFreshness.RESTORED,
+                    terminal_cause=ProviderTerminalCause(row.get("terminal_cause", "none")),
+                    began_at_epoch=_finite_number(row.get("began_at_epoch")),
+                )
+            except ValueError:
+                continue
             identity = completion_identity(event.key)
             if identity not in self.consumed:
                 self.pending[identity] = event
@@ -70,7 +77,12 @@ class CompletionInbox:
         document = {
             "version": 1,
             "pending": [
-                {"event": semantic_event_key_to_payload(event.key), "began_at_epoch": event.began_at_epoch}
+                {
+                    "event": semantic_event_key_to_payload(event.key),
+                    "began_at_epoch": event.began_at_epoch,
+                    **({"terminal_cause": event.terminal_cause.value}
+                       if event.terminal_cause is not ProviderTerminalCause.NONE else {}),
+                }
                 for event in pending.values()
             ],
             "consumed": consumed,
@@ -89,18 +101,19 @@ class CompletionInbox:
             self.pending.update(added)
             self._save(self.pending, self.consumed)
 
-    def take(self, *, now_epoch: float) -> tuple[CanonicalOperatorEvent, ...]:
-        # An event ahead of a restored clock stays pending. Taking it now
-        # would use the rollback to hide or replay an outcome.
-        ready = {key: event for key, event in self.pending.items() if event.occurred_at_epoch <= now_epoch}
-        if not ready:
-            return ()
-        pending = {key: event for key, event in self.pending.items() if key not in ready}
-        # Record consumption before effects so replay cannot repeat a Done.
+    def ready(self, now_epoch: float) -> tuple[CanonicalOperatorEvent, ...]:
+        # A rollback may leave a valid saved event ahead of the clock.
+        return tuple(event for event in self.pending.values() if event.occurred_at_epoch <= now_epoch)
+
+    def consume(self, events: tuple[CanonicalOperatorEvent, ...], *, now_epoch: float) -> None:
+        keys = {completion_identity(event.key) for event in events if event.occurred_at_epoch <= now_epoch}
+        keys.intersection_update(self.pending)
+        if not keys:
+            return
+        pending = {key: event for key, event in self.pending.items() if key not in keys}
         consumed = {key: at for key, at in self.consumed.items() if now_epoch - at <= _REPLAY_WINDOW}
-        consumed.update(dict.fromkeys(ready, now_epoch))
+        consumed.update(dict.fromkeys(keys, now_epoch))
         consumed = dict(sorted(consumed.items(), key=lambda item: item[1])[-_MAX_ENTRIES:])
         self._save(pending, consumed)
         self.pending = pending
         self.consumed = consumed
-        return tuple(ready.values())
