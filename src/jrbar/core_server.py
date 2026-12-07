@@ -494,6 +494,7 @@ class CoreServer:
         # never mistaken for an empty suffix.
         self._stream_id: str | None = None
         self._journal: deque[dict[str, Any]] = deque()
+        self._last_evicted_cursor: str | None = None
         self._journal_dropped = 0
         self.stats = {"frames_out": 0, "commands": 0, "dropped_oversize": 0,
                       "refused_clients": 0, "deduped_frames": 0,
@@ -532,6 +533,7 @@ class CoreServer:
             # its journal starts empty and old cursors refuse as foreign.
             self._stream_id = f"{os.getpid()}-{int(time.time() * 1000):x}"
             self._journal.clear()
+            self._last_evicted_cursor = None
             self._journal_dropped = 0
             self._accept_thread = threading.Thread(
                 target=self._accept_loop, name="JRBarCoreAccept", daemon=True
@@ -731,7 +733,7 @@ class CoreServer:
             body["cursor"] = f"{self._stream_id}:{body['id']}"
             self._journal.append(body)
             while len(self._journal) > MAX_JOURNAL_EVENTS:
-                self._journal.popleft()
+                self._last_evicted_cursor = self._journal.popleft()["cursor"]
                 self._journal_dropped += 1
                 self.stats["journal_dropped"] = self._journal_dropped
             self._enqueue_locked(body)
@@ -744,9 +746,10 @@ class CoreServer:
 
         A cursor is ``<stream>:<event id>``; every event frame carries it,
         so a client's position is the last ``cursor`` it saw. ``after``
-        of ``None`` replays the whole retained journal. A foreign stream
-        or an evicted id answers ``resync_required`` with the reason and
-        the live tail cursor — never a fabricated empty catch-up. Long
+        of ``None`` replays the whole retained journal. The most recently
+        evicted cursor resumes at the first retained event. A foreign or
+        older evicted cursor returns ``resync_required`` with the reason
+        and the live tail cursor. Long
         suffixes page: ``events`` holds the first ``limit`` in order,
         ``has_more`` says the tail was cut, and ``cursor`` is the last
         event actually returned.
@@ -786,7 +789,9 @@ class CoreServer:
                     (i for i, entry in enumerate(self._journal) if entry["cursor"] == after),
                     None,
                 )
-                if index is None:
+                if index is not None:
+                    start = index + 1
+                elif after != self._last_evicted_cursor:
                     return {
                         **base,
                         "events": [],
@@ -794,7 +799,6 @@ class CoreServer:
                         "resync_required": True,
                         "reason": "cursor_expired",
                     }
-                start = index + 1
             suffix = list(self._journal)[start:]
             page = suffix[:limit]
             return {

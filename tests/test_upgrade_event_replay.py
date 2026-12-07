@@ -3,9 +3,9 @@
 Every published event is journaled under the flush lock with a
 stream-scoped cursor — the journal IS the wire's order. A client that
 missed frames (dropped slow consumer, reconnect) asks ``replay_events``
-for the suffix; a cursor from another stream or one the bounded journal
-evicted answers ``resync_required`` with the reason, never a fabricated
-empty catch-up. ``hello`` carries the stream and tail cursor so a
+for the suffix. The most recently evicted cursor resumes at the start of
+the retained journal. Older evicted cursors and foreign streams answer
+``resync_required`` with the reason. ``hello`` carries the stream and tail cursor so a
 reconnect anchors immediately.
 """
 
@@ -120,6 +120,27 @@ def test_suffix_pages_with_has_more(server):
     rest = server.replay_events(after=page["cursor"])
     assert [e["n"] for e in rest["events"]] == list(range(4, 10))
     assert rest["has_more"] is False
+
+
+@pytest.mark.parametrize("custom_id", [{}, {"id": "synthetic-boundary"}])
+def test_page_cursor_can_resume_at_the_retained_boundary(server, custom_id):
+    older = server.publish_event({"kind": "completed"})
+    boundary = server.publish_event({"kind": "completed", **custom_id})
+    ask = server.publish_event({"kind": "ask_opened", "session": "synthetic"})
+    page = server.replay_events(limit=2)
+    assert page["has_more"] is True
+    assert page["cursor"] == boundary["cursor"]
+
+    for _ in range(MAX_JOURNAL_EVENTS - 1):
+        server.publish_event({"kind": "completed"})
+
+    resumed = server.replay_events(after=page["cursor"], limit=1)
+    assert resumed["dropped"] == 2
+    assert resumed["resync_required"] is False
+    assert resumed["events"] == [ask]
+    assert resumed["cursor"] == ask["cursor"]
+    assert resumed["has_more"] is True
+    assert server.replay_events(after=older["cursor"])["reason"] == "cursor_expired"
 
 
 def test_event_during_delivery_lands_in_the_suffix_once(server):
