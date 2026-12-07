@@ -7,6 +7,13 @@ import JRBarCore
 @Suite("Rail ask pill")
 @MainActor
 struct DeckRailAskTests {
+
+    @Test(arguments: [1e15, 1e300])
+    func distantDeadlinesUseTheCountdownHorizon(deadline: Double) {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let ask = CoreAsk(decision: CoreAskDecision(holdUntil: deadline))
+        #expect(RailHoldRing.secondsLeft(of: ask, at: now) == Int(RailHoldRing.maximumHorizon))
+    }
     @Test("an asking key names the ask; other keys say nothing more")
     func detail() {
         let core = CoreModel()
