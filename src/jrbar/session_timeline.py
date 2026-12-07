@@ -26,6 +26,9 @@ from pathlib import Path
 from typing import Any, Final
 
 from .models import parse_datetime
+from .private_io import read_private_bytes
+from .provider_facts import PermissionTranscript
+from .provider_homes import claude_project_roots, codex_session_roots
 
 TIMELINE_SCHEMA: Final = 1
 TIMELINE_DEFAULT_LIMIT: Final = 100
@@ -36,6 +39,7 @@ TIMELINE_MAX_BYTES: Final = 64 * 1024 * 1024
 TIMELINE_TEXT_MAX: Final = 600
 TIMELINE_MAX_ITEMS: Final = 5000
 _FIND_MAX_FILES: Final = 4000
+_MISSING_STAMP = datetime.min.replace(tzinfo=timezone.utc)
 
 _UUID = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -212,6 +216,108 @@ def _find_transcript_uncached(
     if provider == "codex":
         return _find_named(codex_sessions_root(home), sid, max_files=_FIND_MAX_FILES)
     return None
+
+
+def permission_transcript_path(
+    provider: str, owner: str, hint: PermissionTranscript, *, extras: tuple[str, ...] = (),
+) -> Path | None:
+    roots = (claude_project_roots if provider == "claude" else codex_session_roots)(extras=extras)
+    session = hint.session_id
+    worker = owner != session
+
+    def owned(path: Path, root: Path) -> Path | None:
+        try:
+            resolved = path.resolve(strict=True)
+            parts = resolved.relative_to(root).parts
+        except (OSError, ValueError, RuntimeError):
+            return None
+        if provider == "claude":
+            suffix = (session, "subagents", f"agent-{owner}.jsonl") if worker else (f"{session}.jsonl",)
+            matches = parts[1:] == suffix
+        else:
+            matches = resolved.name == f"{owner}.jsonl" or resolved.name.endswith(f"-{owner}.jsonl")
+        return resolved if matches and resolved.is_file() else None
+
+    if not all(ch.isalnum() or ch in "-_" for ch in owner + session):
+        return None
+    pattern = (f"*/{session}/subagents/agent-{owner}.jsonl" if worker else f"*/{session}.jsonl")
+    found = set()
+    for root in roots:
+        resolved_root = root.resolve()
+        files = root.glob(pattern) if provider == "claude" else root.rglob(f"*{owner}.jsonl")
+        for file in files:
+            if (path := owned(file, resolved_root)) is not None:
+                if hint.path_digest in {hint.digest(session, str(file)), hint.digest(session, str(path))}:
+                    return path
+                if len(found) < 2:
+                    found.add(path)
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def permission_transcript_tools(path: Path, provider: str, session: str, owner: str):
+    """Read complete call and result rows without carrying their input or output."""
+    calls: dict[str, tuple[str, datetime]] = {}
+    results: dict[str, datetime] = {}
+    worker = owner != session
+    owned = provider == "claude"
+    try:
+        data = read_private_bytes(path, max_bytes=TIMELINE_MAX_BYTES, tighten=False)
+        if not data.endswith(b"\n"):
+            return None
+        for line in data.split(b"\n"):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if type(row) is not dict:
+                return None
+            if provider == "codex":
+                payload = row.get("payload")
+                if type(payload) is not dict:
+                    continue
+                if row.get("type") == "session_meta":
+                    if payload.get("id") != owner:
+                        return None
+                    owned = True
+                kind = payload.get("type") if row.get("type") == "response_item" else None
+                is_call = kind in {"function_call", "custom_tool_call"}
+                is_result = kind in {"function_call_output", "custom_tool_call_output"}
+                blocks = (payload,) if is_call or is_result else ()
+            else:
+                if row.get("sessionId", session) != session or row.get("agentId", owner) != owner:
+                    continue
+                if row.get("isSidechain") and not worker:
+                    continue
+                message = row.get("message")
+                content = message.get("content") if type(message) is dict else None
+                blocks = content if type(content) is list else ()
+            for block in blocks:
+                if type(block) is not dict:
+                    continue
+                if provider == "claude":
+                    is_call = row.get("type") == "assistant" and block.get("type") == "tool_use"
+                    is_result = (row.get("type") == "user" and row.get("isMeta") is not True
+                                 and block.get("type") == "tool_result")
+                if not (is_call or is_result):
+                    continue
+                stamp = parse_datetime(row.get("timestamp"), _MISSING_STAMP)
+                call_id = block.get("call_id" if provider == "codex" else "id" if is_call else "tool_use_id")
+                if stamp == _MISSING_STAMP or type(call_id) is not str or not call_id:
+                    return None
+                if is_call:
+                    name = block.get("name")
+                    if type(name) is not str or not name:
+                        return None
+                    if provider == "codex" and name in {"exec_command", "shell", "shell_command"}:
+                        name = "Bash"
+                    previous_name, previous_stamp = calls.get(call_id, (name, stamp))
+                    if previous_name != name:
+                        return None
+                    calls[call_id] = (name, min(stamp, previous_stamp))
+                else:
+                    results[call_id] = min(stamp, results.get(call_id, stamp))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return (calls, results) if owned else None
 
 
 # ---------------------------------------------------------------------------

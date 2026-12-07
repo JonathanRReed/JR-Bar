@@ -92,15 +92,16 @@ from .provider_adapters import (
     normalized_provider_record_from_payload,
     provider_facts_for_record,
     running_background_tasks,
-    tool_call_request_id,
 )
 from .provider_facts import (
-    _TRANSCRIPT_TOOL_RESULT_PROVENANCE,
     MAX_SAFE_LABEL_LENGTH,
     EventToken,
     NextActor,
     ObservationAuthority,
+    PermissionTranscript,
     ProviderFactBatch,
+    ProviderRequestFact,
+    ProviderRequestState,
     ProviderTerminalCause,
     ProviderWatermark,
     RequestKey,
@@ -150,7 +151,6 @@ CODEX_TRANSCRIPT_MAX_FILES = 12
 CODEX_TRANSCRIPT_MAX_LINES = 500
 CLAUDE_TRANSCRIPT_MAX_FILES = 24
 CLAUDE_TRANSCRIPT_MAX_LINES = 500
-_MISSING_TRANSCRIPT_STAMP = datetime.min.replace(tzinfo=timezone.utc)
 RECENT_LINES_MAX_BYTES = 8 * 1024 * 1024
 # 45s: the rglob walked 2,445 files on the main thread every refresh.
 # New FILES appear rarely; new LINES are caught by per-file signatures.
@@ -1093,6 +1093,27 @@ class LiveSessionMemory:
         return (str(getattr(status, "provider", "")), str(session_id)) in live
 
 
+@dataclass(frozen=True, slots=True)
+class _TranscriptSettlement:
+    key: RequestKey
+    admission: ProviderWatermark
+    logged_at: datetime
+
+    def batch(self, observed_at: float) -> ProviderFactBatch:
+        source = self.key.work_key.source_key
+        event = f"transcript-result:{self.admission.event_token.value}:{self.logged_at.isoformat()}"
+        watermark = ProviderWatermark(
+            source, WatermarkBasis.PROVIDER_EVENT_ID, self.logged_at.timestamp(),
+            EventToken(hashlib.sha256(event.encode()).hexdigest()), None, 90,
+        )
+        return ProviderFactBatch(
+            source, ObservationAuthority.FALLBACK_OBSERVATION, SourceHealth.HEALTHY,
+            SourceFreshness.FRESH, observed_at, watermark, (),
+            (ProviderRequestFact(self.key, ProviderRequestState.RESOLVED, RequestKind.PERMISSION,
+                                 NextActor.NONE, watermark, _transcript_admission=self.admission),), (),
+        )
+
+
 class AgentMonitor(LiveSessionMemory):
     def __init__(
         self,
@@ -1108,11 +1129,13 @@ class AgentMonitor(LiveSessionMemory):
         transcript_records_cache_max_bytes: int = TRANSCRIPT_RECORDS_CACHE_MAX_BYTES,
         clock_sampler: Callable[[], ClockSample] = _default_clock_sample,
         acknowledged_requests_supplier: Callable[[], frozenset[RequestKey]] | None = None,
-        transcript_requests_supplier: Callable[[], tuple[RequestKey, ...]] | None = None,
+        transcript_requests_supplier: Callable[[], tuple[CanonicalRequestTruth, ...]] | None = None,
+        transcript_extra_homes: Mapping[str, list[str]] | None = None,
     ) -> None:
         self.transcript_records_cache_max_bytes = max(0, transcript_records_cache_max_bytes)
         self.sources = tuple(sources) if sources is not None else default_sources()
         self._transcript_requests_supplier = transcript_requests_supplier
+        self._transcript_extra_homes = transcript_extra_homes or {}
         self.stale_after_seconds = stale_after_seconds
         self.tool_running_timeout_seconds = tool_running_timeout_seconds
         self.completed_visible_seconds = completed_visible_seconds
@@ -1428,8 +1451,8 @@ class AgentMonitor(LiveSessionMemory):
 
             parts.append((source.provider, str(source.path), file_signature(source.path)))
         parts.extend(
-            (provider, session, path, frozenset(ids), file_signature(path))
-            for (provider, session, path), ids in self._request_transcripts().items()
+            (path, tuple((request.key, request.watermark) for request in requests), file_signature(path))
+            for (_, _, _, path), requests in self._request_transcripts().items()
         )
         return tuple(parts)
 
@@ -1437,19 +1460,19 @@ class AgentMonitor(LiveSessionMemory):
         requests = self._transcript_requests_supplier
         if requests is None:
             return {}
-        sessions = {}
-        for key in requests():
-            work = key.work_key
-            sessions.setdefault((work.source_key.provider_id, work.work_id.value), set()).add(key.request_id)
-        if not sessions:
-            return {}
-        from .session_timeline import find_transcript
+        from .session_timeline import permission_transcript_path
 
-        return {
-            (provider, session, path): ids
-            for (provider, session), ids in sessions.items()
-            if (path := find_transcript(provider, session)) is not None
-        }
+        sessions = {}
+        for request in requests():
+            work = request.key.work_key
+            provider, owner = work.source_key.provider_id, work.work_id.value
+            hint = request.permission_transcript or PermissionTranscript(owner, None, None)
+            path = permission_transcript_path(
+                provider, owner, hint, extras=tuple(self._transcript_extra_homes.get(provider, ())),
+            )
+            if path is not None:
+                sessions.setdefault((provider, hint.session_id, owner, path), []).append(request)
+        return sessions
 
     def _transcript_source_signature(
         self,
@@ -1467,25 +1490,34 @@ class AgentMonitor(LiveSessionMemory):
             )
         )
 
-    def iter_records(self) -> Iterable[HookEvent]:
+    def iter_records(self) -> Iterable[HookEvent | _TranscriptSettlement]:
         """All records this monitor's sources currently contain --
         public so the status bar's transcript-fallback path can feed
         them into LiveAgentMonitor's own state machine."""
-        return self._iter_records()
+        from .session_timeline import permission_transcript_tools
+
+        for (provider, session, owner, path), requests in self._request_transcripts().items():
+            tools = permission_transcript_tools(path, provider, session, owner)
+            if tools is None:
+                continue
+            calls, results = tools
+            for request in requests:
+                request_id = request.key.request_id.value
+                admitted_at = _canonical_datetime(request.watermark.occurred_at_epoch)
+                if request_id.startswith(TOOL_CALL_REQUEST_PREFIX):
+                    settled_at = results.get(request_id.removeprefix(TOOL_CALL_REQUEST_PREFIX))
+                else:
+                    hint = request.permission_transcript
+                    candidates = {call for call, (tool, when) in calls.items()
+                                  if when <= admitted_at and hint.digest(session, tool) == hint.tool_digest}
+                    settled_at = max((results[call] for call in candidates), default=None) if all(
+                        call in results and results[call] >= calls[call][1] for call in candidates
+                    ) else None
+                if settled_at is not None and settled_at > admitted_at:
+                    yield _TranscriptSettlement(request.key, request.watermark, settled_at)
+        yield from self._iter_records()
 
     def _iter_records(self) -> Iterable[HookEvent]:
-        for (provider, session, path), ids in self._request_transcripts().items():
-            source, parser = (
-                (CLAUDE_TRANSCRIPT_PROVIDER, iter_claude_transcript_file) if provider == "claude"
-                else (CODEX_TRANSCRIPT_PROVIDER, iter_codex_transcript_file)
-            )
-            for record in self._cached_transcript_records(source, path, parser):
-                if (
-                    record.session_id == session
-                    and record._terminal_provenance is _TRANSCRIPT_TOOL_RESULT_PROVENANCE
-                    and tool_call_request_id(record) in ids
-                ):
-                    yield record
         for source in self.sources:
             if not source.path.exists():
                 continue
@@ -1772,34 +1804,29 @@ class LiveAgentMonitor(LiveSessionMemory):
         self.load_latest_state()
         self._external_statuses_by_source: dict[str, tuple[AgentStatus, ...]] = {}
 
-    def transcript_requests(self) -> tuple[RequestKey, ...]:
+    def transcript_requests(self) -> tuple[CanonicalRequestTruth, ...]:
         with self.lock:
+            workers = {work.key for work in self.operator_state.works if work.parent_key is not None}
             return tuple(
-                request.key for request in self.operator_state.requests
+                request for request in self.operator_state.requests
                 if request.phase in {
                     RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED, RequestPhase.STALE_HOLD,
                 }
                 and request.key.work_key.source_key.provider_id in {"claude", "codex"}
-                and request.key.request_id.value.startswith(TOOL_CALL_REQUEST_PREFIX)
+                and request.request_kind is RequestKind.PERMISSION
+                and (request.permission_transcript is not None or request.key.work_key not in workers)
+                and (request.key.request_id.value.startswith(TOOL_CALL_REQUEST_PREFIX)
+                     or (request.key.request_id.value.startswith("derived:") and request.permission_transcript))
             )
 
     def has_pending_transcript_result(self, record: object) -> bool:
-        if (
-            not isinstance(record, HookEvent)
-            or record.raw.get("source") not in {CLAUDE_TRANSCRIPT_PROVIDER, CODEX_TRANSCRIPT_PROVIDER}
-            or record._terminal_provenance is not _TRANSCRIPT_TOOL_RESULT_PROVENANCE
-        ):
-            return False
-        call_id = tool_call_request_id(record)
-        return call_id is not None and any(
-            key.request_id == call_id
-            and key.work_key.work_id.value == record.session_id
-            and key.work_key.source_key.provider_id == record.provider
-            for key in self.transcript_requests()
-        )
+        return type(record) is _TranscriptSettlement
 
-    def ingest_record(self, record: HookEvent) -> None:
+    def ingest_record(self, record: HookEvent | _TranscriptSettlement) -> None:
         clock = self._clock_sampler()
+        if type(record) is _TranscriptSettlement:
+            self.ingest_batch(record.batch(clock.wall_epoch), clock=clock)
+            return
         batch = _batch_for_hook_record(record, clock=clock)
         # A fresh process can reread thousands of rows that latest.json already
         # reduced. Filter them before the reducer rebuilds and hashes full state.
@@ -2630,6 +2657,8 @@ def _request_to_payload(request: CanonicalRequestTruth) -> dict[str, object]:
         "opened_at_epoch": request.opened_at_epoch,
         "eligible_elapsed_seconds": request.eligible_elapsed_seconds,
         "observation_authority": int(request._observation_authority),
+        **({"permission_transcript": request.permission_transcript.payload()}
+           if request.permission_transcript else {}),
     }
 
 
@@ -2824,6 +2853,8 @@ def _resolved_tombstone(request: CanonicalRequestTruth) -> bool:
 
 def _request_from_payload(payload: object) -> CanonicalRequestTruth:
     expected_fields = _REQUEST_FIELDS | {"observed_at_epoch"} if type(payload) is dict and "observed_at_epoch" in payload else _REQUEST_FIELDS
+    if type(payload) is dict and "permission_transcript" in payload:
+        expected_fields = expected_fields | {"permission_transcript"}
     if not _has_exact_fields(payload, expected_fields):
         raise ValueError("invalid request restore row")
     key = request_key_from_payload(payload["key"])
@@ -2870,6 +2901,8 @@ def _request_from_payload(payload: object) -> CanonicalRequestTruth:
         eligible_elapsed_seconds=elapsed,
         _observation_authority=ObservationAuthority.RESTORED_LAST_KNOWN,
         observed_at_epoch=payload.get("observed_at_epoch"),
+        permission_transcript=(PermissionTranscript.from_payload(payload["permission_transcript"])
+                               if "permission_transcript" in payload else None),
     )
 
 
@@ -3317,12 +3350,8 @@ def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None
                     next_cwd = _string_or_none(payload.get("cwd")) or next_cwd
                     next_turn = _string_or_none(payload.get("turn_id")) or next_turn
                 else:
-                    event = codex_transcript_event(
-                        payload, session_id=session_id, turn_id=next_turn, cwd=next_cwd,
-                        timestamp=stamp, path=path,
-                        result_timestamped=parse_datetime(row.get("timestamp"), _MISSING_TRANSCRIPT_STAMP)
-                        != _MISSING_TRANSCRIPT_STAMP,
-                    )
+                    event = codex_transcript_event(payload, session_id=session_id, turn_id=next_turn,
+                                                   cwd=next_cwd, timestamp=stamp, path=path)
             if event is not None and tail is not None:
                 event = _transcript_metadata(event)
             return (stamp, next_cwd, next_turn), event
@@ -3374,7 +3403,6 @@ def codex_transcript_event(
     cwd: str | None,
     timestamp: datetime,
     path: Path,
-    result_timestamped: bool = False,
 ) -> HookEvent | None:
     payload_type = payload.get("type")
 
@@ -3489,14 +3517,13 @@ def codex_transcript_event(
                 "turn_id": turn_id,
                 "cwd": cwd,
                 "tool_response": payload.get("output"),
-                "tool_use_id": payload.get("call_id") if result_timestamped else None,
+                "tool_use_id": payload.get("call_id"),
                 "transcript_path": str(path),
                 "source": CODEX_TRANSCRIPT_PROVIDER,
             },
             session_id=session_id,
             turn_id=turn_id,
             cwd=cwd,
-            _terminal_provenance=_TRANSCRIPT_TOOL_RESULT_PROVENANCE if result_timestamped else None,
         )
 
     if payload_type == "turn_aborted":
@@ -3599,16 +3626,16 @@ def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
     for item in transcript_rows(lines, tail):
         def parse(row):
             if not isinstance(row, dict):
-                return previous_stamp, None, ()
+                return previous_stamp, None, None
             stamp = parse_transcript_timestamp(row, fallback=previous_stamp)
-            events = claude_transcript_events(row, session_id=session_id, timestamp=stamp, path=path)
-            return stamp, _string_or_none(row.get("cwd")), tuple(
-                _transcript_metadata(event) if tail is not None else event for event in events
-            )
+            event = claude_transcript_event(row, session_id=session_id, timestamp=stamp, path=path)
+            if event is not None and tail is not None:
+                event = _transcript_metadata(event)
+            return stamp, _string_or_none(row.get("cwd")), event
 
-        previous_stamp, row_cwd, events = item.memo(previous_stamp, parse)
+        previous_stamp, row_cwd, event = item.memo(previous_stamp, parse)
         last_cwd = row_cwd or last_cwd
-        for event in events:
+        if event is not None:
             emitted_event = True
             last_event_at = event.logged_at
             last_event_name = event.event_name
@@ -3663,61 +3690,48 @@ def claude_session_id_from_path(path: Path) -> str | None:
     return match.group(1) if match else None
 
 
-def claude_transcript_events(
+def claude_transcript_event(
     row: dict[str, Any],
     *,
     session_id: str,
     timestamp: datetime,
     path: Path,
-) -> Iterable[HookEvent]:
+) -> HookEvent | None:
     row_type = row.get("type")
     cwd = _string_or_none(row.get("cwd"))
 
     if row_type == "user":
         if row.get("isMeta") is True:
-            return
+            return None
 
         message = row.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         if claude_content_has_tool_result(content) or row.get("toolUseResult") is not None:
-            results = [
-                item for item in content
-                if isinstance(item, dict) and item.get("type") == "tool_result"
-            ] if isinstance(content, list) else []
-            can_match = (
-                not row.get("isSidechain")
-                and row.get("sessionId", session_id) == session_id
-                and parse_datetime(row.get("timestamp"), _MISSING_TRANSCRIPT_STAMP)
-                != _MISSING_TRANSCRIPT_STAMP
+            failed = claude_tool_result_failed(content, row.get("toolUseResult"))
+            event_name = "PostToolUseFailure" if failed else "PostToolUse"
+            return HookEvent(
+                provider="claude",
+                logged_at=timestamp,
+                event_name=event_name,
+                raw={
+                    "hook_event_name": event_name,
+                    "session_id": session_id,
+                    "cwd": cwd,
+                    "tool_response": row.get("toolUseResult") or content,
+                    "tool_use_id": row.get("sourceToolAssistantUUID"),
+                    "transcript_path": str(path),
+                    "source": CLAUDE_TRANSCRIPT_PROVIDER,
+                },
+                session_id=session_id,
+                cwd=cwd,
             )
-            for result in results or [{}]:
-                failed = claude_tool_result_failed([result], row.get("toolUseResult"))
-                event_name = "PostToolUseFailure" if failed else "PostToolUse"
-                yield HookEvent(
-                    provider="claude",
-                    logged_at=timestamp,
-                    event_name=event_name,
-                    raw={
-                        "hook_event_name": event_name,
-                        "session_id": session_id,
-                        "cwd": cwd,
-                        "tool_response": row.get("toolUseResult") or content,
-                        "tool_use_id": result.get("tool_use_id") if can_match else None,
-                        "transcript_path": str(path),
-                        "source": CLAUDE_TRANSCRIPT_PROVIDER,
-                    },
-                    session_id=session_id,
-                    cwd=cwd,
-                    _terminal_provenance=_TRANSCRIPT_TOOL_RESULT_PROVENANCE if can_match else None,
-                )
-            return
 
         prompt = message_text_from_content(content)
         if not prompt:
-            return
+            return None
         if prompt.strip().startswith("<task-notification>"):
-            return
-        yield HookEvent(
+            return None
+        return HookEvent(
             provider="claude",
             logged_at=timestamp,
             event_name="UserPromptSubmit",
@@ -3733,18 +3747,17 @@ def claude_transcript_events(
             cwd=cwd,
             message=prompt,
         )
-        return
 
     if row_type == "assistant":
         message = row.get("message")
         if not isinstance(message, dict):
-            return
+            return None
 
         content = message.get("content")
         tool_use = first_claude_tool_use(content)
         if tool_use is not None:
             tool_name = _string_or_none(tool_use.get("name"))
-            yield HookEvent(
+            return HookEvent(
                 provider="claude",
                 logged_at=timestamp,
                 event_name="PreToolUse",
@@ -3762,11 +3775,10 @@ def claude_transcript_events(
                 cwd=cwd,
                 tool_name=tool_name,
             )
-            return
 
         if message.get("stop_reason") == "end_turn":
             text = message_text_from_content(content)
-            yield HookEvent(
+            return HookEvent(
                 provider="claude",
                 logged_at=timestamp,
                 event_name="Stop",
@@ -3782,6 +3794,8 @@ def claude_transcript_events(
                 cwd=cwd,
                 message=text,
             )
+
+    return None
 
 
 def claude_content_has_tool_result(content: object) -> bool:

@@ -10,10 +10,9 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from functools import partial
 from pathlib import Path
 from typing import Final
 
@@ -235,7 +234,7 @@ def _replay_arguments(request: HookIngressRequest) -> dict[str, object]:
     history only and never refresh live state."""
     queued_at = request.queued_at_epoch
     if queued_at is None:
-        return {"_bind_decision": request._bind_decision} if request._bind_decision is not None else {}
+        return {}
     from .hook import hook_logged_at
     if time.time() - queued_at <= PENDING_REPLAY_HORIZON_SECONDS:
         return {"logged_at": hook_logged_at(queued_at), "_recent_replay": True}
@@ -1137,8 +1136,6 @@ class HookIngressService:
         else:
             self._observe_for_decisions(request)
             parked = self._park_decision(request)
-            if parked is not None and request.provider in {"claude", "codex"}:
-                request = replace(request, _bind_decision=partial(self._broker().bind_tool_call, parked))
             disposition = self.submit(request)
             if parked is not None and disposition is not HookIngressDisposition.ACCEPTED:
                 self._unpark(parked)

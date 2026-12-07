@@ -163,18 +163,12 @@ An unresolved subagent alias cannot override a database session parent.
 Local lineage evidence augments observed sessions and creates no activity rows.
 
 When a permission hook names the tool call, JR-Bar keys the ask to that call.
-When a Claude or Codex permission hook omits the ID, JR-Bar uses the ID of
-the one unresolved `PreToolUse` with the same session, agent, tool name and
-input. It keeps the derived ID if there is no unique match. The normalized
-start record keeps `tool_call_signature`, a SHA-256 hash of those fields.
-The normalized permission record keeps the selected ID across replay.
-Normalized tool results may carry `tool_result_id` alongside the existing
-request identity for hooks that lack a call ID. A timestamped Claude or Codex
-transcript result can close an open ask for the same session and call ID,
-even after a newer hook arrives. JR-Bar checks that session's transcript
-while the ask is open, independent of the transcript activity setting.
-The daemon publishes the normal `ask_resolved` event and sends no verdict
-to the provider.
+An unkeyed Claude or Codex ask retains its derived ID. The transcript worker
+checks the owning session or worker's file under a configured provider home.
+It settles an unkeyed ask when every same-name call recorded by admission has
+a result and at least one result follows admission. A keyed ask only needs its
+own result. The hook log keeps the session ID and fingerprints of the tool
+name and reported path. Settlement publishes `ask_resolved` and sends no verdict.
 
 ## Provider identities
 

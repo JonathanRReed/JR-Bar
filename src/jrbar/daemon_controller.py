@@ -6049,8 +6049,8 @@ class StatusBarController(NSObject):
         saw "fallback enabled" and a menu bar that stayed idle forever.
         This restricted AgentMonitor reads ONLY the transcript sources;
         ingest_transcript_fallback feeds its records into the live
-        monitor's own state machine on every refresh. A hook ask with a
-        tool ID also gets a targeted result read from its own session."""
+        monitor's own state machine on every refresh. Claude and Codex
+        permission asks also get targeted reads of their own transcripts."""
         wanted = {
             provider
             for provider, enabled in (
@@ -6070,6 +6070,7 @@ class StatusBarController(NSObject):
             sources=sources,
             acknowledged_requests_supplier=self._acknowledged_request_keys,
             transcript_requests_supplier=self.monitor.transcript_requests,
+            transcript_extra_homes=self.settings.provider_extra_homes,
         )
 
     def ingest_transcript_fallback(self) -> None:

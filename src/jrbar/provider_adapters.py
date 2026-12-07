@@ -43,12 +43,12 @@ from .provider_contracts import (
     SourceInstanceIdentifier,
 )
 from .provider_facts import (
-    _TRANSCRIPT_TOOL_RESULT_PROVENANCE,
     DEVIN_SUBAGENT_WORK_PREFIX,
     MAX_SAFE_LABEL_LENGTH,
     EventToken,
     NextActor,
     ObservationAuthority,
+    PermissionTranscript,
     ProviderFactBatch,
     ProviderFactDiagnostic,
     ProviderFactValidationError,
@@ -210,7 +210,7 @@ class NormalizedProviderRecord:
     _terminal_provenance: object | None = dataclass_field(default=None, compare=False, repr=False)
     claude_activity: ClaudeActivityUpdate | None = None
     tool_result_id: RequestIdentifier | None = None
-    tool_call_signature: str | None = None
+    permission_transcript: PermissionTranscript | None = None
 
     def __post_init__(self) -> None:
         if type(self.parent_links) is not tuple or any(type(link) is not ParentLink for link in self.parent_links):
@@ -253,13 +253,12 @@ class NormalizedProviderRecord:
             or self.event_name not in _TOOL_RESULT_EVENTS
         ):
             raise ProviderAdapterValidationError("invalid tool result identity")
-        if self.tool_call_signature is not None and not (
-            self.source_key.provider_id in {"claude", "codex"}
-            and self.event_name in {ProviderEventName.PRE_TOOL_USE, ProviderEventName.PERMISSION_REQUEST}
-            and type(self.tool_call_signature) is str
-            and re.fullmatch(r"[a-f0-9]{64}", self.tool_call_signature)
+        if self.permission_transcript is not None and not (
+            type(self.permission_transcript) is PermissionTranscript
+            and self.source_key.provider_id in {"claude", "codex"}
+            and self.event_name is ProviderEventName.PERMISSION_REQUEST
         ):
-            raise ProviderAdapterValidationError("invalid tool call signature")
+            raise ProviderAdapterValidationError("invalid permission transcript metadata")
         if self.claude_activity is not None:
             activity = self.claude_activity
             valid_event = {
@@ -1158,20 +1157,17 @@ def _derived_request_identifier(record: HookEvent) -> RequestIdentifier | None:
 
     Codex and Claude Code PermissionRequest hooks carry ``session_id``,
     ``turn_id`` (Codex), ``tool_name`` and ``tool_input`` and nothing
-    that names the request; PostToolUse for the same call carries the same
-    fields. The identity is the turn and the exact call, so the request a
-    PermissionRequest opens is the one the matching PostToolUse resolves,
-    and a different command in the same turn is a different question.
+    that names the request. The turn and input distinguish asks in the same
+    session. Claude and Codex use transcript evidence to settle these asks.
     A payload without a tool name and input still gets no identity, except
     one the compiled shim cut down because it passed 1 MiB
     (``payload_truncated``): when even its input was too large to keep, the
     call is "the one that was cut down", so a very large Write's
-    PermissionRequest still opens a request and its PostToolUse, cut down the
-    same way, resolves it. A cut-down payload that kept its (small) input
-    names the same request as the whole one would have. The shim also sends
+    PermissionRequest still opens a request. A cut-down payload that kept its
+    small input names the same request as the whole one would have. The shim also sends
     a fingerprint of the input it could not keep (``payload_fingerprint``),
     which joins the identity, so two different huge calls in one session are
-    two requests and a call's ask and its PostToolUse still agree.
+    two requests.
     """
     raw = record.raw if type(record.raw) is dict else {}
     tool_name = raw.get("tool_name")
@@ -1213,6 +1209,8 @@ def _record_request_identifier(record: HookEvent) -> RequestIdentifier | None:
     request_id = _request_identifier(_first_raw_value(record.raw, _REQUEST_ID_FIELDS))
     if request_id is None and record.event_name in {"PermissionRequest", "PermissionDenied"}:
         request_id = tool_call_request_id(record)
+    if record.provider in {"claude", "codex"} and record.event_name in {"PostToolUse", "PostToolUseFailure"}:
+        return request_id
     if request_id is None and record.event_name != "PermissionDenied":
         request_id = _derived_request_identifier(record)
     return request_id
@@ -1223,19 +1221,6 @@ def tool_call_request_id(record: HookEvent) -> RequestIdentifier | None:
         return None
     value = _first_raw_value(record.raw, ("tool_use_id", "toolUseId"))
     return _request_identifier(f"{TOOL_CALL_REQUEST_PREFIX}{value}") if type(value) is str and value else None
-
-
-def _tool_call_signature(record: HookEvent) -> str | None:
-    if not record.session_id or not record.tool_name or "tool_input" not in record.raw:
-        return None
-    try:
-        encoded = json.dumps(
-            [record.session_id, record.agent_id or record.session_id, record.tool_name, record.raw["tool_input"]],
-            sort_keys=True, separators=(",", ":"), allow_nan=False,
-        )
-    except (TypeError, ValueError, RecursionError):
-        return None
-    return hashlib.sha256(encoded.encode("ascii")).hexdigest()
 
 
 def hook_request_identity(record: object) -> str | None:
@@ -1275,6 +1260,12 @@ def _derived_event_token(
     activity: ClaudeActivityUpdate | None = None,
 ) -> EventToken:
     digest = hashlib.sha256()
+    # Repeated unkeyed asks share an ID. Keep each admission's time so the
+    # second ask can include calls that started after the first one.
+    distinct_admission = (
+        source_key.provider_id in {"claude", "codex"} and event_name is ProviderEventName.PERMISSION_REQUEST
+        and request_id is not None and request_id.value.startswith("derived:")
+    )
     values = (
         source_key.provider_id,
         source_key.adapter_id,
@@ -1284,7 +1275,7 @@ def _derived_event_token(
         # The whole second only: the token is the dedupe key for one event
         # delivered twice (a hook registered at two config levels), and
         # those copies arrive milliseconds apart with different stamps.
-        format(math.floor(occurred_at_epoch), ".6f"),
+        format(occurred_at_epoch if distinct_admission else math.floor(occurred_at_epoch), ".6f"),
         "" if work_id is None else work_id.value,
         "" if request_id is None else request_id.value,
         "" if sequence is None else str(sequence),
@@ -1676,17 +1667,23 @@ def minimize_hook_event(
         if candidate_parent != work_id:
             parent_id = candidate_parent
     request_id = _request_identifier(_first_raw_value(record.raw, _REQUEST_ID_FIELDS))
-    call_signature = None
-    if record.provider in {"claude", "codex"}:
-        call_id = tool_call_request_id(record)
-        if rule.event_name is ProviderEventName.PRE_TOOL_USE and call_id is not None:
-            call_signature = _tool_call_signature(record)
-            request_id = call_id
-        elif rule.event_name is ProviderEventName.PERMISSION_REQUEST and call_id is None and request_id is None:
-            call_signature = _tool_call_signature(record)
     if request_id is None and rule.request_state is not None:
         request_id = _record_request_identifier(record)
     tool_result_id = tool_call_request_id(record) if rule.event_name in _TOOL_RESULT_EVENTS else None
+    permission_transcript = None
+    if (
+        rule.event_name is ProviderEventName.PERMISSION_REQUEST
+        and record.provider in {"claude", "codex"}
+        and _work_identifier(record.session_id) is not None
+    ):
+        path = record.raw.get("agent_transcript_path") if record.agent_id else None
+        path = path or record.raw.get("transcript_path")
+        tool = record.tool_name
+        tool_digest = PermissionTranscript.digest(record.session_id, tool) if type(tool) is str and 0 < len(tool) <= 256 else None
+        path_digest = (PermissionTranscript.digest(record.session_id, path)
+                       if type(path) is str and path.startswith("/") and len(path) <= 4096 else None)
+        if tool_digest or path_digest or record.agent_id:
+            permission_transcript = PermissionTranscript(record.session_id, tool_digest, path_digest)
     notification_kind = None
     if rule.event_name is ProviderEventName.NOTIFICATION:
         notification_present, notification_kind = _notification_kind(
@@ -1700,12 +1697,15 @@ def minimize_hook_event(
     sequence = _sequence(record.raw)
     token = _event_token(_first_raw_value(record.raw, _EVENT_ID_FIELDS))
     if token is None:
+        event_id = tool_result_id or request_id
+        if event_id is None and rule.event_name in _TOOL_RESULT_EVENTS:
+            event_id = _derived_request_identifier(record)
         token = _derived_event_token(
             source_key,
             rule.event_name,
             occurred_at,
             work_id,
-            tool_result_id or request_id,
+            event_id,
             sequence,
             activity,
         )
@@ -1738,7 +1738,7 @@ def minimize_hook_event(
         sequence=sequence,
         claude_activity=activity,
         tool_result_id=tool_result_id,
-        tool_call_signature=call_signature,
+        permission_transcript=permission_transcript,
         _terminal_provenance=record._terminal_provenance,
         parent_links=hook_parent_links(record),
         identity_aliases=hermes_identity_aliases(record.raw) if record.provider == "hermes" else (),
@@ -1919,17 +1919,12 @@ def provider_facts_for_record(
             )
 
     if rule.request_state is not None:
-        transcript_result = (
-            observation_authority is ObservationAuthority.FALLBACK_OBSERVATION
-            and record._terminal_provenance is _TRANSCRIPT_TOOL_RESULT_PROVENANCE
-            and record.tool_result_id is not None
-        )
         request_ids = tuple(dict.fromkeys(
             request_id for request_id in (record.provider_request_id, record.tool_result_id)
             if request_id is not None
+            and not (record.source_key.provider_id in {"claude", "codex"}
+                     and record.event_name in _TOOL_RESULT_EVENTS and request_id.value.startswith("derived:"))
         ))
-        if transcript_result:
-            request_ids = (record.tool_result_id,)
         if not request_ids:
             if rule.request_state is ProviderRequestState.LIVE:
                 diagnostics.append(_diagnostic("missing_request_identity"))
@@ -1938,7 +1933,7 @@ def provider_facts_for_record(
                 diagnostics.append(_diagnostic("missing_work_identity"))
         elif not _has_observation_capability(contract, _ACTIONABLE_REQUESTS_CAPABILITY):
             diagnostics.append(_diagnostic("request_capability_unavailable"))
-        elif observation_authority < ObservationAuthority.DIRECT_PROVIDER_OBSERVATION and not transcript_result:
+        elif observation_authority < ObservationAuthority.DIRECT_PROVIDER_OBSERVATION:
             diagnostics.append(_diagnostic("insufficient_request_authority"))
         else:
             request_facts = tuple(
@@ -1952,7 +1947,7 @@ def provider_facts_for_record(
                         else NextActor.NONE
                     ),
                     watermark=watermark,
-                    _result_provenance=record._terminal_provenance if transcript_result else None,
+                    permission_transcript=record.permission_transcript,
                 )
                 for request_id in request_ids
             )
@@ -2039,8 +2034,7 @@ def normalized_provider_record_to_payload(
             ),
             "sequence": record.sequence,
             **({"tool_result_id": record.tool_result_id.value} if record.tool_result_id is not None else {}),
-            **({"tool_call_signature": record.tool_call_signature}
-               if record.tool_call_signature is not None and record.event_name is ProviderEventName.PRE_TOOL_USE else {}),
+            **({"permission_transcript": record.permission_transcript.payload()} if record.permission_transcript else {}),
             **({"claude_activity": [record.claude_activity.kind, record.claude_activity.value]}
                if record.claude_activity is not None else {}),
             **({"parent_links": [link.to_dict() for link in record.parent_links]} if record.parent_links else {}),
@@ -2134,14 +2128,12 @@ def normalized_provider_record_from_payload(
         expected_fields = expected_fields | {"parent_links"}
     if kind == "normalized" and "identity_aliases" in payload:
         expected_fields = expected_fields | {"identity_aliases"}
+    if kind == "normalized" and "permission_transcript" in payload:
+        expected_fields = expected_fields | {"permission_transcript"}
     if kind == "normalized" and "tool_result_id" in payload:
         if type(payload["tool_result_id"]) is not str:
             return None
         expected_fields = expected_fields | {"tool_result_id"}
-    if kind == "normalized" and "tool_call_signature" in payload:
-        if type(payload["tool_call_signature"]) is not str or payload.get("event_name") != "pre_tool_use":
-            return None
-        expected_fields = expected_fields | {"tool_call_signature"}
     activity = None
     if kind == "normalized" and "claude_activity" in payload:
         expected_fields = expected_fields | {"claude_activity"}
@@ -2202,7 +2194,8 @@ def normalized_provider_record_from_payload(
             provider_work_id=work_id,
             provider_request_id=request_id,
             tool_result_id=tool_result_id,
-            tool_call_signature=payload.get("tool_call_signature"),
+            permission_transcript=(PermissionTranscript.from_payload(payload["permission_transcript"])
+                                   if "permission_transcript" in payload else None),
             parent_work_id=parent_id,
             safe_label=safe_label,
             notification_kind=(

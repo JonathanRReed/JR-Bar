@@ -4373,6 +4373,7 @@ for (const event of [
                     "logged_at": (now + timedelta(seconds=1)).isoformat(),
                     "event": {
                         "hook_event_name": "PermissionRequest",
+                        "tool_use_id": "ask-tool",
                         "session_id": session_id,
                         "cwd": "/Users/me/pgit/a1plotter",
                         "tool_name": "Bash",
@@ -4383,6 +4384,7 @@ for (const event of [
                     "logged_at": (now + timedelta(seconds=2)).isoformat(),
                     "event": {
                         "hook_event_name": "PostToolUse",
+                        "tool_use_id": "ask-tool",
                         "session_id": session_id,
                         "cwd": "/Users/me/pgit/a1plotter",
                         "tool_name": "Bash",

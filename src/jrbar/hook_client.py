@@ -172,6 +172,8 @@ _RECORD_KEYS: Final = (
     (b"hook_event_name", _RECORD_VALUE_BYTES),
     (b"session_id", _RECORD_VALUE_BYTES),
     (b"tool_name", _RECORD_VALUE_BYTES),
+    (b"tool_use_id", _RECORD_VALUE_BYTES),
+    (b"toolUseId", _RECORD_VALUE_BYTES),
     (b"turn_id", _RECORD_VALUE_BYTES),
     (b"agent_id", _RECORD_VALUE_BYTES),
     (b"parent_agent_id", _RECORD_VALUE_BYTES),

@@ -94,7 +94,7 @@ def test_an_oversize_payload_reaches_the_client_as_the_metadata_record(
     monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:
     sent = _capture_client(monkeypatch)
-    payload = _compact(_post_tool_use())
+    payload = _compact({"tool_use_id": "toolu_01", **_post_tool_use()})
     assert len(payload) > MIB
     source = _feed(monkeypatch, payload)
 
@@ -108,6 +108,7 @@ def test_an_oversize_payload_reaches_the_client_as_the_metadata_record(
         "hook_event_name": "PostToolUse",
         "session_id": "session-1",
         "tool_name": "mcp__shots__capture",
+        "tool_use_id": "toolu_01",
         "transcript_path": TRANSCRIPT,
         "tool_input": {"url": "https://example.test/", "full_page": True},
         "payload_truncated": True,

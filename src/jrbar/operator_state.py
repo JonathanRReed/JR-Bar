@@ -30,6 +30,7 @@ from .provider_facts import (
     EventToken,
     NextActor,
     ObservationAuthority,
+    PermissionTranscript,
     ProviderFactBatch,
     ProviderRequestFact,
     ProviderRequestState,
@@ -421,6 +422,7 @@ class CanonicalRequestTruth:
         repr=False,
     )
     observed_at_epoch: float | None = None
+    permission_transcript: PermissionTranscript | None = None
 
     def __post_init__(self) -> None:
         if type(self.watermark) is not ProviderWatermark:
@@ -446,6 +448,7 @@ class CanonicalRequestTruth:
             and opened_valid
             and _is_finite_nonnegative_number(self.eligible_elapsed_seconds)
             and type(self._observation_authority) is ObservationAuthority
+            and (self.permission_transcript is None or type(self.permission_transcript) is PermissionTranscript)
         ):
             raise OperatorStateValidationError("invalid canonical request truth")
         if self.opened_at_epoch is not None:
@@ -1580,6 +1583,7 @@ def _new_request_truth(
             eligible_elapsed_seconds=eligible,
             _observation_authority=observation_authority,
             observed_at_epoch=replay_observed_at,
+            permission_transcript=fact.permission_transcript,
         ),
         transition,
     )
@@ -1748,8 +1752,7 @@ def reduce_operator_state(
         request = previous_requests.get(result.key)
         request_mark = request_marks.get(result.key)
         if (
-            result.has_transcript_result_provenance
-            and result.state is ProviderRequestState.RESOLVED
+            result.state is ProviderRequestState.RESOLVED
             and result.request_kind is RequestKind.PERMISSION
             and request is not None
             and request_mark is not None
@@ -1761,6 +1764,7 @@ def reduce_operator_state(
                 )
             )
             and _retained_request_is_live(request)
+            and result._transcript_admission == request.watermark
             and result.watermark.occurred_at_epoch > request.watermark.occurred_at_epoch
             and decision.semantic_allowed
             and (not minted_replay or replay)
@@ -1848,26 +1852,14 @@ def reduce_operator_state(
 
     work_events: dict[WorkKey, CanonicalOperatorEvent] = {}
     superseded_requests: list[ProviderRequestFact] = []
-    if semantic_allowed or transcript_resolution is not None:
+    if semantic_allowed:
         for fact in batch.work_facts:
             existing = previous_works.get(fact.key)
             mark = work_marks.get(fact.key)
-            resumes_wait = (
-                transcript_resolution is not None
-                and transcript_resolution.key.work_key == fact.key
-                and fact.lifecycle is WorkLifecycle.ACTIVE
-                and existing is not None
-                and existing.lifecycle is WorkLifecycle.WAITING
-                and mark is not None
-                and mark.authority <= ObservationAuthority.DIRECT_PROVIDER_OBSERVATION
-            )
-            if not semantic_allowed and not resumes_wait:
-                continue
             coverage = mark if mark is not None else floors.get(fact.key.source_key) if replay_needs_coverage else None
             if coverage is not None and (
                 compare_watermarks(fact.watermark, coverage.watermark) is not WatermarkOrder.NEWER
                 or (batch.observation_authority < coverage.authority
-                    and not resumes_wait
                     and not _codex_usage_limit_can_close_direct_work(existing, batch, fact)
                     and not _activity_can_resume_failed_work(existing, batch, fact))
             ):
@@ -1886,7 +1878,6 @@ def reduce_operator_state(
                 and existing.source_freshness is SourceFreshness.FRESH
                 and not existing.timing_uncertain
                 and batch.observation_authority < existing.observation_authority
-                and not resumes_wait
                 and not _activity_can_resume_failed_work(existing, batch, fact)
                 and not _codex_usage_limit_can_close_direct_work(
                     existing,
@@ -1902,8 +1893,7 @@ def reduce_operator_state(
                 key=fact.key,
                 lifecycle=fact.lifecycle,
                 watermark=fact.watermark,
-                observation_authority=max(mark.authority, batch.observation_authority)
-                if resumes_wait else batch.observation_authority,
+                observation_authority=batch.observation_authority,
                 source_health=batch.source_health,
                 source_freshness=batch.source_freshness,
                 next_actor=fact.next_actor,
@@ -2018,7 +2008,7 @@ def reduce_operator_state(
             exact_result = fact is transcript_resolution
             if not semantic_allowed and not exact_result:
                 continue
-            if fact.has_transcript_result_provenance and not exact_result:
+            if fact._transcript_admission is not None and not exact_result:
                 continue
             mark = request_marks.get(fact.key)
             authority = max(mark.authority, batch.observation_authority) if exact_result else batch.observation_authority
@@ -2082,6 +2072,25 @@ def reduce_operator_state(
                     fact.watermark,
                     batch.source_freshness,
                 )
+            if exact_result:
+                work_key = fact.key.work_key
+                work = works.get(work_key)
+                if (
+                    work is not None and work.lifecycle is WorkLifecycle.WAITING
+                    and compare_watermarks(fact.watermark, work.watermark) is WatermarkOrder.NEWER
+                    and not any(key.work_key == work_key and _retained_request_is_live(other)
+                                for key, other in requests.items())
+                ):
+                    edit_works()[work_key] = replace(
+                        work, lifecycle=WorkLifecycle.ACTIVE, next_actor=NextActor.PROVIDER,
+                        watermark=fact.watermark, observed_at_epoch=fact.watermark.occurred_at_epoch,
+                    )
+                    work_marks[work_key] = RetainedOrderMark(
+                        fact.watermark, work.observation_authority, fact.watermark.occurred_at_epoch,
+                    )
+                    work_events[work_key] = _event(
+                        work_key, TransitionKind.BECAME_ACTIVE, fact.watermark, batch.source_freshness,
+                    )
 
     if (
         decision.metadata_allowed

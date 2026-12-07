@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable
-from dataclasses import replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -14,19 +13,14 @@ from .grok_children import GROK_CHILD_LINKS, GrokChildLinks, stamp_child_identit
 from .hook_dedupe import HookEventDeduplicator
 from .ipc import ProviderRefreshHint, send_refresh_hint
 from .origin import annotate_payload_with_origin
-from .private_io import append_private_text_at, ensure_private_directory, read_private_text
+from .private_io import append_private_text_at, ensure_private_directory
 from .provider_adapters import (
-    TOOL_CALL_REQUEST_PREFIX,
     InertProviderRecord,
     NormalizedProviderRecord,
-    ProviderEventName,
     minimize_hook_event,
-    normalized_provider_record_from_payload,
     normalized_provider_record_to_payload,
     provider_facts_for_record,
-    tool_call_request_id,
 )
-from .provider_facts import _TRANSCRIPT_TOOL_RESULT_PROVENANCE, RequestIdentifier
 from .providers import (
     NegotiatedProviderSource,
     default_log_path,
@@ -233,75 +227,6 @@ def _hook_event_name_from_line(line: dict[str, Any]) -> str | None:
     return str(name) if name else None
 
 
-def _bind_permission_call(log_path: Path, ask: NormalizedProviderRecord) -> RequestIdentifier | None:
-    from .collector import LATEST_STATE_MAX_BYTES, iter_claude_transcript_file, iter_codex_transcript_file
-    from .session_timeline import find_transcript
-
-    provider = ask.source_key.provider_id
-    try:
-        log = read_private_text(
-            log_path, max_bytes=LATEST_STATE_MAX_BYTES, errors="replace",
-            tighten=log_path == default_log_path(provider),
-        )
-    except OSError:
-        return None
-    started: dict[RequestIdentifier, float] = {}
-    finished: dict[RequestIdentifier, float] = {}
-    boundary = 0.0
-    for line in log.splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        record = normalized_provider_record_from_payload(row)
-        if (
-            type(record) is not NormalizedProviderRecord
-            or record.source_key != ask.source_key
-            or record.provider_work_id != ask.provider_work_id
-            or record.parent_work_id != ask.parent_work_id
-            or record.occurred_at_epoch >= ask.occurred_at_epoch
-        ):
-            continue
-        at = record.occurred_at_epoch
-        call_id = record.provider_request_id
-        if (
-            record.event_name is ProviderEventName.PRE_TOOL_USE
-            and record.tool_call_signature == ask.tool_call_signature
-            and call_id is not None and call_id.value.startswith(TOOL_CALL_REQUEST_PREFIX)
-        ):
-            started[call_id] = max(at, started.get(call_id, 0.0))
-        elif record.tool_result_id is not None:
-            call_id = record.tool_result_id
-            finished[call_id] = max(at, finished.get(call_id, 0.0))
-        elif record.event_name in {
-            ProviderEventName.SESSION_START, ProviderEventName.USER_PROMPT_SUBMIT,
-            ProviderEventName.STOP, ProviderEventName.STOP_FAILURE, ProviderEventName.SUBAGENT_STOP,
-            ProviderEventName.INTERRUPT, ProviderEventName.SESSION_END,
-        }:
-            boundary = max(at, boundary)
-    pending = {
-        call_id: at for call_id, at in started.items()
-        if at > max(boundary, finished.get(call_id, 0.0))
-    }
-    if pending and ask.parent_work_id is None and ask.provider_work_id is not None:
-        session_id = ask.provider_work_id.value
-        path = find_transcript(provider, session_id)
-        if path is not None:
-            parser = iter_claude_transcript_file if provider == "claude" else iter_codex_transcript_file
-            try:
-                for result in parser(path):
-                    if (
-                        result._terminal_provenance is _TRANSCRIPT_TOOL_RESULT_PROVENANCE
-                        and result.session_id == session_id
-                        and (call_id := tool_call_request_id(result)) in pending
-                        and pending[call_id] < result.logged_at.timestamp() < ask.occurred_at_epoch
-                    ):
-                        del pending[call_id]
-            except OSError:
-                return None
-    return next(iter(pending)) if len(pending) == 1 else None
-
-
 def process_hook_payload(
     provider: str,
     log_path: Path,
@@ -313,7 +238,6 @@ def process_hook_payload(
     appended_handler: Callable[[ProviderRefreshHint, AppendedLine | None], object] | None = None,
     deduplicator_for: Callable[[Path], object] | None = None,
     _recent_replay: bool = False,
-    _bind_decision: Callable[[str], None] | None = None,
 ) -> HookProcessingOutcome:
     """Normalize and persist one payload without owning process stdio.
 
@@ -339,6 +263,7 @@ def process_hook_payload(
     hint = _refresh_hint_for_record(actual_provider, record)
     if hint is not None and _recent_replay:
         import time
+        from dataclasses import replace
 
         from .ipc import _replay_admission
 
@@ -361,33 +286,14 @@ def process_hook_payload(
         else HookEventDeduplicator(dedupe_path)
     )
     appended: list[AppendedLine | None] = []
-    bound_id = None
-
-    def append() -> None:
-        nonlocal bound_id
-        persisted = record
-        if (
-            type(record) is NormalizedProviderRecord
-            and record.event_name is ProviderEventName.PERMISSION_REQUEST
-            and record.tool_call_signature is not None
-        ):
-            bound_id = _bind_permission_call(actual_log_path, record)
-            if bound_id is not None:
-                # Keep the original dedupe token across a spool retry.
-                persisted = replace(record, provider_request_id=bound_id)
-        appended.append(write_normalized_hook_record(actual_log_path, persisted))
-
-    written = deduplicator.run_once(hint.event_token.value, append)
+    written = deduplicator.run_once(
+        hint.event_token.value,
+        lambda: appended.append(write_normalized_hook_record(actual_log_path, record)),
+    )
     if not written:
         return HookProcessingOutcome.DUPLICATE
     if not refresh:
         return HookProcessingOutcome.WRITTEN
-    if bound_id is not None:
-        from .answer_decisions import default_ask_previews
-
-        default_ask_previews().note(actual_provider, payload_text, request_id=bound_id.value)
-        if _bind_decision is not None:
-            _bind_decision(bound_id.value)
     if appended_handler is not None:
         appended_handler(hint, appended[0] if appended else None)
     elif refresh_hint_handler is None:

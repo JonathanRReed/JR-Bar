@@ -519,7 +519,7 @@ def test_holds_end_on_their_own_without_ever_deciding__and_5_more() -> None:
 
     # --- scenario: the matching PostToolUse proves it was answered in the terminal
     broker = _broker()
-    text = _claude_payload()
+    text = _claude_payload(tool_use_id="held-tool")
     facts = permission_facts("claude", text)
     _slot, received, thread = _park_and_serve(broker, facts)
     ran = json.loads(text)
@@ -532,7 +532,7 @@ def test_holds_end_on_their_own_without_ever_deciding__and_5_more() -> None:
     broker = _broker()
     _slot, received, thread = _park_and_serve(broker, facts)
     other = json.loads(text)
-    other.update({"hook_event_name": "PostToolUse", "tool_input": {"command": "ls"}})
+    other.update({"hook_event_name": "PostToolUse", "tool_input": {"command": "ls"}, "tool_use_id": "other-tool"})
     assert broker.observe("claude", json.dumps(other)) == 0
     assert broker.observe("codex", json.dumps({"hook_event_name": "Stop", "session_id": "claude-session-1"})) == 0
     assert broker.observe("claude", json.dumps({"hook_event_name": "Stop", "session_id": "someone-else"})) == 0
@@ -836,8 +836,8 @@ def test_a_new_hold_clears_only_its_own_works_tombstone() -> None:
 
 
 def test_a_sub_agents_events_never_release_the_mains_hold__and_2_more() -> None:
-    text = _claude_payload()
-    worker_text = _claude_payload(agent_id=WORKER_WORK)
+    text = _claude_payload(tool_use_id="held-tool")
+    worker_text = _claude_payload(agent_id=WORKER_WORK, tool_use_id="held-tool")
 
     def parked(broker: DecisionBroker):
         main = _park_and_serve(broker, permission_facts("claude", text))
@@ -903,7 +903,7 @@ def _decided_broker(text: str, *, clock: _Clock | None = None, **kwargs):
 
 
 def test_a_decided_request_is_remembered_until_the_agents_own_events_close_it__and_6_more() -> None:
-    text = _claude_payload()
+    text = _claude_payload(tool_use_id="held-tool")
 
     # --- scenario: the tool's PostToolUse ends it, however long the tool ran
     clock = _Clock()
@@ -921,7 +921,7 @@ def test_a_decided_request_is_remembered_until_the_agents_own_events_close_it__a
     # --- scenario: another call's PostToolUse, another provider's Stop and another session's Stop leave it be
     broker, facts = _decided_broker(text)
     other = json.loads(text)
-    other.update({"hook_event_name": "PostToolUse", "tool_input": {"command": "ls"}})
+    other.update({"hook_event_name": "PostToolUse", "tool_input": {"command": "ls"}, "tool_use_id": "other-tool"})
     assert broker.observe("claude", json.dumps(other)) == 0
     assert broker.observe("codex", json.dumps({"hook_event_name": "Stop", "session_id": "claude-session-1"})) == 0
     assert broker.observe("claude", json.dumps({"hook_event_name": "Stop", "session_id": "someone-else"})) == 0
@@ -947,7 +947,7 @@ def test_a_decided_request_is_remembered_until_the_agents_own_events_close_it__a
     assert broker.parked("claude", facts.request_id) is None
 
     # --- scenario: a sub-agent's events end only its own tombstone, and a main's end the whole session's
-    worker_text = _claude_payload(agent_id=WORKER_WORK)
+    worker_text = _claude_payload(agent_id=WORKER_WORK, tool_use_id="held-tool")
     broker, main = _decided_broker(text)
     worker = permission_facts("claude", worker_text)
     _slot, _received, worker_thread = _park_and_serve(broker, worker)
@@ -1162,7 +1162,7 @@ def test_answer_ask_reaches_the_work_the_card_names_when_two_hold_the_same_call(
 
 def test_a_second_answer_is_refused_until_the_agent_moves_on__and_3_more() -> None:
     journal = _Journal()
-    text = _claude_payload()
+    text = _claude_payload(tool_use_id="held-tool")
     facts = permission_facts("claude", text)
 
     def call(controller, status, decision, broker):
@@ -1465,7 +1465,8 @@ def test_a_held_question_is_answered_through_the_agents_own_answers_field__and_4
 
     # --- scenario: answered in its own prompt, the question's PostToolUse (answers and all) releases it
     broker = _broker()
-    _slot, received, thread = _park_and_serve(broker, facts)
+    ask = {**json.loads(_question_payload()), "tool_use_id": "toolu_01"}
+    _slot, received, thread = _park_and_serve(broker, permission_facts("claude", json.dumps(ask)))
     ran = json.loads(_question_payload())
     ran.update(
         {

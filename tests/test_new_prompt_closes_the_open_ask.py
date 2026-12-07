@@ -113,8 +113,8 @@ def test_a_later_ask_is_not_gated_out_by_an_earlier_resolved_one(tmp_path: Path)
         session.send("SessionStart")
         session.send("UserPromptSubmit", prompt="go")
         first = {"command": f"first-{index}"}
-        session.send("PermissionRequest", tool_name="Bash", tool_input=first)
-        session.send("PostToolUse", tool_name="Bash", tool_input=first, tool_response={})
+        session.send("PermissionRequest", tool_name="Bash", tool_input=first, tool_use_id=f"tool-{index}")
+        session.send("PostToolUse", tool_name="Bash", tool_input=first, tool_use_id=f"tool-{index}", tool_response={})
         session.send("PermissionRequest", tool_name="Bash", tool_input={"command": f"second-{index}"})
 
         snapshot = session.monitor.snapshot()
