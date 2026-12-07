@@ -97,6 +97,23 @@ struct UsageBreadthTests {
         #expect(older.models.isEmpty)
     }
 
+    @Test("a history says whether this Mac has any, and an older daemon's reads as local")
+    func historySource() throws {
+        let none = try JSONDecoder().decode(UsageHistory.self,
+            from: Data(#"{"provider":"kiro","range":"7d","history_source":"none"}"#.utf8))
+        #expect(!none.hasLocalSource)
+        let local = try JSONDecoder().decode(UsageHistory.self,
+            from: Data(#"{"provider":"opencode","range":"7d","history_source":"local"}"#.utf8))
+        #expect(local.hasLocalSource)
+        let older = try JSONDecoder().decode(UsageHistory.self, from: Data(#"{"provider":"codex","range":"7d"}"#.utf8))
+        #expect(older.hasLocalSource)
+        let odd = try JSONDecoder().decode(UsageHistory.self,
+            from: Data(#"{"provider":"codex","range":"7d","history_source":7}"#.utf8))
+        #expect(odd.hasLocalSource)
+        let again = try JSONDecoder().decode(UsageHistory.self, from: JSONEncoder().encode(none))
+        #expect(!again.hasLocalSource)
+    }
+
     @Test("the punch card puts each real hour in its weekday row and hour column")
     func punchCard() throws {
         var calendar = Calendar(identifier: .gregorian)

@@ -101,6 +101,20 @@ import Testing
             loading: false, scanning: false, error: nil)?.title == "Token history is off")
     }
 
+    @Test func aProviderWithNoLocalHistorySaysSoInsteadOfShowingZeros() throws {
+        let provider = CoreProviderUsage(id: "cursor", windows: [])
+        let none = try JSONDecoder().decode(UsageHistory.self,
+            from: Data(#"{"provider":"cursor","range":"7d","history_source":"none","records":0}"#.utf8))
+        let noneState = UsageHistoryPresentation.state(provider: provider, history: none, disabled: false,
+            loading: false, scanning: false, error: nil)
+        #expect(noneState?.title == "No local history")
+        let local = try JSONDecoder().decode(UsageHistory.self,
+            from: Data(#"{"provider":"cursor","range":"7d","history_source":"local","records":0}"#.utf8))
+        let localState = UsageHistoryPresentation.state(provider: provider, history: local, disabled: false,
+            loading: false, scanning: false, error: nil)
+        #expect(localState?.title == "No token history yet")
+    }
+
     @Test func whatsNewWaitsForAsksAndListsThisRelease() {
         #expect(WhatsNewCatalog.entries.map(\.id) == ["usage-honest", "ask-hold", "notch-marks-back", "provider-limits", "pq-peers"])
         #expect(!WhatsNewGate.isRight(.init(coreLive: true, locked: false, fullScreenInFront: false, asksWaiting: true)))
