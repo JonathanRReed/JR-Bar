@@ -177,4 +177,128 @@ struct MenuBarUltrawideReviewTests {
         bar.hider.displaysChanged()
         #expect(bar.hider.standingCovers.isEmpty)
     }
+
+    @Test("A display change keeps listing until cleared covers can return")
+    func displayChangeRetriesUntilCoversReturn() async throws {
+        let bar = Bar()
+        defer { bar.hider.stop() }
+        bar.edge = 374
+        bar.hider.shuttersSuppressed = false
+        bar.hider.captureBar = { _ in nil }
+        bar.hider.listingIsScanned = { true }
+        bar.hider.settleSleep = { _ in }
+        let wakeGate = TestSignal()
+        bar.hider.wakeSleep = { _ in _ = await wakeGate.wait() }
+        bar.hider.refreshListingAfterReflow = { [unowned bar] in
+            bar.generation += 1
+            return true
+        }
+        bar.listing = bar.items()
+        bar.settle()
+        try #require(await yieldUntil { bar.hider.hasFreshControlListing })
+        bar.step()
+        try #require(bar.hider.standingCovers == [4775...4809])
+
+        var displayWork: DispatchWorkItem?
+        bar.hider.scheduleDisplayChange = { _, work in displayWork = work }
+        bar.hider.readDisplayLayout = { [unowned bar] in
+            .init(main: 1, displays: [1: .init(frame: bar.row, scale: 1, notchRight: nil)])
+        }
+        var attemptedGeneration: Int?
+        var refreshCanFinish = false
+        bar.hider.refreshListingAfterReflow = { [unowned bar] in
+            attemptedGeneration = bar.generation
+            guard refreshCanFinish else { return false }
+            bar.generation += 1
+            return true
+        }
+        bar.row.origin.y = 480
+        bar.right -= 56
+        bar.hider.displaysChanged()
+        try #require(displayWork).perform()
+        bar.step(MenuBarWakeRecovery.quiet + 0.1)
+        try #require(await yieldUntil { attemptedGeneration != nil })
+        #expect(bar.hider.standingCovers.isEmpty)
+
+        var waits: [TimeInterval] = []
+        let loop = MenuBarListingLoop(
+            visible: { true }, trusted: { true },
+            scan: {
+                let items = bar.items()
+                bar.listing = items
+                bar.generation += 1
+                return items
+            },
+            activity: { 0 }, afterScan: { bar.hider.inventoryDidRefresh() },
+            sleep: { seconds in
+                waits.append(seconds)
+                guard seconds.isFinite else { return }
+                refreshCanFinish = waits.count == 3
+                let generation = bar.generation
+                _ = await yieldUntil { attemptedGeneration == generation }
+            },
+            needsFallbackScan: { bar.hider.inventoryNeeded },
+            keepGoing: { waits.count < 3 })
+        await loop.run()
+        #expect(waits == [2, 2, 300])
+        #expect(bar.hider.hasFreshControlListing)
+        #expect(bar.hider.standingCovers == [4719...4753])
+    }
+
+    @Test("Native re-hide writes a capped spacer while recording holds the mode")
+    func nativeRehideDuringRecording() {
+        let bar = Bar()
+        bar.right -= 56
+        bar.settle()
+        #expect(bar.writes == [2500])
+        bar.hider.reveal([.hidden])
+        bar.indicator = true
+        bar.right += 56
+        bar.hider.hide()
+        #expect(bar.writes == [2500, 24, 2536])
+        bar.step()
+        #expect(!bar.hider.usesPositionCovers)
+        #expect(!bar.hider.lastPlan.positionHidingUnavailable)
+    }
+
+    @Test("A refused native spacer leaves the covers and divider in place")
+    func exhaustedBudgetKeepsCoverMode() {
+        let bar = Bar()
+        bar.settle()
+        for _ in 0..<5 {
+            bar.right -= 56
+            bar.step()
+            bar.step()
+            bar.right += 56
+            bar.step()
+            bar.step()
+        }
+        #expect(bar.writes.count == 11)
+        #expect(bar.hider.usesPositionCovers)
+        bar.right -= 56
+        bar.step()
+        bar.step()
+        #expect(bar.hider.writeBudget.held?.length == 24)
+        #expect(bar.hider.usesPositionCovers)
+        #expect(bar.writes.count == 11)
+        #expect(bar.hider.lastPlan.hiddenCovers == [4724...4748])
+    }
+
+    @Test("Startup waits for a complete listing and counts live activity room",
+          arguments: [false, true])
+    func startupUsesCompleteInventory(complete: Bool) {
+        let bar = Bar()
+        bar.complete = complete
+        if complete { bar.pillWidth = 49 }
+        bar.hider.prepareBoundary()
+        #expect(!bar.hider.usesPositionCovers)
+        if complete {
+            bar.settle()
+            #expect(bar.writes == [2493])
+        } else {
+            bar.complete = true
+            bar.hider.prepareBoundary()
+            #expect(bar.hider.usesPositionCovers)
+        }
+    }
 }
