@@ -1,7 +1,7 @@
 """Synthetic history only. No provider configuration or real home is read."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import partial
 
 import pytest
@@ -979,11 +979,107 @@ def test_gemini_current_jsonl_writer_history_counts_tool_usage(tmp_path, monkeyp
     roots = {"gemini": (tmp_path,)}
     old = {"gemini": {"provider_id": "gemini", "parser_version": 2}}
     current = {"gemini": {"provider_id": "gemini", "parser_version": local.PROVIDER_PARSER_VERSIONS["gemini"]}}
-    scan = local._SCANNERS["gemini"]
-    monkeypatch.setitem(local._SCANNERS, "gemini", lambda *a, **kw: [])
+    parse_record = local._gemini_record
+    monkeypatch.setattr(local, "_gemini_record", lambda *_: None)
     assert not index.scan(roots, source_bindings=old).records
-    monkeypatch.setitem(local._SCANNERS, "gemini", scan)
+    monkeypatch.setattr(local, "_gemini_record", parse_record)
     result = index.scan(roots, source_bindings=current)
     assert [row[4:8] for row in result.records] == [(140, 0, 0, 15)]
-    monkeypatch.setitem(local._SCANNERS, "gemini", lambda *a, **kw: pytest.fail("Reparsed unchanged JSONL"))
+    monkeypatch.setattr(local, "_gemini_record", lambda *_: pytest.fail("Reparsed unchanged JSONL"))
     assert index.scan(roots, source_bindings=current).records == result.records
+    index.close()
+
+
+def test_gemini_upgrade_respects_budget_inside_one_file(tmp_path, monkeypatch):
+    from jrbar import local_token_history as local
+
+    chats = tmp_path / "root/project/chats"
+    chats.mkdir(parents=True)
+    path = chats / "session-budget.jsonl"
+    stamp = datetime.now(timezone.utc).isoformat()
+    clock = [0.0]
+    total = 2048
+    with path.open("w") as stream:
+        stream.write(json.dumps({"sessionId": "budget", "startTime": stamp}) + "\n")
+        for i in range(total):
+            stream.write(json.dumps({"id": f"row-{i}", "type": "gemini", "timestamp": stamp,
+                                     "tokens": {"input": 1, "output": 1}}) + "\n")
+        stream.write(json.dumps({"id": "row-0", "type": "gemini", "timestamp": stamp,
+                                 "tokens": {"input": 9, "output": 2}}) + "\n")
+    parse_record = local._gemini_record
+
+    def counted(*args):
+        clock[0] += 1
+        return parse_record(*args)
+
+    monkeypatch.setattr(local, "_gemini_record", counted)
+    monkeypatch.setattr("jrbar.token_history_index.time.thread_time", lambda: clock[0])
+    database = tmp_path / "state/index.sqlite3"
+    roots = {"gemini": (tmp_path / "root",)}
+    new = {"gemini": {"provider_id": "gemini", "parser_version": 3}}
+    for _ in range(10):
+        index = TokenHistoryIndex(database, background_build=False, builder=True)
+        try:
+            before = clock[0]
+            result = index.scan(roots, source_bindings=new, budget=usage.ScanBudget(1, lambda: clock[0]))
+            assert 0 < clock[0] - before < total
+            if result.source_coverage["gemini"].pending_files == 0:
+                break
+            assert not result.records
+        finally:
+            index.close()
+    else:
+        pytest.fail("Gemini did not finish across bounded passes")
+    assert clock[0] == total + 1
+    assert sum(row[4] for row in result.records) == total + 8
+    assert sum(row[7] for row in result.records) == total + 1
+
+    with path.open("a") as stream:
+        stream.write(json.dumps({"id": "row-1", "type": "gemini", "timestamp": stamp,
+                                 "tokens": {"input": 500, "output": 10}}) + "\n")
+    index = TokenHistoryIndex(database, builder=True)
+    try:
+        pending = index.scan(roots, source_bindings=new, budget=usage.ScanBudget(1, lambda: clock[0]))
+        assert pending.source_coverage["gemini"].pending_files == 1
+        assert pending.records == result.records
+    finally:
+        index.close()
+
+
+def test_gemini_cancellation_does_not_publish_staged_rows(tmp_path, monkeypatch):
+    from jrbar import local_token_history as local
+
+    chats = tmp_path / "project/chats"
+    chats.mkdir(parents=True)
+    database = tmp_path / "state/index.sqlite3"
+    roots = {"gemini": (tmp_path / "project",)}
+    index = TokenHistoryIndex(database)
+    try:
+        assert not index.scan(roots).records
+        stamp = datetime.now(timezone.utc).isoformat()
+        path = chats / "session.jsonl"
+        with path.open("w") as stream:
+            stream.write(json.dumps({"sessionId": "cancelled", "startTime": stamp}) + "\n")
+            for i in range(1200):
+                stream.write(json.dumps({"id": f"row-{i}", "type": "gemini",
+                                         "tokens": {"input": 1}}) + "\n")
+        parse = local._gemini_record
+        calls = 0
+
+        def cancel_mid_file(*args):
+            nonlocal calls
+            calls += 1
+            if calls == 10:
+                index.stopping.set()
+            return parse(*args)
+
+        monkeypatch.setattr(local, "_gemini_record", cancel_mid_file)
+        assert not index.scan(roots).records
+        assert 10 <= calls < 1200
+    finally:
+        index.close()
+    reader = TokenHistoryIndex(database)
+    try:
+        assert not reader.scan(roots, cached_only=True).records
+    finally:
+        reader.close()

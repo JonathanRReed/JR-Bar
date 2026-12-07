@@ -334,6 +334,18 @@ def _gemini_tokens(tokens: dict) -> tuple[int, int, int]:
     return input_tokens + tool, cached, output + thoughts
 
 
+def _gemini_record(message: dict, session: str, fallback: float | None, since_epoch: float, key: str) -> tuple | None:
+    tokens = message.get("tokens")
+    if message.get("type") != "gemini" or not isinstance(tokens, dict):
+        return None
+    epoch = _epoch(message.get("timestamp")) or fallback
+    if epoch is None or epoch < since_epoch:
+        return None
+    uncached, cached, output = _gemini_tokens(tokens)
+    model = message.get("model") if isinstance(message.get("model"), str) else "gemini"
+    return ("gemini", session, model[:128], epoch, uncached, cached, 0, output, key)
+
+
 def scan_gemini_records(root: Path, since_epoch: float, *, files=None) -> list[tuple]:
     records = []
     if not root.is_dir():
@@ -365,18 +377,9 @@ def scan_gemini_records(root: Path, since_epoch: float, *, files=None) -> list[t
             message_id = message.get("id")
             key = message_id if jsonl and isinstance(message_id, str) and message_id else index
             by_message.pop(key, None)
-            if message.get("type") != "gemini":
-                continue
-            tokens = message.get("tokens")
-            if not isinstance(tokens, dict):
-                continue
-            epoch = _epoch(message.get("timestamp")) or fallback
-            if epoch is None or epoch < since_epoch:
-                continue
-            uncached, cached, output = _gemini_tokens(tokens)
-            model = message.get("model") if isinstance(message.get("model"), str) else "gemini"
-            by_message[key] = ("gemini", session, model[:128], epoch, uncached, cached, 0, output,
-                               f"gemini:{session}:{message_id or index}")
+            record = _gemini_record(message, session, fallback, since_epoch, f"gemini:{session}:{message_id or index}")
+            if record is not None:
+                by_message[key] = record
         records.extend(by_message.values())
     return records
 
